@@ -29,9 +29,11 @@ func (*parallelRecorder) Init(configurator *kernel.Configurator, _ any) error {
 	return nil
 }
 
-// drawManyFills draws parallelShapeCount fills of order.
+// drawManyFills draws parallelShapeCount fills of order, asking before each
+// where the next entry goes, which the other job of its task moves.
 func drawManyFills(k *kernel.Kernel, order int32, list canvas.CommandList) kernel.NoResult {
 	for range parallelShapeCount {
+		list.NextEntry()
 		list.DrawShape(canvas.Shape{Order: order})
 	}
 	return kernel.NoResult{}

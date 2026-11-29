@@ -172,9 +172,20 @@
 // in the target's pixels, so a scrolled log stays clipped under every
 // camera, zoom and DPI; a change of clip breaks a batch. Each camera culls
 // the entries whose bounds miss its visible rectangle, or their clip's part
-// of it, so an entry no camera sees costs only its recording:
+// of it, and those whose clip holds no area of it, so an entry no camera
+// sees costs only its recording:
 //
 //	list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: line, Tint: c, Clip: logBox})
+//
+// A command list narrows, for a caller that decides where another's drawing
+// goes, as a UI does for each visual it draws: each entry recorded into the
+// list Narrowed answers takes the layer and order given in place of its own,
+// and its Clip is intersected with the one given, so it draws nothing where
+// the two do not overlap, a zero clip of either meaning none. NextEntry
+// answers where the next entry recorded will go, in an inspection's terms:
+//
+//	visual := list.Narrowed(canvas.NarrowOptions{Layer: layerUI, Clip: box})
+//	commandListIndex, firstEntryIndex := visual.NextEntry()
 //
 // An entry is drawn with its Material, the zero one the default material,
 // its image times its tint. A task makes a 2D material through its Assets

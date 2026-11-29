@@ -19,9 +19,9 @@ func TestArgumentsRecordedIntoTwoCommandListsMergeEachBesideItsEntry(t *testing.
 	first := state.addCommandList()
 	second := state.addCommandList()
 	state.recording.Store(true)
-	first.record(state, EntryKindSprite, &first.sprites, reflect.TypeFor[float32](), castToBytes([]float32{1, 2}), Sprite{}, Sprite{})
-	first.record(state, EntryKindSprite, &first.sprites, nil, nil, Sprite{})
-	second.record(state, EntryKindShape, &second.shapes, reflect.TypeFor[float32](), castToBytes([]float32{3}), Shape{})
+	first.record(state, m.Maybe[NarrowOptions]{}, EntryKindSprite, &first.sprites, reflect.TypeFor[float32](), castToBytes([]float32{1, 2}), Sprite{}, Sprite{})
+	first.record(state, m.Maybe[NarrowOptions]{}, EntryKindSprite, &first.sprites, nil, nil, Sprite{})
+	second.record(state, m.Maybe[NarrowOptions]{}, EntryKindShape, &second.shapes, reflect.TypeFor[float32](), castToBytes([]float32{3}), Shape{})
 
 	state.closeAndSort()
 
@@ -35,7 +35,7 @@ func TestArgumentsRecordedIntoTwoCommandListsMergeEachBesideItsEntry(t *testing.
 		t.Errorf("the merged entries' arguments are %v, want %v", got, want)
 	}
 	state.recording.Store(true)
-	second.record(state, EntryKindShape, &second.shapes, reflect.TypeFor[float32](), castToBytes([]float32{4}), Shape{})
+	second.record(state, m.Maybe[NarrowOptions]{}, EntryKindShape, &second.shapes, reflect.TypeFor[float32](), castToBytes([]float32{4}), Shape{})
 	state.closeAndSort()
 	if len(state.frameCommandList.arguments) != 4 {
 		t.Errorf("the next frame, of one argument of 4 bytes, holds %d bytes of arguments, want the frame's alone", len(state.frameCommandList.arguments))

@@ -138,7 +138,8 @@ func (v *cameraView) findVisibleRect() m.Rect {
 // clip, in order, that the view does not cull, and answers visible: those
 // whose bounds meet its visible rectangle, or the part of it their clip
 // holds where they have one, grown by half its snap, the most a snapped
-// entry moves.
+// entry moves. A clip holding no area of the visible rectangle, as one of no
+// area holds none, culls its entry.
 func (v *cameraView) appendVisibleEntries(visible, layerRun []sortedEntry, drawn []drawnEntry) []sortedEntry {
 	visibleRect := v.findVisibleRect()
 	margin := m.Vec2{X: -v.snap / 2, Y: -v.snap / 2}
@@ -147,8 +148,10 @@ func (v *cameraView) appendVisibleEntries(visible, layerRun []sortedEntry, drawn
 		cullRect := grownVisibleRect
 		entryDrawn := &drawn[entry.entryIndex]
 		if clip := entryDrawn.key.clip; clip != (m.Rect{}) {
-			clipVisibleRect, clipVisible := visibleRect.Intersection(clip)
-			if !clipVisible {
+			// Rectangles that miss intersect in the zero one, which has no
+			// area either.
+			clipVisibleRect, _ := visibleRect.Intersection(clip)
+			if clipVisibleRect.Width == 0 || clipVisibleRect.Height == 0 {
 				continue
 			}
 			cullRect = clipVisibleRect.Inset(margin)

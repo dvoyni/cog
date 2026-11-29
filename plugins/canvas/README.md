@@ -13,7 +13,9 @@ importing [kernel](../../kernel), [metronome](../metronome),
 - **Entries, recorded every frame.** Shapes, sprites, runs of text and meshes
   are plain values an ECS component holds, recorded singly or in bulk by
   tasks running together, each into a command list of its own, then merged,
-  sorted by layer and order, and forgotten.
+  sorted by layer and order, and forgotten. A command list narrows to one
+  layer, order and clip, for a caller placing another's drawing, and says
+  where its next entry goes.
 - **Batched for you.** Entries of one 2D material, atlas, filter and clip in
   sort order are one instanced draw, shapes with the sprites beside them, and
   every label of a frame with every other.

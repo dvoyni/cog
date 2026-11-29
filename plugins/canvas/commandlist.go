@@ -40,10 +40,17 @@ import (
 // refused, reported once for the material and the type as
 // ReportKindArgumentRefused, and the entry skipped. An entry recorded
 // without one gives a material that takes one the zero value of its type.
+//
+// Narrowed answers a CommandList whose entries all take one layer and order
+// and lie within one clip, and NextEntry where the next entry recorded will
+// go.
 type CommandList struct {
 	state kernel.Read[*drawState]
 	fonts kernel.Read[FontLibrary]
 	list  *commandList
+	// narrowing is what a narrowed list gives every entry recorded into it,
+	// absent for the list a task is given.
+	narrowing m.Maybe[NarrowOptions]
 }
 
 // Declare declares CommandList's locks, gives the task being registered a
@@ -54,30 +61,64 @@ func (CommandList) Declare(access *kernel.Access) CommandList {
 	return CommandList{state: state, fonts: access.Read[FontLibrary](), list: state.Get().addCommandList()}
 }
 
+// Narrowed answers a command list that records into this one as options
+// narrow it: each entry recorded into it takes options' Layer and Order in
+// place of its own, and its Clip intersected with options', a zero Clip of
+// either meaning none, so an entry draws nothing where the two do not
+// overlap. Its entries are this list's, in the order recorded among those
+// recorded into it, and are inspected as narrowed. A narrowed list narrowed
+// again takes the later options' Layer and Order, zero as any other value
+// does, so a caller narrowing the clip alone gives them too, and keeps its
+// entries within both clips. Entries of one narrowed list are of one sort
+// key, so they draw in the order recorded unless their layer is in
+// Config.RegroupedLayers, which may regroup them by batch. SetCamera on a
+// narrowed list panics. It is valid only while the list it narrows is.
+func (l CommandList) Narrowed(options NarrowOptions) CommandList {
+	// A list not narrowed has the zero options, whose clip holds everything.
+	earlierOptions, _ := l.narrowing.Get()
+	options.Clip = intersectClips(earlierOptions.Clip, options.Clip)
+	l.narrowing = m.Some(options)
+	return l
+}
+
+// NextEntry answers where the next entry recorded into the list will go, in
+// the terms of an InspectedEntry: the place of the command list among the
+// frame's, and the entry's own place in it, in recording order. A narrowed
+// list answers as the list it narrows does, whose entries it shares, so the
+// entries a caller records between two calls take the places from the first
+// answer up to the second, with those of any other job of the task recording
+// meanwhile. A camera set, and a call that records nothing, take no place.
+// Outside the frame nothing is recorded, so what it answers names no entry.
+func (l CommandList) NextEntry() (commandListIndex, indexInCommandList int) {
+	l.list.mutex.Lock()
+	defer l.list.mutex.Unlock()
+	return l.list.index, len(l.list.entries)
+}
+
 // DrawShape records shape into the task's command list for the frame being
 // recorded. Outside the frame, it is refused and reported once for the task.
 func (l CommandList) DrawShape(shape Shape) {
-	l.list.record(l.state.Get(), EntryKindShape, &l.list.shapes, nil, nil, shape)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindShape, &l.list.shapes, nil, nil, shape)
 }
 
 // DrawShapeWith records shape into the task's command list for the frame
 // being recorded, as DrawShape does, giving its material argument, of the
 // type the material declares with ArgumentOf.
 func (l CommandList) DrawShapeWith[T any](shape Shape, argument T) {
-	l.list.record(l.state.Get(), EntryKindShape, &l.list.shapes, reflect.TypeFor[T](), castToBytes(unsafe.Slice(&argument, 1)), shape)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindShape, &l.list.shapes, reflect.TypeFor[T](), castToBytes(unsafe.Slice(&argument, 1)), shape)
 }
 
 // DrawSprite records sprite into the task's command list for the frame being
 // recorded. Outside the frame, it is refused and reported once for the task.
 func (l CommandList) DrawSprite(sprite Sprite) {
-	l.list.record(l.state.Get(), EntryKindSprite, &l.list.sprites, nil, nil, sprite)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindSprite, &l.list.sprites, nil, nil, sprite)
 }
 
 // DrawSpriteWith records sprite into the task's command list for the frame
 // being recorded, as DrawSprite does, giving its material argument, of the
 // type the material declares with ArgumentOf.
 func (l CommandList) DrawSpriteWith[T any](sprite Sprite, argument T) {
-	l.list.record(l.state.Get(), EntryKindSprite, &l.list.sprites, reflect.TypeFor[T](), castToBytes(unsafe.Slice(&argument, 1)), sprite)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindSprite, &l.list.sprites, reflect.TypeFor[T](), castToBytes(unsafe.Slice(&argument, 1)), sprite)
 }
 
 // DrawSprites records sprites into the task's command list for the frame
@@ -85,7 +126,7 @@ func (l CommandList) DrawSpriteWith[T any](sprite Sprite, argument T) {
 // an ECS chunk's column goes in as it is. Outside the frame, they are refused
 // and reported once for the task.
 func (l CommandList) DrawSprites(sprites []Sprite) {
-	l.list.record(l.state.Get(), EntryKindSprite, &l.list.sprites, nil, nil, sprites...)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindSprite, &l.list.sprites, nil, nil, sprites...)
 }
 
 // DrawSpritesWith records sprites into the task's command list for the frame
@@ -95,7 +136,7 @@ func (l CommandList) DrawSprites(sprites []Sprite) {
 // lengths are refused, none of them recorded, and reported once for the
 // task as ReportKindSliceLengthsDiffer.
 func (l CommandList) DrawSpritesWith[T any](sprites []Sprite, arguments []T) {
-	l.list.recordWithArguments(l.state.Get(), EntryKindSprite, &l.list.sprites, sprites, arguments)
+	l.list.recordWithArguments(l.state.Get(), l.narrowing, EntryKindSprite, &l.list.sprites, sprites, arguments)
 }
 
 // DrawText records text, a run of text, into the task's command list for the
@@ -154,14 +195,14 @@ func (l CommandList) DrawTrianglesWith[V meshfile.VertexType, T any](options Dra
 // Mesh.File says. Outside the frame, it is refused and reported once for the
 // task.
 func (l CommandList) DrawMesh(mesh Mesh) {
-	l.list.record(l.state.Get(), EntryKindMesh, &l.list.meshes, nil, nil, mesh)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindMesh, &l.list.meshes, nil, nil, mesh)
 }
 
 // DrawMeshWith records mesh into the task's command list for the frame being
 // recorded, as DrawMesh does, giving its material argument, of the type the
 // material declares with ArgumentOf.
 func (l CommandList) DrawMeshWith[T any](mesh Mesh, argument T) {
-	l.list.record(l.state.Get(), EntryKindMesh, &l.list.meshes, reflect.TypeFor[T](), castToBytes(unsafe.Slice(&argument, 1)), mesh)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindMesh, &l.list.meshes, reflect.TypeFor[T](), castToBytes(unsafe.Slice(&argument, 1)), mesh)
 }
 
 // DrawMeshes records meshes into the task's command list for the frame being
@@ -170,7 +211,7 @@ func (l CommandList) DrawMeshWith[T any](mesh Mesh, argument T) {
 // call, is one draw. Outside the frame, they are refused and reported once
 // for the task.
 func (l CommandList) DrawMeshes(meshes []Mesh) {
-	l.list.record(l.state.Get(), EntryKindMesh, &l.list.meshes, nil, nil, meshes...)
+	l.list.record(l.state.Get(), l.narrowing, EntryKindMesh, &l.list.meshes, nil, nil, meshes...)
 }
 
 // DrawMeshesWith records meshes into the task's command list for the frame
@@ -179,7 +220,7 @@ func (l CommandList) DrawMeshes(meshes []Mesh) {
 // are refused, none of them recorded, and reported once for the task as
 // ReportKindSliceLengthsDiffer.
 func (l CommandList) DrawMeshesWith[T any](meshes []Mesh, arguments []T) {
-	l.list.recordWithArguments(l.state.Get(), EntryKindMesh, &l.list.meshes, meshes, arguments)
+	l.list.recordWithArguments(l.state.Get(), l.narrowing, EntryKindMesh, &l.list.meshes, meshes, arguments)
 }
 
 // SetCamera sets camera for the frame being recorded, forgotten once the
@@ -187,12 +228,16 @@ func (l CommandList) DrawMeshesWith[T any](meshes []Mesh, arguments []T) {
 // sets no camera is seen through the default one, which draws only a frame
 // with entries: every layer, into the whole main window, cleared to opaque
 // black, at order 0. Outside the frame, it is refused and reported once for
-// the task. A camera of a sample count other than 0, 1 and 4 panics.
+// the task. A camera of a sample count other than 0, 1 and 4 panics, as
+// SetCamera on a narrowed list does.
 func (l CommandList) SetCamera(camera Camera) {
+	if l.narrowing.Present() {
+		panic("canvas: SetCamera on a narrowed command list: a camera is set on the list the task is given")
+	}
 	if camera.SampleCount > 1 && camera.SampleCount != multisampledCameraSampleCount {
 		panic(fmt.Sprintf("canvas: a camera's SampleCount is 0, 1 or %d, not %d", multisampledCameraSampleCount, camera.SampleCount))
 	}
-	l.list.record(l.state.Get(), 0, &l.list.cameras, nil, nil, camera)
+	l.list.record(l.state.Get(), l.narrowing, 0, &l.list.cameras, nil, nil, camera)
 }
 
 // drawText lays text out for drawing and records it, as DrawText does,
@@ -201,8 +246,9 @@ func (l CommandList) SetCamera(camera Camera) {
 func (l CommandList) drawText(text Text, argumentType reflect.Type, argumentBytes []byte) {
 	list := l.list
 	state := l.state.Get()
+	narrowing := l.narrowing
 	l.fonts.Get().(*fontLibrary).layOutText(text, true, func(text Text, layout TextLayout) {
-		list.recordText(state, argumentType, argumentBytes, laidOutText{text: text, layout: layout})
+		list.recordText(state, narrowing, argumentType, argumentBytes, laidOutText{text: text, layout: layout})
 	})
 }
 
@@ -219,7 +265,7 @@ func (l CommandList) drawTriangles[V meshfile.VertexType](options DrawTrianglesO
 		topology:       render.PrimitiveTopology(triangles.Topology),
 		bounds:         triangles.Bounds,
 	}
-	l.list.recordTriangles(l.state.Get(), argumentType, argumentBytes, recorded, castToBytes(triangles.Vertices), len(triangles.Vertices), triangles.Indices)
+	l.list.recordTriangles(l.state.Get(), l.narrowing, argumentType, argumentBytes, recorded, castToBytes(triangles.Vertices), len(triangles.Vertices), triangles.Indices)
 }
 
 // commandList is a frame's commands as recorded: one task's for the frame
@@ -232,6 +278,9 @@ func (l CommandList) drawTriangles[V meshfile.VertexType](options DrawTrianglesO
 // to end, and the cameras set, in the order set. Two jobs of one task
 // running together share the task's, their calls interleaving.
 type commandList struct {
+	// index is a task's command list's place among the tasks', in
+	// registration order; the frame's has none.
+	index int
 	// outsideFrame is a task's command list's report of an entry recorded or
 	// a camera set outside the frame, slicesDiffer of a bulk call given
 	// parallel slices of different lengths, and boundsMissing of triangles
@@ -261,10 +310,10 @@ type commandList struct {
 // cameras, which are no entries, each giving its material argument, of
 // argumentType, nil for none, its bytes in turn of argumentBytes, unless
 // state has no frame open for entries, which it reports once for the command
-// list, outside the lock.
-func (l *commandList) record[T any](state *drawState, kind EntryKind, records *[]T, argumentType reflect.Type, argumentBytes []byte, recorded ...T) {
+// list, outside the lock. A present narrowing narrows each entry's record.
+func (l *commandList) record[T any](state *drawState, narrowing m.Maybe[NarrowOptions], kind EntryKind, records *[]T, argumentType reflect.Type, argumentBytes []byte, recorded ...T) {
 	l.mutex.Lock()
-	recording := l.appendRecords(state, kind, records, argumentType, argumentBytes, recorded)
+	recording := l.appendRecords(state, narrowing, kind, records, argumentType, argumentBytes, recorded)
 	l.mutex.Unlock()
 	if !recording {
 		state.reporter.reportOnce(l.outsideFrame.Error(), l.outsideFrame)
@@ -275,21 +324,21 @@ func (l *commandList) record[T any](state *drawState, kind EntryKind, records *[
 // giving its material the argument at its index in arguments, a parallel
 // slice, unless the slices' lengths differ, which records none of them and
 // is reported once for the command list.
-func (l *commandList) recordWithArguments[T, A any](state *drawState, kind EntryKind, records *[]T, recorded []T, arguments []A) {
+func (l *commandList) recordWithArguments[T, A any](state *drawState, narrowing m.Maybe[NarrowOptions], kind EntryKind, records *[]T, recorded []T, arguments []A) {
 	if len(recorded) != len(arguments) {
 		state.reporter.reportOnce(l.slicesDiffer.Error(), l.slicesDiffer)
 		return
 	}
-	l.record(state, kind, records, reflect.TypeFor[A](), castToBytes(arguments), recorded...)
+	l.record(state, narrowing, kind, records, reflect.TypeFor[A](), castToBytes(arguments), recorded...)
 }
 
 // recordText records text, a run of text laid out, as record does, giving
 // the material argument of argumentType in argumentBytes, its spans copied
 // into the command list's, so its caller may reuse them once it returns.
-func (l *commandList) recordText(state *drawState, argumentType reflect.Type, argumentBytes []byte, text laidOutText) {
+func (l *commandList) recordText(state *drawState, narrowing m.Maybe[NarrowOptions], argumentType reflect.Type, argumentBytes []byte, text laidOutText) {
 	l.mutex.Lock()
 	text.text.Spans = appendToArena(&l.spans, text.text.Spans)
-	recording := l.appendRecords(state, EntryKindText, &l.texts, argumentType, argumentBytes, []laidOutText{text})
+	recording := l.appendRecords(state, narrowing, EntryKindText, &l.texts, argumentType, argumentBytes, []laidOutText{text})
 	l.mutex.Unlock()
 	if !recording {
 		state.reporter.reportOnce(l.outsideFrame.Error(), l.outsideFrame)
@@ -303,7 +352,7 @@ func (l *commandList) recordText(state *drawState, argumentType reflect.Type, ar
 // while the vertices number at most 65,535, so its caller may reuse them
 // once it returns. Triangles of no vertices record nothing, and those of
 // zero bounds are refused, reported once for the command list.
-func (l *commandList) recordTriangles(state *drawState, argumentType reflect.Type, argumentBytes []byte, triangles recordedTriangles, vertexBytes []byte, vertexCount int, indices []uint32) {
+func (l *commandList) recordTriangles(state *drawState, narrowing m.Maybe[NarrowOptions], argumentType reflect.Type, argumentBytes []byte, triangles recordedTriangles, vertexBytes []byte, vertexCount int, indices []uint32) {
 	if vertexCount == 0 {
 		return
 	}
@@ -326,7 +375,7 @@ func (l *commandList) recordTriangles(state *drawState, argumentType reflect.Typ
 		l.indexBytes = append(l.indexBytes, castToBytes(indices)...)
 	}
 	triangles.indices = slices.Clip(l.indexBytes[indicesStart:])
-	recording := l.appendRecords(state, EntryKindTriangles, &l.triangles, argumentType, argumentBytes, []recordedTriangles{triangles})
+	recording := l.appendRecords(state, narrowing, EntryKindTriangles, &l.triangles, argumentType, argumentBytes, []recordedTriangles{triangles})
 	l.mutex.Unlock()
 	if !recording {
 		state.reporter.reportOnce(l.outsideFrame.Error(), l.outsideFrame)
@@ -335,9 +384,10 @@ func (l *commandList) recordTriangles(state *drawState, argumentType reflect.Typ
 
 // appendRecords is record's work under the command list's lock: it appends
 // recorded to records, and their entries and arguments to the command list's,
-// and answers whether state has a frame open for entries, appending
-// nothing when it has not.
-func (l *commandList) appendRecords[T any](state *drawState, kind EntryKind, records *[]T, argumentType reflect.Type, argumentBytes []byte, recorded []T) bool {
+// narrowing each entry's record when narrowing is present, and answers
+// whether state has a frame open for entries, appending nothing when it has
+// not.
+func (l *commandList) appendRecords[T any](state *drawState, narrowing m.Maybe[NarrowOptions], kind EntryKind, records *[]T, argumentType reflect.Type, argumentBytes []byte, recorded []T) bool {
 	if !state.recording.Load() {
 		return false
 	}
@@ -350,7 +400,34 @@ func (l *commandList) appendRecords[T any](state *drawState, kind EntryKind, rec
 		l.arguments = append(l.arguments, argumentBytes...)
 	}
 	*records = append(*records, recorded...)
+	if options, narrowed := narrowing.Get(); narrowed {
+		l.narrowEntries(l.entries[len(l.entries)-len(recorded):], options)
+	}
 	return true
+}
+
+// narrowEntries narrows, as options say, the record of each of entries, the
+// command list's: the command list's own copy, never its caller's.
+func (l *commandList) narrowEntries(entries []recordedEntry, options NarrowOptions) {
+	for _, recorded := range entries {
+		switch recorded.kind {
+		case EntryKindShape:
+			shape := &l.shapes[recorded.index]
+			options.narrowEntry(&shape.Layer, &shape.Order, &shape.Clip)
+		case EntryKindSprite:
+			sprite := &l.sprites[recorded.index]
+			options.narrowEntry(&sprite.Layer, &sprite.Order, &sprite.Clip)
+		case EntryKindText:
+			text := &l.texts[recorded.index].text
+			options.narrowEntry(&text.Layer, &text.Order, &text.Clip)
+		case EntryKindTriangles:
+			triangles := &l.triangles[recorded.index].options
+			options.narrowEntry(&triangles.Layer, &triangles.Order, &triangles.Clip)
+		case EntryKindMesh:
+			mesh := &l.meshes[recorded.index]
+			options.narrowEntry(&mesh.Layer, &mesh.Order, &mesh.Clip)
+		}
+	}
 }
 
 // appendToArena appends values, such as a run's spans or a mesh's vertex
