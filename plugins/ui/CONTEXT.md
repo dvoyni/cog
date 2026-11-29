@@ -124,6 +124,42 @@ _Avoid_: Event, callback, message
 The loss of a hold without a release, as when its window loses focus.
 _Avoid_: Abort, release
 
+**Focus**:
+The one element in a window that keys and gamepad buttons act on. It is not the window focus, which says which window the keys arrive in.
+_Avoid_: Selection, highlight
+
+**Navigation**:
+Moving focus from one element to another with keys or a gamepad.
+_Avoid_: Traversal
+
+**Dismiss**:
+The player asking to close or leave the part of the interface that holds focus inside it.
+_Avoid_: Back, cancel
+
+**Adjust**:
+A direction that a focused element takes for itself, to change what it shows, instead of letting focus move.
+_Avoid_: Step, nudge
+
+**Text field**:
+An element that shows a string the game holds and lets the player edit it.
+_Avoid_: Text box, input box, text area
+
+**Editing**:
+What a text field is in while what is typed goes into it. A field can have focus without being edited.
+_Avoid_: Typing mode, active
+
+**Caret**:
+The place in a field's text where what is typed goes.
+_Avoid_: Cursor, which is the pointer's shape
+
+**Selection**:
+The stretch of a field's text that what is typed replaces.
+_Avoid_: Highlight
+
+**Submit**:
+The player saying that a field's text is finished.
+_Avoid_: Commit, confirm
+
 **Inspection**:
 The trees of one drawn frame written down, asked for ahead of it: what each element was declared as and what layout resolved it to, and ui's reports.
 _Avoid_: Snapshot, layout dump

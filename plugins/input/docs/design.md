@@ -8,7 +8,9 @@ gogpu plugin fills the keyboard and mouse, and the
 alone for all three.
 
 Status: decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979),
-not built. Keys, text, the pointer and scroll are built inside platform today and
+with the keyboard gamepad and OK and cancel added in
+[ui: focus and navigation](https://github.com/dvoyni/cog/issues/987), and not
+built. Keys, text, the pointer and scroll are built inside platform today and
 move here as [platform's design](../../platform/docs/design.md) describes them
 under *Input* and *Folding*. This document says what input is and what changes
 with the move. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
@@ -32,6 +34,7 @@ with the move. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
+| `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game. |
 | `Change` | value | One raw change a socket reports, pointer-free. |
 | `Tasks` | resource | `ProcessInput`. |
 | `ProcessInput` | pinned task | Collects the changes, folds them and publishes the events. |
@@ -78,6 +81,34 @@ with the move. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   mouse. A gamepad's names the focused window, as every key event does, zero in
   a run with no window, and carries no modifiers, label or position. No gamepad
   button repeats.
+- **OK and cancel are keys of their own.** `KeyGamepadOK` and `KeyGamepadCancel`
+  are held along with the button that means yes or no on that gamepad: East and
+  South on a Switch gamepad, South and East on every other. So a game binds them
+  where it means yes or no, and a positional key where it means a place, and one
+  binding covers a Switch and an Xbox gamepad at once. One press of such a
+  button is two keys, so a screen that lists every pressed key sees both.
+
+## The keyboard gamepad
+
+A keyboard that plays as a gamepad does, so a game, and ui, bind gamepad buttons
+alone.
+
+- **input presents it.** The game writes `KeyboardGamepad`, a map from keys to
+  gamepad buttons and stick directions, one key to one of either. While the map
+  holds anything, a gamepad of the type keyboard is connected, and presses those
+  as the keys go down.
+- **It adds no delay:** input presses its buttons in the run that folds the keys.
+  v1's keyboard gamepad was fed by the game itself, which here would bring every
+  press one run late.
+- **Its OK is South** and its cancel East.
+- **The keys are still keys:** each publishes its own `KeyEvent` too.
+- **Rebinding is a write to the map.**
+- **Typing holds it off in part.** While ui says a text field is being edited,
+  writing `KeyboardGamepad`, the keys that type or edit press nothing, for the
+  game as for ui: those that produce a character, Space, Enter, Backspace,
+  Delete, the arrows, Home and End. The rest, Escape and Tab among them, still
+  do. A button such a key was holding is released as editing starts.
+  ([ui: text fields](https://github.com/dvoyni/cog/issues/988))
 
 ## Gamepads
 
@@ -98,7 +129,8 @@ with the move. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   `float32`s with no dead zone, which is the game's to choose. A trigger is both
   an axis and a button.
 - **`GamepadType`** says what is printed on the buttons: Xbox, PlayStation,
-  Switch, Steam Deck or unknown.
+  Switch, Steam Deck, keyboard or unknown. Keyboard is the keyboard gamepad's
+  alone, whose button hints are the game's mapped keys.
 - **`State` answers:** `Gamepads`, `IsGamepadConnected`, `GamepadName`,
   `GamepadType`, `IsGamepadHeld`, `GamepadJustPressed`, `GamepadJustReleased`
   and `GamepadAxis`. Given the zero `Gamepad`, connected is whether any is, the
