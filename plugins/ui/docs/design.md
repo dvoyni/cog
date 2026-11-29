@@ -271,8 +271,10 @@ column. A child with no baseline in a row aligned on baselines is centred.
 
 On the main axis `AlignStretch` is a stretch weight of 1 for each child with no
 size set there, exact or relative, and no weight of its own. What has no room to
-spare lies at the start, under every alignment. A value that is none of the
-seven panics.
+spare lies at the start, under every alignment, except an element that ignores
+layout: it is centred or end-aligned on its parent even when it is the larger of
+the two, so a tooltip wider than its button stays centred under it. A value that
+is none of the seven panics.
 
 ### The passes
 

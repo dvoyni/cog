@@ -238,13 +238,18 @@ func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignmen
 // offsetAcross is how far from the start of a room declared lies, its length
 // being final, along an axis along which it shares the room with no sibling: by
 // its edges and pivots, or else by its alignment. Aligned with no room to spare
-// it lies at the start.
+// it lies at the start, unless it ignores layout: then it is centred or put at
+// the end however large it is.
 func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float32) float32 {
 	if offset, ok := declared.placementAlong(axis).offsetIn(room, declared.size[axis]).Get(); ok {
 		return offset
 	}
+	freeRoom := room - declared.size[axis]
+	if !declared.ignoresLayout {
+		freeRoom = max(freeRoom, 0)
+	}
 	// Across, an element lies as a line of one would.
-	leadingRoom, _ := declared.alignmentAcross(axis).spreadRoom(max(room-declared.size[axis], 0), 1)
+	leadingRoom, _ := declared.alignmentAcross(axis).spreadRoom(freeRoom, 1)
 	return roundDown(leadingRoom)
 }
 

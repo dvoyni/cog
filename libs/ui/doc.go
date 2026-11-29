@@ -47,7 +47,8 @@
 // instead: an edge decides its axis, one edge never narrows the element, and
 // two opposite edges give it the size between them unless one is set. Fill sets
 // all four to a share of zero. IgnoreLayout takes an element out of its parent's
-// layout and places it so in the parent's whole box, whatever the parent.
+// layout and places it so in the parent's whole box, whatever the parent, where
+// it is centred or put at the end even when it is the larger of the two.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.

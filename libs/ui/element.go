@@ -526,6 +526,8 @@ func (element Element[I, M, D, T]) Fill() Element[I, M, D, T] {
 // among its siblings and no gap, and gives the parent no size and no minimum. It
 // is placed against the parent's whole box, padding included, by its edges, and
 // along an axis with none by its alignment, there being no main axis for it.
+// Centring and the end hold even where it is larger than that box, so a tooltip
+// wider than its button can stay centred on it, sticking out on both sides.
 // Every share it takes of its parent is of that whole box.
 //
 // Neither its parent nor, for a root, the screen stretches or shrinks it:
@@ -541,8 +543,9 @@ func (element Element[I, M, D, T]) IgnoreLayout() Element[I, M, D, T] {
 // vertical, in an overlay, and on the screen for a root. Along a horizontal it
 // is ignored, the horizontal's own alignment spreading the whole line. For an
 // element that ignores layout it applies in any parent, in the parent's whole
-// box, where AlignStretch does nothing. Where an edge or a left pivot places the
-// element, it is ignored. An unknown alignment panics.
+// box, even one smaller than the element, and AlignStretch does nothing there.
+// Where an edge or a left pivot places the element, it is ignored. An unknown
+// alignment panics.
 func (element Element[I, M, D, T]) AlignX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()
@@ -564,8 +567,8 @@ func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, 
 // the room it has to spare, AlignStart unless set. A horizontal spreads its
 // whole line by it, and any other element aligns each child by it, one with an
 // AlignX of its own aside, or placed by an edge or a left pivot. A child that
-// ignores layout is aligned by it on its own, whatever the element. An unknown
-// alignment panics.
+// ignores layout is aligned by it on its own, whatever the element, and even
+// where the child is the larger of the two. An unknown alignment panics.
 func (element Element[I, M, D, T]) ChildrenAlignmentX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()

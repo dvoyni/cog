@@ -519,18 +519,41 @@ func TestAnElementThatIgnoresLayoutIsAlignedOnAnAxisWithNoEdge(t *testing.T) {
 	}, extentFromRectX)
 }
 
-// As every aligned element with no room to spare, one larger than its parent
-// lies at the start; a pivot is what centres it there.
-func TestAnElementThatIgnoresLayoutAndIsLargerThanItsParent(t *testing.T) {
+// What ignores layout is centred or put at the end even where it is larger than
+// its parent, beside a child in the layout that lies at the start there.
+func TestAnElementThatIgnoresLayoutIsAlignedEvenWhenLargerThanItsParent(t *testing.T) {
+	cases := []extentCase{
+		{ui.AlignStart, []extent{{0, 201}, {0, 201}}},
+		{ui.AlignCenter, []extent{{-51, 201}, {0, 201}}},
+		{ui.AlignEnd, []extent{{-101, 201}, {0, 201}}},
+		{ui.AlignStretch, []extent{{0, 201}, {0, 201}}},
+		{ui.AlignSpaceBetween, []extent{{0, 201}, {0, 201}}},
+		{ui.AlignSpaceAround, []extent{{-51, 201}, {0, 201}}},
+		{ui.AlignBaseline, []extent{{-51, 201}, {0, 201}}},
+	}
+	expectExtents(t, cases, func(tree *tree, alignment ui.Alignment) {
+		tree.Add(0, tree.Overlay(
+			declareBox(tree, 1, 201, 10).IgnoreLayout(),
+			declareBox(tree, 2, 201, 10).ShrinkX(0),
+		).Width(100).ChildrenAlignmentX(alignment))
+	}, extentFromRectX)
+}
+
+// A tooltip with no edge across takes its anchor's alignment, so one wider than
+// a button that centres its children is centred under it.
+func TestATooltipWiderThanItsAnchorIsCentredUnderIt(t *testing.T) {
 	tree := newTree()
-	tree.Add(0, tree.NewElement().Width(100).Height(30).Children(
-		declareBox(tree, 1, 200, 10).IgnoreLayout().AlignX(ui.AlignCenter),
-		declareBox(tree, 2, 200, 10).IgnoreLayout().LeftRel(0.5).PivotLeftRel(0.5).TopRel(1),
-	))
+	tree.Add(0, tree.Vertical(
+		declareBox(tree, 1, 40, 20),
+		declareBox(tree, 2, 100, 10).IgnoreLayout().TopRel(1),
+		declareBox(tree, 3, 10, 50).IgnoreLayout().AlignY(ui.AlignEnd),
+	).Width(60).ChildrenAlignmentX(ui.AlignCenter).Left(100))
+	tree.Add(0, declareBox(tree, 4, 900, 700).IgnoreLayout().AlignX(ui.AlignCenter).AlignY(ui.AlignEnd))
 	tree.LayOut(screen)
 
-	expectRect(t, tree, 1, m.Rect{Width: 200, Height: 10})
-	expectRect(t, tree, 2, m.Rect{X: -50, Y: 30, Width: 200, Height: 10})
+	expectRect(t, tree, 2, m.Rect{X: 80, Y: 20, Width: 100, Height: 10})
+	expectRect(t, tree, 3, m.Rect{X: 125, Y: -30, Width: 10, Height: 50})
+	expectRect(t, tree, 4, m.Rect{X: -50, Y: -100, Width: 900, Height: 700})
 }
 
 // Shares are of the parent's whole box, padding and all, and count while the

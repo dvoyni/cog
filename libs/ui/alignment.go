@@ -10,7 +10,9 @@ import "fmt"
 // screen for its roots, and every parent for a child that ignores layout. An
 // edge or a pivot that places an element along an axis does so instead.
 //
-// What has no room to spare lies at the start.
+// What has no room to spare lies at the start. An element that ignores layout is
+// the exception: it is centred or put at the end of its parent even where it is
+// the larger of the two.
 type Alignment uint8
 
 const (
@@ -58,7 +60,8 @@ func (alignment Alignment) requireKnown() {
 
 // spreadRoom answers, for childCount children of a line with freeRoom to spare
 // along it, the room before the first and what is put between one child and the
-// next, beside their gap. An element lies across as a line of one does.
+// next, beside their gap. An element lies across as a line of one does, its
+// freeRoom below zero where it ignores layout and is larger than its room.
 func (alignment Alignment) spreadRoom(
 	freeRoom float32, childCount int,
 ) (leadingRoom, roomBetween float32) {
