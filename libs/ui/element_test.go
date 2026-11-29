@@ -103,6 +103,23 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"GapX":               func(given element) { given.GapX(1) },
 		"GapY":               func(given element) { given.GapY(1) },
 		"Children":           func(given element) { given.Children() },
+		"WidthRel":           func(given element) { given.WidthRel(1) },
+		"HeightRel":          func(given element) { given.HeightRel(1) },
+		"MinWidthRel":        func(given element) { given.MinWidthRel(1) },
+		"MinHeightRel":       func(given element) { given.MinHeightRel(1) },
+		"MaxWidthRel":        func(given element) { given.MaxWidthRel(1) },
+		"MaxHeightRel":       func(given element) { given.MaxHeightRel(1) },
+		"PaddingRel":         func(given element) { given.PaddingRel(1) },
+		"PaddingTopRel":      func(given element) { given.PaddingTopRel(1) },
+		"PaddingRightRel":    func(given element) { given.PaddingRightRel(1) },
+		"PaddingBottomRel":   func(given element) { given.PaddingBottomRel(1) },
+		"PaddingLeftRel":     func(given element) { given.PaddingLeftRel(1) },
+		"GapXRel":            func(given element) { given.GapXRel(1) },
+		"GapYRel":            func(given element) { given.GapYRel(1) },
+		"AlignX":             func(given element) { given.AlignX(ui.AlignStart) },
+		"AlignY":             func(given element) { given.AlignY(ui.AlignStart) },
+		"ChildrenAlignmentX": func(given element) { given.ChildrenAlignmentX(ui.AlignStart) },
+		"ChildrenAlignmentY": func(given element) { given.ChildrenAlignmentY(ui.AlignStart) },
 	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {

@@ -130,9 +130,9 @@ type rowCase struct {
 	want     []float32
 }
 
-// expectRowWidths lays out each case's row and fails t unless its children get
-// the widths wanted.
-func expectRowWidths(t *testing.T, cases []rowCase) {
+// expectRowWidths lays out each case's row, set up further by set, and fails t
+// unless its children get the widths wanted.
+func expectRowWidths(t *testing.T, cases []rowCase, set ...func(row element)) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
@@ -140,7 +140,11 @@ func expectRowWidths(t *testing.T, cases []rowCase) {
 			for index, child := range children {
 				child.ID(gameID(index))
 			}
-			tree.Add(0, tree.Horizontal(children...).Width(test.width))
+			row := tree.Horizontal(children...).Width(test.width)
+			for _, setRow := range set {
+				setRow(row)
+			}
+			tree.Add(0, row)
 			tree.LayOut(screen)
 
 			widths := make([]float32, len(children))

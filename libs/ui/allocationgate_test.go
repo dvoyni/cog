@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
 )
 
 // gateRowCount is how many rows the gate's screen lists, enough for its
@@ -19,8 +20,8 @@ const gateMeasuredRunCount = 10
 // declareGateScreen declares a screen through every constructor and setter: a
 // header over a list of rows added in a loop, more of them than it has room
 // for, a footer whose children stretch and shrink into thirds and parts of
-// units, an overlay on another layer, and the zero Element as a child and a
-// root.
+// units, an overlay on another layer, a bar of relative sizes aligned every
+// way, and the zero Element as a child and a root.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -47,12 +48,25 @@ func declareGateScreen(tree *tree) {
 		).Width(100).Height(8),
 	).Width(320).Height(480).Padding(8, 10).GapY(4), element{})
 	tree.Add(1000, tree.Overlay(tree.Overlay().ID(2).Width(10).Height(10)).Padding(1, 2, 3))
+	tree.Add(1001, tree.Horizontal(
+		tree.NewElement().ID(9).Width(30).WidthRel(0.25).Height(10).AlignY(ui.AlignEnd),
+		tree.NewElement().ID(10).MinWidth(5).MinWidthRel(0.1).MaxWidth(90).MaxWidthRel(0.2).
+			HeightRel(0.5).MinHeightRel(0.1).MaxHeightRel(0.9),
+		tree.Vertical(
+			tree.NewElement().Width(10).Height(5).AlignX(ui.AlignEnd),
+			tree.NewElement().ID(11).Width(10).Height(5).AlignX(ui.AlignBaseline),
+		).GapY(1).GapYRel(0.1).ChildrenAlignmentX(ui.AlignCenter).ChildrenAlignmentY(ui.AlignSpaceAround),
+		tree.Vertical(tree.NewElement().ID(12)).ChildrenAlignmentY(ui.AlignStretch),
+	).Width(200).Height(40).PaddingRel(0.05, 0.02).
+		PaddingTopRel(0.1).PaddingRightRel(0.01).PaddingBottomRel(0.1).PaddingLeftRel(0.01).
+		GapX(2).GapXRel(0.05).ChildrenAlignmentX(ui.AlignSpaceBetween).ChildrenAlignmentY(ui.AlignStretch).
+		AlignX(ui.AlignCenter).AlignY(ui.AlignEnd))
 }
 
 func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
-	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8}
+	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 	for row := range gameID(gateRowCount) {
 		ids = append(ids, 100+row)
 	}

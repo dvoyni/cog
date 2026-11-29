@@ -137,7 +137,7 @@ func (line *line) roundSizes() {
 	var lostTotal float64
 	for index := range line.items {
 		item := &line.items[index]
-		wholeSize := float32(math.Floor(float64(item.size) + roundingTolerance))
+		wholeSize := roundDown(item.size)
 		item.lostFraction = item.size - wholeSize
 		item.size = wholeSize
 		lostTotal += float64(item.lostFraction)

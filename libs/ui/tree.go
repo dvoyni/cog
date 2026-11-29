@@ -54,25 +54,26 @@ func NewTree[I comparable, M, D, T any](elementCount int) *Tree[I, M, D, T] {
 }
 
 // NewElement declares an empty element, to be set up by its setters. Its
-// children, if given any, all lie at the top left of its content box.
+// children, if given any, each lie at the top left of its content box unless
+// aligned otherwise.
 func (tree *Tree[I, M, D, T]) NewElement() Element[I, M, D, T] {
 	return tree.declare(layoutNone)
 }
 
-// Overlay declares an element whose children all lie at the top left of its
-// content box, a later one over an earlier.
+// Overlay declares an element whose children each lie at the top left of its
+// content box unless aligned otherwise, a later one over an earlier.
 func (tree *Tree[I, M, D, T]) Overlay(children ...Element[I, M, D, T]) Element[I, M, D, T] {
 	return tree.declare(layoutNone).Children(children...)
 }
 
 // Horizontal declares an element that places its children from left to right,
-// GapX apart.
+// GapX apart, spread along it by ChildrenAlignmentX.
 func (tree *Tree[I, M, D, T]) Horizontal(children ...Element[I, M, D, T]) Element[I, M, D, T] {
 	return tree.declare(layoutHorizontal).Children(children...)
 }
 
 // Vertical declares an element that places its children from top to bottom,
-// GapY apart.
+// GapY apart, spread along it by ChildrenAlignmentY.
 func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[I, M, D, T] {
 	return tree.declare(layoutVertical).Children(children...)
 }
@@ -108,24 +109,31 @@ func (tree *Tree[I, M, D, T]) Reset() {
 }
 
 // LayOut gives every root, and every element inside one, its rectangle on
-// screen, in the screen's units: each root lies at the screen's top left, and
-// the screen holds it as an overlay's content box holds a child, so a root is
-// shrunk to fit it, and one that stretches fills it.
+// screen, in the screen's units: the screen holds a root as an overlay's content
+// box holds a child, so a root lies at its top left unless aligned otherwise, is
+// shrunk to fit it, fills it where it stretches, and takes its shares of it.
 //
 // An element's size along an axis is the one set on it, or else what its
 // children give, within its minimum and maximum. A parent is sized from its
-// children's sizes as they are before any is stretched or shrunk into it. A
-// horizontal does that along its width among all its children at once, a
-// vertical along its height, and every other parent child by child. Every size
-// is a whole number: what is set is rounded up, and the sizes along a
-// horizontal or vertical are rounded together.
+// children's exact sizes as they are before any is stretched or shrunk into it,
+// and then gives each child its share of it, where one is set: it is not sized
+// again. A share counts while the parent is sized too only where the parent's
+// size along the axis is a number set on it, or a share of one, the screen's
+// being set. A horizontal stretches and shrinks along its width among all its
+// children at once, a vertical along its height, and every other parent child
+// by child. Every size is a whole number: what is set is rounded up, as a share
+// is, and the sizes along a horizontal or vertical are rounded together.
 func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
+	screenSize := [2]m.Maybe[float32]{m.Some(screen.Width), m.Some(screen.Height)}
 	for _, root := range tree.roots {
-		root.measureWidths()
+		root.measureWidths(screenSize)
 		root.sizeAcross(axisX, screen.Width)
 		root.layOutWidths()
 		root.sizeAcross(axisY, screen.Height)
-		root.position = [2]float32{screen.X, screen.Y}
+		root.position = [2]float32{
+			screen.X + root.offsetAcross(axisX, screen.Width),
+			screen.Y + root.offsetAcross(axisY, screen.Height),
+		}
 		root.layOutHeights()
 	}
 }
