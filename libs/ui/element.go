@@ -32,7 +32,8 @@ func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
 
 // Children adds children after those the element has, in their order. A
 // horizontal element places them from left to right, a vertical one from top to
-// bottom, and any other all at the top left of its content box.
+// bottom, and any other each at the top left of its content box, where their
+// alignment does not say otherwise.
 //
 // Each child takes its one place: one that has a parent or is a root panics, as
 // do one of another tree, one from before the tree's last Reset, the element
@@ -50,15 +51,15 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 // and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinWidth and MaxWidth, but
-// the element can still end up another width: shrinking, on unless ShrinkX
-// turns it off, fits it into its parent, and StretchX grows it along a
-// horizontal.
+// the element can still end up another width: WidthRel replaces it once the
+// parent is sized, shrinking, on unless ShrinkX turns it off, fits it into its
+// parent, and StretchX grows it along a horizontal.
 //
 // Without one the element is as wide as its children give: side by side with
 // their gaps in a horizontal, the widest of them in any other element, and its
 // left and right padding with that.
 func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorSize[axisX] = m.Some(value)
+	element.requireCurrent().authorSize[axisX].exact = m.Some(value)
 	return element
 }
 
@@ -67,55 +68,118 @@ func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 // number, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinHeight and MaxHeight,
-// but the element can still end up another height: shrinking, on unless ShrinkY
-// turns it off, fits it into its parent, and StretchY grows it along a
-// vertical.
+// but the element can still end up another height: HeightRel replaces it once
+// the parent is sized, shrinking, on unless ShrinkY turns it off, fits it into
+// its parent, and StretchY grows it along a vertical.
 //
 // Without one the element is as tall as its children give: one under another
 // with their gaps in a vertical, the tallest of them in any other element, and
 // its top and bottom padding with that.
 func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorSize[axisY] = m.Some(value)
+	element.requireCurrent().authorSize[axisY].exact = m.Some(value)
+	return element
+}
+
+// WidthRel sets the element's width as a share of its parent's content box, or
+// of the screen for a root, 0.5 being half of it. A share below zero is zero.
+//
+// It replaces the width once the parent is sized. The parent is sized from the
+// width Width set, or else from what the element's children give, and is not
+// sized again. Where the parent's width is itself a number set on it, the share
+// counts while the parent is sized too.
+//
+// Shrinking, on unless ShrinkX turns it off, keeps the element within its
+// parent as it does any other, so a share above 1 is cut to the parent's room
+// without ShrinkX(0).
+func (element Element[I, M, D, T]) WidthRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().authorSize[axisX].share = m.Some(share)
+	return element
+}
+
+// HeightRel sets the element's height as a share of its parent's content box,
+// as WidthRel does its width.
+func (element Element[I, M, D, T]) HeightRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().authorSize[axisY].share = m.Some(share)
 	return element
 }
 
 // MinWidth sets the least the element is wide, in the screen's units, its
 // padding included, rounded up and not below zero. Shrinking stops there. It
-// beats MaxWidth and a smaller Width.
+// beats MaxWidth and a smaller Width. MinWidthRel applies beside it.
 //
-// Without one the minimum is what the children's minimums give, with the gaps
-// and padding, and no more than Width or MaxWidth.
+// Without either the minimum is what the children's minimums give, with the
+// gaps and padding, and no more than the width or the maximum.
 func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMinimum[axisX] = m.Some(value)
+	element.requireCurrent().authorMinimum[axisX].exact = m.Some(value)
 	return element
 }
 
 // MinHeight sets the least the element is tall, in the screen's units, its
 // padding included, rounded up and not below zero. Shrinking stops there. It
-// beats MaxHeight and a smaller Height.
+// beats MaxHeight and a smaller Height. MinHeightRel applies beside it.
 //
-// Without one the minimum is what the children's minimums give, with the gaps
-// and padding, and no more than Height or MaxHeight.
+// Without either the minimum is what the children's minimums give, with the
+// gaps and padding, and no more than the height or the maximum.
 func (element Element[I, M, D, T]) MinHeight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMinimum[axisY] = m.Some(value)
+	element.requireCurrent().authorMinimum[axisY].exact = m.Some(value)
 	return element
 }
 
 // MaxWidth sets the most the element is wide, in the screen's units, its
 // padding included, rounded up and not below zero. Neither Width, the children
-// nor stretching take it past, and MinWidth beats it. Without one there is no
-// most.
+// nor stretching take it past, and a minimum beats it. MaxWidthRel applies
+// beside it, and without either there is no most.
 func (element Element[I, M, D, T]) MaxWidth(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMaximum[axisX] = m.Some(value)
+	element.requireCurrent().authorMaximum[axisX].exact = m.Some(value)
 	return element
 }
 
 // MaxHeight sets the most the element is tall, in the screen's units, its
 // padding included, rounded up and not below zero. Neither Height, the children
-// nor stretching take it past, and MinHeight beats it. Without one there is no
-// most.
+// nor stretching take it past, and a minimum beats it. MaxHeightRel applies
+// beside it, and without either there is no most.
 func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMaximum[axisY] = m.Some(value)
+	element.requireCurrent().authorMaximum[axisY].exact = m.Some(value)
+	return element
+}
+
+// MinWidthRel sets the least the element is wide as a share of its parent's
+// content box, or of the screen for a root, rounded up. It applies beside
+// MinWidth, the larger of the two winning, and beats a maximum as MinWidth
+// does.
+//
+// It holds the element once the parent is sized. While the parent is sized it
+// counts only where the parent's width is a number set on it: elsewhere the
+// element sizes its parent as though it were not set.
+func (element Element[I, M, D, T]) MinWidthRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMinimum[axisX].share = m.Some(share)
+	return element
+}
+
+// MinHeightRel sets the least the element is tall as a share of its parent's
+// content box, as MinWidthRel does the least it is wide.
+func (element Element[I, M, D, T]) MinHeightRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMinimum[axisY].share = m.Some(share)
+	return element
+}
+
+// MaxWidthRel sets the most the element is wide as a share of its parent's
+// content box, or of the screen for a root, rounded up. It applies beside
+// MaxWidth, the smaller of the two winning.
+//
+// It holds the element once the parent is sized. While the parent is sized it
+// counts only where the parent's width is a number set on it, so an element
+// can widen a parent sized from its children past what it is itself then held
+// to.
+func (element Element[I, M, D, T]) MaxWidthRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMaximum[axisX].share = m.Some(share)
+	return element
+}
+
+// MaxHeightRel sets the most the element is tall as a share of its parent's
+// content box, as MaxWidthRel does the most it is wide.
+func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMaximum[axisY].share = m.Some(share)
 	return element
 }
 
@@ -125,9 +189,9 @@ func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] 
 //
 // In a horizontal, the children that stretch split the spare room by their
 // weights, each growing from the width it has, one its author set among them.
-// In any other parent, and for a root, any weight above zero means on: the
-// element fills its parent's content box, or the screen, unless its author set
-// a width.
+// In any other parent, and for a root, any weight above zero means on, as
+// AlignStretch does: the element fills its parent's content box, or the screen,
+// unless its author set a width, exact or a share.
 func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().stretchWeight[axisX] = weight
 	return element
@@ -178,66 +242,182 @@ func (element Element[I, M, D, T]) IgnoreChildrenSize() Element[I, M, D, T] {
 // side, in one to four values: one for all sides; top and bottom, then left and
 // right; top, left and right, then bottom; or top, right, bottom and left. Any
 // other number of values panics. A side's padding is rounded up to a whole
-// number, and one below zero is zero, whichever call set it.
+// number, and one below zero is zero, whichever call set it. A side's relative
+// padding, as PaddingRel sets, replaces it once the element is sized.
 func (element Element[I, M, D, T]) Padding(values ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
-	if len(values) < 1 || len(values) > 4 {
-		panic(fmt.Sprintf("ui: Padding takes one to four values, given %d", len(values)))
-	}
-	top := values[0]
-	right := top
-	if len(values) > 1 {
-		right = values[1]
-	}
-	bottom := top
-	if len(values) > 2 {
-		bottom = values[2]
-	}
-	left := right
-	if len(values) > 3 {
-		left = values[3]
-	}
-	declared.padding[axisX] = [2]float32{left, right}
-	declared.padding[axisY] = [2]float32{top, bottom}
+	top, right, bottom, left := spreadValuesOverSides("Padding", values)
+	declared.padding[axisY][0].exact = m.Some(top)
+	declared.padding[axisX][1].exact = m.Some(right)
+	declared.padding[axisY][1].exact = m.Some(bottom)
+	declared.padding[axisX][0].exact = m.Some(left)
 	return element
 }
 
 // PaddingTop sets the padding of the top side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingTop(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisY][0] = value
+	element.requireCurrent().padding[axisY][0].exact = m.Some(value)
 	return element
 }
 
 // PaddingRight sets the padding of the right side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingRight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisX][1] = value
+	element.requireCurrent().padding[axisX][1].exact = m.Some(value)
 	return element
 }
 
 // PaddingBottom sets the padding of the bottom side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingBottom(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisY][1] = value
+	element.requireCurrent().padding[axisY][1].exact = m.Some(value)
 	return element
 }
 
 // PaddingLeft sets the padding of the left side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingLeft(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisX][0] = value
+	element.requireCurrent().padding[axisX][0].exact = m.Some(value)
+	return element
+}
+
+// PaddingRel sets the padding of every side as a share of the element's own
+// whole box, the left and right of its width and the top and bottom of its
+// height, in one to four values in the order Padding takes them.
+//
+// It replaces the padding once the element is sized. While the element's parent
+// is sized it is the exact padding that counts, zero where none is set, so a
+// share leaves the content less room, or more, than the element was sized for.
+func (element Element[I, M, D, T]) PaddingRel(shares ...float32) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	top, right, bottom, left := spreadValuesOverSides("PaddingRel", shares)
+	declared.padding[axisY][0].share = m.Some(top)
+	declared.padding[axisX][1].share = m.Some(right)
+	declared.padding[axisY][1].share = m.Some(bottom)
+	declared.padding[axisX][0].share = m.Some(left)
+	return element
+}
+
+// PaddingTopRel sets the padding of the top side alone as a share of the
+// element's height, as PaddingRel does every side.
+func (element Element[I, M, D, T]) PaddingTopRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().padding[axisY][0].share = m.Some(share)
+	return element
+}
+
+// PaddingRightRel sets the padding of the right side alone as a share of the
+// element's width.
+func (element Element[I, M, D, T]) PaddingRightRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().padding[axisX][1].share = m.Some(share)
+	return element
+}
+
+// PaddingBottomRel sets the padding of the bottom side alone as a share of the
+// element's height.
+func (element Element[I, M, D, T]) PaddingBottomRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().padding[axisY][1].share = m.Some(share)
+	return element
+}
+
+// PaddingLeftRel sets the padding of the left side alone as a share of the
+// element's width.
+func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().padding[axisX][0].share = m.Some(share)
 	return element
 }
 
 // GapX sets the room a horizontal element leaves between one child and the
-// next, rounded up to a whole number. It may be negative.
+// next, rounded up to a whole number. It may be negative. GapXRel replaces it
+// once the element is sized.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
-	element.requireCurrent().gap[axisX] = value
+	element.requireCurrent().gap[axisX].exact = m.Some(value)
 	return element
 }
 
 // GapY sets the room a vertical element leaves between one child and the next,
-// rounded up to a whole number. It may be negative.
+// rounded up to a whole number. It may be negative. GapYRel replaces it once
+// the element is sized.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
-	element.requireCurrent().gap[axisY] = value
+	element.requireCurrent().gap[axisY].exact = m.Some(value)
 	return element
+}
+
+// GapXRel sets that room as a share of the width of the element's content box,
+// rounded up. It may be negative.
+//
+// It replaces the gap once the element is sized. While the element's parent is
+// sized it is the exact gap that counts, zero where none is set.
+func (element Element[I, M, D, T]) GapXRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().gap[axisX].share = m.Some(share)
+	return element
+}
+
+// GapYRel sets the room between one child and the next of a vertical element as
+// a share of the height of its content box, as GapXRel does a horizontal's.
+func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().gap[axisY].share = m.Some(share)
+	return element
+}
+
+// AlignX sets where the element sits along the X axis in the room its parent
+// has to spare there, in place of the parent's ChildrenAlignmentX: across a
+// vertical, in an overlay, and on the screen for a root. Along a horizontal it
+// is ignored, the horizontal's own alignment spreading the whole line. An
+// unknown alignment panics.
+func (element Element[I, M, D, T]) AlignX(alignment Alignment) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	alignment.requireKnown()
+	declared.alignment[axisX] = m.Some(alignment)
+	return element
+}
+
+// AlignY sets where the element sits along the Y axis, as AlignX does along the
+// X axis: it is ignored along a vertical.
+func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	alignment.requireKnown()
+	declared.alignment[axisY] = m.Some(alignment)
+	return element
+}
+
+// ChildrenAlignmentX sets where the element's children sit along the X axis in
+// the room it has to spare, AlignStart unless set. A horizontal spreads its
+// whole line by it, and any other element aligns each child by it, one with an
+// AlignX of its own aside. An unknown alignment panics.
+func (element Element[I, M, D, T]) ChildrenAlignmentX(alignment Alignment) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	alignment.requireKnown()
+	declared.childrenAlignment[axisX] = alignment
+	return element
+}
+
+// ChildrenAlignmentY sets where the element's children sit along the Y axis, as
+// ChildrenAlignmentX does along the X axis: a vertical spreads its whole line
+// by it.
+func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	alignment.requireKnown()
+	declared.childrenAlignment[axisY] = alignment
+	return element
+}
+
+// spreadValuesOverSides answers the padding of each side from the one to four
+// values call was given, panicking for any other number of them.
+func spreadValuesOverSides(call string, values []float32) (top, right, bottom, left float32) {
+	if len(values) < 1 || len(values) > 4 {
+		panic(fmt.Sprintf("ui: %s takes one to four values, given %d", call, len(values)))
+	}
+	top = values[0]
+	right = top
+	if len(values) > 1 {
+		right = values[1]
+	}
+	bottom = top
+	if len(values) > 2 {
+		bottom = values[2]
+	}
+	left = right
+	if len(values) > 3 {
+		left = values[3]
+	}
+	return top, right, bottom, left
 }
 
 // requireCurrent answers the element the reference names, panicking for the

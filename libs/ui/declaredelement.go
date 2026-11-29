@@ -18,7 +18,8 @@ const (
 type layout uint8
 
 const (
-	// layoutNone places every child at the top left of the content box.
+	// layoutNone has no main axis: it places each child in the content box by
+	// that child's alignment on both axes.
 	layoutNone layout = iota
 	// layoutHorizontal places children from left to right.
 	layoutHorizontal
@@ -33,8 +34,9 @@ const (
 // Layout is three passes, each one walk of the tree, entering a parent before
 // its children and leaving it after them:
 //
-//   - measureWidths, coming up, finds the width and minimum width each element
-//     sizes its parent with;
+//   - measureWidths records going down what a share counts against before any
+//     size is final, and coming up finds the width and minimum width each
+//     element sizes its parent with;
 //   - layOutWidths gives the final widths going down, and coming up finds the
 //     heights and minimum heights;
 //   - layOutHeights, going down, gives the final heights and the places.
@@ -50,20 +52,31 @@ type declaredElement[I comparable, M, D, T any] struct {
 	nextSibling *declaredElement[I, M, D, T]
 
 	id            m.Maybe[I]
-	authorSize    [2]m.Maybe[float32]
-	authorMinimum [2]m.Maybe[float32]
-	authorMaximum [2]m.Maybe[float32]
+	authorSize    [2]authoredLength
+	authorMinimum [2]authoredLength
+	authorMaximum [2]authoredLength
 	// padding is indexed by axis, then by the start or the end of it.
-	padding       [2][2]float32
-	gap           [2]float32
+	padding       [2][2]authoredLength
+	gap           [2]authoredLength
 	stretchWeight [2]float32
 	shrinkWeight  [2]float32
+	// alignment is the element's own across its parent, and childrenAlignment
+	// the one it gives its children.
+	alignment         [2]m.Maybe[Alignment]
+	childrenAlignment [2]Alignment
 
-	// exactSize is what the element sizes its parent with, and minimumSize and
-	// maximumSize are what it is held within.
+	// containingSize is the length of the parent's content box, or of the screen
+	// for a root, where the parent's size is a number its setters give, which
+	// is known before layout: only there do shares count while the parent is
+	// sized.
+	containingSize [2]m.Maybe[float32]
+	// exactSize is what the element sizes its parent with, and minimumSize the
+	// least it does so with.
 	exactSize   [2]float32
 	minimumSize [2]float32
-	maximumSize [2]float32
+	// contentMinimumSize is the least what the element holds lets it be, with
+	// its padding.
+	contentMinimumSize [2]float32
 	// size and position are the element's rectangle.
 	size     [2]float32
 	position [2]float32
@@ -93,11 +106,23 @@ func (declared *declaredElement[I, M, D, T]) addChild(child *declaredElement[I, 
 	declared.lastChild = child
 }
 
-// measureWidths is the first pass: coming up, it finds the widths declared and
-// everything inside it size their parents with.
-func (declared *declaredElement[I, M, D, T]) measureWidths() {
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		child.measureWidths()
+// measureWidths is the first pass: going down, it records which of the lengths
+// that declared and everything inside it take shares of are known before
+// layout, and coming up it finds the widths they size their parents with.
+// containingSize is declared's own.
+func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.Maybe[float32]) {
+	declared.containingSize = containingSize
+	if declared.firstChild != nil {
+		var contentBoxSize [2]m.Maybe[float32]
+		for _, axis := range [2]axis{axisX, axisY} {
+			if size, ok := declared.sizeBeforeLayout(axis).Get(); ok {
+				start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
+				contentBoxSize[axis] = m.Some(max(size-start-end, 0))
+			}
+		}
+		for child := declared.firstChild; child != nil; child = child.nextSibling {
+			child.measureWidths(contentBoxSize)
+		}
 	}
 	declared.measure(axisX)
 }
@@ -127,18 +152,47 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights() {
 
 // sizeAcross gives declared its length along an axis along which it shares its
 // room with no sibling: a root on the screen, or a child in its parent's
-// content box across the main axis. Stretching fills the room, unless the
-// author set a size, shrinking keeps declared within it, and its minimum and
-// maximum bound both.
+// content box across the main axis. A share is of that room. Stretching, which
+// AlignStretch asks for too, fills it, unless the author set a size, shrinking
+// keeps declared within it, and its minimum and maximum bound both.
 func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32) {
-	size := declared.exactSize[axis]
-	if declared.stretchWeight[axis] > 0 && !declared.authorSize[axis].Present() {
+	authored := declared.authoredSize(axis, m.Some(room))
+	size := authored.Or(declared.exactSize[axis])
+	stretches := declared.stretchWeight[axis] > 0 || declared.alignmentAcross(axis) == AlignStretch
+	if stretches && !authored.Present() {
 		size = max(size, room)
 	}
 	if declared.shrinkWeight[axis] > 0 {
 		size = min(size, room)
 	}
-	declared.size[axis] = m.Clamp(size, declared.minimumSize[axis], declared.maximumSize[axis])
+	minimumSize, maximumSize := declared.limits(axis, m.Some(room), authored)
+	declared.size[axis] = m.Clamp(size, minimumSize, maximumSize)
+}
+
+// alignmentAcross is how declared sits along an axis along which it shares its
+// room with no sibling: by its own alignment, or else the one its parent gives
+// its children, a root having no parent to give it one.
+func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignment {
+	alignment, ok := declared.alignment[axis].Get()
+	if !ok && declared.parent != nil {
+		alignment = declared.parent.childrenAlignment[axis]
+	}
+	switch alignment {
+	case AlignSpaceBetween:
+		return AlignStretch
+	case AlignSpaceAround, AlignBaseline:
+		return AlignCenter
+	}
+	return alignment
+}
+
+// offsetAcross is how far from the start of a room declared lies, its length
+// being final, along an axis along which it shares the room with no sibling.
+// With no room to spare it lies at the start.
+func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float32) float32 {
+	// Across, an element lies as a line of one would.
+	leadingRoom, _ := declared.alignmentAcross(axis).spreadRoom(max(room-declared.size[axis], 0), 1)
+	return roundDown(leadingRoom)
 }
 
 // find answers the first of declared and everything inside it, in the tree's
@@ -166,9 +220,7 @@ func (declared *declaredElement[I, M, D, T]) rect() m.Rect {
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
-// is held within, its children having found theirs. The minimum its author set
-// beats the maximum its author set, which beats the minimum its content gives,
-// and a size its author set beats that minimum too.
+// is held within, its children having found theirs.
 func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	var contentSize, contentMinimumSize float32
 	if !declared.ignoresChildrenSize {
@@ -185,32 +237,88 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 			childCount++
 		}
 		if isMainAxis {
-			gaps := declared.gapAt(axis) * float32(max(childCount-1, 0))
+			gaps := declared.gapAt(axis, m.Maybe[float32]{}) * float32(max(childCount-1, 0))
 			contentSize += gaps
 			contentMinimumSize += gaps
 		}
 	}
-	padding := declared.paddingAt(axis, 0) + declared.paddingAt(axis, 1)
-	exactSize := max(contentSize, 0) + padding
-	minimumSize := max(contentMinimumSize, 0) + padding
+	start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
+	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
 
-	maximumSize := float32(math.Inf(1))
-	if authored, ok := declared.authorMaximum[axis].Get(); ok {
-		maximumSize = max(roundUp(authored), 0)
-	}
-	if authored, ok := declared.authorSize[axis].Get(); ok {
-		exactSize = max(roundUp(authored), 0)
-		minimumSize = min(minimumSize, exactSize)
-	}
-	minimumSize = min(minimumSize, maximumSize)
-	if authored, ok := declared.authorMinimum[axis].Get(); ok {
-		minimumSize = max(roundUp(authored), 0)
-		maximumSize = max(maximumSize, minimumSize)
-	}
-
+	authored := declared.authoredSize(axis, declared.containingSize[axis])
+	exactSize := authored.Or(max(contentSize, 0) + start + end)
+	minimumSize, maximumSize := declared.limits(axis, declared.containingSize[axis], authored)
 	declared.minimumSize[axis] = minimumSize
-	declared.maximumSize[axis] = maximumSize
 	declared.exactSize[axis] = m.Clamp(exactSize, minimumSize, maximumSize)
+}
+
+// authoredSize answers the size the author set along an axis against
+// containingSize, whole and not below zero.
+func (declared *declaredElement[I, M, D, T]) authoredSize(axis axis, containingSize m.Maybe[float32]) m.Maybe[float32] {
+	authored := declared.authorSize[axis].resolve(containingSize)
+	if length, ok := authored.Get(); ok {
+		return m.Some(max(roundUp(length), 0))
+	}
+	return authored
+}
+
+// authoredLimits answers the minimum and maximum the author set along an axis,
+// shares counting where containingSize is known. An exact and a relative one
+// both apply, the tighter winning. The maximum is infinite where none is set.
+func (declared *declaredElement[I, M, D, T]) authoredLimits(
+	axis axis, containingSize m.Maybe[float32],
+) (minimumSize m.Maybe[float32], maximumSize float32) {
+	maximumSize = float32(math.Inf(1))
+	if length, ok := declared.authorMaximum[axis].exact.Get(); ok {
+		maximumSize = max(roundUp(length), 0)
+	}
+	if length, ok := declared.authorMinimum[axis].exact.Get(); ok {
+		minimumSize = m.Some(max(roundUp(length), 0))
+	}
+	containingLength, known := containingSize.Get()
+	if !known {
+		return minimumSize, maximumSize
+	}
+	if share, ok := declared.authorMaximum[axis].share.Get(); ok {
+		maximumSize = min(maximumSize, max(roundUp(share*containingLength), 0))
+	}
+	if share, ok := declared.authorMinimum[axis].share.Get(); ok {
+		minimumSize = m.Some(max(minimumSize.Or(0), roundUp(share*containingLength)))
+	}
+	return minimumSize, maximumSize
+}
+
+// limits answers what declared is held within along an axis, authored being the
+// size its author set there. The minimum its author set beats the maximum its
+// author set, which beats the minimum its content gives, and the size its
+// author set beats that minimum too.
+func (declared *declaredElement[I, M, D, T]) limits(
+	axis axis, containingSize, authored m.Maybe[float32],
+) (minimumSize, maximumSize float32) {
+	authoredMinimum, maximumSize := declared.authoredLimits(axis, containingSize)
+	if length, ok := authoredMinimum.Get(); ok {
+		return length, max(maximumSize, length)
+	}
+	minimumSize = declared.contentMinimumSize[axis]
+	if length, ok := authored.Get(); ok {
+		minimumSize = min(minimumSize, length)
+	}
+	return min(minimumSize, maximumSize), maximumSize
+}
+
+// sizeBeforeLayout is the size declared's setters give it along an axis, where
+// that is known before layout: its exact one, or its share of a containing size
+// known by then, within the limits set the same way.
+func (declared *declaredElement[I, M, D, T]) sizeBeforeLayout(axis axis) m.Maybe[float32] {
+	authored := declared.authoredSize(axis, declared.containingSize[axis])
+	length, ok := authored.Get()
+	if !ok {
+		return authored
+	}
+	// The content's minimum, not found yet, does not count: the size the author
+	// set beats it.
+	minimumSize, maximumSize := declared.limits(axis, declared.containingSize[axis], authored)
+	return m.Some(m.Clamp(length, minimumSize, maximumSize))
 }
 
 // sizeChildren gives each child its length along an axis, declared's own
@@ -219,7 +327,8 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 	if declared.firstChild == nil {
 		return
 	}
-	room := max(declared.size[axis]-declared.paddingAt(axis, 0)-declared.paddingAt(axis, 1), 0)
+	start, end := declared.paddingAlong(axis, m.Some(declared.size[axis]))
+	room := max(declared.size[axis]-start-end, 0)
 	if declared.isMainAxis(axis) {
 		declared.sizeLine(axis, room)
 		return
@@ -235,15 +344,26 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
 	line := &declared.tree.line
 	line.items = line.items[:0]
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		// A share along a line stays unrounded: the line rounds its sizes
+		// together.
+		authored := child.authorSize[axis].resolve(m.Some(room))
+		if length, ok := authored.Get(); ok {
+			authored = m.Some(max(length, 0))
+		}
+		minimumSize, maximumSize := child.limits(axis, m.Some(room), authored)
+		stretchWeight := child.stretchWeight[axis]
+		if stretchWeight <= 0 && declared.childrenAlignment[axis] == AlignStretch && !authored.Present() {
+			stretchWeight = 1
+		}
 		line.items = append(line.items, lineItem{
-			size:          child.exactSize[axis],
-			minimum:       child.minimumSize[axis],
-			maximum:       child.maximumSize[axis],
-			stretchWeight: child.stretchWeight[axis],
+			size:          m.Clamp(authored.Or(child.exactSize[axis]), minimumSize, maximumSize),
+			minimum:       minimumSize,
+			maximum:       maximumSize,
+			stretchWeight: stretchWeight,
 			shrinkWeight:  child.shrinkWeight[axis],
 		})
 	}
-	line.fit(room - declared.gapAt(axis)*float32(max(len(line.items)-1, 0)))
+	line.fit(room - declared.gapAt(axis, m.Some(room))*float32(max(len(line.items)-1, 0)))
 	index := 0
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		child.size[axis] = line.items[index].size
@@ -254,14 +374,44 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
 // placeChildren puts each child at its place along an axis in declared's content
 // box, the sizes of both being final.
 func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
-	isMainAxis := declared.isMainAxis(axis)
-	gap := declared.gapAt(axis)
-	position := declared.position[axis] + declared.paddingAt(axis, 0)
+	if declared.firstChild == nil {
+		return
+	}
+	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
+	start := declared.position[axis] + paddingStart
+	room := max(declared.size[axis]-paddingStart-paddingEnd, 0)
+	if declared.isMainAxis(axis) {
+		declared.placeLine(axis, start, room)
+		return
+	}
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		child.position[axis] = position
-		if isMainAxis {
-			position += child.size[axis] + gap
-		}
+		child.position[axis] = start + child.offsetAcross(axis, room)
+	}
+}
+
+// placeLine puts declared's children one after another along the main axis,
+// from start, their gaps between them, and spreads what room they leave as
+// declared's alignment says.
+func (declared *declaredElement[I, M, D, T]) placeLine(axis axis, start, room float32) {
+	gap := declared.gapAt(axis, m.Some(room))
+	var usedRoom float32
+	childCount := 0
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		usedRoom += child.size[axis]
+		childCount++
+	}
+	usedRoom += gap * float32(childCount-1)
+	freeRoom := max(room-usedRoom, 0)
+	leadingRoom, roomBetween := declared.childrenAlignment[axis].spreadRoom(freeRoom, childCount)
+
+	position := start
+	index := 0
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		// What is spread is rounded down as a whole at each child, so the room
+		// is split into whole units that add up to it.
+		child.position[axis] = position + roundDown(leadingRoom+float32(index)*roomBetween)
+		position += child.size[axis] + gap
+		index++
 	}
 }
 
@@ -271,13 +421,20 @@ func (declared *declaredElement[I, M, D, T]) isMainAxis(axis axis) bool {
 		declared.layout == layoutVertical && axis == axisY
 }
 
-// paddingAt is the padding at the start, side 0, or the end, side 1, of an
-// axis.
-func (declared *declaredElement[I, M, D, T]) paddingAt(axis axis, side int) float32 {
-	return max(roundUp(declared.padding[axis][side]), 0)
+// paddingAlong is the padding at the start and at the end of an axis, a share
+// being of finalLength, the element's own length there. While the element's
+// parent is sized that length is not final, and the exact padding counts.
+func (declared *declaredElement[I, M, D, T]) paddingAlong(
+	axis axis, finalLength m.Maybe[float32],
+) (start, end float32) {
+	start = max(roundUp(declared.padding[axis][0].resolve(finalLength).Or(0)), 0)
+	end = max(roundUp(declared.padding[axis][1].resolve(finalLength).Or(0)), 0)
+	return start, end
 }
 
-// gapAt is the room between one child and the next along an axis.
-func (declared *declaredElement[I, M, D, T]) gapAt(axis axis) float32 {
-	return roundUp(declared.gap[axis])
+// gapAt is the room between one child and the next along an axis, a share being
+// of contentLength, the length of the element's content box there. While the
+// element's parent is sized that length is not final, and the exact gap counts.
+func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Maybe[float32]) float32 {
+	return roundUp(declared.gap[axis].resolve(contentLength).Or(0))
 }

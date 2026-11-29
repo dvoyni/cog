@@ -12,14 +12,20 @@ and [libs/m](../m).
   element with no set size takes its children's, within a minimum and a maximum.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
   shortfall comes from what shrinks, the largest first. Sizes are whole numbers,
-  those along a line rounded together. Relative sizes, alignment, visuals and
-  the rest of [the design](../../plugins/ui/docs/design.md) are not built.
+  those along a line rounded together.
+- **Relative sizes.** Sizes, minimums, maximums, padding and gaps as shares,
+  applied after the parent is sized from exact values.
+- **Alignment.** Start, centre, end, stretch, space between, space around and
+  baseline, set by a parent on each axis and by a child across the main one.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, read
   back by an ID of your own type.
 - **Checked references.** An element given a second parent, or used after its
   tree's reset, panics.
 - **Zero allocations** to declare and lay out an unchanged screen, which the
   tests assert.
+
+Visuals, and so baselines, and the rest of
+[the design](../../plugins/ui/docs/design.md) are not built.
 
 ## Shape
 
@@ -29,7 +35,10 @@ and [libs/m](../m).
 - **`Element`** is a checked reference to one element. Its setters chain:
   `Width`, `Height`, their `Min` and `Max` forms, `StretchX` and `StretchY`,
   `ShrinkX` and `ShrinkY`, `IgnoreChildrenSize`, `Padding` and its side forms,
-  `GapX`, `GapY`, `ID` and `Children`.
+  `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `AlignX`,
+  `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID` and `Children`.
+- **`Alignment`** is what the four alignment calls take: `AlignStart` and the
+  six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer` and
   `NewElement`; `Add` names the roots, `LayOut` places them, `Rect` answers where
   an element landed and `Reset` takes the elements back.

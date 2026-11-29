@@ -9,7 +9,9 @@ out horizontals, verticals, overlays and spacers of set sizes, from
 [ui: declaring and laying out containers of set sizes](https://github.com/dvoyni/cog/issues/1007),
 and sizes them from what they hold, within minimum and maximum, with stretch and
 shrink, from
-[ui: exact sizes from content, minimum, maximum, stretch and shrink](https://github.com/dvoyni/cog/issues/1008);
+[ui: exact sizes from content, minimum, maximum, stretch and shrink](https://github.com/dvoyni/cog/issues/1008),
+and gives them relative sizes and alignment, from
+[ui: relative sizes and alignment](https://github.com/dvoyni/cog/issues/1009);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -235,8 +237,9 @@ Each `Config` field's zero value is its default.
 
 - **Sources.** The author's size is a fourth source beside visual, children and parent, and takes the exact slot. An unset exact size or minimum is the larger of what visual and children give, plus padding.
 - A width or height below zero is zero, as v1's was.
-- **A parent is sized from its children's exact values.** Relative ones apply afterwards, from the parent's size, and the parent is not sized again. Where the parent's size on an axis is its own exact number, a child's relative value on that axis counts while sizing it too.
+- **A parent is sized from its children's exact values.** Relative ones apply afterwards, from the parent's size, and the parent is not sized again. Where the parent's size on an axis is its own exact number, or a share of one, a child's relative value on that axis counts while sizing it too. The screen's size is such a number for a root.
 - Exact and relative are kept apart: `Width(200).WidthRel(0.5)` counts as 200 while the parent is sized, then is half the parent. A relative size replaces the exact one. An exact and a relative minimum both apply, as do two maximums, the tighter winning.
+- A relative size stretches and shrinks as any other, so a share above 1 is cut to its parent's room unless shrink is turned off.
 - The author's minimum beats the author's maximum, which beats the visual's minimum. An author's size beats the content's minimum.
 - **Two opposite relative edges,** `Fill` among them, give the parent nothing but an author's minimum. `WidthRel` and `HeightRel` still count the content's size.
 - **Capped wrapped text** is as wide as its cap, not its longest line: widths are found without reading wrapped lines, and heights after widths.
@@ -263,6 +266,11 @@ the main one. The default is `AlignStart`.
 
 An overlay and a grid have no main axis: both their axes follow the cross-axis
 column. A child with no baseline in a row aligned on baselines is centred.
+
+On the main axis `AlignStretch` is a stretch weight of 1 for each child with no
+size set there, exact or relative, and no weight of its own. What has no room to
+spare lies at the start, under every alignment. A value that is none of the
+seven panics.
 
 ### The passes
 

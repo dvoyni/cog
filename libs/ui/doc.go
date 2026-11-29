@@ -33,10 +33,19 @@
 // what they are too big by comes from those that shrink, which every element
 // does unless told not to, the largest first.
 //
+// A size, a minimum, a maximum, padding and a gap can each be a share too, set
+// by the call's Rel form: of the parent's content box for a size, and of the
+// element's own box for padding and gaps. The parent is sized from exact values
+// first and is not sized again. An exact and a relative size are kept apart: an
+// element of Width(200).WidthRel(0.5) counts as 200 while its parent is sized,
+// then is half the parent. ChildrenAlignmentX and ChildrenAlignmentY, and a
+// child's own AlignX and AlignY across a main axis, place what has room to
+// spare.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far there are no relative sizes, alignment or visuals: the rest of the
-// design is not built.
+// So far there are no visuals, edges, wrapping or input: the rest of the design
+// is not built.
 package ui
