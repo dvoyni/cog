@@ -74,18 +74,20 @@ type drawState struct {
 // addCommandList adds a command list after every one added before it, and
 // answers it.
 func (s *drawState) addCommandList() *commandList {
+	index := len(s.commandLists)
 	added := &commandList{
+		index: index,
 		outsideFrame: Report{
 			Kind: ReportKindRecordedOutsideFrame,
-			Err:  fmt.Errorf("canvas: command list %d recorded an entry or set a camera while no frame is recording", len(s.commandLists)),
+			Err:  fmt.Errorf("canvas: command list %d recorded an entry or set a camera while no frame is recording", index),
 		},
 		slicesDiffer: Report{
 			Kind: ReportKindSliceLengthsDiffer,
-			Err:  fmt.Errorf("canvas: command list %d was given parallel slices of different lengths, of entries and their arguments, and recorded none of them", len(s.commandLists)),
+			Err:  fmt.Errorf("canvas: command list %d was given parallel slices of different lengths, of entries and their arguments, and recorded none of them", index),
 		},
 		boundsMissing: Report{
 			Kind: ReportKindBoundsMissing,
-			Err:  fmt.Errorf("canvas: command list %d was given triangles of zero bounds, and recorded none of them: a mesh needs its bounds given, or it would vanish as its origin left a view", len(s.commandLists)),
+			Err:  fmt.Errorf("canvas: command list %d was given triangles of zero bounds, and recorded none of them: a mesh needs its bounds given, or it would vanish as its origin left a view", index),
 		},
 	}
 	s.commandLists = append(s.commandLists, added)

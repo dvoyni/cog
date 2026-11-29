@@ -167,3 +167,27 @@ func TestASteadyFrameAllocatesNothingOnceWarm(t *testing.T) {
 		})
 	}
 }
+
+func TestASteadyFrameOfEntriesOfANarrowedListAllocatesNothingOnceWarm(t *testing.T) {
+	// The gate's entries of every kind, singly and in bulk, recorded into a
+	// list narrowed twice, between two calls of NextEntry.
+	h := canvastest.NewHarness(t)
+	h.RecordNothing()
+	recording := makeGateRecordings(gateScenario{spriteCount: 32, taskCount: 1, cameraCount: 1})[0]
+	recording.cameras = nil
+	spawnGateHarness(t, h, func(list canvas.CommandList, assets canvas.Assets, frame int) {
+		list.NextEntry()
+		narrowedList := list.Narrowed(canvas.NarrowOptions{Layer: 1, Order: 2, Clip: m.Rect{X: -100, Y: -100, Width: 200, Height: 200}})
+		recording.record(narrowedList.Narrowed(canvas.NarrowOptions{Clip: m.Rect{X: -90, Y: -90, Width: 180, Height: 180}}), assets, frame)
+		list.NextEntry()
+	})
+	for range gateWarmFrameCount {
+		h.Step()
+	}
+
+	allocations := testing.AllocsPerRun(gateMeasuredFrameCount, h.Step)
+
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("a warm frame of a narrowed list's entries allocated %v times, want none", allocations)
+	}
+}

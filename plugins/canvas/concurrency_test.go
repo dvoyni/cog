@@ -19,7 +19,8 @@ import (
 // go test -race, each fails once the guard of shared state its comment
 // names is taken away. Two jobs of one task recording into its command list
 // together are TestTwoJobsOfOneTaskAndOtherTasksRecordTogetherIntoTheFrame,
-// which commandList's mutex keeps apart.
+// which commandList's mutex keeps apart, as it does NextEntry's read from
+// the other job's recording.
 
 // concurrentCount is how many images, runs or files each test's tasks use
 // together in a frame: enough that tasks starting together overlap.

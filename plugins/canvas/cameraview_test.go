@@ -209,6 +209,8 @@ func TestACameraCullsTheEntriesWhoseBoundsMissItsViewOrTheirClipsPartOfIt(t *tes
 		{"a fill inside, its clip outside the view", plain, Shape{Rect: inside, Clip: m.Rect{X: 150, Width: 10, Height: 10}}, false},
 		{"a fill inside, its clip in the view beside it", plain, Shape{Rect: inside, Clip: m.Rect{X: 50, Width: 10, Height: 10}}, false},
 		{"a fill inside, across its clip", plain, Shape{Rect: inside, Clip: m.Rect{Width: 50, Height: 50}}, true},
+		{"a fill inside, its clip of no area", plain, Shape{Rect: inside, Clip: m.Rect{Width: 5}}, false},
+		{"a fill across the view's right edge, its clip beyond it touching it", plain, Shape{Rect: m.Rect{X: 90, Width: 20, Height: 10}, Clip: m.Rect{X: 100, Width: 10, Height: 10}}, false},
 		{"a fill below a turned camera's view, in its bounding box", turned, Shape{Rect: m.Rect{X: -5, Y: 80, Width: 10, Height: 10}}, true},
 		{"a fill below a turned camera's bounding box", turned, Shape{Rect: m.Rect{X: -5, Y: 110, Width: 10, Height: 10}}, false},
 		{"a fill a fifteenth of a unit right of a zoomed view", zoomed, Shape{Rect: m.Rect{X: 33.4, Width: 2, Height: 2}}, false},

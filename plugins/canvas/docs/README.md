@@ -70,6 +70,7 @@ texture a camera draws into.
 | `Handlers` | canvas's handlers, for others to order theirs around. |
 | `FrameEvent` | The frame canvas's users record, published inside each of render's `FrameEvent`s. |
 | `CommandList` | The task parameter a recording task records its entries and sets its cameras through. |
+| `NarrowOptions` | The layer, order and clip a narrowed command list gives every entry. |
 | `Assets` | The task parameter a task reaches canvas's assets and tools through. |
 | `FontLibrary`, `WriteFontLibrary` | The resource of font sets, read under `kernel.Read`, and its writing side, from `ElevateFontLibrary`. |
 | `Targets` | The resource of each target canvas drew into, as it was last drawn. |
@@ -412,6 +413,36 @@ batch, for a UI or particles whose order among themselves does not matter.
 Each kind has a bulk call beside its single one, so an ECS chunk's column goes
 in as it is: `DrawSprites`, `DrawMeshes`, and with arguments
 `DrawSpritesWith` and `DrawMeshesWith`.
+
+### A narrowed command list
+
+A caller that decides where another's drawing goes, as a UI does for each
+visual it draws, hands it a narrowed list. `Narrowed` answers a `CommandList`
+recording into the same list, in which each entry takes the `Layer` and
+`Order` given in place of its own, and has its `Clip` intersected with the one
+given: a zero clip of either still means none, and an entry draws nothing
+where the two do not overlap. Narrowing again takes the later `Layer` and
+`Order`, zero as any other value, and keeps within both clips, so narrowing a
+clip alone means giving the layer and order again. A narrowed list's entries
+are of one sort key, so they draw in the order recorded unless their layer is
+in `Config.RegroupedLayers`. `SetCamera` on a narrowed list panics.
+
+`NextEntry` answers where the next entry recorded will go, as the
+`CommandListIndex` and `IndexInCommandList` an inspected entry carries, so a
+caller can say which entries another recorded:
+
+```go
+// drawVisual has draw record on layer and within box, whatever its entries
+// say, and answers where they went: its command list's index, and in it the
+// first entry's index and the one past its last.
+func drawVisual(list canvas.CommandList, layer int32, box m.Rect, draw func(canvas.CommandList)) (commandListIndex, firstEntryIndex, endEntryIndex int) {
+	narrowedList := list.Narrowed(canvas.NarrowOptions{Layer: layer, Clip: box})
+	commandListIndex, firstEntryIndex = narrowedList.NextEntry()
+	draw(narrowedList)
+	_, endEntryIndex = narrowedList.NextEntry()
+	return commandListIndex, firstEntryIndex, endEntryIndex
+}
+```
 
 ## Shapes
 
@@ -934,8 +965,9 @@ func drawLog(list canvas.CommandList, box m.Rect, lines []string, scroll float32
 ```
 
 Each camera culls the entries whose bounds miss its visible rectangle, or
-their clip's part of it, so an entry no camera sees costs only its
-recording: a game records its whole level and lets canvas cull it.
+their clip's part of it, and those whose clip holds no area of it, so an
+entry no camera sees costs only its recording: a game records its whole level
+and lets canvas cull it.
 
 ## Converting a click
 

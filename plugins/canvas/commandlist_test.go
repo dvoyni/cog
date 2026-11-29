@@ -1,6 +1,7 @@
 package canvas_test
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -117,6 +118,64 @@ func TestTwoJobsOfOneTaskAndOtherTasksRecordTogetherIntoTheFrame(t *testing.T) {
 	}
 }
 
+func TestNextEntryAnswersTheCommandListsPlaceAndTheEntrysThatItsInspectedEntryCarries(t *testing.T) {
+	h := canvastest.NewHarness(t)
+	note := func(places *[][2]int, list canvas.CommandList) {
+		commandListIndex, indexInCommandList := list.NextEntry()
+		*places = append(*places, [2]int{commandListIndex, indexInCommandList})
+	}
+	var places, harnessPlaces [][2]int
+	h.Spawn(nil, nil, &concurrentUser{records: []recordFunc{func(list canvas.CommandList, _ canvas.Assets, _ int) {
+		note(&places, list)
+		// A camera is no entry.
+		list.SetCamera(canvas.Camera{})
+		note(&places, list)
+		list.DrawShape(canvas.Shape{Order: 1})
+		narrowedList := list.Narrowed(canvas.NarrowOptions{})
+		note(&places, narrowedList)
+		narrowedList.DrawSprites([]canvas.Sprite{{}, {}})
+		note(&places, list)
+		narrowedList.DrawText(canvas.Text{String: "a"})
+		note(&places, narrowedList)
+		// Triangles of no vertices record nothing.
+		list.DrawTriangles(canvas.DrawTrianglesOptions{}, canvas.Triangles[canvas.Vertex]{})
+		note(&places, list)
+		list.DrawShape(canvas.Shape{Order: 2})
+		note(&places, list)
+	}}})
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	// Two frames, since each begins its lists anew.
+	for range 2 {
+		h.Record(func(list canvas.CommandList) {
+			note(&harnessPlaces, list)
+			list.DrawShape(canvas.Shape{})
+		})
+		h.Step()
+	}
+
+	// canvastest's list is the first, and the record's the second.
+	wantFrame := [][2]int{{1, 0}, {1, 0}, {1, 1}, {1, 3}, {1, 4}, {1, 4}, {1, 5}}
+	if want := slices.Concat(wantFrame, wantFrame); !slices.Equal(places, want) {
+		t.Errorf("NextEntry answered %v over two frames, want %v", places, want)
+	}
+	if want := [][2]int{{0, 0}, {0, 0}}; !slices.Equal(harnessPlaces, want) {
+		t.Errorf("NextEntry answered the first list %v over two frames, want %v", harnessPlaces, want)
+	}
+	var kinds []canvas.EntryKind
+	for _, entry := range findEntriesInRecordingOrder(h.Frames()[1]) {
+		if entry.CommandListIndex == 1 && entry.IndexInCommandList == len(kinds) {
+			kinds = append(kinds, entry.Kind)
+		}
+	}
+	// The entries recorded between two answers are at the places from the
+	// first up to the second.
+	want := []canvas.EntryKind{canvas.EntryKindShape, canvas.EntryKindSprite, canvas.EntryKindSprite, canvas.EntryKindText, canvas.EntryKindShape}
+	if !slices.Equal(kinds, want) {
+		t.Errorf("the second list's entries at places 0 up are of kinds %v, want %v", kinds, want)
+	}
+}
+
 func TestFrameEventCarriesRendersBeatAndTimingSignals(t *testing.T) {
 	h := canvastest.NewHarness(t)
 	watcher := &frameWatcher{}
@@ -155,6 +214,19 @@ func findDrawnEntries(frame canvas.Inspection) []canvas.InspectedEntry {
 			entries = append(entries, batch.Entries...)
 		}
 	}
+	return entries
+}
+
+// findEntriesInRecordingOrder answers the entries frame drew or culled, each
+// once, in the order recorded: by command list, then by place in it.
+func findEntriesInRecordingOrder(frame canvas.Inspection) []canvas.InspectedEntry {
+	entries := findDrawnEntries(frame)
+	for _, camera := range frame.Cameras {
+		entries = append(entries, camera.Culled...)
+	}
+	slices.SortFunc(entries, func(a, b canvas.InspectedEntry) int {
+		return cmp.Or(cmp.Compare(a.CommandListIndex, b.CommandListIndex), cmp.Compare(a.IndexInCommandList, b.IndexInCommandList))
+	})
 	return entries
 }
 

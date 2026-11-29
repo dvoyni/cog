@@ -337,11 +337,15 @@ func drawUnits(k *kernel.Kernel, e canvas.FrameEvent, list canvas.CommandList, g
 - **Equal keys keep their call order** by default. A layer named in `Config.RegroupedLayers` may regroup its entries of equal keys by batch, for a UI or particles whose order within a key does not matter. v1 never merged entries that were not adjacent.
   - A run of equal keys regroups in the order its batches first appear: the entries of its first entry's batch, then those of the first batch left, each batch's in call order. Runs of different keys never mix.
 - **Bulk calls take parallel slices,** `DrawSprites([]Sprite)` and `DrawSpritesWith([]Sprite, []T)`, and the same for meshes, so an ECS chunk's entry and argument columns go in as they are. The slice's order is the recording order. Slices of different lengths are refused, none of them recorded, and reported once for the command list as `ReportKindSliceLengthsDiffer`.
-- **A command list may be narrowed** ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992), not built). `list.Narrowed(NarrowOptions{Layer, Order, Clip})` answers another `CommandList` that records into the same list.
+- **A command list may be narrowed** ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992)). `list.Narrowed(NarrowOptions{Layer, Order, Clip})` answers another `CommandList` that records into the same list.
   - Its layer and order replace each entry's own. Its clip is intersected with the entry's, and nothing is drawn where the two do not overlap, though a zero clip still means none.
   - Narrowing again composes, and `SetCamera` on a narrowed list panics.
+    - The later call's layer and order win, zero as any other value, and entries keep within the clips of both. So narrowing a narrowed list's clip alone takes giving its layer and order again, which `Narrowed`'s comment says. Keeping the first layer and order was weighed: the later call's would be given and ignored.
+  - An entry is narrowed as it is recorded, in the list's own copy, so a bulk call's slice is left as given, sorting, culling and batching know nothing of narrowing, and an inspected entry shows what was drawn.
+  - Clips that do not overlap, those that only touch among them, leave the entry a clip of no area that is not the zero one, which every camera culls (see *Clips and culling*). Recording no entry was weighed: the inspection would then say nothing of why nothing is on screen.
+  - A narrowed list's entries are of one sort key, so a layer named in `Config.RegroupedLayers` may draw them out of the order recorded, which `Narrowed`'s comment says.
   - ui hands one to each visual it draws.
-- **`list.NextEntry()` answers where the next entry recorded will go** (same ticket, not built), as the command list's index and the entry's index in it, the two figures an inspected entry carries, so a caller can say which entries it recorded.
+- **`list.NextEntry()` answers where the next entry recorded will go** (same ticket), as the command list's index and the entry's index in it, the two figures an inspected entry carries, so a caller can say which entries it recorded. A camera is no entry, and a call that records nothing takes no place. Outside the frame nothing is recorded, so what it answers names no entry.
 
 ### Sprites, transforms and pivots
 
@@ -1028,7 +1032,7 @@ type Converter interface {
   - A sprite's bounds are its transform, size and pivot, grown to a converter's output; a run of text's are its layout box; a shape's are its rectangle.
   - A mesh's bounds, a mesh file's or its triangles', are transformed by its transform into a bounding box.
   - Each grows by its material's `CullMargin`, and by half a pixel-perfect camera's grid, the most a snapped entry moves.
-  - An entry no camera sees costs only its recording, and an entry whose bounds miss its clip's part of the view is culled too, as is one whose clip lies outside it.
+  - An entry no camera sees costs only its recording, and an entry whose bounds miss its clip's part of the view is culled too, as is one whose clip holds no area of it: one lying outside it, only touching its edge, or of no area itself. A turned camera's scissor of a clip of no width would be its bounding box, which holds pixels, so the cull is where it holds nothing.
   - A camera whose entries are all culled and that does not clear draws nothing, as one with no entries in its layers.
   - v1 culled nothing.
 
@@ -1126,6 +1130,7 @@ type Converter interface {
 - **A steady frame allocates nothing once warm.** This is a rule in canvas's `AGENTS.md`, as render's is in render's, enforced by an allocation gate (see *Testing Decisions*).
 - **A steady frame holds only content already seen:**
   - sprites, shapes and mesh files, recorded singly and in bulk;
+  - entries of every kind recorded through a narrowed list, and `NextEntry`;
   - text drawn from the layout cache;
   - per-frame triangles copied into the frame's buffers;
   - several cameras and camera orders, and every recording task's command list.
