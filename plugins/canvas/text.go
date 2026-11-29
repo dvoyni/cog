@@ -19,8 +19,10 @@ type Text struct {
 	// digits, _, - and /, so "Press \i:a." keeps its full stop;
 	// `\c:colour{text}` is text in colour, `#rgb`, `#rrggbb` or `#rrggbbaa`
 	// in sRGB, or a name given to WriteFontLibrary.RegisterColor, read as
-	// the run is drawn, so a theme changes it in one place; spans nest, and
-	// icons sit in them; `\\` is a backslash, braces are counted within a
+	// the run is drawn, so a theme changes it in one place; `\l:tag{text}`
+	// is text in the language of that tag, such as "ja", its tag of the
+	// letters an icon's name takes, as Span.Language reads it; spans nest,
+	// and icons sit in them; `\\` is a backslash, braces are counted within a
 	// span, so balanced ones pass, and `\{` and `\}` are lone ones. Markup
 	// that does not parse is drawn as written, reported once for the string
 	// as ReportKindMarkupMalformed; a run without it, such as a name a
@@ -46,7 +48,7 @@ type Text struct {
 	// the first of its set's fonts for the language that has it, else by
 	// the set's default font, and the language goes to the shaper, so a
 	// font draws its own forms of it. A name in another language takes its
-	// own.
+	// own, as a run of its own or as a Span of this one.
 	Language string
 	// WrapWidth is the width, in world units, its lines break at, on
 	// Unicode's line-break opportunities (UAX #14), so text in Chinese or
@@ -118,6 +120,15 @@ type Span struct {
 	// draws the default font's missing-glyph box, reported once for the
 	// name as ReportKindIconNotRegistered.
 	Icon string
+	// Language is the tag of the language the span's text is written in,
+	// matched exactly, zero meaning the run's: its characters are drawn by
+	// the first of the set's fonts for it that has them, else by the set's
+	// default font, and it goes to the shaper, so a name in another script
+	// takes its own forms. The run's language alone measures the lines,
+	// sizes icons, rounds the size and picks the filter, as Text.Size and
+	// Text.Filter say. The text is shaped apart from that beside it in
+	// another language, so no kern or ligature forms across the change.
+	Language string
 }
 
 // TextMaterial is canvas's text material, a run's when its Material is zero:

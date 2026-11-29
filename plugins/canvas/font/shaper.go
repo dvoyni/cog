@@ -55,6 +55,13 @@ type Input struct {
 	LineHeight float32
 	Tracking   float32
 	Align      Align
+	// RuneLanguages, when given, are the language of each of Runes, an empty
+	// one meaning Language, as long as Runes or LayOut panics: a rune is
+	// drawn by its own language's fonts and shaped in it. Lines are measured
+	// by the font measuring Language, whatever the runes' languages are.
+	// Runes of two languages are shaped apart, so no kern or ligature forms
+	// between them.
+	RuneLanguages []string
 }
 
 // Object is the rune at index Rune of an Input's Runes laid out as an
@@ -194,7 +201,7 @@ type Shaper struct {
 }
 
 // LayOut answers input laid out: its runes shaped in their language, each
-// drawn by the first of the language's fonts in the set that has it, else
+// drawn by the first of its language's fonts in the set that has it, else
 // by the default font's, a rune none has by the default font's missing
 // glyph, broken into lines on Unicode's line breaks (UAX #14), each
 // paragraph between hard breaks in the direction of its first strong
@@ -203,6 +210,9 @@ type Shaper struct {
 // line's height. A word too long for its line breaks between grapheme
 // clusters. The answer's slices are its own.
 func (s *Shaper) LayOut(input Input) Layout {
+	if len(input.RuneLanguages) != 0 && len(input.RuneLanguages) != len(input.Runes) {
+		panic(fmt.Sprintf("font: Input.RuneLanguages holds %d languages for the input's %d runes, want one a rune", len(input.RuneLanguages), len(input.Runes)))
+	}
 	s.input = input
 	metrics := input.Set.LanguageFont(input.Language).Metrics(input.Em)
 	s.scale = input.Em / (shapingEm * 64)
@@ -397,9 +407,24 @@ func (s *Shaper) layOutContent(start, end int) {
 	s.outputs = s.outputs[:0]
 	s.nextRuneToResolve = start
 	for _, run := range s.splitter.Split(input, (*faceResolver)(s)) {
-		output := s.shaper.Shape(run)
-		s.sizeObjects(&output, start)
-		s.outputs = append(s.outputs, output)
+		// The segmenter splits by no rune's language, so each of its runs is
+		// shaped in pieces of one language each.
+		for pieceStart := run.RunStart; pieceStart < run.RunEnd; {
+			runeLanguage := s.findRuneLanguage(start + pieceStart)
+			piece := run
+			piece.RunStart = pieceStart
+			piece.RunEnd = pieceStart + 1
+			for piece.RunEnd < run.RunEnd && s.findRuneLanguage(start+piece.RunEnd) == runeLanguage {
+				piece.RunEnd++
+			}
+			if runeLanguage != s.input.Language {
+				piece.Language = resolveLanguage(runeLanguage, piece.Script)
+			}
+			output := s.shaper.Shape(piece)
+			s.sizeObjects(&output, start)
+			s.outputs = append(s.outputs, output)
+			pieceStart = piece.RunEnd
+		}
 	}
 	if s.tracking != 0 {
 		shaping.AddSpacing(s.outputs, runes, 0, s.tracking)
@@ -607,6 +632,15 @@ func (s *Shaper) alignLines() {
 	}
 }
 
+// findRuneLanguage answers the language of the run's rune at index: its own,
+// else the run's.
+func (s *Shaper) findRuneLanguage(index int) string {
+	if index < len(s.input.RuneLanguages) {
+		return cmp.Or(s.input.RuneLanguages[index], s.input.Language)
+	}
+	return s.input.Language
+}
+
 // fontFace is a face the shaper made of a font, and the font.
 type fontFace struct {
 	face *gotext.Face
@@ -622,4 +656,20 @@ func isHardBreak(character rune) bool {
 		return true
 	}
 	return false
+}
+
+// resolveLanguage answers the language a run of script written in tag is
+// shaped in, as go-text's segmenter resolves the one language it is given:
+// a language not written in script is shaped as one that is, and one
+// go-text does not know as it is.
+func resolveLanguage(tag string, script language.Script) language.Language {
+	canonicalLanguage := language.NewLanguage(tag)
+	languageID, found := language.NewLangID(canonicalLanguage)
+	if !found {
+		return canonicalLanguage
+	}
+	if scriptLanguage := language.ScriptToLang[script]; scriptLanguage != 0 && !languageID.UseScript(script) {
+		return scriptLanguage.Language()
+	}
+	return languageID.Language()
 }

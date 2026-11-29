@@ -3,6 +3,7 @@ package canvas
 import (
 	"cmp"
 	"fmt"
+	"strings"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas/font"
@@ -24,20 +25,23 @@ type textShaper struct {
 	spanKey     []byte
 	markupSpans []Span
 	// runes are the run's text, its spans' end to end, each icon
-	// iconCharacter; runeSpans the span each rune is of; and objects each
+	// iconCharacter; runeSpans the span each rune is of; runeLanguages the
+	// language each rune's span names, empty for none; and objects each
 	// icon's object.
-	runes     []rune
-	runeSpans []uint32
-	objects   []font.Object
+	runes         []rune
+	runeSpans     []uint32
+	runeLanguages []string
+	objects       []font.Object
 }
 
 // layOut answers the layout of input, its text laid out in its set at its
-// em, in world units, shaped in its language: each character drawn by the
-// first of the language's fonts that has it, else by the default font,
-// and its lines measured by the font measuring the language, as
-// FontLibrary.Metrics reads. A spanned input's icons are those registered
-// in icons under their names; a name none is registered under is reported
-// once, as is, once for the set, a character no font of it has.
+// em, in world units, shaped in its language, a span naming its own in
+// that: each character drawn by the first of the language's fonts that has
+// it, else by the default font, and its lines measured by the font
+// measuring the input's language, as FontLibrary.Metrics reads. A spanned
+// input's icons are those registered in icons under their names; a name
+// none is registered under is reported once, as is, once for the set, a
+// character no font of it has.
 func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) TextLayout {
 	measuringFont := input.set.fonts.LanguageFont(input.language)
 	layout := TextLayout{em: input.em, fontFilter: FilterLinear}
@@ -46,11 +50,16 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 	}
 	s.runes = s.runes[:0]
 	s.runeSpans = s.runeSpans[:0]
+	s.runeLanguages = s.runeLanguages[:0]
 	s.objects = s.objects[:0]
 	if input.spanned {
 		capHeight := measuringFont.Metrics(input.em).CapHeight
 		for span := range decodeSpans(input.text) {
 			spanIndex := uint32(len(layout.spanIcons))
+			// The set keeps the language it finds a character's font in, and
+			// input's text may be the shaper's scratch, written over by the
+			// next run, so the span's language is copied.
+			spanLanguage := strings.Clone(span.language)
 			var icon *placedIcon
 			if span.icon {
 				icon = placeIcon(span.content, icons, capHeight, input.set.reporter)
@@ -60,32 +69,33 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 					object.Raise = icon.offset * input.em
 				}
 				s.objects = append(s.objects, object)
-				s.appendRune(iconCharacter, spanIndex)
+				s.appendRune(iconCharacter, spanIndex, spanLanguage)
 			} else {
 				for _, character := range span.content {
-					s.appendRune(character, spanIndex)
+					s.appendRune(character, spanIndex, spanLanguage)
 				}
 			}
 			layout.spanIcons = append(layout.spanIcons, icon)
 		}
 	} else {
 		for _, character := range input.text {
-			s.appendRune(character, 0)
+			s.appendRune(character, 0, "")
 		}
 	}
 	layout.layout = s.shaper.LayOut(font.Input{
-		Set:        input.set.fonts,
-		Runes:      s.runes,
-		Objects:    s.objects,
-		Language:   input.language,
-		Em:         input.em,
-		WrapWidth:  input.wrapWidth,
-		LineHeight: input.lineHeight,
-		Tracking:   input.tracking,
-		Align:      font.Align(input.align),
+		Set:           input.set.fonts,
+		Runes:         s.runes,
+		Objects:       s.objects,
+		Language:      input.language,
+		RuneLanguages: s.runeLanguages,
+		Em:            input.em,
+		WrapWidth:     input.wrapWidth,
+		LineHeight:    input.lineHeight,
+		Tracking:      input.tracking,
+		Align:         font.Align(input.align),
 	})
 	if missing := layout.layout.MissingRunes; len(missing) > 0 {
-		input.set.reportCharacterMissing(input.language, s.runes[missing[0]])
+		input.set.reportCharacterMissing(cmp.Or(s.runeLanguages[missing[0]], input.language), s.runes[missing[0]])
 	}
 	// The layout's glyphs are kept with their spans, leaving its own.
 	layout.glyphs = make([]placedGlyph, len(layout.layout.Glyphs))
@@ -97,10 +107,11 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 }
 
 // appendRune appends character to the run's runes, of the span at
-// spanIndex.
-func (s *textShaper) appendRune(character rune, spanIndex uint32) {
+// spanIndex, which names language, empty for none.
+func (s *textShaper) appendRune(character rune, spanIndex uint32, language string) {
 	s.runes = append(s.runes, character)
 	s.runeSpans = append(s.runeSpans, spanIndex)
+	s.runeLanguages = append(s.runeLanguages, language)
 }
 
 // placeIcon answers the icon registered in icons under name, placed at an

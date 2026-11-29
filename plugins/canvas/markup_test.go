@@ -41,6 +41,14 @@ func TestMarkupReadsEachFormIntoSpans(t *testing.T) {
 		{"balanced braces within a span", `\c:#f00{f(x) {y}}`, []canvas.Span{{Text: "f(x) {y}", Tint: red}}},
 		{"lone braces within a span", `\c:#f00{a\}b\{c}`, []canvas.Span{{Text: "a", Tint: red}, {Text: "}", Tint: red}, {Text: "b", Tint: red}, {Text: "{", Tint: red}, {Text: "c", Tint: red}}},
 		{"braces outside any span", "{x}}", []canvas.Span{{Text: "{x}}"}}},
+		{"a language", `by \l:ja{直子}.`, []canvas.Span{{Text: "by "}, {Text: "直子", Language: "ja"}, {Text: "."}}},
+		{"a language's tag of a script", `\l:zh-Hans{骨}`, []canvas.Span{{Text: "骨", Language: "zh-Hans"}}},
+		{
+			"languages and colours nested, an icon and a backslash among them",
+			`\l:ja{a\c:#f00{b\i:x\\}\l:ko{c}d}e`,
+			[]canvas.Span{{Text: "a", Language: "ja"}, {Text: "b", Tint: red, Language: "ja"}, {Icon: "x", Tint: red, Language: "ja"}, {Text: `\`, Tint: red, Language: "ja"}, {Text: "c", Language: "ko"}, {Text: "d", Language: "ja"}, {Text: "e"}},
+		},
+		{"a language within a colour", `\c:#00f{a\l:ja{b}}`, []canvas.Span{{Text: "a", Tint: blue}, {Text: "b", Tint: blue, Language: "ja"}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -62,7 +70,11 @@ func TestMarkupThatDoesNotParseIsOneSpanAsWrittenAndSaysWhere(t *testing.T) {
 		offset int
 	}{
 		{"a backslash at its end", `ab\`, 2},
-		{"a backslash before a letter not i or c", `a\x`, 1},
+		{"a backslash before a letter not i, c or l", `a\x`, 1},
+		{"a language of no colon", `\lja{a}`, 2},
+		{"a language of no tag", `\l:{a}`, 3},
+		{"a language of no brace after it", `\l:zh Hans{a}`, 5},
+		{"a language's span left open", `\l:ja{a`, 7},
 		{"an icon of no colon", `\ia`, 2},
 		{"an icon of no name", `\i: a`, 3},
 		{"a colour of no colon", `\c#f00{a}`, 2},

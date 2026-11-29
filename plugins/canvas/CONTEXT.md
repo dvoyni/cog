@@ -145,7 +145,7 @@ The fonts text draws with: a default font, and the fonts serving each language. 
 _Avoid_: Font family, font stack, fallback chain, font asset
 
 **Language**:
-What text is written in, which picks a font set's fonts and the forms a font draws: the current language, unless a run names its own. Languages are not mixed: a character the language's fonts lack is drawn by the default font.
+What text is written in, which picks a font set's fonts and the forms a font draws: the current language, unless a run, or a span of it, names its own. Languages are not mixed: a character the language's fonts lack is drawn by the default font.
 _Avoid_: Locale, culture, script
 
 **Glyph**:
@@ -157,7 +157,7 @@ Text shaped into glyphs, broken into lines and measured. Drawing and measuring r
 _Avoid_: Text block, paragraph, label
 
 **Span**:
-A part of a run of text with a tint of its own, or an icon. A run's spans are shaped and wrapped together, so a coloured word wraps with its paragraph.
+A part of a run of text with a tint and a language of its own, or an icon. A run's spans are shaped and wrapped together, so a coloured word wraps with its paragraph.
 _Avoid_: Segment, fragment, chunk, style run
 
 **Icon**:
