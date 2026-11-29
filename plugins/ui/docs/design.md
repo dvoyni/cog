@@ -47,7 +47,7 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 	for index := range items {
 		list.Children(declareSlot(tree, index, &items[index]))
 	}
-	tree.Add(0, tree.Vertical(declareHeader(tree), list).Padding(8).GapY(4))
+	tree.Add(1000, tree.Vertical(declareHeader(tree), list).Padding(8).GapY(4))
 }
 ```
 
@@ -154,10 +154,10 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 - **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update.
 - **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics) and it lives one update (using it later panics).
 - **Constructors are calls on the tree:** `Horizontal`, `Vertical`, `Overlay`, `Grid`, `Spacer`, `NewElement`, `Button`, `TextField`, `Visual`, and one per built-in visual. `WithFloating` stays a function of two elements.
-- **The zero `Element`** is accepted by `Children` as an empty element, for conditional composition and grid placeholders. A setter on it panics: use `NewElement`.
+- **The zero `Element`** is accepted by `Children` and `tree.Add` as an empty element, for conditional composition and grid placeholders. A setter on it panics: use `NewElement`.
 - **The ID is the game's own `comparable` type,** a type parameter: `ui.NewPlugin[GameID]()`. An element without an ID is marked so, and the type's zero value is an ID like any other. Matching is `==`. ui never makes one.
 - **`ui.Tree[ID]` is a task parameter,** one for each declaring task, as a `canvas.CommandList` is, so declarers never wait for each other. Trees merge in the order their tasks were registered: within a layer a later one is on top.
-- `tree.Add(layer, roots...)` adds roots, only on `ui.DeclareEvent`. `tree.SetCamera(camera)` gives the tree a camera. `tree.Measure(element, available)` works in any task that takes a tree.
+- `tree.Add(layer, roots...)` adds roots on a canvas layer, only on `ui.DeclareEvent`. `tree.SetCamera(camera)` gives the tree a camera. `tree.Measure(element, available)` works in any task that takes a tree.
 - Text a game formats each frame is the game's own cost, outside "allocates nothing". Documented on the calls: a constructor picked into a variable and then called, and a visual with state of its own passed by value, each bring an allocation back.
 
 ### The update and the frame
@@ -183,7 +183,7 @@ One handler on metronome's `UpdateEvent`, in turn:
 | What | Kind | Holds |
 |---|---|---|
 | `ui.Tree[ID]` | task parameter | One task's declared elements and its calls on ui's state. |
-| `ui.Interactions[ID]` | resource of reads | What happened, replaced each update. |
+| `ui.Interactions[ID]` | resource of reads | What happened, replaced each update, and where elements are. |
 | `ui.FocusKeys` | resource | Which keys and buttons navigate. |
 | `ui.Inspector[ID]` | resource | `RequestInspection` and `ReadInspection`. |
 | `ui.ReactEvent`, `ui.DeclareEvent` | events | The two steps a game takes part in. |
@@ -194,8 +194,6 @@ Each `Config` field's zero value is its default.
 | Field | Zero means |
 |---|---|
 | `TreeElements` | a tree starts with 1024 elements, and grows past that |
-| `BaseLayer` | 1000: the canvas layer a root's layer counts from |
-| `CameraOrder` | 1000: the default camera's order |
 | `FloatingPointPosition` | positions are whole framebuffer pixels |
 | `DragThreshold` | 4 window points |
 | `DoubleClickTime` | 500 ms |
@@ -342,10 +340,10 @@ changes size. Params of another type than the visual's panic where declared.
 [pointer input](https://github.com/dvoyni/cog/issues/985)
 
 - The topmost element under the pointer takes it, drawn or not, by layers and clips. The **target** is that element if it has an ID, else its nearest ancestor with one, else nobody. Either way nothing below gets it.
-- `IgnoreHitTest` on an element with no ID, reached on the way up before any ID, lets the pointer through to what lies beneath. Layout containers block too, so a full-screen HUD root needs it, and a panel that must block takes an ID.
+- `IgnoreHitTest`, on an element reached on the way up before a target, lets the pointer through to what lies beneath, whether the element has an ID or not, so it is never the target itself. A descendant with an ID of its own still is, and an ID it has still answers `Rect`. Layout containers block too, so a full-screen HUD root needs it, and a panel that must block takes an ID.
 - A disabled target takes the pointer and reports nothing of its own.
 - An update applies input to the last tree laid out, which may never have been drawn. The visual `Hovered` is tested again against the new tree. Each press and release is tested where it happened.
-- Each window has its own pointer, tried against its cameras topmost down. A window with a locked cursor gives ui no pointer, and a tree on a texture camera takes none. A pointer outside its window is over nothing; holds carry on.
+- Each window has its own pointer, tried against its cameras topmost down. A window with a locked cursor gives ui no pointer, and a tree on a texture camera takes none. A pointer outside its window is over nothing; holds carry on. One the game hides through input's `HiddenPointers` is outside its window, so a press, a release and the wheel are over nothing too, whatever position their events carry.
 - **Holds.** A press makes the target hold that button. A release over the same ID is a click. The held element looks `Pressed` even after the pointer leaves it. A hold stays with the ID if the element is not declared again.
 - **Cancel.** A hold lost without a release ends with `Cancel`: focus lost, cursor locked, window closed or the element disabled.
 - **Drag.** Opt in with `Draggable`; it starts past `Config.DragThreshold`, by any button, each hold on its own. Only the holding element drags, and a drag is never also a click. The drop target is the target under the pointer, so a dragged item under the pointer needs `IgnoreHitTest`.
@@ -373,9 +371,10 @@ changes size. Params of another type than the visual's panic where declared.
 
 - They are listed in the order they happened. An element disabled under the pointer still gets `Out`.
 - Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID. A kind no button caused carries `ButtonNone`.
-- Buttons are ui's own: `ButtonNone`, `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4`, `Button5`.
+- Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
-- `ui.Interactions[ID]` changes nothing when read: `All`, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)` and `Selection(id)`. `Has` and `Clicked` match an element, not its parts.
+- `ui.Interactions[ID]` changes nothing when read: `All`, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
+- **Where an element is.** `Rect(id)` answers the rectangle, in its screen's units, of the element with that ID in the last tree laid out, and whether there is one: the whole rectangle, even where clipped or scrolled away, and the first declared's where several share the ID. In `ui.ReactEvent` and `ui.DeclareEvent` that tree is the last update's, so an element declared for the first time is found an update later. A game draws beside an element or flies something to it this way, never from a visual's `Draw`; an ID given for that alone goes with `IgnoreHitTest`.
 
 ### Scrolling
 
@@ -405,6 +404,7 @@ changes size. Params of another type than the visual's panic where declared.
 - **`AdjustableX`, `AdjustableY`:** while focused, directions on that axis report `Adjust`.
 - **OK** acts as a left press and release on the focused element. **Cancel** reports `Dismiss` to the innermost element keeping focus inside; outside any, it is the game's.
 - A click moves focus only if something already has it, or onto a text field. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`. `HoverTracker` counts dwell on the focused element while it shows.
+- **While the focused look is hidden,** the first direction, next, previous or OK only shows it, so the player moves and presses nothing unseen. Cancel and scrolling, by stick or by page, act at once.
 - Moving brings the new element into view. The right stick scrolls the area around the focus; page up and down move it by a box; a focusable scroll area with nothing focusable inside is scrolled by the directions until its end.
 
 **Bindings** are in `ui.FocusKeys`, which the game may write at any time.
@@ -426,8 +426,9 @@ and the time passed; the plugin makes them from input.
 
 [text fields](https://github.com/dvoyni/cog/issues/988)
 
-- `tree.TextField(id, text)` is one line; `Multiline` wraps. **The game holds the text:** ui reports `Edit` with the new string in the same update. ui keeps the caret and selection by ID, in byte offsets.
-- The text is plain, never markup. `Mask` shows each character as one rune. `MaxLength` counts characters as the player sees them, and `AllowRunes` filters, both before the game is told. A placeholder is a child label with `IgnoreHitTest`. No undo and no clipboard; only committed characters arrive.
+- `tree.TextField(id, params)`, taking a label's `ui.TextParams`, is one line; `Multiline` wraps. **The game holds the text,** as `params.Text`: ui reports `Edit` with the new string in the same update. ui keeps the caret and selection by ID, in byte offsets.
+- **A field looks as a label does:** font set and size, language, colour, alignment, filter, line height, tracking and the outline or shadow profile, with the inherited `TextMaterial`. The text is plain, so markup and spans are not read, and neither is `WordWrapping`: `Multiline` decides that. `StateParams` gives a field a look for each state, whose `Text` is not read, the text being the field's own.
+- `Mask` shows each character as one rune. `MaxLength` counts characters as the player sees them, and `AllowRunes` filters, both before the game is told. A placeholder is a child label with `IgnoreHitTest`. No undo and no clipboard; only committed characters arrive.
 - The text never sets the field's width. It sets its height. A single line scrolls sideways to keep the caret in view; a multi-line field is a vertical scroll area.
 - **Editing is apart from focus.** It starts with a click, or OK on the focused field, and ends on cancel, a click elsewhere, focus moving, or the field being disabled or no longer declared. It survives the window losing focus. The first cancel ends editing; the next reaches a dialog.
 - On one line, Enter submits and ends editing. A multi-line field breaks the line, unless `SubmitOnEnter`, when Shift+Enter breaks. A gamepad's OK on an edited field ends it, submitting where Enter would.
@@ -443,9 +444,10 @@ and the time passed; the plugin makes them from input.
 [ui on the kernel](https://github.com/dvoyni/cog/issues/984),
 [canvas](https://github.com/dvoyni/cog/issues/992)
 
-- By default ui sets a camera of its own: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera for the layers it does not take.
-- A tree gives another with `SetCamera`, one a tree; trees giving the same camera share it. Its view is the screen: where roots are placed, what `StayOnScreen` clamps into and what `IgnoreClip` resets to.
-- Each camera gets its own band of canvas layers, which ui writes into the camera it was given; the rest of the camera is the game's. With one camera, a root's canvas layer is `BaseLayer` plus its own.
+- **A root's layer is a canvas layer,** numbered as the game's own entries are: `tree.Add(layer, …)` draws on `layer`, and `Layer(n)` counts from there. ui has no setting for layers. Which an interface uses, and how many, is the game's, so this replaces the band of layers ui on the kernel gave each camera: `Add(0, …)` shares layer 0 with whatever else records there.
+- **The default camera,** for the trees given none: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera. It takes every canvas layer from the lowest those trees draw on upward, and is drawn after every other camera. It takes the layers above too, so that a game's own entry between two of ui's does not change cameras as a window opens over it.
+- **A tree gives another with `SetCamera`,** one a tree; trees giving the same camera share it. ui uses it as the game wrote it, its layers and order included, and writes nothing into it. As on any canvas camera, no layers means every layer, so cameras that split the screen take separate ones. A game that draws over its interface in other units gives ui a camera of the game's own and orders the two.
+- A camera's view is the screen: where roots are placed, what `StayOnScreen` clamps into and what `IgnoreClip` resets to.
 - ui's layers must not be in canvas's `RegroupedLayers`.
 
 ### Inspection
@@ -461,9 +463,10 @@ and the time passed; the plugin makes them from input.
 
 A mistake the caller can check panics, such as an element given a second parent
 or a stale one used. A mistake found while running, such as a root added outside
-`ui.DeclareEvent` or a scrolling element with no ID, is a report logged once and
-carried past; the library hands it to its caller and the plugin logs it. A
-missing image or font stays canvas's report.
+`ui.DeclareEvent`, a scrolling element with no ID or an element on a layer its
+tree's camera does not take, is a report logged once and carried past; the
+library hands it to its caller and the plugin logs it. A missing image or font
+stays canvas's report.
 
 ### What ui needs of others
 
@@ -474,7 +477,7 @@ gamepads yet.
 
 | Module | What |
 |---|---|
-| [input](../../input/docs/design.md) | the plugin itself, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, and `headless.NewKeyboardMouse` beside `NewGamepads` |
+| [input](../../input/docs/design.md) | the plugin itself, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, `HiddenPointers`, and `headless.NewKeyboardMouse` beside `NewGamepads` |
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
 | [platform](../../platform/docs/design.md) | input moving out, and `RequestedCursorShape(window)` |
 | [canvas](../../canvas/docs/design.md) | narrowed command lists and `NextEntry`, `Camera.KeepDefaultCamera`, `MakeCameraView`, longer-lived text layouts, `NarrowestWidth`, a text field's queries on `TextLayout`, `Span.Language`, `TiledX` and `TiledY`, `Assets.ImageSlice` |
@@ -493,7 +496,7 @@ There is no compatibility layer.
 | no `Config` | `ui.Config` |
 | `ProcessOnUpdate`, producers ordered before it, readers after | ui's own handler, `ui.ReactEvent` and `ui.DeclareEvent` |
 | the `*ui.Frame` resource | the `ui.Tree[ID]` task parameter |
-| `Frame.Add(layer, roots...)` | `tree.Add(layer, roots...)` |
+| `Frame.Add(layer, roots...)` | `tree.Add(layer, roots...)`, the layer still a canvas layer |
 | `Frame.SetMaterial` | dropped: a material on a root covers its tree |
 | gfx's viewport as the screen | the tree's camera |
 | `Measure(element, available)`, images and text counting zero | `tree.Measure`, counting them |
@@ -574,7 +577,8 @@ New: `IgnoreVisualSize`, `IgnoreChildrenSize`, `StateParams`, `Draggable`,
 | `Clicked(id)` | kept |
 | `Clear` | dropped: declare a full-screen element to swallow input |
 | `InteractionClick`, `Hover`, `Down`, `Up`, `In`, `Out` | kept, with the kinds above |
-| button numbers 0 to 4, hover −1 | `ButtonLeft` to `Button5`, `ButtonNone` |
+| button numbers 0 to 4, hover −1 | `ButtonLeft` to `Button5` and `ButtonNone`, the same numbers |
+| an element's rectangle kept from a visual's `Draw` | `Interactions.Rect(id)` |
 | `HoverTracker`: `Update`, `Hovered`, `SetFallbackTooltip`, `FallbackTooltip` | kept |
 
 ## Testing Decisions

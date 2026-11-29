@@ -9,11 +9,12 @@ alone for all three.
 
 Status: decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979),
 with the keyboard gamepad and OK and cancel added in
-[ui: focus and navigation](https://github.com/dvoyni/cog/issues/987), and not
-built. Keys, text, the pointer and scroll are built inside platform today and
-move here as [platform's design](../../platform/docs/design.md) describes them
-under *Input* and *Folding*. This document says what input is and what changes
-with the move. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
+[ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
+the pointer after it, and not built. Keys, text, the pointer and scroll are
+built inside platform today and move here as
+[platform's design](../../platform/docs/design.md) describes them under *Input*
+and *Folding*. This document says what input is and what changes with the move.
+The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
 ## Constraints
 
@@ -35,6 +36,7 @@ with the move. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
 | `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game. |
+| `HiddenPointers` | resource | The windows whose pointer the game hides. |
 | `Change` | value | One raw change a socket reports, pointer-free. |
 | `Tasks` | resource | `ProcessInput`. |
 | `ProcessInput` | pinned task | Collects the changes, folds them and publishes the events. |
@@ -107,8 +109,27 @@ alone.
   writing `KeyboardGamepad`, the keys that type or edit press nothing, for the
   game as for ui: those that produce a character, Space, Enter, Backspace,
   Delete, the arrows, Home and End. The rest, Escape and Tab among them, still
-  do. A button such a key was holding is released as editing starts.
+  do. A button such a key was holding is released as editing starts, and a key
+  that went down while held off presses nothing until it is released, so the
+  Enter that submits a field does not go on to press South.
   ([ui: text fields](https://github.com/dvoyni/cog/issues/988))
+
+## Hiding the pointer
+
+A game takes the pointer out of play, as it does while a gamepad is played, so
+that nothing stays hovered under a pointer the player cannot see, and still
+learns that the mouse moved, to bring it back. v1 had this.
+
+- **The game writes `HiddenPointers`,** the windows whose pointer is hidden.
+- **A hidden pointer is outside its window.** `IsPointerInside` answers false,
+  hiding it publishes `PointerLeaveEvent`, and no pointer event follows while it
+  is hidden. Shown again inside its window, it enters it with a
+  `PointerEnterEvent`.
+- **The mouse is still followed.** `PointerPosition` answers where it is.
+  Buttons and scrolling are reported as before, a button's event with its
+  position, so whoever hit-tests asks whether the pointer is inside.
+- **It is not the cursor,** which is platform's to hide: a game that hides the
+  system's cursor and draws its own keeps its pointer.
 
 ## Gamepads
 

@@ -93,7 +93,7 @@ The part of a scrollbar that shows how much of the content is in view and where,
 _Avoid_: Handle, knob
 
 **Target**:
-The element a pointer's action goes to: the topmost one under the pointer where it has an ID, and otherwise its nearest ancestor that has one.
+The element a pointer's action goes to: the topmost one under the pointer where it has an ID, and otherwise its nearest ancestor that has one. An element that ignores hit tests is never a target.
 _Avoid_: Hit element, control
 
 **Hold**:

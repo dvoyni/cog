@@ -36,6 +36,10 @@ _Avoid_: Virtual pad, emulated gamepad
 The two buttons that mean yes and no on a gamepad. Where they are depends on the gamepad's type.
 _Avoid_: Confirm, accept, back
 
+**Hidden pointer**:
+A window's pointer the game has taken out of play: it counts as outside its window while the mouse is still followed. The cursor, which is what is drawn at the pointer, is hidden apart from it.
+_Avoid_: Disabled pointer, hidden cursor
+
 **Standard layout**:
 The arrangement every gamepad is read in: its buttons named by position, two sticks and two triggers.
 _Avoid_: Mapping, button layout
