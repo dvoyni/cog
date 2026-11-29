@@ -159,7 +159,10 @@ are. Windows, `FocusEvent`, `ResizeEvent` and the cursor stay in platform.
 - **`plugins/input/headless.NewGamepads()`** answers a `GamepadSocket` without a
   device, an adapter the test's own plugin binds: the test connects gamepads,
   presses buttons and moves sticks.
-- **Keyboard and mouse:** a fake that binds `KeyboardMouseSocket`, as today.
+- **`plugins/input/headless.NewKeyboardMouse()`** answers a
+  `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
+  types and scrolls. ui's test harness uses both
+  ([ui: testing](https://github.com/dvoyni/cog/issues/990)).
 
 ## Out of scope
 
