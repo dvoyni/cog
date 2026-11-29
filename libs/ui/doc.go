@@ -14,13 +14,13 @@
 //
 //	tree.Reset()
 //	header := tree.Horizontal(
-//		tree.Spacer().Width(260),
+//		tree.Spacer(),
 //		tree.NewElement().ID(closeID).Width(24).Height(24),
-//	).Width(284).Height(24)
+//	).StretchX(1)
 //	tree.Add(0, tree.Vertical(
 //		header,
-//		tree.NewElement().Width(284).Height(200),
-//	).Width(300).Height(240).Padding(8).GapY(4))
+//		tree.NewElement().Height(200).StretchX(1),
+//	).Width(300).Padding(8).GapY(4))
 //	tree.LayOut(m.Rect{Width: 800, Height: 600})
 //	rect, found := tree.Rect(closeID) // {X: 268, Y: 8, Width: 24, Height: 24}
 //
@@ -28,9 +28,15 @@
 // element has one parent and lives until its tree's next Reset, and giving it a
 // second one, or using it after, panics.
 //
+// An element with no set size takes its children's, within its minimum and
+// maximum. Room a parent has to spare goes to the children that stretch, and
+// what they are too big by comes from those that shrink, which every element
+// does unless told not to, the largest first.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far layout is of set sizes alone: the rest of the design is not built.
+// So far there are no relative sizes, alignment or visuals: the rest of the
+// design is not built.
 package ui

@@ -1,0 +1,187 @@
+package ui
+
+import (
+	"math"
+	"slices"
+)
+
+// line is what the children of a horizontal or vertical element are sized in
+// along its main axis. A tree has one, which each such element fills in turn.
+type line struct {
+	items []lineItem
+	// lostFractions is what roundSizes ranks the items in.
+	lostFractions []float32
+}
+
+// fit changes the items' sizes so that together they fill room, as far as
+// stretching and shrinking can, and makes them whole.
+func (line *line) fit(room float32) {
+	var usedRoom float32
+	for _, item := range line.items {
+		usedRoom += item.size
+	}
+	switch {
+	case usedRoom < room:
+		line.stretch(room - usedRoom)
+	case usedRoom > room:
+		line.shrink(usedRoom - room)
+	}
+	line.roundSizes()
+}
+
+// stretch splits spare room among the items by their stretch weights, none past
+// its maximum. A weight of zero or less keeps an item out.
+func (line *line) stretch(spareRoom float32) {
+	for index := range line.items {
+		item := &line.items[index]
+		item.weight = item.stretchWeight
+		item.limit = item.maximum
+	}
+	line.moveTowardsLimits(spareRoom)
+}
+
+// shrink takes shortfall from the items, the largest first until it matches the
+// next, and so on, none below its minimum. Weights split what is taken from
+// equal ones, and a weight of zero or less keeps an item out.
+func (line *line) shrink(shortfall float32) {
+	for shortfall > 0 {
+		var largestSize, nextSize float32
+		for _, item := range line.items {
+			switch {
+			case item.shrinkWeight <= 0 || item.size <= item.minimum:
+			case item.size > largestSize:
+				nextSize = largestSize
+				largestSize = item.size
+			case item.size < largestSize:
+				nextSize = max(nextSize, item.size)
+			}
+		}
+		if largestSize == 0 {
+			return
+		}
+		// excess is what the largest give in coming down to the next size, or
+		// to their minimums.
+		var excess float32
+		for index := range line.items {
+			item := &line.items[index]
+			item.weight = 0
+			if item.shrinkWeight > 0 && item.size > item.minimum && item.size == largestSize {
+				item.weight = item.shrinkWeight
+				item.limit = max(nextSize, item.minimum)
+				excess += item.size - item.limit
+			}
+		}
+		if shortfall < excess {
+			line.moveTowardsLimits(shortfall)
+			return
+		}
+		// All of it is taken. Setting the sizes, rather than sharing excess out,
+		// leaves the equal ones exactly equal.
+		for index := range line.items {
+			if item := &line.items[index]; item.weight > 0 {
+				item.size = item.limit
+			}
+		}
+		shortfall -= excess
+	}
+}
+
+// moveTowardsLimits splits amount among the items by their weights, each moving
+// its size towards its limit and no further, what one cannot take going to the
+// others.
+func (line *line) moveTowardsLimits(amount float32) {
+	for {
+		var totalWeight float32
+		for _, item := range line.items {
+			if item.canMove() {
+				totalWeight += item.weight
+			}
+		}
+		if totalWeight == 0 || amount <= 0 {
+			return
+		}
+		sharePerWeight := amount / totalWeight
+		// Those whose share reaches past their limit stop there, and the rest is
+		// split again among the others.
+		reachedLimit := false
+		for index := range line.items {
+			item := &line.items[index]
+			distance := max(item.limit-item.size, item.size-item.limit)
+			if item.canMove() && distance <= sharePerWeight*item.weight {
+				item.size = item.limit
+				amount -= distance
+				reachedLimit = true
+			}
+		}
+		if reachedLimit {
+			continue
+		}
+		for index := range line.items {
+			item := &line.items[index]
+			switch {
+			case !item.canMove():
+			case item.limit > item.size:
+				item.size += sharePerWeight * item.weight
+			default:
+				item.size -= sharePerWeight * item.weight
+			}
+		}
+		return
+	}
+}
+
+// roundSizes makes the sizes whole, adding up to what they added up to, rounded
+// up: each is rounded down, and the units left over go to those that lost the
+// most, the earlier first.
+func (line *line) roundSizes() {
+	var lostTotal float64
+	for index := range line.items {
+		item := &line.items[index]
+		wholeSize := float32(math.Floor(float64(item.size) + roundingTolerance))
+		item.lostFraction = item.size - wholeSize
+		item.size = wholeSize
+		lostTotal += float64(item.lostFraction)
+	}
+	unitsLeft := int(math.Ceil(lostTotal - roundingTolerance))
+	if unitsLeft <= 0 {
+		return
+	}
+	line.lostFractions = line.lostFractions[:0]
+	for _, item := range line.items {
+		line.lostFractions = append(line.lostFractions, item.lostFraction)
+	}
+	slices.Sort(line.lostFractions)
+	// cutoff is the least an item may have lost and still get a unit. Those
+	// within the tolerance of it count as equal, and the earlier of them win.
+	cutoff := line.lostFractions[len(line.lostFractions)-unitsLeft]
+	for index := range line.items {
+		if item := &line.items[index]; item.lostFraction > cutoff+roundingTolerance {
+			item.size++
+			unitsLeft--
+		}
+	}
+	for index := range line.items {
+		item := &line.items[index]
+		if unitsLeft > 0 && item.lostFraction >= cutoff-roundingTolerance && item.lostFraction <= cutoff+roundingTolerance {
+			item.size++
+			unitsLeft--
+		}
+	}
+}
+
+// lineItem is one child of a line: the length it has, what it is held within
+// and the weights it stretches and shrinks by.
+type lineItem struct {
+	size, minimum, maximum      float32
+	stretchWeight, shrinkWeight float32
+
+	// weight and limit are what moveTowardsLimits shares an amount by.
+	weight, limit float32
+	// lostFraction is what rounding the size down took off it.
+	lostFraction float32
+}
+
+// canMove is whether moveTowardsLimits still has somewhere to take the item.
+func (item lineItem) canMove() bool {
+	return item.weight > 0 && item.size != item.limit
+}

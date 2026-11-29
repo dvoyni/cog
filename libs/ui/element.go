@@ -45,27 +45,140 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 	return element
 }
 
-// Width sets the element's width, in the screen's units, its padding included.
-// A width below zero is zero. Without one the element is as wide as its left
-// and right padding.
+// Width sets the element's width, in the screen's units, its padding included,
+// in place of the one its children give. It is rounded up to a whole number,
+// and one below zero is zero.
+//
+// The element's parent is sized from it, held within MinWidth and MaxWidth, but
+// the element can still end up another width: shrinking, on unless ShrinkX
+// turns it off, fits it into its parent, and StretchX grows it along a
+// horizontal.
+//
+// Without one the element is as wide as its children give: side by side with
+// their gaps in a horizontal, the widest of them in any other element, and its
+// left and right padding with that.
 func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
-	element.requireCurrent().size[axisX] = m.Some(value)
+	element.requireCurrent().authorSize[axisX] = m.Some(value)
 	return element
 }
 
 // Height sets the element's height, in the screen's units, its padding
-// included. A height below zero is zero. Without one the element is as tall as
-// its top and bottom padding.
+// included, in place of the one its children give. It is rounded up to a whole
+// number, and one below zero is zero.
+//
+// The element's parent is sized from it, held within MinHeight and MaxHeight,
+// but the element can still end up another height: shrinking, on unless ShrinkY
+// turns it off, fits it into its parent, and StretchY grows it along a
+// vertical.
+//
+// Without one the element is as tall as its children give: one under another
+// with their gaps in a vertical, the tallest of them in any other element, and
+// its top and bottom padding with that.
 func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
-	element.requireCurrent().size[axisY] = m.Some(value)
+	element.requireCurrent().authorSize[axisY] = m.Some(value)
+	return element
+}
+
+// MinWidth sets the least the element is wide, in the screen's units, its
+// padding included, rounded up and not below zero. Shrinking stops there. It
+// beats MaxWidth and a smaller Width.
+//
+// Without one the minimum is what the children's minimums give, with the gaps
+// and padding, and no more than Width or MaxWidth.
+func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMinimum[axisX] = m.Some(value)
+	return element
+}
+
+// MinHeight sets the least the element is tall, in the screen's units, its
+// padding included, rounded up and not below zero. Shrinking stops there. It
+// beats MaxHeight and a smaller Height.
+//
+// Without one the minimum is what the children's minimums give, with the gaps
+// and padding, and no more than Height or MaxHeight.
+func (element Element[I, M, D, T]) MinHeight(value float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMinimum[axisY] = m.Some(value)
+	return element
+}
+
+// MaxWidth sets the most the element is wide, in the screen's units, its
+// padding included, rounded up and not below zero. Neither Width, the children
+// nor stretching take it past, and MinWidth beats it. Without one there is no
+// most.
+func (element Element[I, M, D, T]) MaxWidth(value float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMaximum[axisX] = m.Some(value)
+	return element
+}
+
+// MaxHeight sets the most the element is tall, in the screen's units, its
+// padding included, rounded up and not below zero. Neither Height, the children
+// nor stretching take it past, and MinHeight beats it. Without one there is no
+// most.
+func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] {
+	element.requireCurrent().authorMaximum[axisY] = m.Some(value)
+	return element
+}
+
+// StretchX lets the element grow along the X axis into room its parent has to
+// spare, never past its maximum. It is off unless set, and a weight of zero or
+// less leaves it off.
+//
+// In a horizontal, the children that stretch split the spare room by their
+// weights, each growing from the width it has, one its author set among them.
+// In any other parent, and for a root, any weight above zero means on: the
+// element fills its parent's content box, or the screen, unless its author set
+// a width.
+func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] {
+	element.requireCurrent().stretchWeight[axisX] = weight
+	return element
+}
+
+// StretchY lets the element grow along the Y axis, as StretchX does along the X
+// axis: a vertical's children split its spare room by their weights, and in any
+// other parent a weight above zero fills it, unless the author set a height.
+func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] {
+	element.requireCurrent().stretchWeight[axisY] = weight
+	return element
+}
+
+// ShrinkX sets how the element gives way along the X axis when its parent has
+// too little room. Every element shrinks, with a weight of 1, unless set
+// otherwise, one with a width set among them. A weight of zero or less keeps it
+// at its width, which its parent may then not hold: its minimum, from which its
+// parent's comes, stays what it was.
+//
+// A horizontal takes what its children are too wide by from the largest first,
+// until it matches the next, and so on, none below its minimum; weights split
+// only what is taken from equal ones. In any other parent, and for a root, the
+// element is kept within its parent's content box, or the screen, down to its
+// minimum.
+func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
+	element.requireCurrent().shrinkWeight[axisX] = weight
+	return element
+}
+
+// ShrinkY sets how the element gives way along the Y axis, as ShrinkX does
+// along the X axis: a vertical takes what its children are too tall by from the
+// largest first, and any other parent keeps the element within itself.
+func (element Element[I, M, D, T]) ShrinkY(weight float32) Element[I, M, D, T] {
+	element.requireCurrent().shrinkWeight[axisY] = weight
+	return element
+}
+
+// IgnoreChildrenSize keeps the element's children from giving it a size or a
+// minimum, on both axes, so it is sized by what is set on it, its padding and
+// its parent. The children are still laid out within it, and shrink to fit it
+// where they can.
+func (element Element[I, M, D, T]) IgnoreChildrenSize() Element[I, M, D, T] {
+	element.requireCurrent().ignoresChildrenSize = true
 	return element
 }
 
 // Padding sets the space between the element's box and its content on every
 // side, in one to four values: one for all sides; top and bottom, then left and
 // right; top, left and right, then bottom; or top, right, bottom and left. Any
-// other number of values panics. A side's padding below zero is zero, whichever
-// call set it.
+// other number of values panics. A side's padding is rounded up to a whole
+// number, and one below zero is zero, whichever call set it.
 func (element Element[I, M, D, T]) Padding(values ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	if len(values) < 1 || len(values) > 4 {
@@ -114,14 +227,14 @@ func (element Element[I, M, D, T]) PaddingLeft(value float32) Element[I, M, D, T
 }
 
 // GapX sets the room a horizontal element leaves between one child and the
-// next. It may be negative.
+// next, rounded up to a whole number. It may be negative.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisX] = value
 	return element
 }
 
-// GapY sets the room a vertical element leaves between one child and the next.
-// It may be negative.
+// GapY sets the room a vertical element leaves between one child and the next,
+// rounded up to a whole number. It may be negative.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY] = value
 	return element

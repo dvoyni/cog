@@ -83,17 +83,26 @@ func TestAnElementOfAnotherTreePanics(t *testing.T) {
 
 func TestASetterOnTheZeroElementPanics(t *testing.T) {
 	setters := map[string]func(element){
-		"ID":            func(given element) { given.ID(1) },
-		"Width":         func(given element) { given.Width(1) },
-		"Height":        func(given element) { given.Height(1) },
-		"Padding":       func(given element) { given.Padding(1) },
-		"PaddingTop":    func(given element) { given.PaddingTop(1) },
-		"PaddingRight":  func(given element) { given.PaddingRight(1) },
-		"PaddingBottom": func(given element) { given.PaddingBottom(1) },
-		"PaddingLeft":   func(given element) { given.PaddingLeft(1) },
-		"GapX":          func(given element) { given.GapX(1) },
-		"GapY":          func(given element) { given.GapY(1) },
-		"Children":      func(given element) { given.Children() },
+		"ID":                 func(given element) { given.ID(1) },
+		"Width":              func(given element) { given.Width(1) },
+		"Height":             func(given element) { given.Height(1) },
+		"MinWidth":           func(given element) { given.MinWidth(1) },
+		"MinHeight":          func(given element) { given.MinHeight(1) },
+		"MaxWidth":           func(given element) { given.MaxWidth(1) },
+		"MaxHeight":          func(given element) { given.MaxHeight(1) },
+		"StretchX":           func(given element) { given.StretchX(1) },
+		"StretchY":           func(given element) { given.StretchY(1) },
+		"ShrinkX":            func(given element) { given.ShrinkX(1) },
+		"ShrinkY":            func(given element) { given.ShrinkY(1) },
+		"IgnoreChildrenSize": func(given element) { given.IgnoreChildrenSize() },
+		"Padding":            func(given element) { given.Padding(1) },
+		"PaddingTop":         func(given element) { given.PaddingTop(1) },
+		"PaddingRight":       func(given element) { given.PaddingRight(1) },
+		"PaddingBottom":      func(given element) { given.PaddingBottom(1) },
+		"PaddingLeft":        func(given element) { given.PaddingLeft(1) },
+		"GapX":               func(given element) { given.GapX(1) },
+		"GapY":               func(given element) { given.GapY(1) },
+		"Children":           func(given element) { given.Children() },
 	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {
@@ -186,7 +195,8 @@ func TestAResetTreeIsDeclaredAnew(t *testing.T) {
 // An Element declared before the tree grew still names the element it named.
 func TestATreeGrowsPastTheElementsItStartsWith(t *testing.T) {
 	tree := ui.NewTree[gameID, measurer, drawer, material](1)
-	list := tree.Vertical().Width(10)
+	// The list is taller than the screen, and keeps its rows' heights.
+	list := tree.Vertical().Width(10).ShrinkY(0)
 	firstRow := tree.Overlay().ID(0).Height(1)
 	list.Children(firstRow)
 	const rowCount = 3000

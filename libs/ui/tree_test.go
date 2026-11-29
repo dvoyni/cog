@@ -97,10 +97,11 @@ func TestASpacerOfASetSizeHoldsRoomBetweenItsSiblings(t *testing.T) {
 		tree.Overlay().Width(100).Height(20),
 		tree.Spacer().ID(2).Width(40),
 		tree.Overlay().ID(3).Width(50).Height(20),
-	).Width(300).Height(20))
+	))
 	tree.LayOut(screen)
 
-	expectRect(t, tree, 2, m.Rect{X: 100, Width: 40})
+	// The row has nothing to spare along it, and the spacer fills it across.
+	expectRect(t, tree, 2, m.Rect{X: 100, Width: 40, Height: 20})
 	expectRect(t, tree, 3, m.Rect{X: 140, Width: 50, Height: 20})
 }
 
@@ -134,7 +135,8 @@ func TestEveryRootOfEveryAddIsPlacedOnTheScreen(t *testing.T) {
 }
 
 // A child's rectangle shows the left and top padding, and a parent with no set
-// size, which is as large as its padding, the right and bottom with them.
+// size, which is its 1 by 1 child and its padding, the right and bottom with
+// them.
 func TestPaddingTakesOneToFourValuesOrOneSide(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -142,19 +144,19 @@ func TestPaddingTakesOneToFourValuesOrOneSide(t *testing.T) {
 		parent, want m.Rect
 	}{
 		{"one value", func(given element) element { return given.Padding(3) },
-			m.Rect{Width: 6, Height: 6}, m.Rect{X: 3, Y: 3, Width: 1, Height: 1}},
+			m.Rect{Width: 7, Height: 7}, m.Rect{X: 3, Y: 3, Width: 1, Height: 1}},
 		{"top and bottom, left and right", func(given element) element { return given.Padding(1, 2) },
-			m.Rect{Width: 4, Height: 2}, m.Rect{X: 2, Y: 1, Width: 1, Height: 1}},
+			m.Rect{Width: 5, Height: 3}, m.Rect{X: 2, Y: 1, Width: 1, Height: 1}},
 		{"top, left and right, bottom", func(given element) element { return given.Padding(1, 2, 4) },
-			m.Rect{Width: 4, Height: 5}, m.Rect{X: 2, Y: 1, Width: 1, Height: 1}},
+			m.Rect{Width: 5, Height: 6}, m.Rect{X: 2, Y: 1, Width: 1, Height: 1}},
 		{"top, right, bottom, left", func(given element) element { return given.Padding(1, 2, 4, 8) },
-			m.Rect{Width: 10, Height: 5}, m.Rect{X: 8, Y: 1, Width: 1, Height: 1}},
+			m.Rect{Width: 11, Height: 6}, m.Rect{X: 8, Y: 1, Width: 1, Height: 1}},
 		{"sides", func(given element) element {
 			return given.PaddingTop(1).PaddingRight(2).PaddingBottom(4).PaddingLeft(8)
 		},
-			m.Rect{Width: 10, Height: 5}, m.Rect{X: 8, Y: 1, Width: 1, Height: 1}},
+			m.Rect{Width: 11, Height: 6}, m.Rect{X: 8, Y: 1, Width: 1, Height: 1}},
 		{"a side over all", func(given element) element { return given.Padding(3).PaddingLeft(5) },
-			m.Rect{Width: 8, Height: 6}, m.Rect{X: 5, Y: 3, Width: 1, Height: 1}},
+			m.Rect{Width: 9, Height: 7}, m.Rect{X: 5, Y: 3, Width: 1, Height: 1}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -170,7 +172,8 @@ func TestPaddingTakesOneToFourValuesOrOneSide(t *testing.T) {
 
 func TestASetSizeIsTheElementsWhateverItsPadding(t *testing.T) {
 	tree := newTree()
-	tree.Add(0, tree.Overlay(tree.Overlay().ID(2).Width(30).Height(30)).ID(1).Width(10).Height(0).Padding(8))
+	child := tree.Overlay().ID(2).Width(30).Height(30).ShrinkX(0).ShrinkY(0)
+	tree.Add(0, tree.Overlay(child).ID(1).Width(10).Height(0).Padding(8))
 	tree.LayOut(screen)
 
 	expectRect(t, tree, 1, m.Rect{Width: 10})
@@ -196,7 +199,7 @@ func TestPaddingBelowZeroIsZeroSideBySide(t *testing.T) {
 	tree.Add(0, tree.Overlay(tree.Overlay().ID(2).Width(1).Height(1)).ID(1).Padding(-3, 4, 5, -6))
 	tree.LayOut(screen)
 
-	expectRect(t, tree, 1, m.Rect{Width: 4, Height: 5})
+	expectRect(t, tree, 1, m.Rect{Width: 5, Height: 6})
 	expectRect(t, tree, 2, m.Rect{Width: 1, Height: 1})
 }
 

@@ -6,7 +6,10 @@ are v1's `bundles/ui` carried onto the v2 kernel.
 
 Status: being built. [`libs/ui`](../../../libs/ui/README.md) declares and lays
 out horizontals, verticals, overlays and spacers of set sizes, from
-[ui: declaring and laying out containers of set sizes](https://github.com/dvoyni/cog/issues/1007);
+[ui: declaring and laying out containers of set sizes](https://github.com/dvoyni/cog/issues/1007),
+and sizes them from what they hold, within minimum and maximum, with stretch and
+shrink, from
+[ui: exact sizes from content, minimum, maximum, stretch and shrink](https://github.com/dvoyni/cog/issues/1008);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -237,8 +240,10 @@ Each `Config` field's zero value is its default.
 - The author's minimum beats the author's maximum, which beats the visual's minimum. An author's size beats the content's minimum.
 - **Two opposite relative edges,** `Fill` among them, give the parent nothing but an author's minimum. `WidthRel` and `HeightRel` still count the content's size.
 - **Capped wrapped text** is as wide as its cap, not its longest line: widths are found without reading wrapped lines, and heights after widths.
-- **Stretch** on the main axis: weights split the spare room, and grow an element past a size its author set. On the cross axis any weight above 0 means on, the same as `AlignStretch`.
-- **Shrink** on the main axis: a horizontal or vertical shrinks its **largest** child until it matches the next, and so on, none below its minimum. Weights split only what is taken from equal ones, and 0 keeps a child out. On the cross axis, shrink keeps the element within its parent.
+- **Stretch** on the main axis: weights split the spare room, and grow an element past a size its author set. On the cross axis any weight above 0 means on, the same as `AlignStretch`. It never makes an element smaller.
+- **Shrink** on the main axis: a horizontal or vertical shrinks its **largest** child until it matches the next, and so on, none below its minimum. Weights split only what is taken from equal ones, and 0 keeps a child out. On the cross axis, shrink keeps the element within its parent. Turning it off does not raise a parent's minimum, which comes from the children's minimums.
+- A stretch or shrink weight below 0 is 0.
+- An element that ignores its children's size still lays them out within it, and shrinks them to fit where it can.
 - Both stay within minimum and maximum. An element that ignores layout is neither stretched nor shrunk by what it hangs on.
 - **A relative gap** is a share of the content box; relative padding of the whole box.
 - **Aspect.** The ratio fills the axis nothing else set; with both set, they win. An image takes no height from its siblings.

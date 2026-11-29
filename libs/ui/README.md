@@ -8,9 +8,12 @@ and [libs/m](../m).
 
 - **A tree of elements**, declared anew each update: horizontals, verticals,
   overlays and spacers, with roots added on canvas layers.
-- **Set sizes.** Width, height, padding and gaps. Content sizes, stretch,
-  alignment and the rest of [the design](../../plugins/ui/docs/design.md) are
-  not built.
+- **Sizes from what is set or held.** Width, height, padding and gaps; an
+  element with no set size takes its children's, within a minimum and a maximum.
+- **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
+  shortfall comes from what shrinks, the largest first. Sizes are whole numbers,
+  those along a line rounded together. Relative sizes, alignment, visuals and
+  the rest of [the design](../../plugins/ui/docs/design.md) are not built.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, read
   back by an ID of your own type.
 - **Checked references.** An element given a second parent, or used after its
@@ -23,7 +26,10 @@ and [libs/m](../m).
 - **`Tree[I, M, D, T]`** holds the preallocated elements, from `NewTree`. `I` is
   the ID type; `M`, `D` and `T` are what visuals measure with, draw with and are
   painted by, which the library only hands on.
-- **`Element`** is a checked reference to one element. Its setters chain.
+- **`Element`** is a checked reference to one element. Its setters chain:
+  `Width`, `Height`, their `Min` and `Max` forms, `StretchX` and `StretchY`,
+  `ShrinkX` and `ShrinkY`, `IgnoreChildrenSize`, `Padding` and its side forms,
+  `GapX`, `GapY`, `ID` and `Children`.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer` and
   `NewElement`; `Add` names the roots, `LayOut` places them, `Rect` answers where
   an element landed and `Reset` takes the elements back.
