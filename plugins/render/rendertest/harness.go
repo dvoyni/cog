@@ -36,11 +36,11 @@ const Timeout = 5 * time.Second * raceSlowdown
 // Harness runs render in a real kernel on a fake GPU, for render's tests and
 // those of the plugins that draw with it. Spawn spawns, through a
 // kernel.Supervisor, platform on headless windows, metronome with a render
-// track on a metronome.ManualClock, gfx on its recording adapter, render, and
-// the test's own plugins after render; Step draws one beat. The fake GPU is a
-// frame behind: it finishes the work submitted in one beat when the next
-// Step begins, so a frame's GPULatency reads FrameInterval and a readback
-// lands a beat after its submit.
+// track, and any AddTrack declared, on a metronome.ManualClock, gfx on its
+// recording adapter, render, and the test's own plugins after render; Step
+// draws one beat. The fake GPU is a frame behind: it finishes the work
+// submitted in one beat when the next Step begins, so a frame's GPULatency
+// reads FrameInterval and a readback lands a beat after its submit.
 //
 // It is strict: the test fails on every error the kernel logged, checked after
 // each Step and when the test ends, unless it is a render.Report of a kind the
@@ -51,8 +51,11 @@ type Harness struct {
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	clock      *metronome.ManualClock
-	instance   *recording.Instance
-	windows    *headless.Windows
+	// tracks are what Spawn declares on metronome: the render track, then
+	// those AddTrack added.
+	tracks   []metronome.Track
+	instance *recording.Instance
+	windows  *headless.Windows
 	// tickMainThread is the supervisor's TickMainThread, made a func once,
 	// so a tick allocates nothing.
 	tickMainThread func()
@@ -118,6 +121,7 @@ func NewHarness(t testing.TB) *Harness {
 	h := &Harness{
 		t:         t,
 		clock:     metronome.NewManualClock(),
+		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent](metronome.Variable())},
 		instance:  recording.NewInstance(),
 		windows:   headless.NewWindows(),
 		recovered: kernel.NewSignal(),
@@ -134,18 +138,15 @@ func NewHarness(t testing.TB) *Harness {
 	return h
 }
 
-// Spawn spawns platform, metronome with a variable render track, gfx, render
-// with config, the harness's own plugin, and plugins, in that order, so the
-// test's plugins are listed after render. It fails the test when the spawn
-// fails.
+// Spawn spawns platform, metronome with a variable render track and those
+// AddTrack added, gfx, render with config, the harness's own plugin, and
+// plugins, in that order, so the test's plugins are listed after render. It
+// fails the test when the spawn fails.
 func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
-		render.PluginName: config,
-		metronome.PluginName: &metronome.Config{
-			Clock:  h.clock,
-			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent](metronome.Variable())},
-		},
+		render.PluginName:    config,
+		metronome.PluginName: &metronome.Config{Clock: h.clock, Tracks: h.tracks},
 	}
 	gfxConfig := &gfx.Config{ForceFallbackAdapter: h.softwareAdapter}
 	if h.timestampsEnabled {
@@ -196,6 +197,24 @@ func (h *Harness) Step() {
 		}
 	}
 	h.checkLogged()
+}
+
+// AddTrack has Spawn declare track on metronome beside the render track, for
+// the test's plugins to run on its event too, such as an update beat:
+//
+//	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+//
+// A fixed-step track beats at each of its deadlines a Step reaches, each beat
+// finished before the frame is drawn: one whose step is FrameInterval, as
+// FixedStep(60) gives, beats once in each Step. A variable track beats at most
+// once in each Step, with the render track, in no order with the frame. It is
+// called before Spawn, and fails the test after.
+func (h *Harness) AddTrack(track metronome.Track) {
+	h.t.Helper()
+	if h.kernel != nil {
+		h.t.Fatal("rendertest: adding a track after Spawn")
+	}
+	h.tracks = append(h.tracks, track)
 }
 
 // OpenWindow opens a headless window of size and pumps, and returns once gfx

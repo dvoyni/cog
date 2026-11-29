@@ -1188,7 +1188,7 @@ Each change was checked for a 3D renderer's needs too, drawbridge's forward+ or 
 
 **`plugins/canvas/canvastest`,** exported beside rendertest, serves canvas's own tests and those of the plugins built on canvas, such as the ECS plugin and a UI:
 - **A harness.** It wraps rendertest's harness, and spawns canvas after render with render's config and canvas's passed through, the test's plugins after canvas. It forwards `UseSoftwareAdapter` and `RunMain`.
-  - It has rendertest's `AddTrack`, so a harness built on it, as ui's is, runs an update beat too ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992), not built).
+  - It has rendertest's `AddTrack`, so a harness built on it, as ui's is, runs an update beat too ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992)).
 - **Recording from the test.** `h.Record(func(list canvas.CommandList))` registers a recording task off `canvas.FrameEvent` for the next `Step`, so a test records a frame without writing a plugin. A body that hands entries to the test stays a closure, as rendertest's harness hands its test the window its open task opened.
 - **A reader in canvas's terms.** It reads each camera, its batches and entries, and what it culled, through canvas's frame inspection, beside render's `Inspection`, which shows what reached the GPU. A UI test then asserts its button's sprite and label entries without reading draws.
 - **Strict reports.** `canvastest.ExpectReport(kind)` is built on rendertest's `ExpectError`, so a test fails on any report it did not name.

@@ -481,7 +481,6 @@ gamepads yet.
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
 | [platform](../../platform/docs/design.md) | input moving out |
 | [canvas](../../canvas/docs/design.md) | narrowed command lists and `NextEntry`, `Camera.KeepDefaultCamera`, `MakeCameraView`, longer-lived text layouts, `NarrowestWidth`, a text field's queries on `TextLayout`, `Span.Language` |
-| [render](../../render/docs/design.md) | `AddTrack` on `rendertest`'s harness |
 
 ## v1's calls
 

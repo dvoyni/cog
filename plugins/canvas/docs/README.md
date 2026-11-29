@@ -1544,7 +1544,8 @@ draws one beat, its frame inspected in canvas's terms: `Frames` answers each
 camera, its batches and their entries, and what it culled, with render's
 inspection of the frame beside it. `Record(func(list canvas.CommandList))`
 records a frame from the test without writing a plugin, and `OpenWindow`
-opens a headless window to draw into.
+opens a headless window to draw into. `AddTrack`, called before `Spawn`,
+declares a further track, such as an update beat, as render's guide says.
 
 The harness is strict: the test fails on every error the kernel logs, unless
 it is a canvas report of a kind the test named with `ExpectReport`, a render
