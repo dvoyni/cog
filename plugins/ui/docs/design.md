@@ -19,7 +19,9 @@ and sizes them by their visuals, wrapped text and aspect ratios, from
 its visuals measured and not yet drawn,
 and lays out grids with their columns or rows set, from
 [ui: a grid with columns or rows set](https://github.com/dvoyni/cog/issues/1014),
-a grid with neither having one column until it chooses its shape;
+a grid with neither having one column until it chooses its shape,
+and floats, layers and clips them and puts them on whole pixels, from
+[ui: floating elements, layers, clipping and whole pixels](https://github.com/dvoyni/cog/issues/1012);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -317,7 +319,7 @@ leaving it after them.
 
 - `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set it is filled row by row, and extra children are neither drawn nor clicked: they are not laid out, nor is anything inside them, so they have no rectangle. A count below one is one. A child that ignores layout takes no cell.
 - **A grid has the columns and rows set on it,** with their gaps, even those no child reaches.
-- **A child in its cell** is sized and aligned as a child is across a main axis, and edges and pivots do nothing. A cell is not known while the grid is sized, so a child's relative value does not count then, even on a grid of a set size, and no ratio takes a width from a cell's height. A grid has no baseline but its visual's.
+- **A child in its cell** is sized and aligned as a child is across a main axis, and edges and pivots do nothing. A cell is not known while the grid is sized, so a child's relative value does not count then, even on a grid of a set size, and no ratio takes a width from a cell's height. A grid has no baseline but its visual's. A cell cuts nothing: a child larger than its cell shows past it and is clipped only where it sticks out of the grid.
 - `Wrap` makes a horizontal or vertical wrap. `Layout` changes an element's arrangement, as in v1.
 - **An edge or alignment:** an edge decides its axis, and alignment places an axis with none, in an overlay too. An element that ignores layout follows the same rule against its parent's whole rectangle, where `AlignStretch` does nothing.
 - **One edge only places:** it never narrows the element, and `StretchX`/`Y` do nothing beside it. The element still shrinks into its parent as it would with no edge, so it can stick out by the edge. **Two opposite edges give the size** unless one is set, within minimum and maximum, and shrinking does not cut it. Beside a set size the left or top edge places.
@@ -340,10 +342,12 @@ leaving it after them.
   It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
 - **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width, and in equal shares where no column has any, so a column of spacers or relative sizes alone gets none while another holds something. A column's minimum is the largest of its children's. Rows follow the same rule. A child's `Rel` is a share of its cell.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either has the sum of its columns'.
-- **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. `IgnoreClip` resets to the screen.
+- **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. A clip is what the rectangles around an element leave, within the screen, and may have no area, when the element shows nothing. `IgnoreClip` resets to the screen. What sticks out of the screen alone gets no clip, the camera showing nothing outside it. Sticking out by arithmetic's hair, a hundredth of a pixel, is fitting.
 - **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.
 - `IgnoreLayout`, `Fill`, `StayOnScreen` and `WithFloating` stay as in v1. `Spacer` stretches on both axes.
-- **Whole pixels:** after scaling, what comes from the author or the content rounds up, a given room is split into whole pixels that add up to it, and a centring offset rounds down.
+- **Floating:** `WithFloating` makes the floating element the anchor's next child, with `IgnoreLayout` and `IgnoreClip`, so children the anchor is given later lie over it. It is no `Children` call: the zero `Element` panics. `StayOnScreen` is `IgnoreLayout` too, and slides the element once it is placed, before what it holds is. It is no `IgnoreClip`: what is slid is still cut by what holds it.
+- **Whole pixels:** after scaling, what comes from the author or the content rounds up, a given room is split into whole pixels that add up to it, and a centring offset rounds down. Pixels count from the screen's top left, and a screen of part of a pixel more than whole ones is laid out as the whole ones.
+- **The library's pixels:** `libs/ui` is told the pixels to a unit and whether positions are floating point (`tree.SetPixelsPerUnit`, `tree.SetFloatingPointPosition`). It lays out in pixels and answers in units. A visual speaks units: what it answers is scaled and rounded up as what the author sets is, and a width or height it is told is scaled back a thousandth of a pixel over, so that it is never less than the visual asked for, which text wrapped at its own width needs. Ratios need no scaling. `Measure` goes by the pixels set for the next layout, cuts the size available to whole ones as a screen's is, and answers in units. By an element's ID its tree answers the layer, the clip and the place in the order of drawing too (`Layer`, `Clip`, `DrawOrder`).
 
 ### Visuals
 

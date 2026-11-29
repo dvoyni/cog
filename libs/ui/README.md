@@ -22,7 +22,7 @@ and [libs/m](../m).
 - **Aspect ratios.** The visual's or the author's ratio of width to height fills
   the axis nothing else sizes.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
-  shortfall comes from what shrinks, the largest first. Sizes are whole numbers,
+  shortfall comes from what shrinks, the largest first. Sizes are whole pixels,
   those along a line rounded together.
 - **Relative sizes.** Sizes, minimums, maximums, padding and gaps as shares,
   applied after the parent is sized from exact values.
@@ -33,8 +33,16 @@ and [libs/m](../m).
   parent.
 - **Out of layout.** `IgnoreLayout` takes an element out of its parent's line
   and size, and places it in the parent's whole box.
-- **Rectangles by your IDs.** Layout gives each element its rectangle, read
-  back by an ID of your own type.
+- **Floating elements.** `WithFloating` hangs a tooltip or a badge on an anchor
+  without resizing it, and `StayOnScreen` slides an element back onto the
+  screen.
+- **Layers and clips.** `Layer` counts from the root's layer, later in the tree
+  is on top, and an element is clipped only where it sticks out, unless
+  `IgnoreClip` frees it.
+- **Whole pixels.** Positions and sizes are whole framebuffer pixels at any
+  scale, with a switch to turn that off.
+- **Rectangles by your IDs.** Layout gives each element its rectangle, layer,
+  clip and place in the order of drawing, read back by an ID of your own type.
 - **Checked references.** An element given a second parent, or used after its
   tree's reset, panics.
 - **Zero allocations** to declare and lay out an unchanged screen, which the
@@ -54,9 +62,11 @@ built.
   `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `Columns`,
   `Rows`, the edges
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
-  `Rel` form, `Fill`, `IgnoreLayout`, `AlignX`, `AlignY`, `ChildrenAlignmentX`,
-  `ChildrenAlignmentY`, `ID`, `Children`, `Visual`, `IgnoreVisualSize`,
-  `PreserveAspectRatio` and `AspectRatio`.
+  `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
+  `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
+  `Children`, `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio` and
+  `AspectRatio`.
+- **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
 - **`Visual[M, P]`** is a visual with params of type `P`, measured with the
@@ -66,6 +76,9 @@ built.
   `Spacer`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
   them, `Measure` answers an element's size on its own, `Rect` answers where an
   element landed and `Reset` takes the elements back.
+- `SetPixelsPerUnit` and `SetFloatingPointPosition` say what pixels `LayOut`
+  and `Measure` put things on; `Layer`, `Clip` and `DrawOrder` answer how an
+  element is drawn.
 
 The package documentation has the example. The vocabulary is in
 [`CONTEXT.md`](../../plugins/ui/CONTEXT.md).

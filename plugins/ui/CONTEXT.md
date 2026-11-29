@@ -52,6 +52,10 @@ _Avoid_: Offset, margin, anchor
 The point of an element that an edge places, given as a distance in from that side of the element.
 _Avoid_: Anchor, origin
 
+**Floating element**:
+An element hung on another, its anchor, such as a tooltip or a badge: it takes no room in the anchor, gives it no size and shows past it.
+_Avoid_: Popup, overlay
+
 **Stretch**:
 Making an element larger along an axis, into room its parent has to spare. Off unless asked for.
 _Avoid_: Grow, flex

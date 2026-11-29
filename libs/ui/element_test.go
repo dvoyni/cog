@@ -144,8 +144,17 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"PivotBottomRel":      func(given element) { given.PivotBottomRel(1) },
 		"Fill":                func(given element) { given.Fill() },
 		"IgnoreLayout":        func(given element) { given.IgnoreLayout() },
-		"Columns":             func(given element) { given.Columns(1) },
-		"Rows":                func(given element) { given.Rows(1) },
+		"IgnoreClip":          func(given element) { given.IgnoreClip() },
+		"StayOnScreen":        func(given element) { given.StayOnScreen() },
+		"Layer":               func(given element) { given.Layer(1) },
+		"WithFloating's anchor": func(given element) {
+			ui.WithFloating(given, newTree().NewElement())
+		},
+		"WithFloating's floating": func(given element) {
+			ui.WithFloating(newTree().NewElement(), given)
+		},
+		"Columns": func(given element) { given.Columns(1) },
+		"Rows":    func(given element) { given.Rows(1) },
 	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {

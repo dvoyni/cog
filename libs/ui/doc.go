@@ -59,6 +59,19 @@
 // layout and places it so in the parent's whole box, whatever the parent, where
 // it is centred or put at the end even when it is the larger of the two.
 //
+// WithFloating hangs a tooltip, a dropdown or a badge on an anchor without
+// resizing it, and StayOnScreen slides an element back onto the screen. Layer
+// puts an element, with what is inside it, a number of layers from its root's,
+// and within a layer what is later in the tree lies on top. An element cuts its
+// children to its rectangle, but only one that sticks out is cut, so what draws
+// past its own rectangle shows while the rectangle fits; IgnoreClip frees an
+// element of what is around it. Layer, Clip and DrawOrder of a Tree answer what
+// LayOut found of these.
+//
+// Layout works in the screen's framebuffer pixels, SetPixelsPerUnit of them to a
+// unit, and puts everything on whole ones unless SetFloatingPointPosition says
+// otherwise. What it answers is in units.
+//
 // A Visual gives an element the size its look asks for. It is stateless, takes
 // one element's params and needs no registration, so a caller's own is as the
 // ones a caller is handed:

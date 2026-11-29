@@ -44,7 +44,8 @@ const (
 //   - layOutWidths gives the final widths going down, and coming up asks a
 //     visual for its height at that width and finds the heights, minimum heights
 //     and baselines;
-//   - layOutHeights, going down, gives the final heights and the places.
+//   - layOutHeights, going down, gives the final heights, the places and the
+//     clips.
 //
 // The two axes share their code: measure finds one element's sizes along an
 // axis from its visual's and its children's, sizeChildren gives them their
@@ -92,7 +93,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// visual is what the element shows, nil where it shows nothing.
 	visual elementVisual[M]
 	// visualSize and visualMinimumSize are what the visual answered DefaultSize
-	// and MinimumSize with, as it answered them.
+	// and MinimumSize with, as it answered them, in units.
 	visualSize        [2]float32
 	visualMinimumSize [2]float32
 	// aspectRatio is the width over height the author set, zero where none is.
@@ -104,10 +105,22 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// a horizontal has asked, which baselineFound says.
 	baseline      m.Maybe[float32]
 	baselineFound bool
-	// size and position are the element's rectangle.
+	// size and position are the element's rectangle, in the pixels of the tree's
+	// scale, its position from the screen's top left, as every length layout
+	// finds is in them.
 	size     [2]float32
 	position [2]float32
 
+	// rootLayer is the layer the element's root was added on, which Add gives the
+	// root and LayOut copies down. layer is the one LayOut finds the element on,
+	// counting from rootLayer where layerOffset, which Layer sets, says by how
+	// much.
+	rootLayer   int32
+	layer       int32
+	layerOffset m.Maybe[int32]
+	// clip is what LayOut finds the element is cut to, where it sticks out of
+	// what holds it, in pixels as the rectangle is.
+	clip m.Maybe[m.Rect]
 	// authorTrackCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
 	// them for a grid.
@@ -128,6 +141,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	ignoresLayout bool
 	// ignoresChildrenSize is whether the children give the element no size.
 	ignoresChildrenSize bool
+	// ignoresClip is whether nothing around the element cuts it.
+	ignoresClip bool
+	// staysOnScreen is whether the element is slid back onto the screen once it
+	// is placed.
+	staysOnScreen bool
 	// ignoresVisualSize is whether the visual gives the element no size, and
 	// preservesAspectRatio whether the element keeps the visual's ratio.
 	ignoresVisualSize    bool
@@ -216,18 +234,61 @@ func (declared *declaredElement[I, M, D, T]) layOutWidths() {
 	declared.measure(axisY)
 }
 
-// layOutHeights is the third pass: going down, it gives everything inside
-// declared, whose own rectangle is final, its height and its place.
-func (declared *declaredElement[I, M, D, T]) layOutHeights() {
-	declared.laidOut = true
+// layOutHeights is the third pass. It slides declared, whose own rectangle is
+// otherwise final, back onto the screen where StayOnScreen has it, and going
+// down gives everything inside it its height and its place, and each its layer
+// and its clip. ancestorClip is the rectangle the elements around declared cut
+// it to, nothing where none of them does.
+func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[m.Rect]) {
+	declared.keepOnScreen()
+	childrenClip := declared.settleLayerAndClip(ancestorClip)
 	declared.sizeChildren(axisY)
 	declared.placeChildren(axisX)
 	declared.placeChildren(axisY)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		if !child.hasNoCell {
-			child.layOutHeights()
+			child.layOutHeights(childrenClip)
 		}
 	}
+}
+
+// settleLayerAndClip settles, declared's rectangle being final, the layer it
+// is on, which is its parent's unless Layer set it, and what it is cut to, and
+// takes it among those the tree draws. It answers the rectangle declared's
+// children are cut to.
+//
+// An element is cut only where it sticks out of ancestorClip: to what of that
+// is on the screen. The screen is no part of ancestorClip itself, as nothing
+// shows outside it however an element is cut.
+func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(
+	ancestorClip m.Maybe[m.Rect],
+) m.Maybe[m.Rect] {
+	declared.laidOut = true
+	if parent := declared.parent; parent != nil {
+		declared.rootLayer = parent.rootLayer
+		declared.layer = parent.layer
+	} else {
+		declared.layer = declared.rootLayer
+	}
+	if offset, ok := declared.layerOffset.Get(); ok {
+		declared.layer = declared.rootLayer + offset
+	}
+	declared.tree.drawnElements = append(declared.tree.drawnElements, declared)
+
+	declared.clip = m.Maybe[m.Rect]{}
+	box := declared.box()
+	bounds, ok := ancestorClip.Get()
+	if !ok || declared.ignoresClip {
+		return m.Some(box)
+	}
+	toleratedBounds := bounds.Inset(m.Vec2{X: -stickOutTolerance, Y: -stickOutTolerance})
+	if !toleratedBounds.Contains(box.Min()) || !toleratedBounds.Contains(box.Max()) {
+		screenSize := declared.tree.screenSize
+		clip, _ := bounds.Intersection(m.Rect{Width: screenSize[axisX], Height: screenSize[axisY]})
+		declared.clip = m.Some(clip)
+	}
+	box, _ = box.Intersection(bounds)
+	return m.Some(box)
 }
 
 // sizeAcross gives declared its length along an axis along which it shares its
@@ -244,7 +305,8 @@ func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32)
 	authored := declared.authoredSize(axis, m.Some(room))
 	size := authored.Or(declared.exactSize[axis])
 	placement := declared.placementAlong(axis)
-	if between, ok := placement.sizeBetweenEdges(room).Get(); ok && !authored.Present() {
+	between, hasBetween := placement.sizeBetweenEdges(room, declared.tree.scale).Get()
+	if hasBetween && !authored.Present() {
 		size = between
 	} else if !declared.ignoresLayout {
 		isPlacedByEdgeOrPivot := placement.edge[0].isSet() || placement.edge[1].isSet() || placement.pivot[0].isSet()
@@ -282,8 +344,8 @@ func (declared *declaredElement[I, M, D, T]) sizesGivenAcross(axis axis) (size, 
 		authoredMinimum, _ := declared.authoredLimits(axis, declared.containingSize[axis])
 		return authoredMinimum.Or(0), authoredMinimum.Or(0)
 	}
-	start := max(placement.edge[0].resolve(m.Maybe[float32]{}).Or(0), 0)
-	end := max(placement.edge[1].resolve(m.Maybe[float32]{}).Or(0), 0)
+	start := max(placement.edge[0].resolve(m.Maybe[float32]{}, declared.tree.scale).Or(0), 0)
+	end := max(placement.edge[1].resolve(m.Maybe[float32]{}, declared.tree.scale).Or(0), 0)
 	return declared.exactSize[axis] + start + end, declared.minimumSize[axis] + start + end
 }
 
@@ -353,9 +415,11 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
 	if declared.visual != nil {
 		left, right := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
-		width := max(declared.size[axisX]-left-right, 0)
-		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, max(height-top-bottom, 0)); ok {
-			return m.Some(top + roundUp(baseline))
+		scale := declared.tree.scale
+		width := scale.scaleLengthToUnits(max(declared.size[axisX]-left-right, 0))
+		contentHeight := scale.scaleLengthToUnits(max(height-top-bottom, 0))
+		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, contentHeight); ok {
+			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
 	}
 	firstChild := declared.firstChild.skipOutOfLayout()
@@ -388,7 +452,8 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 // it lies at the start, unless it ignores layout: then it is centred or put at
 // the end however large it is.
 func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float32) float32 {
-	if offset, ok := declared.placementAlong(axis).offsetIn(room, declared.size[axis]).Get(); ok {
+	scale := declared.tree.scale
+	if offset, ok := declared.placementAlong(axis).offsetIn(room, declared.size[axis], scale).Get(); ok {
 		return offset
 	}
 	freeRoom := room - declared.size[axis]
@@ -397,7 +462,7 @@ func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float3
 	}
 	// Across, an element lies as a line of one would.
 	leadingRoom, _ := declared.alignmentAcross(axis).spreadRoom(freeRoom, 1)
-	return roundDown(leadingRoom)
+	return scale.roundDown(leadingRoom)
 }
 
 // skipOutOfLayout answers declared, or the first sibling after it that is in its
@@ -411,12 +476,17 @@ func (declared *declaredElement[I, M, D, T]) skipOutOfLayout() *declaredElement[
 }
 
 // find answers the first of declared and everything inside it, in the tree's
-// order, that has id and was laid out, or nil.
+// order, that has id and was laid out, or nil. A child its grid has no cell for,
+// and what is inside it, is passed over: an earlier layout may have reached it,
+// when it had one.
 func (declared *declaredElement[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
 	if ownID, hasID := declared.id.Get(); hasID && ownID == id && declared.laidOut {
 		return declared
 	}
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if child.hasNoCell {
+			continue
+		}
 		if found := child.find(id); found != nil {
 			return found
 		}
@@ -424,8 +494,8 @@ func (declared *declaredElement[I, M, D, T]) find(id I) *declaredElement[I, M, D
 	return nil
 }
 
-// rect is the element's rectangle, as layout found it.
-func (declared *declaredElement[I, M, D, T]) rect() m.Rect {
+// box is the element's rectangle as layout found it, in pixels.
+func (declared *declaredElement[I, M, D, T]) box() m.Rect {
 	return m.Rect{
 		X:      declared.position[axisX],
 		Y:      declared.position[axisY],
@@ -514,7 +584,7 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 		placement := declared.placementAlong(axisY)
 		isPlacedByEdgeOrPivot := placement.edge[0].isSet() || placement.edge[1].isSet() || placement.pivot[0].isSet()
 		stretches := declared.stretchWeight[axisY] > 0 || declared.alignmentAcross(axisY) == AlignStretch
-		if between, hasTwoEdges := placement.sizeBetweenEdges(roomHeight).Get(); hasTwoEdges {
+		if between, hasTwoEdges := placement.sizeBetweenEdges(roomHeight, declared.tree.scale).Get(); hasTwoEdges {
 			height = between
 		} else if canStretchAndShrink && stretches && !isPlacedByEdgeOrPivot {
 			height = roomHeight
@@ -585,38 +655,40 @@ func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis) m.Maybe[fl
 		top, bottom = declared.paddingAlong(axisY, m.Maybe[float32]{})
 	}
 	if axis == axisX {
-		return m.Some(roundUp(max(heightBeforeWidths-top-bottom, 0)*ratio) + left + right)
+		return m.Some(declared.tree.scale.roundUp(max(heightBeforeWidths-top-bottom, 0)*ratio) + left + right)
 	}
-	return m.Some(roundUp(max(declared.size[axisX]-left-right, 0)/ratio) + top + bottom)
+	return m.Some(declared.tree.scale.roundUp(max(declared.size[axisX]-left-right, 0)/ratio) + top + bottom)
 }
 
 // findVisualSizes answers the size the visual gives the content box along an
-// axis, and the least it lets it be, both zero where it gives none. Along Y the
+// axis, in pixels, and the least it lets it be, both zero where it gives none.
+// The visual answers and is told units. Along Y the
 // element's width is final, and a visual whose height depends on it is asked for
 // that height, which is both.
 func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, minimumSize float32) {
 	if declared.visual == nil || declared.ignoresVisualSize {
 		return 0, 0
 	}
+	scale := declared.tree.scale
 	size = declared.visualSize[axis]
 	minimumSize = declared.visualMinimumSize[axis]
 	if axis == axisY {
 		start, end := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
-		width := max(declared.size[axisX]-start-end, 0)
+		width := scale.scaleLengthToUnits(max(declared.size[axisX]-start-end, 0))
 		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
 			size = height
 			minimumSize = height
 		}
 	}
-	return max(roundUp(size), 0), max(roundUp(minimumSize), 0)
+	return max(scale.roundUpToPixels(size), 0), max(scale.roundUpToPixels(minimumSize), 0)
 }
 
 // authoredSize answers the size the author set along an axis against
 // containingSize, whole and not below zero.
 func (declared *declaredElement[I, M, D, T]) authoredSize(axis axis, containingSize m.Maybe[float32]) m.Maybe[float32] {
-	authored := declared.authorSize[axis].resolve(containingSize)
+	authored := declared.authorSize[axis].resolve(containingSize, declared.tree.scale)
 	if length, ok := authored.Get(); ok {
-		return m.Some(max(roundUp(length), 0))
+		return m.Some(max(declared.tree.scale.roundUp(length), 0))
 	}
 	return authored
 }
@@ -627,22 +699,23 @@ func (declared *declaredElement[I, M, D, T]) authoredSize(axis axis, containingS
 func (declared *declaredElement[I, M, D, T]) authoredLimits(
 	axis axis, containingSize m.Maybe[float32],
 ) (minimumSize m.Maybe[float32], maximumSize float32) {
+	scale := declared.tree.scale
 	maximumSize = float32(math.Inf(1))
-	if length, ok := declared.authorMaximum[axis].exact.Get(); ok {
-		maximumSize = max(roundUp(length), 0)
+	if length, ok := declared.authorMaximum[axis].resolve(m.Maybe[float32]{}, scale).Get(); ok {
+		maximumSize = max(length, 0)
 	}
-	if length, ok := declared.authorMinimum[axis].exact.Get(); ok {
-		minimumSize = m.Some(max(roundUp(length), 0))
+	if length, ok := declared.authorMinimum[axis].resolve(m.Maybe[float32]{}, scale).Get(); ok {
+		minimumSize = m.Some(max(length, 0))
 	}
 	containingLength, known := containingSize.Get()
 	if !known {
 		return minimumSize, maximumSize
 	}
 	if share, ok := declared.authorMaximum[axis].share.Get(); ok {
-		maximumSize = min(maximumSize, max(roundUp(share*containingLength), 0))
+		maximumSize = min(maximumSize, max(scale.roundUp(share*containingLength), 0))
 	}
 	if share, ok := declared.authorMinimum[axis].share.Get(); ok {
-		minimumSize = m.Some(max(minimumSize.Or(0), roundUp(share*containingLength)))
+		minimumSize = m.Some(max(minimumSize.Or(0), scale.roundUp(share*containingLength)))
 	}
 	return minimumSize, maximumSize
 }
@@ -716,7 +789,7 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		// A share along a line stays unrounded: the line rounds its sizes
 		// together.
-		authored := child.authorSize[axis].resolve(m.Some(room))
+		authored := child.authorSize[axis].resolve(m.Some(room), declared.tree.scale)
 		if length, ok := authored.Get(); ok {
 			authored = m.Some(max(length, 0))
 		}
@@ -733,7 +806,8 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
 			shrinkWeight:  child.shrinkWeight[axis],
 		})
 	}
-	line.fit(room - declared.gapAt(axis, m.Some(room))*float32(max(len(line.items)-1, 0)))
+	gaps := declared.gapAt(axis, m.Some(room)) * float32(max(len(line.items)-1, 0))
+	line.fit(room-gaps, declared.tree.scale)
 	index := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		child.size[axis] = line.items[index].size
@@ -785,6 +859,19 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 	}
 }
 
+// keepOnScreen slides declared, once placed, back onto the screen where it
+// stays on screen: along an axis it is longer than the screen on, to the
+// screen's start. What it holds, placed after it, goes with it.
+func (declared *declaredElement[I, M, D, T]) keepOnScreen() {
+	if !declared.staysOnScreen {
+		return
+	}
+	for _, axis := range [2]axis{axisX, axisY} {
+		screenSize := declared.tree.screenSize[axis]
+		declared.position[axis] = max(min(declared.position[axis], screenSize-declared.size[axis]), 0)
+	}
+}
+
 // placeLine puts declared's children one after another along the main axis,
 // from start, their gaps between them, and spreads what room they leave as
 // declared's alignment says.
@@ -804,8 +891,9 @@ func (declared *declaredElement[I, M, D, T]) placeLine(axis axis, start, room fl
 	index := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		// What is spread is rounded down as a whole at each child, so the room
-		// is split into whole units that add up to it.
-		child.position[axis] = position + roundDown(leadingRoom+float32(index)*roomBetween)
+		// is split into whole pixels that add up to it.
+		offset := declared.tree.scale.roundDown(leadingRoom + float32(index)*roomBetween)
+		child.position[axis] = position + offset
 		position += child.size[axis] + gap
 		index++
 	}
@@ -823,8 +911,9 @@ func (declared *declaredElement[I, M, D, T]) isMainAxis(axis axis) bool {
 func (declared *declaredElement[I, M, D, T]) paddingAlong(
 	axis axis, finalLength m.Maybe[float32],
 ) (start, end float32) {
-	start = max(roundUp(declared.padding[axis][0].resolve(finalLength).Or(0)), 0)
-	end = max(roundUp(declared.padding[axis][1].resolve(finalLength).Or(0)), 0)
+	scale := declared.tree.scale
+	start = max(scale.roundUp(declared.padding[axis][0].resolve(finalLength, scale).Or(0)), 0)
+	end = max(scale.roundUp(declared.padding[axis][1].resolve(finalLength, scale).Or(0)), 0)
 	return start, end
 }
 
@@ -832,7 +921,8 @@ func (declared *declaredElement[I, M, D, T]) paddingAlong(
 // of contentLength, the length of the element's content box there. While the
 // element's parent is sized that length is not final, and the exact gap counts.
 func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Maybe[float32]) float32 {
-	return roundUp(declared.gap[axis].resolve(contentLength).Or(0))
+	scale := declared.tree.scale
+	return scale.roundUp(declared.gap[axis].resolve(contentLength, scale).Or(0))
 }
 
 // markChildrenWithoutCells marks the children a grid has no cell for: where its
@@ -898,7 +988,7 @@ func (declared *declaredElement[I, M, D, T]) sumTracks(axis axis) (size, minimum
 // length of its content box, and sizes each child in its cell.
 func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) {
 	line := declared.fillTracks(axis)
-	line.fitTracks(room, declared.gapAt(axis, m.Some(room)))
+	line.fitTracks(room, declared.gapAt(axis, m.Some(room)), declared.tree.scale)
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		track := line.items[declared.gridShape.trackOf(axis, cellIndex)]

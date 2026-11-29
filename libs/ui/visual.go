@@ -11,7 +11,10 @@ import "github.com/dvoyni/cog/libs/m"
 // An element's size along an axis is its visual's or its children's, whichever
 // is larger, plus its padding, so every size a visual answers or is told is of
 // the content box, in the screen's units. What it answers is rounded up to a
-// whole number, and a size below zero is zero.
+// whole pixel of the screen's, and a size below zero is zero. A width or height
+// it is told stands for the content box's pixels and can be a thousandth of a
+// pixel over them, so that it is never less than the visual asked for: compare
+// it with that tolerance, not for equality.
 //
 // A visual may answer more by implementing MinimumSizeVisual,
 // HeightForWidthVisual and BaselineVisual with the same M and P. One whose

@@ -107,7 +107,7 @@ func (element Element[I, M, D, T]) AspectRatio(ratio float32) Element[I, M, D, T
 
 // Width sets the element's width, in the screen's units, its padding included,
 // in place of the one its visual and children give. It is rounded up to a whole
-// number, and one below zero is zero.
+// pixel, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinWidth and MaxWidth, but
 // the element can still end up another width: WidthRel replaces it once the
@@ -125,7 +125,7 @@ func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 
 // Height sets the element's height, in the screen's units, its padding
 // included, in place of the one its visual and children give. It is rounded up
-// to a whole number, and one below zero is zero.
+// to a whole pixel, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinHeight and MaxHeight,
 // but the element can still end up another height: HeightRel replaces it once
@@ -322,7 +322,7 @@ func (element Element[I, M, D, T]) IgnoreChildrenSize() Element[I, M, D, T] {
 // side, in one to four values: one for all sides; top and bottom, then left and
 // right; top, left and right, then bottom; or top, right, bottom and left. Any
 // other number of values panics. A side's padding is rounded up to a whole
-// number, and one below zero is zero, whichever call set it. A side's relative
+// pixel, and one below zero is zero, whichever call set it. A side's relative
 // padding, as PaddingRel sets, replaces it once the element is sized.
 func (element Element[I, M, D, T]) Padding(values ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
@@ -405,14 +405,14 @@ func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D
 
 // GapX sets the room a horizontal element leaves between one child and the
 // next, and a grid between one column and the next, rounded up to a whole
-// number. It may be negative. GapXRel replaces it once the element is sized.
+// pixel. It may be negative. GapXRel replaces it once the element is sized.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisX].exact = m.Some(value)
 	return element
 }
 
 // GapY sets the room a vertical element leaves between one child and the next,
-// and a grid between one row and the next, rounded up to a whole number. It may
+// and a grid between one row and the next, rounded up to a whole pixel. It may
 // be negative. GapYRel replaces it once the element is sized.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY].exact = m.Some(value)
@@ -629,6 +629,55 @@ func (element Element[I, M, D, T]) Fill() Element[I, M, D, T] {
 // its parent none.
 func (element Element[I, M, D, T]) IgnoreLayout() Element[I, M, D, T] {
 	element.requireCurrent().ignoresLayout = true
+	return element
+}
+
+// Layer puts the element, and everything inside it that sets no layer of its
+// own, offset layers above the layer its root was added on, below it where
+// offset is negative. It counts from the root's layer however deep the element
+// lies, not from its parent's. It orders what is drawn, and nothing of layout:
+// a higher layer lies over a lower one, and within a layer an element later in
+// the tree over an earlier one.
+func (element Element[I, M, D, T]) Layer(offset int32) Element[I, M, D, T] {
+	element.requireCurrent().layerOffset = m.Some(offset)
+	return element
+}
+
+// IgnoreClip frees the element of the clips of the elements around it: it is
+// cut to the screen alone, wherever it sticks out of them. What is inside it is
+// cut to it again.
+func (element Element[I, M, D, T]) IgnoreClip() Element[I, M, D, T] {
+	element.requireCurrent().ignoresClip = true
+	return element
+}
+
+// WithFloating hangs floating on anchor, as a tooltip, a dropdown or a badge
+// hangs, and answers anchor, so the anchor stays where it was declared, as it
+// was. floating becomes the anchor's next child, with IgnoreLayout and
+// IgnoreClip: it takes no place among the anchor's children and gives the anchor
+// no size, it is placed against the anchor's whole box by its edges and
+// alignment, and it shows past the anchor. floating takes its one place, as any
+// child does, and the zero Element panics, as it does under the two setters: to
+// hang nothing, make no call.
+//
+// It lies over what the anchor holds by then, and under children the anchor is
+// given afterwards: Layer lifts it over what lies around.
+func WithFloating[I comparable, M, D, T any](
+	anchor, floating Element[I, M, D, T],
+) Element[I, M, D, T] {
+	return anchor.Children(floating.IgnoreLayout().IgnoreClip())
+}
+
+// StayOnScreen slides the element back onto the screen once it is placed,
+// without resizing it, and what it holds with it. One longer than the screen on
+// an axis lies at the screen's start there and runs past its end. It is
+// IgnoreLayout too, so that no sibling is placed by where the element was before
+// it was slid: nothing stretches or shrinks it. It is no IgnoreClip: what is
+// slid is still cut by what holds it.
+func (element Element[I, M, D, T]) StayOnScreen() Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	declared.ignoresLayout = true
+	declared.staysOnScreen = true
 	return element
 }
 
