@@ -14,6 +14,13 @@
 // render, so a test compares the two; and Reports answers the reports render
 // logged.
 //
+// A test of a plugin that works on a beat of its own, such as an update beat,
+// declares that track beside the render track with AddTrack before Spawn. A
+// fixed-step track of FrameInterval beats once in each Step, before the frame
+// is drawn:
+//
+//	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+//
 // The harness fails the test on any error the kernel logs, a render.Report
 // among them, unless it is a report of a kind the test named with
 // ExpectReport, or an error a match given ExpectError answers true of, such
