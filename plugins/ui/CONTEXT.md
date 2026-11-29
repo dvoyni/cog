@@ -68,6 +68,62 @@ _Avoid_: Secondary axis
 Where children sit in the room their parent has to spare, and how that room is spread among them. A parent sets it on both axes; a child may set its own on the cross axis only.
 _Avoid_: Arrangement, justification
 
+**Scroll area**:
+An element that shows its content through its own box and moves it along one or both axes.
+_Avoid_: Scroll view, viewport
+
+**Scroll position**:
+How far a scroll area has moved its content along each axis it scrolls.
+_Avoid_: Offset, scroll offset
+
+**Glide**:
+A scroll area's easing to where a wheel notch sent it.
+_Avoid_: Smooth scrolling, animation
+
+**Coast**:
+A scroll area's carrying on after a drag that scrolled it is released, slowing to a stop.
+_Avoid_: Inertia, momentum, fling
+
+**Scrollbar**:
+A track and a thumb that a scroll area shows over its edge, saying where it is and moving it.
+_Avoid_: Slider
+
+**Thumb**:
+The part of a scrollbar that shows how much of the content is in view and where, and is dragged to move it.
+_Avoid_: Handle, knob
+
+**Target**:
+The element a pointer's action goes to: the topmost one under the pointer where it has an ID, and otherwise its nearest ancestor that has one.
+_Avoid_: Hit element, control
+
+**Hold**:
+An element's claim on a mouse button pressed on it, lasting until the button is released or the claim is lost.
+_Avoid_: Capture, grab
+
+**Click**:
+A hold released over the element that holds it.
+_Avoid_: Tap, activation
+
+**Drag**:
+A hold on an element that may be dragged, once the pointer has moved far enough from where it was pressed. It ends on release and is never also a click.
+_Avoid_: Swipe
+
+**Drop target**:
+The target under the pointer when a drag ends.
+_Avoid_: Drop zone, receiver
+
+**Part**:
+A number ui adds beside an element's ID to tell apart the parts of one of its own widgets, such as a scrollbar and its thumb.
+_Avoid_: Sub-ID, child ID
+
+**Interaction**:
+One thing ui tells the game happened to a target, such as a press, a click or the end of a drag.
+_Avoid_: Event, callback, message
+
+**Cancel**:
+The loss of a hold without a release, as when its window loses focus.
+_Avoid_: Abort, release
+
 **Inspection**:
 The trees of one drawn frame written down, asked for ahead of it: what each element was declared as and what layout resolved it to, and ui's reports.
 _Avoid_: Snapshot, layout dump
