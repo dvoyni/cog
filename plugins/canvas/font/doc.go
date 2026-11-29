@@ -30,4 +30,7 @@
 //			_ = coverage
 //		}
 //	}
+//
+// The runes of an Input are of its Language, or each of its own, given in
+// RuneLanguages.
 package font

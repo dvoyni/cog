@@ -84,7 +84,7 @@ texture a camera draws into.
 | `Profile` | A band of the distance from an entry's edge: an outline, a halo, a glow or a drop shadow. |
 | `FontSet` | A set of fonts serving languages, named by text, never a font. |
 | `TextLayout` | A run of text laid out and measured. |
-| `Span`, `IconDescriptor` | A part of a run in its own tint, or an icon placed like a glyph. |
+| `Span`, `IconDescriptor` | A part of a run in its own tint or language, or an icon placed like a glyph. |
 | `Inspection` | One frame written down in canvas's terms. |
 | `Report`, `ReportKind` | A mistake canvas finds at run time, and its kind. |
 | `font.SetDescriptor`, `font.Font`, `font.Metrics` | What a font set is made of, each font file in it and its options, and a font's vertical measures, in the font package. |
@@ -1228,6 +1228,7 @@ it is not safe for concurrent use: `LayOut` answers a `font.Layout` of
 lines, cluster positions and glyphs, each naming the `font.Loaded` drawing it
 and the rune it leads back to, and `Rasterize` a glyph's coverage. An icon
 crosses as a `font.Object`, a rune laid out as a box of its width.
+`Input.RuneLanguages` gives runes languages of their own.
 
 `FontLibrary.Preload(set, text)` makes the glyphs of a string ahead of their
 first draw, behind a loading screen. A glyph made in the frame costs a
@@ -1329,6 +1330,14 @@ string form of spans: `\i:name` an icon, `\c:colour{text}` text in `#rgb`,
 characters themselves. A run without `Markup`, such as a name a player
 typed, is drawn as written.
 
+A span may name a `Language` of its own, which markup sets with
+`\l:ja{text}`, for a name or a quotation in another language: its characters
+are drawn by that language's fonts in the set, else by the default font, and
+shaped in that language, so a Han character takes its forms. The run's
+language still measures the lines and sizes the icons. A tag no font of the
+set serves is drawn by the default font, as a run in it is. Text of two
+languages is shaped apart, so no kern or ligature forms between them.
+
 ```go
 var prompts = canvas.ImageFromFile("ui/prompts.png", canvas.ImageOptions{Sheet: canvas.Grid{Columns: 8, Rows: 1}})
 
@@ -1355,6 +1364,12 @@ func drawHints(list canvas.CommandList, hint *DamageHint, damage string) {
 	list.DrawText(canvas.Text{String: `Press \i:button-a to \c:gold{jump}`, Markup: true, Layer: layerUI})
 	hint.Spans[1].Text = damage
 	list.DrawText(canvas.Text{Spans: hint.Spans, Transform: m.Translation2x3(0, 30), Layer: layerUI})
+}
+
+// drawSaveSlot names the player in Japanese within a line of the current
+// language, in a set serving ja.
+func drawSaveSlot(list canvas.CommandList, fontSets FontChoice) {
+	list.DrawText(canvas.Text{String: `Saved by \l:ja{直子}`, Markup: true, Font: fontSets.Title, Transform: m.Translation2x3(0, 60), Layer: layerUI})
 }
 ```
 

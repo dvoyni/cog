@@ -76,7 +76,7 @@ func makeGateRecordings(scenario gateScenario) []*gateRecording {
 		}
 		recording.texts = []canvas.Text{
 			{String: "Score 1200", Transform: m.Translation2x3(-80, 70)},
-			{String: `Press \c:#f80{fire}`, Markup: true, Size: 20, Transform: m.Translation2x3(20, 70)},
+			{String: `Press \c:#f80{\l:de{fire}}`, Markup: true, Size: 20, Transform: m.Translation2x3(20, 70)},
 		}
 		recording.triangles = triangles
 		recordings = append(recordings, recording)

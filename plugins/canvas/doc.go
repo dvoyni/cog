@@ -276,6 +276,12 @@
 //
 //	list.DrawTextWith(canvas.Text{String: unit.Name, Size: 12, Pivot: canvas.PivotBottom, Transform: m.Translation2x3(x, y-36)}, canvas.Outline(2, m.Black))
 //
+// A part of a run in another language, such as a name in another script, is
+// a Span naming its Language, or `\l:ja{text}` in a run with Markup set,
+// drawn in that language's fonts and shaped in it:
+//
+//	list.DrawText(canvas.Text{String: `Saved by \l:ja{直子}`, Markup: true, Font: title, Size: 18})
+//
 // A tool asks for an inspection of the next frame through its Assets
 // parameter, and reads it in a task off InspectedEvent: each camera the frame
 // was seen through, its batches and their entries, and what it culled; the

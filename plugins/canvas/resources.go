@@ -68,16 +68,16 @@ type FontLibrary interface {
 	// Layout answers text shaped, broken into lines and measured, with no
 	// frame, for a UI's sizes, carets and baselines: shaped with HarfBuzz's
 	// rules, ordered by Unicode's bidi algorithm, in text's set and
-	// language, its own or the current one: each character in the first of
+	// language, its own or the current one, a Span naming one in that: each character in the first of
 	// the language's fonts that has it, else in the set's default font,
-	// its lines measured by the font measuring the language, at text's
+	// its lines measured by the font measuring the run's language, at text's
 	// Size, zero meaning Config.TextSize. A character no font of the set
 	// has is drawn as the default font's missing-glyph box, reported once
 	// for the set as ReportKindCharacterMissing. It answers from the layout
 	// cache DrawText lays out through, so what is measured is what is
 	// drawn, and a run measured or drawn frame after frame is shaped once:
 	// keyed by text's String, its Font set, its Size, WrapWidth, Align,
-	// LineHeight and Tracking, and its language, a layout neither measured
+	// LineHeight and Tracking, its language and its spans', a layout neither measured
 	// nor drawn for Config.LayoutIdleFrames frames freed. A set canvas does
 	// not hold is laid out as the default set, reported once for it as
 	// ReportKindFontSetNotHeld.

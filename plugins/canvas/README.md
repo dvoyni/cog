@@ -41,7 +41,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
   take.
 - **Text.** Font sets serving languages, shaped by go-text with bidi and
   Unicode line breaking, drawn from distance-field glyphs at any size or from
-  bitmap fonts, laid out once through a layout cache, with spans, icons and
+  bitmap fonts, laid out once through a layout cache, with spans, each in a language of its own if named, icons and
   markup.
   A layout answers how narrow its text can be, for a layout engine.
 - **Meshes.** Triangles given for one frame, and mesh files drawn instanced,
@@ -86,7 +86,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
   made of: a default `font.Font` and the fonts serving each language, each a
   font file and its options. A font's measures are `font.Metrics`.
 - **`font.Shaper`**, in the `font` subpackage, lays runes out in a loaded
-  `font.Set`, icons among them as objects, and rasterizes its glyphs'
+  `font.Set`, icons among them as objects, a rune in a language of its own where given, and rasterizes its glyphs'
   coverage, for a plugin laying out text of its own; one a job, since it is
   not safe for concurrent use.
 

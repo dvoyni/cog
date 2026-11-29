@@ -489,7 +489,7 @@ gamepads yet.
 | [input](../../input/docs/design.md) | the plugin itself, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, `HiddenPointers`, and `headless.NewKeyboardMouse` beside `NewGamepads` |
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
 | [platform](../../platform/docs/design.md) | input moving out |
-| [canvas](../../canvas/docs/design.md) | a text field's queries on `TextLayout`, `Span.Language` |
+| [canvas](../../canvas/docs/design.md) | a text field's queries on `TextLayout` |
 
 ## v1's calls
 
