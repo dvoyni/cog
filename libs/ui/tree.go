@@ -27,6 +27,8 @@ type Tree[I comparable, M, D, T any] struct {
 	elementChunks []*[elementChunkLength]declaredElement[I, M, D, T]
 	declaredCount int
 	roots         []*declaredElement[I, M, D, T]
+	// line is what layout shares a main axis in, one line at a time.
+	line line
 	// declarationNumber counts the Resets, to refuse an Element of before one.
 	declarationNumber uint64
 }
@@ -75,10 +77,12 @@ func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[
 	return tree.declare(layoutVertical).Children(children...)
 }
 
-// Spacer declares an element that holds room among its siblings: the width and
-// height set on it.
+// Spacer declares an element that holds room among its siblings. It stretches
+// on both axes, with a weight of 1: along a horizontal or vertical it takes
+// what is to spare, beyond a size set on it, and across, it fills its parent
+// where no size is set.
 func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
-	return tree.declare(layoutNone)
+	return tree.declare(layoutNone).StretchX(1).StretchY(1)
 }
 
 // Add adds roots, after those the tree has. Each is placed on the screen LayOut
@@ -104,12 +108,25 @@ func (tree *Tree[I, M, D, T]) Reset() {
 }
 
 // LayOut gives every root, and every element inside one, its rectangle on
-// screen, in the screen's units: each root lies at the screen's top left. An
-// element is as large as the width and height set on it, whatever its parent's,
-// and where one is not set, as its padding along that axis.
+// screen, in the screen's units: each root lies at the screen's top left, and
+// the screen holds it as an overlay's content box holds a child, so a root is
+// shrunk to fit it, and one that stretches fills it.
+//
+// An element's size along an axis is the one set on it, or else what its
+// children give, within its minimum and maximum. A parent is sized from its
+// children's sizes as they are before any is stretched or shrunk into it. A
+// horizontal does that along its width among all its children at once, a
+// vertical along its height, and every other parent child by child. Every size
+// is a whole number: what is set is rounded up, and the sizes along a
+// horizontal or vertical are rounded together.
 func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
 	for _, root := range tree.roots {
-		root.layOut(m.Vec2{X: screen.X, Y: screen.Y})
+		root.measureWidths()
+		root.sizeAcross(axisX, screen.Width)
+		root.layOutWidths()
+		root.sizeAcross(axisY, screen.Height)
+		root.position = [2]float32{screen.X, screen.Y}
+		root.layOutHeights()
 	}
 }
 
@@ -122,7 +139,7 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
 func (tree *Tree[I, M, D, T]) Rect(id I) (m.Rect, bool) {
 	for _, root := range tree.roots {
 		if found := root.find(id); found != nil {
-			return found.rect, true
+			return found.rect(), true
 		}
 	}
 	return m.Rect{}, false
@@ -137,7 +154,7 @@ func (tree *Tree[I, M, D, T]) declare(childLayout layout) Element[I, M, D, T] {
 	}
 	declared := &tree.elementChunks[chunkIndex][tree.declaredCount%elementChunkLength]
 	tree.declaredCount++
-	*declared = declaredElement[I, M, D, T]{tree: tree, layout: childLayout}
+	*declared = declaredElement[I, M, D, T]{tree: tree, layout: childLayout, shrinkWeight: [2]float32{1, 1}}
 	return Element[I, M, D, T]{declared: declared, declarationNumber: tree.declarationNumber}
 }
 
