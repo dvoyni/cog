@@ -120,6 +120,12 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"AlignY":             func(given element) { given.AlignY(ui.AlignStart) },
 		"ChildrenAlignmentX": func(given element) { given.ChildrenAlignmentX(ui.AlignStart) },
 		"ChildrenAlignmentY": func(given element) { given.ChildrenAlignmentY(ui.AlignStart) },
+		"Visual": func(given element) {
+			given.Visual(pictureVisual{}, pictureParams{})
+		},
+		"IgnoreVisualSize":    func(given element) { given.IgnoreVisualSize() },
+		"PreserveAspectRatio": func(given element) { given.PreserveAspectRatio() },
+		"AspectRatio":         func(given element) { given.AspectRatio(1) },
 	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {
@@ -135,7 +141,7 @@ func TestTheZeroElementIsAnEmptyChildThatHasItsGap(t *testing.T) {
 		element{},
 		tree.Overlay().ID(2).Width(10).Height(10),
 	).GapX(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 20, Width: 10, Height: 10})
 }
@@ -143,7 +149,7 @@ func TestTheZeroElementIsAnEmptyChildThatHasItsGap(t *testing.T) {
 func TestTheZeroElementIsAnEmptyRoot(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, element{}, tree.Overlay().ID(1).Width(10).Height(10), element{})
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 10})
 }
@@ -151,7 +157,7 @@ func TestTheZeroElementIsAnEmptyRoot(t *testing.T) {
 func TestTheZeroValueOfTheIDTypeIsAnIDAndAnElementWithoutOneHasNone(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay().Width(10).Height(10))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	expectNoRect(t, tree, 0, "given no ID")
 
 	tree.Reset()
@@ -159,7 +165,7 @@ func TestTheZeroValueOfTheIDTypeIsAnIDAndAnElementWithoutOneHasNone(t *testing.T
 		tree.Overlay().Width(10).Height(10),
 		tree.Overlay().ID(0).Width(20).Height(20),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 0, m.Rect{Y: 10, Width: 20, Height: 20})
 }
@@ -173,7 +179,7 @@ func TestWhereSeveralElementsShareAnIDRectAnswersTheFirstInTheTree(t *testing.T)
 		tree.Overlay().ID(1).Width(20).Height(20),
 	).ID(1).Width(100).Height(100))
 	tree.Add(0, secondRoot)
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 100})
 }
@@ -185,7 +191,7 @@ func TestRectAnswersOnlyWhatWasLaidOut(t *testing.T) {
 	tree.Overlay().ID(2).Width(10).Height(10)
 	expectNoRect(t, tree, 1, "not yet laid out")
 
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	expectNoRect(t, tree, 2, "of no root")
 	expectNoRect(t, tree, 3, "never declared")
 
@@ -199,11 +205,11 @@ func TestRectAnswersOnlyWhatWasLaidOut(t *testing.T) {
 func TestAResetTreeIsDeclaredAnew(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Vertical(tree.Overlay().ID(1).Height(10)).ID(2).Padding(8).Width(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	tree.Reset()
 	tree.Add(0, tree.Vertical(tree.Overlay().ID(1)))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{})
 	expectNoRect(t, tree, 2, "of the tree before")
@@ -222,7 +228,7 @@ func TestATreeGrowsPastTheElementsItStartsWith(t *testing.T) {
 	}
 	firstRow.Width(7)
 	tree.Add(0, list)
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 0, m.Rect{Width: 7, Height: 1})
 	expectRect(t, tree, rowCount-1, m.Rect{Y: rowCount - 1, Height: 1})

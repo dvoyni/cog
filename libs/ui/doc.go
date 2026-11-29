@@ -21,7 +21,7 @@
 //		header,
 //		tree.NewElement().Height(200).StretchX(1),
 //	).Width(300).Padding(8).GapY(4))
-//	tree.LayOut(m.Rect{Width: 800, Height: 600})
+//	tree.LayOut(m.Rect{Width: 800, Height: 600}, measurer)
 //	rect, found := tree.Rect(closeID) // {X: 268, Y: 8, Width: 24, Height: 24}
 //
 // An Element is a reference: a setter changes the element it is called on. An
@@ -42,10 +42,24 @@
 // child's own AlignX and AlignY across a main axis, place what has room to
 // spare.
 //
+// A Visual gives an element the size its look asks for. It is stateless, takes
+// one element's params and needs no registration, so a caller's own is as the
+// ones a caller is handed:
+//
+//	tree.Visual(textVisual, TextParams{Text: "Healing potion"}).MaxWidth(300)
+//
+// An element is as large as its visual or its children, whichever is larger,
+// plus its padding. A visual may say how small it can be shrunk
+// (MinimumSizeVisual), how tall it is at a width, as wrapped text does
+// (HeightForWidthVisual), and where its baseline lies (BaselineVisual).
+// PreserveAspectRatio keeps the visual's ratio of width to height, and
+// AspectRatio the caller's. Measure answers an element's size with all that
+// counted, before it is added anywhere.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far there are no visuals, edges, wrapping or input: the rest of the design
-// is not built.
+// So far visuals are measured and not drawn, and there are no edges, wrapping
+// elements, grids or input: the rest of the design is not built.
 package ui

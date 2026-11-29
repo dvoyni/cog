@@ -13,7 +13,22 @@ type gameID int
 
 // measurer, drawer and material stand in for what a game's visuals measure,
 // draw with and are painted by.
-type measurer struct{}
+type measurer struct {
+	// callCounts, where set, counts what the stand-in visuals are asked.
+	callCounts map[sizeCall]int
+}
+
+// count notes that the visual of the params called name was asked for call.
+func (measuring measurer) count(name, call string) {
+	if measuring.callCounts != nil {
+		measuring.callCounts[sizeCall{name, call}]++
+	}
+}
+
+// sizeCall is one size a visual was asked for, for one element's params.
+type sizeCall struct {
+	name, call string
+}
 
 type drawer struct{}
 
@@ -45,7 +60,7 @@ func expectRect(t *testing.T, tree *tree, id gameID, want m.Rect) {
 func TestARootOfASetSizeLiesAtTheTopLeftOfTheScreen(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay().ID(1).Width(200).Height(100))
-	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
+	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 10, Y: 20, Width: 200, Height: 100})
 }
@@ -57,7 +72,7 @@ func TestAHorizontalPlacesItsChildrenFromLeftToRightInsideItsPaddingWithGapXBetw
 		tree.Overlay().ID(3).Width(50).Height(30),
 		tree.Overlay().ID(4).Width(25).Height(10),
 	).ID(1).Width(300).Height(60).Padding(8).GapX(5).GapY(40))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 300, Height: 60})
 	expectRect(t, tree, 2, m.Rect{X: 8, Y: 8, Width: 100, Height: 20})
@@ -72,7 +87,7 @@ func TestAVerticalPlacesItsChildrenFromTopToBottomInsideItsPaddingWithGapYBetwee
 		tree.Overlay().ID(3).Width(50).Height(30),
 		tree.Overlay().ID(4).Width(25).Height(10),
 	).ID(1).Width(300).Height(200).Padding(8).GapX(40).GapY(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 8, Y: 8, Width: 100, Height: 20})
 	expectRect(t, tree, 3, m.Rect{X: 8, Y: 33, Width: 50, Height: 30})
@@ -85,7 +100,7 @@ func TestAnOverlaysChildrenShareTheTopLeftOfItsContentBox(t *testing.T) {
 		tree.Overlay().ID(2).Width(100).Height(20),
 		tree.NewElement().ID(3).Width(50).Height(30),
 	).Width(300).Height(200).Padding(8).GapX(5).GapY(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 8, Y: 8, Width: 100, Height: 20})
 	expectRect(t, tree, 3, m.Rect{X: 8, Y: 8, Width: 50, Height: 30})
@@ -98,7 +113,7 @@ func TestASpacerOfASetSizeHoldsRoomBetweenItsSiblings(t *testing.T) {
 		tree.Spacer().ID(2).Width(40),
 		tree.Overlay().ID(3).Width(50).Height(20),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	// The row has nothing to spare along it, and the spacer fills it across.
 	expectRect(t, tree, 2, m.Rect{X: 100, Width: 40, Height: 20})
@@ -112,7 +127,7 @@ func TestChildrenAddedLaterFollowThoseAnElementHas(t *testing.T) {
 		list.Children(tree.Overlay().ID(2 + id).Height(10))
 	}
 	tree.Add(0, list)
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Height: 10})
 	expectRect(t, tree, 2, m.Rect{Y: 10, Height: 10})
@@ -127,7 +142,7 @@ func TestEveryRootOfEveryAddIsPlacedOnTheScreen(t *testing.T) {
 		tree.Overlay().ID(2).Width(20).Height(20),
 	)
 	tree.Add(1000, tree.Overlay().ID(3).Width(30).Height(30))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Width: 20, Height: 20})
@@ -162,7 +177,7 @@ func TestPaddingTakesOneToFourValuesOrOneSide(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
 			tree.Add(0, test.pad(tree.Overlay(tree.Overlay().ID(2).Width(1).Height(1)).ID(1)))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, test.parent)
 			expectRect(t, tree, 2, test.want)
@@ -174,7 +189,7 @@ func TestASetSizeIsTheElementsWhateverItsPadding(t *testing.T) {
 	tree := newTree()
 	child := tree.Overlay().ID(2).Width(30).Height(30).ShrinkX(0).ShrinkY(0)
 	tree.Add(0, tree.Overlay(child).ID(1).Width(10).Height(0).Padding(8))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 10})
 	expectRect(t, tree, 2, m.Rect{X: 8, Y: 8, Width: 30, Height: 30})
@@ -187,7 +202,7 @@ func TestASizeBelowZeroIsZero(t *testing.T) {
 		tree.Overlay().ID(2).Padding(-3),
 		tree.Overlay().ID(3).Width(5).Height(5),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{})
 	expectRect(t, tree, 2, m.Rect{})
@@ -197,7 +212,7 @@ func TestASizeBelowZeroIsZero(t *testing.T) {
 func TestPaddingBelowZeroIsZeroSideBySide(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay(tree.Overlay().ID(2).Width(1).Height(1)).ID(1).Padding(-3, 4, 5, -6))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 5, Height: 6})
 	expectRect(t, tree, 2, m.Rect{Width: 1, Height: 1})

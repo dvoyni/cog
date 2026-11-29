@@ -20,7 +20,7 @@ func TestAHorizontalWithNoSetSizeIsItsChildrenSideBySideWithItsGapsAndPadding(t 
 		declareBox(tree, 3, 30, 40),
 		declareBox(tree, 4, 5, 5),
 	).ID(1).Padding(1, 2, 3, 4).GapX(6).GapY(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 73, Height: 44})
 	expectRect(t, tree, 4, m.Rect{X: 66, Y: 1, Width: 5, Height: 5})
@@ -33,7 +33,7 @@ func TestAVerticalWithNoSetSizeIsItsChildrenOneUnderAnotherWithItsGapsAndPadding
 		declareBox(tree, 3, 30, 40),
 		declareBox(tree, 4, 5, 5),
 	).ID(1).Padding(1, 2, 3, 4).GapX(100).GapY(6))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 36, Height: 71})
 	expectRect(t, tree, 4, m.Rect{X: 4, Y: 63, Width: 5, Height: 5})
@@ -45,7 +45,7 @@ func TestAnOverlayWithNoSetSizeIsAsLargeAsItsLargestChildOnEachAxis(t *testing.T
 		declareBox(tree, 2, 20, 50),
 		declareBox(tree, 3, 30, 10),
 	).ID(1).Padding(2))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 34, Height: 54})
 }
@@ -61,7 +61,7 @@ func TestSizesComeUpThroughTheTree(t *testing.T) {
 		).ID(2),
 		tree.Horizontal(declareBox(tree, 8, 10, 10)).ID(7).Height(30),
 	).ID(1))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 3, m.Rect{Width: 15, Height: 20})
 	expectRect(t, tree, 2, m.Rect{Width: 55, Height: 20})
@@ -73,7 +73,7 @@ func TestSizesComeUpThroughTheTree(t *testing.T) {
 func TestANegativeGapOverlapsChildrenAndNarrowsTheirParent(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Horizontal(declareBox(tree, 2, 10, 10), declareBox(tree, 3, 10, 10)).ID(1).GapX(-2))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 18, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Width: 10, Height: 10})
@@ -85,7 +85,7 @@ func TestANegativeGapOverlapsChildrenAndNarrowsTheirParent(t *testing.T) {
 func TestPaddingIsAddedToWhatTheContentGives(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay(declareBox(tree, 2, 20, 10)).ID(1).Padding(1, 2, 3, 4))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 26, Height: 14})
 	expectRect(t, tree, 2, m.Rect{X: 4, Y: 1, Width: 20, Height: 10})
@@ -98,7 +98,7 @@ func TestMinimumAndMaximumBoundWhatTheContentGives(t *testing.T) {
 		tree.Horizontal(declareBox(tree, 0, 50, 10)).ID(2).MinWidth(120).MinHeight(40),
 		tree.Horizontal(declareBox(tree, 0, 50, 90)).ID(3).MaxHeight(30),
 	).ID(4))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 300, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 120, Height: 40})
@@ -114,7 +114,7 @@ func TestMinimumAndMaximumBoundASetSizeAndTheMinimumBeatsTheMaximum(t *testing.T
 		declareBox(tree, 2, 10, 10).MinWidth(40).MaxWidth(30).MinHeight(50).MaxHeight(20),
 		declareBox(tree, 3, 10, 10).MaxWidth(-1).MinHeight(-5),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 150, Height: 60})
 	expectRect(t, tree, 2, m.Rect{X: 150, Width: 40, Height: 50})
@@ -145,7 +145,7 @@ func expectRowWidths(t *testing.T, cases []rowCase, set ...func(row element)) {
 				setRow(row)
 			}
 			tree.Add(0, row)
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			widths := make([]float32, len(children))
 			for index := range widths {
@@ -212,7 +212,7 @@ func TestGapsAreTakenOutOfTheRoomBeforeItIsShared(t *testing.T) {
 		declareBox(tree, 1, 10, 32),
 		declareBox(tree, 2, 10, 500),
 	).Height(300).GapY(8))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 32})
 	expectRect(t, tree, 2, m.Rect{Y: 40, Width: 10, Height: 260})
@@ -228,7 +228,7 @@ func TestAcrossTheMainAxisAShrinkingElementIsKeptWithinItsParent(t *testing.T) {
 	).Width(300))
 	tree.Add(0, tree.Horizontal(declareBox(tree, 5, 10, 500)).Height(300))
 	tree.Add(0, tree.Overlay(declareBox(tree, 6, 500, 500)).Width(300).Height(200))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 300, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 500, Height: 10})
@@ -242,7 +242,7 @@ func TestARootIsKeptWithinTheScreen(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, declareBox(tree, 1, 1000, 1000))
 	tree.Add(0, declareBox(tree, 2, 1000, 1000).ShrinkX(0).ShrinkY(0))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 800, Height: 600})
 	expectRect(t, tree, 2, m.Rect{Width: 1000, Height: 1000})
@@ -261,7 +261,7 @@ func TestAParentsMinimumIsWhatItsChildrensMinimumsGive(t *testing.T) {
 		tree.Horizontal(declareBox(tree, 0, 200, 10).MinWidth(120)).ID(3).Width(50),
 		tree.Horizontal(declareBox(tree, 4, 200, 10)).ID(5),
 	).Width(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 145, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 128, Height: 10})
@@ -300,7 +300,7 @@ func TestAVerticalStretchesItsChildrenDownTheRoomItsGapsLeave(t *testing.T) {
 		declareBox(tree, 1, 10, 10).StretchY(1),
 		declareBox(tree, 2, 10, 10).StretchY(1),
 	).Height(100).GapY(10))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 45})
 	expectRect(t, tree, 2, m.Rect{Y: 55, Width: 10, Height: 45})
@@ -328,7 +328,7 @@ func TestAcrossTheMainAxisAStretchingElementFillsItsParent(t *testing.T) {
 		tree.Overlay(declareBox(tree, 0, 500, 10)).ID(8).StretchX(1).ShrinkX(0),
 	).Width(300))
 	tree.Add(0, tree.Overlay(tree.NewElement().ID(9).StretchX(1).StretchY(1)).Width(70).Height(60))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Y: 5, Width: 40, Height: 30})
 	expectRect(t, tree, 2, m.Rect{X: 40, Y: 5, Width: 40, Height: 10})
@@ -346,7 +346,7 @@ func TestARootThatStretchesFillsTheScreen(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.NewElement().ID(1).StretchX(1).StretchY(1))
 	tree.Add(0, tree.NewElement().ID(2).Width(10).StretchX(1).StretchY(1))
-	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
+	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
 	expectRect(t, tree, 2, m.Rect{X: 10, Y: 20, Width: 10, Height: 600})
@@ -363,7 +363,7 @@ func TestASpacerStretchesOnBothAxes(t *testing.T) {
 		declareBox(tree, 4, 10, 10),
 		tree.Spacer().ID(5).Width(4),
 	).ID(6).Height(50))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 100, Width: 150, Height: 20})
 	expectRect(t, tree, 3, m.Rect{X: 250, Width: 50, Height: 20})
@@ -406,7 +406,7 @@ func TestWhatTheAuthorSetsIsRoundedUp(t *testing.T) {
 		declareBox(tree, 2, 10.00001, 10).MaxHeight(8.5),
 		declareBox(tree, 3, 10, 10).MinWidth(11.25),
 	).ID(4).GapX(2.5).Padding(1.5, 0, 0, 0.1))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 1, Y: 2, Width: 11, Height: 11})
 	expectRect(t, tree, 2, m.Rect{X: 15, Y: 2, Width: 10, Height: 9})
@@ -427,7 +427,7 @@ func TestIgnoreChildrenSizeKeepsTheChildrenFromSizingAnElement(t *testing.T) {
 		tree.Vertical(declareBox(tree, 5, 500, 40)).ID(6).IgnoreChildrenSize().StretchX(1).Height(20),
 		declareBox(tree, 7, 100, 10),
 	).ID(8))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 4, m.Rect{Width: 100, Height: 16})
 	expectRect(t, tree, 2, m.Rect{Width: 6, Height: 6})

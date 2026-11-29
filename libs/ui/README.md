@@ -9,7 +9,14 @@ and [libs/m](../m).
 - **A tree of elements**, declared anew each update: horizontals, verticals,
   overlays and spacers, with roots added on canvas layers.
 - **Sizes from what is set or held.** Width, height, padding and gaps; an
-  element with no set size takes its children's, within a minimum and a maximum.
+  element with no set size takes its visual's or its children's, within a
+  minimum and a maximum.
+- **Measured visuals.** A stateless visual with typed params and no
+  registration says what size its look asks for, and may say how small it can
+  be, how tall it is at a width, as wrapped text, and where its baseline lies.
+  Visuals are not drawn yet.
+- **Aspect ratios.** The visual's or the author's ratio of width to height fills
+  the axis nothing else sizes.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
   shortfall comes from what shrinks, the largest first. Sizes are whole numbers,
   those along a line rounded together.
@@ -24,8 +31,8 @@ and [libs/m](../m).
 - **Zero allocations** to declare and lay out an unchanged screen, which the
   tests assert.
 
-Visuals, and so baselines, and the rest of
-[the design](../../plugins/ui/docs/design.md) are not built.
+Drawing and the rest of [the design](../../plugins/ui/docs/design.md) are not
+built.
 
 ## Shape
 
@@ -36,12 +43,17 @@ Visuals, and so baselines, and the rest of
   `Width`, `Height`, their `Min` and `Max` forms, `StretchX` and `StretchY`,
   `ShrinkX` and `ShrinkY`, `IgnoreChildrenSize`, `Padding` and its side forms,
   `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `AlignX`,
-  `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID` and `Children`.
+  `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`, `Children`,
+  `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio` and `AspectRatio`.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
-- The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer` and
-  `NewElement`; `Add` names the roots, `LayOut` places them, `Rect` answers where
-  an element landed and `Reset` takes the elements back.
+- **`Visual[M, P]`** is a visual with params of type `P`, measured with the
+  tree's `M`: `DefaultSize`. **`MinimumSizeVisual`**, **`HeightForWidthVisual`**
+  and **`BaselineVisual`** are what one may implement beside it.
+- The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer`,
+  `Visual` and `NewElement`; `Add` names the roots, `LayOut` places them,
+  `Measure` answers an element's size on its own, `Rect` answers where an element
+  landed and `Reset` takes the elements back.
 
 The package documentation has the example. The vocabulary is in
 [`CONTEXT.md`](../../plugins/ui/CONTEXT.md).

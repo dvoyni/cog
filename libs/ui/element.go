@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/dvoyni/cog/libs/m"
 )
@@ -46,35 +47,92 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 	return element
 }
 
+// Visual sets what the element shows, visual with this element's params, in
+// place of any it had, and sizes the element by it, as the Visual interface
+// says. A nil visual panics.
+//
+// The tree keeps its own copy of params until its next Reset, and nothing they
+// point to, so none of that may be changed in place while the element lives. A
+// visual that is a value with fields of its own allocates each time it is
+// given: what differs between elements belongs in params.
+func (element Element[I, M, D, T]) Visual[P any](visual Visual[M, P], params P) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	if visual == nil {
+		panic("ui: Visual was given no visual")
+	}
+	declared.visual = declared.tree.storeVisual(visual, params)
+	return element
+}
+
+// IgnoreVisualSize keeps the element's visual from giving it a size or a
+// minimum, on both axes, so it is sized by what is set on it, its children, its
+// padding and its parent. A ratio PreserveAspectRatio keeps is still the
+// visual's.
+func (element Element[I, M, D, T]) IgnoreVisualSize() Element[I, M, D, T] {
+	element.requireCurrent().ignoresVisualSize = true
+	return element
+}
+
+// PreserveAspectRatio keeps the ratio of width to height that the visual's
+// DefaultSize has, of the content box, as an image's picture keeps its shape.
+// An element whose visual answers no width or no height keeps none.
+//
+// A ratio fills the axis nothing else sizes, and counts for the parent too: with
+// a width and no height set, or stretched to, the height follows the final
+// width. A width follows a height only where that height is known before any
+// width is: one set on the element, or the room it is stretched to across,
+// where the room's height is set or stretched to in turn. A height that comes
+// from what its siblings hold, or is changed once the widths are final, leaves
+// the width as it was. With both set, they win. An author's AspectRatio beats
+// this one.
+func (element Element[I, M, D, T]) PreserveAspectRatio() Element[I, M, D, T] {
+	element.requireCurrent().preservesAspectRatio = true
+	return element
+}
+
+// AspectRatio keeps the element's width ratio times its height, of its whole box,
+// as Width and Height are, and fills an axis as PreserveAspectRatio does. A
+// ratio that is not a finite number above zero sets none.
+func (element Element[I, M, D, T]) AspectRatio(ratio float32) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	if !(ratio > 0 && ratio <= math.MaxFloat32) {
+		ratio = 0
+	}
+	declared.aspectRatio = ratio
+	return element
+}
+
 // Width sets the element's width, in the screen's units, its padding included,
-// in place of the one its children give. It is rounded up to a whole number,
-// and one below zero is zero.
+// in place of the one its visual and children give. It is rounded up to a whole
+// number, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinWidth and MaxWidth, but
 // the element can still end up another width: WidthRel replaces it once the
 // parent is sized, shrinking, on unless ShrinkX turns it off, fits it into its
 // parent, and StretchX grows it along a horizontal.
 //
-// Without one the element is as wide as its children give: side by side with
-// their gaps in a horizontal, the widest of them in any other element, and its
-// left and right padding with that.
+// Without one the element is as wide as the larger of what its visual asks for
+// and what its children give, side by side with their gaps in a horizontal and
+// the widest of them in any other element, with its left and right padding,
+// unless a ratio it keeps gives the width.
 func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorSize[axisX].exact = m.Some(value)
 	return element
 }
 
 // Height sets the element's height, in the screen's units, its padding
-// included, in place of the one its children give. It is rounded up to a whole
-// number, and one below zero is zero.
+// included, in place of the one its visual and children give. It is rounded up
+// to a whole number, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinHeight and MaxHeight,
 // but the element can still end up another height: HeightRel replaces it once
 // the parent is sized, shrinking, on unless ShrinkY turns it off, fits it into
 // its parent, and StretchY grows it along a vertical.
 //
-// Without one the element is as tall as its children give: one under another
-// with their gaps in a vertical, the tallest of them in any other element, and
-// its top and bottom padding with that.
+// Without one the element is as tall as the larger of what its visual asks for
+// and what its children give, one under another with their gaps in a vertical
+// and the tallest of them in any other element, with its top and bottom padding,
+// unless a ratio it keeps gives the height.
 func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorSize[axisY].exact = m.Some(value)
 	return element
@@ -84,8 +142,8 @@ func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 // of the screen for a root, 0.5 being half of it. A share below zero is zero.
 //
 // It replaces the width once the parent is sized. The parent is sized from the
-// width Width set, or else from what the element's children give, and is not
-// sized again. Where the parent's width is itself a number set on it, the share
+// width Width set, or else from what the element's visual and children give, and
+// is not sized again. Where the parent's width is itself a number set on it, the share
 // counts while the parent is sized too.
 //
 // Shrinking, on unless ShrinkX turns it off, keeps the element within its
@@ -107,8 +165,9 @@ func (element Element[I, M, D, T]) HeightRel(share float32) Element[I, M, D, T] 
 // padding included, rounded up and not below zero. Shrinking stops there. It
 // beats MaxWidth and a smaller Width. MinWidthRel applies beside it.
 //
-// Without either the minimum is what the children's minimums give, with the
-// gaps and padding, and no more than the width or the maximum.
+// Without either the minimum is the larger of the visual's and what the
+// children's minimums give with the gaps, with the padding, and no more than
+// the width or the maximum.
 func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMinimum[axisX].exact = m.Some(value)
 	return element
@@ -118,26 +177,28 @@ func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
 // padding included, rounded up and not below zero. Shrinking stops there. It
 // beats MaxHeight and a smaller Height. MinHeightRel applies beside it.
 //
-// Without either the minimum is what the children's minimums give, with the
-// gaps and padding, and no more than the height or the maximum.
+// Without either the minimum is the larger of the visual's and what the
+// children's minimums give with the gaps, with the padding, and no more than
+// the height or the maximum. A visual whose height depends on its width has that
+// height for its minimum.
 func (element Element[I, M, D, T]) MinHeight(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMinimum[axisY].exact = m.Some(value)
 	return element
 }
 
 // MaxWidth sets the most the element is wide, in the screen's units, its
-// padding included, rounded up and not below zero. Neither Width, the children
-// nor stretching take it past, and a minimum beats it. MaxWidthRel applies
-// beside it, and without either there is no most.
+// padding included, rounded up and not below zero. Neither Width, the visual,
+// the children nor stretching take it past, and a minimum beats it. MaxWidthRel
+// applies beside it, and without either there is no most.
 func (element Element[I, M, D, T]) MaxWidth(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMaximum[axisX].exact = m.Some(value)
 	return element
 }
 
 // MaxHeight sets the most the element is tall, in the screen's units, its
-// padding included, rounded up and not below zero. Neither Height, the children
-// nor stretching take it past, and a minimum beats it. MaxHeightRel applies
-// beside it, and without either there is no most.
+// padding included, rounded up and not below zero. Neither Height, the visual,
+// the children nor stretching take it past, and a minimum beats it.
+// MaxHeightRel applies beside it, and without either there is no most.
 func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMaximum[axisY].exact = m.Some(value)
 	return element
@@ -199,7 +260,8 @@ func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] 
 
 // StretchY lets the element grow along the Y axis, as StretchX does along the X
 // axis: a vertical's children split its spare room by their weights, and in any
-// other parent a weight above zero fills it, unless the author set a height.
+// other parent a weight above zero fills it, unless the author set a height. A
+// horizontal's child with a weight above zero does not sit on its baseline.
 func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().stretchWeight[axisY] = weight
 	return element
@@ -230,9 +292,9 @@ func (element Element[I, M, D, T]) ShrinkY(weight float32) Element[I, M, D, T] {
 }
 
 // IgnoreChildrenSize keeps the element's children from giving it a size or a
-// minimum, on both axes, so it is sized by what is set on it, its padding and
-// its parent. The children are still laid out within it, and shrink to fit it
-// where they can.
+// minimum, on both axes, so it is sized by what is set on it, its visual, its
+// padding and its parent. The children are still laid out within it, and shrink
+// to fit it where they can.
 func (element Element[I, M, D, T]) IgnoreChildrenSize() Element[I, M, D, T] {
 	element.requireCurrent().ignoresChildrenSize = true
 	return element

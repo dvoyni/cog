@@ -35,15 +35,18 @@ const (
 // its children and leaving it after them:
 //
 //   - measureWidths records going down what a share counts against before any
-//     size is final, and coming up finds the width and minimum width each
-//     element sizes its parent with;
-//   - layOutWidths gives the final widths going down, and coming up finds the
-//     heights and minimum heights;
+//     size is final and which heights are known by then, and coming up asks each
+//     visual for its size and minimum and finds the width and minimum width
+//     each element sizes its parent with;
+//   - layOutWidths gives the final widths going down, and coming up asks a
+//     visual for its height at that width and finds the heights, minimum heights
+//     and baselines;
 //   - layOutHeights, going down, gives the final heights and the places.
 //
 // The two axes share their code: measure finds one element's sizes along an
-// axis from its children's, sizeChildren gives them their final ones and
-// placeChildren their places. What is kept for an axis is indexed by it.
+// axis from its visual's and its children's, sizeChildren gives them their
+// final ones and placeChildren their places. What is kept for an axis is indexed
+// by it.
 type declaredElement[I comparable, M, D, T any] struct {
 	tree        *Tree[I, M, D, T]
 	parent      *declaredElement[I, M, D, T]
@@ -77,6 +80,21 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// contentMinimumSize is the least what the element holds lets it be, with
 	// its padding.
 	contentMinimumSize [2]float32
+	// visual is what the element shows, nil where it shows nothing.
+	visual elementVisual[M]
+	// visualSize and visualMinimumSize are what the visual answered DefaultSize
+	// and MinimumSize with, as it answered them.
+	visualSize        [2]float32
+	visualMinimumSize [2]float32
+	// aspectRatio is the width over height the author set, zero where none is.
+	aspectRatio float32
+	// heightBeforeWidths is the height the element will have, where that is known
+	// before any width is: only there does a ratio give a width from it.
+	heightBeforeWidths m.Maybe[float32]
+	// baseline is how far below the element's top its first baseline lies, once
+	// a horizontal has asked, which baselineFound says.
+	baseline      m.Maybe[float32]
+	baselineFound bool
 	// size and position are the element's rectangle.
 	size     [2]float32
 	position [2]float32
@@ -84,6 +102,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	layout layout
 	// ignoresChildrenSize is whether the children give the element no size.
 	ignoresChildrenSize bool
+	// ignoresVisualSize is whether the visual gives the element no size, and
+	// preservesAspectRatio whether the element keeps the visual's ratio.
+	ignoresVisualSize    bool
+	preservesAspectRatio bool
 	// attached is whether it is a child or a root, which it may be only once.
 	attached bool
 	laidOut  bool
@@ -106,12 +128,24 @@ func (declared *declaredElement[I, M, D, T]) addChild(child *declaredElement[I, 
 	declared.lastChild = child
 }
 
+// sizeAsRoot runs the first two passes over declared and everything inside it,
+// and gives it, as a root, its size on a screen of width by height.
+func (declared *declaredElement[I, M, D, T]) sizeAsRoot(width, height float32) {
+	declared.measureWidths([2]m.Maybe[float32]{m.Some(width), m.Some(height)})
+	declared.sizeAcross(axisX, width)
+	declared.layOutWidths()
+	declared.sizeAcross(axisY, height)
+}
+
 // measureWidths is the first pass: going down, it records which of the lengths
 // that declared and everything inside it take shares of are known before
-// layout, and coming up it finds the widths they size their parents with.
-// containingSize is declared's own.
+// layout, and which heights are known before any width, and coming up it asks
+// the visuals for their sizes and finds the widths they all size their parents
+// with. containingSize is declared's own.
 func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.Maybe[float32]) {
 	declared.containingSize = containingSize
+	declared.baselineFound = false
+	declared.heightBeforeWidths = declared.findHeightBeforeWidths()
 	if declared.firstChild != nil {
 		var contentBoxSize [2]m.Maybe[float32]
 		for _, axis := range [2]axis{axisX, axisY} {
@@ -124,6 +158,7 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 			child.measureWidths(contentBoxSize)
 		}
 	}
+	declared.askVisualSizes()
 	declared.measure(axisX)
 }
 
@@ -180,10 +215,87 @@ func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignmen
 	switch alignment {
 	case AlignSpaceBetween:
 		return AlignStretch
-	case AlignSpaceAround, AlignBaseline:
+	case AlignSpaceAround:
 		return AlignCenter
+	case AlignBaseline:
+		// Only a horizontal's children share a baseline, along Y.
+		if axis != axisY || declared.parent == nil || declared.parent.layout != layoutHorizontal {
+			return AlignCenter
+		}
 	}
 	return alignment
+}
+
+// rowBaseline answers the baseline declared's parent sits it on: none unless the
+// parent is a horizontal that aligns it so, declared does not fill it across,
+// and declared has one.
+func (declared *declaredElement[I, M, D, T]) rowBaseline() m.Maybe[float32] {
+	if declared.alignmentAcross(axisY) != AlignBaseline || declared.stretchWeight[axisY] > 0 {
+		return m.Maybe[float32]{}
+	}
+	return declared.findBaseline()
+}
+
+// baselineExtents answers how far above the baseline declared's children share
+// those on it reach, their ascent, and how far below it, their descent, and
+// whether any sits on it.
+func (declared *declaredElement[I, M, D, T]) baselineExtents() (ascent, descent float32, isShared bool) {
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if baseline, ok := child.rowBaseline().Get(); ok {
+			ascent = max(ascent, baseline)
+			descent = max(descent, child.exactSize[axisY]-baseline)
+			isShared = true
+		}
+	}
+	return ascent, descent, isShared
+}
+
+// findBaseline answers how far below declared's top its first baseline lies, its
+// width being final and its height the one it sizes its parent with, asking its
+// visual once a layout.
+func (declared *declaredElement[I, M, D, T]) findBaseline() m.Maybe[float32] {
+	if !declared.baselineFound {
+		declared.baseline = declared.measureBaseline()
+		declared.baselineFound = true
+	}
+	return declared.baseline
+}
+
+// measureBaseline is the visual's baseline where it has one, and otherwise a
+// vertical's first child's, or a horizontal's: the one its children share, and
+// where none sits on one, its first child's. Any other element has none.
+func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] {
+	height := declared.exactSize[axisY]
+	top, bottom := declared.paddingAlong(axisY, m.Some(height))
+	if declared.visual != nil {
+		left, right := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
+		width := max(declared.size[axisX]-left-right, 0)
+		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, max(height-top-bottom, 0)); ok {
+			return m.Some(top + roundUp(baseline))
+		}
+	}
+	firstChild := declared.firstChild
+	if declared.layout == layoutNone || firstChild == nil {
+		return m.Maybe[float32]{}
+	}
+	if declared.layout == layoutHorizontal {
+		if ascent, _, isShared := declared.baselineExtents(); isShared {
+			return m.Some(top + ascent)
+		}
+	}
+	baseline, ok := firstChild.findBaseline().Get()
+	if !ok {
+		return m.Maybe[float32]{}
+	}
+	var offset float32
+	if declared.layout == layoutHorizontal {
+		// The child is sized and placed across as the third pass will do it, which
+		// gives it its height anew.
+		room := max(height-top-bottom, 0)
+		firstChild.sizeAcross(axisY, room)
+		offset = firstChild.offsetAcross(axisY, room)
+	}
+	return m.Some(top + offset + baseline)
 }
 
 // offsetAcross is how far from the start of a room declared lies, its length
@@ -220,7 +332,9 @@ func (declared *declaredElement[I, M, D, T]) rect() m.Rect {
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
-// is held within, its children having found theirs.
+// is held within, its children having found theirs. What the author did not set
+// is the ratio's, where one fills the axis, and otherwise the larger of what the
+// visual and the children give, with the padding.
 func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	var contentSize, contentMinimumSize float32
 	if !declared.ignoresChildrenSize {
@@ -241,15 +355,131 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 			contentSize += gaps
 			contentMinimumSize += gaps
 		}
+		if declared.layout == layoutHorizontal && axis == axisY {
+			ascent, descent, _ := declared.baselineExtents()
+			contentSize = max(contentSize, ascent+descent)
+		}
 	}
+	visualSize, visualMinimumSize := declared.findVisualSizes(axis)
+	contentSize = max(contentSize, visualSize)
+	contentMinimumSize = max(contentMinimumSize, visualMinimumSize)
 	start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
 	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
 
 	authored := declared.authoredSize(axis, declared.containingSize[axis])
-	exactSize := authored.Or(max(contentSize, 0) + start + end)
+	exactSize := authored.Or(declared.sizeFromRatio(axis).Or(max(contentSize, 0) + start + end))
 	minimumSize, maximumSize := declared.limits(axis, declared.containingSize[axis], authored)
 	declared.minimumSize[axis] = minimumSize
 	declared.exactSize[axis] = m.Clamp(exactSize, minimumSize, maximumSize)
+}
+
+// findHeightBeforeWidths answers the height declared will have, where that is
+// known before any width is: one set on it, or the room it is stretched to
+// across, where that room's height is itself known.
+func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[float32] {
+	// room is the height of the content box declared is in, or of the screen.
+	room := declared.containingSize[axisY]
+	isAcross := true
+	if parent := declared.parent; parent != nil {
+		isAcross = !parent.isMainAxis(axisY)
+		room = parent.heightBeforeWidths
+		if height, ok := room.Get(); ok {
+			start, end := parent.paddingAlong(axisY, m.Maybe[float32]{})
+			room = m.Some(max(height-start-end, 0))
+		}
+	}
+	roomHeight, isRoomKnown := room.Get()
+	height, ok := declared.authoredSize(axisY, room).Get()
+	if !ok {
+		stretches := declared.stretchWeight[axisY] > 0 || declared.alignmentAcross(axisY) == AlignStretch
+		if !isRoomKnown || !isAcross || !stretches {
+			return m.Maybe[float32]{}
+		}
+		height = roomHeight
+	}
+	if isRoomKnown && isAcross && declared.shrinkWeight[axisY] > 0 {
+		height = min(height, roomHeight)
+	}
+	authoredMinimum, maximumSize := declared.authoredLimits(axisY, room)
+	minimumSize := authoredMinimum.Or(0)
+	return m.Some(m.Clamp(height, minimumSize, max(maximumSize, minimumSize)))
+}
+
+// askVisualSizes asks the visual for the sizes it needs no width for.
+func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
+	declared.visualSize = [2]float32{}
+	declared.visualMinimumSize = [2]float32{}
+	if declared.visual == nil {
+		return
+	}
+	// An ignored size is still asked for where the ratio kept is the visual's.
+	if !declared.ignoresVisualSize || declared.preservesAspectRatio {
+		size := declared.visual.defaultSize(declared.tree.measurer)
+		declared.visualSize = [2]float32{size.X, size.Y}
+	}
+	if !declared.ignoresVisualSize {
+		minimumSize := declared.visual.minimumSize(declared.tree.measurer)
+		declared.visualMinimumSize = [2]float32{minimumSize.X, minimumSize.Y}
+	}
+}
+
+// sizeFromRatio answers the length the ratio declared keeps gives it along an
+// axis nothing else sizes: a width from the height known before any width, and a
+// height from that one, or else from the final width.
+func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis) m.Maybe[float32] {
+	// The author's ratio is of the whole box, and the visual's of the content
+	// box, inside the padding.
+	ratio := declared.aspectRatio
+	isOfContentBox := false
+	if ratio == 0 && declared.preservesAspectRatio && declared.visualSize[axisX] > 0 && declared.visualSize[axisY] > 0 {
+		ratio = declared.visualSize[axisX] / declared.visualSize[axisY]
+		isOfContentBox = true
+	}
+	heightBeforeWidths, isHeightKnown := declared.heightBeforeWidths.Get()
+	switch {
+	// A width follows a known height alone, and a height still to come as a
+	// share is what sizes it, so no ratio does.
+	case ratio == 0, axis == axisX && !isHeightKnown, axis == axisY && declared.authorSize[axisY].share.Present():
+		return m.Maybe[float32]{}
+	case axis == axisY && isHeightKnown:
+		return declared.heightBeforeWidths
+	}
+
+	var left, right, top, bottom float32
+	if isOfContentBox {
+		// The width is final by the time a height is asked for.
+		var finalWidth m.Maybe[float32]
+		if axis == axisY {
+			finalWidth = m.Some(declared.size[axisX])
+		}
+		left, right = declared.paddingAlong(axisX, finalWidth)
+		top, bottom = declared.paddingAlong(axisY, m.Maybe[float32]{})
+	}
+	if axis == axisX {
+		return m.Some(roundUp(max(heightBeforeWidths-top-bottom, 0)*ratio) + left + right)
+	}
+	return m.Some(roundUp(max(declared.size[axisX]-left-right, 0)/ratio) + top + bottom)
+}
+
+// findVisualSizes answers the size the visual gives the content box along an
+// axis, and the least it lets it be, both zero where it gives none. Along Y the
+// element's width is final, and a visual whose height depends on it is asked for
+// that height, which is both.
+func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, minimumSize float32) {
+	if declared.visual == nil || declared.ignoresVisualSize {
+		return 0, 0
+	}
+	size = declared.visualSize[axis]
+	minimumSize = declared.visualMinimumSize[axis]
+	if axis == axisY {
+		start, end := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
+		width := max(declared.size[axisX]-start-end, 0)
+		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
+			size = height
+			minimumSize = height
+		}
+	}
+	return max(roundUp(size), 0), max(roundUp(minimumSize), 0)
 }
 
 // authoredSize answers the size the author set along an axis against
@@ -386,6 +616,20 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 	}
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		child.position[axis] = start + child.offsetAcross(axis, room)
+	}
+	if declared.layout != layoutHorizontal {
+		return
+	}
+	// Across a horizontal, which is along Y, what sits on the baseline goes to
+	// it.
+	ascent, _, isShared := declared.baselineExtents()
+	if !isShared {
+		return
+	}
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if baseline, ok := child.rowBaseline().Get(); ok {
+			child.position[axis] = start + ascent - baseline
+		}
 	}
 }
 

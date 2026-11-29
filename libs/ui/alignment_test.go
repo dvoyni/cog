@@ -47,7 +47,7 @@ func expectExtents(
 		t.Run(alignmentNames[test.alignment], func(t *testing.T) {
 			tree := newTree()
 			declare(tree, test.alignment)
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			extents := make([]extent, len(test.want))
 			for index := range extents {
@@ -168,7 +168,7 @@ func TestAChildsAlignmentOverridesItsParentsAcrossTheMainAxisOnly(t *testing.T) 
 		declareBox(tree, 6, 10, 10).AlignX(ui.AlignEnd),
 		declareBox(tree, 7, 10, 10).AlignY(ui.AlignEnd),
 	).Width(100).Height(100).ChildrenAlignmentX(ui.AlignCenter).ChildrenAlignmentY(ui.AlignCenter))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Y: 20, Width: 10, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 10, Width: 10, Height: 10})
@@ -184,7 +184,7 @@ func TestARootIsAlignedOnTheScreen(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, declareBox(tree, 1, 100, 100).AlignX(ui.AlignCenter).AlignY(ui.AlignEnd))
 	tree.Add(0, declareWithMinimum(tree, 2, 10, 10).AlignX(ui.AlignStretch).AlignY(ui.AlignSpaceAround))
-	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
+	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 360, Y: 520, Width: 100, Height: 100})
 	expectRect(t, tree, 2, m.Rect{X: 10, Y: 315, Width: 800, Height: 10})
@@ -246,7 +246,7 @@ func TestACentringOffsetRoundsDown(t *testing.T) {
 	tree.Add(0, tree.Overlay(declareBox(tree, 1, 10, 10)).
 		Width(15).Height(13).ChildrenAlignmentX(ui.AlignCenter).ChildrenAlignmentY(ui.AlignCenter))
 	tree.Add(0, tree.Horizontal(declareBox(tree, 2, 10, 10)).Width(15).ChildrenAlignmentX(ui.AlignCenter))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 2, Y: 1, Width: 10, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 2, Width: 10, Height: 10})
@@ -285,21 +285,21 @@ func TestStretchedChildrenOfARowAreCentredAcrossIt(t *testing.T) {
 		declareContent(tree, 1, 10, 10).StretchX(1),
 		declareContent(tree, 2, 10, 10).StretchX(3),
 	).Width(100).Height(20).ChildrenAlignmentY(ui.AlignCenter))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Y: 5, Width: 30, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 30, Y: 5, Width: 70, Height: 10})
 }
 
-// v1's TestProcessAppliesPaddingGapAndCrossAxisStretch, whose children took
-// their widths of 30 from an aspect ratio.
+// v1's TestProcessAppliesPaddingGapAndCrossAxisStretch, whose children take
+// their widths of 30 from their images' ratio and the row's height.
 func TestPaddingARelativeGapAndStretchAcrossTheRow(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Horizontal(
-		declareContent(tree, 1, 30, 10),
-		declareContent(tree, 2, 30, 10),
+		declareImage(tree, 1, 10, 10),
+		declareImage(tree, 2, 10, 10),
 	).Width(100).Height(40).Padding(5, 10).GapXRel(0.1).ChildrenAlignmentY(ui.AlignStretch))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 10, Y: 5, Width: 30, Height: 30})
 	expectRect(t, tree, 2, m.Rect{X: 48, Y: 5, Width: 30, Height: 30})
@@ -315,7 +315,7 @@ func TestStretchAcrossARowFillsWhatTheRowHas(t *testing.T) {
 		Width(200).Height(30).ChildrenAlignmentY(ui.AlignStretch))
 	tree.Add(0, tree.Horizontal(declareContent(tree, 3, 40, 20).Width(25)).
 		Width(200).Height(30).ChildrenAlignmentY(ui.AlignStretch))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 40, Height: 20})
 	expectRect(t, tree, 2, m.Rect{Width: 40, Height: 30})
