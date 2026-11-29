@@ -18,9 +18,9 @@ type authoredPlacement struct {
 // what it is placed in, of containingLength, where there are two: the length
 // that puts each pivot at its edge, rounded up. Relative pivots that add up to
 // one or more leave it none.
-func (placement authoredPlacement) sizeBetweenEdges(containingLength float32) m.Maybe[float32] {
-	start, hasStart := placement.edgeIn(0, containingLength).Get()
-	end, hasEnd := placement.edgeIn(1, containingLength).Get()
+func (placement authoredPlacement) sizeBetweenEdges(containingLength float32, scale pixelScale) m.Maybe[float32] {
+	start, hasStart := placement.edgeIn(0, containingLength, scale).Get()
+	end, hasEnd := placement.edgeIn(1, containingLength, scale).Get()
 	if !hasStart || !hasEnd {
 		return m.Maybe[float32]{}
 	}
@@ -32,41 +32,41 @@ func (placement authoredPlacement) sizeBetweenEdges(containingLength float32) m.
 	for side, pivot := range placement.pivot {
 		// Of a length of zero a relative pivot is nothing, so only an exact one
 		// adds.
-		exactLength += placement.pivotIn(side, 0)
+		exactLength += placement.pivotIn(side, 0, scale)
 		remainingShare -= max(pivot.share.Or(0), 0)
 	}
 	if remainingShare <= 0 {
 		return m.Some[float32](0)
 	}
-	return m.Some(roundUp(exactLength / remainingShare))
+	return m.Some(scale.roundUp(exactLength / remainingShare))
 }
 
 // offsetIn answers how far from the start of what it is placed in, of
 // containingLength, the element of the final length size lies, rounded down,
 // where the axis is placed by this. The start edge wins over the end one.
-func (placement authoredPlacement) offsetIn(containingLength, size float32) m.Maybe[float32] {
-	if start, ok := placement.edgeIn(0, containingLength).Get(); ok {
-		return m.Some(roundDown(start - placement.pivotIn(0, size)))
+func (placement authoredPlacement) offsetIn(containingLength, size float32, scale pixelScale) m.Maybe[float32] {
+	if start, ok := placement.edgeIn(0, containingLength, scale).Get(); ok {
+		return m.Some(scale.roundDown(start - placement.pivotIn(0, size, scale)))
 	}
-	if end, ok := placement.edgeIn(1, containingLength).Get(); ok {
-		return m.Some(roundDown(containingLength - end - size + placement.pivotIn(1, size)))
+	if end, ok := placement.edgeIn(1, containingLength, scale).Get(); ok {
+		return m.Some(scale.roundDown(containingLength - end - size + placement.pivotIn(1, size, scale)))
 	}
 	if placement.pivot[0].isSet() {
-		return m.Some(roundDown(-placement.pivotIn(0, size)))
+		return m.Some(scale.roundDown(-placement.pivotIn(0, size, scale)))
 	}
 	return m.Maybe[float32]{}
 }
 
 // edgeIn is the edge at a side, whole, where one is set.
-func (placement authoredPlacement) edgeIn(side int, containingLength float32) m.Maybe[float32] {
-	if length, ok := placement.edge[side].resolve(m.Some(containingLength)).Get(); ok {
-		return m.Some(roundUp(length))
+func (placement authoredPlacement) edgeIn(side int, containingLength float32, scale pixelScale) m.Maybe[float32] {
+	if length, ok := placement.edge[side].resolve(m.Some(containingLength), scale).Get(); ok {
+		return m.Some(scale.roundUp(length))
 	}
 	return m.Maybe[float32]{}
 }
 
 // pivotIn is the pivot at a side of an element of the length size, zero where
 // none is set.
-func (placement authoredPlacement) pivotIn(side int, size float32) float32 {
-	return max(placement.pivot[side].resolve(m.Some(size)).Or(0), 0)
+func (placement authoredPlacement) pivotIn(side int, size float32, scale pixelScale) float32 {
+	return max(placement.pivot[side].resolve(m.Some(size), scale).Or(0), 0)
 }

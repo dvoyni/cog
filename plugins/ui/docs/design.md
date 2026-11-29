@@ -13,7 +13,9 @@ shrink, from
 and gives them relative sizes and alignment, from
 [ui: relative sizes and alignment](https://github.com/dvoyni/cog/issues/1009),
 and places them by edges and pivots and out of layout, from
-[ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011);
+[ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011),
+and floats, layers and clips them and puts them on whole pixels, from
+[ui: floating elements, layers, clipping and whole pixels](https://github.com/dvoyni/cog/issues/1012);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -321,10 +323,12 @@ leaving it after them.
   It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
 - **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width. Rows follow the same rule. A child's `Rel` is a share of its cell.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either has the sum of its columns'.
-- **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. `IgnoreClip` resets to the screen.
+- **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. A clip is what the rectangles around an element leave, within the screen, and may have no area, when the element shows nothing. `IgnoreClip` resets to the screen. What sticks out of the screen alone gets no clip, the camera showing nothing outside it. Sticking out by arithmetic's hair, a hundredth of a pixel, is fitting.
 - **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.
 - `IgnoreLayout`, `Fill`, `StayOnScreen` and `WithFloating` stay as in v1. `Spacer` stretches on both axes.
-- **Whole pixels:** after scaling, what comes from the author or the content rounds up, a given room is split into whole pixels that add up to it, and a centring offset rounds down.
+- **Floating:** `WithFloating` makes the floating element the anchor's next child, with `IgnoreLayout` and `IgnoreClip`, so children the anchor is given later lie over it. It is no `Children` call: the zero `Element` panics. `StayOnScreen` is `IgnoreLayout` too, and slides the element once it is placed, before what it holds is. It is no `IgnoreClip`: what is slid is still cut by what holds it.
+- **Whole pixels:** after scaling, what comes from the author or the content rounds up, a given room is split into whole pixels that add up to it, and a centring offset rounds down. Pixels count from the screen's top left, and a screen of part of a pixel more than whole ones is laid out as the whole ones.
+- **The library's pixels:** `libs/ui` is told the pixels to a unit and whether positions are floating point (`tree.SetPixelsPerUnit`, `tree.SetFloatingPointPosition`). It lays out in pixels and answers in units. By an element's ID its tree answers the layer, the clip and the place in the order of drawing too (`Layer`, `Clip`, `DrawOrder`).
 
 ### Visuals
 

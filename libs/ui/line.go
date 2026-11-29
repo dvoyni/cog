@@ -14,8 +14,9 @@ type line struct {
 }
 
 // fit changes the items' sizes so that together they fill room, as far as
-// stretching and shrinking can, and makes them whole.
-func (line *line) fit(room float32) {
+// stretching and shrinking can, and makes them whole pixels where scale has
+// them whole.
+func (line *line) fit(room float32, scale pixelScale) {
 	var usedRoom float32
 	for _, item := range line.items {
 		usedRoom += item.size
@@ -26,7 +27,7 @@ func (line *line) fit(room float32) {
 	case usedRoom > room:
 		line.shrink(usedRoom - room)
 	}
-	line.roundSizes()
+	line.roundSizes(scale)
 }
 
 // stretch splits spare room among the items by their stretch weights, none past
@@ -131,19 +132,19 @@ func (line *line) moveTowardsLimits(amount float32) {
 }
 
 // roundSizes makes the sizes whole, adding up to what they added up to, rounded
-// up: each is rounded down, and the units left over go to those that lost the
+// up: each is rounded down, and the pixels left over go to those that lost the
 // most, the earlier first.
-func (line *line) roundSizes() {
+func (line *line) roundSizes(scale pixelScale) {
 	var lostTotal float64
 	for index := range line.items {
 		item := &line.items[index]
-		wholeSize := roundDown(item.size)
+		wholeSize := scale.roundDown(item.size)
 		item.lostFraction = item.size - wholeSize
 		item.size = wholeSize
 		lostTotal += float64(item.lostFraction)
 	}
-	unitsLeft := int(math.Ceil(lostTotal - roundingTolerance))
-	if unitsLeft <= 0 {
+	pixelsLeft := int(math.Ceil(lostTotal - roundingTolerance))
+	if pixelsLeft <= 0 {
 		return
 	}
 	line.lostFractions = line.lostFractions[:0]
@@ -151,20 +152,20 @@ func (line *line) roundSizes() {
 		line.lostFractions = append(line.lostFractions, item.lostFraction)
 	}
 	slices.Sort(line.lostFractions)
-	// cutoff is the least an item may have lost and still get a unit. Those
+	// cutoff is the least an item may have lost and still get a pixel. Those
 	// within the tolerance of it count as equal, and the earlier of them win.
-	cutoff := line.lostFractions[len(line.lostFractions)-unitsLeft]
+	cutoff := line.lostFractions[len(line.lostFractions)-pixelsLeft]
 	for index := range line.items {
 		if item := &line.items[index]; item.lostFraction > cutoff+roundingTolerance {
 			item.size++
-			unitsLeft--
+			pixelsLeft--
 		}
 	}
 	for index := range line.items {
 		item := &line.items[index]
-		if unitsLeft > 0 && item.lostFraction >= cutoff-roundingTolerance && item.lostFraction <= cutoff+roundingTolerance {
+		if pixelsLeft > 0 && item.lostFraction >= cutoff-roundingTolerance && item.lostFraction <= cutoff+roundingTolerance {
 			item.size++
-			unitsLeft--
+			pixelsLeft--
 		}
 	}
 }

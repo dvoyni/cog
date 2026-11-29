@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/dvoyni/cog/libs/m"
 )
@@ -27,6 +30,16 @@ type Tree[I comparable, M, D, T any] struct {
 	elementChunks []*[elementChunkLength]declaredElement[I, M, D, T]
 	declaredCount int
 	roots         []*declaredElement[I, M, D, T]
+	// drawnElements are those the last LayOut reached, in the order they are
+	// drawn: by layer, and within one in the order of the tree.
+	drawnElements []*declaredElement[I, M, D, T]
+	// nextScale is what the next LayOut lays out by, and scale what the last one
+	// did, on a screen whose top left is screenOrigin, in units, and whose size
+	// is screenSize, in pixels, both indexed by axis.
+	nextScale    pixelScale
+	scale        pixelScale
+	screenOrigin [2]float32
+	screenSize   [2]float32
 	// line is what layout shares a main axis in, one line at a time.
 	line line
 	// declarationNumber counts the Resets, to refuse an Element of before one.
@@ -44,6 +57,7 @@ func NewTree[I comparable, M, D, T any](elementCount int) *Tree[I, M, D, T] {
 		elementCount = defaultElementCount
 	}
 	tree := &Tree[I, M, D, T]{
+		nextScale: pixelScale{pixelsPerUnit: 1},
 		elementChunks: make([]*[elementChunkLength]declaredElement[I, M, D, T],
 			(elementCount+elementChunkLength-1)/elementChunkLength),
 	}
@@ -89,15 +103,16 @@ func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
 
 // Add adds roots, after those the tree has. Each is placed on the screen LayOut
 // is given, as an overlay places a child. layer is the canvas layer they go on,
-// which orders what is drawn and nothing of layout: nothing draws yet, so the
-// tree does not keep it.
+// from which Layer counts, and which orders what is drawn and nothing of layout.
 //
 // Each root takes its one place: one that has a parent or is a root already
 // panics, as do one of another tree and one from before the tree's last Reset.
 // A zero root is an empty element.
 func (tree *Tree[I, M, D, T]) Add(layer int32, roots ...Element[I, M, D, T]) {
 	for _, root := range roots {
-		tree.roots = append(tree.roots, tree.attach(root))
+		declared := tree.attach(root)
+		declared.rootLayer = layer
+		tree.roots = append(tree.roots, declared)
 	}
 }
 
@@ -107,6 +122,29 @@ func (tree *Tree[I, M, D, T]) Reset() {
 	tree.declarationNumber++
 	tree.declaredCount = 0
 	tree.roots = tree.roots[:0]
+	tree.drawnElements = tree.drawnElements[:0]
+}
+
+// SetPixelsPerUnit sets how many framebuffer pixels a unit of the screen is, 1.5
+// for a screen at 150%, zero meaning 1. LayOut puts every place and size on
+// whole pixels counted from the screen's top left, and answers them in units: a
+// length the author gives is rounded up to a whole pixel, a room is split into
+// pixels that add up to it, and what is centred is rounded down. A number below
+// zero, an infinite one and NaN panic. It holds from the next LayOut, after a
+// Reset too.
+func (tree *Tree[I, M, D, T]) SetPixelsPerUnit(pixelsPerUnit float32) {
+	if !(pixelsPerUnit >= 0) || math.IsInf(float64(pixelsPerUnit), 1) {
+		panic(fmt.Sprintf("ui: a unit cannot be %v pixels", pixelsPerUnit))
+	}
+	tree.nextScale.pixelsPerUnit = cmp.Or(pixelsPerUnit, 1)
+}
+
+// SetFloatingPointPosition turns whole pixels off, with true: every length and
+// place is then as arithmetic leaves it, the screen's size too, and nothing is
+// rounded. It is off unless set, and holds from the next LayOut, after a Reset
+// too.
+func (tree *Tree[I, M, D, T]) SetFloatingPointPosition(floatingPointPosition bool) {
+	tree.nextScale.floatingPoint = floatingPointPosition
 }
 
 // LayOut gives every root, and every element inside one, its rectangle on
@@ -123,20 +161,39 @@ func (tree *Tree[I, M, D, T]) Reset() {
 // size along the axis is a number set on it, or a share of one, the screen's
 // being set. A horizontal stretches and shrinks along its width among all its
 // children at once, a vertical along its height, and every other parent child
-// by child. Every size is a whole number: what is set is rounded up, as a share
-// is, and the sizes along a horizontal or vertical are rounded together.
+// by child.
+//
+// Every place and size is a whole number of the screen's framebuffer pixels,
+// SetPixelsPerUnit of them to a unit: what is set is rounded up, as a share is,
+// the sizes along a horizontal or vertical are rounded together, a centring
+// offset rounds down, and the screen's own size is cut to whole pixels.
+// SetFloatingPointPosition turns all of this off. LayOut finds each element's
+// layer, clip and place in the order of drawing too.
 func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
-	screenSize := [2]m.Maybe[float32]{m.Some(screen.Width), m.Some(screen.Height)}
+	tree.scale = tree.nextScale
+	tree.screenOrigin = [2]float32{screen.X, screen.Y}
+	// The screen's size is cut to whole pixels, so that what it gives splits
+	// into them.
+	width := tree.scale.roundDown(screen.Width * tree.scale.pixelsPerUnit)
+	height := tree.scale.roundDown(screen.Height * tree.scale.pixelsPerUnit)
+	tree.screenSize = [2]float32{width, height}
+	screenSize := [2]m.Maybe[float32]{m.Some(width), m.Some(height)}
+	tree.drawnElements = tree.drawnElements[:0]
 	for _, root := range tree.roots {
 		root.measureWidths(screenSize)
-		root.sizeAcross(axisX, screen.Width)
+		root.sizeAcross(axisX, width)
 		root.layOutWidths()
-		root.sizeAcross(axisY, screen.Height)
-		root.position = [2]float32{
-			screen.X + root.offsetAcross(axisX, screen.Width),
-			screen.Y + root.offsetAcross(axisY, screen.Height),
-		}
-		root.layOutHeights()
+		root.sizeAcross(axisY, height)
+		root.position = [2]float32{root.offsetAcross(axisX, width), root.offsetAcross(axisY, height)}
+		root.layOutHeights(m.Maybe[m.Rect]{})
+	}
+	compareLayers := func(lower, upper *declaredElement[I, M, D, T]) int {
+		return cmp.Compare(lower.layer, upper.layer)
+	}
+	// Most screens come out of the walk in order, which is cheaper to see than
+	// to sort again.
+	if !slices.IsSortedFunc(tree.drawnElements, compareLayers) {
+		slices.SortStableFunc(tree.drawnElements, compareLayers)
 	}
 }
 
@@ -147,12 +204,74 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
 // order. An element no LayOut has reached since it was declared, as one of no
 // root, has no rectangle.
 func (tree *Tree[I, M, D, T]) Rect(id I) (m.Rect, bool) {
-	for _, root := range tree.roots {
-		if found := root.find(id); found != nil {
-			return found.rect(), true
+	if found := tree.find(id); found != nil {
+		return tree.scaleToUnits(found.box()), true
+	}
+	return m.Rect{}, false
+}
+
+// Layer answers the layer LayOut found the element with id on, and whether there
+// is one: the layer its root was added on, or as far from it as Layer set on the
+// element or on the nearest around it says. Which element an ID names is as for
+// Rect.
+func (tree *Tree[I, M, D, T]) Layer(id I) (int32, bool) {
+	if found := tree.find(id); found != nil {
+		return found.layer, true
+	}
+	return 0, false
+}
+
+// Clip answers what LayOut found the element with id is cut to, in the screen's
+// units, and whether it is cut at all. Which element an ID names is as for Rect.
+//
+// An element is cut only where its rectangle sticks out of what the elements
+// around it leave to be seen, each cutting its children to its own rectangle,
+// and then to what of that is on the screen, which may be nothing, a rectangle
+// of no area. An element that fits is not cut, so what it draws past its own
+// rectangle shows. IgnoreClip frees an element of those around it, and what
+// sticks out of the screen alone needs no clip.
+func (tree *Tree[I, M, D, T]) Clip(id I) (m.Rect, bool) {
+	if found := tree.find(id); found != nil {
+		if clip, ok := found.clip.Get(); ok {
+			return tree.scaleToUnits(clip), true
 		}
 	}
 	return m.Rect{}, false
+}
+
+// DrawOrder answers where the element with id comes among all those LayOut
+// reached in the order they are drawn, counted from 0, and whether there is one.
+// A lower layer is drawn first, and within a layer an element earlier in the
+// tree, as Rect orders it, so of two the one with the greater number lies on
+// top.
+func (tree *Tree[I, M, D, T]) DrawOrder(id I) (int, bool) {
+	if found := tree.find(id); found != nil {
+		return slices.Index(tree.drawnElements, found), true
+	}
+	return 0, false
+}
+
+// find answers the first element in the tree that has id and was laid out, or
+// nil.
+func (tree *Tree[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
+	for _, root := range tree.roots {
+		if found := root.find(id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// scaleToUnits answers a rectangle of the last layout's, in pixels from the
+// screen's top left, in the screen's units.
+func (tree *Tree[I, M, D, T]) scaleToUnits(rect m.Rect) m.Rect {
+	pixelsPerUnit := tree.scale.pixelsPerUnit
+	return m.Rect{
+		X:      tree.screenOrigin[axisX] + rect.X/pixelsPerUnit,
+		Y:      tree.screenOrigin[axisY] + rect.Y/pixelsPerUnit,
+		Width:  rect.Width / pixelsPerUnit,
+		Height: rect.Height / pixelsPerUnit,
+	}
 }
 
 // declare takes the next element, adding a chunk when those there are, are

@@ -72,8 +72,9 @@ func TestTwoOppositeEdgesGiveTheSizeUnlessOneIsSet(t *testing.T) {
 	}
 }
 
-// v1's TestProcessSupportsNegativeEdgesAndLayer, without the layer. Shrinking,
-// on as for every element, does not cut what two edges give.
+// v1's TestProcessSupportsNegativeEdgesAndLayer, its layer being in
+// TestALayerCountsFromTheRootsLayerAndIsInherited. Shrinking, on as for every
+// element, does not cut what two edges give.
 func TestNegativeEdgesReachPastTheParent(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.NewElement().Width(100).Height(80).Children(
