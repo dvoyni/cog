@@ -4,7 +4,10 @@
 plugin, and `github.com/dvoyni/cog/plugins/ui` binds it to cog. Together they
 are v1's `bundles/ui` carried onto the v2 kernel.
 
-Status: designed, not built. Decided on the map
+Status: being built. [`libs/ui`](../../../libs/ui/README.md) declares and lays
+out horizontals, verticals, overlays and spacers of set sizes, from
+[ui: declaring and laying out containers of set sizes](https://github.com/dvoyni/cog/issues/1007);
+the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
 from. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md). Two throwaway
@@ -151,10 +154,10 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 [declaring prototype](https://github.com/dvoyni/cog/issues/978),
 [ui on the kernel](https://github.com/dvoyni/cog/issues/984)
 
-- **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update.
-- **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics) and it lives one update (using it later panics).
+- **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update. `NewTree` takes how many a tree starts with, zero meaning 1024, and a tree grows past that.
+- **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics, as do putting it inside itself and giving it to another tree) and it lives one update (using it later panics).
 - **Constructors are calls on the tree:** `Horizontal`, `Vertical`, `Overlay`, `Grid`, `Spacer`, `NewElement`, `Button`, `TextField`, `Visual`, and one per built-in visual. `WithFloating` stays a function of two elements.
-- **The zero `Element`** is accepted by `Children` and `tree.Add` as an empty element, for conditional composition and grid placeholders. A setter on it panics: use `NewElement`.
+- **The zero `Element`** is accepted by `Children` and `tree.Add` as an empty element, for conditional composition and grid placeholders. It has its place among its siblings, and so its gap, as v1's did. A setter on it panics: use `NewElement`.
 - **The ID is the game's own `comparable` type,** a type parameter: `ui.NewPlugin[GameID]()`. An element without an ID is marked so, and the type's zero value is an ID like any other. Matching is `==`. ui never makes one.
 - **`ui.Tree[ID]` is a task parameter,** one for each declaring task, as a `canvas.CommandList` is, so declarers never wait for each other. Trees merge in the order their tasks were registered: within a layer a later one is on top.
 - `tree.Add(layer, roots...)` adds roots on a canvas layer, only on `ui.DeclareEvent`. `tree.SetCamera(camera)` gives the tree a camera. `tree.Measure(element, available)` works in any task that takes a tree.
@@ -228,6 +231,7 @@ Each `Config` field's zero value is its default.
 | `AspectRatio(r)` | keeps the author's ratio | none |
 
 - **Sources.** The author's size is a fourth source beside visual, children and parent, and takes the exact slot. An unset exact size or minimum is the larger of what visual and children give, plus padding.
+- A width or height below zero is zero, as v1's was.
 - **A parent is sized from its children's exact values.** Relative ones apply afterwards, from the parent's size, and the parent is not sized again. Where the parent's size on an axis is its own exact number, a child's relative value on that axis counts while sizing it too.
 - Exact and relative are kept apart: `Width(200).WidthRel(0.5)` counts as 200 while the parent is sized, then is half the parent. A relative size replaces the exact one. An exact and a relative minimum both apply, as do two maximums, the tighter winning.
 - The author's minimum beats the author's maximum, which beats the visual's minimum. An author's size beats the content's minimum.
@@ -283,7 +287,7 @@ leaving it after them.
 - **One edge only places:** it never narrows the element, and `StretchX`/`Y` do nothing beside it. **Two opposite edges give the size** unless one is set.
 - `PivotLeft` or `PivotTop` with no edge places from the start and shifts. Edges and pivots do nothing on a child of a horizontal, vertical or grid. Negative edges and gaps are allowed.
 - A root is placed on the screen the way an overlay places a child.
-- **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it. Padding and gap are shares of the element's own size, edges of its parent's.
+- **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form, another count of values panicking, and padding below zero is zero, as v1's was. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it. Padding and gap are shares of the element's own size, edges of its parent's.
 - **Wrapping:** a wrapping horizontal is sized as one line for its parent, then wraps at its final width and grows taller, each line stretching and aligning its own children, lines stacking from the start. A wrapping vertical needs its height before widths, so it wraps only when its height is set in pixels.
 - **Grid shape** with neither `Columns` nor `Rows`, by what is set in pixels on the grid (a maximum width counts as a width):
 
@@ -374,7 +378,7 @@ changes size. Params of another type than the visual's panic where declared.
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
 - `ui.Interactions[ID]` changes nothing when read: `All`, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
-- **Where an element is.** `Rect(id)` answers the rectangle, in its screen's units, of the element with that ID in the last tree laid out, and whether there is one: the whole rectangle, even where clipped or scrolled away, and the first declared's where several share the ID. In `ui.ReactEvent` and `ui.DeclareEvent` that tree is the last update's, so an element declared for the first time is found an update later. A game draws beside an element or flies something to it this way, never from a visual's `Draw`; an ID given for that alone goes with `IgnoreHitTest`.
+- **Where an element is.** `Rect(id)` answers the rectangle, in its screen's units, of the element with that ID in the last tree laid out, and whether there is one: the whole rectangle, even where clipped or scrolled away, and the first declared's where several share the ID: first in the order of the tree, as v1's declaration order was, a parent before its children, whatever order the calls that make them run in. In `ui.ReactEvent` and `ui.DeclareEvent` that tree is the last update's, so an element declared for the first time is found an update later. A game draws beside an element or flies something to it this way, never from a visual's `Draw`; an ID given for that alone goes with `IgnoreHitTest`.
 
 ### Scrolling
 

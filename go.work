@@ -4,6 +4,7 @@ use (
 	./kernel
 	./libs/m
 	./libs/meshfile
+	./libs/ui
 	./plugins/canvas
 	./plugins/ecs
 	./plugins/gfx

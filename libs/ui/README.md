@@ -1,0 +1,32 @@
+# ui
+
+`github.com/dvoyni/cog/libs/ui` is the layout engine of Cog's user interface. It
+is its own Go module (Go 1.27) and depends on nothing but the standard library
+and [libs/m](../m).
+
+## Features
+
+- **A tree of elements**, declared anew each update: horizontals, verticals,
+  overlays and spacers, with roots added on canvas layers.
+- **Set sizes.** Width, height, padding and gaps. Content sizes, stretch,
+  alignment and the rest of [the design](../../plugins/ui/docs/design.md) are
+  not built.
+- **Rectangles by your IDs.** Layout gives each element its rectangle, read
+  back by an ID of your own type.
+- **Checked references.** An element given a second parent, or used after its
+  tree's reset, panics.
+- **Zero allocations** to declare and lay out an unchanged screen, which the
+  tests assert.
+
+## Shape
+
+- **`Tree[I, M, D, T]`** holds the preallocated elements, from `NewTree`. `I` is
+  the ID type; `M`, `D` and `T` are what visuals measure with, draw with and are
+  painted by, which the library only hands on.
+- **`Element`** is a checked reference to one element. Its setters chain.
+- The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer` and
+  `NewElement`; `Add` names the roots, `LayOut` places them, `Rect` answers where
+  an element landed and `Reset` takes the elements back.
+
+The package documentation has the example. The vocabulary is in
+[`CONTEXT.md`](../../plugins/ui/CONTEXT.md).

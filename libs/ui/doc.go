@@ -1,0 +1,36 @@
+// Package ui is the layout engine of Cog's user interface. It knows no plugin
+// and imports only libs/m: plugins/ui is what binds it to cog, and the design
+// of both is plugins/ui/docs/design.md.
+//
+// A caller declares elements through a Tree's constructors, adds the outermost
+// ones to it as roots, lays it out on a screen and reads where each element
+// landed by its ID. Reset takes the elements back for the next declaration:
+//
+//	type GameID int
+//
+//	const closeID GameID = 1
+//
+//	tree := ui.NewTree[GameID, *Measurer, *Drawer, Material](0)
+//
+//	tree.Reset()
+//	header := tree.Horizontal(
+//		tree.Spacer().Width(260),
+//		tree.NewElement().ID(closeID).Width(24).Height(24),
+//	).Width(284).Height(24)
+//	tree.Add(0, tree.Vertical(
+//		header,
+//		tree.NewElement().Width(284).Height(200),
+//	).Width(300).Height(240).Padding(8).GapY(4))
+//	tree.LayOut(m.Rect{Width: 800, Height: 600})
+//	rect, found := tree.Rect(closeID) // {X: 268, Y: 8, Width: 24, Height: 24}
+//
+// An Element is a reference: a setter changes the element it is called on. An
+// element has one parent and lives until its tree's next Reset, and giving it a
+// second one, or using it after, panics.
+//
+// A Tree is generic over the caller's ID type and over what visuals measure
+// with, what they draw with and the material, which the library only hands on.
+// Declaring and laying out an unchanged screen allocates nothing.
+//
+// So far layout is of set sizes alone: the rest of the design is not built.
+package ui
