@@ -37,3 +37,26 @@ func (scale pixelScale) roundDown(length float32) float32 {
 	}
 	return float32(math.Floor(float64(length) + roundingTolerance))
 }
+
+// roundUpToPixels answers a length given in units, by the author or a visual, as
+// layout holds it: in pixels, rounded up.
+func (scale pixelScale) roundUpToPixels(length float32) float32 {
+	return scale.roundUp(length * scale.pixelsPerUnit)
+}
+
+// roundDownToPixels answers the length of a screen, given in units, in the whole
+// pixels it has, so that what it gives splits into them.
+func (scale pixelScale) roundDownToPixels(length float32) float32 {
+	return scale.roundDown(length * scale.pixelsPerUnit)
+}
+
+// scaleLengthToUnits answers a length of layout's in units, as a visual is told
+// it. The thousandth of a pixel roundUp may have taken off is given back, so
+// that a visual is never told less than it asked for, which text wrapped at its
+// own width could not bear.
+func (scale pixelScale) scaleLengthToUnits(pixels float32) float32 {
+	if pixels == 0 {
+		return 0
+	}
+	return float32((float64(pixels) + roundingTolerance) / float64(scale.pixelsPerUnit))
+}

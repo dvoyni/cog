@@ -120,27 +120,33 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"AlignY":             func(given element) { given.AlignY(ui.AlignStart) },
 		"ChildrenAlignmentX": func(given element) { given.ChildrenAlignmentX(ui.AlignStart) },
 		"ChildrenAlignmentY": func(given element) { given.ChildrenAlignmentY(ui.AlignStart) },
-		"Left":               func(given element) { given.Left(1) },
-		"Right":              func(given element) { given.Right(1) },
-		"Top":                func(given element) { given.Top(1) },
-		"Bottom":             func(given element) { given.Bottom(1) },
-		"LeftRel":            func(given element) { given.LeftRel(1) },
-		"RightRel":           func(given element) { given.RightRel(1) },
-		"TopRel":             func(given element) { given.TopRel(1) },
-		"BottomRel":          func(given element) { given.BottomRel(1) },
-		"PivotLeft":          func(given element) { given.PivotLeft(1) },
-		"PivotRight":         func(given element) { given.PivotRight(1) },
-		"PivotTop":           func(given element) { given.PivotTop(1) },
-		"PivotBottom":        func(given element) { given.PivotBottom(1) },
-		"PivotLeftRel":       func(given element) { given.PivotLeftRel(1) },
-		"PivotRightRel":      func(given element) { given.PivotRightRel(1) },
-		"PivotTopRel":        func(given element) { given.PivotTopRel(1) },
-		"PivotBottomRel":     func(given element) { given.PivotBottomRel(1) },
-		"Fill":               func(given element) { given.Fill() },
-		"IgnoreLayout":       func(given element) { given.IgnoreLayout() },
-		"IgnoreClip":         func(given element) { given.IgnoreClip() },
-		"StayOnScreen":       func(given element) { given.StayOnScreen() },
-		"Layer":              func(given element) { given.Layer(1) },
+		"Visual": func(given element) {
+			given.Visual(pictureVisual{}, pictureParams{})
+		},
+		"IgnoreVisualSize":    func(given element) { given.IgnoreVisualSize() },
+		"PreserveAspectRatio": func(given element) { given.PreserveAspectRatio() },
+		"AspectRatio":         func(given element) { given.AspectRatio(1) },
+		"Left":                func(given element) { given.Left(1) },
+		"Right":               func(given element) { given.Right(1) },
+		"Top":                 func(given element) { given.Top(1) },
+		"Bottom":              func(given element) { given.Bottom(1) },
+		"LeftRel":             func(given element) { given.LeftRel(1) },
+		"RightRel":            func(given element) { given.RightRel(1) },
+		"TopRel":              func(given element) { given.TopRel(1) },
+		"BottomRel":           func(given element) { given.BottomRel(1) },
+		"PivotLeft":           func(given element) { given.PivotLeft(1) },
+		"PivotRight":          func(given element) { given.PivotRight(1) },
+		"PivotTop":            func(given element) { given.PivotTop(1) },
+		"PivotBottom":         func(given element) { given.PivotBottom(1) },
+		"PivotLeftRel":        func(given element) { given.PivotLeftRel(1) },
+		"PivotRightRel":       func(given element) { given.PivotRightRel(1) },
+		"PivotTopRel":         func(given element) { given.PivotTopRel(1) },
+		"PivotBottomRel":      func(given element) { given.PivotBottomRel(1) },
+		"Fill":                func(given element) { given.Fill() },
+		"IgnoreLayout":        func(given element) { given.IgnoreLayout() },
+		"IgnoreClip":          func(given element) { given.IgnoreClip() },
+		"StayOnScreen":        func(given element) { given.StayOnScreen() },
+		"Layer":               func(given element) { given.Layer(1) },
 		"WithFloating's anchor": func(given element) {
 			ui.WithFloating(given, newTree().NewElement())
 		},
@@ -162,7 +168,7 @@ func TestTheZeroElementIsAnEmptyChildThatHasItsGap(t *testing.T) {
 		element{},
 		tree.Overlay().ID(2).Width(10).Height(10),
 	).GapX(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 20, Width: 10, Height: 10})
 }
@@ -170,7 +176,7 @@ func TestTheZeroElementIsAnEmptyChildThatHasItsGap(t *testing.T) {
 func TestTheZeroElementIsAnEmptyRoot(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, element{}, tree.Overlay().ID(1).Width(10).Height(10), element{})
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 10})
 }
@@ -178,7 +184,7 @@ func TestTheZeroElementIsAnEmptyRoot(t *testing.T) {
 func TestTheZeroValueOfTheIDTypeIsAnIDAndAnElementWithoutOneHasNone(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay().Width(10).Height(10))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	expectNoRect(t, tree, 0, "given no ID")
 
 	tree.Reset()
@@ -186,7 +192,7 @@ func TestTheZeroValueOfTheIDTypeIsAnIDAndAnElementWithoutOneHasNone(t *testing.T
 		tree.Overlay().Width(10).Height(10),
 		tree.Overlay().ID(0).Width(20).Height(20),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 0, m.Rect{Y: 10, Width: 20, Height: 20})
 }
@@ -200,7 +206,7 @@ func TestWhereSeveralElementsShareAnIDRectAnswersTheFirstInTheTree(t *testing.T)
 		tree.Overlay().ID(1).Width(20).Height(20),
 	).ID(1).Width(100).Height(100))
 	tree.Add(0, secondRoot)
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 100})
 }
@@ -212,7 +218,7 @@ func TestRectAnswersOnlyWhatWasLaidOut(t *testing.T) {
 	tree.Overlay().ID(2).Width(10).Height(10)
 	expectNoRect(t, tree, 1, "not yet laid out")
 
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	expectNoRect(t, tree, 2, "of no root")
 	expectNoRect(t, tree, 3, "never declared")
 
@@ -226,11 +232,11 @@ func TestRectAnswersOnlyWhatWasLaidOut(t *testing.T) {
 func TestAResetTreeIsDeclaredAnew(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Vertical(tree.Overlay().ID(1).Height(10)).ID(2).Padding(8).Width(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	tree.Reset()
 	tree.Add(0, tree.Vertical(tree.Overlay().ID(1)))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{})
 	expectNoRect(t, tree, 2, "of the tree before")
@@ -249,7 +255,7 @@ func TestATreeGrowsPastTheElementsItStartsWith(t *testing.T) {
 	}
 	firstRow.Width(7)
 	tree.Add(0, list)
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 0, m.Rect{Width: 7, Height: 1})
 	expectRect(t, tree, rowCount-1, m.Rect{Y: rowCount - 1, Height: 1})

@@ -13,7 +13,7 @@ func TestARelativeSizeIsAShareOfTheParentsContentBoxAndOfTheScreenForARoot(t *te
 		tree.Overlay(tree.NewElement().ID(2).WidthRel(1).HeightRel(0.5)).Width(100).Height(40).Padding(5, 10),
 	).Width(300).Height(100).Padding(0, 20))
 	tree.Add(0, tree.NewElement().ID(3).WidthRel(0.25).HeightRel(0.5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 20, Width: 130, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 30, Y: 15, Width: 80, Height: 15})
@@ -52,7 +52,7 @@ func TestSharesAlongALineAreRoundedTogether(t *testing.T) {
 func TestAShareAcrossIsRoundedUp(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Vertical(tree.NewElement().ID(1).WidthRel(1.0/3).Height(10)).Width(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 34, Height: 10})
 }
@@ -103,7 +103,7 @@ func TestRelativeLimitsBoundAnElementAcrossAndARootOnTheScreen(t *testing.T) {
 		tree.NewElement().ID(5).Width(10).Height(5).MinHeightRel(0.25),
 	).Height(80))
 	tree.Add(0, tree.NewElement().ID(6).Width(900).Height(900).MaxWidthRel(0.5).MaxHeightRel(0.5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 100, Height: 10})
@@ -120,7 +120,7 @@ func TestARelativeLimitDoesNotCountWhereTheParentIsSizedFromItsChildren(t *testi
 	tree.Add(0, tree.Vertical(
 		tree.NewElement().ID(1).Width(300).Height(10).MaxWidthRel(0.5),
 	).ID(2))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{Width: 300, Height: 10})
 	expectRect(t, tree, 1, m.Rect{Width: 150, Height: 10})
@@ -144,7 +144,7 @@ func TestAShareOfASetSizeCountsWhileTheParentIsSized(t *testing.T) {
 			tree := newTree()
 			child := tree.NewElement().Width(200).Height(10).MinWidthRel(0.5)
 			tree.Add(0, tree.Horizontal(test.set(tree.Horizontal(child).ID(1))).Width(100))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{Width: test.want, Height: 10})
 		})
@@ -183,7 +183,7 @@ func TestRelativePaddingTakesOneToFourSharesOfTheWholeBox(t *testing.T) {
 			tree := newTree()
 			child := tree.NewElement().ID(1).StretchX(1).StretchY(1)
 			tree.Add(0, test.pad(tree.Overlay(child).Width(200).Height(100)))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, test.want)
 		})
@@ -196,7 +196,7 @@ func TestExactPaddingCountsWhileTheParentIsSizedAndRelativePaddingReplacesIt(t *
 	tree := newTree()
 	tree.Add(0, tree.Overlay(tree.NewElement().ID(2).Width(100).Height(50)).
 		ID(1).Padding(8).PaddingRel(0.1))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 116, Height: 66})
 	expectRect(t, tree, 2, m.Rect{X: 12, Y: 7, Width: 92, Height: 50})
@@ -213,7 +213,7 @@ func TestARelativeGapIsAShareOfTheContentBox(t *testing.T) {
 		declareBox(tree, 3, 10, 10),
 		declareBox(tree, 4, 10, 10),
 	).Height(50).GapYRel(-0.1).GapXRel(9))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 30, Width: 10, Height: 10})
 	expectRect(t, tree, 4, m.Rect{Y: 5, Width: 10, Height: 10})
@@ -227,7 +227,7 @@ func TestExactGapCountsWhileTheParentIsSizedAndARelativeGapReplacesIt(t *testing
 		declareBox(tree, 2, 50, 10),
 		declareBox(tree, 3, 50, 10),
 	).ID(1).GapX(10).GapXRel(0.2))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 110, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Width: 44, Height: 10})
@@ -249,7 +249,7 @@ func TestAChildOfARelativeSizeCountsItsContentForItsParent(t *testing.T) {
 		declareContent(tree, 2, 100, 50).WidthRel(1).HeightRel(1),
 		tree.NewElement().Width(20).Height(10),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 50})
 	expectRect(t, tree, 2, m.Rect{Width: 100, Height: 50})
@@ -261,7 +261,7 @@ func TestARootOfARelativeWidthWithinExactLimits(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Vertical(tree.NewElement().Width(50).Height(30)).
 		ID(1).WidthRel(0.5).MinWidth(200).MaxWidth(400).Padding(10))
-	tree.LayOut(m.Rect{Width: 600, Height: 400})
+	tree.LayOut(m.Rect{Width: 600, Height: 400}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 300, Height: 50})
 }
@@ -274,7 +274,7 @@ func TestExactAndRelativeSizesAreKeptApart(t *testing.T) {
 		tree.NewElement().ID(1).Width(200).WidthRel(0.5).Height(10),
 		tree.Overlay(tree.NewElement().Width(80).Height(10)).ID(2).WidthRel(0.25),
 	).ID(3))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 3, m.Rect{Width: 200, Height: 20})
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 10})

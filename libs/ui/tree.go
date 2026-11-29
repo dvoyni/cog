@@ -15,6 +15,10 @@ const elementChunkLength = 256
 // defaultElementCount is how many elements a tree starts with.
 const defaultElementCount = 1024
 
+// visualChunkLength is how many places for visuals with params of one type are
+// allocated at once.
+const visualChunkLength = 64
+
 // Tree holds the elements one declarer makes, with those among them it adds to
 // the screen as roots, and lays them out. Its constructors answer the elements,
 // which are preallocated and handed out again after each Reset, so declaring
@@ -33,15 +37,23 @@ type Tree[I comparable, M, D, T any] struct {
 	// drawnElements are those the last LayOut reached, in the order they are
 	// drawn: by layer, and within one in the order of the tree.
 	drawnElements []*declaredElement[I, M, D, T]
-	// nextScale is what the next LayOut lays out by, and scale what the last one
-	// did, on a screen whose top left is screenOrigin, in units, and whose size
-	// is screenSize, in pixels, both indexed by axis.
+	// nextScale is what the next LayOut and Measure go by, and scale what the
+	// last LayOut did, which what it found is answered by and Measure puts back
+	// once it has run. screenOrigin is the top left of that LayOut's screen, in
+	// units, and screenSize its size, in pixels, both indexed by axis.
 	nextScale    pixelScale
 	scale        pixelScale
 	screenOrigin [2]float32
 	screenSize   [2]float32
 	// line is what layout shares a main axis in, one line at a time.
 	line line
+	// visualStores hold the elements' visuals with their params, a
+	// *visualStore for each type of params, so that none is boxed. There are as
+	// few as there are types, so one is found by trying each.
+	visualStores []any
+	// measurer is what visuals measure with while LayOut or Measure runs, and the
+	// zero M otherwise.
+	measurer M
 	// declarationNumber counts the Resets, to refuse an Element of before one.
 	declarationNumber uint64
 }
@@ -101,6 +113,12 @@ func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
 	return tree.declare(layoutNone).StretchX(1).StretchY(1)
 }
 
+// Visual declares an element that shows visual with params, as Element.Visual
+// sets them on one declared otherwise.
+func (tree *Tree[I, M, D, T]) Visual[P any](visual Visual[M, P], params P) Element[I, M, D, T] {
+	return tree.NewElement().Visual(visual, params)
+}
+
 // Add adds roots, after those the tree has. Each is placed on the screen LayOut
 // is given, as an overlay places a child. layer is the canvas layer they go on,
 // from which Layer counts, and which orders what is drawn and nothing of layout.
@@ -153,8 +171,12 @@ func (tree *Tree[I, M, D, T]) SetFloatingPointPosition(floatingPointPosition boo
 // and pivots or aligned otherwise, is shrunk to fit it, fills it where it
 // stretches, and takes its shares of it.
 //
-// An element's size along an axis is the one set on it, or else what its
-// children give, within its minimum and maximum. A parent is sized from its
+// measurer is what the visuals measure with: each is asked for each of its sizes
+// once, and the tree does not keep measurer past the call.
+//
+// An element's size along an axis is the one set on it, or else the larger of
+// what its visual and its children give, or what a ratio it keeps gives, within
+// its minimum and maximum. A parent is sized from its
 // children's exact sizes as they are before any is stretched or shrunk into it,
 // and then gives each child its share of it, where one is set: it is not sized
 // again. A share counts while the parent is sized too only where the parent's
@@ -164,26 +186,22 @@ func (tree *Tree[I, M, D, T]) SetFloatingPointPosition(floatingPointPosition boo
 // by child.
 //
 // Every place and size is a whole number of the screen's framebuffer pixels,
-// SetPixelsPerUnit of them to a unit: what is set is rounded up, as a share is,
-// the sizes along a horizontal or vertical are rounded together, a centring
-// offset rounds down, and the screen's own size is cut to whole pixels.
-// SetFloatingPointPosition turns all of this off. LayOut finds each element's
-// layer, clip and place in the order of drawing too.
-func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
+// SetPixelsPerUnit of them to a unit: what is set is rounded up, as a share and
+// what a visual answers are, the sizes along a horizontal or vertical are
+// rounded together, a centring offset rounds down, and the screen's own size is
+// cut to whole pixels. SetFloatingPointPosition turns all of this off. LayOut
+// finds each element's layer, clip and place in the order of drawing too.
+func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
+	tree.measurer = measurer
+	defer func() { tree.measurer = *new(M) }()
 	tree.scale = tree.nextScale
 	tree.screenOrigin = [2]float32{screen.X, screen.Y}
-	// The screen's size is cut to whole pixels, so that what it gives splits
-	// into them.
-	width := tree.scale.roundDown(screen.Width * tree.scale.pixelsPerUnit)
-	height := tree.scale.roundDown(screen.Height * tree.scale.pixelsPerUnit)
+	width := tree.scale.roundDownToPixels(screen.Width)
+	height := tree.scale.roundDownToPixels(screen.Height)
 	tree.screenSize = [2]float32{width, height}
-	screenSize := [2]m.Maybe[float32]{m.Some(width), m.Some(height)}
 	tree.drawnElements = tree.drawnElements[:0]
 	for _, root := range tree.roots {
-		root.measureWidths(screenSize)
-		root.sizeAcross(axisX, width)
-		root.layOutWidths()
-		root.sizeAcross(axisY, height)
+		root.sizeAsRoot(width, height)
 		root.position = [2]float32{root.offsetAcross(axisX, width), root.offsetAcross(axisY, height)}
 		root.layOutHeights(m.Maybe[m.Rect]{})
 	}
@@ -195,6 +213,42 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect) {
 	if !slices.IsSortedFunc(tree.drawnElements, compareLayers) {
 		slices.SortStableFunc(tree.drawnElements, compareLayers)
 	}
+}
+
+// Measure answers the size element would have as a root on a screen of
+// available's size, in the screen's units, its visuals and everything inside it
+// counted, measurer being what they measure with. It is sized as LayOut sizes a
+// root, whether or not it is a child or a root already: an element is measured
+// on its own, whatever its parent will make of it.
+//
+// It goes by the pixels SetPixelsPerUnit and SetFloatingPointPosition last set,
+// as the next LayOut will, available cut to whole ones as a screen is.
+//
+// It places nothing and takes no element's one place, so what is measured can be
+// added or given to a parent afterwards, and its setters called on. The zero
+// Element measures nothing. An element a LayOut has reached panics, since
+// measuring would undo its rectangle, as do one of another tree and one from
+// before the tree's last Reset.
+func (tree *Tree[I, M, D, T]) Measure(element Element[I, M, D, T], available m.Vec2, measurer M) m.Vec2 {
+	if element.declared == nil {
+		return m.Vec2{}
+	}
+	declared := tree.requireOwn(element)
+	if declared.laidOut {
+		panic("ui: Measure was given an element LayOut has reached: measure it before laying the tree out")
+	}
+	tree.measurer = measurer
+	defer func() { tree.measurer = *new(M) }()
+	laidOutScale := tree.scale
+	tree.scale = tree.nextScale
+	defer func() { tree.scale = laidOutScale }()
+	// A root has no parent to take an alignment or a known height from.
+	parent := declared.parent
+	declared.parent = nil
+	defer func() { declared.parent = parent }()
+	declared.sizeAsRoot(tree.scale.roundDownToPixels(available.X), tree.scale.roundDownToPixels(available.Y))
+	// The box's size alone: Measure places nothing.
+	return tree.scaleToUnits(declared.box()).Size()
 }
 
 // Rect answers where LayOut put the element with id, and whether there is one:
@@ -262,8 +316,8 @@ func (tree *Tree[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
 	return nil
 }
 
-// scaleToUnits answers a rectangle of the last layout's, in pixels from the
-// screen's top left, in the screen's units.
+// scaleToUnits answers a rectangle of layout's, in pixels from the screen's
+// top left, in the screen's units, by the scale in force.
 func (tree *Tree[I, M, D, T]) scaleToUnits(rect m.Rect) m.Rect {
 	pixelsPerUnit := tree.scale.pixelsPerUnit
 	return m.Rect{
@@ -293,13 +347,60 @@ func (tree *Tree[I, M, D, T]) attach(reference Element[I, M, D, T]) *declaredEle
 	if reference.declared == nil {
 		reference = tree.NewElement()
 	}
-	declared := reference.requireCurrent()
-	if declared.tree != tree {
-		panic("ui: an Element of another tree was given to this one")
-	}
+	declared := tree.requireOwn(reference)
 	if declared.attached {
 		panic("ui: an element was given a second parent: it is a child or a root already")
 	}
 	declared.attached = true
 	return declared
+}
+
+// requireOwn answers the element reference names, panicking for one of another
+// tree, as requireCurrent does for the zero Element and a stale one.
+func (tree *Tree[I, M, D, T]) requireOwn(reference Element[I, M, D, T]) *declaredElement[I, M, D, T] {
+	declared := reference.requireCurrent()
+	if declared.tree != tree {
+		panic("ui: an Element of another tree was given to this one")
+	}
+	return declared
+}
+
+// storeVisual keeps visual with params until the next Reset.
+func (tree *Tree[I, M, D, T]) storeVisual[P any](visual Visual[M, P], params P) elementVisual[M] {
+	bound := boundVisual[M, P]{visual: visual, params: params}
+	for _, existing := range tree.visualStores {
+		if store, ok := existing.(*visualStore[M, P]); ok {
+			return store.put(tree.declarationNumber, bound)
+		}
+	}
+	store := &visualStore[M, P]{}
+	tree.visualStores = append(tree.visualStores, store)
+	return store.put(tree.declarationNumber, bound)
+}
+
+// visualStore holds the visuals bound to params of one type, in chunks that
+// never move, so the elements' pointers into them stay good as it grows.
+type visualStore[M, P any] struct {
+	boundVisualChunks []*[visualChunkLength]boundVisual[M, P]
+	usedCount         int
+	// declarationNumber is the tree's when a place was last handed out: after a
+	// Reset every place is free again.
+	declarationNumber uint64
+}
+
+// put keeps bound in the next place, adding a chunk when those there are, are
+// full.
+func (store *visualStore[M, P]) put(declarationNumber uint64, bound boundVisual[M, P]) *boundVisual[M, P] {
+	if store.declarationNumber != declarationNumber {
+		store.declarationNumber = declarationNumber
+		store.usedCount = 0
+	}
+	chunkIndex := store.usedCount / visualChunkLength
+	if chunkIndex == len(store.boundVisualChunks) {
+		store.boundVisualChunks = append(store.boundVisualChunks, new([visualChunkLength]boundVisual[M, P]))
+	}
+	place := &store.boundVisualChunks[chunkIndex][store.usedCount%visualChunkLength]
+	store.usedCount++
+	*place = bound
+	return place
 }

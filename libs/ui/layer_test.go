@@ -18,7 +18,7 @@ func TestALayerCountsFromTheRootsLayerAndIsInherited(t *testing.T) {
 		tree.Overlay().ID(5),
 	).ID(1))
 	tree.Add(20, tree.Overlay(tree.Overlay().ID(7)).ID(6).Layer(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectLayer(t, tree, 1, 10)
 	expectLayer(t, tree, 2, 13)
@@ -36,7 +36,7 @@ func TestWithinALayerALaterElementIsOnTop(t *testing.T) {
 		tree.Overlay().ID(4),
 	).ID(1))
 	tree.Add(0, tree.Overlay().ID(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectDrawn(t, tree, 1, 2, 3, 4, 5)
 }
@@ -49,7 +49,7 @@ func TestALayerOrdersBeforeTheTreeDoes(t *testing.T) {
 	tree.Add(7, tree.Overlay(tree.Overlay().ID(2).Layer(-1)).ID(1))
 	tree.Add(3, tree.Overlay().ID(3))
 	tree.Add(7, tree.Overlay().ID(4))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectDrawn(t, tree, 3, 2, 1, 4)
 }
@@ -58,7 +58,7 @@ func TestWhatWasNotLaidOutHasNoLayerAndNoPlaceInTheDrawing(t *testing.T) {
 	tree := newTree()
 	root := tree.Overlay().ID(1)
 	tree.Add(0, root)
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	root.Children(tree.Overlay().ID(2))
 
 	if layer, ok := tree.Layer(2); ok {
@@ -77,8 +77,8 @@ func TestWhatWasNotLaidOutHasNoLayerAndNoPlaceInTheDrawing(t *testing.T) {
 func TestLayingATreeOutAgainKeepsItsLayersAndOrder(t *testing.T) {
 	tree := newTree()
 	tree.Add(4, tree.Overlay(tree.Overlay().ID(2).Layer(1)).ID(1))
-	tree.LayOut(screen)
-	tree.LayOut(m.Rect{Width: 100, Height: 100})
+	tree.LayOut(screen, measurer{})
+	tree.LayOut(m.Rect{Width: 100, Height: 100}, measurer{})
 
 	expectLayer(t, tree, 2, 5)
 	expectDrawn(t, tree, 1, 2)

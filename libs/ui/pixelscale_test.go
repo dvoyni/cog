@@ -29,7 +29,7 @@ func TestWhatTheAuthorSetsIsRoundedUpToWholePixels(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(5).Width(20).Height(20).Left(7).PivotLeft(2).Top(7),
 	).Width(100).Height(100).Top(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: seven, Y: seven, Width: seven, Height: seven})
 	expectRect(t, tree, 3, m.Rect{X: 33 / 1.5, Y: seven, Width: seven, Height: seven})
@@ -45,7 +45,7 @@ func TestAShareIsRoundedUpToAWholePixel(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(1).WidthRel(0.333).HeightRel(0.333),
 	).Width(100).Height(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 50 / 1.5, Height: 50 / 1.5})
 }
@@ -59,7 +59,7 @@ func TestAGivenRoomSplitsIntoWholePixelsThatAddUpToIt(t *testing.T) {
 		tree.NewElement().ID(3).StretchX(1),
 		tree.NewElement().ID(4).StretchX(1),
 	).ID(1).Width(101).Height(10).ChildrenAlignmentY(ui.AlignStretch))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 152 / 1.5, Height: 10})
 	expectRect(t, tree, 2, m.Rect{Width: 34, Height: 10})
@@ -74,7 +74,7 @@ func TestACentringOffsetRoundsDownToAWholePixel(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(1).Width(10).Height(10),
 	).Width(25).Height(17.5).ChildrenAlignmentX(ui.AlignCenter).ChildrenAlignmentY(ui.AlignCenter))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 7.5, Y: 3.5, Width: 10, Height: 10})
 }
@@ -88,7 +88,7 @@ func TestACentredRootAndItsChildLieOnWholePixels(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(2).Top(10).Width(10).Height(20),
 	).ID(1).LeftRel(0.5).TopRel(0.5).PivotLeftRel(0.5).PivotTopRel(0.5).Width(41).Height(41))
-	tree.LayOut(m.Rect{Width: 100, Height: 100})
+	tree.LayOut(m.Rect{Width: 100, Height: 100}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 44 / 1.5, Y: 44 / 1.5, Width: 62 / 1.5, Height: 62 / 1.5})
 	expectRect(t, tree, 2, m.Rect{X: 44 / 1.5, Y: 59 / 1.5, Width: 10, Height: 20})
@@ -98,7 +98,7 @@ func TestACentredRootAndItsChildLieOnWholePixels(t *testing.T) {
 func TestAPlaceBetweenTwoPixelsRoundsDown(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.NewElement().ID(1).LeftRel(0.5).PivotLeftRel(0.5).Width(41).Height(10))
-	tree.LayOut(m.Rect{Width: 100, Height: 100})
+	tree.LayOut(m.Rect{Width: 100, Height: 100}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 29, Width: 41, Height: 10})
 }
@@ -117,7 +117,7 @@ func TestFloatingPointPositionTurnsWholePixelsOff(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(5).Width(10).Height(10),
 	).Width(25).Height(17).Top(40).ChildrenAlignmentX(ui.AlignCenter).ChildrenAlignmentY(ui.AlignCenter))
-	tree.LayOut(m.Rect{Width: 100.5, Height: 100})
+	tree.LayOut(m.Rect{Width: 100.5, Height: 100}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 29.75, Width: 41, Height: 10.25})
 	expectRect(t, tree, 2, m.Rect{X: 0.5, Y: 20.5, Width: 37.125, Height: 6})
@@ -130,7 +130,7 @@ func TestFloatingPointPositionTurnsWholePixelsOff(t *testing.T) {
 func TestPixelsCountFromTheScreensTopLeft(t *testing.T) {
 	tree := newTreeAt(2)
 	tree.Add(0, tree.NewElement().ID(1).Left(3.2).Width(10).Height(10))
-	tree.LayOut(m.Rect{X: 0.25, Y: 0.75, Width: 100, Height: 100})
+	tree.LayOut(m.Rect{X: 0.25, Y: 0.75, Width: 100, Height: 100}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 3.75, Y: 0.75, Width: 10, Height: 10})
 }
@@ -151,7 +151,7 @@ func TestAScreensSizeIsItsWholePixels(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTreeAt(test.pixelsPerUnit)
 			tree.Add(0, tree.NewElement().ID(1).StretchX(1).Height(10))
-			tree.LayOut(m.Rect{Width: test.width, Height: 100})
+			tree.LayOut(m.Rect{Width: test.width, Height: 100}, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{Width: test.want, Height: 10})
 		})
@@ -161,7 +161,7 @@ func TestAScreensSizeIsItsWholePixels(t *testing.T) {
 func TestAnElementStaysOnTheScreensWholePixels(t *testing.T) {
 	tree := newTreeAt(1.5)
 	tree.Add(0, tree.NewElement().ID(1).Left(200).Width(7).Height(10).StayOnScreen())
-	tree.LayOut(m.Rect{Width: 101, Height: 100})
+	tree.LayOut(m.Rect{Width: 101, Height: 100}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 140 / 1.5, Width: 11 / 1.5, Height: 10})
 }
@@ -179,7 +179,7 @@ func TestWhatFitsToTheLastPixelHasNoClip(t *testing.T) {
 				tree.NewElement().ID(3).StretchX(1).StretchY(1),
 			).Width(100).Height(10.3).Left(0.7),
 		).Width(200).Height(20))
-		tree.LayOut(screen)
+		tree.LayOut(screen, measurer{})
 
 		for id := range gameID(3) {
 			expectNoClip(t, tree, 1+id)
@@ -191,13 +191,13 @@ func TestTheScreensPixelsHoldAfterAResetAndZeroOfThemIsOne(t *testing.T) {
 	tree := newTreeAt(1.5)
 	tree.Reset()
 	tree.Add(0, tree.NewElement().ID(1).Width(7).Height(7))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	expectRect(t, tree, 1, m.Rect{Width: 11 / 1.5, Height: 11 / 1.5})
 
 	tree.SetPixelsPerUnit(0)
 	// What was laid out stays where it was until it is laid out again.
 	expectRect(t, tree, 1, m.Rect{Width: 11 / 1.5, Height: 11 / 1.5})
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	expectRect(t, tree, 1, m.Rect{Width: 7, Height: 7})
 }
 

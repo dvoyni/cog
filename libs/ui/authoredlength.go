@@ -26,7 +26,7 @@ func (authored authoredLength) resolve(containingLength m.Maybe[float32], scale 
 		}
 	}
 	if exact, ok := authored.exact.Get(); ok {
-		return m.Some(scale.roundUp(exact * scale.pixelsPerUnit))
+		return m.Some(scale.roundUpToPixels(exact))
 	}
 	return m.Maybe[float32]{}
 }

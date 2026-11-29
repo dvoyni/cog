@@ -37,8 +37,12 @@ const (
 	// main axis it is AlignCenter.
 	AlignSpaceAround
 	// AlignBaseline sits a horizontal's children on one baseline along Y, and
-	// centres a child that has none. No element has one yet. Elsewhere it is
-	// AlignCenter.
+	// centres a child that has none. A child's baseline is its visual's, or else
+	// a vertical's first child's, taken to lie at its top, or a horizontal's
+	// own: the one its children share, and where none sits on one, its first
+	// child's. The horizontal grows to hold those that sit on it, and a child
+	// StretchY makes fill it does not. A child that ignores layout neither sits
+	// on it nor gives one. Elsewhere it is AlignCenter.
 	AlignBaseline
 
 	// AlignTop, AlignMiddle and AlignBottom are the names for the Y axis.

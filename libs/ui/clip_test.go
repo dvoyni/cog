@@ -18,7 +18,7 @@ func TestAClipIsSetOnlyWhereSomethingSticksOut(t *testing.T) {
 		tree.NewElement().ID(6).Width(20).Height(10).Left(-1),
 		tree.NewElement().ID(7).Width(20).Height(10).Bottom(-1),
 	).ID(1).Width(100).Height(80).Left(20).Top(30).PivotLeft(10).PivotTop(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	parent := m.Rect{X: 10, Y: 25, Width: 100, Height: 80}
 	expectRect(t, tree, 2, m.Rect{X: 100, Y: 25, Width: 20, Height: 10})
@@ -44,7 +44,7 @@ func TestAClipIsWhatEveryElementAroundLeaves(t *testing.T) {
 			).ID(4).Width(100).Height(20),
 		).ID(1).Width(100).Height(100).Left(50),
 	).Width(100).Height(100))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	visible := m.Rect{X: 50, Width: 50, Height: 100}
 	expectClip(t, tree, 1, m.Rect{Width: 100, Height: 100})
@@ -62,7 +62,7 @@ func TestWhatOnlyTheScreenCutsHasNoClip(t *testing.T) {
 		tree.NewElement().ID(2).Width(20).Height(10),
 		tree.NewElement().ID(3).Width(60).Height(10).ShrinkX(0),
 	).ID(1).Width(40).Height(20).Left(-30))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectNoClip(t, tree, 1)
 	expectNoClip(t, tree, 2)
@@ -76,7 +76,7 @@ func TestAClipLiesWhereTheScreenDoes(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(2).Width(60).Height(10).ShrinkX(0),
 	).Width(40).Height(20))
-	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
+	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600}, measurer{})
 
 	expectClip(t, tree, 2, m.Rect{X: 10, Y: 20, Width: 40, Height: 20})
 }
@@ -92,7 +92,7 @@ func TestIgnoreClipLetsAPopupEscapeItsParent(t *testing.T) {
 			tree.NewElement().ID(5).Width(10).Height(10).Left(5),
 		).ID(3).Width(10).Height(10).Left(8).IgnoreClip(),
 	).ID(1).Width(10).Height(10))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectClip(t, tree, 2, m.Rect{Width: 10, Height: 10})
 	expectNoClip(t, tree, 3)

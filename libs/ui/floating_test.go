@@ -27,7 +27,7 @@ func TestAFloatingElementNeverResizesItsAnchor(t *testing.T) {
 		),
 		tree.NewElement().ID(4).Width(10).Height(10),
 	).ID(1))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 30, Height: 30})
 	expectRect(t, tree, 2, m.Rect{Width: 30, Height: 20})
@@ -45,7 +45,7 @@ func TestAFloatingElementLeavesItsAnchorAsItWasAndIsNotClipped(t *testing.T) {
 			tree.NewElement().ID(2).Width(60).Height(40).TopRel(1),
 		),
 	).ChildrenAlignmentY(ui.AlignStretch).Width(100).Height(50).Left(0).Top(0))
-	tree.LayOut(m.Rect{Width: 200, Height: 200})
+	tree.LayOut(m.Rect{Width: 200, Height: 200}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 30, Height: 50})
 	expectRect(t, tree, 2, m.Rect{Y: 50, Width: 60, Height: 40})
@@ -63,11 +63,29 @@ func TestAFloatingElementOfARowStaysOutOfTheRow(t *testing.T) {
 		).GapX(4),
 		tree.NewElement().ID(3).Width(60).Height(40).TopRel(1),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 20, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 24, Width: 20, Height: 10})
 	expectRect(t, tree, 3, m.Rect{Y: 10, Width: 60, Height: 40})
+}
+
+// v1's TestWithFloatingKeepsAnchorAspectRatioInFlow: an image that floats
+// something keeps its ratio in a row as one that floats nothing does.
+func TestWithFloatingKeepsItsAnchorsAspectRatioInARow(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Horizontal(
+		declareImage(tree, 1, 512, 512),
+		ui.WithFloating(
+			declareImage(tree, 2, 512, 512),
+			declarePicture(tree, 3, 300, 100).TopRel(1),
+		),
+	).ChildrenAlignmentY(ui.AlignStretch).Width(500).Height(40).Left(0).Top(0))
+	tree.LayOut(m.Rect{Width: 600, Height: 600}, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 40, Height: 40})
+	expectRect(t, tree, 2, m.Rect{X: 40, Width: 40, Height: 40})
+	expectRect(t, tree, 3, m.Rect{X: 40, Y: 40, Width: 300, Height: 100})
 }
 
 // A floating element is its anchor's child: it is on the anchor's layer unless
@@ -78,7 +96,7 @@ func TestAFloatingElementLiesOverItsAnchor(t *testing.T) {
 		tree.Overlay(tree.NewElement().ID(2)).ID(1),
 		tree.NewElement().ID(3),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectLayer(t, tree, 3, 2)
 	expectDrawn(t, tree, 1, 2, 3)

@@ -15,7 +15,7 @@ func TestAnEdgeDecidesItsAxisAndAlignmentPlacesAnAxisWithNone(t *testing.T) {
 		declareBox(tree, 3, 10, 10).Top(5).AlignY(ui.AlignEnd),
 		declareBox(tree, 4, 10, 10).Bottom(5).AlignX(ui.AlignEnd),
 	).Width(100).Height(60).ChildrenAlignmentX(ui.AlignCenter).ChildrenAlignmentY(ui.AlignCenter))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 5, Y: 25, Width: 10, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 85, Y: 25, Width: 10, Height: 10})
@@ -34,7 +34,7 @@ func TestOneEdgeOnlyPlacesAndNeverNarrows(t *testing.T) {
 		declareContent(tree, 4, 30, 10).Right(10),
 		tree.Spacer().ID(5).Top(5),
 	).Width(200).Height(50).ChildrenAlignmentX(ui.AlignStretch).ChildrenAlignmentY(ui.AlignStretch))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 20, Width: 200, Height: 50})
 	expectRect(t, tree, 2, m.Rect{X: 100, Width: 150, Height: 50})
@@ -65,7 +65,7 @@ func TestTwoOppositeEdgesGiveTheSizeUnlessOneIsSet(t *testing.T) {
 			child := tree.NewElement().ID(1).Height(10).Left(10).Right(30)
 			test.set(tree, child)
 			tree.Add(0, tree.Overlay(child).Width(200).Height(10))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{X: 10, Width: test.width, Height: 10})
 		})
@@ -80,7 +80,7 @@ func TestNegativeEdgesReachPastTheParent(t *testing.T) {
 	tree.Add(0, tree.NewElement().Width(100).Height(80).Children(
 		tree.NewElement().ID(1).Left(-10).Right(-20).Top(-5).Bottom(-15),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: -10, Y: -5, Width: 130, Height: 100})
 }
@@ -92,7 +92,7 @@ func TestARelativeEdgeIsAShareOfTheParentsContentBox(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		tree.NewElement().ID(1).Left(3).LeftRel(0.1).RightRel(0.25).TopRel(0.333).Bottom(0.5),
 	).Width(210).Height(110).Padding(5))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 25, Y: 39, Width: 130, Height: 65})
 }
@@ -104,7 +104,7 @@ func TestFillCoversTheContentBoxAndTheWholeParentWhenItIgnoresLayout(t *testing.
 		tree.NewElement().ID(1).Fill(),
 		tree.NewElement().ID(2).Fill().IgnoreLayout(),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 10, Y: 5, Width: 80, Height: 30})
 	expectRect(t, tree, 2, m.Rect{Width: 100, Height: 40})
@@ -121,7 +121,7 @@ func TestFillingLayersOfAButtonCoverItWhateverTheirPadding(t *testing.T) {
 			tree.NewElement().ID(4).Fill(),
 		),
 	).Width(100).Height(40))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 40})
 	expectRect(t, tree, 2, m.Rect{Width: 100, Height: 40})
@@ -135,7 +135,7 @@ func TestARootIsPlacedByItsEdgesOnTheScreen(t *testing.T) {
 	tree.Add(0, declareBox(tree, 1, 100, 50).Right(10).Bottom(20))
 	tree.Add(0, tree.NewElement().ID(2).Fill())
 	tree.Add(0, tree.NewElement().ID(3).Left(10).Right(30).TopRel(0.5).BottomRel(0))
-	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
+	tree.LayOut(m.Rect{X: 10, Y: 20, Width: 800, Height: 600}, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 700, Y: 550, Width: 100, Height: 50})
 	expectRect(t, tree, 2, m.Rect{X: 10, Y: 20, Width: 800, Height: 600})
@@ -148,7 +148,7 @@ func TestAParentIsSizedFromItsChildsExactEdges(t *testing.T) {
 	tree.Add(0, tree.NewElement().ID(1).Children(
 		declareContent(tree, 2, 20, 10).Left(5).Right(7).Top(3).Bottom(4),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 32, Height: 17})
 	expectRect(t, tree, 2, m.Rect{X: 5, Y: 3, Width: 20, Height: 10})
@@ -163,7 +163,7 @@ func TestExactEdgesSizeAParentAndTwoOppositeRelativeOnesDoNot(t *testing.T) {
 		tree.Overlay(declareContent(tree, 1, 40, 20).Left(0).Right(0).Top(0).Bottom(0)).ID(2),
 		tree.Overlay(declareContent(tree, 3, 40, 20).Fill()).ID(4),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 40, Height: 20})
 	expectRect(t, tree, 2, m.Rect{Width: 40, Height: 20})
@@ -191,7 +191,7 @@ func TestAFillingChildGivesNothingAndARelativeSizeCountsItsContent(t *testing.T)
 			background := declareContent(tree, 2, 100, 50)
 			test.fill(background)
 			tree.Add(0, tree.NewElement().ID(1).Children(background, tree.NewElement().Width(20).Height(10)))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, test.want)
 			expectRect(t, tree, 2, test.want)
@@ -219,7 +219,7 @@ func TestTwoOppositeRelativeEdgesGiveAParentOnlyAnAuthorsMinimum(t *testing.T) {
 			child := declareContent(tree, 2, 100, 10).LeftRel(0).RightRel(0)
 			test.set(child)
 			tree.Add(0, tree.Overlay(child).ID(1))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{Width: test.width, Height: 10})
 		})
@@ -232,7 +232,7 @@ func TestARelativeEdgeWaitsForTheParentToBeSized(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay(declareBox(tree, 2, 20, 10).Left(10).LeftRel(0.5)).ID(1))
 	tree.Add(0, tree.Overlay(declareBox(tree, 4, 60, 40).TopRel(1)).ID(3))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 30, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: 15, Width: 20, Height: 10})
@@ -245,7 +245,7 @@ func TestARelativeEdgeWaitsForTheParentToBeSized(t *testing.T) {
 func TestANegativeEdgeAddsNothingToTheParentsSize(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Overlay(declareBox(tree, 2, 20, 10).Left(-5).Top(-3)).ID(1))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 20, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: -5, Y: -3, Width: 20, Height: 10})
@@ -282,7 +282,7 @@ func TestEdgesDoNothingOnAChildOfAHorizontalOrVertical(t *testing.T) {
 				declareBox(tree, 2, 10, 10).Left(50).Top(50).Right(3).Bottom(3).PivotLeft(5).PivotTop(5),
 				tree.NewElement().ID(3).Fill(),
 			).ID(1))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{Width: 10, Height: 10})
 			expectRect(t, tree, 2, m.Rect{Width: 10, Height: 10})
@@ -297,7 +297,7 @@ func TestAPivotShiftsAnElementFromWhereItsEdgePlacesIt(t *testing.T) {
 	tree.Add(0, tree.NewElement().ID(1).Width(100).Height(80).Left(20).Top(30).PivotLeft(10).PivotTop(5).Children(
 		declareContent(tree, 2, 20, 10).Left(90),
 	))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 10, Y: 25, Width: 100, Height: 80})
 	expectRect(t, tree, 2, m.Rect{X: 100, Y: 25, Width: 20, Height: 10})
@@ -321,7 +321,7 @@ func expectPlacedAlongX(t *testing.T, cases []pivotCase) {
 			child := declareContent(tree, 1, 20, 10)
 			test.set(child)
 			tree.Add(0, tree.Overlay(child).Width(100).ChildrenAlignmentX(ui.AlignCenter))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{X: test.want.position, Width: test.want.length, Height: 10})
 		})
@@ -383,7 +383,7 @@ func TestPivotsTakeNoPartInTheParentsSize(t *testing.T) {
 	tree.Add(0, tree.Overlay(
 		declareBox(tree, 2, 20, 10).Left(5).PivotLeft(50).PivotTop(3).PivotBottom(7),
 	).ID(1))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 25, Height: 10})
 	expectRect(t, tree, 2, m.Rect{X: -45, Y: -3, Width: 20, Height: 10})
@@ -409,7 +409,7 @@ func TestAnElementThatIgnoresLayoutTakesNoPlaceAmongItsSiblings(t *testing.T) {
 				declareBox(tree, 3, 30, 30).Left(7).IgnoreLayout(),
 				declareBox(tree, 4, 10, 10),
 			).ID(1).GapX(5).GapY(5))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, test.parent)
 			expectRect(t, tree, 3, m.Rect{X: 7, Width: 30, Height: 30})
@@ -460,7 +460,7 @@ func TestAnElementThatIgnoresLayoutIsNeitherStretchedNorShrunk(t *testing.T) {
 				declareContent(tree, 2, 20, 10).StretchX(1).StretchY(1).IgnoreLayout(),
 				tree.Spacer().ID(3).IgnoreLayout(),
 			).Width(100).Height(50).ChildrenAlignmentX(ui.AlignStretch).ChildrenAlignmentY(ui.AlignStretch))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{Width: 300, Height: 80})
 			expectRect(t, tree, 2, m.Rect{Width: 20, Height: 10})
@@ -474,7 +474,7 @@ func TestARootThatIgnoresLayoutIsNeitherStretchedNorShrunkIntoTheScreen(t *testi
 	tree.Add(0, declareBox(tree, 1, 900, 700).IgnoreLayout())
 	tree.Add(0, tree.Spacer().ID(2).IgnoreLayout())
 	tree.Add(0, tree.NewElement().ID(3).Fill().IgnoreLayout())
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{Width: 900, Height: 700})
 	expectRect(t, tree, 2, m.Rect{})
@@ -492,7 +492,7 @@ func TestAnElementThatIgnoresLayoutIsPlacedInItsParentsWholeBox(t *testing.T) {
 				declareBox(tree, 1, 10, 10).Left(0).Top(0).IgnoreLayout(),
 				declareBox(tree, 2, 10, 10).Right(0).Bottom(0).IgnoreLayout(),
 			).Padding(8).Left(0).Top(0))
-			tree.LayOut(screen)
+			tree.LayOut(screen, measurer{})
 
 			expectRect(t, tree, 1, m.Rect{Width: 10, Height: 10})
 			expectRect(t, tree, 2, m.Rect{X: 46, Y: 26, Width: 10, Height: 10})
@@ -550,7 +550,7 @@ func TestATooltipWiderThanItsAnchorIsCentredUnderIt(t *testing.T) {
 		declareBox(tree, 3, 10, 50).IgnoreLayout().AlignY(ui.AlignEnd),
 	).Width(60).ChildrenAlignmentX(ui.AlignCenter).Left(100))
 	tree.Add(0, declareBox(tree, 4, 900, 700).IgnoreLayout().AlignX(ui.AlignCenter).AlignY(ui.AlignEnd))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{X: 80, Y: 20, Width: 100, Height: 10})
 	expectRect(t, tree, 3, m.Rect{X: 125, Y: -30, Width: 10, Height: 50})
@@ -566,7 +566,7 @@ func TestTheSharesOfAnElementThatIgnoresLayoutAreOfItsParentsWholeBox(t *testing
 		tree.NewElement().ID(1).WidthRel(0.5).HeightRel(0.5).LeftRel(0.1).IgnoreLayout(),
 		declareContent(tree, 2, 200, 10).MaxWidthRel(0.5).IgnoreLayout(),
 	).Width(100).Height(50).Padding(10))
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 1, m.Rect{X: 10, Width: 50, Height: 25})
 	expectRect(t, tree, 2, m.Rect{Width: 50, Height: 10})
