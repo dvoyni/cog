@@ -1,0 +1,45 @@
+# Input
+
+Input is what a player does with a keyboard, a mouse and gamepads, which implementing plugins report and input turns into state and events. This glossary records its domain language.
+
+## Language
+
+**Input state**:
+The resource holding input levels as of the last run: held keys and key labels, which are global, each window's pointer position and whether the pointer is inside it, and which gamepads are connected, with their held buttons and axes; and the keys pressed and released during that run.
+_Avoid_: Input snapshot, keyboard state
+
+**Input event**:
+One change of input, published in the order it was reported.
+_Avoid_: Input message, raw event
+
+**Key**:
+Anything that can be held down: a keyboard key, named by its position on a US keyboard whatever the layout, a mouse button, or a gamepad button, named by its position on the gamepad whatever is printed on it.
+_Avoid_: Button, scancode, key code
+
+**Key label**:
+The character the current layout prints on a key, unshifted; what a binding or shortcut hint shows, and it changes when the user switches layout.
+_Avoid_: Key char, key name
+
+**Text**:
+The characters the user typed, after the layout, dead keys and input method, which no single key need match.
+_Avoid_: Chars, typed keys
+
+**Gamepad**:
+One connected game controller, named by a handle that names nothing once it disconnects; plugged back in, it is a new one.
+_Avoid_: Pad, controller, joystick
+
+**Standard layout**:
+The arrangement every gamepad is read in: its buttons named by position, two sticks and two triggers.
+_Avoid_: Mapping, button layout
+
+**Gamepad axis**:
+One analog input of a gamepad: where a stick is along one direction, or how far a trigger is pulled.
+_Avoid_: Analog button
+
+**Input source**:
+A plugin that produces input: the operating system's keyboard and mouse through gogpu, the machine's gamepads, or a scripted one.
+_Avoid_: Driver, input backend
+
+**Input change**:
+One raw change an input source reports, which input folds into the input state and an input event.
+_Avoid_: Raw event, input delta

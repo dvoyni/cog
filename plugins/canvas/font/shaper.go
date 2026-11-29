@@ -40,7 +40,9 @@ const (
 // zero meaning no wrapping, their height LineHeight times the line height
 // of the font measuring Language, zero meaning 1, its letters spaced by
 // Tracking, in em, half on each side of a letter and none at a line's ends,
-// and its lines aligned by Align.
+// and its lines aligned by Align. A run wrapped at the width it measures
+// without wrapping keeps its lines; a wrapped one, wrapped again at its
+// widest line, may break differently.
 type Input struct {
 	Set   *Set
 	Runes []rune
@@ -119,6 +121,10 @@ type Coverage struct {
 // own em in world units, however small, would round coarsely.
 const shapingEm = 1024
 
+// widestWrap is the wrap width, in shaping units, 16,384 em, past which a
+// run is not wrapped.
+const widestWrap = 1 << 30
+
 // objectCharacter is the character an object is shaped as, the object
 // replacement character, which the default font draws: the shaper gives it
 // the object's width, and an object of no width the default font's missing
@@ -161,13 +167,14 @@ type Shaper struct {
 	// runes are the run's runes, each object's objectCharacter; breakRunes
 	// the same, each object's objectBreakCharacter, which the line wrapper
 	// reads; runeObjects the index in the input's Objects of the object
-	// each rune is, -1 for none; outputs a paragraph's runs shaped; and
-	// graphemeStarts the rune each of the runes' grapheme clusters starts
-	// at.
+	// each rune is, -1 for none; outputs a paragraph's runs shaped, and
+	// oneLineOutputs a copy of them, tried on one line; and graphemeStarts
+	// the rune each of the runes' grapheme clusters starts at.
 	runes          []rune
 	breakRunes     []rune
 	runeObjects    []int
 	outputs        []shaping.Output
+	oneLineOutputs []shaping.Output
 	graphemeStarts []int
 	// runOfVisualIndex is a line's runs in their visual order, left to
 	// right, by their index in the line.
@@ -201,8 +208,16 @@ func (s *Shaper) LayOut(input Input) Layout {
 	s.scale = input.Em / (shapingEm * 64)
 	s.lineHeight = metrics.LineHeight * cmp.Or(input.LineHeight, 1)
 	s.maxWidth = math.MaxInt32
-	if input.WrapWidth > 0 {
-		s.maxWidth = fixed.Int26_6(input.WrapWidth / s.scale)
+	// A wrap width past widestWrap wraps nothing: no run is as wide, and
+	// its shaping units would overflow.
+	if limit := input.WrapWidth / s.scale; input.WrapWidth > 0 && limit < widestWrap {
+		// The widest advance a line may have and measure, as placeLine
+		// measures it, no wider than the wrap width: the division, truncated,
+		// can fall a unit short of the advance a width was measured from.
+		s.maxWidth = fixed.Int26_6(limit)
+		for float32(s.maxWidth+1)*s.scale <= input.WrapWidth {
+			s.maxWidth++
+		}
 	}
 	s.tracking = fixed.Int26_6(input.Tracking * shapingEm * 64)
 	s.language = language.NewLanguage(input.Language)
@@ -389,7 +404,11 @@ func (s *Shaper) layOutContent(start, end int) {
 	if s.tracking != 0 {
 		shaping.AddSpacing(s.outputs, runes, 0, s.tracking)
 	}
-	s.wrapper.Prepare(shaping.WrapConfig{Direction: direction}, s.breakRunes[start:end], shaping.NewSliceIterator(s.outputs))
+	config := shaping.WrapConfig{Direction: direction}
+	if s.maxWidth < math.MaxInt32 && s.tryPlaceOnOneLine(config, start, end) {
+		return
+	}
+	s.wrapper.Prepare(config, s.breakRunes[start:end], shaping.NewSliceIterator(s.outputs))
 	for done := false; !done; {
 		var line shaping.WrappedLine
 		line, done = s.wrapper.WrapNextLineF(s.maxWidth)
@@ -398,6 +417,54 @@ func (s *Shaper) layOutContent(start, end int) {
 			s.lineRightToLeft = append(s.lineRightToLeft, direction == di.DirectionRTL)
 		}
 	}
+}
+
+// tryPlaceOnOneLine places the paragraph of the run's runes from start to
+// end, shaped, on one line when the line it makes without wrapping is no
+// wider than the wrap width, and answers whether it did. go-text's wrapper
+// counts against a width what its finished line leaves out, such as half a
+// letter spacing in right-to-left text, or a space where directions mix, so
+// it would break a paragraph that fits.
+func (s *Shaper) tryPlaceOnOneLine(config shaping.WrapConfig, start, end int) bool {
+	// A finished line is its glyphs' advances less, at most, one blank glyph's,
+	// and half a letter spacing from each glyph a line could start at, which
+	// go-text takes at each place it could break right-to-left text: a
+	// paragraph wider than that is not tried.
+	var advances, widestBlank fixed.Int26_6
+	for _, output := range s.outputs {
+		for _, glyph := range output.Glyphs {
+			advances += glyph.Advance - max(s.tracking/2, 0)
+			if glyph.Width == 0 {
+				widestBlank = max(widestBlank, glyph.Advance)
+			}
+		}
+	}
+	if advances-widestBlank > s.maxWidth {
+		return false
+	}
+	// The wrapper trims advances in the glyphs it is given, so it is given
+	// copies: a paragraph that does not fit is wrapped as shaped.
+	s.oneLineOutputs = append(s.oneLineOutputs[:0], s.outputs...)
+	for index := range s.oneLineOutputs {
+		s.oneLineOutputs[index].Glyphs = slices.Clone(s.oneLineOutputs[index].Glyphs)
+	}
+	s.wrapper.Prepare(config, s.breakRunes[start:end], shaping.NewSliceIterator(s.oneLineOutputs))
+	line, done := s.wrapper.WrapNextLineF(math.MaxInt32)
+	if !done || line.Line == nil {
+		return false
+	}
+	var width fixed.Int26_6
+	for _, run := range line.Line {
+		for _, glyph := range run.Glyphs {
+			width += glyph.Advance
+		}
+	}
+	if width > s.maxWidth {
+		return false
+	}
+	s.placeLine(line.Line, start)
+	s.lineRightToLeft = append(s.lineRightToLeft, config.Direction == di.DirectionRTL)
+	return true
 }
 
 // sizeObjects gives each glyph of output, shaped of a paragraph whose runes

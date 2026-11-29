@@ -16,6 +16,23 @@ mount and the headless windows adapter are built. The decisions come from the
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
 
+## Input moves to its own plugin
+
+Decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979), not
+built. Keys, text, the pointer and scroll, their events, `InputState`,
+`InputSourceSocket` and `InputChange` move to
+[`plugins/input`](../../input/docs/design.md), which gamepads join. Until they
+do, they are here as this document describes them.
+
+platform keeps windows, their focus and `FocusEvent`, the cursor and the
+filesystems. With the move:
+
+- `ProcessEvents` collects and folds no input.
+- `WindowsSocket.Pump` reports `WindowChange`, a type of platform's own, where
+  it shares `InputChange` today.
+- The window state gains the cursor position the pump last applied, which input
+  reads to move the window's pointer.
+
 ## Constraints
 
 - **No platform code.** platform imports the kernel and the standard library
@@ -480,6 +497,6 @@ Two seams, both through the interfaces an implementation installs:
 - **Scripted input:** a later plugin on the input seam, an MCP-driven input
   source among them.
 - **Custom image cursors:** a game hides the OS cursor and draws its own.
-- **Gamepads and the clipboard:** later.
+- **The clipboard:** later. Gamepads are [input's](../../input/docs/design.md).
 - **Audio, and v1's platform slot** (Steam, achievements). If the storefront
   returns, it needs a name other than platform.

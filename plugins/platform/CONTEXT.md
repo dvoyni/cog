@@ -1,6 +1,6 @@
 # Platform
 
-Platform is what the operating system provides to a kernel: windows, input and filesystems. It declares them as interfaces that an implementing plugin fills. This glossary records its domain language.
+Platform is what the operating system provides to a kernel: windows and filesystems. It declares them as interfaces that an implementing plugin fills. This glossary records its domain language.
 
 ## Language
 
@@ -25,27 +25,7 @@ _Avoid_: Window info, window status
 The pinned task that reads the platform's pending events and publishes them as kernel events; the application schedules it from the tracks it chooses.
 _Avoid_: Event loop, message loop, poll
 
-### Input
-
-**Input state**:
-The resource holding input levels as of the last pump run: held keys and key labels, which are global, and each window's pointer position and whether the pointer is inside it; and the keys pressed and released during that run.
-_Avoid_: Input snapshot, keyboard state
-
-**Input event**:
-One change of input or of a window, published by the pump in the order the operating system reported it.
-_Avoid_: Input message, raw event
-
-**Key**:
-Anything that can be held down: a keyboard key, named by its position on a US keyboard whatever the layout, or a mouse button.
-_Avoid_: Button, scancode, key code
-
-**Key label**:
-The character the current layout prints on a key, unshifted; what a binding or shortcut hint shows, and it changes when the user switches layout.
-_Avoid_: Key char, key name
-
-**Text**:
-The characters the user typed, after the layout, dead keys and input method, which no single key need match.
-_Avoid_: Chars, typed keys
+### Coordinates and the cursor
 
 **Window space**:
 Coordinates in a window's logical points, independent of the screen's scale; every pointer position is in it.
@@ -54,14 +34,6 @@ _Avoid_: Screen space, DIP, logical pixels
 **Framebuffer space**:
 Coordinates in the pixels of a window's framebuffer: window space times the window's scale.
 _Avoid_: Physical pixels, device pixels
-
-**Input source**:
-A plugin that produces input for platform: the operating system's through gogpu, or a scripted one.
-_Avoid_: Driver, input backend
-
-**Input change**:
-One raw change an input source reports, which platform folds into the input state and an input event.
-_Avoid_: Raw event, input delta
 
 **Cursor request**:
 What the application wants a window's cursor to be: its shape, whether it is visible, its mode, and a pending cursor position; part of the window request.

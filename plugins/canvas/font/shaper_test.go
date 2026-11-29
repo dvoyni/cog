@@ -49,6 +49,37 @@ func TestLinesWrapAtSpacesAndAlignInTheWrapWidth(t *testing.T) {
 	expectNear(t, "the baseline, the leading split above and below", layout.Baseline, (2*metrics.LineHeight-metrics.Ascent-metrics.Descent)/2+metrics.Ascent)
 }
 
+func TestARunWrappedAtItsOwnWidthKeepsItsLines(t *testing.T) {
+	var shaper font.Shaper
+	for _, run := range []struct {
+		label, font, text string
+		em, tracking      float32
+	}{
+		// The wrap width, divided into shaping units, falls just short.
+		{label: "a width of many shaping units", text: "The quick brown fox jumps over the lazy dog", em: 23},
+		{label: "two paragraphs", text: "The quick brown fox jumps over the lazy dog\nand back", em: 23},
+		// go-text's wrapper counts against the width what the placed line
+		// leaves out: half a letter spacing, or a space.
+		{label: "a tracked right-to-left word", font: "notosansarabic.ttf", text: "نص", em: 16, tracking: -0.05},
+		{label: "a line of both directions", font: "notosansarabic.ttf", text: "abc مرحبا 123 بالعالم", em: 16},
+		// go-text takes half a letter spacing from a right-to-left line at
+		// each place it could break.
+		{label: "a tracked right-to-left line of many words", font: "notosansarabic.ttf", text: "بالعالم نص نص 123 مرحبا بالعالم ", em: 16, tracking: 0.1},
+	} {
+		input := font.Input{Set: loadDefaultFont(t, run.font), Runes: []rune(run.text), Em: run.em, Tracking: run.tracking}
+		unwrapped := shaper.LayOut(input)
+		input.WrapWidth = unwrapped.Size.X
+		wrapped := shaper.LayOut(input)
+		expectWidths(t, run.label, wrapped.LineWidths, unwrapped.LineWidths...)
+	}
+}
+
+func TestAWrapWidthPastAnyRunsWidthWrapsNothing(t *testing.T) {
+	var shaper font.Shaper
+	layout := shaper.LayOut(font.Input{Set: loadDefaultFont(t, ""), Runes: []rune("hello world"), Em: 10, WrapWidth: math.MaxFloat32})
+	expectWidths(t, "hello world", layout.LineWidths, 11*builtInAdvance)
+}
+
 func TestALigatureSharesItsWidthByItsClustersAndAClusterOfGlyphsLeadsBackToItsFirstRune(t *testing.T) {
 	var shaper font.Shaper
 	// Noto Sans JP draws "ffi" as one glyph.
