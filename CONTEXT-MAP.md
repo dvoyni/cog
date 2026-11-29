@@ -13,7 +13,7 @@
 - [Render](./plugins/render/CONTEXT.md): the immediate-mode rendering API over gfx, drawing meshes with materials into passes, and loading and sharing the shaders, textures and buffers they use
 - [Canvas](./plugins/canvas/CONTEXT.md): 2D on render, the sprites, shapes, text and meshes a frame records as entries, sorted and drawn through 2D materials
 - [Sfx](./plugins/sfx/CONTEXT.md): sound as a kernel sees it, clips played as voices on buses and heard from a listener, mixed by a backend plugin beneath it
-- [UI](./plugins/ui/CONTEXT.md): a game's interface, declared each frame as a tree of elements that are sized, placed, drawn and given input
+- [UI](./plugins/ui/CONTEXT.md): a game's interface, declared each update as trees of elements that are sized, placed, drawn and given input
 
 ## Relationships
 

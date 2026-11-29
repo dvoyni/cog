@@ -1,0 +1,623 @@
+# ui: design
+
+`github.com/dvoyni/cog/libs/ui` is a layout and interaction engine that knows no
+plugin, and `github.com/dvoyni/cog/plugins/ui` binds it to cog. Together they
+are v1's `bundles/ui` carried onto the v2 kernel.
+
+Status: designed, not built. Decided on the map
+[ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
+whose closed tickets hold the reasoning; each section links the one it comes
+from. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md). Two throwaway
+prototypes sit beside this document, [declaring](prototype-declaring/README.md)
+and [the layout passes](prototype-passes/README.md), with research on
+[v1's ties to v1's plugins](research/v1-port.md) and
+[how other engines size](research/sizing-engines.md).
+
+## Problem Statement
+
+v1's UI works, but an element cannot be both widened by its content and limited
+by its parent. A list with a maximum width of 300 whose items differ in width
+cannot be as wide as its widest item up to that limit, with every item that
+wide and the long ones wrapping and growing taller. v1 measures in one pass that
+knows nothing of the parent, resolves relative sizes and caps against zero
+there, and never asks a visual for its height at the width it gets.
+
+v1 is also written against v1's plugins, and has no scrolling, keyboard or
+gamepad focus, or text fields.
+
+## Solution
+
+The model stays: a game declares, each update, a tree of elements, each one a
+layout, a visual, children and input. Declaring and laying out an unchanged
+screen allocates nothing.
+
+An element has **exact** sizes, which size its parent, and **relative** sizes,
+which then set it up from its parent, and sizes are found in three passes. The
+acceptance case holds: with a longest item of 200 the list and its items are 200
+wide; with one of 500 the list is 300, the items are 300, and the long one wraps
+and grows its row and the list.
+
+A screen, in the shape the declaring prototype chose and the names settled
+since:
+
+```go
+func declareInventory(tree ui.Tree[GameID], items []Item) {
+	list := tree.Vertical().ID(listID).ScrollY().MaxHeight(400).
+		MaxWidth(300).ChildrenAlignmentX(ui.AlignStretch)
+	for index := range items {
+		list.Children(declareSlot(tree, index, &items[index]))
+	}
+	tree.Add(0, tree.Vertical(declareHeader(tree), list).Padding(8).GapY(4))
+}
+```
+
+## User Stories
+
+### Declaring
+
+1. As a game developer, I want to declare my interface each update as a tree built by calls on what holds it, so that what is on screen follows my state with nothing to keep in step.
+2. As a game developer, I want an unchanged screen to allocate nothing to declare and lay out, so that the interface costs no garbage collection.
+3. As a game developer, I want to identify elements with my own comparable type, so that making an ID allocates nothing and means what my game means.
+4. As a game developer, I want ui never to make an ID of its own, so that every ID I read back is one I gave.
+5. As a game developer, I want to add children in a loop, so that lists follow my data.
+6. As a game developer, I want using an element from an earlier update to panic, so that a stale reference is not silently another element.
+7. As a game developer, I want several tasks to declare trees of their own at once, so that parts of the interface never wait for each other.
+8. As a game developer, I want a click handled and its result shown in the same update, with no ordering line of mine, so that the interface does not lag.
+9. As a game developer, I want to measure an element with its images and text counted, so that I can place things around it.
+10. As a game developer, I want ui to draw with no camera set up by me, so that a first screen takes no ceremony.
+11. As a game developer, I want to give a tree a camera of my own, so that I can draw into a split screen or a texture.
+
+### Sizing and placement
+
+12. As a game developer, I want a list capped at 300 to be as wide as its widest item up to 300, with every item that wide, so that it widens with content and stays limited.
+13. As a game developer, I want wrapped text to grow its row and its list, so that nothing is cut off.
+14. As a game developer, I want a tooltip to size itself from a maximum width alone, so that I set no wrap width by hand.
+15. As a game developer, I want adding a tooltip never to resize its anchor, so that hovering does not shift the screen.
+16. As a game developer, I want exact, minimum and maximum sizes, each also as a share of the parent, so that one element fits many screens.
+17. As a game developer, I want to say whether an element may stretch or shrink on each axis, so that room goes where I mean it to.
+18. As a game developer, I want a shortfall taken from the largest element first, so that an icon is not squeezed to nothing beside a long text.
+19. As a game developer, I want an image to keep its aspect in a row, so that art is not distorted.
+20. As a game developer, I want horizontal, vertical, overlay and grid containers with gaps, padding, alignment, wrapping, edges, layers and clipping, so that v1's screens carry over.
+21. As a game developer, I want grid columns sized by their content, so that tables read well.
+22. As a game developer, I want positions on whole pixels, with a way to turn that off, so that text and frames stay sharp.
+
+### Visuals
+
+23. As a game developer, I want images, nine-slices, labels and colour panels built in, with no default theme, so that the look is mine.
+24. As a game developer, I want to write a visual of my own with typed params and no registration, so that custom widgets are as cheap as built-in ones.
+25. As a game developer, I want one call to give any visual different params per state, so that hover and disabled looks need no second visual.
+26. As a game developer, I want a material on a root to cover its tree, so that a screen can fade or tint as one.
+27. As a game developer, I want a label to carry all of canvas's text, so that markup, icons, languages and outlines work in the interface.
+
+### Pointer
+
+28. As a player, I want the topmost thing under the pointer to take it, so that I never click through a window.
+29. As a game developer, I want presses, releases, clicks, hover, double-clicks and drags reported by ID, so that I react without hit-testing.
+30. As a game developer, I want a drag that reports its movement and drop target every update, so that I can build drag and drop with no state of my own.
+31. As a game developer, I want to be told when a hold is lost without a release, so that I never wait for an ending that will not come.
+32. As a game developer, I want to ask whether the interface has the pointer, so that my world camera ignores clicks and the wheel over it.
+33. As a game developer, I want tooltips that appear after a dwell, so that v1's hover tracker keeps working.
+34. As a player, I want the pointer's shape to change over what I can drag or type into, so that I know what it will do.
+
+### Scrolling
+
+35. As a player, I want to scroll lists with the wheel, a touchpad or a scrollbar, so that long content is reachable.
+36. As a game developer, I want any element to scroll along either axis, so that no extra wrapper is needed.
+37. As a player, I want a list inside a scrolling page to pass the wheel on at its end, so that I am not stuck.
+38. As a game developer, I want content that can be dragged to scroll and coast, where I ask for it, so that lists can behave as on a touch screen.
+39. As a game developer, I want scrollbars made of my own elements, so that they match my art.
+40. As a game developer, I want to read and set a scroll position and bring an element into view, so that a log can follow its end.
+
+### Focus and navigation
+
+41. As a gamepad player, I want to move between controls with the d-pad or stick and press them with my gamepad's OK, so that menus work without a mouse.
+42. As a Nintendo gamepad player, I want OK and cancel where my gamepad puts them, so that the buttons do what is printed.
+43. As a keyboard player, I want the keyboard to play as a gamepad, so that the same menus work from keys.
+44. As a game developer, I want dialogs that keep focus inside and report being dismissed, so that navigation cannot wander behind them.
+45. As a game developer, I want a HUD that does not take my movement keys until I give it focus, so that gameplay is not stolen.
+46. As a game developer, I want sliders to use the direction buttons themselves, so that they adjust in place.
+47. As a game developer, I want to rebind navigation at any time, so that a settings screen can change it.
+
+### Text fields
+
+48. As a player, I want to type in single-line and multi-line fields with a caret and selection by mouse and keyboard, following my system's habits, so that editing feels native.
+49. As a game developer, I want to own the text and be told of each change, so that my data is the truth.
+50. As a game developer, I want length limits, allowed characters and password masking, so that forms behave.
+51. As a gamepad player, I want typing kept apart from navigation, so that arrows in a field move the caret.
+52. As a game developer, I want to build an on-screen keyboard from ordinary buttons, so that gamepad players can type.
+
+### Inspection and testing
+
+53. As a game developer or an agent, I want a drawn frame's trees written down with the sizes layout found, so that I can see why something is where it is.
+54. As a game developer, I want to test my screens by clicking elements by ID, with the test failing if something covers them, so that layout regressions are caught.
+55. As a cog maintainer, I want a gate that a steady frame allocates nothing, and benchmarks with a baseline, so that speed does not rot.
+56. As a game developer porting from v1, I want every v1 call mapped to its v2 form or marked dropped, so that the port is mechanical.
+
+## Implementation Decisions
+
+### Modules
+
+[ui on the kernel](https://github.com/dvoyni/cog/issues/984)
+
+- **`libs/ui`** holds the elements, sizing and layout, hit testing, input state and widget behaviour, and imports only `libs/m`. Its caller feeds it input and calls it to lay out and to draw.
+- Input goes in as plain values (pointer, presses, text, navigation actions, time passed), not through an interface.
+- Visuals do the measuring and drawing, so the library only hands their measuring and drawing objects through. It is generic over those two, the ID and the material.
+- **`plugins/ui`** holds the kernel wiring, the cameras, the built-in visuals over canvas and the translation of input. Its type aliases hide the library's type parameters from games.
+- It depends on metronome, input and canvas, and uses platform's windows and cursor. The application declares the update track.
+- **Widgets are behaviour and layout only:** button, scroll area and text field. The caller passes the visuals.
+
+### Declaring
+
+[declaring prototype](https://github.com/dvoyni/cog/issues/978),
+[ui on the kernel](https://github.com/dvoyni/cog/issues/984)
+
+- **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update.
+- **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics) and it lives one update (using it later panics).
+- **Constructors are calls on the tree:** `Horizontal`, `Vertical`, `Overlay`, `Grid`, `Spacer`, `NewElement`, `Button`, `TextField`, `Visual`, and one per built-in visual. `WithFloating` stays a function of two elements.
+- **The zero `Element`** is accepted by `Children` as an empty element, for conditional composition and grid placeholders. A setter on it panics: use `NewElement`.
+- **The ID is the game's own `comparable` type,** a type parameter: `ui.NewPlugin[GameID]()`. An element without an ID is marked so, and the type's zero value is an ID like any other. Matching is `==`. ui never makes one.
+- **`ui.Tree[ID]` is a task parameter,** one for each declaring task, as a `canvas.CommandList` is, so declarers never wait for each other. Trees merge in the order their tasks were registered: within a layer a later one is on top.
+- `tree.Add(layer, roots...)` adds roots, only on `ui.DeclareEvent`. `tree.SetCamera(camera)` gives the tree a camera. `tree.Measure(element, available)` works in any task that takes a tree.
+- Text a game formats each frame is the game's own cost, outside "allocates nothing". Documented on the calls: a constructor picked into a variable and then called, and a visual with state of its own passed by value, each bring an allocation back.
+
+### The update and the frame
+
+[ui on the kernel](https://github.com/dvoyni/cog/issues/984)
+
+One handler on metronome's `UpdateEvent`, in turn:
+
+1. **applies input** to the tree the last update laid out;
+2. publishes **`ui.ReactEvent`**, where the game acts on what happened;
+3. waits for everything its handlers started, then publishes **`ui.DeclareEvent`**, where the game declares;
+4. **lays out**.
+
+- `canvas.FrameEvent` draws the last tree laid out, however many frames pass before the next update.
+- ui collects input's events as they arrive and takes them all at its next update, so none is lost.
+- ui keeps two sets of elements: the one being declared and the one being drawn.
+- Params are read at every drawn frame, so nothing they point to may be changed in place until the next tree replaces them. ui copies nothing behind a pointer.
+- State a game's own update handler computes is shown the same update only if that handler is ordered before ui's. ui publishes `Handlers`, the resource holding what it subscribes, for that.
+- ui offers no tasks.
+
+### Resources, events and Config
+
+| What | Kind | Holds |
+|---|---|---|
+| `ui.Tree[ID]` | task parameter | One task's declared elements and its calls on ui's state. |
+| `ui.Interactions[ID]` | resource of reads | What happened, replaced each update. |
+| `ui.FocusKeys` | resource | Which keys and buttons navigate. |
+| `ui.Inspector[ID]` | resource | `RequestInspection` and `ReadInspection`. |
+| `ui.ReactEvent`, `ui.DeclareEvent` | events | The two steps a game takes part in. |
+| `ui.InspectedEvent` | event | An inspection is ready. |
+
+Each `Config` field's zero value is its default.
+
+| Field | Zero means |
+|---|---|
+| `TreeElements` | a tree starts with 1024 elements, and grows past that |
+| `BaseLayer` | 1000: the canvas layer a root's layer counts from |
+| `CameraOrder` | 1000: the default camera's order |
+| `FloatingPointPosition` | positions are whole framebuffer pixels |
+| `DragThreshold` | 4 window points |
+| `DoubleClickTime` | 500 ms |
+| `ScrollStep` | a wheel notch moves 60 window points |
+| `ScrollGlide` | 100 ms |
+| `ScrollCoast` | 500 ms |
+| `InstantScroll` | notches glide and drag-scrolls coast |
+| `AlwaysShowFocus` | the focused look hides while the pointer is in use |
+| `FocusRepeatDelay` | 400 ms |
+| `FocusRepeatInterval` | 100 ms |
+| `StickThreshold` | 0.5 |
+| `StickScrollSpeed` | 800 points a second |
+| `CaretBlinkTime` | 530 ms |
+| `SteadyCaret` | the caret blinks |
+
+### Sizing
+
+[sizing](https://github.com/dvoyni/cog/issues/980),
+[layout passes](https://github.com/dvoyni/cog/issues/981)
+
+| Calls | What they set | If not set |
+|---|---|---|
+| `Width`, `Height` | exact size in logical pixels | from visual and children |
+| `MinWidth`, `MinHeight` | exact minimum | from visual and children |
+| `MaxWidth`, `MaxHeight` | exact maximum | none |
+| their `Rel` forms | the same as a share of the parent's content box | the exact one |
+| `StretchX(w)`, `StretchY(w)` | may grow into spare room | off |
+| `ShrinkX(w)`, `ShrinkY(w)` | may shrink to its minimum to fit | on, weight 1 |
+| `Padding` with its side and `Rel` forms | space around visual and children | 0 |
+| `IgnoreVisualSize`, `IgnoreChildrenSize` | what gives the element no size | both give one |
+| `PreserveAspectRatio` | keeps the visual's ratio | off, on for `Image` |
+| `AspectRatio(r)` | keeps the author's ratio | none |
+
+- **Sources.** The author's size is a fourth source beside visual, children and parent, and takes the exact slot. An unset exact size or minimum is the larger of what visual and children give, plus padding.
+- **A parent is sized from its children's exact values.** Relative ones apply afterwards, from the parent's size, and the parent is not sized again. Where the parent's size on an axis is its own exact number, a child's relative value on that axis counts while sizing it too.
+- Exact and relative are kept apart: `Width(200).WidthRel(0.5)` counts as 200 while the parent is sized, then is half the parent. A relative size replaces the exact one. An exact and a relative minimum both apply, as do two maximums, the tighter winning.
+- The author's minimum beats the author's maximum, which beats the visual's minimum. An author's size beats the content's minimum.
+- **Two opposite relative edges,** `Fill` among them, give the parent nothing but an author's minimum. `WidthRel` and `HeightRel` still count the content's size.
+- **Capped wrapped text** is as wide as its cap, not its longest line: widths are found without reading wrapped lines, and heights after widths.
+- **Stretch** on the main axis: weights split the spare room, and grow an element past a size its author set. On the cross axis any weight above 0 means on, the same as `AlignStretch`.
+- **Shrink** on the main axis: a horizontal or vertical shrinks its **largest** child until it matches the next, and so on, none below its minimum. Weights split only what is taken from equal ones, and 0 keeps a child out. On the cross axis, shrink keeps the element within its parent.
+- Both stay within minimum and maximum. An element that ignores layout is neither stretched nor shrunk by what it hangs on.
+- **A relative gap** is a share of the content box; relative padding of the whole box.
+- **Aspect.** The ratio fills the axis nothing else set; with both set, they win. An image takes no height from its siblings.
+- A visual with `HeightForWidth` cannot be shrunk below the height it gives.
+
+**Alignment.** `ChildrenAlignmentX` and `ChildrenAlignmentY` are set on a parent;
+`AlignX` and `AlignY` on a child override it on the cross axis and are ignored on
+the main one. The default is `AlignStart`.
+
+| Value | Main axis | Cross axis |
+|---|---|---|
+| `AlignStart`, `AlignCenter`, `AlignEnd` | as named | as named |
+| `AlignStretch` | children split the spare room equally | fills, leaving a size its author set |
+| `AlignSpaceBetween` | as named | `AlignStretch` |
+| `AlignSpaceAround` | as named | `AlignCenter` |
+| `AlignBaseline` | `AlignCenter` | on Y in a horizontal, otherwise `AlignCenter` |
+
+An overlay and a grid have no main axis: both their axes follow the cross-axis
+column. A child with no baseline in a row aligned on baselines is centred.
+
+### The passes
+
+[layout passes](https://github.com/dvoyni/cog/issues/981)
+
+A pass is one walk of the tree, entering a parent before its children and
+leaving it after them.
+
+| Pass | Going down | Coming up |
+|---|---|---|
+| 1 | what is known of a size before any width: set sizes, shares of those, a height a child will be stretched to | exact and minimum widths, heights with nothing wrapped, a grid's shape, a wrapping vertical's columns |
+| 2 | final widths: shares, stretch, shrink, grid columns, a wrapping horizontal's lines | exact and minimum heights, a visual asked for its height at the width it got, baselines |
+| 3 | final heights, places and clips | nothing |
+
+- Drawing is apart, on the render beat.
+- A layout asks each visual for `DefaultSize`, `MinimumSize` and `HeightForWidth` once, and for `Baseline` only where a row aligns on it.
+- Laying one tree out twice gives the same result.
+- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's tracks, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33.
+
+### Containers and placement
+
+[containers](https://github.com/dvoyni/cog/issues/982)
+
+- `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set, extra children are neither drawn nor clicked.
+- `Wrap` makes a horizontal or vertical wrap. `Layout` changes an element's arrangement, as in v1.
+- **An edge or alignment:** an edge decides its axis, and alignment places an axis with none, in an overlay too. An element that ignores layout follows the same rule against its parent's whole rectangle, where `AlignStretch` does nothing.
+- **One edge only places:** it never narrows the element, and `StretchX`/`Y` do nothing beside it. **Two opposite edges give the size** unless one is set.
+- `PivotLeft` or `PivotTop` with no edge places from the start and shifts. Edges and pivots do nothing on a child of a horizontal, vertical or grid. Negative edges and gaps are allowed.
+- A root is placed on the screen the way an overlay places a child.
+- **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it. Padding and gap are shares of the element's own size, edges of its parent's.
+- **Wrapping:** a wrapping horizontal is sized as one line for its parent, then wraps at its final width and grows taller, each line stretching and aligning its own children, lines stacking from the start. A wrapping vertical needs its height before widths, so it wraps only when its height is set in pixels.
+- **Grid shape** with neither `Columns` nor `Rows`, by what is set in pixels on the grid (a maximum width counts as a width):
+
+  | Width | Height | Shape |
+  |---|---|---|
+  | set | set | best fit: cells shaped like the largest child |
+  | set | not set | as many columns of the widest child as fit |
+  | not set | set | as many rows as fit, filled column by column |
+  | not set | not set | near-square |
+
+  It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
+- **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width. Rows follow the same rule. A child's `Rel` is a share of its cell.
+- **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either has the sum of its columns'.
+- **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. `IgnoreClip` resets to the screen.
+- **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.
+- `IgnoreLayout`, `Fill`, `StayOnScreen` and `WithFloating` stay as in v1. `Spacer` stretches on both axes.
+- **Whole pixels:** after scaling, what comes from the author or the content rounds up, a given room is split into whole pixels that add up to it, and a centring offset rounds down.
+
+### Visuals
+
+[the visual](https://github.com/dvoyni/cog/issues/983)
+
+- A visual is stateless, takes typed params and needs no registration: `Visual(visual, params)`, on the tree to make an element and on an element to set its own.
+- **Required:** `DefaultSize` and `Draw`. **Optional:** `MinimumSize` (zero if absent), `HeightForWidth` (wrapping text needs it) and `Baseline`, told the width as well as the height.
+- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials.
+- The narrowed list's layer and order win over an entry's own, so a visual draws in the order of its calls and cannot jump above other elements: for that it uses a child element with its own `Layer`. An entry's own clip narrows the element's further.
+- An element's size is its visual's or its children's, whichever is larger, plus padding, so the visual's three size calls speak of the content box.
+- **Labels and images draw in the content box;** nine-slices and colour panels cover the whole box, being backgrounds. A game's own visual is given both and chooses.
+
+**Built in:** `Image`, `Image9Sliced`, `Image9SliceTiled`, `Label` and
+`ColorPanel`, with params of v1's names.
+
+- Pictures are canvas images made once, not paths. A missing one measures zero, and canvas reports it.
+- `Image` keeps `Scale`, `Fit`, `Rotation`, `FlipX`, `Tint` and `Filter`, and takes a sheet frame number. v1's pixel `Frame`, and a nine-slice's insets and hollow centre, are options of the image.
+- `Image9SliceTiled` keeps its nine images and its insets, each edge repeating along its side and stretching across.
+- `ColorPanel` with no colour is white.
+- **Minimum:** zero for an image and a colour panel; its corners for a nine-slice.
+- **Label** keeps `WordWrapping`, off by default. A `MaxWidth` on it or around it replaces `WrapWidth`. A wrapping label's minimum is its longest word, a non-wrapping one's its whole line. It carries all of canvas's text: markup, spans, font set and size, language, line height, tracking, colour, alignment, filter and the outline or shadow profile. A size of zero is canvas's default. Icons are canvas's registered names. The block is centred vertically, and start and end follow the paragraph's direction.
+
+**Materials and tint.** `Material` (images and fills) and `TextMaterial` (labels)
+are inherited down the tree. A replacement `TextMaterial` has to take canvas's
+profile argument. Tint is canvas's multiply, zero leaving the art as painted.
+
+**Visual states.** `Disabled`, `Active`, `Hovered`, `Pressed`, `Focused`,
+`Editing` and the game's own from `VisualUserDefinedBase`. A child is also in
+its parent's. `State(add, remove)` transforms them, and
+`StateParams(state, params)` gives any visual a whole set of params for a state.
+The highest matching state wins, in rising order `Disabled`, `Active`,
+`Focused`, `Hovered`, `Pressed`, `Editing`, then the game's. A state never
+changes size. Params of another type than the visual's panic where declared.
+
+### Pointer
+
+[pointer input](https://github.com/dvoyni/cog/issues/985)
+
+- The topmost element under the pointer takes it, drawn or not, by layers and clips. The **target** is that element if it has an ID, else its nearest ancestor with one, else nobody. Either way nothing below gets it.
+- `IgnoreHitTest` on an element with no ID, reached on the way up before any ID, lets the pointer through to what lies beneath. Layout containers block too, so a full-screen HUD root needs it, and a panel that must block takes an ID.
+- A disabled target takes the pointer and reports nothing of its own.
+- An update applies input to the last tree laid out, which may never have been drawn. The visual `Hovered` is tested again against the new tree. Each press and release is tested where it happened.
+- Each window has its own pointer, tried against its cameras topmost down. A window with a locked cursor gives ui no pointer, and a tree on a texture camera takes none. A pointer outside its window is over nothing; holds carry on.
+- **Holds.** A press makes the target hold that button. A release over the same ID is a click. The held element looks `Pressed` even after the pointer leaves it. A hold stays with the ID if the element is not declared again.
+- **Cancel.** A hold lost without a release ends with `Cancel`: focus lost, cursor locked, window closed or the element disabled.
+- **Drag.** Opt in with `Draggable`; it starts past `Config.DragThreshold`, by any button, each hold on its own. Only the holding element drags, and a drag is never also a click. The drop target is the target under the pointer, so a dragged item under the pointer needs `IgnoreHitTest`.
+- **Double-click** is reported for every element, within `Config.DoubleClickTime`, the second press no further than `Config.DragThreshold` from the first.
+- **Cursor.** `Cursor(shape)` is inherited by children. ui sets the held element's shape, or else the hovered one's, and restores what the game had asked for. Only the text field declares one by default.
+- **Button.** `tree.Button(id, children...)` is a vertical that centres its children and stretches them across, disabled through `State`.
+- **Tooltips.** `HoverTracker` stays as in v1, held by the game and fed the interactions and the time passed. A tooltip is `WithFloating`, `IgnoreHitTest` and `StayOnScreen`.
+
+### Interactions
+
+| Kind | When |
+|---|---|
+| `Down`, `Up` | a press and its release |
+| `Click` | a release over the same ID |
+| `DoubleClick` | a second click soon after the first |
+| `In`, `Hover`, `Out` | the pointer arriving, staying each update, leaving |
+| `DragStart` | the update a drag begins |
+| `Drag` | every update ending with the drag still on, the first included |
+| `DragEnd` | a drag's release, followed by `Up` |
+| `Cancel` | a hold lost, in place of `Up` and `DragEnd` |
+| `FocusIn`, `FocusOut` | focus arriving and leaving |
+| `Adjust` | a direction an adjustable element took, with the direction |
+| `Dismiss` | cancel pressed inside an element that keeps focus |
+| `EditStart`, `Edit`, `Submit`, `EditEnd` | a text field's editing, `Edit` with the new text |
+
+- They are listed in the order they happened. An element disabled under the pointer still gets `Out`.
+- Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID. A kind no button caused carries `ButtonNone`.
+- Buttons are ui's own: `ButtonNone`, `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4`, `Button5`.
+- A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
+- `ui.Interactions[ID]` changes nothing when read: `All`, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)` and `Selection(id)`. `Has` and `Clicked` match an element, not its parts.
+
+### Scrolling
+
+[scrolling](https://github.com/dvoyni/cog/issues/986)
+
+- **Any element scrolls,** through `ScrollX` and `ScrollY`, and needs an ID.
+- Along an axis it scrolls, its parent still sees its content's size, its minimum is 0 unless the author sets one, its content is never shrunk and only stretched when shorter than the box, and a child's `Rel` is a share of the visible box.
+- What lies in the content box moves: children, a label's text, an image's picture. What a visual draws on the whole box stays.
+- An element that ignores layout, hung directly on the area, stays put and adds nothing to the content.
+- **The position** is ui's, kept by ID even while the element is not declared, within the content with no overscroll. `ScrollPosition(id)` answers it and how far it can go. `tree.ScrollTo(id, position)` jumps; `tree.ScrollIntoView(id)` glides every area around an element just far enough. Both take effect in the same update's layout.
+- **The wheel** goes from the topmost element under the pointer upwards to the first that scrolls that way and has somewhere to go, measured from where a glide is headed. A vertical wheel moves a sideways strip only when nothing around it has anything to scroll vertically. Shift turns it sideways.
+- A notch moves `ScrollStep` and glides over `ScrollGlide`; touchpad points apply at once. ui adds no coasting to either. A wheel over any ui element is ui's.
+- **`DragScroll`** opts content into dragging by the left button. It takes over a drag from an element inside once past the threshold, which gets `Cancel`; a `Draggable` element keeps its hold. On release it coasts over `ScrollCoast`, stops at the ends, and a press stops it without clicking.
+- `InstantScroll` turns off glide and coast. The wheel, a scrollbar and `ScrollTo` stop either. Both step on updates.
+- **Scrollbars.** `ScrollbarX(track, thumb)` and `ScrollbarY(track, thumb)` take elements the game declares, lie over the content's edge and show only when there is something to scroll. The track's thickness is the bar's; the thumb is at least its own minimum, or as long as the track is thick. Dragging the thumb scrolls in proportion; a press on the track jumps there and drags.
+- A drawn position is a whole pixel unless `FloatingPointPosition` is set; the kept one may be a fraction.
+
+### Focus and navigation
+
+[focus](https://github.com/dvoyni/cog/issues/987)
+
+- **One focus a window.** `Focusable` elements with an ID can take it; `Button` and `TextField` declare it themselves.
+- Nothing is focused until the game focuses an element (`tree.Focus(id)`, `tree.ClearFocus()`), an element that keeps focus inside appears, or the player clicks a text field. While nothing is focused, ui uses none of its bindings.
+- A focused element no longer declared passes focus to the nearest focusable one. A disabled one keeps it but cannot be pressed, and navigation does not move onto one.
+- **`KeepFocusInside`:** navigation stays inside, focus moves to the first focusable element or the one marked `FocusFirst`, returns when it goes, and nested ones stack. It does not block the pointer.
+- **Direction** goes by the laid-out rectangles, the nearest that way and preferably in line, with no wrapping; `FocusUp(id)`, `FocusDown`, `FocusLeft` and `FocusRight` name a neighbour. **Next and previous** go in tree order, wrapping.
+- **`AdjustableX`, `AdjustableY`:** while focused, directions on that axis report `Adjust`.
+- **OK** acts as a left press and release on the focused element. **Cancel** reports `Dismiss` to the innermost element keeping focus inside; outside any, it is the game's.
+- A click moves focus only if something already has it, or onto a text field. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`. `HoverTracker` counts dwell on the focused element while it shows.
+- Moving brings the new element into view. The right stick scrolls the area around the focus; page up and down move it by a box; a focusable scroll area with nothing focusable inside is scrolled by the directions until its end.
+
+**Bindings** are in `ui.FocusKeys`, which the game may write at any time.
+
+| Action | Bound by default |
+|---|---|
+| Directions | d-pad, left stick |
+| Press | `KeyGamepadOK` |
+| Dismiss | `KeyGamepadCancel` |
+| Scroll | right stick |
+| Next, previous, page up, page down | nothing |
+
+Any gamepad drives ui unless `FocusKeys` names one. The lists hold single keys,
+no chords. A held gamepad direction repeats on ui's timing, a keyboard key bound
+directly on the system's. `libs/ui` takes the actions held, how far to scroll
+and the time passed; the plugin makes them from input.
+
+### Text fields
+
+[text fields](https://github.com/dvoyni/cog/issues/988)
+
+- `tree.TextField(id, text)` is one line; `Multiline` wraps. **The game holds the text:** ui reports `Edit` with the new string in the same update. ui keeps the caret and selection by ID, in byte offsets.
+- The text is plain, never markup. `Mask` shows each character as one rune. `MaxLength` counts characters as the player sees them, and `AllowRunes` filters, both before the game is told. A placeholder is a child label with `IgnoreHitTest`. No undo and no clipboard; only committed characters arrive.
+- The text never sets the field's width. It sets its height. A single line scrolls sideways to keep the caret in view; a multi-line field is a vertical scroll area.
+- **Editing is apart from focus.** It starts with a click, or OK on the focused field, and ends on cancel, a click elsewhere, focus moving, or the field being disabled or no longer declared. It survives the window losing focus. The first cancel ends editing; the next reaches a dialog.
+- On one line, Enter submits and ends editing. A multi-line field breaks the line, unless `SubmitOnEnter`, when Shift+Enter breaks. A gamepad's OK on an edited field ends it, submitting where Enter would.
+- **Keys** follow the system: word and line jumps by Ctrl on Windows and Linux, Option and Cmd on macOS, Shift extending, select all by the key's label or its US position. Arrows move in reading order, mirrored in a right-to-left paragraph.
+- **Pointer:** press places the caret, drag selects, Shift+click extends, double-click takes a word and triple-click a line. A field keeps its own drags.
+- `tree.SetSelection`, `StartEditing`, `StopEditing`, `InsertText` and `DeleteBackward` let a game, or its own on-screen keyboard, drive a field. When the game changes the text, the caret stays where it was, pulled back if the text is shorter.
+- While a field is edited, ui tells input, and the keyboard gamepad ignores the keys that type or edit.
+- `Caret(width, visual, params)` and `Selection(visual, params)`, once for each line. With neither, a 1-point caret and a faint selection in the text's colour. The caret blinks every `CaretBlinkTime`, solid while typing, unless `SteadyCaret`.
+- **The measuring object** is asked where each character starts in the string and on screen, which is under a point, where words break, which line each is on, and the rectangles of a selection.
+
+### Cameras and screen
+
+[ui on the kernel](https://github.com/dvoyni/cog/issues/984),
+[canvas](https://github.com/dvoyni/cog/issues/992)
+
+- By default ui sets a camera of its own: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera for the layers it does not take.
+- A tree gives another with `SetCamera`, one a tree; trees giving the same camera share it. Its view is the screen: where roots are placed, what `StayOnScreen` clamps into and what `IgnoreClip` resets to.
+- Each camera gets its own band of canvas layers, which ui writes into the camera it was given; the rest of the camera is the game's. With one camera, a root's canvas layer is `BaseLayer` plus its own.
+- ui's layers must not be in canvas's `RegroupedLayers`.
+
+### Inspection
+
+[inspection](https://github.com/dvoyni/cog/issues/989)
+
+- `RequestInspection` asks. ui writes down the trees drawn in the next frame, asks canvas to inspect that same frame, and publishes `ui.InspectedEvent`, during whose jobs `ReadInspection` answers a `ui.Inspection[ID]` with canvas's beside it, which holds render's.
+- Each tree: camera, screen, window, pixels per unit, the update it was laid out in. Each element: rectangle, content box, clip, layer, draw order, active, visual state and type, ID, every declared property, the sizes the passes found, its rectangle in window points, its canvas entries, and a scroll area's position and content size. And ui's reports.
+- A Go value whose `String` writes an indented tree. `libs/ui` writes the tree's part; the plugin adds camera, window and canvas.
+- A frame not inspected pays one check.
+
+### Mistakes
+
+A mistake the caller can check panics, such as an element given a second parent
+or a stale one used. A mistake found while running, such as a root added outside
+`ui.DeclareEvent` or a scrolling element with no ID, is a report logged once and
+carried past; the library hands it to its caller and the plugin logs it. A
+missing image or font stays canvas's report.
+
+### What ui needs of others
+
+Each is written into that module's design, decided and not built. input and
+gamepad come from [platform: gamepads](https://github.com/dvoyni/cog/issues/979):
+keyboard and mouse are built inside platform today and move out, and there are no
+gamepads yet.
+
+| Module | What |
+|---|---|
+| [input](../../input/docs/design.md) | the plugin itself, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, and `headless.NewKeyboardMouse` beside `NewGamepads` |
+| [gamepad](../../gamepad/docs/design.md) | the plugin itself |
+| [platform](../../platform/docs/design.md) | input moving out, and `RequestedCursorShape(window)` |
+| [canvas](../../canvas/docs/design.md) | narrowed command lists and `NextEntry`, `Camera.KeepDefaultCamera`, `MakeCameraView`, longer-lived text layouts, `NarrowestWidth`, a text field's queries on `TextLayout`, `Span.Language`, `TiledX` and `TiledY`, `Assets.ImageSlice` |
+| [render](../../render/docs/design.md) | `AddTrack` on `rendertest`'s harness |
+
+## v1's calls
+
+There is no compatibility layer.
+
+### Plugin, resources and processing
+
+| v1 | v2 |
+|---|---|
+| `uiplugin.New()` | `ui.NewPlugin[GameID]()` |
+| `ui.Name` | `ui.PluginName` |
+| no `Config` | `ui.Config` |
+| `ProcessOnUpdate`, producers ordered before it, readers after | ui's own handler, `ui.ReactEvent` and `ui.DeclareEvent` |
+| the `*ui.Frame` resource | the `ui.Tree[ID]` task parameter |
+| `Frame.Add(layer, roots...)` | `tree.Add(layer, roots...)` |
+| `Frame.SetMaterial` | dropped: a material on a root covers its tree |
+| gfx's viewport as the screen | the tree's camera |
+| `Measure(element, available)`, images and text counting zero | `tree.Measure`, counting them |
+| `ArmLayoutCmd` with its request and response, `LayoutSnapshot`, `LayoutView`, `ElementView`, `DeclaredView`, `SizeView`, `RectView`, the `ErrLayout…` errors | dropped: `RequestInspection` and `ui.Inspection` |
+| `McpProvider` and the `ui_layout` tool | dropped: a later MCP plugin's |
+
+### Elements and containers
+
+| v1 | v2 |
+|---|---|
+| `Element`, a value whose modifiers return copies | a reference handed out by the tree, one update long, one parent |
+| `NewElement()`, `Element{}` | `tree.NewElement()`; the zero `Element` is an empty child |
+| `Overlay`, `Horizontal`, `Vertical`, `Grid` | the tree's calls of those names |
+| `Spacer()` | `tree.Spacer()`, stretching on both axes |
+| `WithFloating(anchor, floating)` | `ui.WithFloating` |
+| `Button(ButtonParams{ID, Disabled})` | `tree.Button(id, children...)`, disabled through `State`; `ButtonParams` dropped |
+| a button with no ID | `tree.Vertical` |
+| `Children(...)` | kept |
+| `ChildrenSeq` | dropped: call `Children` in a loop |
+| `Layout` and `LayoutNone`, `Horizontal`, `Vertical`, `Grid` | kept |
+| `ID` type, hierarchical strings matched by prefix | the game's own type, matched by `==` |
+| `UserData`, and what `Has` returned of it | dropped: the ID carries it |
+| `Rect` | `m.Rect` |
+
+### Modifiers
+
+| v1 | v2 |
+|---|---|
+| `ID` | kept |
+| `Width`, `Height`, their `Min`, `Max` and `Rel` forms | kept, exact and relative apart |
+| `Left`, `Right`, `Top`, `Bottom` and `Rel` | kept; an edge wins over alignment |
+| `PivotLeft`, `PivotRight`, `PivotTop`, `PivotBottom` and `Rel` | kept |
+| `Padding`, `PaddingRel` and the side forms | kept |
+| `Stretch(w)` | `StretchX(w)`, `StretchY(w)` |
+| `Shrink(w)`, off unless set | `ShrinkX(w)`, `ShrinkY(w)`, on unless set to 0 |
+| `Align` | `AlignX`, `AlignY`, cross axis only |
+| `ChildrenAlignment`, `ChildrenArrangement` | `ChildrenAlignmentX`, `ChildrenAlignmentY` |
+| `Alignment` values and their `Top`, `Left` aliases | kept, with `AlignSpaceBetween` and `AlignSpaceAround` |
+| `Arrangement` and `Arrange…` | dropped into `Alignment` |
+| `Gap`, `GapRel` | `GapX`, `GapY` and their `Rel` forms |
+| `Wrap`, `Columns`, `Rows`, `Fill` | kept |
+| `Layer`, `IgnoreLayout`, `IgnoreClip`, `IgnoreHitTest`, `StayOnScreen` | kept |
+| `PreserveAspectRatio` | kept, with `AspectRatio(r)` beside it |
+| `State(add, remove)` | kept |
+| `Visual(visual, params)` | kept |
+| `Material(canvas.MaterialSet)` | `Material`, `TextMaterial` |
+
+New: `IgnoreVisualSize`, `IgnoreChildrenSize`, `StateParams`, `Draggable`,
+`Cursor`, the scrolling, focus and text field calls above.
+
+### Visuals
+
+| v1 | v2 |
+|---|---|
+| `Visual`, `ParamVisual[T]`, `BaselineVisual`, `ParamBaselineVisual[T]` | `DefaultSize` and `Draw`, with optional `MinimumSize`, `HeightForWidth`, `Baseline` |
+| `State` given to `Draw` | `Draw`'s narrowed command list, rectangles, state and materials |
+| `Image`, `Image9Sliced`, `Image9SliceTiled`, `Label`, `ColorPanel` | the tree's calls of those names |
+| `Sprite`, `Text`, `Color`, `Sprite9Sliced`, `Sprite9SliceTiled` pairs | kept, for `Visual(...)` |
+| the `Interactive…` visuals, elements and params, `VisualStates[T]` | dropped: `StateParams` |
+| `SpriteParams.Path` and other paths | canvas images |
+| `SpriteParams.Frame`, `Sprite9SlicedParams.Insets` and `NoCenter` | options of the image; a sheet frame number |
+| `SpriteFit` and its values | kept |
+| `Insets`, `Sprite9SliceImages` | kept, holding canvas images |
+| `Font{Path, Size}` | canvas's font set and size; a size of zero is canvas's default |
+| `TextAlignment` and its values | canvas's text alignment |
+| `TextParams.WordWrapping` | kept |
+| `TextParams.WrapWidth` | dropped: `MaxWidth` |
+| `${path}` icons | canvas's registered `\i:name` |
+| tint on canvas v1's ramp | canvas's multiply; values need converting |
+| `VisualState`, `Disabled`, `Active`, `Hovered`, `Pressed`, `VisualUserDefinedBase` | kept, with `Focused` and `Editing` |
+
+### Interactions
+
+| v1 | v2 |
+|---|---|
+| `Interactions.All` | kept |
+| `Has(id, kind, button, consume) (bool, any)` | `Has(id, kind, button)`, answering the interaction; nothing is consumed |
+| `Clicked(id)` | kept |
+| `Clear` | dropped: declare a full-screen element to swallow input |
+| `InteractionClick`, `Hover`, `Down`, `Up`, `In`, `Out` | kept, with the kinds above |
+| button numbers 0 to 4, hover −1 | `ButtonLeft` to `Button5`, `ButtonNone` |
+| `HoverTracker`: `Update`, `Hovered`, `SetFallbackTooltip`, `FallbackTooltip` | kept |
+
+## Testing Decisions
+
+[testing](https://github.com/dvoyni/cog/issues/990)
+
+A good test drives ui as a game does and asserts what the game or the player can
+see: rectangles, interactions and what reached canvas. There are two seams.
+
+- **`libs/ui` with no kernel:** layout, input behaviour, widgets, focus, scrolling, text fields and inspection, with stand-ins for measuring and drawing private to its tests.
+- **`plugins/ui/uitest`,** public, built on canvas's harness: it starts canvas, input with a fake keyboard, mouse and gamepads, ui and the test's plugins, and fails on any error not expected. It is generic over the ID type, and may be handed a function declaring a screen. Input calls queue; `Step` runs one update and draws one frame. `Click`, hover and drag by ID send real input at the element's middle and **fail if something else would get it**, before the first step, or when it is clipped or scrolled away. It reads layout from the inspection, with `Rect(id)` over it, keeps every update's interactions, reads drawing from canvas's inspection, takes the window's focus away and reads the cursor shape asked for. ui has no pixel tests.
+
+- **Allocation gates,** at both seams: nothing allocated for an unchanged screen, nor while the pointer moves, a drag, glide or coast goes on, focus moves or a caret blinks. Typing is left out. Counts are not checked under `-race`.
+- **Benchmarks:** declaring, laying out and applying input at about 50, 400 and 4,000 elements, wrapped text and a large grid; one update and frame in the plugin. Baselines beside each module's docs, compared with `benchstat`; no speed target.
+- **v1's tests** of behaviour kept are rewritten in v2's calls, asserting the new result where v2 decided otherwise. The passes prototype's acceptance cases become `libs/ui` tests.
+- **Random trees** from a fixed seed: the same result laid out twice, no negative or NaN size, whole pixels, children of a fitting horizontal or vertical inside it.
+- Whatever jobs share is tested under `-race`.
+- **Prior art:** canvas's `canvastest`, its allocation gate and its benchmark baseline.
+- **By hand:** `plugins/ui/cmd/uidemo`, a screen for each feature, in colour panels and the built-in font, its plugin a package beside `main`.
+
+## Out of Scope
+
+- An ECS face of ui.
+- Animation: transitions and tweens of elements. Caret blink and smooth scrolling are in.
+- Virtualised lists.
+- Clipboard, and so copy, cut and paste.
+- IME composition: fields take committed characters, and the design leaves room.
+- Right-to-left mirroring of layout.
+- A default theme, and further widgets such as checkboxes, sliders and dropdowns.
+- A compatibility layer for v1's API.
+- An agent tool and a debug overlay over the inspection.
+- Per-player focus.
+
+## Further Notes
+
+Limits that come with the design:
+
+- A ratio gives a height from a width always, and a width from a height only where the height is known in pass 1. A height changed in pass 3 leaves the width.
+- A wrapping vertical's columns are settled in pass 1 and not revisited, so a text that narrows and grows can run past the bottom.
+- An image still shrinks where nothing beside it can wrap or shrink.
+- A tooltip with no edge across takes its anchor's alignment.
+- A Windows touchpad arrives as fractions of a wheel notch, so it glides too. Linux touchpads do not coast.
+- canvas's text library leaves two faults in how mixed-direction and tracked right-to-left lines are drawn ([wrap bug](https://github.com/dvoyni/cog/issues/991)).
+
+Measured on the passes prototype, with a stand-in for text: 408 elements declare
+in 7.8 µs and lay out in 56 µs, allocating nothing.
