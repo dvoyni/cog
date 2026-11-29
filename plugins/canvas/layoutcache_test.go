@@ -10,30 +10,42 @@ import (
 )
 
 func TestALabelDrawnEveryFrameIsShapedOnceAndFreedOnceUnusedForTheIdleFrames(t *testing.T) {
-	// Each label is drawn in frames 2 to 6, and once more: shaped in frame
-	// 2 alone, and unused in frames 7 and 8, the default 2 idle frames, it
-	// is freed at the end of frame 8, so the label drawn again in frame 8
-	// finds its layout kept and the one drawn again in frame 9 is shaped
-	// again.
-	labels := map[int]canvas.Text{8: {String: "Score: 120", Size: 20}, 9: {String: "Score: 340", Size: 20}}
-	h := canvastest.NewHarness(t)
-	h.Spawn(nil, nil)
-	h.OpenWindow(platform.Size{Width: 64, Height: 48})
-	for frame := range 10 {
-		h.Record(func(list canvas.CommandList) {
-			for again, label := range labels {
-				if frame >= 2 && frame <= 6 || frame == again {
-					list.DrawText(label)
+	for _, run := range []struct {
+		name       string
+		config     *canvas.Config
+		idleFrames int
+	}{
+		{name: "Config.LayoutIdleFrames", config: &canvas.Config{LayoutIdleFrames: 2}, idleFrames: 2},
+		{name: "the default", idleFrames: 120},
+	} {
+		t.Run(run.name, func(t *testing.T) {
+			// Each label is drawn in frames 2 to 6, so unused after, it is
+			// freed at the end of frame 6+idleFrames. Drawn once more in that
+			// frame, its layout is still kept; drawn once more in the next,
+			// it is shaped again.
+			keptFrame := 6 + run.idleFrames
+			freedFrame := keptFrame + 1
+			labels := map[int]canvas.Text{keptFrame: {String: "Score: 120", Size: 20}, freedFrame: {String: "Score: 340", Size: 20}}
+			h := canvastest.NewHarness(t)
+			h.Spawn(nil, run.config)
+			h.OpenWindow(platform.Size{Width: 64, Height: 48})
+			for frame := range freedFrame + 1 {
+				h.Record(func(list canvas.CommandList) {
+					for again, label := range labels {
+						if frame >= 2 && frame <= 6 || frame == again {
+							list.DrawText(label)
+						}
+					}
+				})
+				h.Step()
+			}
+
+			for again, want := range map[int][]int{keptFrame: {2}, freedFrame: {2, freedFrame}} {
+				if shaped := findFramesLayingOut(h.Frames(), labels[again]); !slices.Equal(shaped, want) {
+					t.Errorf("the label drawn again in frame %d is shaped in frames %v, want %v", again, shaped, want)
 				}
 			}
 		})
-		h.Step()
-	}
-
-	for again, want := range map[int][]int{8: {2}, 9: {2, 9}} {
-		if shaped := findFramesLayingOut(h.Frames(), labels[again]); !slices.Equal(shaped, want) {
-			t.Errorf("the label drawn again in frame %d is shaped in frames %v, want %v", again, shaped, want)
-		}
 	}
 }
 

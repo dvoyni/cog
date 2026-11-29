@@ -33,6 +33,15 @@ type TextLayout struct {
 // Size answers the layout's box.
 func (l TextLayout) Size() m.Vec2 { return l.layout.Size }
 
+// NarrowestWidth answers how narrow the run can be: the width of its widest
+// piece that no line breaks, a word or an icon, with what no break parts from
+// it, such as the full stop after it, its trailing spaces left out. It is the
+// same at every wrap width, and a run wrapped at it or wider is broken between
+// its pieces alone, so a caller sizing the run, such as a layout engine, takes
+// it as the run's minimum width. A run of no piece answers zero, which as a
+// WrapWidth wraps nothing.
+func (l TextLayout) NarrowestWidth() float32 { return l.layout.NarrowestWidth }
+
 // LineCount answers how many lines the layout has: one at least, an empty
 // paragraph's line holding nothing.
 func (l TextLayout) LineCount() int { return len(l.layout.LineWidths) }

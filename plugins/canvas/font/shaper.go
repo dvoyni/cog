@@ -80,6 +80,12 @@ type Layout struct {
 	// LineWidths has a line at least: an empty paragraph's line holds
 	// nothing.
 	LineWidths []float32
+	// NarrowestWidth is the width of the widest piece of the runes that no
+	// line breaks, from one of Unicode's line breaks to the next, a word or
+	// an object with what no break parts from it, as laid out alone, its
+	// trailing spaces left out. It is the same at every wrap width, and runes
+	// wrapped at it or wider are broken between their pieces alone.
+	NarrowestWidth float32
 	// ClusterPositions are each on its line's baseline: a cluster's left
 	// edge in left-to-right text and its right edge in right-to-left text,
 	// a hard break's where its line ends. A ligature's width is shared
@@ -165,17 +171,23 @@ type Shaper struct {
 	language   language.Language
 	layout     Layout
 	// runes are the run's runes, each object's objectCharacter; breakRunes
-	// the same, each object's objectBreakCharacter, which the line wrapper
-	// reads; runeObjects the index in the input's Objects of the object
-	// each rune is, -1 for none; outputs a paragraph's runs shaped, and
-	// oneLineOutputs a copy of them, tried on one line; and graphemeStarts
-	// the rune each of the runes' grapheme clusters starts at.
+	// the same, each object's objectBreakCharacter, which the segmenter and
+	// the line wrapper read; runeObjects the index in the input's Objects of
+	// the object each rune is, -1 for none; outputs a paragraph's runs
+	// shaped, and oneLineOutputs a copy of them, tried on one line; and
+	// graphemeStarts the rune each of the runes' grapheme clusters starts at.
 	runes          []rune
 	breakRunes     []rune
 	runeObjects    []int
 	outputs        []shaping.Output
 	oneLineOutputs []shaping.Output
 	graphemeStarts []int
+	// pieceEnds are the rune each piece of the paragraph being laid out ends
+	// before, from one of Unicode's line breaks to the next, and
+	// glyphClusters the paragraph's glyph clusters, by the rune each starts
+	// at, which measure its pieces.
+	pieceEnds     []int
+	glyphClusters []glyphCluster
 	// runOfVisualIndex is a line's runs in their visual order, left to
 	// right, by their index in the line.
 	runOfVisualIndex []int
@@ -239,7 +251,7 @@ func (s *Shaper) LayOut(input Input) Layout {
 		s.breakRunes[object.Rune] = objectBreakCharacter
 		s.runeObjects[object.Rune] = index
 	}
-	s.segmenter.Init(s.runes)
+	s.segmenter.Init(s.breakRunes)
 	s.graphemeStarts = s.graphemeStarts[:0]
 	for iterator := s.segmenter.GraphemeIterator(); iterator.Next(); {
 		s.graphemeStarts = append(s.graphemeStarts, iterator.Grapheme().Offset)
@@ -255,12 +267,15 @@ func (s *Shaper) LayOut(input Input) Layout {
 	// end in an empty paragraph.
 	paragraphStart := 0
 	endsInBreak := true
+	s.pieceEnds = s.pieceEnds[:0]
 	for iterator := s.segmenter.LineIterator(); iterator.Next(); {
 		line := iterator.Line()
+		end := line.Offset + len(line.Text)
+		s.pieceEnds = append(s.pieceEnds, end)
 		if line.IsMandatoryBreak {
-			end := line.Offset + len(line.Text)
 			endsInBreak = s.layOutParagraph(paragraphStart, end)
 			paragraphStart = end
+			s.pieceEnds = s.pieceEnds[:0]
 		}
 	}
 	if endsInBreak {
@@ -401,10 +416,20 @@ func (s *Shaper) layOutContent(start, end int) {
 		s.sizeObjects(&output, start)
 		s.outputs = append(s.outputs, output)
 	}
+	// Measured before AddSpacing, which would space a piece's ends too.
+	widestPieceWidth := s.measureWidestPiece(start, end)
+	s.layout.NarrowestWidth = max(s.layout.NarrowestWidth, float32(widestPieceWidth)*s.scale)
 	if s.tracking != 0 {
 		shaping.AddSpacing(s.outputs, runes, 0, s.tracking)
 	}
 	config := shaping.WrapConfig{Direction: direction}
+	// No piece is wider than the width, so the wrapper is told never to break
+	// within one: it counts against the width what is no part of a word, such
+	// as every trailing space but the last or half a letter spacing, and
+	// would split a word that fits.
+	if widestPieceWidth <= s.maxWidth {
+		config.BreakPolicy = shaping.Never
+	}
 	if s.maxWidth < math.MaxInt32 && s.tryPlaceOnOneLine(config, start, end) {
 		return
 	}
@@ -417,6 +442,52 @@ func (s *Shaper) layOutContent(start, end int) {
 			s.lineRightToLeft = append(s.lineRightToLeft, direction == di.DirectionRTL)
 		}
 	}
+}
+
+// measureWidestPiece answers the width, in shaping units, of the widest
+// piece of the paragraph of the run's runes from start to end, shaped and its
+// letters not yet spaced: each measured as a line of its own, its trailing
+// spaces left out and its letters spaced between them.
+func (s *Shaper) measureWidestPiece(start, end int) fixed.Int26_6 {
+	s.glyphClusters = slices.Grow(s.glyphClusters[:0], end-start)[:end-start]
+	clear(s.glyphClusters)
+	for _, output := range s.outputs {
+		for _, glyph := range output.Glyphs {
+			cluster := &s.glyphClusters[glyph.ClusterIndex]
+			cluster.startsHere = true
+			cluster.advance += glyph.Advance
+			// go-text takes a glyph of no ink for a space.
+			cluster.inked = cluster.inked || glyph.Width != 0
+		}
+	}
+	// Half a letter spacing from each of two letters, as go-text halves it.
+	spacing := s.tracking / 2 * 2
+	var widestWidth fixed.Int26_6
+	pieceStart := 0
+	for _, runEnd := range s.pieceEnds {
+		pieceEnd := min(runEnd-start, len(s.glyphClusters))
+		// No line breaks within a glyph cluster.
+		if pieceEnd < len(s.glyphClusters) && !s.glyphClusters[pieceEnd].startsHere {
+			continue
+		}
+		var advance, width fixed.Int26_6
+		for index := pieceStart; index < pieceEnd; index++ {
+			cluster := s.glyphClusters[index]
+			if !cluster.startsHere {
+				continue
+			}
+			if index > pieceStart {
+				advance += spacing
+			}
+			advance += cluster.advance
+			if cluster.inked {
+				width = advance
+			}
+		}
+		widestWidth = max(widestWidth, width)
+		pieceStart = pieceEnd
+	}
+	return widestWidth
 }
 
 // tryPlaceOnOneLine places the paragraph of the run's runes from start to
@@ -611,6 +682,14 @@ func (s *Shaper) alignLines() {
 type fontFace struct {
 	face *gotext.Face
 	font *Loaded
+}
+
+// glyphCluster is, for one rune of a paragraph, the glyph cluster starting at
+// it: startsHere is false where none does, inked whether any of its glyphs has
+// ink, and advance is theirs, in shaping units.
+type glyphCluster struct {
+	startsHere, inked bool
+	advance           fixed.Int26_6
 }
 
 // isHardBreak answers whether character forces a line break by Unicode's

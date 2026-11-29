@@ -156,6 +156,10 @@ _Avoid_: Character, rune, letter (a glyph can draw several characters, and a cha
 Text shaped into glyphs, broken into lines and measured. Drawing and measuring read the same layout, so they never disagree, and a layout drawn or measured frame after frame is kept, shaped once, until it goes unused.
 _Avoid_: Text block, paragraph, label
 
+**Narrowest width**:
+How narrow a text can be with no word and no icon broken: the width of the widest of them, with what no line break parts from it. A layout engine takes it as the text's minimum width.
+_Avoid_: Minimum width, min-content width
+
 **Span**:
 A part of a run of text with a tint of its own, or an icon. A run's spans are shaped and wrapped together, so a coloured word wraps with its paragraph.
 _Avoid_: Segment, fragment, chunk, style run
