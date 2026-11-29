@@ -9,6 +9,11 @@ type authoredLength struct {
 	share m.Maybe[float32]
 }
 
+// isSet is whether the author set the length, exact or relative.
+func (authored authoredLength) isSet() bool {
+	return authored.exact.Present() || authored.share.Present()
+}
+
 // resolve answers the length against containingLength: the share of it where one
 // is set and it is known, and otherwise the exact length, where one is set. The
 // exact length comes rounded up, as all an author sets is; a share comes as it

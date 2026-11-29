@@ -6,10 +6,13 @@ import "fmt"
 // axis, and how that room is spread among them. A parent sets it on each axis
 // with ChildrenAlignmentX and ChildrenAlignmentY, and a child's AlignX and
 // AlignY override it across the parent's main axis. A parent with no main axis,
-// as an overlay has none, aligns along both axes as across one, and so does the
-// screen its roots.
+// as an overlay has none, aligns along both axes as across one. So does the
+// screen for its roots, and every parent for a child that ignores layout. An
+// edge or a pivot that places an element along an axis does so instead.
 //
-// What has no room to spare lies at the start.
+// What has no room to spare lies at the start. An element that ignores layout is
+// the exception: it is centred or put at the end of its parent even where it is
+// the larger of the two.
 type Alignment uint8
 
 const (
@@ -38,7 +41,8 @@ const (
 	// a vertical's first child's, taken to lie at its top, or a horizontal's
 	// own: the one its children share, and where none sits on one, its first
 	// child's. The horizontal grows to hold those that sit on it, and a child
-	// StretchY makes fill it does not. Elsewhere it is AlignCenter.
+	// StretchY makes fill it does not. A child that ignores layout neither sits
+	// on it nor gives one. Elsewhere it is AlignCenter.
 	AlignBaseline
 
 	// AlignTop, AlignMiddle and AlignBottom are the names for the Y axis.
@@ -60,7 +64,8 @@ func (alignment Alignment) requireKnown() {
 
 // spreadRoom answers, for childCount children of a line with freeRoom to spare
 // along it, the room before the first and what is put between one child and the
-// next, beside their gap. An element lies across as a line of one does.
+// next, beside their gap. An element lies across as a line of one does, its
+// freeRoom below zero where it ignores layout and is larger than its room.
 func (alignment Alignment) spreadRoom(
 	freeRoom float32, childCount int,
 ) (leadingRoom, roomBetween float32) {

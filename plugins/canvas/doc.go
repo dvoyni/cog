@@ -282,6 +282,15 @@
 //
 //	list.DrawText(canvas.Text{String: `Saved by \l:ja{直子}`, Markup: true, Font: title, Size: 18})
 //
+// A text field is served by the TextLayout alone, whose grapheme clusters it
+// counts in: ClusterAt answers where a press puts the caret, ClusterPosition
+// where it is drawn and ClusterStart its byte of the text, IsWordStart and
+// IsWordEnd where words run, and SelectionRects the rectangles of a
+// selection, none of them allocating once its slice has room:
+//
+//	caret := layout.ClusterAt(point)
+//	selection = layout.SelectionRects(min(anchor, caret), max(anchor, caret), selection[:0])
+//
 // A tool asks for an inspection of the next frame through its Assets
 // parameter, and reads it in a task off InspectedEvent: each camera the frame
 // was seen through, its batches and their entries, and what it culled; the

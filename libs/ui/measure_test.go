@@ -74,3 +74,18 @@ func TestMeasureOfWhatItCannotSizePanics(t *testing.T) {
 	tree.Reset()
 	expectPanic(t, "Reset", func() { tree.Measure(laidOut, available, measurer{}) })
 }
+
+// A root's edges size it on Measure as on LayOut.
+func TestMeasureSizesARootByItsEdges(t *testing.T) {
+	tree := newTree()
+	edgedElement := tree.NewElement().ID(1).Left(10).Right(30).Top(5).Bottom(15)
+	edgedImage := declareImage(tree, 2, 40, 20).Left(100).Right(300)
+
+	expectMeasure(t, tree, edgedElement, screen.Size(), m.Vec2{X: 760, Y: 580})
+	expectMeasure(t, tree, edgedImage, screen.Size(), m.Vec2{X: 400, Y: 200})
+
+	tree.Add(0, edgedElement, edgedImage)
+	tree.LayOut(screen, measurer{})
+	expectRect(t, tree, 1, m.Rect{X: 10, Y: 5, Width: 760, Height: 580})
+	expectRect(t, tree, 2, m.Rect{X: 100, Width: 400, Height: 200})
+}

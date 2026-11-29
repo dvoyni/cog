@@ -216,3 +216,49 @@ func TestAHeightShrunkAfterTheWidthsLeavesTheWidth(t *testing.T) {
 
 	expectRect(t, tree, 1, m.Rect{Width: 40, Height: 10})
 }
+
+// A height two opposite edges give is known before any width, in the parent's
+// whole box for what ignores layout, so a kept ratio takes its width from it.
+func TestAHeightGivenByTwoEdgesGivesAKeptRatioItsWidth(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(declareImage(tree, 1, 40, 20).Top(5).Bottom(5)).Height(40))
+	tree.Add(0, tree.Horizontal(declareImage(tree, 2, 40, 20).TopRel(0.25).Bottom(0).IgnoreLayout()).
+		Height(40).Padding(10, 0))
+	tree.Add(0, declareImage(tree, 3, 40, 20).Top(100).Bottom(470))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Y: 5, Width: 60, Height: 30})
+	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 60, Height: 30})
+	expectRect(t, tree, 3, m.Rect{Y: 100, Width: 60, Height: 30})
+}
+
+// One edge or a pivot places without stretching, and what ignores layout is not
+// stretched, so neither gives a ratio a height to take a width from.
+func TestAHeightThatIsNotStretchedGivesAKeptRatioNoWidth(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(declareImage(tree, 1, 40, 20).Top(5).StretchY(1)).Height(40))
+	tree.Add(0, tree.Overlay(declareImage(tree, 2, 40, 20).StretchY(1).IgnoreLayout()).Height(40))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Y: 5, Width: 40, Height: 20})
+	expectRect(t, tree, 2, m.Rect{Width: 40, Height: 20})
+}
+
+// A length two opposite edges give is set: the ratio fills the other axis from
+// it, and leaves it alone.
+func TestALengthGivenByTwoEdgesCountsAsSet(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(declareImage(tree, 1, 40, 20).Left(0).Right(0)).ID(2).Width(100))
+	tree.Add(0, tree.Overlay(declareImage(tree, 3, 40, 20).Height(30).Left(5).Right(5)).ID(4))
+	tree.Add(0, tree.Overlay(declareImage(tree, 5, 40, 20).Width(80).Top(5).Bottom(5)).ID(6))
+	tree.Add(0, tree.Overlay(declareImage(tree, 7, 40, 20).Fill()).Width(100).Height(10))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 50})
+	expectRect(t, tree, 2, m.Rect{Width: 100, Height: 50})
+	expectRect(t, tree, 4, m.Rect{Width: 50, Height: 30})
+	expectRect(t, tree, 3, m.Rect{X: 5, Width: 40, Height: 30})
+	expectRect(t, tree, 6, m.Rect{Width: 80, Height: 30})
+	expectRect(t, tree, 5, m.Rect{Y: 5, Width: 80, Height: 20})
+	expectRect(t, tree, 7, m.Rect{Width: 100, Height: 10})
+}

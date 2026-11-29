@@ -123,3 +123,28 @@ func TestOnlyAHorizontalAlignsOnBaselines(t *testing.T) {
 	expectRect(t, tree, 1, m.Rect{Y: 10, Width: 10, Height: 20})
 	expectRect(t, tree, 2, m.Rect{Y: 15, Width: 10, Height: 10})
 }
+
+// What ignores layout is out of the row: it does not grow it, is centred across
+// it, and gives neither it nor a column a baseline as a first child.
+func TestWhatIgnoresLayoutSitsOnNoBaselineAndGivesNone(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Horizontal(
+		declareGlyphs(tree, 1, 20, 5),
+		declareGlyphs(tree, 2, 40, 30).IgnoreLayout(),
+		declareGlyphs(tree, 3, 20, 15),
+	).ID(4).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.Add(0, tree.Horizontal(
+		tree.Horizontal(declareGlyphs(tree, 5, 20, 18).IgnoreLayout(), declareGlyphs(tree, 6, 20, 5)),
+		tree.Vertical(declareGlyphs(tree, 7, 20, 18).IgnoreLayout(), declareGlyphs(tree, 8, 20, 7)),
+		declareGlyphs(tree, 9, 20, 10),
+	).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 4, m.Rect{Width: 20, Height: 30})
+	expectRect(t, tree, 1, m.Rect{Y: 10, Width: 10, Height: 20})
+	expectRect(t, tree, 2, m.Rect{Y: -5, Width: 10, Height: 40})
+	expectRect(t, tree, 3, m.Rect{X: 10, Width: 10, Height: 20})
+	expectRect(t, tree, 6, m.Rect{Y: 5, Width: 10, Height: 20})
+	expectRect(t, tree, 8, m.Rect{X: 10, Y: 3, Width: 10, Height: 20})
+	expectRect(t, tree, 9, m.Rect{X: 20, Width: 10, Height: 20})
+}

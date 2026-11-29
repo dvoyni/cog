@@ -34,7 +34,8 @@ func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
 // Children adds children after those the element has, in their order. A
 // horizontal element places them from left to right, a vertical one from top to
 // bottom, and any other each at the top left of its content box, where their
-// alignment does not say otherwise.
+// edges, pivots and alignment do not say otherwise. A child that ignores layout
+// takes no place among them.
 //
 // Each child takes its one place: one that has a parent or is a root panics, as
 // do one of another tree, one from before the tree's last Reset, the element
@@ -80,11 +81,12 @@ func (element Element[I, M, D, T]) IgnoreVisualSize() Element[I, M, D, T] {
 // A ratio fills the axis nothing else sizes, and counts for the parent too: with
 // a width and no height set, or stretched to, the height follows the final
 // width. A width follows a height only where that height is known before any
-// width is: one set on the element, or the room it is stretched to across,
-// where the room's height is set or stretched to in turn. A height that comes
-// from what its siblings hold, or is changed once the widths are final, leaves
-// the width as it was. With both set, they win. An author's AspectRatio beats
-// this one.
+// width is: one set on the element, one two opposite edges give it, or the room
+// it is stretched to across, where the room's height is known so in turn. A
+// height that comes from what its siblings hold, or is changed once the widths
+// are final, leaves the width as it was. With both set, they win, and a length
+// two opposite edges give counts as set. An author's AspectRatio beats this
+// one.
 func (element Element[I, M, D, T]) PreserveAspectRatio() Element[I, M, D, T] {
 	element.requireCurrent().preservesAspectRatio = true
 	return element
@@ -138,8 +140,9 @@ func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 	return element
 }
 
-// WidthRel sets the element's width as a share of its parent's content box, or
-// of the screen for a root, 0.5 being half of it. A share below zero is zero.
+// WidthRel sets the element's width as a share of its parent's content box, of
+// its parent's whole box where the element ignores layout, or of the screen for
+// a root, 0.5 being half of it. A share below zero is zero.
 //
 // It replaces the width once the parent is sized. The parent is sized from the
 // width Width set, or else from what the element's visual and children give, and
@@ -205,9 +208,9 @@ func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] 
 }
 
 // MinWidthRel sets the least the element is wide as a share of its parent's
-// content box, or of the screen for a root, rounded up. It applies beside
-// MinWidth, the larger of the two winning, and beats a maximum as MinWidth
-// does.
+// content box, of its whole box where the element ignores layout, or of the
+// screen for a root, rounded up. It applies beside MinWidth, the larger of the
+// two winning, and beats a maximum as MinWidth does.
 //
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it: elsewhere the
@@ -225,8 +228,9 @@ func (element Element[I, M, D, T]) MinHeightRel(share float32) Element[I, M, D, 
 }
 
 // MaxWidthRel sets the most the element is wide as a share of its parent's
-// content box, or of the screen for a root, rounded up. It applies beside
-// MaxWidth, the smaller of the two winning.
+// content box, of its whole box where the element ignores layout, or of the
+// screen for a root, rounded up. It applies beside MaxWidth, the smaller of the
+// two winning.
 //
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it, so an element
@@ -252,7 +256,8 @@ func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, 
 // weights, each growing from the width it has, one its author set among them.
 // In any other parent, and for a root, any weight above zero means on, as
 // AlignStretch does: the element fills its parent's content box, or the screen,
-// unless its author set a width, exact or a share.
+// unless its author set a width, exact or a share, or an edge or a left pivot
+// places it there. It does nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().stretchWeight[axisX] = weight
 	return element
@@ -260,8 +265,10 @@ func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] 
 
 // StretchY lets the element grow along the Y axis, as StretchX does along the X
 // axis: a vertical's children split its spare room by their weights, and in any
-// other parent a weight above zero fills it, unless the author set a height. A
-// horizontal's child with a weight above zero does not sit on its baseline.
+// other parent a weight above zero fills it, unless the author set a height or
+// an edge or a top pivot places the element there. A horizontal's child with a
+// weight above zero does not sit on its baseline. It does nothing for an element
+// that ignores layout.
 func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().stretchWeight[axisY] = weight
 	return element
@@ -277,7 +284,8 @@ func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] 
 // until it matches the next, and so on, none below its minimum; weights split
 // only what is taken from equal ones. In any other parent, and for a root, the
 // element is kept within its parent's content box, or the screen, down to its
-// minimum.
+// minimum. A width two opposite edges give is not shrunk, and it does nothing
+// for an element that ignores layout.
 func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().shrinkWeight[axisX] = weight
 	return element
@@ -285,7 +293,9 @@ func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
 
 // ShrinkY sets how the element gives way along the Y axis, as ShrinkX does
 // along the X axis: a vertical takes what its children are too tall by from the
-// largest first, and any other parent keeps the element within itself.
+// largest first, and any other parent keeps the element within itself. A height
+// two opposite edges give is not shrunk, and it does nothing for an element that
+// ignores layout.
 func (element Element[I, M, D, T]) ShrinkY(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().shrinkWeight[axisY] = weight
 	return element
@@ -418,11 +428,190 @@ func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 	return element
 }
 
+// Left places the element's left side value in from the left side of its
+// parent's content box, or of the screen for a root, rounded up. It may be
+// negative.
+//
+// Edges place a root, a child of an overlay or of any element that is neither a
+// horizontal nor a vertical, and, against the parent's whole box, a child that
+// ignores layout. On any other child of a horizontal or vertical they do
+// nothing.
+//
+// An edge decides its axis: alignment does not place the element there, and
+// StretchX does nothing. One edge never narrows the element, which keeps the
+// width it would have, shrunk into its parent as ShrinkX says but not by the
+// edge, so it can stick out. Two opposite edges, Left and Right, give it the
+// width between them, within its minimum and maximum, unless a width is set,
+// which the left edge then places.
+//
+// A parent sized from its children counts the exact edges around the element's
+// width, a negative one as none.
+func (element Element[I, M, D, T]) Left(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].edge[0].exact = m.Some(value)
+	return element
+}
+
+// Right places the element's right side value in from the right side of its
+// parent, as Left does its left side. With Left set too it gives the width;
+// where a width is set as well, Left places the element and Right does nothing.
+func (element Element[I, M, D, T]) Right(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].edge[1].exact = m.Some(value)
+	return element
+}
+
+// Top places the element's top side value down from the top of its parent, as
+// Left does along the X axis, with StretchY doing nothing beside it.
+func (element Element[I, M, D, T]) Top(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].edge[0].exact = m.Some(value)
+	return element
+}
+
+// Bottom places the element's bottom side value up from the bottom of its
+// parent. With Top set too it gives the height, as Left and Right do the width.
+func (element Element[I, M, D, T]) Bottom(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].edge[1].exact = m.Some(value)
+	return element
+}
+
+// LeftRel sets the left edge as a share of the width of the parent's content
+// box, of its whole box for an element that ignores layout, or of the screen for
+// a root, rounded up. It may be negative.
+//
+// It replaces the edge Left sets once the parent is sized: while the parent is
+// sized it is the exact edge that counts, zero where none is set. Two opposite
+// relative edges, as Fill sets, give the parent nothing along their axis but the
+// minimum set on the element, unless a size is set there.
+func (element Element[I, M, D, T]) LeftRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].edge[0].share = m.Some(share)
+	return element
+}
+
+// RightRel sets the right edge as a share of the parent's width, as LeftRel does
+// the left one.
+func (element Element[I, M, D, T]) RightRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].edge[1].share = m.Some(share)
+	return element
+}
+
+// TopRel sets the top edge as a share of the parent's height, as LeftRel does
+// along the X axis.
+func (element Element[I, M, D, T]) TopRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].edge[0].share = m.Some(share)
+	return element
+}
+
+// BottomRel sets the bottom edge as a share of the parent's height.
+func (element Element[I, M, D, T]) BottomRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].edge[1].share = m.Some(share)
+	return element
+}
+
+// PivotLeft sets the point of the element that its left edge places, value in
+// from its left side, rounded up, one below zero being zero: Left(20) with
+// PivotLeft(5) puts the left side 15 in.
+//
+// With no edge along the X axis it still places the element, its left side value
+// left of the parent's, so that alignment does not and StretchX does nothing.
+// Beside a Right edge alone it does nothing. With Left and Right both, each
+// pivot lies at its edge, so the width is the room between them and the two
+// pivots. A pivot counts nothing in a parent's size, and, as an edge, does
+// nothing on a child of a horizontal or vertical that does not ignore layout.
+func (element Element[I, M, D, T]) PivotLeft(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].pivot[0].exact = m.Some(value)
+	return element
+}
+
+// PivotRight sets the point of the element that its right edge places, value in
+// from its right side: Right(20) with PivotRight(5) puts the right side 15 in.
+// It does nothing without a Right edge.
+func (element Element[I, M, D, T]) PivotRight(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].pivot[1].exact = m.Some(value)
+	return element
+}
+
+// PivotTop sets the point of the element that its top edge places, value down
+// from its top, as PivotLeft does along the X axis, placing it with no edge too.
+func (element Element[I, M, D, T]) PivotTop(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].pivot[0].exact = m.Some(value)
+	return element
+}
+
+// PivotBottom sets the point of the element that its bottom edge places, value
+// up from its bottom. It does nothing without a Bottom edge.
+func (element Element[I, M, D, T]) PivotBottom(value float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].pivot[1].exact = m.Some(value)
+	return element
+}
+
+// PivotLeftRel sets the left pivot as a share of the element's own width, in
+// place of the one PivotLeft sets. A place it gives is rounded down, so
+// LeftRel(0.5) with PivotLeftRel(0.5) centres the element on its parent as
+// AlignCenter does. Between Left and Right, relative pivots adding up to 1 or
+// more leave the element no width but its minimum.
+func (element Element[I, M, D, T]) PivotLeftRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].pivot[0].share = m.Some(share)
+	return element
+}
+
+// PivotRightRel sets the right pivot as a share of the element's own width, as
+// PivotLeftRel does the left one.
+func (element Element[I, M, D, T]) PivotRightRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisX].pivot[1].share = m.Some(share)
+	return element
+}
+
+// PivotTopRel sets the top pivot as a share of the element's own height.
+func (element Element[I, M, D, T]) PivotTopRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].pivot[0].share = m.Some(share)
+	return element
+}
+
+// PivotBottomRel sets the bottom pivot as a share of the element's own height.
+func (element Element[I, M, D, T]) PivotBottomRel(share float32) Element[I, M, D, T] {
+	element.requireCurrent().placement[axisY].pivot[1].share = m.Some(share)
+	return element
+}
+
+// Fill sets all four relative edges to zero, as LeftRel(0), RightRel(0),
+// TopRel(0) and BottomRel(0) do, so the element covers its parent's content box,
+// the parent's whole box where it ignores layout, or the screen for a root. On
+// an axis with a size set it keeps that size. It does nothing on a child of a
+// horizontal or vertical that does not ignore layout.
+//
+// A parent sized from its children takes nothing from a filling child but the
+// minimum set on it: use WidthRel(1) and HeightRel(1) for a child whose content
+// is to size its parent.
+func (element Element[I, M, D, T]) Fill() Element[I, M, D, T] {
+	return element.LeftRel(0).RightRel(0).TopRel(0).BottomRel(0)
+}
+
+// IgnoreLayout takes the element out of its parent's layout: it takes no place
+// among its siblings and no gap, and gives the parent no size and no minimum. It
+// is placed against the parent's whole box, padding included, by its edges, and
+// along an axis with none by its alignment, there being no main axis for it.
+// Centring and the end hold even where it is larger than that box, so a tooltip
+// wider than its button can stay centred on it, sticking out on both sides.
+// Every share it takes of its parent is of that whole box.
+//
+// Neither its parent nor, for a root, the screen stretches or shrinks it:
+// StretchX, StretchY, ShrinkX, ShrinkY and AlignStretch do nothing for it, and
+// Fill or two opposite edges are what give it that size.
+//
+// It sits on no baseline of its parent's, AlignBaseline centring it, and gives
+// its parent none.
+func (element Element[I, M, D, T]) IgnoreLayout() Element[I, M, D, T] {
+	element.requireCurrent().ignoresLayout = true
+	return element
+}
+
 // AlignX sets where the element sits along the X axis in the room its parent
 // has to spare there, in place of the parent's ChildrenAlignmentX: across a
 // vertical, in an overlay, and on the screen for a root. Along a horizontal it
-// is ignored, the horizontal's own alignment spreading the whole line. An
-// unknown alignment panics.
+// is ignored, the horizontal's own alignment spreading the whole line. For an
+// element that ignores layout it applies in any parent, in the parent's whole
+// box, even one smaller than the element, and AlignStretch does nothing there.
+// Where an edge or a left pivot places the element, it is ignored. An unknown
+// alignment panics.
 func (element Element[I, M, D, T]) AlignX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()
@@ -431,7 +620,8 @@ func (element Element[I, M, D, T]) AlignX(alignment Alignment) Element[I, M, D, 
 }
 
 // AlignY sets where the element sits along the Y axis, as AlignX does along the
-// X axis: it is ignored along a vertical.
+// X axis: it is ignored along a vertical, except for an element that ignores
+// layout.
 func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()
@@ -442,7 +632,9 @@ func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, 
 // ChildrenAlignmentX sets where the element's children sit along the X axis in
 // the room it has to spare, AlignStart unless set. A horizontal spreads its
 // whole line by it, and any other element aligns each child by it, one with an
-// AlignX of its own aside. An unknown alignment panics.
+// AlignX of its own aside, or placed by an edge or a left pivot. A child that
+// ignores layout is aligned by it on its own, whatever the element, and even
+// where the child is the larger of the two. An unknown alignment panics.
 func (element Element[I, M, D, T]) ChildrenAlignmentX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()

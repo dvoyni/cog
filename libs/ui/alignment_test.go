@@ -222,8 +222,8 @@ func TestSpacingAroundAndBetweenOneChild(t *testing.T) {
 	}, extentFromRectX)
 }
 
-// Alignment places what has room to spare: an element larger than its room lies
-// at the start of it.
+// Alignment places what has room to spare: an element in its parent's layout and
+// larger than its room lies at the start of it.
 func TestWhatHasNoRoomToSpareLiesAtTheStart(t *testing.T) {
 	var cases []extentCase
 	for alignment := range alignmentNames {

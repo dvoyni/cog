@@ -42,6 +42,14 @@
 // child's own AlignX and AlignY across a main axis, place what has room to
 // spare.
 //
+// On a root, and on a child of any element but a horizontal or vertical, the
+// edges Left, Right, Top and Bottom and the pivots beside them place an element
+// instead: an edge decides its axis, one edge never narrows the element, and
+// two opposite edges give it the size between them unless one is set. Fill sets
+// all four to a share of zero. IgnoreLayout takes an element out of its parent's
+// layout and places it so in the parent's whole box, whatever the parent, where
+// it is centred or put at the end even when it is the larger of the two.
+//
 // A Visual gives an element the size its look asks for. It is stateless, takes
 // one element's params and needs no registration, so a caller's own is as the
 // ones a caller is handed:
@@ -60,6 +68,6 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far visuals are measured and not drawn, and there are no edges, wrapping
-// elements, grids or input: the rest of the design is not built.
+// So far visuals are measured and not drawn, and there are no wrapping elements,
+// grids or input: the rest of the design is not built.
 package ui
