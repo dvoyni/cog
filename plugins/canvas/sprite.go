@@ -39,12 +39,14 @@ type Sprite struct {
 	// nothing, zero meaning none, as a Shape's Clip is.
 	Clip m.Rect
 	// DrawMode is how the sprite fills its Size with its image: stretched
-	// over it, the zero, sliced by its image's Slice insets, or tiled.
+	// over it, the zero, sliced by its image's Slice insets, or tiled, along
+	// both axes or one.
 	DrawMode DrawMode
 	// TexelScale is the size in the sprite's own space a sliced sprite's
-	// corners and a tiled sprite's tiles take each texel at, zero or less
-	// meaning 1, for art drawn at 2x or a UI's own scale; a stretched
-	// sprite ignores it.
+	// corners and a tiled sprite's tiles take each texel at, a TiledX or
+	// TiledY sprite's along the axis it tiles alone, zero or less meaning 1,
+	// for art drawn at 2x or a UI's own scale; a stretched sprite ignores
+	// it.
 	TexelScale float32
 	// Filter is how the image's texels are read between their centres,
 	// zero meaning Config.DefaultFilter. A change of filter from one entry
@@ -137,4 +139,12 @@ const (
 	// along an axis, by its ImageOptions.Wrap, tiles along it without
 	// seams; along any other, each tile's edge meets the next unblended.
 	Tiled
+	// TiledX repeats the image along x from the sprite's left edge, as
+	// Tiled does along it, and stretches it across, over the sprite's
+	// height, as a tiled nine-slice's top or bottom edge lies.
+	TiledX
+	// TiledY is TiledX turned: it repeats the image along y from the
+	// sprite's top edge and stretches it over the sprite's width, as a
+	// tiled nine-slice's left or right edge lies.
+	TiledY
 )

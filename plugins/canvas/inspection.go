@@ -306,6 +306,10 @@ func describeEntry(entry InspectedEntry) string {
 			description += " sliced"
 		case Tiled:
 			description += " tiled"
+		case TiledX:
+			description += " tiled along x"
+		case TiledY:
+			description += " tiled along y"
 		}
 		if entry.Sprite.Crop != (Crop{}) {
 			description += " cropped"

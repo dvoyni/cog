@@ -174,3 +174,35 @@ func TestImageSizeAnswersAnImagesSizeFromItsHeaderBeforeAnyDrawAndFalseForAMissi
 		t.Errorf("the missing file was reported %d times, want once", unreadCount)
 	}
 }
+
+func TestImageSliceAnswersAnImagesInsetsReadingNoFileANegativeOneZero(t *testing.T) {
+	// None of these files is there, and none is reported: insets are the
+	// image's own. Insets of 10 and 6, which meet past a frame of 12
+	// texels, are answered as given.
+	h := canvastest.NewHarness(t)
+	images := []canvas.Image{
+		canvas.ImageFromFile("sliced.png", canvas.ImageOptions{Slice: canvas.Insets{Left: 1, Top: 2, Right: 3, Bottom: 4}}),
+		canvas.ImageFromFile("sliced.png", canvas.ImageOptions{Slice: canvas.Insets{Left: 10, Top: 4, Right: 6, Bottom: 4}, SliceHollow: true}),
+		canvas.ImageFromFile("sliced.png", canvas.ImageOptions{Slice: canvas.Insets{Left: -1, Top: -2, Right: 3, Bottom: -4}}),
+		canvas.ImageFromFile("sliced.png"),
+		{},
+	}
+	var answers []canvas.Insets
+	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
+		if frameIndex > 0 {
+			return
+		}
+		for _, image := range images {
+			answers = append(answers, assets.ImageSlice(image))
+		}
+	}}
+	h.Spawn(nil, nil, tool)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	h.Step()
+
+	want := []canvas.Insets{{Left: 1, Top: 2, Right: 3, Bottom: 4}, {Left: 10, Top: 4, Right: 6, Bottom: 4}, {Right: 3}, {}, {}}
+	if !slices.Equal(answers, want) {
+		t.Errorf("ImageSlice answered %+v, want %+v: each image's insets, a negative one zero, and none for an image given none and the white texel", answers, want)
+	}
+}

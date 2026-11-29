@@ -40,10 +40,10 @@ type instanceData struct {
 	decode uint32
 	mode   instanceMode
 	// tiles is how many of a tiled sprite's tiles span the unit square
-	// along each axis, a glyph's pen as a point of its unit square
-	// instead, where a text material places it on a whole pixel, and a
-	// mesh's axes its UVs repeat along, 1 along each its image wraps along
-	// and 0 along the others.
+	// along each axis, zero along one it is stretched across, a glyph's pen
+	// as a point of its unit square instead, where a text material places it
+	// on a whole pixel, and a mesh's axes its UVs repeat along, 1 along each
+	// its image wraps along and 0 along the others.
 	tiles m.Vec2
 }
 
@@ -64,7 +64,8 @@ const (
 	// instanceModeSlicedHollow maps it as instanceModeSliced does, its
 	// centre cell drawing nothing.
 	instanceModeSlicedHollow
-	// instanceModeTiled maps it onto tiles of the frame, wrapped.
+	// instanceModeTiled maps it onto tiles of the frame, wrapped, along each
+	// axis it has tiles on, and stretches it over the frame across any other.
 	instanceModeTiled
 	// instanceModeMesh maps a mesh's UVs onto the frame, repeating along
 	// the axes tiles marks and continuing its edge along the others.
@@ -165,9 +166,16 @@ func appendSpriteInstance(instances []instanceData, sprite *Sprite, image *drawn
 			instance.mode = instanceModeSlicedHollow
 		}
 		instance.sliceFrame, instance.sliceSquare = image.options.Slice.findSliceEdges(image.size, squareSize, texelScale)
-	case Tiled:
+	case Tiled, TiledX, TiledY:
 		instance.mode = instanceModeTiled
 		instance.tiles = squareSize.Div(image.size.MulS(texelScale))
+		// An axis the image is stretched across has no tiles.
+		if sprite.DrawMode == TiledX {
+			instance.tiles.Y = 0
+		}
+		if sprite.DrawMode == TiledY {
+			instance.tiles.X = 0
+		}
 	}
 	return append(instances, instance)
 }

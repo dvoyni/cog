@@ -111,6 +111,27 @@ func TestAnInspectedFrameListsTheFirstUsesMadeAndReportsLoggedForItAndNoneOfTheF
 	}
 }
 
+func TestAnInspectionsStringSaysTheAxisASpriteIsTiledAlong(t *testing.T) {
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: makeAtlasFiles(t)})
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+	red := canvas.ImageFromFile(redPath)
+	h.Record(func(list canvas.CommandList) {
+		list.DrawSprite(canvas.Sprite{Image: red, DrawMode: canvas.TiledX})
+		list.DrawSprite(canvas.Sprite{Image: red, DrawMode: canvas.TiledY})
+	})
+
+	h.Step()
+
+	frame := h.Frames()[0]
+	text := frame.String()
+	for _, want := range []string{"red.png tiled along x", "red.png tiled along y"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("String names no %q, in\n%s", want, text)
+		}
+	}
+}
+
 func TestAnInspectedFrameHoldsHowLongItsSortingAndDrawingTookByTheClock(t *testing.T) {
 	h := canvastest.NewHarness(t)
 	h.Spawn(nil, nil)

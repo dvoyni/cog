@@ -94,11 +94,14 @@
 // A sprite's DrawMode stretches its image over its Size, slices it into
 // nine by its image's Slice insets, keeping its corners at their texels'
 // size at any size, turned or mirrored, or tiles it, without seams along
-// the axes it wraps, each at the sprite's TexelScale:
+// the axes it wraps, each at the sprite's TexelScale. It tiles along both
+// axes, or, TiledX and TiledY, along one, stretched across the other:
 //
 //	panel := canvas.ImageFromFile("ui/panel.png", canvas.ImageOptions{Slice: canvas.Insets{Left: 12, Top: 12, Right: 12, Bottom: 12}})
 //	list.DrawSprite(canvas.Sprite{Image: panel, Size: m.Vec2{X: 320, Y: 150}, DrawMode: canvas.Sliced, TexelScale: 2})
 //	list.DrawSprite(canvas.Sprite{Image: water, Size: m.Vec2{X: 800, Y: 200}, DrawMode: canvas.Tiled})
+//	topEdge := canvas.ImageFromFile("ui/top.png", canvas.ImageOptions{Wrap: canvas.WrapX})
+//	list.DrawSprite(canvas.Sprite{Image: topEdge, Size: m.Vec2{X: 296, Y: 12}, DrawMode: canvas.TiledX})
 //
 // An image's Convert converts each of its frames on the CPU before it is
 // packed, canvas reading and decoding its file itself in the job that first
@@ -207,6 +210,7 @@
 //	assets.Preload(hero)
 //	assets.Unload("level1/")
 //	size, ok := assets.ImageSize(hero)
+//	insets := assets.ImageSlice(panel)
 //	assets.ReloadChanged()
 //
 // Text names a font set and a size, never a font. A task makes a set on

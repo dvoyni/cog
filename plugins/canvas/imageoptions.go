@@ -20,11 +20,12 @@ type ImageOptions struct {
 	// ColorSpace is how the file encodes its colours.
 	ColorSpace ColorSpace
 	// Wrap is the axes the image tiles along, whose gutters hold its
-	// opposite edge, so a Tiled sprite of it tiles without seams; along any
-	// other, its gutter continues its edge. An image drawn from a texture
-	// of its own, or of a render texture, has no gutter, and its sampler
-	// repeats along them instead, a change of which breaks a batch. A
-	// tiled and a plain image of one file are different images.
+	// opposite edge, so a Tiled, TiledX or TiledY sprite of it tiles along
+	// them without seams; along any other, its gutter continues its edge.
+	// An image drawn from a texture of its own, or of a render texture, has
+	// no gutter, and its sampler repeats along them instead, a change of
+	// which breaks a batch. A tiled and a plain image of one file are
+	// different images.
 	Wrap Wrap
 	// Sheet is the grid of frames the image is cut into, each packed as a
 	// region of its own with its own gutter, so filtering and mips never
