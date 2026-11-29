@@ -17,6 +17,11 @@ and [libs/m](../m).
   applied after the parent is sized from exact values.
 - **Alignment.** Start, centre, end, stretch, space between, space around and
   baseline, set by a parent on each axis and by a child across the main one.
+- **Edges and pivots.** A root or an overlay's child is placed by its distance
+  from its parent's sides, and two opposite edges size it; `Fill` covers the
+  parent.
+- **Out of layout.** `IgnoreLayout` takes an element out of its parent's line
+  and size, and places it in the parent's whole box.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, read
   back by an ID of your own type.
 - **Checked references.** An element given a second parent, or used after its
@@ -35,8 +40,10 @@ Visuals, and so baselines, and the rest of
 - **`Element`** is a checked reference to one element. Its setters chain:
   `Width`, `Height`, their `Min` and `Max` forms, `StretchX` and `StretchY`,
   `ShrinkX` and `ShrinkY`, `IgnoreChildrenSize`, `Padding` and its side forms,
-  `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `AlignX`,
-  `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID` and `Children`.
+  `GapX`, `GapY`, the `Rel` form of each size, padding and gap, the edges
+  `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
+  `Rel` form, `Fill`, `IgnoreLayout`, `AlignX`, `AlignY`, `ChildrenAlignmentX`,
+  `ChildrenAlignmentY`, `ID` and `Children`.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer` and
