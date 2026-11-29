@@ -82,9 +82,10 @@ struct CanvasInstanceData {
 	// frame, one of the CANVAS_MODE constants.
 	mode: u32,
 	// tiles is how many of a tiled sprite's tiles span the unit square
-	// along each axis, a glyph's pen as a point of its unit square
-	// instead, and a mesh's axes its UVs repeat along, 1 along each its
-	// image wraps along and 0 along the others.
+	// along each axis, zero along one it is stretched across, a glyph's pen
+	// as a point of its unit square instead, and a mesh's axes its UVs
+	// repeat along, 1 along each its image wraps along and 0 along the
+	// others.
 	tiles: vec2<f32>,
 #if CANVAS_ARGUMENT
 	argument: Argument,
@@ -124,7 +125,8 @@ fn canvas_draws_whole(instance_data: CanvasInstanceData) -> bool {
 // CANVAS_MODE_SLICED maps it piecewise, slice_square's cells onto
 // slice_frame's, so a sliced sprite's corners keep their size, and
 // CANVAS_MODE_SLICED_HOLLOW leaves its centre cell empty.
-// CANVAS_MODE_TILED maps it onto tiles of the frame, wrapped.
+// CANVAS_MODE_TILED maps it onto tiles of the frame, wrapped, along each
+// axis it has tiles on, and stretches it over the frame across any other.
 // CANVAS_MODE_MESH maps a mesh's UVs onto the frame, repeating along the
 // axes its image wraps along and continuing its edge along the others.
 const CANVAS_MODE_STRETCHED = 0u;
@@ -312,7 +314,9 @@ fn canvas_covers(in: CanvasVaryings) -> bool {
 // region, whose gutter wraps along the axes its image tiles along, a
 // hollow centre, which canvas_covers does not cover, sampling nothing, and
 // a mesh's at uv_local wrapped within its region along the axes its image
-// tiles along and held within it along the others. It
+// tiles along and held within it along the others. Across an axis it has no
+// tiles on, a tiled entry's is neither counted nor wrapped, so it is
+// stretched over it. It
 // is the one way a material samples an entry's image, since a material
 // sampling uv itself stretches a sliced or tiled sprite. Its atlas page's
 // texels canvas packed premultiplied, so filtering never darkens a cut-out
@@ -325,13 +329,18 @@ fn canvas_sample(in: CanvasVaryings) -> vec4<f32> {
 	let instance_data = canvas_instances[in.instance];
 	let mode = instance_data.mode;
 	let region = instance_data.region;
+	// repeating_axes is the axes a tiled entry repeats along, those it has
+	// tiles on. Across any other its point is the square's, never wrapped, so
+	// a pixel shaded past an edge reads the gutter beyond it, not the
+	// opposite edge.
+	let repeating_axes = instance_data.tiles > vec2<f32>(0.0);
 	// frame_point is the fragment's point of the frame, a tiled entry's
 	// counted in tiles, and unwrapped its coordinate in the page before
 	// wrapping, each worked out for the entry's mode alone.
 	var frame_point = in.uv_local;
 	var unwrapped = in.uv;
 	if mode == CANVAS_MODE_TILED {
-		frame_point = in.uv_local * instance_data.tiles;
+		frame_point = select(in.uv_local, in.uv_local * instance_data.tiles, repeating_axes);
 		unwrapped = region.xy + frame_point * region.zw;
 	} else if mode == CANVAS_MODE_SLICED || mode == CANVAS_MODE_SLICED_HOLLOW {
 		unwrapped = region.xy + canvas_slice(in.uv_local, instance_data.slice_frame, instance_data.slice_square) * region.zw;
@@ -343,7 +352,7 @@ fn canvas_sample(in: CanvasVaryings) -> vec4<f32> {
 	}
 	var uv = unwrapped;
 	if mode == CANVAS_MODE_TILED {
-		uv = region.xy + fract(frame_point) * region.zw;
+		uv = region.xy + select(frame_point, fract(frame_point), repeating_axes) * region.zw;
 	} else if mode == CANVAS_MODE_MESH {
 		let held_point = clamp(frame_point, vec2<f32>(0.0), vec2<f32>(1.0));
 		uv = region.xy + select(held_point, fract(frame_point), canvas_mesh_wraps(instance_data)) * region.zw;

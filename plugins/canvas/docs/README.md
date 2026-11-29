@@ -351,7 +351,7 @@ A task reaches canvas through two parameters, declared in its signature as
 | Parameter or resource | Locks | Carries |
 |---|---|---|
 | `CommandList` | canvas's draw state and `FontLibrary`, read | entries, cameras |
-| `Assets` | canvas's draw state, `platform.FS`, and render's `Frame` and `Inventory`, read | materials, preloads, unloads, image sizes, `ReloadChanged`, inspections |
+| `Assets` | canvas's draw state, `platform.FS`, and render's `Frame` and `Inventory`, read | materials, preloads, unloads, image sizes and slice insets, `ReloadChanged`, inspections |
 | `kernel.Read[canvas.FontLibrary]` | `FontLibrary`, read | the language, layouts, preloaded glyphs, metrics |
 | `kernel.Read[canvas.Targets]` | `Targets`, read | each target as it was last drawn |
 
@@ -602,8 +602,9 @@ packs its labels again.
 
 A sprite's `DrawMode` is `Stretched`, the zero; `Sliced`, cut into nine by its
 image's `Slice` insets, its corners kept at their texels' size at any size,
-turned or mirrored whole; or `Tiled`, repeating its image from its top left
-corner, without seams along the axes its image's `Wrap` names. `TexelScale`
+turned or mirrored whole; `Tiled`, repeating its image from its top left
+corner, without seams along the axes its image's `Wrap` names; or `TiledX` or
+`TiledY`, below. `TexelScale`
 is the size each texel of a corner or a tile takes, for art drawn at 2x:
 
 ```go
@@ -625,6 +626,39 @@ func drawLake(list canvas.CommandList, area m.Rect) {
 
 A tiled image and a plain one of the same file are different images, packed
 apart, since their gutters differ.
+
+`TiledX` repeats its image along x and stretches it across, over the
+sprite's height, and `TiledY` the other way round, so a nine-slice made of
+separate images repeats each edge along its side and stretches it across.
+`TexelScale` sizes the tiles along the side alone, and each edge wraps along
+the axis it repeats:
+
+```go
+var (
+	topEdge  = canvas.ImageFromFile("ui/top.png", canvas.ImageOptions{Wrap: canvas.WrapX, Pivot: canvas.PivotTopLeft})
+	leftEdge = canvas.ImageFromFile("ui/left.png", canvas.ImageOptions{Wrap: canvas.WrapY, Pivot: canvas.PivotTopLeft})
+)
+
+// drawEdges draws the top and left edges of box between its corners, each
+// corner units square.
+func drawEdges(list canvas.CommandList, box m.Rect, corner float32) {
+	list.DrawSprite(canvas.Sprite{Image: topEdge, Size: m.Vec2{X: box.Width - 2*corner, Y: corner}, DrawMode: canvas.TiledX, Transform: m.Translation2x3(box.X+corner, box.Y), Layer: layerUI})
+	list.DrawSprite(canvas.Sprite{Image: leftEdge, Size: m.Vec2{X: corner, Y: box.Height - 2*corner}, DrawMode: canvas.TiledY, Transform: m.Translation2x3(box.X, box.Y+corner), Layer: layerUI})
+}
+```
+
+A caller sizing by an image's slice insets reads them through its `Assets`
+parameter with `ImageSlice`, which reads no file. A negative one is zero, and
+insets meeting past the frame are answered as given:
+
+```go
+// measureCorners answers the size panel's corners take together at
+// texelScale, the least it is drawn at without shrinking them.
+func measureCorners(assets canvas.Assets, texelScale float32) m.Vec2 {
+	insets := assets.ImageSlice(panel)
+	return m.Vec2{X: insets.Left + insets.Right, Y: insets.Top + insets.Bottom}.MulS(texelScale)
+}
+```
 
 ## Converters and distance fields
 

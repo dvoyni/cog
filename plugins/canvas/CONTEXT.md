@@ -61,7 +61,7 @@ An entry that draws a region through a transform about its image's pivot, with a
 _Avoid_: Quad, image, sprite renderer
 
 **Draw mode**:
-How a sprite fills its rectangle with its region: **stretched** over it, **sliced** into nine so its corners keep their size, or **tiled**, repeating the region by wrapping it. A sliced sprite's corners and a tiled sprite's tiles are drawn at one texel scale, the sprite's own.
+How a sprite fills its rectangle with its region: **stretched** over it, **sliced** into nine so its corners keep their size, or **tiled**, repeating the region by wrapping it, along both axes, or along one and stretched across the other. A sliced sprite's corners and a tiled sprite's tiles are drawn at one texel scale, the sprite's own.
 _Avoid_: Image mode, sprite mode, nine-patch
 
 **Tint**:

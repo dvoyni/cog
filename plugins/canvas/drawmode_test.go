@@ -230,6 +230,75 @@ func TestATiledSpriteRepeatsItsImageWithoutSeams(t *testing.T) {
 	}
 }
 
+func TestASpriteTiledAlongOneAxisRepeatsAlongItAndStretchesAcrossTheOther(t *testing.T) {
+	// The tile of 4 texels, red and green over blue and white, is drawn at a
+	// TexelScale of 2, its tiles 8 units along the axis tiled, and 20 units
+	// across the other, where its two halves are 10 each, as a tiled
+	// nine-slice's edge is stretched across: tiled along x, 40 by 20 units,
+	// and tiled along y, 20 by 40. Each of its five tiles is probed where a
+	// tile of 8 units across would show the other half.
+	files := fstest.MapFS{}
+	addSheetsFiles(t, files)
+	imageTiledAlongX := canvas.ImageFromFile(tilePath, canvas.ImageOptions{Wrap: canvas.WrapX, Pivot: canvas.PivotTopLeft})
+	imageTiledAlongY := canvas.ImageFromFile(tilePath, canvas.ImageOptions{Wrap: canvas.WrapY, Pivot: canvas.PivotTopLeft})
+	cornerTiledAlongX := m.Vec2{X: -100, Y: -50}
+	cornerTiledAlongY := m.Vec2{X: 20, Y: -50}
+
+	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+		list.DrawSprite(canvas.Sprite{Image: imageTiledAlongX, Transform: m.Translation2x3(cornerTiledAlongX.X, cornerTiledAlongX.Y), Size: m.Vec2{X: 40, Y: 20}, DrawMode: canvas.TiledX, TexelScale: 2, Filter: canvas.FilterNearest})
+		list.DrawSprite(canvas.Sprite{Image: imageTiledAlongY, Transform: m.Translation2x3(cornerTiledAlongY.X, cornerTiledAlongY.Y), Size: m.Vec2{X: 20, Y: 40}, DrawMode: canvas.TiledY, TexelScale: 2, Filter: canvas.FilterNearest})
+	}, &fileMounter{files: files})
+
+	for tile := range 5 {
+		tileOffset := float32(8 * tile)
+		picture.expect(t, []probe{
+			{"tiled along x, a tile's red, past 8 units down", cornerTiledAlongX.Add(m.Vec2{X: tileOffset + 2, Y: 6}), opaqueRed},
+			{"tiled along x, a tile's green", cornerTiledAlongX.Add(m.Vec2{X: tileOffset + 6, Y: 6}), opaqueGreen},
+			{"tiled along x, a tile's blue", cornerTiledAlongX.Add(m.Vec2{X: tileOffset + 2, Y: 18}), opaqueBlue},
+			{"tiled along x, a tile's white", cornerTiledAlongX.Add(m.Vec2{X: tileOffset + 6, Y: 18}), opaqueWhite},
+			{"tiled along y, a tile's red, past 8 units right", cornerTiledAlongY.Add(m.Vec2{X: 6, Y: tileOffset + 2}), opaqueRed},
+			{"tiled along y, a tile's blue", cornerTiledAlongY.Add(m.Vec2{X: 6, Y: tileOffset + 6}), opaqueBlue},
+			{"tiled along y, a tile's green", cornerTiledAlongY.Add(m.Vec2{X: 18, Y: tileOffset + 2}), opaqueGreen},
+			{"tiled along y, a tile's white", cornerTiledAlongY.Add(m.Vec2{X: 18, Y: tileOffset + 6}), opaqueWhite},
+		})
+	}
+}
+
+func TestASpriteTiledAlongOneAxisNeverWrapsAcrossTheOtherAtItsEdges(t *testing.T) {
+	// A camera of 4 samples shades a pixel its sprite's edge crosses at the
+	// pixel's centre, which may lie past the edge. The tile, its blue the
+	// bottom half's alone, is drawn tiled along x and turned, so its top
+	// and bottom edges cross pixels at every offset: no pixel of its upper
+	// part may read the bottom half, nor of its lower part the top.
+	files := fstest.MapFS{}
+	addSheetsFiles(t, files)
+	tile := canvas.ImageFromFile(tilePath, canvas.ImageOptions{Wrap: canvas.WrapX})
+	const halfWidth = float32(60)
+	const halfHeight = float32(10)
+	transform := m.Rotation2x3(0.3)
+
+	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+		list.SetCamera(canvas.Camera{Clear: true, ClearColor: m.Black, SampleCount: 4})
+		list.DrawSprite(canvas.Sprite{Image: tile, Transform: transform, Size: m.Vec2{X: 2 * halfWidth, Y: 2 * halfHeight}, DrawMode: canvas.TiledX, TexelScale: 2, Filter: canvas.FilterNearest})
+	}, &fileMounter{files: files})
+
+	inverse, _ := transform.Inverse()
+	bounds := picture.picture.Bounds()
+	for y := range bounds.Dy() {
+		for x := range bounds.Dx() {
+			centre := m.Vec2{X: float32(x) + 0.5, Y: float32(y) + 0.5}.MulS(1 / picture.pixelsPerPoint).Sub(m.Vec2{X: pictureWidth / 2, Y: pictureHeight / 2})
+			localPoint := inverse.TransformPoint(centre)
+			shown := picture.picture.NRGBAAt(x, y)
+			if localPoint.Y < -halfHeight/2 && shown.B != 0 {
+				t.Fatalf("the pixel at %d, %d, above the sprite's middle, is %v, which reads its bottom half", x, y, shown)
+			}
+			if localPoint.Y > halfHeight/2 && shown.B < max(shown.R, shown.G) {
+				t.Fatalf("the pixel at %d, %d, below the sprite's middle, is %v, which reads its top half", x, y, shown)
+			}
+		}
+	}
+}
+
 func TestImagesOfOneRenderTextureWrappingApartAreBatchedApartTheirSamplersRepeatingAlongTheirAxes(t *testing.T) {
 	// Images of one render texture, plain, wrapping along x and wrapping
 	// along y, are drawn one after another from the same view, and each

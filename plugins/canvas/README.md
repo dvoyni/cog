@@ -20,7 +20,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
 - **Auto-atlasing.** An image named by path loads at its first draw and is
   packed into an atlas with gutters and mips that never mix neighbours; a full
   atlas grows, then evicts the images drawn least lately. Sheets, source
-  rectangles, wrapped, sliced and tiled sprites, render textures drawn as
+  rectangles, wrapped and sliced sprites, sprites tiled along both axes or one, render textures drawn as
   sprites, and converters and distance fields, each converter naming the
   format of its own atlas, which equal converters' images share.
 - **A public atlas.** The `atlas` package packs images of one format into the
@@ -60,7 +60,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
   after its `Ready` and joins them into the out dependency it returns.
 - Two **task parameters**: **`CommandList`**, each task's own, records entries
   and sets cameras, and **`Assets`** reaches materials, preloads, unloads,
-  image sizes, hot reload and inspections. Two **resources**:
+  image sizes and slice insets, hot reload and inspections. Two **resources**:
   **`FontLibrary`**, whose writing side `ElevateFontLibrary` answers, holds
   the font sets and lays text out, and **`Targets`** each target as it was
   last drawn.

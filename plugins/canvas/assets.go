@@ -139,6 +139,21 @@ func (a Assets) ImageSize(image Image) (m.Vec2, bool) {
 	return frameRect.Size().Float(), withinFile
 }
 
+// ImageSlice answers image's slice insets, its ImageOptions.Slice, in texels
+// of each frame, a negative one zero, as a Sliced sprite takes it, so a
+// caller can size by a panel's corners, each its inset's texels times the
+// sprite's TexelScale. It reads no file: an image given no Slice, the zero
+// Image among them, answers zero insets. Insets meeting past the frame are
+// answered as given, though a Sliced sprite shrinks them, which a caller
+// tells by ImageSize.
+func (a Assets) ImageSlice(image Image) Insets {
+	if image == (Image{}) {
+		return Insets{}
+	}
+	insets := imageNames.findKey(image).options.Slice
+	return Insets{Left: max(insets.Left, 0), Top: max(insets.Top, 0), Right: max(insets.Right, 0), Bottom: max(insets.Bottom, 0)}
+}
+
 // MakeMaterial makes a 2D material of descriptor and answers it: canvas
 // acquires its shader and makes the render materials underneath, which its
 // user never holds, one of its vertex stage and one of canvas's mesh vertex
