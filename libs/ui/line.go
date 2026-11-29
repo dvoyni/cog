@@ -6,7 +6,8 @@ import (
 )
 
 // line is what the children of a horizontal or vertical element are sized in
-// along its main axis. A tree has one, which each such element fills in turn.
+// along its main axis, and a grid's columns or rows along theirs. A tree has
+// one, which each such element fills in turn.
 type line struct {
 	items []lineItem
 	// lostFractions is what roundSizes ranks the items in.
@@ -27,6 +28,44 @@ func (line *line) fit(room float32) {
 		line.shrink(usedRoom - room)
 	}
 	line.roundSizes()
+}
+
+// fitTracks changes the sizes of the items, a grid's columns or rows, so that
+// with gap between one and the next they fill room, as far as their minimums
+// let them, makes them whole and finds where each starts. Room to spare is added
+// by their sizes, in equal shares where none has any, and a shortfall is taken
+// from each by its room above its minimum.
+func (line *line) fitTracks(room, gap float32) {
+	room -= gap * float32(len(line.items)-1)
+	var usedRoom float32
+	for _, item := range line.items {
+		usedRoom += item.size
+	}
+	switch {
+	case usedRoom < room:
+		for index := range line.items {
+			item := &line.items[index]
+			item.weight = item.size
+			if usedRoom == 0 {
+				item.weight = 1
+			}
+			item.limit = float32(math.Inf(1))
+		}
+		line.moveTowardsLimits(room - usedRoom)
+	case usedRoom > room:
+		for index := range line.items {
+			item := &line.items[index]
+			item.weight = item.size - item.minimum
+			item.limit = item.minimum
+		}
+		line.moveTowardsLimits(usedRoom - room)
+	}
+	line.roundSizes()
+	var offset float32
+	for index := range line.items {
+		line.items[index].offset = offset
+		offset += line.items[index].size + gap
+	}
 }
 
 // stretch splits spare room among the items by their stretch weights, none past
@@ -170,10 +209,13 @@ func (line *line) roundSizes() {
 }
 
 // lineItem is one child of a line: the length it has, what it is held within
-// and the weights it stretches and shrinks by.
+// and the weights it stretches and shrinks by. For a grid it is one column or
+// row, with its size, its minimum and where it starts.
 type lineItem struct {
 	size, minimum, maximum      float32
 	stretchWeight, shrinkWeight float32
+	// offset is how far into the content box a grid's column or row starts.
+	offset float32
 
 	// weight and limit are what moveTowardsLimits shares an amount by.
 	weight, limit float32

@@ -448,6 +448,7 @@ var everyContainer = []struct {
 	{"horizontal", (*tree).Horizontal},
 	{"vertical", (*tree).Vertical},
 	{"overlay", (*tree).Overlay},
+	{"grid", (*tree).Grid},
 }
 
 func TestAnElementThatIgnoresLayoutIsNeitherStretchedNorShrunk(t *testing.T) {
@@ -480,8 +481,8 @@ func TestARootThatIgnoresLayoutIsNeitherStretchedNorShrunkIntoTheScreen(t *testi
 	expectRect(t, tree, 3, screen)
 }
 
-// v1's TestIgnoreLayoutChildResolvesAgainstPaddedParentRect, without the grid,
-// and with a second child at the far corner.
+// v1's TestIgnoreLayoutChildResolvesAgainstPaddedParentRect, with a second child
+// at the far corner.
 func TestAnElementThatIgnoresLayoutIsPlacedInItsParentsWholeBox(t *testing.T) {
 	for _, test := range everyContainer {
 		t.Run(test.name, func(t *testing.T) {

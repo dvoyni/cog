@@ -90,10 +90,35 @@ func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[
 	return tree.declare(layoutVertical).Children(children...)
 }
 
+// Grid declares an element that places each child in a cell of its columns and
+// rows, GapX apart along X and GapY along Y. Columns fills it row by row and
+// Rows column by column, and with neither it has one column. With both, a child
+// past the last cell has none: it is not laid out, nor is anything inside it, so
+// Rect finds none of them. A child that ignores layout takes no cell, and the
+// zero Element, as an empty child, takes one.
+//
+// A column is as wide as the widest of the children in it, and a row as tall as
+// the tallest. A grid wider than its columns and gaps adds the room to spare to
+// each by that width, in equal shares where no column has one, and a narrower
+// one takes from each by its room above its minimum, the largest minimum of its
+// children. So a column whose children have no width of their own, as spacers
+// and shares have none, gets none while another holds something. Rows follow the
+// same rule. A grid's own minimum is the sum of its columns' or rows' with the
+// gaps, and the columns and rows set on it are there, with their gaps, however
+// few its children.
+//
+// A child is sized and aligned in its cell as an overlay's child is in its
+// content box, edges and pivots aside, which do nothing here. Its shares are of
+// the cell, and do not count while the grid is sized. A grid has no baseline but
+// its visual's.
+func (tree *Tree[I, M, D, T]) Grid(children ...Element[I, M, D, T]) Element[I, M, D, T] {
+	return tree.declare(layoutGrid).Children(children...)
+}
+
 // Spacer declares an element that holds room among its siblings. It stretches
 // on both axes, with a weight of 1: along a horizontal or vertical it takes
-// what is to spare, beyond a size set on it, and across, it fills its parent
-// where no size is set.
+// what is to spare, beyond a size set on it, and across, it fills its parent,
+// or its cell in a grid, where no size is set.
 func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
 	return tree.declare(layoutNone).StretchX(1).StretchY(1)
 }
@@ -146,6 +171,9 @@ func (tree *Tree[I, M, D, T]) Reset() {
 // children at once, a vertical along its height, and every other parent child
 // by child. Every size is a whole number: what is set is rounded up, as a share
 // is, and the sizes along a horizontal or vertical are rounded together.
+//
+// A grid fits its columns and rows into its content box first, rounded together
+// too, and then sizes each child on its own in its cell, as Grid says.
 func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
 	tree.measurer = measurer
 	defer func() { tree.measurer = *new(M) }()
@@ -193,7 +221,7 @@ func (tree *Tree[I, M, D, T]) Measure(element Element[I, M, D, T], available m.V
 // the first in the tree, whatever order the calls that made them ran in: roots
 // in the order they were added, a parent before its children, children in their
 // order. An element no LayOut has reached since it was declared, as one of no
-// root, has no rectangle.
+// root or one a grid has no cell for, has no rectangle.
 func (tree *Tree[I, M, D, T]) Rect(id I) (m.Rect, bool) {
 	for _, root := range tree.roots {
 		if found := root.find(id); found != nil {
