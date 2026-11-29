@@ -6,9 +6,10 @@ import "fmt"
 // axis, and how that room is spread among them. A parent sets it on each axis
 // with ChildrenAlignmentX and ChildrenAlignmentY, and a child's AlignX and
 // AlignY override it across the parent's main axis. A parent with no main axis,
-// as an overlay has none, aligns along both axes as across one. So does the
-// screen for its roots, and every parent for a child that ignores layout. An
-// edge or a pivot that places an element along an axis does so instead.
+// as an overlay and a grid have none, aligns along both axes as across one, a
+// grid each child in its cell. So does the screen for its roots, and every
+// parent for a child that ignores layout. An edge or a pivot that places an
+// element along an axis does so instead.
 //
 // What has no room to spare lies at the start. An element that ignores layout is
 // the exception: it is centred or put at the end of its parent even where it is

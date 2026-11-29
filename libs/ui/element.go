@@ -33,9 +33,9 @@ func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
 
 // Children adds children after those the element has, in their order. A
 // horizontal element places them from left to right, a vertical one from top to
-// bottom, and any other each at the top left of its content box, where their
-// edges, pivots and alignment do not say otherwise. A child that ignores layout
-// takes no place among them.
+// bottom, a grid each in a cell, and any other each at the top left of its
+// content box, where their edges, pivots and alignment do not say otherwise. A
+// child that ignores layout takes no place among them.
 //
 // Each child takes its one place: one that has a parent or is a root panics, as
 // do one of another tree, one from before the tree's last Reset, the element
@@ -84,9 +84,10 @@ func (element Element[I, M, D, T]) IgnoreVisualSize() Element[I, M, D, T] {
 // width is: one set on the element, one two opposite edges give it, or the room
 // it is stretched to across, where the room's height is known so in turn. A
 // height that comes from what its siblings hold, or is changed once the widths
-// are final, leaves the width as it was. With both set, they win, and a length
-// two opposite edges give counts as set. An author's AspectRatio beats this
-// one.
+// are final, leaves the width as it was. A grid's cell has no height known
+// before widths, so a width follows neither a stretch to it nor a share of it.
+// With both set, they win, and a length two opposite edges give counts as set.
+// An author's AspectRatio beats this one.
 func (element Element[I, M, D, T]) PreserveAspectRatio() Element[I, M, D, T] {
 	element.requireCurrent().preservesAspectRatio = true
 	return element
@@ -106,7 +107,7 @@ func (element Element[I, M, D, T]) AspectRatio(ratio float32) Element[I, M, D, T
 
 // Width sets the element's width, in the screen's units, its padding included,
 // in place of the one its visual and children give. It is rounded up to a whole
-// number, and one below zero is zero.
+// pixel, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinWidth and MaxWidth, but
 // the element can still end up another width: WidthRel replaces it once the
@@ -114,9 +115,9 @@ func (element Element[I, M, D, T]) AspectRatio(ratio float32) Element[I, M, D, T
 // parent, and StretchX grows it along a horizontal.
 //
 // Without one the element is as wide as the larger of what its visual asks for
-// and what its children give, side by side with their gaps in a horizontal and
-// the widest of them in any other element, with its left and right padding,
-// unless a ratio it keeps gives the width.
+// and what its children give, side by side with their gaps in a horizontal, its
+// columns with theirs in a grid and the widest of them in any other element,
+// with its left and right padding, unless a ratio it keeps gives the width.
 func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorSize[axisX].exact = m.Some(value)
 	return element
@@ -124,7 +125,7 @@ func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 
 // Height sets the element's height, in the screen's units, its padding
 // included, in place of the one its visual and children give. It is rounded up
-// to a whole number, and one below zero is zero.
+// to a whole pixel, and one below zero is zero.
 //
 // The element's parent is sized from it, held within MinHeight and MaxHeight,
 // but the element can still end up another height: HeightRel replaces it once
@@ -132,9 +133,9 @@ func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 // its parent, and StretchY grows it along a vertical.
 //
 // Without one the element is as tall as the larger of what its visual asks for
-// and what its children give, one under another with their gaps in a vertical
-// and the tallest of them in any other element, with its top and bottom padding,
-// unless a ratio it keeps gives the height.
+// and what its children give, one under another with their gaps in a vertical,
+// its rows with theirs in a grid and the tallest of them in any other element,
+// with its top and bottom padding, unless a ratio it keeps gives the height.
 func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorSize[axisY].exact = m.Some(value)
 	return element
@@ -148,6 +149,10 @@ func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 // width Width set, or else from what the element's visual and children give, and
 // is not sized again. Where the parent's width is itself a number set on it, the share
 // counts while the parent is sized too.
+//
+// A grid's child takes its share of its cell instead. A cell is not known while
+// the grid is sized, so the share never counts then, whatever is set on the
+// grid.
 //
 // Shrinking, on unless ShrinkX turns it off, keeps the element within its
 // parent as it does any other, so a share above 1 is cut to the parent's room
@@ -214,7 +219,8 @@ func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] 
 //
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it: elsewhere the
-// element sizes its parent as though it were not set.
+// element sizes its parent as though it were not set. For a grid's child the
+// share is of its cell, and never counts while the grid is sized.
 func (element Element[I, M, D, T]) MinWidthRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMinimum[axisX].share = m.Some(share)
 	return element
@@ -235,7 +241,8 @@ func (element Element[I, M, D, T]) MinHeightRel(share float32) Element[I, M, D, 
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it, so an element
 // can widen a parent sized from its children past what it is itself then held
-// to.
+// to. For a grid's child the share is of its cell, and never counts while the
+// grid is sized.
 func (element Element[I, M, D, T]) MaxWidthRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMaximum[axisX].share = m.Some(share)
 	return element
@@ -255,9 +262,10 @@ func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, 
 // In a horizontal, the children that stretch split the spare room by their
 // weights, each growing from the width it has, one its author set among them.
 // In any other parent, and for a root, any weight above zero means on, as
-// AlignStretch does: the element fills its parent's content box, or the screen,
-// unless its author set a width, exact or a share, or an edge or a left pivot
-// places it there. It does nothing for an element that ignores layout.
+// AlignStretch does: the element fills its parent's content box, its cell in a
+// grid, or the screen, unless its author set a width, exact or a share, or an
+// edge or a left pivot places it there. It does nothing for an element that
+// ignores layout.
 //
 // Where the parent wraps, a horizontal's children split the spare room of their
 // own line, and a vertical's child fills its column, as Wrap says.
@@ -268,10 +276,10 @@ func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] 
 
 // StretchY lets the element grow along the Y axis, as StretchX does along the X
 // axis: a vertical's children split its spare room by their weights, and in any
-// other parent a weight above zero fills it, unless the author set a height or
-// an edge or a top pivot places the element there. A horizontal's child with a
-// weight above zero does not sit on its baseline. It does nothing for an element
-// that ignores layout.
+// other parent a weight above zero fills it, or the element's cell in a grid,
+// unless the author set a height or an edge or a top pivot places the element
+// there. A horizontal's child with a weight above zero does not sit on its
+// baseline. It does nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().stretchWeight[axisY] = weight
 	return element
@@ -286,9 +294,9 @@ func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] 
 // A horizontal takes what its children are too wide by from the largest first,
 // until it matches the next, and so on, none below its minimum; weights split
 // only what is taken from equal ones. In any other parent, and for a root, the
-// element is kept within its parent's content box, or the screen, down to its
-// minimum. A width two opposite edges give is not shrunk, and it does nothing
-// for an element that ignores layout.
+// element is kept within its parent's content box, its cell in a grid, or the
+// screen, down to its minimum. A width two opposite edges give is not shrunk,
+// and it does nothing for an element that ignores layout.
 //
 // Where the parent wraps, a horizontal takes from the children of one line at a
 // time, and a vertical's child is kept within its column, as Wrap says.
@@ -299,9 +307,9 @@ func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
 
 // ShrinkY sets how the element gives way along the Y axis, as ShrinkX does
 // along the X axis: a vertical takes what its children are too tall by from the
-// largest first, and any other parent keeps the element within itself. A height
-// two opposite edges give is not shrunk, and it does nothing for an element that
-// ignores layout.
+// largest first, and any other parent keeps the element within itself, a grid
+// within its cell. A height two opposite edges give is not shrunk, and it does
+// nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) ShrinkY(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().shrinkWeight[axisY] = weight
 	return element
@@ -320,7 +328,7 @@ func (element Element[I, M, D, T]) IgnoreChildrenSize() Element[I, M, D, T] {
 // side, in one to four values: one for all sides; top and bottom, then left and
 // right; top, left and right, then bottom; or top, right, bottom and left. Any
 // other number of values panics. A side's padding is rounded up to a whole
-// number, and one below zero is zero, whichever call set it. A side's relative
+// pixel, and one below zero is zero, whichever call set it. A side's relative
 // padding, as PaddingRel sets, replaces it once the element is sized.
 func (element Element[I, M, D, T]) Padding(values ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
@@ -402,16 +410,18 @@ func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D
 }
 
 // GapX sets the room a horizontal element leaves between one child and the
-// next, rounded up to a whole number. It may be negative. GapXRel replaces it
-// once the element is sized. A wrapping vertical leaves it between its columns.
+// next, and a grid between one column and the next, rounded up to a whole
+// pixel. It may be negative. GapXRel replaces it once the element is sized. A
+// wrapping vertical leaves it between its columns.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisX].exact = m.Some(value)
 	return element
 }
 
 // GapY sets the room a vertical element leaves between one child and the next,
-// rounded up to a whole number. It may be negative. GapYRel replaces it once
-// the element is sized. A wrapping horizontal leaves it between its lines.
+// and a grid between one row and the next, rounded up to a whole pixel. It may
+// be negative. GapYRel replaces it once the element is sized. A wrapping
+// horizontal leaves it between its lines.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY].exact = m.Some(value)
 	return element
@@ -427,8 +437,9 @@ func (element Element[I, M, D, T]) GapXRel(share float32) Element[I, M, D, T] {
 	return element
 }
 
-// GapYRel sets the room between one child and the next of a vertical element as
-// a share of the height of its content box, as GapXRel does a horizontal's.
+// GapYRel sets the room between one child and the next of a vertical element,
+// or between a grid's rows, as a share of the height of its content box, as
+// GapXRel does along X.
 func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY].share = m.Some(share)
 	return element
@@ -436,7 +447,7 @@ func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 
 // Wrap makes a horizontal or vertical element break its children into lines,
 // each as many of them as fit along it with their gaps, and one at least. It
-// does nothing for any other element.
+// does nothing for any other element, a grid among them.
 //
 // Along the element each line stretches, shrinks and aligns its own children.
 // Across it, each is a room of its own, as long as the longest in it, even where
@@ -451,16 +462,34 @@ func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 // never made shorter, so under a height set too small for them they stick out.
 //
 // A vertical breaks into columns only where its height is set: by Height, or by
-// HeightRel of a size that is itself set, as the screen's is, within the minimum
-// and maximum set. A height two edges or stretching give does not count, nor
-// does a maximum alone, and it then lays out as it would without Wrap. Its
-// columns are broken before any width is known, by the heights its children
-// would have with nothing wrapped and at the height set, and not again: a text
-// that narrows and grows taller, or a vertical its parent makes shorter, can
-// leave a column running past the bottom. Columns too wide together narrow,
-// each by its room above its minimum.
+// HeightRel of a size that is itself set, as the screen's is and a grid's cell
+// is not, within the minimum and maximum set. A height two edges or stretching
+// give does not count, nor does a maximum alone, and it then lays out as it
+// would without Wrap. Its columns are broken before any width is known, by the
+// heights its children would have with nothing wrapped and at the height set,
+// and not again: a text that narrows and grows taller, or a vertical its parent
+// makes shorter, can leave a column running past the bottom. Columns too wide
+// together narrow, each by its room above its minimum.
 func (element Element[I, M, D, T]) Wrap() Element[I, M, D, T] {
 	element.requireCurrent().wraps = true
+	return element
+}
+
+// Columns gives a grid count columns, which its children fill row by row, in as
+// many rows as they take. With Rows set too it has that many of each, filled row
+// by row, and a child past them has no cell: it is not laid out, so nothing
+// draws or clicks it. A count below one is one. It does nothing on an element
+// that is no grid.
+func (element Element[I, M, D, T]) Columns(count int) Element[I, M, D, T] {
+	element.requireCurrent().authorTrackCount[axisX] = max(count, 1)
+	return element
+}
+
+// Rows gives a grid count rows, which its children fill column by column, in as
+// many columns as they take, or, with Columns set too, as Columns says. A count
+// below one is one. It does nothing on an element that is no grid.
+func (element Element[I, M, D, T]) Rows(count int) Element[I, M, D, T] {
+	element.requireCurrent().authorTrackCount[axisY] = max(count, 1)
 	return element
 }
 
@@ -469,8 +498,8 @@ func (element Element[I, M, D, T]) Wrap() Element[I, M, D, T] {
 // negative.
 //
 // Edges place a root, a child of an overlay or of any element that is neither a
-// horizontal nor a vertical, and, against the parent's whole box, a child that
-// ignores layout. On any other child of a horizontal or vertical they do
+// horizontal, a vertical nor a grid, and, against the parent's whole box, a
+// child that ignores layout. On any other child of one of those three they do
 // nothing.
 //
 // An edge decides its axis: alignment does not place the element there, and
@@ -551,7 +580,8 @@ func (element Element[I, M, D, T]) BottomRel(share float32) Element[I, M, D, T] 
 // Beside a Right edge alone it does nothing. With Left and Right both, each
 // pivot lies at its edge, so the width is the room between them and the two
 // pivots. A pivot counts nothing in a parent's size, and, as an edge, does
-// nothing on a child of a horizontal or vertical that does not ignore layout.
+// nothing on a child of a horizontal, vertical or grid that does not ignore
+// layout.
 func (element Element[I, M, D, T]) PivotLeft(value float32) Element[I, M, D, T] {
 	element.requireCurrent().placement[axisX].pivot[0].exact = m.Some(value)
 	return element
@@ -612,7 +642,7 @@ func (element Element[I, M, D, T]) PivotBottomRel(share float32) Element[I, M, D
 // TopRel(0) and BottomRel(0) do, so the element covers its parent's content box,
 // the parent's whole box where it ignores layout, or the screen for a root. On
 // an axis with a size set it keeps that size. It does nothing on a child of a
-// horizontal or vertical that does not ignore layout.
+// horizontal, vertical or grid that does not ignore layout.
 //
 // A parent sized from its children takes nothing from a filling child but the
 // minimum set on it: use WidthRel(1) and HeightRel(1) for a child whose content
@@ -640,12 +670,62 @@ func (element Element[I, M, D, T]) IgnoreLayout() Element[I, M, D, T] {
 	return element
 }
 
+// Layer puts the element, and everything inside it that sets no layer of its
+// own, offset layers above the layer its root was added on, below it where
+// offset is negative. It counts from the root's layer however deep the element
+// lies, not from its parent's. It orders what is drawn, and nothing of layout:
+// a higher layer lies over a lower one, and within a layer an element later in
+// the tree over an earlier one.
+func (element Element[I, M, D, T]) Layer(offset int32) Element[I, M, D, T] {
+	element.requireCurrent().layerOffset = m.Some(offset)
+	return element
+}
+
+// IgnoreClip frees the element of the clips of the elements around it: it is
+// cut to the screen alone, wherever it sticks out of them. What is inside it is
+// cut to it again.
+func (element Element[I, M, D, T]) IgnoreClip() Element[I, M, D, T] {
+	element.requireCurrent().ignoresClip = true
+	return element
+}
+
+// WithFloating hangs floating on anchor, as a tooltip, a dropdown or a badge
+// hangs, and answers anchor, so the anchor stays where it was declared, as it
+// was. floating becomes the anchor's next child, with IgnoreLayout and
+// IgnoreClip: it takes no place among the anchor's children and gives the anchor
+// no size, it is placed against the anchor's whole box by its edges and
+// alignment, and it shows past the anchor. floating takes its one place, as any
+// child does, and the zero Element panics, as it does under the two setters: to
+// hang nothing, make no call.
+//
+// It lies over what the anchor holds by then, and under children the anchor is
+// given afterwards: Layer lifts it over what lies around.
+func WithFloating[I comparable, M, D, T any](
+	anchor, floating Element[I, M, D, T],
+) Element[I, M, D, T] {
+	return anchor.Children(floating.IgnoreLayout().IgnoreClip())
+}
+
+// StayOnScreen slides the element back onto the screen once it is placed,
+// without resizing it, and what it holds with it. One longer than the screen on
+// an axis lies at the screen's start there and runs past its end. It is
+// IgnoreLayout too, so that no sibling is placed by where the element was before
+// it was slid: nothing stretches or shrinks it. It is no IgnoreClip: what is
+// slid is still cut by what holds it.
+func (element Element[I, M, D, T]) StayOnScreen() Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	declared.ignoresLayout = true
+	declared.staysOnScreen = true
+	return element
+}
+
 // AlignX sets where the element sits along the X axis in the room its parent
 // has to spare there, in place of the parent's ChildrenAlignmentX: across a
-// vertical, in an overlay, and on the screen for a root. Along a horizontal it
-// is ignored, the horizontal's own alignment spreading the whole line. For an
-// element that ignores layout it applies in any parent, in the parent's whole
-// box, even one smaller than the element, and AlignStretch does nothing there.
+// vertical, in an overlay or a grid's cell, and on the screen for a root. Along
+// a horizontal it is ignored, the horizontal's own alignment spreading the whole
+// line. For an element that ignores layout it applies in any parent, in the
+// parent's whole box, even one smaller than the element, and AlignStretch does
+// nothing there.
 // Where an edge or a left pivot places the element, it is ignored. An unknown
 // alignment panics.
 //
@@ -670,9 +750,10 @@ func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, 
 // ChildrenAlignmentX sets where the element's children sit along the X axis in
 // the room it has to spare, AlignStart unless set. A horizontal spreads its
 // whole line by it, and any other element aligns each child by it, one with an
-// AlignX of its own aside, or placed by an edge or a left pivot. A child that
-// ignores layout is aligned by it on its own, whatever the element, and even
-// where the child is the larger of the two. An unknown alignment panics.
+// AlignX of its own aside, or placed by an edge or a left pivot. A grid aligns
+// each child in that child's cell. A child that ignores layout is aligned by it
+// on its own, whatever the element, and even where the child is the larger of
+// the two. An unknown alignment panics.
 //
 // A wrapping horizontal spreads each of its lines by it, and a wrapping vertical
 // aligns each child by it within the child's column.

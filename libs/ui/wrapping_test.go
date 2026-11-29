@@ -561,12 +561,95 @@ func TestAWrappingVerticalIsBrokenAnewByEachLayout(t *testing.T) {
 }
 
 // Wrap does nothing for an element that is neither a horizontal nor a vertical.
-func TestAnOverlayDoesNotWrap(t *testing.T) {
+func TestAnOverlayAndAGridDoNotWrap(t *testing.T) {
 	tree := newTree()
-	tree.Add(0, tree.Overlay(declareBox(tree, 1, 40, 10), declareBox(tree, 2, 40, 10)).
-		ID(3).Wrap().Width(50).Height(50))
+	tree.Add(0, tree.Overlay(
+		declareBox(tree, 1, 40, 10),
+		declareBox(tree, 2, 40, 10),
+		tree.NewElement().ID(7).StretchX(1).StretchY(1),
+	).ID(3).Wrap().Width(50).Height(50))
+	tree.Add(0, tree.Grid(
+		declareBox(tree, 4, 40, 10),
+		declareBox(tree, 5, 40, 10),
+		declareBox(tree, 6, 40, 10),
+	).Columns(2).Wrap().Width(100).Height(20).Top(100))
 	tree.LayOut(screen, measurer{})
 
 	expectRect(t, tree, 2, m.Rect{Width: 40, Height: 10})
 	expectRect(t, tree, 3, m.Rect{Width: 50, Height: 50})
+	expectRect(t, tree, 7, m.Rect{Width: 50, Height: 50})
+	expectRect(t, tree, 5, m.Rect{X: 50, Y: 100, Width: 40, Height: 10})
+	expectRect(t, tree, 6, m.Rect{Y: 110, Width: 40, Height: 10})
+}
+
+func TestAWrappingHorizontalInACellBreaksAtTheCellsWidth(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Grid(
+		tree.Horizontal(
+			declareWithMinimum(tree, 1, 40, 10),
+			declareWithMinimum(tree, 2, 40, 10),
+			declareWithMinimum(tree, 3, 40, 10),
+		).ID(4).Wrap(),
+		declareBox(tree, 5, 10, 10),
+	).Columns(1).Width(90))
+	tree.LayOut(screen, measurer{})
+
+	// The column narrows from the row's one line of 120, and the grid's row
+	// grows to hold its two.
+	expectRect(t, tree, 4, m.Rect{Width: 90, Height: 20})
+	expectRect(t, tree, 3, m.Rect{Y: 10, Width: 40, Height: 10})
+	expectRect(t, tree, 5, m.Rect{Y: 20, Width: 10, Height: 10})
+}
+
+// A cell's height is not a set one, so a share of it wraps nothing, even in a
+// grid of a set height.
+func TestAShareOfACellWrapsNoVertical(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Grid(
+		tree.Vertical(declareBox(tree, 1, 10, 60), declareBox(tree, 2, 10, 60)).Wrap().HeightRel(1),
+	).Columns(1).Width(30).Height(100))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 2, m.Rect{Y: 50, Width: 10, Height: 50})
+}
+
+// A grid goes into a line as any child does, and into a column by the height of
+// its rows with their gaps.
+func TestAGridInAWrappingElement(t *testing.T) {
+	declareGrid := func(tree *tree, id gameID) element {
+		return tree.Grid(declareBox(tree, 0, 20, 20), declareBox(tree, 0, 20, 20)).ID(id).Columns(1).GapY(5)
+	}
+	tree := newTree()
+	tree.Add(0, tree.Vertical(declareGrid(tree, 1), declareBox(tree, 2, 10, 20)).Wrap().Height(60))
+	tree.Add(0, tree.Horizontal(declareGrid(tree, 3), declareBox(tree, 4, 40, 10)).Wrap().Width(50).Top(100))
+	tree.LayOut(screen, measurer{})
+
+	// The grid is 45 tall, and 20 more do not fit its column of 60.
+	expectRect(t, tree, 1, m.Rect{Width: 20, Height: 45})
+	expectRect(t, tree, 2, m.Rect{X: 20, Width: 10, Height: 20})
+	expectRect(t, tree, 3, m.Rect{Y: 100, Width: 20, Height: 45})
+	expectRect(t, tree, 4, m.Rect{Y: 145, Width: 40, Height: 10})
+}
+
+// A line is no element and cuts nothing: what sticks out of its column and fits
+// the vertical has no clip, and what a line too many puts outside the element
+// does.
+func TestALineClipsNothingAndItsElementDoes(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		declareBox(tree, 1, 40, 30).ShrinkX(0),
+		declareWithMinimum(tree, 2, 0, 0).Width(80).Height(30),
+	).Wrap().Height(40).Width(100))
+	tree.Add(0, tree.Horizontal(
+		declareBox(tree, 3, 40, 10),
+		declareBox(tree, 4, 40, 10),
+	).Wrap().Width(40).Height(10).Top(100))
+	tree.LayOut(screen, measurer{})
+
+	// The columns of 40 and 80 narrow into 33 and 67.
+	expectRect(t, tree, 1, m.Rect{Width: 40, Height: 30})
+	expectRect(t, tree, 2, m.Rect{X: 33, Width: 67, Height: 30})
+	expectNoClip(t, tree, 1)
+	expectNoClip(t, tree, 3)
+	expectClip(t, tree, 4, m.Rect{Y: 100, Width: 40, Height: 10})
 }

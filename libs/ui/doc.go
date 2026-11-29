@@ -46,13 +46,35 @@
 // child's own AlignX and AlignY across a main axis, place what has room to
 // spare.
 //
-// On a root, and on a child of any element but a horizontal or vertical, the
-// edges Left, Right, Top and Bottom and the pivots beside them place an element
+// A Grid places its children in the cells of its columns and rows: Columns fills
+// it row by row, Rows column by column, and with neither it has one column. With
+// both, a child past the last cell is not laid out. A column is as wide as what
+// is in it, a wider grid adds to each by that width and a narrower one takes
+// from each by its room above its minimum, and rows follow the same rule. A
+// child's shares are of its cell.
+//
+//	tree.Grid(slots...).Columns(4).GapX(2).GapY(2)
+//
+// On a root, and on a child of any element but a horizontal, vertical or grid,
+// the edges Left, Right, Top and Bottom and the pivots beside them place an element
 // instead: an edge decides its axis, one edge never narrows the element, and
 // two opposite edges give it the size between them unless one is set. Fill sets
 // all four to a share of zero. IgnoreLayout takes an element out of its parent's
 // layout and places it so in the parent's whole box, whatever the parent, where
 // it is centred or put at the end even when it is the larger of the two.
+//
+// WithFloating hangs a tooltip, a dropdown or a badge on an anchor without
+// resizing it, and StayOnScreen slides an element back onto the screen. Layer
+// puts an element, with what is inside it, a number of layers from its root's,
+// and within a layer what is later in the tree lies on top. An element cuts its
+// children to its rectangle, but only one that sticks out is cut, so what draws
+// past its own rectangle shows while the rectangle fits; IgnoreClip frees an
+// element of what is around it. Layer, Clip and DrawOrder of a Tree answer what
+// LayOut found of these.
+//
+// Layout works in the screen's framebuffer pixels, SetPixelsPerUnit of them to a
+// unit, and puts everything on whole ones unless SetFloatingPointPosition says
+// otherwise. What it answers is in units.
 //
 // A Visual gives an element the size its look asks for. It is stateless, takes
 // one element's params and needs no registration, so a caller's own is as the
@@ -72,6 +94,6 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far visuals are measured and not drawn, and there are no grids or input:
-// the rest of the design is not built.
+// So far visuals are measured and not drawn, there is no input, and a grid does
+// not choose its own shape: the rest of the design is not built.
 package ui
