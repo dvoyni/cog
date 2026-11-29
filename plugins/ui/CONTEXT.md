@@ -48,6 +48,10 @@ _Avoid_: Row, wrap
 A distance that places an element from one side of its parent. An axis with an edge set is placed by it, not by alignment; one edge never changes the element's size, and two opposite edges give it one.
 _Avoid_: Offset, margin, anchor
 
+**Pivot**:
+The point of an element that an edge places, given as a distance in from that side of the element.
+_Avoid_: Anchor, origin
+
 **Stretch**:
 Making an element larger along an axis, into room its parent has to spare. Off unless asked for.
 _Avoid_: Grow, flex

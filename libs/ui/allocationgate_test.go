@@ -21,7 +21,8 @@ const gateMeasuredRunCount = 10
 // header over a list of rows added in a loop, more of them than it has room
 // for, a footer whose children stretch and shrink into thirds and parts of
 // units, an overlay on another layer, a bar of relative sizes aligned every
-// way, and the zero Element as a child and a root.
+// way, the zero Element as a child and a root, and elements placed by edges and
+// pivots, in an overlay and out of the layout of a row.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -61,12 +62,22 @@ func declareGateScreen(tree *tree) {
 		PaddingTopRel(0.1).PaddingRightRel(0.01).PaddingBottomRel(0.1).PaddingLeftRel(0.01).
 		GapX(2).GapXRel(0.05).ChildrenAlignmentX(ui.AlignSpaceBetween).ChildrenAlignmentY(ui.AlignStretch).
 		AlignX(ui.AlignCenter).AlignY(ui.AlignEnd))
+	tree.Add(1002, tree.Overlay(
+		tree.NewElement().ID(13).Width(20).Height(10).Left(3).Top(4).PivotLeft(2).PivotTop(1),
+		tree.NewElement().ID(14).Right(5).Bottom(6).PivotRight(2).PivotBottom(1),
+		tree.NewElement().ID(15).LeftRel(0.1).RightRel(0.2).TopRel(0.3).BottomRel(0.4).
+			PivotLeftRel(0.1).PivotRightRel(0.2).PivotTopRel(0.3).PivotBottomRel(0.4),
+		tree.Horizontal(
+			tree.NewElement().ID(16).Width(10).Height(10),
+			tree.NewElement().ID(17).Fill().IgnoreLayout(),
+		).Left(1),
+	).Width(100).Height(60))
 }
 
 func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
-	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
 	for row := range gameID(gateRowCount) {
 		ids = append(ids, 100+row)
 	}

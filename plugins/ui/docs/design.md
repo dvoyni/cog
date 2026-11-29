@@ -11,7 +11,9 @@ and sizes them from what they hold, within minimum and maximum, with stretch and
 shrink, from
 [ui: exact sizes from content, minimum, maximum, stretch and shrink](https://github.com/dvoyni/cog/issues/1008),
 and gives them relative sizes and alignment, from
-[ui: relative sizes and alignment](https://github.com/dvoyni/cog/issues/1009);
+[ui: relative sizes and alignment](https://github.com/dvoyni/cog/issues/1009),
+and places them by edges and pivots and out of layout, from
+[ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -297,8 +299,11 @@ leaving it after them.
 - `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set, extra children are neither drawn nor clicked.
 - `Wrap` makes a horizontal or vertical wrap. `Layout` changes an element's arrangement, as in v1.
 - **An edge or alignment:** an edge decides its axis, and alignment places an axis with none, in an overlay too. An element that ignores layout follows the same rule against its parent's whole rectangle, where `AlignStretch` does nothing.
-- **One edge only places:** it never narrows the element, and `StretchX`/`Y` do nothing beside it. **Two opposite edges give the size** unless one is set.
+- **One edge only places:** it never narrows the element, and `StretchX`/`Y` do nothing beside it. The element still shrinks into its parent as it would with no edge, so it can stick out by the edge. **Two opposite edges give the size** unless one is set, within minimum and maximum, and shrinking does not cut it. Beside a set size the left or top edge places.
 - `PivotLeft` or `PivotTop` with no edge places from the start and shifts. Edges and pivots do nothing on a child of a horizontal, vertical or grid. Negative edges and gaps are allowed.
+- **A pivot** is how far in from a side of the element the point lies that the edge of that side places. Its `Rel` form is a share of the element's own size, and one below zero is zero. With two opposite edges each pivot lies at its edge, so the size takes both in. `PivotRight` or `PivotBottom` with no edge on its side does nothing. A place a relative pivot gives rounds down, as a centring offset does.
+- **A parent sized from its children** counts their exact edges around them, a negative one as none, and no pivot.
+- **An element that ignores layout** takes no place in a line, no gap and no part in its parent's sizes. Every share it takes of its parent is of the whole rectangle, and it is neither stretched nor shrunk, a root too.
 - A root is placed on the screen the way an overlay places a child.
 - **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form, another count of values panicking, and padding below zero is zero, as v1's was. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it. Padding and gap are shares of the element's own size, edges of its parent's.
 - **Wrapping:** a wrapping horizontal is sized as one line for its parent, then wraps at its final width and grows taller, each line stretching and aligning its own children, lines stacking from the start. A wrapping vertical needs its height before widths, so it wraps only when its height is set in pixels.

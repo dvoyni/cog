@@ -55,13 +55,14 @@ func NewTree[I comparable, M, D, T any](elementCount int) *Tree[I, M, D, T] {
 
 // NewElement declares an empty element, to be set up by its setters. Its
 // children, if given any, each lie at the top left of its content box unless
-// aligned otherwise.
+// placed or aligned otherwise.
 func (tree *Tree[I, M, D, T]) NewElement() Element[I, M, D, T] {
 	return tree.declare(layoutNone)
 }
 
 // Overlay declares an element whose children each lie at the top left of its
-// content box unless aligned otherwise, a later one over an earlier.
+// content box unless placed by their edges and pivots or aligned otherwise, a
+// later one over an earlier.
 func (tree *Tree[I, M, D, T]) Overlay(children ...Element[I, M, D, T]) Element[I, M, D, T] {
 	return tree.declare(layoutNone).Children(children...)
 }
@@ -110,8 +111,9 @@ func (tree *Tree[I, M, D, T]) Reset() {
 
 // LayOut gives every root, and every element inside one, its rectangle on
 // screen, in the screen's units: the screen holds a root as an overlay's content
-// box holds a child, so a root lies at its top left unless aligned otherwise, is
-// shrunk to fit it, fills it where it stretches, and takes its shares of it.
+// box holds a child, so a root lies at its top left unless placed by its edges
+// and pivots or aligned otherwise, is shrunk to fit it, fills it where it
+// stretches, and takes its shares of it.
 //
 // An element's size along an axis is the one set on it, or else what its
 // children give, within its minimum and maximum. A parent is sized from its

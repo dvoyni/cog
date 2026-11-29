@@ -64,11 +64,13 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// the one it gives its children.
 	alignment         [2]m.Maybe[Alignment]
 	childrenAlignment [2]Alignment
+	// placement is the edges and pivots set on the element, indexed by axis.
+	placement [2]authoredPlacement
 
-	// containingSize is the length of the parent's content box, or of the screen
-	// for a root, where the parent's size is a number its setters give, which
-	// is known before layout: only there do shares count while the parent is
-	// sized.
+	// containingSize is the length of the parent's content box, of its whole box
+	// for an element that ignores layout, or of the screen for a root, where the
+	// parent's size is a number its setters give, which is known before layout:
+	// only there do shares count while the parent is sized.
 	containingSize [2]m.Maybe[float32]
 	// exactSize is what the element sizes its parent with, and minimumSize the
 	// least it does so with.
@@ -82,6 +84,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	position [2]float32
 
 	layout layout
+	// ignoresLayout is whether the element is out of its parent's layout: it is
+	// sized and placed in the parent's whole box, and is no part of what sizes
+	// the parent or what the parent shares among its children.
+	ignoresLayout bool
 	// ignoresChildrenSize is whether the children give the element no size.
 	ignoresChildrenSize bool
 	// attached is whether it is a child or a root, which it may be only once.
@@ -113,15 +119,20 @@ func (declared *declaredElement[I, M, D, T]) addChild(child *declaredElement[I, 
 func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.Maybe[float32]) {
 	declared.containingSize = containingSize
 	if declared.firstChild != nil {
-		var contentBoxSize [2]m.Maybe[float32]
+		var wholeBoxSize, contentBoxSize [2]m.Maybe[float32]
 		for _, axis := range [2]axis{axisX, axisY} {
-			if size, ok := declared.sizeBeforeLayout(axis).Get(); ok {
+			wholeBoxSize[axis] = declared.sizeBeforeLayout(axis)
+			if size, ok := wholeBoxSize[axis].Get(); ok {
 				start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
 				contentBoxSize[axis] = m.Some(max(size-start-end, 0))
 			}
 		}
 		for child := declared.firstChild; child != nil; child = child.nextSibling {
-			child.measureWidths(contentBoxSize)
+			if child.ignoresLayout {
+				child.measureWidths(wholeBoxSize)
+			} else {
+				child.measureWidths(contentBoxSize)
+			}
 		}
 	}
 	declared.measure(axisX)
@@ -151,22 +162,60 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights() {
 }
 
 // sizeAcross gives declared its length along an axis along which it shares its
-// room with no sibling: a root on the screen, or a child in its parent's
-// content box across the main axis. A share is of that room. Stretching, which
-// AlignStretch asks for too, fills it, unless the author set a size, shrinking
-// keeps declared within it, and its minimum and maximum bound both.
+// room with no sibling: a root on the screen, a child in its parent's content
+// box across the main axis, or one that ignores layout in its parent's whole
+// box. A share is of that room.
+//
+// Two opposite edges give the length between them, unless the author set a
+// size. Otherwise stretching, which AlignStretch asks for too, fills the room,
+// unless the author set a size or an edge or pivot places declared there, and
+// shrinking keeps declared within the room; what ignores layout is neither
+// stretched nor shrunk. Its minimum and maximum bound every length.
 func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32) {
 	authored := declared.authoredSize(axis, m.Some(room))
 	size := authored.Or(declared.exactSize[axis])
-	stretches := declared.stretchWeight[axis] > 0 || declared.alignmentAcross(axis) == AlignStretch
-	if stretches && !authored.Present() {
-		size = max(size, room)
-	}
-	if declared.shrinkWeight[axis] > 0 {
-		size = min(size, room)
+	placement := declared.placementAlong(axis)
+	if between, ok := placement.sizeBetweenEdges(room).Get(); ok && !authored.Present() {
+		size = between
+	} else if !declared.ignoresLayout {
+		isPlacedByEdgeOrPivot := placement.edge[0].isSet() || placement.edge[1].isSet() || placement.pivot[0].isSet()
+		stretches := declared.stretchWeight[axis] > 0 || declared.alignmentAcross(axis) == AlignStretch
+		if stretches && !authored.Present() && !isPlacedByEdgeOrPivot {
+			size = max(size, room)
+		}
+		if declared.shrinkWeight[axis] > 0 {
+			size = min(size, room)
+		}
 	}
 	minimumSize, maximumSize := declared.limits(axis, m.Some(room), authored)
 	declared.size[axis] = m.Clamp(size, minimumSize, maximumSize)
+}
+
+// placementAlong is what declared is placed by along an axis in place of
+// alignment: nothing on a child of a horizontal or vertical element, where
+// edges and pivots do nothing, unless the child ignores layout.
+func (declared *declaredElement[I, M, D, T]) placementAlong(axis axis) authoredPlacement {
+	if declared.parent != nil && declared.parent.layout != layoutNone && !declared.ignoresLayout {
+		return authoredPlacement{}
+	}
+	return declared.placement[axis]
+}
+
+// sizesGivenAcross answers what declared gives, along an axis across which it
+// shares its parent with no sibling, to the size its parent takes from its
+// children and to that size's minimum: its own two, its exact edges around them,
+// one below zero adding nothing, or, where two relative edges give its size,
+// nothing but the minimum its author set.
+func (declared *declaredElement[I, M, D, T]) sizesGivenAcross(axis axis) (size, minimumSize float32) {
+	placement := declared.placementAlong(axis)
+	hasTwoRelativeEdges := placement.edge[0].share.Present() && placement.edge[1].share.Present()
+	if hasTwoRelativeEdges && !declared.authorSize[axis].isSet() {
+		authoredMinimum, _ := declared.authoredLimits(axis, declared.containingSize[axis])
+		return authoredMinimum.Or(0), authoredMinimum.Or(0)
+	}
+	start := max(placement.edge[0].resolve(m.Maybe[float32]{}).Or(0), 0)
+	end := max(placement.edge[1].resolve(m.Maybe[float32]{}).Or(0), 0)
+	return declared.exactSize[axis] + start + end, declared.minimumSize[axis] + start + end
 }
 
 // alignmentAcross is how declared sits along an axis along which it shares its
@@ -187,12 +236,25 @@ func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignmen
 }
 
 // offsetAcross is how far from the start of a room declared lies, its length
-// being final, along an axis along which it shares the room with no sibling.
-// With no room to spare it lies at the start.
+// being final, along an axis along which it shares the room with no sibling: by
+// its edges and pivots, or else by its alignment. Aligned with no room to spare
+// it lies at the start.
 func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float32) float32 {
+	if offset, ok := declared.placementAlong(axis).offsetIn(room, declared.size[axis]).Get(); ok {
+		return offset
+	}
 	// Across, an element lies as a line of one would.
 	leadingRoom, _ := declared.alignmentAcross(axis).spreadRoom(max(room-declared.size[axis], 0), 1)
 	return roundDown(leadingRoom)
+}
+
+// skipOutOfLayout answers declared, or the first sibling after it that does not
+// ignore layout, or nil where there is none, declared being nil too.
+func (declared *declaredElement[I, M, D, T]) skipOutOfLayout() *declaredElement[I, M, D, T] {
+	for declared != nil && declared.ignoresLayout {
+		declared = declared.nextSibling
+	}
+	return declared
 }
 
 // find answers the first of declared and everything inside it, in the tree's
@@ -226,13 +288,14 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	if !declared.ignoresChildrenSize {
 		isMainAxis := declared.isMainAxis(axis)
 		childCount := 0
-		for child := declared.firstChild; child != nil; child = child.nextSibling {
+		for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 			if isMainAxis {
 				contentSize += child.exactSize[axis]
 				contentMinimumSize += child.minimumSize[axis]
 			} else {
-				contentSize = max(contentSize, child.exactSize[axis])
-				contentMinimumSize = max(contentMinimumSize, child.minimumSize[axis])
+				size, minimumSize := child.sizesGivenAcross(axis)
+				contentSize = max(contentSize, size)
+				contentMinimumSize = max(contentMinimumSize, minimumSize)
 			}
 			childCount++
 		}
@@ -329,11 +392,18 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 	}
 	start, end := declared.paddingAlong(axis, m.Some(declared.size[axis]))
 	room := max(declared.size[axis]-start-end, 0)
+	// What ignores layout is sized in the whole box, however the rest are laid
+	// out.
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if child.ignoresLayout {
+			child.sizeAcross(axis, declared.size[axis])
+		}
+	}
 	if declared.isMainAxis(axis) {
 		declared.sizeLine(axis, room)
 		return
 	}
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		child.sizeAcross(axis, room)
 	}
 }
@@ -343,7 +413,7 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
 	line := &declared.tree.line
 	line.items = line.items[:0]
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		// A share along a line stays unrounded: the line rounds its sizes
 		// together.
 		authored := child.authorSize[axis].resolve(m.Some(room))
@@ -365,14 +435,15 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
 	}
 	line.fit(room - declared.gapAt(axis, m.Some(room))*float32(max(len(line.items)-1, 0)))
 	index := 0
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		child.size[axis] = line.items[index].size
 		index++
 	}
 }
 
 // placeChildren puts each child at its place along an axis in declared's content
-// box, the sizes of both being final.
+// box, or in its whole box one that ignores layout, the sizes of both being
+// final.
 func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 	if declared.firstChild == nil {
 		return
@@ -380,11 +451,16 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
 	start := declared.position[axis] + paddingStart
 	room := max(declared.size[axis]-paddingStart-paddingEnd, 0)
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if child.ignoresLayout {
+			child.position[axis] = declared.position[axis] + child.offsetAcross(axis, declared.size[axis])
+		}
+	}
 	if declared.isMainAxis(axis) {
 		declared.placeLine(axis, start, room)
 		return
 	}
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		child.position[axis] = start + child.offsetAcross(axis, room)
 	}
 }
@@ -396,17 +472,17 @@ func (declared *declaredElement[I, M, D, T]) placeLine(axis axis, start, room fl
 	gap := declared.gapAt(axis, m.Some(room))
 	var usedRoom float32
 	childCount := 0
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		usedRoom += child.size[axis]
 		childCount++
 	}
-	usedRoom += gap * float32(childCount-1)
+	usedRoom += gap * float32(max(childCount-1, 0))
 	freeRoom := max(room-usedRoom, 0)
 	leadingRoom, roomBetween := declared.childrenAlignment[axis].spreadRoom(freeRoom, childCount)
 
 	position := start
 	index := 0
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		// What is spread is rounded down as a whole at each child, so the room
 		// is split into whole units that add up to it.
 		child.position[axis] = position + roundDown(leadingRoom+float32(index)*roomBetween)
