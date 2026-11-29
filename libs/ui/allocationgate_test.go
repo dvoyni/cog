@@ -24,7 +24,7 @@ const gateMeasuredRunCount = 10
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, and what
-// declareGateVisuals and declareGateGrids declare.
+// declareGateVisuals, declareGateGrids and declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -85,6 +85,35 @@ func declareGateScreen(tree *tree) {
 	).Width(50).Height(40))
 	tree.Add(1003, declareGateVisuals(tree))
 	tree.Add(1004, declareGateGrids(tree))
+	tree.Add(1005, declareGateWrapping(tree))
+}
+
+// gateTagCount is how many elements each of the gate's wrapping elements has,
+// enough to break into more lines than a tree's line starts with room for.
+const gateTagCount = 100
+
+// gateWrappingIDs are the IDs of what declareGateWrapping declares.
+var gateWrappingIDs = []gameID{600, 601}
+
+// declareGateWrapping declares a wrapping horizontal on baselines, its tags'
+// texts wrapping, and a wrapping vertical of a set height too narrow for its
+// columns, of rows and columns that are measured with nothing wrapped first, and
+// of grids.
+func declareGateWrapping(tree *tree) element {
+	tags := tree.Horizontal().ID(600).Wrap().GapX(4).GapY(2).ChildrenAlignmentY(ui.AlignBaseline)
+	columns := tree.Vertical().ID(601).Wrap().Height(100).Width(200).GapX(2).GapY(1)
+	for tag := range gateTagCount {
+		tags.Children(
+			tree.Visual(textVisual{}, textParams{text: "a tag", wraps: true}),
+			tree.NewElement().Width(float32(10+tag%30)).HeightRel(0.5),
+		)
+		columns.Children(tree.Horizontal(
+			tree.Visual(textVisual{}, textParams{text: "a longer tag", wraps: true}),
+			tree.Visual(pictureVisual{}, pictureParams{width: 8, height: 8}).PreserveAspectRatio(),
+			tree.Grid(declareBox(tree, 0, 3, 3), tree.NewElement()).Columns(2),
+		).ChildrenAlignmentY(ui.AlignBaseline))
+	}
+	return tree.Vertical(tags, columns).Width(300)
 }
 
 // gateGridChildCount is how many children the gate's largest grid has.
@@ -155,6 +184,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 		ids = append(ids, 100+row)
 	}
 	ids = append(ids, gateGridIDs...)
+	ids = append(ids, gateWrappingIDs...)
 
 	tree.LayOut(screen, measurer{})
 	first := make([]m.Rect, len(ids))

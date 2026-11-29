@@ -45,7 +45,8 @@ type Tree[I comparable, M, D, T any] struct {
 	scale        pixelScale
 	screenOrigin [2]float32
 	screenSize   [2]float32
-	// line is what layout shares a main axis in, one line at a time.
+	// line is what layout shares a main axis in, one line at a time, fits a
+	// grid's columns or rows in and keeps the lengths of lines across in.
 	line line
 	// visualStores hold the elements' visuals with their params, a
 	// *visualStore for each type of params, so that none is boxed. There are as
@@ -54,6 +55,9 @@ type Tree[I comparable, M, D, T any] struct {
 	// measurer is what visuals measure with while LayOut or Measure runs, and the
 	// zero M otherwise.
 	measurer M
+	// isMeasuringUnwrapped is whether the heights being measured are those with
+	// nothing wrapped, which a wrapping vertical breaks its columns by.
+	isMeasuringUnwrapped bool
 	// declarationNumber counts the Resets, to refuse an Element of before one.
 	declarationNumber uint64
 }
@@ -210,15 +214,16 @@ func (tree *Tree[I, M, D, T]) SetFloatingPointPosition(floatingPointPosition boo
 // again. A share counts while the parent is sized too only where the parent's
 // size along the axis is a number set on it, or a share of one, the screen's
 // being set. A horizontal stretches and shrinks along its width among all its
-// children at once, a vertical along its height, and every other parent child
-// by child.
+// children at once, a vertical along its height, one that wraps among those of
+// each line, and every other parent child by child.
 //
 // Every place and size is a whole number of the screen's framebuffer pixels,
 // SetPixelsPerUnit of them to a unit: what is set is rounded up, as a share and
-// what a visual answers are, the sizes along a horizontal or vertical are
-// rounded together, a centring offset rounds down, and the screen's own size is
-// cut to whole pixels. SetFloatingPointPosition turns all of this off. LayOut
-// finds each element's layer, clip and place in the order of drawing too.
+// what a visual answers are, the sizes along a horizontal or vertical, line by
+// line where it wraps, are rounded together, a centring offset rounds down, and
+// the screen's own size is cut to whole pixels. SetFloatingPointPosition turns
+// all of this off. LayOut finds each element's layer, clip and place in the
+// order of drawing too.
 //
 // A grid fits its columns and rows into its content box first, rounded together
 // too, and then sizes each child on its own in its cell, as Grid says.

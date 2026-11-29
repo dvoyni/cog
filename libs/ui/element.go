@@ -266,6 +266,9 @@ func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, 
 // grid, or the screen, unless its author set a width, exact or a share, or an
 // edge or a left pivot places it there. It does nothing for an element that
 // ignores layout.
+//
+// Where the parent wraps, a horizontal's children split the spare room of their
+// own line, and a vertical's child fills its column, as Wrap says.
 func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().stretchWeight[axisX] = weight
 	return element
@@ -294,6 +297,9 @@ func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] 
 // element is kept within its parent's content box, its cell in a grid, or the
 // screen, down to its minimum. A width two opposite edges give is not shrunk,
 // and it does nothing for an element that ignores layout.
+//
+// Where the parent wraps, a horizontal takes from the children of one line at a
+// time, and a vertical's child is kept within its column, as Wrap says.
 func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
 	element.requireCurrent().shrinkWeight[axisX] = weight
 	return element
@@ -405,7 +411,8 @@ func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D
 
 // GapX sets the room a horizontal element leaves between one child and the
 // next, and a grid between one column and the next, rounded up to a whole
-// pixel. It may be negative. GapXRel replaces it once the element is sized.
+// pixel. It may be negative. GapXRel replaces it once the element is sized. A
+// wrapping vertical leaves it between its columns.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisX].exact = m.Some(value)
 	return element
@@ -413,7 +420,8 @@ func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 
 // GapY sets the room a vertical element leaves between one child and the next,
 // and a grid between one row and the next, rounded up to a whole pixel. It may
-// be negative. GapYRel replaces it once the element is sized.
+// be negative. GapYRel replaces it once the element is sized. A wrapping
+// horizontal leaves it between its lines.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY].exact = m.Some(value)
 	return element
@@ -434,6 +442,36 @@ func (element Element[I, M, D, T]) GapXRel(share float32) Element[I, M, D, T] {
 // GapXRel does along X.
 func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY].share = m.Some(share)
+	return element
+}
+
+// Wrap makes a horizontal or vertical element break its children into lines,
+// each as many of them as fit along it with their gaps, and one at least. It
+// does nothing for any other element, a grid among them.
+//
+// Along the element each line stretches, shrinks and aligns its own children.
+// Across it, each is a room of its own, as long as the longest in it, even where
+// it is the only one: stretching and AlignStretch fill that, AlignX or AlignY
+// and the element's alignment place a child in it, and shrinking keeps a child
+// within it. A share a child takes stays one of the element's content box. The
+// lines lie one after another from the start, the gap across between them: GapY
+// for a horizontal and GapX for a vertical.
+//
+// A horizontal is sized as one line for its parent, then breaks at the width it
+// gets and grows taller, and can be as narrow as its widest child. Its lines are
+// never made shorter, so under a height set too small for them they stick out.
+//
+// A vertical breaks into columns only where its height is set: by Height, or by
+// HeightRel of a size that is itself set, as the screen's is and a grid's cell
+// is not, within the minimum and maximum set. A height two edges or stretching
+// give does not count, nor does a maximum alone, and it then lays out as it
+// would without Wrap. Its columns are broken before any width is known, by the
+// heights its children would have with nothing wrapped and at the height set,
+// and not again: a text that narrows and grows taller, or a vertical its parent
+// makes shorter, can leave a column running past the bottom. Columns too wide
+// together narrow, each by its room above its minimum.
+func (element Element[I, M, D, T]) Wrap() Element[I, M, D, T] {
+	element.requireCurrent().wraps = true
 	return element
 }
 
@@ -690,6 +728,8 @@ func (element Element[I, M, D, T]) StayOnScreen() Element[I, M, D, T] {
 // nothing there.
 // Where an edge or a left pivot places the element, it is ignored. An unknown
 // alignment panics.
+//
+// In a wrapping vertical it places the element within its column.
 func (element Element[I, M, D, T]) AlignX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()
@@ -714,6 +754,9 @@ func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, 
 // each child in that child's cell. A child that ignores layout is aligned by it
 // on its own, whatever the element, and even where the child is the larger of
 // the two. An unknown alignment panics.
+//
+// A wrapping horizontal spreads each of its lines by it, and a wrapping vertical
+// aligns each child by it within the child's column.
 func (element Element[I, M, D, T]) ChildrenAlignmentX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()

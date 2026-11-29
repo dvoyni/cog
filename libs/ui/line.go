@@ -6,8 +6,9 @@ import (
 )
 
 // line is what the children of a horizontal or vertical element are sized in
-// along its main axis, and a grid's columns or rows along theirs. A tree has
-// one, which each such element fills in turn.
+// along its main axis, line by line, a grid's columns or rows along theirs, and
+// what an element's lines are given their lengths across in. A tree has one,
+// which each use fills anew.
 type line struct {
 	items []lineItem
 	// lostFractions is what roundSizes ranks the items in.
@@ -55,12 +56,7 @@ func (line *line) fitTracks(room, gap float32, scale pixelScale) {
 		}
 		line.moveTowardsLimits(room - usedRoom)
 	case usedRoom > room:
-		for index := range line.items {
-			item := &line.items[index]
-			item.weight = item.size - item.minimum
-			item.limit = item.minimum
-		}
-		line.moveTowardsLimits(usedRoom - room)
+		line.narrow(usedRoom - room)
 	}
 	line.roundSizes(scale)
 	var offset float32
@@ -68,6 +64,17 @@ func (line *line) fitTracks(room, gap float32, scale pixelScale) {
 		line.items[index].offset = offset
 		offset += line.items[index].size + gap
 	}
+}
+
+// narrow takes shortfall from the items, columns or rows, each by the room it
+// has above its minimum, none below it. A shortfall of zero or less takes none.
+func (line *line) narrow(shortfall float32) {
+	for index := range line.items {
+		item := &line.items[index]
+		item.weight = item.size - item.minimum
+		item.limit = item.minimum
+	}
+	line.moveTowardsLimits(shortfall)
 }
 
 // stretch splits spare room among the items by their stretch weights, none past

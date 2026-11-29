@@ -144,6 +144,7 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"PivotBottomRel":      func(given element) { given.PivotBottomRel(1) },
 		"Fill":                func(given element) { given.Fill() },
 		"IgnoreLayout":        func(given element) { given.IgnoreLayout() },
+		"Wrap":                func(given element) { given.Wrap() },
 		"IgnoreClip":          func(given element) { given.IgnoreClip() },
 		"StayOnScreen":        func(given element) { given.StayOnScreen() },
 		"Layer":               func(given element) { given.Layer(1) },
