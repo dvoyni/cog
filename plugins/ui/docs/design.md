@@ -16,7 +16,10 @@ and places them by edges and pivots and out of layout, from
 [ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011),
 and sizes them by their visuals, wrapped text and aspect ratios, from
 [ui: measured visuals, wrapped text and aspect](https://github.com/dvoyni/cog/issues/1010),
-its visuals measured and not yet drawn;
+its visuals measured and not yet drawn,
+and lays out grids with their columns or rows set, from
+[ui: a grid with columns or rows set](https://github.com/dvoyni/cog/issues/1014),
+a grid with neither having one column until it chooses its shape;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -312,7 +315,9 @@ leaving it after them.
 
 [containers](https://github.com/dvoyni/cog/issues/982)
 
-- `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set, extra children are neither drawn nor clicked.
+- `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set it is filled row by row, and extra children are neither drawn nor clicked: they are not laid out, nor is anything inside them, so they have no rectangle. A count below one is one. A child that ignores layout takes no cell.
+- **A grid has the columns and rows set on it,** with their gaps, even those no child reaches.
+- **A child in its cell** is sized and aligned as a child is across a main axis, and edges and pivots do nothing. A cell is not known while the grid is sized, so a child's relative value does not count then, even on a grid of a set size, and no ratio takes a width from a cell's height. A grid has no baseline but its visual's.
 - `Wrap` makes a horizontal or vertical wrap. `Layout` changes an element's arrangement, as in v1.
 - **An edge or alignment:** an edge decides its axis, and alignment places an axis with none, in an overlay too. An element that ignores layout follows the same rule against its parent's whole rectangle, where `AlignStretch` does nothing.
 - **One edge only places:** it never narrows the element, and `StretchX`/`Y` do nothing beside it. The element still shrinks into its parent as it would with no edge, so it can stick out by the edge. **Two opposite edges give the size** unless one is set, within minimum and maximum, and shrinking does not cut it. Beside a set size the left or top edge places.
@@ -333,7 +338,7 @@ leaving it after them.
   | not set | not set | near-square |
 
   It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
-- **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width. Rows follow the same rule. A child's `Rel` is a share of its cell.
+- **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width, and in equal shares where no column has any, so a column of spacers or relative sizes alone gets none while another holds something. A column's minimum is the largest of its children's. Rows follow the same rule. A child's `Rel` is a share of its cell.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either has the sum of its columns'.
 - **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. `IgnoreClip` resets to the screen.
 - **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.

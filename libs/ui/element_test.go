@@ -144,6 +144,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"PivotBottomRel":      func(given element) { given.PivotBottomRel(1) },
 		"Fill":                func(given element) { given.Fill() },
 		"IgnoreLayout":        func(given element) { given.IgnoreLayout() },
+		"Columns":             func(given element) { given.Columns(1) },
+		"Rows":                func(given element) { given.Rows(1) },
 	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {

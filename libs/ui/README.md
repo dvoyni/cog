@@ -7,7 +7,11 @@ and [libs/m](../m).
 ## Features
 
 - **A tree of elements**, declared anew each update: horizontals, verticals,
-  overlays and spacers, with roots added on canvas layers.
+  overlays, grids and spacers, with roots added on canvas layers.
+- **Grids** with their columns or rows set, filled row by row or column by
+  column. Columns and rows are as large as what is in them, narrow by their room
+  above their minimum and grow by their content, and a child's shares are of its
+  cell. A grid with both counts set leaves out the children past them.
 - **Sizes from what is set or held.** Width, height, padding and gaps; an
   element with no set size takes its visual's or its children's, within a
   minimum and a maximum.
@@ -47,7 +51,8 @@ built.
 - **`Element`** is a checked reference to one element. Its setters chain:
   `Width`, `Height`, their `Min` and `Max` forms, `StretchX` and `StretchY`,
   `ShrinkX` and `ShrinkY`, `IgnoreChildrenSize`, `Padding` and its side forms,
-  `GapX`, `GapY`, the `Rel` form of each size, padding and gap, the edges
+  `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `Columns`,
+  `Rows`, the edges
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `AlignX`, `AlignY`, `ChildrenAlignmentX`,
   `ChildrenAlignmentY`, `ID`, `Children`, `Visual`, `IgnoreVisualSize`,
@@ -57,10 +62,10 @@ built.
 - **`Visual[M, P]`** is a visual with params of type `P`, measured with the
   tree's `M`: `DefaultSize`. **`MinimumSizeVisual`**, **`HeightForWidthVisual`**
   and **`BaselineVisual`** are what one may implement beside it.
-- The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Spacer`,
-  `Visual` and `NewElement`; `Add` names the roots, `LayOut` places them,
-  `Measure` answers an element's size on its own, `Rect` answers where an element
-  landed and `Reset` takes the elements back.
+- The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Grid`,
+  `Spacer`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
+  them, `Measure` answers an element's size on its own, `Rect` answers where an
+  element landed and `Reset` takes the elements back.
 
 The package documentation has the example. The vocabulary is in
 [`CONTEXT.md`](../../plugins/ui/CONTEXT.md).
