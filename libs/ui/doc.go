@@ -47,7 +47,8 @@
 // spare.
 //
 // A Grid places its children in the cells of its columns and rows: Columns fills
-// it row by row, Rows column by column, and with neither it has one column. With
+// it row by row, Rows column by column, and with neither it chooses its shape by
+// the width and height set on it, and again where it ends up another width. With
 // both, a child past the last cell is not laid out. A column is as wide as what
 // is in it, a wider grid adds to each by that width and a narrower one takes
 // from each by its room above its minimum, and rows follow the same rule. A
@@ -94,6 +95,6 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far visuals are measured and not drawn, there is no input, and a grid does
-// not choose its own shape: the rest of the design is not built.
+// So far visuals are measured and not drawn, and there is no input: the rest of
+// the design is not built.
 package ui

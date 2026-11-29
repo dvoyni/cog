@@ -19,11 +19,12 @@ and sizes them by their visuals, wrapped text and aspect ratios, from
 its visuals measured and not yet drawn,
 and lays out grids with their columns or rows set, from
 [ui: a grid with columns or rows set](https://github.com/dvoyni/cog/issues/1014),
-a grid with neither having one column until it chooses its shape,
 and floats, layers and clips them and puts them on whole pixels, from
 [ui: floating elements, layers, clipping and whole pixels](https://github.com/dvoyni/cog/issues/1012),
 and wraps horizontals and verticals, from
-[ui: wrapping horizontals and verticals](https://github.com/dvoyni/cog/issues/1013);
+[ui: wrapping horizontals and verticals](https://github.com/dvoyni/cog/issues/1013),
+and lets a grid with neither choose its shape, from
+[ui: a grid choosing its own shape](https://github.com/dvoyni/cog/issues/1015);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -345,6 +346,8 @@ leaving it after them.
   | not set | not set | near-square |
 
   It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
+
+  **Set in pixels** is as for a wrapping vertical's height above: a number before layout, from `Width` or `Height`, or their `Rel` of a size that is itself set, within minimum and maximum, less the padding. Where no width is set, a maximum width stands for one. Two edges, stretching and a maximum height alone set none. The largest child is the widest's width and the tallest's height, each what it sizes its parent with, the heights with nothing wrapped. What fits is counted with the gaps, one at least and no more columns or rows than there are children. Best fit is v1's, which leaves the gaps out. Where the children have no width or height to count by, the grid is near-square, as in v1. **A different width** is one other than the grid sized its parent with.
 - **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width, and in equal shares where no column has any, so a column of spacers or relative sizes alone gets none while another holds something. A column's minimum is the largest of its children's. Rows follow the same rule. A child's `Rel` is a share of its cell.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either, and a wrapping vertical, have the sum of their columns'.
 - **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. A clip is what the rectangles around an element leave, within the screen, and may have no area, when the element shows nothing. `IgnoreClip` resets to the screen. What sticks out of the screen alone gets no clip, the camera showing nothing outside it. Sticking out by arithmetic's hair, a hundredth of a pixel, is fitting.
