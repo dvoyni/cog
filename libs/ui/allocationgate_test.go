@@ -24,7 +24,7 @@ const gateMeasuredRunCount = 10
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, and what
-// declareGateVisuals declares.
+// declareGateVisuals and declareGateGrids declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -84,6 +84,33 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(25).Width(30).Height(30).Left(40).IgnoreClip(),
 	).Width(50).Height(40))
 	tree.Add(1003, declareGateVisuals(tree))
+	tree.Add(1004, declareGateGrids(tree))
+}
+
+// gateGridChildCount is how many children the gate's largest grid has.
+const gateGridChildCount = 100
+
+// gateGridIDs are the IDs of what declareGateGrids declares.
+var gateGridIDs = []gameID{500, 501, 502, 503}
+
+// declareGateGrids declares grids that fill row by row, column by column and
+// with both counts set a child past them: columns narrower than their wrapped
+// text, rows to spare among columns that hold nothing, relative gaps, shares of
+// cells, an empty cell and a child that ignores layout.
+func declareGateGrids(tree *tree) element {
+	list := tree.Grid().ID(500).Columns(3).Width(200).GapX(2).GapY(2).ChildrenAlignmentX(ui.AlignStretch)
+	for range gateGridChildCount {
+		list.Children(declareWrapped(tree, 501, "wrapped in a column"))
+	}
+	return tree.Vertical(
+		list,
+		tree.Grid(
+			tree.NewElement().ID(502).WidthRel(0.5).HeightRel(0.5),
+			element{},
+			tree.NewElement().Fill().IgnoreLayout(),
+		).Rows(2).Width(100).Height(60).GapXRel(0.01).GapYRel(0.01),
+		tree.Grid(declareBox(tree, 503, 10, 10), tree.NewElement()).Columns(1).Rows(1),
+	)
 }
 
 // gateVisualRowCount is how many rows of visuals the gate's screen lists, enough
@@ -127,6 +154,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	for row := range gameID(gateRowCount) {
 		ids = append(ids, 100+row)
 	}
+	ids = append(ids, gateGridIDs...)
 
 	tree.LayOut(screen, measurer{})
 	first := make([]m.Rect, len(ids))

@@ -42,8 +42,17 @@
 // child's own AlignX and AlignY across a main axis, place what has room to
 // spare.
 //
-// On a root, and on a child of any element but a horizontal or vertical, the
-// edges Left, Right, Top and Bottom and the pivots beside them place an element
+// A Grid places its children in the cells of its columns and rows: Columns fills
+// it row by row, Rows column by column, and with neither it has one column. With
+// both, a child past the last cell is not laid out. A column is as wide as what
+// is in it, a wider grid adds to each by that width and a narrower one takes
+// from each by its room above its minimum, and rows follow the same rule. A
+// child's shares are of its cell.
+//
+//	tree.Grid(slots...).Columns(4).GapX(2).GapY(2)
+//
+// On a root, and on a child of any element but a horizontal, vertical or grid,
+// the edges Left, Right, Top and Bottom and the pivots beside them place an element
 // instead: an edge decides its axis, one edge never narrows the element, and
 // two opposite edges give it the size between them unless one is set. Fill sets
 // all four to a share of zero. IgnoreLayout takes an element out of its parent's
@@ -81,6 +90,7 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far visuals are measured and not drawn, and there are no wrapping elements,
-// grids or input: the rest of the design is not built.
+// So far visuals are measured and not drawn, there are no wrapping elements or
+// input, and a grid does not choose its own shape: the rest of the design is not
+// built.
 package ui

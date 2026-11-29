@@ -153,6 +153,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"WithFloating's floating": func(given element) {
 			ui.WithFloating(newTree().NewElement(), given)
 		},
+		"Columns": func(given element) { given.Columns(1) },
+		"Rows":    func(given element) { given.Rows(1) },
 	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {

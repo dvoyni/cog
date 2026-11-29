@@ -25,6 +25,9 @@ const (
 	layoutHorizontal
 	// layoutVertical places children from top to bottom.
 	layoutVertical
+	// layoutGrid has no main axis: it places each child in a cell of its columns
+	// and rows.
+	layoutGrid
 )
 
 // declaredElement is one element as declared, with what layout found of it. It
@@ -48,6 +51,10 @@ const (
 // axis from its visual's and its children's, sizeChildren gives them their
 // final ones and placeChildren their places. What is kept for an axis is indexed
 // by it.
+//
+// A grid with both its columns and rows set marks, going down in the first pass
+// and before anything else, the children it has no cell for. No pass reaches
+// those or anything inside them, so laidOut stays false there.
 type declaredElement[I comparable, M, D, T any] struct {
 	tree        *Tree[I, M, D, T]
 	parent      *declaredElement[I, M, D, T]
@@ -114,6 +121,18 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
+	// authorTrackCount is the columns, at axisX, and the rows, at axisY, the
+	// author set, zero where unset, and gridShape what the first pass makes of
+	// them for a grid.
+	authorTrackCount [2]int
+	gridShape        gridShape
+	// cellOffset is how far into its grid's content box the element's cell
+	// starts, and cellSize the cell's size.
+	cellOffset [2]float32
+	cellSize   [2]float32
+	// hasNoCell is whether the element is a child its grid has no cell for,
+	// which is out of the grid's layout and is not laid out itself.
+	hasNoCell bool
 
 	layout layout
 	// ignoresLayout is whether the element is out of its parent's layout: it is
@@ -172,23 +191,33 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 	declared.baselineFound = false
 	declared.heightBeforeWidths = declared.findHeightBeforeWidths()
 	if declared.firstChild != nil {
+		if declared.layout == layoutGrid {
+			declared.markChildrenWithoutCells()
+		}
 		var wholeBoxSize, contentBoxSize [2]m.Maybe[float32]
 		for _, axis := range [2]axis{axisX, axisY} {
 			wholeBoxSize[axis] = declared.sizeBeforeLayout(axis)
-			if size, ok := wholeBoxSize[axis].Get(); ok {
+			// A grid's children take their shares of their cells, whose sizes
+			// nothing set on the grid gives.
+			if size, ok := wholeBoxSize[axis].Get(); ok && declared.layout != layoutGrid {
 				start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
 				contentBoxSize[axis] = m.Some(max(size-start-end, 0))
 			}
 		}
 		for child := declared.firstChild; child != nil; child = child.nextSibling {
-			if child.ignoresLayout {
+			switch {
+			case child.hasNoCell:
+			case child.ignoresLayout:
 				child.measureWidths(wholeBoxSize)
-			} else {
+			default:
 				child.measureWidths(contentBoxSize)
 			}
 		}
 	}
 	declared.askVisualSizes()
+	if declared.layout == layoutGrid {
+		declared.gridShape = declared.findGridShape()
+	}
 	declared.measure(axisX)
 }
 
@@ -198,7 +227,9 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 func (declared *declaredElement[I, M, D, T]) layOutWidths() {
 	declared.sizeChildren(axisX)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		child.layOutWidths()
+		if !child.hasNoCell {
+			child.layOutWidths()
+		}
 	}
 	declared.measure(axisY)
 }
@@ -215,7 +246,9 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 	declared.placeChildren(axisX)
 	declared.placeChildren(axisY)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		child.layOutHeights(childrenClip)
+		if !child.hasNoCell {
+			child.layOutHeights(childrenClip)
+		}
 	}
 }
 
@@ -260,8 +293,8 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(
 
 // sizeAcross gives declared its length along an axis along which it shares its
 // room with no sibling: a root on the screen, a child in its parent's content
-// box across the main axis, or one that ignores layout in its parent's whole
-// box. A share is of that room.
+// box across the main axis, a grid's child in its cell, or one that ignores
+// layout in its parent's whole box. A share is of that room.
 //
 // Two opposite edges give the length between them, unless the author set a
 // size. Otherwise stretching, which AlignStretch asks for too, fills the room,
@@ -290,7 +323,7 @@ func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32)
 }
 
 // placementAlong is what declared is placed by along an axis in place of
-// alignment: nothing on a child of a horizontal or vertical element, where
+// alignment: nothing on a child of a horizontal, vertical or grid element, where
 // edges and pivots do nothing, unless the child ignores layout.
 func (declared *declaredElement[I, M, D, T]) placementAlong(axis axis) authoredPlacement {
 	if declared.parent != nil && declared.parent.layout != layoutNone && !declared.ignoresLayout {
@@ -376,7 +409,7 @@ func (declared *declaredElement[I, M, D, T]) findBaseline() m.Maybe[float32] {
 // measureBaseline is the visual's baseline where it has one, and otherwise a
 // vertical's first child's, or a horizontal's: the one its children share, and
 // where none sits on one, its first child's. A child that ignores layout is
-// none of these. Any other element has none.
+// none of these. Any other element, a grid among them, has none.
 func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] {
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
@@ -390,7 +423,7 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 		}
 	}
 	firstChild := declared.firstChild.skipOutOfLayout()
-	if declared.layout == layoutNone || firstChild == nil {
+	if declared.layout == layoutNone || declared.layout == layoutGrid || firstChild == nil {
 		return m.Maybe[float32]{}
 	}
 	if declared.layout == layoutHorizontal {
@@ -432,22 +465,28 @@ func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float3
 	return scale.roundDown(leadingRoom)
 }
 
-// skipOutOfLayout answers declared, or the first sibling after it that does not
-// ignore layout, or nil where there is none, declared being nil too.
+// skipOutOfLayout answers declared, or the first sibling after it that is in its
+// parent's layout, or nil where there is none, declared being nil too. A child
+// that ignores layout is out of it, as is one a grid has no cell for.
 func (declared *declaredElement[I, M, D, T]) skipOutOfLayout() *declaredElement[I, M, D, T] {
-	for declared != nil && declared.ignoresLayout {
+	for declared != nil && (declared.ignoresLayout || declared.hasNoCell) {
 		declared = declared.nextSibling
 	}
 	return declared
 }
 
 // find answers the first of declared and everything inside it, in the tree's
-// order, that has id and was laid out, or nil.
+// order, that has id and was laid out, or nil. A child its grid has no cell for,
+// and what is inside it, is passed over: an earlier layout may have reached it,
+// when it had one.
 func (declared *declaredElement[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
 	if ownID, hasID := declared.id.Get(); hasID && ownID == id && declared.laidOut {
 		return declared
 	}
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if child.hasNoCell {
+			continue
+		}
 		if found := child.find(id); found != nil {
 			return found
 		}
@@ -471,7 +510,11 @@ func (declared *declaredElement[I, M, D, T]) box() m.Rect {
 // visual and the children give, with the padding.
 func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	var contentSize, contentMinimumSize float32
-	if !declared.ignoresChildrenSize {
+	switch {
+	case declared.ignoresChildrenSize:
+	case declared.layout == layoutGrid:
+		contentSize, contentMinimumSize = declared.sumTracks(axis)
+	default:
 		isMainAxis := declared.isMainAxis(axis)
 		childCount := 0
 		for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
@@ -518,6 +561,11 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 	room := declared.containingSize[axisY]
 	if parent := declared.parent; parent != nil {
 		room = parent.heightBeforeWidths
+		// A grid's child is sized in its cell, whose height is not known before
+		// widths.
+		if parent.layout == layoutGrid && !declared.ignoresLayout {
+			room = m.Maybe[float32]{}
+		}
 		if height, ok := room.Get(); ok && !declared.ignoresLayout {
 			start, end := parent.paddingAlong(axisY, m.Maybe[float32]{})
 			room = m.Some(max(height-start-end, 0))
@@ -720,6 +768,10 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 			child.sizeAcross(axis, declared.size[axis])
 		}
 	}
+	if declared.layout == layoutGrid {
+		declared.sizeCells(axis, room)
+		return
+	}
 	if declared.isMainAxis(axis) {
 		declared.sizeLine(axis, room)
 		return
@@ -777,6 +829,12 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 		if child.ignoresLayout {
 			child.position[axis] = declared.position[axis] + child.offsetAcross(axis, declared.size[axis])
 		}
+	}
+	if declared.layout == layoutGrid {
+		for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+			child.position[axis] = start + child.cellOffset[axis] + child.offsetAcross(axis, child.cellSize[axis])
+		}
+		return
 	}
 	if declared.isMainAxis(axis) {
 		declared.placeLine(axis, start, room)
@@ -865,4 +923,78 @@ func (declared *declaredElement[I, M, D, T]) paddingAlong(
 func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Maybe[float32]) float32 {
 	scale := declared.tree.scale
 	return scale.roundUp(declared.gap[axis].resolve(contentLength, scale).Or(0))
+}
+
+// markChildrenWithoutCells marks the children a grid has no cell for: where its
+// columns and its rows are both set, those in its layout past the last cell.
+func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
+	columnCount := declared.authorTrackCount[axisX]
+	rowCount := declared.authorTrackCount[axisY]
+	cellIndex := 0
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		// Every child is marked anew, one that has come to ignore layout since a
+		// Measure too. Dividing, where multiplying the counts could overflow.
+		child.hasNoCell = !child.ignoresLayout && columnCount > 0 && rowCount > 0 && cellIndex/columnCount >= rowCount
+		if !child.ignoresLayout {
+			cellIndex++
+		}
+	}
+}
+
+// findGridShape answers the columns and rows a grid has for the children in its
+// layout.
+func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
+	cellCount := 0
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		cellCount++
+	}
+	return makeGridShape(declared.authorTrackCount, cellCount)
+}
+
+// fillTracks fills the tree's line with a grid's columns along X, or its rows
+// along Y, each as large as the largest child in it and with the largest
+// minimum there.
+func (declared *declaredElement[I, M, D, T]) fillTracks(axis axis) *line {
+	line := &declared.tree.line
+	line.items = line.items[:0]
+	for range declared.gridShape.trackCount[axis] {
+		line.items = append(line.items, lineItem{})
+	}
+	cellIndex := 0
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		track := &line.items[declared.gridShape.trackOf(axis, cellIndex)]
+		track.size = max(track.size, child.exactSize[axis])
+		track.minimum = max(track.minimum, child.minimumSize[axis])
+		cellIndex++
+	}
+	return line
+}
+
+// sumTracks answers what a grid's columns along X, or its rows along Y, give its
+// size and that size's minimum: theirs side by side, with the exact gaps between
+// them.
+func (declared *declaredElement[I, M, D, T]) sumTracks(axis axis) (size, minimumSize float32) {
+	line := declared.fillTracks(axis)
+	size = declared.gapAt(axis, m.Maybe[float32]{}) * float32(len(line.items)-1)
+	minimumSize = size
+	for _, track := range line.items {
+		size += track.size
+		minimumSize += track.minimum
+	}
+	return size, minimumSize
+}
+
+// sizeCells fits a grid's columns along X, or its rows along Y, into room, the
+// length of its content box, and sizes each child in its cell.
+func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) {
+	line := declared.fillTracks(axis)
+	line.fitTracks(room, declared.gapAt(axis, m.Some(room)), declared.tree.scale)
+	cellIndex := 0
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		track := line.items[declared.gridShape.trackOf(axis, cellIndex)]
+		child.cellOffset[axis] = track.offset
+		child.cellSize[axis] = track.size
+		child.sizeAcross(axis, track.size)
+		cellIndex++
+	}
 }
