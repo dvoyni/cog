@@ -1225,8 +1225,9 @@ func measureButton(library kernel.Read[canvas.FontLibrary], fontSets kernel.Read
 A plugin laying out text of its own, outside canvas's entries, loads a set
 with `font.Load` and lays runes out with a `font.Shaper`, one per job, since
 it is not safe for concurrent use: `LayOut` answers a `font.Layout` of
-lines, cluster positions and glyphs, each naming the `font.Loaded` drawing it
-and the rune it leads back to, and `Rasterize` a glyph's coverage. An icon
+lines, cluster positions, a `font.Cluster` for each, and glyphs, each naming
+the `font.Loaded` drawing it and the rune it leads back to, and `Rasterize` a
+glyph's coverage. An icon
 crosses as a `font.Object`, a rune laid out as a box of its width.
 `Input.RuneLanguages` gives runes languages of their own.
 
@@ -1311,6 +1312,44 @@ starts on its line's baseline, for a caret:
 ```go
 func findCaretPosition(library kernel.Read[canvas.FontLibrary], field canvas.Text, cursor int) m.Vec2 {
 	return library.Get().Layout(field).ClusterPosition(cursor)
+}
+```
+
+A text field needs nothing but the layout. A run's grapheme clusters, what a
+reader takes as its characters, are counted from zero to `ClusterCount()`,
+which stands for the text's end, and each is a place a caret stands:
+
+- `ClusterStart(cluster)` is the byte of the run's text it starts at, and
+  `ClusterLine(cluster)` its line. The text of a run of spans or of markup is
+  its spans' texts end to end, each icon the character U+FFFC.
+- `ClusterAt(point)` is where a press at a point of the box puts the caret:
+  the cluster of that line starting nearest it, so a press in a letter's far
+  half takes the next. Past the end of a line wrapped within a word or between
+  ideographs it is the next line's first.
+- `IsWordStart(cluster)` and `IsWordEnd(cluster)` mark Unicode's words, from a
+  start up to, not including, an end, for moving and selecting by word.
+- `SelectionRects(from, to, rects)` appends the rectangles covering the
+  clusters from `from` up to `to`, one for each stretch of a line, so a
+  selection among right-to-left and left-to-right text may take several on one.
+
+A space a line ends in is left out of `LineWidth` and still takes its place
+past it, so the caret moves as it is typed. None of these allocates, once the
+slice `SelectionRects` appends to has room:
+
+```go
+// selectWord answers the word a double press at point, in the field's box,
+// selects, and the rectangles to draw behind it.
+func selectWord(library kernel.Read[canvas.FontLibrary], field canvas.Text, point m.Vec2, rects []m.Rect) (string, []m.Rect) {
+	layout := library.Get().Layout(field)
+	from := layout.ClusterAt(point)
+	for from > 0 && !layout.IsWordStart(from) {
+		from--
+	}
+	to := min(from+1, layout.ClusterCount())
+	for to < layout.ClusterCount() && !layout.IsWordEnd(to) {
+		to++
+	}
+	return field.String[layout.ClusterStart(from):layout.ClusterStart(to)], layout.SelectionRects(from, to, rects[:0])
 }
 ```
 

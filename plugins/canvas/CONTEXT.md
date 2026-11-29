@@ -156,6 +156,14 @@ _Avoid_: Locale, culture, script
 One shape a font draws, packed into the glyph atlas the first time it is drawn: a distance field, or a bitmap for a bitmap font.
 _Avoid_: Character, rune, letter (a glyph can draw several characters, and a character can take several glyphs)
 
+**Grapheme cluster**:
+What a reader takes as one character of a text: a letter with its accents, an emoji, an icon. A text layout counts its text in them, and a caret stands before one, or at the text's end.
+_Avoid_: Character, rune, letter, glyph
+
+**Word**:
+One of Unicode's words that starts with a letter or a number, which a caret moves by and a double press selects. Spaces, punctuation and icons are of none, and each ideograph is a word of its own.
+_Avoid_: Token, term
+
 **Text layout**:
 Text shaped into glyphs, broken into lines and measured. Drawing and measuring read the same layout, so they never disagree, and a layout drawn or measured frame after frame is kept, shaped once, until it goes unused.
 _Avoid_: Text block, paragraph, label
