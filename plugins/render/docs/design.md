@@ -637,6 +637,7 @@ render republishes gfx's events as its own, each nested inside gfx's publication
 
 **`plugins/render/rendertest`**, exported, serves render's own tests and its users' alike:
 - **A harness.** Its test plugin binds platform's headless windows and gfx's recording adapter, the device wrapped to answer shader bindings from binding declarations. It paces metronome on a `ManualClock`, through the `Supervisor`. The test lists its own plugin after render and steps one beat at a time.
+  - **`AddTrack(track)`, called before `Spawn`, declares a further track** beside the render track, so a harness built on this one can run an update beat. A fixed-step track of one frame's interval beats once in each `Step`, before the frame is drawn. ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992), not built)
 - **A reader.** It turns each frame gfx recorded into the inspection's types:
   - command lists by order, with the labels their encoders were made with;
   - passes with label and targets as render's textures and windows;

@@ -20,6 +20,10 @@ _Avoid_: Sorting layer, canvas layer, pass, z index
 One recording task's entries for a frame. Each task records into its own, and the lists are merged by sort key when the frame is drawn, the order the tasks were registered in breaking ties. Not render's *command list*, which canvas records each camera order into.
 _Avoid_: Draw list, canvas list, queue, op queue
 
+**Narrowed command list**:
+A command list whose entries all take one layer and order and lie within one clip, recording into the list it was narrowed from.
+_Avoid_: Sub-list, child list
+
 **Atlas**:
 Where canvas packs the images its sprites and glyphs draw, so that entries over different images can be drawn together. An atlas holds texels of one format, on as many pages as it needs, and what they mean is the shader's business. canvas keeps one for the plain images of each colour space, one for the images of each converter, and one for glyphs.
 _Avoid_: Sprite sheet, texture page
