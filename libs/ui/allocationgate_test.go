@@ -91,12 +91,13 @@ func declareGateScreen(tree *tree) {
 const gateGridChildCount = 100
 
 // gateGridIDs are the IDs of what declareGateGrids declares.
-var gateGridIDs = []gameID{500, 501, 502, 503}
+var gateGridIDs = []gameID{500, 501, 502, 503, 504, 505, 506, 507, 508, 509}
 
 // declareGateGrids declares grids that fill row by row, column by column and
 // with both counts set a child past them: columns narrower than their wrapped
 // text, rows to spare among columns that hold nothing, relative gaps, shares of
-// cells, an empty cell and a child that ignores layout.
+// cells, an empty cell, a child that ignores layout, and what
+// declareGateChosenGrids declares.
 func declareGateGrids(tree *tree) element {
 	list := tree.Grid().ID(500).Columns(3).Width(200).GapX(2).GapY(2).ChildrenAlignmentX(ui.AlignStretch)
 	for range gateGridChildCount {
@@ -110,6 +111,40 @@ func declareGateGrids(tree *tree) element {
 			tree.NewElement().Fill().IgnoreLayout(),
 		).Rows(2).Width(100).Height(60).GapXRel(0.01).GapYRel(0.01),
 		tree.Grid(declareBox(tree, 503, 10, 10), tree.NewElement()).Columns(1).Rows(1),
+		declareGateChosenGrids(tree),
+	)
+}
+
+// gateChosenCellCount is how many times each grid choosing its shape takes the
+// gate's three children.
+const gateChosenCellCount = 7
+
+// declareGateChosenGrids declares grids that choose their shapes: with nothing
+// set, by a width, by a height, which counts what each child holds with nothing
+// wrapped, and by both, and ones that choose again, stretched to a wider width
+// with a height set and shrunk by a line without one.
+func declareGateChosenGrids(tree *tree) element {
+	fill := func(grid element) element {
+		for range gateChosenCellCount {
+			grid.Children(
+				declareWrapped(tree, 501, "wrapped in a cell").Width(40),
+				tree.Vertical(
+					tree.Visual(pictureVisual{}, pictureParams{width: 40, height: 20}).PreserveAspectRatio().Width(20),
+					tree.NewElement().Width(10).Height(5),
+				).GapY(1),
+				tree.Grid(tree.NewElement().Width(5).Height(5), tree.NewElement().Width(5).Height(5)),
+			)
+		}
+		return grid
+	}
+	return tree.Vertical(
+		fill(tree.Grid().ID(504)),
+		fill(tree.Grid().ID(505).Width(200).GapX(2)),
+		fill(tree.Grid().ID(506).Height(60).GapY(2)),
+		fill(tree.Grid().ID(507).MaxWidth(200).Height(60).Padding(3)),
+		tree.Vertical(fill(tree.Grid().ID(508).Height(60).GapXRel(0.01))).
+			Width(300).ChildrenAlignmentX(ui.AlignStretch),
+		tree.Horizontal(fill(tree.Grid().ID(509))).Width(90),
 	)
 }
 

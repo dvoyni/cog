@@ -40,10 +40,11 @@ const (
 //   - measureWidths records going down what a share counts against before any
 //     size is final and which heights are known by then, and coming up asks each
 //     visual for its size and minimum and finds the width and minimum width
-//     each element sizes its parent with;
-//   - layOutWidths gives the final widths going down, and coming up asks a
-//     visual for its height at that width and finds the heights, minimum heights
-//     and baselines;
+//     each element sizes its parent with, a grid's shape and, inside a grid
+//     that goes by heights to choose one, its height with nothing wrapped;
+//   - layOutWidths gives the final widths going down, where a grid may choose
+//     its shape again, and coming up asks a visual for its height at that width
+//     and finds the heights, minimum heights and baselines;
 //   - layOutHeights, going down, gives the final heights, the places and the
 //     clips.
 //
@@ -84,7 +85,8 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// only there do shares count while the parent is sized.
 	containingSize [2]m.Maybe[float32]
 	// exactSize is what the element sizes its parent with, and minimumSize the
-	// least it does so with.
+	// least it does so with. Between the first two passes its height is the one
+	// with nothing wrapped, where needsUnwrappedHeight.
 	exactSize   [2]float32
 	minimumSize [2]float32
 	// contentMinimumSize is the least what the element holds lets it be, with
@@ -123,7 +125,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	clip m.Maybe[m.Rect]
 	// authorTrackCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
-	// them for a grid.
+	// them for a grid, or the second where the grid chooses its shape again.
 	authorTrackCount [2]int
 	gridShape        gridShape
 	// cellOffset is how far into its grid's content box the element's cell
@@ -133,6 +135,9 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// hasNoCell is whether the element is a child its grid has no cell for,
 	// which is out of the grid's layout and is not laid out itself.
 	hasNoCell bool
+	// needsUnwrappedHeight is whether a grid around the element goes by heights
+	// to choose its shape, so that the first pass finds the element's.
+	needsUnwrappedHeight bool
 
 	layout layout
 	// ignoresLayout is whether the element is out of its parent's layout: it is
@@ -189,6 +194,10 @@ func (declared *declaredElement[I, M, D, T]) sizeAsRoot(width, height float32) {
 func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.Maybe[float32]) {
 	declared.containingSize = containingSize
 	declared.baselineFound = false
+	// Only a grid choosing its shape with a height set goes by heights.
+	parent := declared.parent
+	declared.needsUnwrappedHeight = parent != nil && (parent.needsUnwrappedHeight ||
+		parent.layout == layoutGrid && parent.choosesGridShape() && parent.authorSize[axisY].exact.Present())
 	declared.heightBeforeWidths = declared.findHeightBeforeWidths()
 	if declared.firstChild != nil {
 		if declared.layout == layoutGrid {
@@ -219,6 +228,9 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 		declared.gridShape = declared.findGridShape()
 	}
 	declared.measure(axisX)
+	if declared.needsUnwrappedHeight {
+		declared.measureUnwrappedHeight()
+	}
 }
 
 // layOutWidths is the second pass: going down, it gives everything inside
@@ -545,10 +557,52 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
 
 	authored := declared.authoredSize(axis, declared.containingSize[axis])
-	exactSize := authored.Or(declared.sizeFromRatio(axis).Or(max(contentSize, 0) + start + end))
+	ratioSize := declared.sizeFromRatio(axis, declared.size[axisX], axis == axisY)
+	exactSize := authored.Or(ratioSize.Or(max(contentSize, 0) + start + end))
 	minimumSize, maximumSize := declared.limits(axis, declared.containingSize[axis], authored)
 	declared.minimumSize[axis] = minimumSize
 	declared.exactSize[axis] = m.Clamp(exactSize, minimumSize, maximumSize)
+}
+
+// measureUnwrappedHeight finds, coming up in the first pass, the height
+// declared would size its parent with were nothing in it wrapped, which a grid
+// choosing its shape reads of its children before any of them has a width. It
+// is kept as declared's exact height until the second pass finds the one at the
+// final width. Baselines, which are asked at a final width, add nothing to it.
+func (declared *declaredElement[I, M, D, T]) measureUnwrappedHeight() {
+	var contentHeight float32
+	switch {
+	case declared.ignoresChildrenSize:
+	case declared.layout == layoutGrid:
+		contentHeight, _ = declared.sumTracks(axisY)
+	default:
+		isMainAxis := declared.isMainAxis(axisY)
+		childCount := 0
+		for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+			if isMainAxis {
+				contentHeight += child.exactSize[axisY]
+			} else {
+				height, _ := child.sizesGivenAcross(axisY)
+				contentHeight = max(contentHeight, height)
+			}
+			childCount++
+		}
+		if isMainAxis {
+			contentHeight += declared.gapAt(axisY, m.Maybe[float32]{}) * float32(max(childCount-1, 0))
+		}
+	}
+	if !declared.ignoresVisualSize {
+		contentHeight = max(contentHeight, declared.tree.scale.roundUpToPixels(declared.visualSize[axisY]))
+	}
+	top, bottom := declared.paddingAlong(axisY, m.Maybe[float32]{})
+
+	// No width is final yet, so a ratio takes the height from the one declared
+	// sizes its parent with.
+	ratioSize := declared.sizeFromRatio(axisY, declared.exactSize[axisX], false)
+	authored := declared.authoredSize(axisY, declared.containingSize[axisY])
+	height := authored.Or(ratioSize.Or(max(contentHeight, 0) + top + bottom))
+	// The content's minimum height is not known before widths.
+	declared.exactSize[axisY] = declared.holdToAuthoredLimits(axisY, declared.containingSize[axisY], height)
 }
 
 // findHeightBeforeWidths answers the height declared will have, where that is
@@ -594,9 +648,7 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 	} else if isRoomKnown && canStretchAndShrink && declared.shrinkWeight[axisY] > 0 {
 		height = min(height, roomHeight)
 	}
-	authoredMinimum, maximumSize := declared.authoredLimits(axisY, room)
-	minimumSize := authoredMinimum.Or(0)
-	return m.Some(m.Clamp(height, minimumSize, max(maximumSize, minimumSize)))
+	return m.Some(declared.holdToAuthoredLimits(axisY, room, height))
 }
 
 // askVisualSizes asks the visual for the sizes it needs no width for.
@@ -619,9 +671,11 @@ func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
 
 // sizeFromRatio answers the length the ratio declared keeps gives it along an
 // axis neither the author's size nor two opposite edges set: a width from the
-// height known before any width, and a height from that one, or else from the
-// final width.
-func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis) m.Maybe[float32] {
+// height known before any width, and a height from that one, or else from width,
+// which a relative padding is a share of only where isWidthFinal.
+func (declared *declaredElement[I, M, D, T]) sizeFromRatio(
+	axis axis, width float32, isWidthFinal bool,
+) m.Maybe[float32] {
 	// The author's ratio is of the whole box, and the visual's of the content
 	// box, inside the padding.
 	ratio := declared.aspectRatio
@@ -646,10 +700,9 @@ func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis) m.Maybe[fl
 
 	var left, right, top, bottom float32
 	if isOfContentBox {
-		// The width is final by the time a height is asked for.
 		var finalWidth m.Maybe[float32]
-		if axis == axisY {
-			finalWidth = m.Some(declared.size[axisX])
+		if isWidthFinal {
+			finalWidth = m.Some(width)
 		}
 		left, right = declared.paddingAlong(axisX, finalWidth)
 		top, bottom = declared.paddingAlong(axisY, m.Maybe[float32]{})
@@ -657,7 +710,7 @@ func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis) m.Maybe[fl
 	if axis == axisX {
 		return m.Some(declared.tree.scale.roundUp(max(heightBeforeWidths-top-bottom, 0)*ratio) + left + right)
 	}
-	return m.Some(declared.tree.scale.roundUp(max(declared.size[axisX]-left-right, 0)/ratio) + top + bottom)
+	return m.Some(declared.tree.scale.roundUp(max(width-left-right, 0)/ratio) + top + bottom)
 }
 
 // findVisualSizes answers the size the visual gives the content box along an
@@ -718,6 +771,17 @@ func (declared *declaredElement[I, M, D, T]) authoredLimits(
 		minimumSize = m.Some(max(minimumSize.Or(0), scale.roundUp(share*containingLength)))
 	}
 	return minimumSize, maximumSize
+}
+
+// holdToAuthoredLimits answers length held within the minimum and maximum the
+// author set along an axis, the minimum beating the maximum. What the content
+// gives holds nothing here.
+func (declared *declaredElement[I, M, D, T]) holdToAuthoredLimits(
+	axis axis, containingSize m.Maybe[float32], length float32,
+) float32 {
+	authoredMinimum, maximumSize := declared.authoredLimits(axis, containingSize)
+	minimumSize := authoredMinimum.Or(0)
+	return m.Clamp(length, minimumSize, max(maximumSize, minimumSize))
 }
 
 // limits answers what declared is held within along an axis, authored being the
@@ -942,13 +1006,56 @@ func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
 }
 
 // findGridShape answers the columns and rows a grid has for the children in its
-// layout.
+// layout: those set on it, or else those it chooses by what is set on it.
 func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
+	if declared.choosesGridShape() {
+		return declared.chooseGridShape(declared.findSetContentSize(axisX), declared.gapAt(axisX, m.Maybe[float32]{}))
+	}
 	cellCount := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		cellCount++
 	}
 	return makeGridShape(declared.authorTrackCount, cellCount)
+}
+
+// choosesGridShape is whether neither columns nor rows are set on a grid, which
+// then chooses how many it has of both.
+func (declared *declaredElement[I, M, D, T]) choosesGridShape() bool {
+	return declared.authorTrackCount == [2]int{}
+}
+
+// chooseGridShape answers the shape a grid that chooses one picks, going by
+// width, that of its content box, where it is to go by a width, with gapX
+// between two columns, and by the height set on it. Its children have found
+// their exact widths and their heights with nothing wrapped.
+func (declared *declaredElement[I, M, D, T]) chooseGridShape(width m.Maybe[float32], gapX float32) gridShape {
+	cellCount := 0
+	var largestCell [2]float32
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		largestCell[axisX] = max(largestCell[axisX], child.exactSize[axisX])
+		largestCell[axisY] = max(largestCell[axisY], child.exactSize[axisY])
+		cellCount++
+	}
+	room := [2]m.Maybe[float32]{width, declared.findSetContentSize(axisY)}
+	gap := [2]float32{gapX, declared.gapAt(axisY, m.Maybe[float32]{})}
+	return makeChosenGridShape(cellCount, room, largestCell, gap)
+}
+
+// findSetContentSize answers the length of the content box along an axis, where
+// what is set on the element itself gives it one: the exact size set there, or,
+// along X, the exact maximum where no size is set, within the exact limits and
+// less the exact padding. A share gives none.
+func (declared *declaredElement[I, M, D, T]) findSetContentSize(axis axis) m.Maybe[float32] {
+	size, ok := declared.authoredSize(axis, m.Maybe[float32]{}).Get()
+	if !ok {
+		if axis != axisX || !declared.authorMaximum[axis].exact.Present() {
+			return m.Maybe[float32]{}
+		}
+		_, size = declared.authoredLimits(axis, m.Maybe[float32]{})
+	}
+	size = declared.holdToAuthoredLimits(axis, m.Maybe[float32]{}, size)
+	start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
+	return m.Some(max(size-start-end, 0))
 }
 
 // fillTracks fills the tree's line with a grid's columns along X, or its rows
@@ -972,14 +1079,20 @@ func (declared *declaredElement[I, M, D, T]) fillTracks(axis axis) *line {
 
 // sumTracks answers what a grid's columns along X, or its rows along Y, give its
 // size and that size's minimum: theirs side by side, with the exact gaps between
-// them.
+// them. A grid that chooses its shape can be left with one column, so its
+// minimum width is the largest of its children's.
 func (declared *declaredElement[I, M, D, T]) sumTracks(axis axis) (size, minimumSize float32) {
 	line := declared.fillTracks(axis)
 	size = declared.gapAt(axis, m.Maybe[float32]{}) * float32(len(line.items)-1)
 	minimumSize = size
+	var widestMinimum float32
 	for _, track := range line.items {
 		size += track.size
 		minimumSize += track.minimum
+		widestMinimum = max(widestMinimum, track.minimum)
+	}
+	if axis == axisX && declared.choosesGridShape() {
+		minimumSize = widestMinimum
 	}
 	return size, minimumSize
 }
@@ -987,6 +1100,13 @@ func (declared *declaredElement[I, M, D, T]) sumTracks(axis axis) (size, minimum
 // sizeCells fits a grid's columns along X, or its rows along Y, into room, the
 // length of its content box, and sizes each child in its cell.
 func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) {
+	// A grid that chose its shape keeps it unless its parent gives it a width
+	// other than the one it asked for, and then chooses for the width it got.
+	// Its children still have their heights with nothing wrapped.
+	widthChange := max(declared.size[axisX]-declared.exactSize[axisX], declared.exactSize[axisX]-declared.size[axisX])
+	if axis == axisX && declared.choosesGridShape() && widthChange > roundingTolerance {
+		declared.gridShape = declared.chooseGridShape(m.Some(room), declared.gapAt(axisX, m.Some(room)))
+	}
 	line := declared.fillTracks(axis)
 	line.fitTracks(room, declared.gapAt(axis, m.Some(room)), declared.tree.scale)
 	cellIndex := 0

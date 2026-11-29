@@ -107,10 +107,10 @@ func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[
 
 // Grid declares an element that places each child in a cell of its columns and
 // rows, GapX apart along X and GapY along Y. Columns fills it row by row and
-// Rows column by column, and with neither it has one column. With both, a child
-// past the last cell has none: it is not laid out, nor is anything inside it, so
-// Rect finds none of them. A child that ignores layout takes no cell, and the
-// zero Element, as an empty child, takes one.
+// Rows column by column, and with neither it chooses its shape. With both, a
+// child past the last cell has none: it is not laid out, nor is anything inside
+// it, so Rect finds none of them. A child that ignores layout takes no cell, and
+// the zero Element, as an empty child, takes one.
 //
 // A column is as wide as the widest of the children in it, and a row as tall as
 // the tallest. A grid wider than its columns and gaps adds the room to spare to
@@ -119,8 +119,27 @@ func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[
 // children. So a column whose children have no width of their own, as spacers
 // and shares have none, gets none while another holds something. Rows follow the
 // same rule. A grid's own minimum is the sum of its columns' or rows' with the
-// gaps, and the columns and rows set on it are there, with their gaps, however
-// few its children.
+// gaps, except that the minimum width of one with neither Columns nor Rows is
+// the largest of its children's. The columns and rows set on a grid are there,
+// with their gaps, however few its children.
+//
+// A grid with neither Columns nor Rows chooses by the width and height set on it
+// in units: Width, or MaxWidth where no Width is set, and Height. A share, an
+// edge, stretching and MaxHeight set none. With both, its cells are as near its
+// largest child in shape as a count of columns gets them, filled row by row.
+// With a width alone it has as many columns of its widest child as fit, and with
+// a height alone as many rows of its tallest, filled column by column, never
+// more of either than it has children. With neither, or where the children have
+// no width or height to count by, it is near square: as many columns as the
+// square root of their number, rounded up. A child's height here is the one it
+// has with nothing wrapped.
+//
+// It keeps that shape unless it ends up another width than the one it sized its
+// parent with, as one its parent stretches or shrinks does, and then chooses for
+// that width: the best fit where Height is set, and otherwise as many columns as
+// fit. A share of a width known before layout is part of what it sized its
+// parent with, so being given it picks nothing again, though a horizontal that
+// rounds the share a pixel under does.
 //
 // A child is sized and aligned in its cell as an overlay's child is in its
 // content box, edges and pivots aside, which do nothing here. Its shares are of

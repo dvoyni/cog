@@ -9,9 +9,10 @@ and [libs/m](../m).
 - **A tree of elements**, declared anew each update: horizontals, verticals,
   overlays, grids and spacers, with roots added on canvas layers.
 - **Grids** with their columns or rows set, filled row by row or column by
-  column. Columns and rows are as large as what is in them, narrow by their room
-  above their minimum and grow by their content, and a child's shares are of its
-  cell. A grid with both counts set leaves out the children past them.
+  column, or choosing their shape from what is set on them. Columns and rows are
+  as large as what is in them, narrow by their room above their minimum and grow
+  by their content, and a child's shares are of its cell. A grid with both counts
+  set leaves out the children past them.
 - **Sizes from what is set or held.** Width, height, padding and gaps; an
   element with no set size takes its visual's or its children's, within a
   minimum and a maximum.

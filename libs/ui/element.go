@@ -197,7 +197,8 @@ func (element Element[I, M, D, T]) MinHeight(value float32) Element[I, M, D, T] 
 // MaxWidth sets the most the element is wide, in the screen's units, its
 // padding included, rounded up and not below zero. Neither Width, the visual,
 // the children nor stretching take it past, and a minimum beats it. MaxWidthRel
-// applies beside it, and without either there is no most.
+// applies beside it, and without either there is no most. A grid with neither
+// Columns nor Rows, and no Width, chooses its shape by it as by a width.
 func (element Element[I, M, D, T]) MaxWidth(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMaximum[axisX].exact = m.Some(value)
 	return element
