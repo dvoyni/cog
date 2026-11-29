@@ -34,7 +34,9 @@ importing [kernel](../../kernel), [metronome](../metronome),
 - **Cameras.** Any number a frame, into windows or textures, over viewports,
   turned, zoomed, fitted to a logical size, pixel-perfect or multisampled,
   each culling what it cannot see, with conversions between a click and the
-  world.
+  world. A camera's view of a target is answered before anything is drawn, and
+  a plugin's camera can keep the default camera for the layers it does not
+  take.
 - **Text.** Font sets serving languages, shaped by go-text with bidi and
   Unicode line breaking, drawn from distance-field glyphs at any size or from
   bitmap fonts, laid out once through a layout cache, with spans, icons and
@@ -66,7 +68,8 @@ importing [kernel](../../kernel), [metronome](../metronome),
   last drawn.
 - **`Shape`**, **`Sprite`**, **`Text`** and **`Mesh`** are the entries, with
   **`Triangles`** for a mesh of one frame. A **`Camera`** is set for one
-  frame.
+  frame. **`CameraView`**, from `MakeCameraView`, is what a camera will show
+  of a target.
 - **`Image`**, **`MeshFile`**, **`Material`** and **`FontSet`** are
   pointer-free names an ECS component can hold.
 - **`Inspection`** is one frame in canvas's words. **`Report`** is a mistake

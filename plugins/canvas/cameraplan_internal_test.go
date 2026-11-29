@@ -109,7 +109,7 @@ func TestACamerasPlanIsTheRowOfItsSamplesClearAndViewportAndEncodesAsItsTargetsF
 			if gotBlock != row.wantBlock {
 				t.Errorf("the plan's camera block is %+v, want %+v", gotBlock, row.wantBlock)
 			}
-			plan.view = cameraView{}
+			plan.view = CameraView{}
 			plan.block = cameraBlock{}
 			want := row.want
 			want.target = row.target

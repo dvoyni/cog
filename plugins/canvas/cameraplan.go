@@ -20,7 +20,7 @@ const multisampledCameraSampleCount = 4
 // compositeTarget, with its load.
 type cameraPlan struct {
 	target                 drawnTarget
-	view                   cameraView
+	view                   CameraView
 	block                  cameraBlock
 	entriesTarget          render.ColorTarget
 	multisampledDescriptor render.TextureDescriptor
@@ -88,7 +88,7 @@ const (
 // the target's load clearing it whole when the viewport covers it, its
 // colour unused, and blended over it otherwise.
 func makeCameraPlan(camera *Camera, target drawnTarget) (cameraPlan, bool) {
-	view, ok := makeCameraView(camera, target.width, target.height, target.pixelsPerPoint)
+	view, ok := MakeCameraView(*camera, m.Vec2i{X: target.width, Y: target.height}, target.pixelsPerPoint)
 	if !ok {
 		return cameraPlan{}, false
 	}

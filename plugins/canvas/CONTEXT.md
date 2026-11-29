@@ -77,8 +77,12 @@ How a sprite's texels are read between their centres: linear, blending its neigh
 _Avoid_: Sampler, smoothing, interpolation
 
 **Camera**:
-How a frame's entries are seen: which layers, from what position, at what zoom and rotation, into which target and which rectangle of it. A frame's cameras are set with its entries and forgotten once it is drawn; a frame that sets none is seen through the default camera.
+How a frame's entries are seen: which layers, from what position, at what zoom and rotation, into which target and which rectangle of it. A frame's cameras are set with its entries and forgotten once it is drawn; a frame that sets none is seen through the default camera. A camera may keep the default camera: where every camera a frame sets does, the default camera draws the layers none of them take.
 _Avoid_: View (mux's), viewport (the rectangle), 3D camera (drawbridge's)
+
+**Camera view**:
+What a camera will show of a target of one size, answered before anything is drawn: the part of the world it sees, how a point of the target and one of the world convert, and its pixels to a world unit.
+_Avoid_: View alone (mux's), viewport (the rectangle), projection
 
 **Viewport**:
 The rectangle of a target a camera draws into, as fractions of the target, so split screen is two cameras with a viewport each. render's viewport is the pixel rectangle a pass draws through, which canvas sets from it.

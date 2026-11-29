@@ -76,6 +76,7 @@ texture a camera draws into.
 | `Shape`, `Sprite`, `Text`, `Mesh` | Entries: plain values, literals, an ECS component can hold one. |
 | `Triangles[V]`, `DrawTrianglesOptions`, `Vertex` | A mesh given for one frame, how it is drawn, and canvas's standard vertex. |
 | `Camera`, `LayerRange`, `Fit` | A view of the frame's entries into a window or a texture, set for one frame. |
+| `CameraView` | What a camera will show of a target of one size, from `MakeCameraView`, before anything is drawn. |
 | `Image`, `ImageOptions`, `MeshFile` | Pointer-free names of an image and a mesh file, from `ImageFromFile`, `ImageFromTexture` and `MeshFileFromFile`. |
 | `Converter`, `DistanceField` | A conversion of an image's texels on the CPU before it is packed, into the format it names, the atlas canvas keeps for it shared by equal converters' images; and the one baking a distance field. |
 | `Material`, `MaterialDescriptor`, `ArgumentType` | A 2D material, what it is made of, and the type of the argument each entry gives it. |
@@ -827,6 +828,24 @@ func setSmoothUICamera(list canvas.CommandList) {
 }
 ```
 
+A camera of `KeepDefaultCamera` leaves the default camera in the frame, as a
+plugin drawing over a game asks: where every camera a frame sets has it, the
+default camera draws the layers none of them take, so a game that sets no
+camera still sees its own drawing. One camera set without it drops the
+default camera, and a frame with no entries has none.
+
+```go
+func drawTimerBar(list canvas.CommandList) {
+	list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(layerUI), Pivot: m.Vec2{X: -0.5, Y: -0.5}, Order: 1, KeepDefaultCamera: true})
+	list.DrawShape(canvas.Shape{Rect: m.Rect{X: 8, Y: 8, Width: 120, Height: 12}, Tint: m.White, Layer: layerUI})
+}
+```
+
+The default camera kept clears the main window to black at order 0, before
+the other cameras of that order into a window, so what a camera of a lower
+order draws into the main window is cleared over. A camera of no layer ranges
+takes every layer, and leaves the default camera only its clear.
+
 ## Logical size, fit and pixel-perfect cameras
 
 A camera's logical `Size` is the area of the world it is meant to show, which
@@ -918,6 +937,28 @@ widget tests the click against its own rectangle before the world takes it.
 When cameras overlap, a click is routed by trying them from the highest order
 down. `VisibleRect` answers the world rectangle a camera sees, what a game
 spawns just outside of.
+
+A layout made before anything is drawn, as on the update beat, reads the
+camera instead through `MakeCameraView(camera, targetSize, pixelsPerPoint)`,
+the size in pixels: a window's `FramebufferSize` with its `Scale`, or a
+texture's size with 1. Its `CameraView` answers `VisibleRect`,
+`ScreenToWorld`, `WorldToScreen` and `PixelsPerUnit`, each axis's target
+pixels to a world unit, as the camera will draw into a target of that size,
+and false for a camera that would draw nothing there:
+
+```go
+// findBannerRect answers a banner 40 units tall across the top of what
+// camera will show of window.
+func findBannerRect(camera canvas.Camera, window platform.Window, manager *platform.WindowManager) (m.Rect, bool) {
+	framebuffer := manager.FramebufferSize(window)
+	view, ok := canvas.MakeCameraView(camera, m.Vec2i{X: framebuffer.Width, Y: framebuffer.Height}, manager.Scale(window))
+	if !ok {
+		return m.Rect{}, false
+	}
+	seen := view.VisibleRect()
+	return m.Rect{X: seen.X, Y: seen.Y, Width: seen.Width, Height: 40}, true
+}
+```
 
 ## 2D materials
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -126,19 +127,43 @@ func makeGateScenarios() []gateScenario {
 	return scenarios
 }
 
+// expectNoWarmAllocations steps h, spawned recording nothing, until its
+// frames are warm, and fails t when a warm one allocates; under the race
+// detector, it only steps.
+func expectNoWarmAllocations(t *testing.T, h *canvastest.Harness) {
+	t.Helper()
+	for range gateWarmFrameCount {
+		h.Step()
+	}
+	allocations := testing.AllocsPerRun(gateMeasuredFrameCount, h.Step)
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("a warm frame allocated %v times, want none", allocations)
+	}
+}
+
+func TestASteadyFrameThroughCamerasThatKeepTheDefaultCameraAllocatesNothingOnceWarm(t *testing.T) {
+	// Two cameras taking layers apart from one another, which the default
+	// camera beside them draws the rest of: what lies between and past them.
+	h := canvastest.NewHarness(t)
+	h.RecordNothing()
+	spawnGateHarness(t, h, func(list canvas.CommandList, _ canvas.Assets, _ int) {
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), Order: 1, KeepDefaultCamera: true})
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 3, To: 4}), Order: 1, KeepDefaultCamera: true})
+		for layer := range int32(6) {
+			list.DrawShape(canvas.Shape{Rect: m.Rect{Width: 4, Height: 4}, Tint: m.White, Layer: layer})
+		}
+	})
+
+	expectNoWarmAllocations(t, h)
+}
+
 func TestASteadyFrameAllocatesNothingOnceWarm(t *testing.T) {
 	for _, scenario := range makeGateScenarios() {
 		t.Run(scenario.String(), func(t *testing.T) {
 			h := canvastest.NewHarness(t)
 			h.RecordNothing()
 			spawnGateHarness(t, h, makeGateRecords(scenario)...)
-			for range gateWarmFrameCount {
-				h.Step()
-			}
-			allocations := testing.AllocsPerRun(gateMeasuredFrameCount, h.Step)
-			if allocations != 0 && !raceEnabled {
-				t.Errorf("a warm frame allocated %v times, want none", allocations)
-			}
+			expectNoWarmAllocations(t, h)
 		})
 	}
 }

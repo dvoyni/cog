@@ -287,7 +287,7 @@ render.FrameEvent ─ canvas's RecordFrame:
   - An order another plugin's list holds, or one of render's own (`math.MinInt32` and `math.MaxInt32`), is refused by render and reported once.
   - One list at a `Config.Order` was weighed. It could not put 2D both under and over a 3D scene.
 - **The frame's edge cases:**
-  - The default camera draws only a frame that recorded entries without setting a camera.
+  - The default camera draws only a frame that recorded entries without setting a camera, or setting only cameras that keep it (see *Cameras*).
   - A camera set with `Clear` clears its viewport even when the frame has no entries.
   - A frame with neither entries nor cameras draws nothing, so a game that lists canvas but draws a frame in 3D alone keeps it.
   - An entry or a camera recorded outside the frame is refused and reported once per task, as render refuses a command list begun while no frame is recording. That covers a task on the update beat, and a task hung off `render.FrameEvent` that runs after canvas's drawing has begun.
@@ -928,12 +928,17 @@ type Converter interface {
     - A material blending other than normally, in a 4-sample camera that does not clear, blends against transparent rather than against the target.
   - `Order`, a `render.Order`, the order cameras draw in.
   - `Size`, `Fit` and `PixelPerfect` (see *Logical size, fit and pixel-perfect*).
+  - `KeepDefaultCamera` (below).
 - **`CommandList.SetCamera(Camera)` sets a camera for that frame,** forgotten once it is drawn, as entries are. Nothing is made, stored or destroyed, and an ECS system sets the camera it computes.
 - **The main window** is the first window platform opened of those still open, which canvas follows through `platform.WindowOpenedEvent` and `platform.WindowClosedEvent`: gogpu's window opened at start, when it opens one. When it closes, the next opened takes its place.
 - **A frame that sets none is seen through the default camera:** the main window, every layer, the centre pivot and zoom 1, clearing to opaque black, so a frame with no camera never shows a stale framebuffer. It draws only a frame that recorded entries (see *The frame on the kernel*).
-- **A camera may keep the default camera** ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992), not built). Where every camera a frame sets has `KeepDefaultCamera`, the default camera is used beside them and draws only the layers none of them take.
+- **A camera may keep the default camera** ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992)). Where every camera a frame sets has `KeepDefaultCamera`, the default camera is used beside them and draws only the layers none of them take.
   - ui's default camera sets it and does not clear, so a game that sets no camera still sees its own drawing. A camera the game gives ui is used as written.
   - ui's layers are not to be listed in `Config.RegroupedLayers`, which would lose their drawing order.
+  - It is the default camera as it stands: it draws only a frame that recorded entries, and clears the main window to opaque black at order 0, even where the layers left to it hold none, so a screen drawn by the keeping cameras alone does not lie over a stale framebuffer.
+  - A camera takes its layers whatever its target, and whether or not it draws. One of four empty ranges takes every layer.
+  - It draws before the other cameras of order 0 into a window, which it would otherwise clear over, and after those into a texture, as any camera into a window does. What a camera of a lower order draws into the main window is cleared over, which render reports as `ReportKindClearAfterDraw`.
+  - What is left to it is found as runs of the sorted entries, between those the others take, by binary search: four ranges cannot hold what several cameras leave, and no half-open range holds layer `math.MaxInt32`. It is inspected as the default camera, its `Layers` zero.
 - **Cameras draw in `Order`,** equal ones by their command lists' order and then by call order. At equal `Order` texture targets draw before windows, so a minimap's texture is drawn before the window that shows it. Cameras of one order share one of render's command lists.
 - **`Clear` clears the camera's viewport,** never the rest of its target: through the pass's load when the viewport covers the target, otherwise by drawing `ClearColor` over the viewport with canvas's clear material, the default shader replacing what the target holds, through the include's `canvas_viewport_vertex`, which covers clip space whatever the camera's projection and never snaps, as the multisampled camera's composite does. render's load clears a whole attachment, which would wipe the other half of a split screen.
   - A load clears to `ClearColor` premultiplied and encoded as sRGB where the target's format encodes nothing, as canvas's output is, so the two clears show alike.
@@ -1039,7 +1044,12 @@ type Converter interface {
   - The zero window answers the main window of the frame last drawn, the target of a camera naming none.
   - A window's account keeps its framebuffer's pixels, and answers its size as those over its scale, so a conversion rebuilds the very pixels drawn.
 - **A game keeps its own cameras to convert a click,** since canvas forgets them, which canvas's guide says. A conversion reads this frame's camera against its target as it was last drawn. A click is routed by trying a frame's cameras from the highest `Order` down.
-- **A camera can be read before anything is drawn** ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992), not built). `MakeCameraView(camera, targetSize, pixelsPerPoint)` answers a `CameraView` with `VisibleRect()`, `ScreenToWorld`, `WorldToScreen` and `PixelsPerUnit()`, for a caller laying out for the window's size now, as ui does on the update beat.
+- **A camera can be read before anything is drawn** ([canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992)). `MakeCameraView(camera, targetSize, pixelsPerPoint)` answers a `CameraView` with `VisibleRect()`, `ScreenToWorld`, `WorldToScreen` and `PixelsPerUnit()`, for a caller laying out for the window's size now, as ui does on the update beat.
+  - `targetSize` is the target's size in pixels, an `m.Vec2i`: a window's `FramebufferSize`, its `Scale` the `pixelsPerPoint`, or a texture's size, with 1. The drawing measures the same, so the view agrees with it exactly, where a size in points would have to be rounded back to pixels.
+  - It answers false for a camera that would draw nothing there: one naming both a window and a texture, a size or scale not above zero, an empty viewport, or a projection that collapses.
+  - It reads nothing of the camera's target, so a window resized between the call and the drawing is drawn at its new size, not the view's.
+  - `PixelsPerUnit` answers both axes, which `FitStretch` scales apart.
+  - A `CameraView` is the projection the drawing builds, and `Camera`'s conversions go through one made of the size `Targets` holds, so there is one projection.
 
 ### Batching and drawing
 
