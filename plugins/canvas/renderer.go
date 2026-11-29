@@ -42,11 +42,13 @@ type renderer struct {
 	// for a frame inspected, which inspects them too.
 	culledCameras []culledCamera
 	// drawnEntries are the frame's entries as drawn, each written at its
-	// entry's index, skippedCount how many of them are skipped, and
+	// entry's index, skippedCount how many of them are skipped,
+	// layerRuns the runs of each camera's layers, in turn, and
 	// visibleEntries the entries each camera draws, in turn, all written
 	// over each frame.
 	drawnEntries   []drawnEntry
 	skippedCount   int
+	layerRuns      [][]sortedEntry
 	visibleEntries []sortedEntry
 	// instances are the instance data of the command list being drawn, and
 	// batches the frame's batches, each camera's in turn; both are written
@@ -142,6 +144,7 @@ func (r *renderer) drawCameras(frame render.Frame, inventory render.Inventory, f
 	r.culledCameras = r.culledCameras[:0]
 	r.mainWindow = mainWindow
 	r.batches = r.batches[:0]
+	r.layerRuns = r.layerRuns[:0]
 	r.visibleEntries = r.visibleEntries[:0]
 	r.atlases.beginFrame()
 	r.unloadedPaths = state.fileTable.takeUnloadedPaths(r.unloadedPaths[:0])
@@ -197,8 +200,11 @@ func (r *renderer) drawCameras(frame render.Frame, inventory render.Inventory, f
 		if !ok {
 			continue
 		}
+		runsStart := len(r.layerRuns)
+		r.layerRuns = state.appendLayerRuns(r.layerRuns, index)
+		drawnCamera.layerRuns = r.layerRuns[runsStart:]
 		entriesStart := len(r.visibleEntries)
-		for _, layerRun := range camera.findLayerRuns(state.sorter.entries) {
+		for _, layerRun := range drawnCamera.layerRuns {
 			r.visibleEntries = drawnCamera.plan.view.appendVisibleEntries(r.visibleEntries, layerRun, r.drawnEntries)
 		}
 		drawnCamera.entries = r.visibleEntries[entriesStart:]

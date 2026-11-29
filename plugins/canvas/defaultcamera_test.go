@@ -1,6 +1,7 @@
 package canvas_test
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -49,6 +50,128 @@ func TestAFrameOfFillsReachesRenderAsOneListAtOrderZeroOfOnePassAndOneInstancedD
 	if draws[0].VertexCount != 6 || draws[0].InstanceCount != 3 || draws[0].FirstInstance != 0 {
 		t.Errorf("the draw is of %d vertices, %d instances from instance %d, want 6 vertices, 3 instances from 0", draws[0].VertexCount, draws[0].InstanceCount, draws[0].FirstInstance)
 	}
+}
+
+// newKeptDefaultCameraHarness answers a harness spawned with a window of 64×48
+// points, for a frame of the default camera kept.
+func newKeptDefaultCameraHarness(t *testing.T) *canvastest.Harness {
+	t.Helper()
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+	return h
+}
+
+// drawKeptDefaultCameraFrame draws one frame of cameras and a fill in each of
+// layers on h, and answers the cameras it was seen through, as inspected.
+func drawKeptDefaultCameraFrame(h *canvastest.Harness, layers []int32, cameras ...canvas.Camera) []canvas.InspectedCamera {
+	h.Record(func(list canvas.CommandList) {
+		for _, camera := range cameras {
+			list.SetCamera(camera)
+		}
+		for _, layer := range layers {
+			list.DrawShape(canvas.Shape{Rect: m.Rect{Width: 4, Height: 4}, Tint: m.White, Layer: layer})
+		}
+	})
+
+	h.Step()
+
+	frames := h.Frames()
+	return frames[len(frames)-1].Cameras
+}
+
+// findDrawnLayers answers the layers of the entries camera drew, in the
+// order drawn.
+func findDrawnLayers(camera canvas.InspectedCamera) []int32 {
+	var layers []int32
+	for _, entry := range findDrawnEntries(canvas.Inspection{Cameras: []canvas.InspectedCamera{camera}}) {
+		layers = append(layers, entry.Layer)
+	}
+	return layers
+}
+
+// expectCameras fails t unless the frame was seen through as many cameras as
+// layers, each drawing its layers and culling nothing, and the one at
+// defaultIndex is the default camera, cleared to opaque black, none of them
+// for a defaultIndex of -1.
+func expectCameras(t *testing.T, cameras []canvas.InspectedCamera, defaultIndex int, layers ...[]int32) {
+	t.Helper()
+	if len(cameras) != len(layers) {
+		t.Fatalf("the frame was seen through %d cameras, want %d: %+v", len(cameras), len(layers), cameras)
+	}
+	defaultCamera := canvas.Camera{Clear: true, ClearColor: m.Color{A: 1}}
+	for index, camera := range cameras {
+		if isDefault := camera.Camera == defaultCamera; isDefault != (index == defaultIndex) {
+			t.Errorf("camera %d is the default camera: %v, want %v: %+v", index, isDefault, index == defaultIndex, camera.Camera)
+		}
+		if got := findDrawnLayers(camera); !slices.Equal(got, layers[index]) {
+			t.Errorf("camera %d drew the layers %v, want %v", index, got, layers[index])
+		}
+		if len(camera.Culled) != 0 {
+			t.Errorf("camera %d culled %+v, want nothing: the layers another camera takes are not its own", index, camera.Culled)
+		}
+	}
+}
+
+func TestWhereEveryCameraSetKeepsTheDefaultCameraItDrawsTheLayersNoneOfThemTake(t *testing.T) {
+	ui := canvas.Camera{Layers: canvas.MakeLayer(10), KeepDefaultCamera: true}
+
+	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{10, 0, 11}, ui)
+
+	expectCameras(t, cameras, 0, []int32{0, 11}, []int32{10})
+}
+
+func TestTheDefaultCameraKeptDrawsWhatNoRangeOfAnyCameraHoldsTheLastLayerAmongIt(t *testing.T) {
+	// Two cameras take 1, 2 to 4 and 3 to 6 between them, out of order and
+	// overlapping, leaving the layers below, 5's neighbours 0 and 6, and
+	// math.MaxInt32, which no half-open range holds.
+	first := canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 3, To: 6}, canvas.LayerRange{From: 1, To: 2}), KeepDefaultCamera: true}
+	second := canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 2, To: 4}), KeepDefaultCamera: true}
+
+	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{math.MaxInt32, 6, 5, 4, 3, 2, 1, 0, math.MinInt32}, first, second)
+
+	expectCameras(t, cameras, 0, []int32{math.MinInt32, 0, 6, math.MaxInt32}, []int32{1, 3, 4, 5}, []int32{2, 3})
+}
+
+func TestACameraWithoutKeepDefaultCameraDropsTheDefaultCameraHoweverManyKeepIt(t *testing.T) {
+	kept := canvas.Camera{Layers: canvas.MakeLayer(10), KeepDefaultCamera: true}
+	plain := canvas.Camera{Layers: canvas.MakeLayer(11)}
+
+	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{0, 10, 11}, kept, plain)
+
+	expectCameras(t, cameras, -1, []int32{10}, []int32{11})
+}
+
+func TestACameraOfEveryLayerLeavesTheDefaultCameraItKeepsNoneToDrawOnlyToClear(t *testing.T) {
+	everything := canvas.Camera{KeepDefaultCamera: true}
+
+	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{0, 10}, everything)
+
+	expectCameras(t, cameras, 0, nil, []int32{0, 10})
+}
+
+func TestAFrameOfNoEntriesIsNotSeenThroughTheDefaultCameraItsCamerasKeep(t *testing.T) {
+	clearing := canvas.Camera{Clear: true, KeepDefaultCamera: true}
+
+	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), nil, clearing)
+
+	expectCameras(t, cameras, -1, nil)
+}
+
+func TestTheDefaultCameraKeptDrawsAtOrderZeroBeforeTheWindowsCamerasOfThatOrder(t *testing.T) {
+	// Cameras of layers 1 to 3 set in the order 3, 1, 2: layer 1's at order
+	// -1, layer 2's and 3's at order 0, none clearing. The default camera,
+	// at order 0, clears over what the one at order -1 drew into the window,
+	// which render reports.
+	lower := canvas.Camera{Layers: canvas.MakeLayer(1), Order: -1, KeepDefaultCamera: true}
+	level := canvas.Camera{Layers: canvas.MakeLayer(2), KeepDefaultCamera: true}
+	above := canvas.Camera{Layers: canvas.MakeLayer(3), Order: 1, KeepDefaultCamera: true}
+	h := newKeptDefaultCameraHarness(t)
+	h.Harness.ExpectReport(render.ReportKindClearAfterDraw)
+
+	cameras := drawKeptDefaultCameraFrame(h, []int32{0, 1, 2, 3}, above, lower, level)
+
+	expectCameras(t, cameras, 1, []int32{1}, []int32{0}, []int32{2}, []int32{3})
 }
 
 func TestAFillShowsItsTintPremultipliedAndEncodedAsSRGBInTheWindowThroughTheDefaultCamera(t *testing.T) {

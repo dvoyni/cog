@@ -99,7 +99,9 @@ const (
 )
 
 // InspectedCamera is one camera of an inspected frame: the camera as set,
-// or the default camera for a frame setting none; the window it drew into,
+// or the default camera for a frame setting none, or only cameras of
+// KeepDefaultCamera, beside which its Layers are zero though it draws only
+// those they leave; the window it drew into,
 // its own or the main window when it named no target, and zero for a
 // camera into its Texture, and the label render holds that texture under;
 // its target's size in pixels; its viewport in them; its scale,

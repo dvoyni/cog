@@ -7,13 +7,15 @@ import (
 
 // cameraDraw is one camera of a frame as it draws: the camera as set; its
 // plan, how it draws into its target; and this frame's work beside it, the
-// entries it draws, those of the frame's sorted entries its layers hold
-// that it does not cull, in sort order, part of the renderer's; its
-// batches, part of the renderer's; and, for a quad its plan draws over its
-// viewport, its instance in its command list's instance data.
+// runs of the frame's sorted entries whose layers it draws, part of the
+// renderer's; the entries it draws, those of its runs that it does not cull,
+// in sort order, part of the renderer's; its batches, part of the
+// renderer's; and, for a quad its plan draws over its viewport, its
+// instance in its command list's instance data.
 type cameraDraw struct {
 	camera           Camera
 	plan             cameraPlan
+	layerRuns        [][]sortedEntry
 	entries          []sortedEntry
 	batches          []batch
 	viewportInstance uint32

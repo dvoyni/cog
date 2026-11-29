@@ -58,7 +58,7 @@ func TestEachFitScalesALogicalSizeIntoAWideAndATallViewportAndZoomAndRotationApp
 		{"of no logical size with its pivot at its top left", wide, Camera{Pivot: m.Vec2{X: -0.5, Y: -0.5}}, m.Vec2{X: 1, Y: 1}, m.Rect{Width: 400, Height: 200}},
 	} {
 		targets := windowTargets{size: view.window, scale: 1}
-		drawnView, ok := makeCameraView(&view.camera, int(view.window.X), int(view.window.Y), 1)
+		drawnView, ok := MakeCameraView(view.camera, view.window.Int(), 1)
 		if !ok {
 			t.Errorf("a camera %s has no view", view.name)
 			continue
@@ -77,7 +77,7 @@ func TestAWindowsCameraOfNoLogicalSizeDrawsAUnitToAPointWhateverItsScale(t *test
 	targets := windowTargets{size: m.Vec2{X: 200, Y: 100}, scale: 2}
 	camera := Camera{}
 
-	drawnView, _ := makeCameraView(&camera, 400, 200, 2)
+	drawnView, _ := MakeCameraView(camera, m.Vec2i{X: 400, Y: 200}, 2)
 	visible, _ := camera.VisibleRect(targets)
 
 	if want := (m.Vec2{X: 2, Y: 2}); drawnView.scale != want {
@@ -93,7 +93,7 @@ func TestAnInscribedCamerasBarsAreTheViewportOutsideItsLogicalSizeRoundedToPixel
 	// 100.5 of bar each side, rounded alike, so the bars match.
 	camera := Camera{Size: m.Vec2{X: 100, Y: 100}, Fit: FitInscribe, Viewport: m.Rect{Width: 1, Height: 1}}
 
-	drawnView, _ := makeCameraView(&camera, 401, 200, 1)
+	drawnView, _ := MakeCameraView(camera, m.Vec2i{X: 401, Y: 200}, 1)
 
 	if want := (m.Recti{X: 101, Width: 199, Height: 200}); drawnView.drawnRect != want {
 		t.Errorf("the inscribed camera draws its entries into %+v, want %+v, between bars", drawnView.drawnRect, want)
@@ -129,7 +129,7 @@ func TestAPixelPerfectCamerasScaleIsAWholeNumberOfPixelsAUnitTheBarsOfItsFitAlon
 		{"of a zero width following the viewport's shape", 2560, 1440, 2, Camera{Size: m.Vec2{Y: 180}}, m.Recti{}, 8},
 	} {
 		view.camera.PixelPerfect = true
-		drawnView, ok := makeCameraView(&view.camera, view.width, view.height, view.scale)
+		drawnView, ok := MakeCameraView(view.camera, m.Vec2i{X: view.width, Y: view.height}, view.scale)
 		if !ok {
 			t.Errorf("a pixel-perfect camera %s has no view", view.name)
 			continue
@@ -215,7 +215,7 @@ func TestACameraCullsTheEntriesWhoseBoundsMissItsViewOrTheirClipsPartOfIt(t *tes
 		{"a fill a fifteenth of a unit right of a pixel-perfect view, snapped into it", pixelPerfect, Shape{Rect: m.Rect{X: 33.4, Width: 2, Height: 2}}, true},
 		{"a fill two thirds of a unit right of a pixel-perfect view, snapped further right", pixelPerfect, Shape{Rect: m.Rect{X: 34, Width: 2, Height: 2}}, false},
 	} {
-		view, ok := makeCameraView(&seen.camera, 200, 100, 1)
+		view, ok := MakeCameraView(seen.camera, m.Vec2i{X: 200, Y: 100}, 1)
 		if !ok {
 			t.Fatalf("%s: the camera has no view", seen.name)
 		}
@@ -233,7 +233,7 @@ func TestACamerasVisibleEntriesAreAppendedInOrderAfterThoseBefore(t *testing.T) 
 	state := newShapeFrame(shapes, makeEntrySorter(nil))
 	entries := state.sorter.entries
 	camera := Camera{}
-	view, _ := makeCameraView(&camera, 200, 100, 1)
+	view, _ := MakeCameraView(camera, m.Vec2i{X: 200, Y: 100}, 1)
 	earlier := []sortedEntry{{entryIndex: 99}}
 
 	got := view.appendVisibleEntries(earlier, entries[1:5], findShapeDrawnEntries(state, newShapeMaterials()))
@@ -264,7 +264,7 @@ func TestAClipsScissorIsItsBoundingBoxInTheTargetsPixelsRoundedHalfUpWithinTheDr
 		// 100 units square inscribed between bars 50 pixels wide.
 		{"past an inscribed camera's bars", Camera{Size: m.Vec2{X: 100, Y: 100}, Fit: FitInscribe}, m.Rect{X: -100, Y: -10, Width: 200, Height: 20}, m.Recti{X: 50, Y: 40, Width: 100, Height: 20}, true},
 	} {
-		view, ok := makeCameraView(&clip.camera, 200, 100, 1)
+		view, ok := MakeCameraView(clip.camera, m.Vec2i{X: 200, Y: 100}, 1)
 		if !ok {
 			t.Fatalf("%s: the camera has no view", clip.name)
 		}
@@ -307,6 +307,60 @@ func TestAConversionMapsAPointOfTheWindowToTheWorldAndBackAndAnswersWhetherTheCa
 		screen, inside := conversion.camera.WorldToScreen(conversion.world, targets)
 		if !nearVec2(screen, conversion.screen) || inside != conversion.inside {
 			t.Errorf("%s, the world's %v, converts to the window's %v, inside %v, want %v, inside %v", conversion.name, conversion.world, screen, inside, conversion.screen, conversion.inside)
+		}
+	}
+}
+
+func TestACameraViewMadeOfAWindowsSizeAndScaleAnswersWhatTheCameraWillShow(t *testing.T) {
+	// A window of 400×200 pixels at scale 2, 200×100 points.
+	for _, seen := range []struct {
+		name          string
+		camera        Camera
+		screen, world m.Vec2
+		inside        bool
+		pixelsPerUnit m.Vec2
+		visible       m.Rect
+	}{
+		{"a UI camera", Camera{Pivot: m.Vec2{X: -0.5, Y: -0.5}}, m.Vec2{X: 30, Y: 40}, m.Vec2{X: 30, Y: 40}, true, m.Vec2{X: 2, Y: 2}, m.Rect{Width: 200, Height: 100}},
+		{"a camera stretching 100 units square", Camera{Size: m.Vec2{X: 100, Y: 100}, Fit: FitStretch}, m.Vec2{X: 150, Y: 25}, m.Vec2{X: 25, Y: -25}, true, m.Vec2{X: 4, Y: 2}, m.Rect{X: -50, Y: -50, Width: 100, Height: 100}},
+		{"a left half's camera, of a point right of it", Camera{Viewport: m.Rect{Width: 0.5, Height: 1}}, m.Vec2{X: 120, Y: 50}, m.Vec2{X: 70}, false, m.Vec2{X: 2, Y: 2}, m.Rect{X: -50, Y: -50, Width: 100, Height: 100}},
+	} {
+		view, ok := MakeCameraView(seen.camera, m.Vec2i{X: 400, Y: 200}, 2)
+		if !ok {
+			t.Errorf("%s has no view", seen.name)
+			continue
+		}
+		if world, inside := view.ScreenToWorld(seen.screen); !nearVec2(world, seen.world) || inside != seen.inside {
+			t.Errorf("%s converts the window's %v to the world's %v, inside %v, want %v, inside %v", seen.name, seen.screen, world, inside, seen.world, seen.inside)
+		}
+		if screen, inside := view.WorldToScreen(seen.world); !nearVec2(screen, seen.screen) || inside != seen.inside {
+			t.Errorf("%s converts the world's %v to the window's %v, inside %v, want %v, inside %v", seen.name, seen.world, screen, inside, seen.screen, seen.inside)
+		}
+		if got := view.PixelsPerUnit(); !nearVec2(got, seen.pixelsPerUnit) {
+			t.Errorf("%s draws %v pixels a unit, want %v", seen.name, got, seen.pixelsPerUnit)
+		}
+		if got := view.VisibleRect(); !nearRect(got, seen.visible) {
+			t.Errorf("%s sees %+v, want %+v", seen.name, got, seen.visible)
+		}
+	}
+}
+
+func TestACameraThatWouldDrawNothingOfATargetHasNoView(t *testing.T) {
+	size := m.Vec2i{X: 400, Y: 200}
+	for _, refused := range []struct {
+		name           string
+		camera         Camera
+		targetSize     m.Vec2i
+		pixelsPerPoint float32
+	}{
+		{"into a window not sized", Camera{}, m.Vec2i{}, 1},
+		{"into a target of a negative size", Camera{}, m.Vec2i{X: -400, Y: -200}, 1},
+		{"into a window of no scale", Camera{}, size, 0},
+		{"of an empty viewport", Camera{Viewport: m.Rect{Width: 0.5}}, size, 1},
+		{"of a logical size of an infinite axis", Camera{Size: m.Vec2{X: float32(math.Inf(1)), Y: 100}, Fit: FitStretch}, size, 1},
+	} {
+		if view, ok := MakeCameraView(refused.camera, refused.targetSize, refused.pixelsPerPoint); ok || view != (CameraView{}) {
+			t.Errorf("a camera %s has the view %+v, %v, want none", refused.name, view, ok)
 		}
 	}
 }

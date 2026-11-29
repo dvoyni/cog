@@ -1,6 +1,7 @@
 package canvas
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sync/atomic"
@@ -31,13 +32,18 @@ type drawState struct {
 	// is composed, and only read after.
 	commandLists []*commandList
 	// frameCommandList is the frame's command list, every task's appended
-	// to it in their order, its cameras then sorted in the order they draw, or the
-	// default camera for a frame of entries that set none, replaced by the
-	// next frame's when it merges.
+	// to it in their order, its cameras then sorted in the order they draw, the
+	// default camera among them for a frame of entries whose cameras all keep
+	// it, none set included, replaced by the next frame's when it merges.
 	frameCommandList commandList
 	// sorter sorts them, and holds the frame's entries in sort order, which
 	// the renderer regroups once it has found their batch keys.
 	sorter entrySorter
+	// defaultCameraIndex is where the default camera lies among the frame's
+	// cameras, -1 in a frame without it, and takenLayerRanges the layer ranges
+	// the other cameras take from it, found as it draws.
+	defaultCameraIndex int
+	takenLayerRanges   []LayerRange
 	// inspector keeps the inspection Assets.RequestInspection asks for,
 	// shared with reporter and the FontLibrary, which note what goes into
 	// it.
@@ -90,10 +96,11 @@ func (s *drawState) addCommandList() *commandList {
 // cameras of the frame merged before with each command list's, list after
 // list, emptying them, and sorts both: the entries by sort key, to be
 // regrouped by batch where their layer asks, and the
-// cameras in the order they draw, the default camera standing in when the
-// frame recorded entries and set no camera. The frame is inspected when a
-// request is pending as it merges, and then where each command list's entries
-// end is kept.
+// cameras in the order they draw. When the frame recorded entries and set no
+// camera without KeepDefaultCamera, the default camera is then put before the
+// first camera it does not draw after, to draw the layers none of them take.
+// The frame is inspected when a request is pending as it merges, and then
+// where each command list's entries end is kept.
 func (s *drawState) closeAndSort() {
 	s.recording.Store(false)
 	s.frameInspected = s.inspector.requestPending.Load()
@@ -108,15 +115,54 @@ func (s *drawState) closeAndSort() {
 			s.commandListEnds = append(s.commandListEnds, len(s.frameCommandList.entries))
 		}
 	}
-	if len(s.frameCommandList.cameras) == 0 && len(s.frameCommandList.entries) > 0 {
-		s.frameCommandList.cameras = append(s.frameCommandList.cameras, defaultCamera)
-	}
 	slices.SortStableFunc(s.frameCommandList.cameras, compareCameras)
+	s.defaultCameraIndex = -1
+	if len(s.frameCommandList.entries) > 0 && !slices.ContainsFunc(s.frameCommandList.cameras, func(camera Camera) bool { return !camera.KeepDefaultCamera }) {
+		s.defaultCameraIndex, _ = slices.BinarySearchFunc(s.frameCommandList.cameras, defaultCamera, compareCameras)
+		s.frameCommandList.cameras = slices.Insert(s.frameCommandList.cameras, s.defaultCameraIndex, defaultCamera)
+	}
 	s.findSortKeys()
 	s.sorter.sortByKey()
 	if s.frameInspected {
 		s.sortTime = s.sortStopwatch.Elapsed()
 	}
+}
+
+// appendLayerRuns appends to runs the runs of the sorted entries that the
+// camera at cameraIndex among the frame's draws the layers of, and answers
+// runs: those of its own layers, or, for the default camera, of those no
+// other camera takes. A run may be empty.
+func (s *drawState) appendLayerRuns(runs [][]sortedEntry, cameraIndex int) [][]sortedEntry {
+	cameras := s.frameCommandList.cameras
+	entries := s.sorter.entries
+	if cameraIndex != s.defaultCameraIndex {
+		ownRuns := cameras[cameraIndex].findLayerRuns(entries)
+		return append(runs, ownRuns[:]...)
+	}
+	s.takenLayerRanges = s.takenLayerRanges[:0]
+	for index := range cameras {
+		if index == cameraIndex {
+			continue
+		}
+		rangeCount := len(s.takenLayerRanges)
+		s.takenLayerRanges = cameras[index].appendLayerRanges(s.takenLayerRanges)
+		// A camera of every layer leaves the default camera none.
+		if len(s.takenLayerRanges) == rangeCount {
+			return runs
+		}
+	}
+	slices.SortFunc(s.takenLayerRanges, func(a, b LayerRange) int { return cmp.Compare(a.From, b.From) })
+	// The default camera's runs lie between those taken, and past the last,
+	// math.MaxInt32's among them, which no half-open range takes.
+	untakenStart := 0
+	for _, layerRange := range s.takenLayerRanges {
+		takenStart := findLayerStart(entries, layerRange.From)
+		if takenStart > untakenStart {
+			runs = append(runs, entries[untakenStart:takenStart])
+		}
+		untakenStart = max(untakenStart, findLayerStart(entries, layerRange.To))
+	}
+	return append(runs, entries[untakenStart:])
 }
 
 // findSortKeys writes over the sorter's entries each entry with its sort
@@ -166,7 +212,7 @@ func (s *drawState) makeInspectedCamera(inventory render.Inventory, drawing *ren
 		TargetSize:   m.Vec2i{X: drawnCamera.plan.target.width, Y: drawnCamera.plan.target.height},
 		Viewport:     drawnCamera.plan.view.viewport,
 		Scale:        drawnCamera.plan.view.scale,
-		VisibleRect:  drawnCamera.plan.view.findVisibleRect(),
+		VisibleRect:  drawnCamera.plan.view.VisibleRect(),
 	}
 	for _, drawnBatch := range drawnCamera.batches {
 		inspectedEntries := make([]InspectedEntry, 0, len(drawnBatch.entries))
@@ -190,7 +236,7 @@ func (s *drawState) makeInspectedCamera(inventory render.Inventory, drawing *ren
 	// The entries the camera draws are those of its layer runs it does not
 	// cull, in the same order.
 	drawnEntries := drawnCamera.entries
-	for _, layerRun := range drawnCamera.camera.findLayerRuns(s.sorter.entries) {
+	for _, layerRun := range drawnCamera.layerRuns {
 		for _, entry := range layerRun {
 			if len(drawnEntries) > 0 && drawnEntries[0].entryIndex == entry.entryIndex {
 				drawnEntries = drawnEntries[1:]

@@ -52,6 +52,12 @@
 //
 //	world, inside := camera.ScreenToWorld(click, targets.Get())
 //
+// MakeCameraView answers what a camera will show of a target of a size given
+// in pixels, before anything is drawn, as a CameraView: the world rectangle
+// it sees, both conversions and the target's pixels to a world unit:
+//
+//	view, ok := canvas.MakeCameraView(camera, framebufferSize, scale)
+//
 // canvas begins one of render's command lists for each distinct camera
 // order, a camera's pass in it for each camera of that order, those into
 // textures first, its entries an instanced draw for each batch, a run of
@@ -61,7 +67,10 @@
 // not encode it. A frame that sets no camera is seen through the default
 // one, which draws only a frame that recorded entries: every layer, into the
 // whole main window, the first window opened of those still open, cleared
-// to opaque black, at order 0.
+// to opaque black, at order 0. A camera of KeepDefaultCamera, such as a
+// plugin's drawn over a game's, leaves the default camera in the frame: where
+// every camera set has it, the default camera draws the layers none of them
+// take.
 //
 // A Shape fills or strokes a rectangle, or draws a line. A stroke lies
 // inside its rectangle as four fills that do not overlap, so a translucent

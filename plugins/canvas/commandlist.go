@@ -188,6 +188,9 @@ func (l CommandList) DrawMeshesWith[T any](meshes []Mesh, arguments []T) {
 // with entries: every layer, into the whole main window, cleared to opaque
 // black, at order 0. Outside the frame, it is refused and reported once for
 // the task. A camera of a sample count other than 0, 1 and 4 panics.
+// Where every camera a frame sets has KeepDefaultCamera, the default one is
+// kept beside them for the layers they leave, clearing the main window at
+// order 0, as that field says.
 func (l CommandList) SetCamera(camera Camera) {
 	if camera.SampleCount > 1 && camera.SampleCount != multisampledCameraSampleCount {
 		panic(fmt.Sprintf("canvas: a camera's SampleCount is 0, 1 or %d, not %d", multisampledCameraSampleCount, camera.SampleCount))

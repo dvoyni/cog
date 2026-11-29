@@ -131,11 +131,24 @@ type Camera struct {
 	// world keeps its grid as the view scrolls a pixel at a time. A rotated
 	// or scaled entry still draws at the target's resolution.
 	PixelPerfect bool
+	// KeepDefaultCamera leaves the default camera in a frame that sets this
+	// one, as a camera drawn over another's picture asks, such as a plugin's
+	// over a game that sets none. Where every camera a frame sets has it, a
+	// frame that records entries is seen through the default camera too, which
+	// draws only the layers none of them take, whatever their targets, and
+	// whether or not they draw: a camera of four empty ranges takes every
+	// layer, leaving it none. One camera set without it drops the default
+	// camera. The default camera clears the whole main window at order 0,
+	// before the other cameras of that order into a window, whichever was set
+	// first, so what a camera of a lower order draws into the main window is
+	// cleared over.
+	KeepDefaultCamera bool
 }
 
 // defaultCamera is the camera a frame that records entries and sets no
-// camera is seen through: every layer, into the whole main window, cleared
-// to opaque black, so it never shows a stale framebuffer, at order 0.
+// camera, or none without KeepDefaultCamera, is seen through: every layer,
+// but those its other cameras take, into the whole main window, cleared to
+// opaque black, so it never shows a stale framebuffer, at order 0.
 var defaultCamera = Camera{Clear: true, ClearColor: m.Color{A: 1}}
 
 // ScreenToWorld answers the world point point shows, a point of the
@@ -147,16 +160,11 @@ var defaultCamera = Camera{Clear: true, ClearColor: m.Color{A: 1}}
 // zero point. A click is routed by trying a frame's cameras from the
 // highest Order down.
 func (c *Camera) ScreenToWorld(point m.Vec2, targets Targets) (m.Vec2, bool) {
-	view, pixelsPerPoint, ok := c.findView(targets)
+	view, ok := c.findView(targets)
 	if !ok {
 		return m.Vec2{}, false
 	}
-	pixel := point.MulS(pixelsPerPoint)
-	// The camera's entries draw in its viewport, but its bars, their far
-	// edges outside, so an edge two viewports share is one camera's.
-	drawnRect := view.drawnRect.Float()
-	inside := pixel.X >= drawnRect.X && pixel.X < drawnRect.X+drawnRect.Width && pixel.Y >= drawnRect.Y && pixel.Y < drawnRect.Y+drawnRect.Height
-	return view.pixelToWorld.TransformPoint(pixel), inside
+	return view.ScreenToWorld(point)
 }
 
 // WorldToScreen answers where point, a point of the world, shows in the
@@ -164,14 +172,11 @@ func (c *Camera) ScreenToWorld(point m.Vec2, targets Targets) (m.Vec2, bool) {
 // camera's projection into the target as targets last saw it drawn, and
 // whether the camera's entries draw there, as ScreenToWorld does.
 func (c *Camera) WorldToScreen(point m.Vec2, targets Targets) (m.Vec2, bool) {
-	view, pixelsPerPoint, ok := c.findView(targets)
+	view, ok := c.findView(targets)
 	if !ok {
 		return m.Vec2{}, false
 	}
-	pixel := view.worldToPixel.TransformPoint(point)
-	drawnRect := view.drawnRect.Float()
-	inside := pixel.X >= drawnRect.X && pixel.X < drawnRect.X+drawnRect.Width && pixel.Y >= drawnRect.Y && pixel.Y < drawnRect.Y+drawnRect.Height
-	return pixel.DivS(pixelsPerPoint), inside
+	return view.WorldToScreen(point)
 }
 
 // VisibleRect answers the world rectangle the camera's entries draw into,
@@ -179,36 +184,30 @@ func (c *Camera) WorldToScreen(point m.Vec2, targets Targets) (m.Vec2, bool) {
 // into its target as targets last saw it drawn, and whether that target was
 // drawn, as ScreenToWorld does: what a game spawns just outside of.
 func (c *Camera) VisibleRect(targets Targets) (m.Rect, bool) {
-	view, _, ok := c.findView(targets)
+	view, ok := c.findView(targets)
 	if !ok {
 		return m.Rect{}, false
 	}
-	return view.findVisibleRect(), true
+	return view.VisibleRect(), true
 }
 
 // findView answers the camera's view into its target as targets last saw
-// it drawn, that target's pixels to a point, and whether it has one: none
-// for a target not drawn, a camera naming both a window and a texture, or
-// one with no view there.
-func (c *Camera) findView(targets Targets) (cameraView, float32, bool) {
+// it drawn, and whether it has one: none for a target not drawn, or for one
+// MakeCameraView refuses.
+func (c *Camera) findView(targets Targets) (CameraView, bool) {
 	var size m.Vec2
 	pixelsPerPoint := float32(1)
 	var drawn bool
-	switch {
-	case c.Texture != (render.Texture{}) && c.Window != (platform.Window{}):
-		return cameraView{}, 0, false
-	case c.Texture != (render.Texture{}):
+	if c.Texture != (render.Texture{}) {
 		size, drawn = targets.Texture(c.Texture)
-	default:
+	} else {
 		size, pixelsPerPoint, drawn = targets.Window(c.Window)
 	}
 	if !drawn {
-		return cameraView{}, 0, false
+		return CameraView{}, false
 	}
 	// Targets holds a window's size in points, its pixels a whole number.
-	pixels := size.MulS(pixelsPerPoint).Round().Int()
-	view, ok := makeCameraView(c, pixels.X, pixels.Y, pixelsPerPoint)
-	return view, pixelsPerPoint, ok
+	return MakeCameraView(*c, size.MulS(pixelsPerPoint).Round().Int(), pixelsPerPoint)
 }
 
 // findLayerRuns answers the runs of entries, the frame's in sort order,
@@ -217,22 +216,21 @@ func (c *Camera) findView(targets Targets) (cameraView, float32, bool) {
 // so that each entry is in one run; or the whole of entries when every range
 // is empty. The runs past the last are empty.
 func (c *Camera) findLayerRuns(entries []sortedEntry) [4][]sortedEntry {
-	ranges := c.Layers
-	slices.SortFunc(ranges[:], func(a, b LayerRange) int { return cmp.Compare(a.From, b.From) })
+	var rangeBuffer [4]LayerRange
+	ranges := c.appendLayerRanges(rangeBuffer[:0])
 	var runs [4][]sortedEntry
+	if len(ranges) == 0 {
+		runs[0] = entries
+		return runs
+	}
+	slices.SortFunc(ranges, func(a, b LayerRange) int { return cmp.Compare(a.From, b.From) })
 	// runStarts and runEnds are each run's bounds in entries, the first
 	// runCount of them.
 	var runStarts, runEnds [4]int
 	runCount := 0
-	everyRangeEmpty := true
 	for _, layerRange := range ranges {
-		if layerRange.To <= layerRange.From {
-			continue
-		}
-		everyRangeEmpty = false
-		// A layer's entries start at its key of the lowest order.
-		runStart, _ := slices.BinarySearchFunc(entries, makeSortKey(layerRange.From, math.MinInt32), func(entry sortedEntry, key sortKey) int { return cmp.Compare(entry.key, key) })
-		runEnd, _ := slices.BinarySearchFunc(entries, makeSortKey(layerRange.To, math.MinInt32), func(entry sortedEntry, key sortKey) int { return cmp.Compare(entry.key, key) })
+		runStart := findLayerStart(entries, layerRange.From)
+		runEnd := findLayerStart(entries, layerRange.To)
 		switch {
 		case runStart == runEnd:
 		case runCount > 0 && runStart <= runEnds[runCount-1]:
@@ -243,14 +241,30 @@ func (c *Camera) findLayerRuns(entries []sortedEntry) [4][]sortedEntry {
 			runCount++
 		}
 	}
-	if everyRangeEmpty {
-		runs[0] = entries
-		return runs
-	}
 	for index := range runCount {
 		runs[index] = entries[runStarts[index]:runEnds[index]]
 	}
 	return runs
+}
+
+// appendLayerRanges appends to ranges the camera's layer ranges that hold a
+// layer, and answers ranges: none appended, of four empty ones, means the
+// camera draws every layer.
+func (c *Camera) appendLayerRanges(ranges []LayerRange) []LayerRange {
+	for _, layerRange := range c.Layers {
+		if layerRange.To > layerRange.From {
+			ranges = append(ranges, layerRange)
+		}
+	}
+	return ranges
+}
+
+// findLayerStart answers the index in entries, the frame's in sort order, of
+// the first entry of layer or a later one: that of the layer's key of the
+// lowest order.
+func findLayerStart(entries []sortedEntry, layer int32) int {
+	start, _ := slices.BinarySearchFunc(entries, makeSortKey(layer, math.MinInt32), func(entry sortedEntry, key sortKey) int { return cmp.Compare(entry.key, key) })
+	return start
 }
 
 // placeViewport answers the camera's viewport in a target width by height

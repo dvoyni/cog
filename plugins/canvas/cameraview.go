@@ -4,34 +4,53 @@ import (
 	"math"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/render"
 )
 
-// cameraView is a camera's projection into a target, which its drawing and
-// its conversions both build, so a click converts through the projection
-// drawn: its viewport in the target's pixels; drawnRect, the part of the
-// viewport its entries draw into, all of it but under FitInscribe, whose
-// bars are the rest; its scale, the target's pixels to a world unit along
-// each of the view's axes, fit and zoom together; and its transforms
-// between the world and the target's pixels; and snap, the grid in world
-// units its entries snap to, one unit for a pixel-perfect camera and zero
-// for any other.
-type cameraView struct {
-	viewport, drawnRect        m.Recti
+// CameraView is a camera's projection into a target of one size, from
+// MakeCameraView: what the camera shows there, and its conversions between
+// the target and the world. canvas builds it alike to draw and to convert,
+// so what it answers is what is drawn of a target of that size.
+type CameraView struct {
+	// viewport is the camera's viewport in the target's pixels, and
+	// drawnRect the part of it its entries draw into, all of it but under
+	// FitInscribe, whose bars are the rest.
+	viewport, drawnRect m.Recti
+	// scale is the target's pixels to a world unit along each of the view's
+	// axes, fit and zoom together, and worldToPixel and pixelToWorld the
+	// transforms between the world and the target's pixels.
 	scale                      m.Vec2
 	worldToPixel, pixelToWorld m.Mat2x3
-	snap                       float32
+	// pixelsPerPoint is the target's pixels to a point of the conversions'.
+	pixelsPerPoint float32
+	// snap is the grid in world units the entries snap to, one unit for a
+	// pixel-perfect camera and zero for any other.
+	snap float32
 }
 
-// makeCameraView answers camera's view into a target width by height
-// pixels, pixelsPerPoint of them to a point of a window, 1 for a texture,
-// and whether it has one: none for an empty viewport, or a projection that
-// collapses, as a logical size of an infinite axis does. A pixel-perfect
-// camera's FitStretch is drawn as FitInscribe, its scale a whole number of
-// pixels a unit, and its placement on whole pixels.
-func makeCameraView(camera *Camera, width, height int, pixelsPerPoint float32) (cameraView, bool) {
-	view := cameraView{viewport: camera.placeViewport(width, height)}
+// MakeCameraView answers what camera will show of a target of targetSize
+// pixels, a window's framebuffer or a texture, pixelsPerPoint of them to a
+// point, the window's scale or 1 for a texture, before anything is drawn
+// into it, as a layout made for the size a window has now needs, such as a
+// UI's: platform.WindowManager's FramebufferSize and Scale answer both. It
+// reads nothing of the camera's target, so a window resized before the frame
+// is drawn is drawn at its new size, not the view's.
+//
+// It answers false, and the zero view, for a camera that would draw nothing
+// there: one naming both a window and a texture, a targetSize or
+// pixelsPerPoint not above zero, as of a window not open, an empty viewport,
+// or a projection that collapses, as a logical size of an infinite axis
+// does. A pixel-perfect camera's FitStretch is viewed as the FitInscribe it
+// is drawn as.
+func MakeCameraView(camera Camera, targetSize m.Vec2i, pixelsPerPoint float32) (CameraView, bool) {
+	namesBothTargets := camera.Window != (platform.Window{}) && camera.Texture != (render.Texture{})
+	if namesBothTargets || targetSize.X <= 0 || targetSize.Y <= 0 || !(pixelsPerPoint > 0) {
+		return CameraView{}, false
+	}
+	view := CameraView{viewport: camera.placeViewport(targetSize.X, targetSize.Y), pixelsPerPoint: pixelsPerPoint}
 	if view.viewport.Width == 0 || view.viewport.Height == 0 {
-		return cameraView{}, false
+		return CameraView{}, false
 	}
 	viewportWidth := float32(view.viewport.Width)
 	viewportHeight := float32(view.viewport.Height)
@@ -109,10 +128,48 @@ func makeCameraView(camera *Camera, width, height int, pixelsPerPoint float32) (
 	}
 	pixelToWorld, invertible := view.worldToPixel.Inverse()
 	if !invertible {
-		return cameraView{}, false
+		return CameraView{}, false
 	}
 	view.pixelToWorld = pixelToWorld
 	return view, true
+}
+
+// VisibleRect answers the world rectangle the camera's entries draw into,
+// its bounding box when the camera turns: its viewport, but FitInscribe's
+// bars.
+func (v *CameraView) VisibleRect() m.Rect {
+	return v.pixelToWorld.TransformRect(v.drawnRect.Float())
+}
+
+// ScreenToWorld answers the world point point shows, a point of the
+// camera's target in a window's points or a texture's pixels, as platform's
+// pointer events give a window's, and whether the camera's entries draw
+// there: in its viewport, but FitInscribe's bars. A point outside converts
+// all the same.
+func (v *CameraView) ScreenToWorld(point m.Vec2) (m.Vec2, bool) {
+	pixel := point.MulS(v.pixelsPerPoint)
+	// The camera's entries draw in its viewport, but its bars, their far
+	// edges outside, so an edge two viewports share is one camera's.
+	drawnRect := v.drawnRect.Float()
+	inside := pixel.X >= drawnRect.X && pixel.X < drawnRect.X+drawnRect.Width && pixel.Y >= drawnRect.Y && pixel.Y < drawnRect.Y+drawnRect.Height
+	return v.pixelToWorld.TransformPoint(pixel), inside
+}
+
+// WorldToScreen answers where point, a point of the world, shows in the
+// camera's target, in a window's points or a texture's pixels, and whether
+// the camera's entries draw there, as ScreenToWorld does.
+func (v *CameraView) WorldToScreen(point m.Vec2) (m.Vec2, bool) {
+	pixel := v.worldToPixel.TransformPoint(point)
+	drawnRect := v.drawnRect.Float()
+	inside := pixel.X >= drawnRect.X && pixel.X < drawnRect.X+drawnRect.Width && pixel.Y >= drawnRect.Y && pixel.Y < drawnRect.Y+drawnRect.Height
+	return pixel.DivS(v.pixelsPerPoint), inside
+}
+
+// PixelsPerUnit answers the target's pixels to a world unit along each of
+// the view's axes, fit and zoom together, the two apart under FitStretch
+// alone.
+func (v *CameraView) PixelsPerUnit() m.Vec2 {
+	return v.scale
 }
 
 // makeWholeScale answers scale, pixels a unit, as a pixel-perfect camera
@@ -126,21 +183,14 @@ func makeWholeScale(scale float32, up bool) float32 {
 	return max(float32(math.Floor(float64(scale)+1e-3)), 1)
 }
 
-// findVisibleRect answers the world rectangle the camera's entries draw
-// into: the bounding box of drawnRect's corners in the world, drawnRect's
-// own when the camera does not turn.
-func (v *cameraView) findVisibleRect() m.Rect {
-	return v.pixelToWorld.TransformRect(v.drawnRect.Float())
-}
-
 // appendVisibleEntries appends to visible the entries of layerRun, each its
 // drawn entry of drawn at its index, holding its bounds and its batch key's
 // clip, in order, that the view does not cull, and answers visible: those
 // whose bounds meet its visible rectangle, or the part of it their clip
 // holds where they have one, grown by half its snap, the most a snapped
 // entry moves.
-func (v *cameraView) appendVisibleEntries(visible, layerRun []sortedEntry, drawn []drawnEntry) []sortedEntry {
-	visibleRect := v.findVisibleRect()
+func (v *CameraView) appendVisibleEntries(visible, layerRun []sortedEntry, drawn []drawnEntry) []sortedEntry {
+	visibleRect := v.VisibleRect()
 	margin := m.Vec2{X: -v.snap / 2, Y: -v.snap / 2}
 	grownVisibleRect := visibleRect.Inset(margin)
 	for _, entry := range layerRun {
@@ -165,7 +215,7 @@ func (v *cameraView) appendVisibleEntries(visible, layerRun []sortedEntry, drawn
 // within drawnRect, each edge rounded half up to a pixel's, so a pixel is
 // drawn where its centre lies inside, drawnRect itself for no clip; and
 // whether it holds a pixel.
-func (v *cameraView) placeClip(clip m.Rect) (m.Recti, bool) {
+func (v *CameraView) placeClip(clip m.Rect) (m.Recti, bool) {
 	if clip == (m.Rect{}) {
 		return v.drawnRect, true
 	}

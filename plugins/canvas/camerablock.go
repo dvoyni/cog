@@ -26,7 +26,7 @@ type cameraBlock struct {
 // pixel_size is a pixel in world units along the view's axis of the
 // smaller scale, so a hairline never thins below a pixel; snap is the
 // view's grid.
-func makeCameraBlock(view *cameraView, encode bool, colorTargetOrigin m.Vec2i) cameraBlock {
+func makeCameraBlock(view *CameraView, encode bool, colorTargetOrigin m.Vec2i) cameraBlock {
 	viewport := view.viewport
 	if viewport.Width <= 0 || viewport.Height <= 0 {
 		panic(fmt.Sprintf("canvas: a camera's viewport is %+v pixels, which may not be empty", viewport))
