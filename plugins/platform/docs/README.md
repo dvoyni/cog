@@ -543,16 +543,20 @@ pump calls them, on the main thread:
   every `Pump`.
 - **`Pump`** handles the operating system's events and appends the window
   changes they make, as `InputChange`s.
-- **`AppendChanges`** appends the input source's changes, in order, and
-  **`Label`** answers what the current layout prints on a key.
+- **`AppendChanges`** appends the input source's changes, in order, the focus
+  changes among the keys, and **`Label`** answers what the current layout
+  prints on a key.
 
 An `InputChange` is pointer-free and names a window the window
-implementation was asked to open and has not reported closed; any other, or
-a key change naming no `Key`, panics. platform folds the changes into the
-state and the events, so an implementation reports raw changes and owns no
-logic of its own. A test binds a fake of both seams and feeds the changes for
-each run, asserting only through the `InputState`, the `WindowManager` and
-the events, as platform's own tests do.
+implementation was asked to open and has not reported closed; any other, a
+key change naming no `Key`, or a focus change from `Pump` while an input
+source is bound, panics: `Pump`'s changes are all folded before the input
+source's, so a key that went down before a focus loss would stay held.
+platform folds the changes into the state and the events, so an
+implementation reports raw changes and owns no logic of its own. A test binds
+a fake of both seams and feeds the changes for each run, asserting only
+through the `InputState`, the `WindowManager` and the events, as platform's
+own tests do.
 
 ## Rules
 

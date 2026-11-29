@@ -48,7 +48,7 @@ func ReportScroll(p *Plugin, window platform.Window, event gpucontext.ScrollEven
 // false, as the plugin's focus callback on window's gogpu window does when
 // the operating system calls it.
 func ReportFocus(p *Plugin, window platform.Window, focused bool) {
-	windowSystem{plugin: p}.reportFocus(window, focused)
+	inputSource{plugin: p}.reportFocus(window, focused)
 }
 
 // MarkDeviceLoss answers err as the device's acquire, present and submit

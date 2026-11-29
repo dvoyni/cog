@@ -57,8 +57,9 @@ The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
 - **Focus changes come from the keyboard and mouse socket,** among its changes
   and in the order they happened, so held keys are released at the right place
-  among the presses. Folding them after every window change, as platform does
-  today, leaves a key held when it went down in the run that lost the focus.
+  among the presses, as platform folds its input source's today. Folding them
+  with the window changes, ahead of every key, would leave a key held when it
+  went down in the run that lost the focus.
 - **The rest is read from platform's window state:** which windows exist, which
   has the focus, the effective cursor mode, and the cursor position the pump
   last applied, which moves that window's pointer without a motion.

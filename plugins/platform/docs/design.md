@@ -30,6 +30,9 @@ filesystems. With the move:
 - `ProcessEvents` collects and folds no input.
 - `WindowsSocket.Pump` reports `WindowChange`, a type of platform's own, where
   it shares `InputChange` today.
+- `Pump` reports the focus changes, which the input source reports in its place
+  today. input's keyboard and mouse socket reports them to input, among its
+  keys.
 - The window state gains the cursor position the pump last applied, which input
   reads to move the window's pointer.
 
@@ -261,6 +264,12 @@ From [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/
   batch of pointer-free **input changes** per pump run. platform applies the
   rules above once, for every source: coalescing pointer moves, releasing keys
   on focus loss, state before events, deltas while locked, key labels.
+- **The input source reports focus changes,** among its keys and in the order
+  they happened, so a loss releases the keys that went down before it. Every
+  change of the `WindowsSocket` is folded before the first input change, so a
+  loss from there would leave such a key held: a focus change from `Pump`
+  panics while an input source is bound
+  ([platform: a key that goes down in the run that loses the focus stays held](https://github.com/dvoyni/cog/issues/993)).
 - **A later scripted input source** binds only `InputSourceSocket`, beside
   gogpu's windows (an agent driving a running game) or the headless windows
   adapter.

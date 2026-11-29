@@ -21,7 +21,9 @@ const (
 	// Char.
 	InputChangeText
 	// InputChangeFocus reports that a window gained or lost the keyboard
-	// focus: Focused.
+	// focus: Focused. InputSourceSocket reports it from AppendChanges, in order
+	// with the key changes, so a loss releases the keys that went down before
+	// it.
 	InputChangeFocus
 	// InputChangePointerMove reports the pointer at Position in the window
 	// under it, or in the one that captured it during a drag, and the mouse's

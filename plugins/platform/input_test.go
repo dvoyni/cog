@@ -119,6 +119,20 @@ func TestLosingFocusReleasesEveryHeldKey(t *testing.T) {
 	}
 }
 
+func TestAFocusChangeFromThePumpPanicsWithAnInputSource(t *testing.T) {
+	h := spawn(t, newFake())
+	window := openFocused(t, h)
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.InputChange{Kind: platform.InputChangeFocus, Window: window})
+	h.pump()
+	h.mutex.Lock()
+	logged := slices.Clone(h.errors)
+	h.mutex.Unlock()
+	if len(logged) != 1 || !strings.Contains(logged[0].Error(), "platform: Pump reported a focus change") {
+		t.Fatalf("the pump logged %v, want its panic over the focus change", logged)
+	}
+}
+
 func TestInputNamingNoKeyPanics(t *testing.T) {
 	h := spawn(t, newFake())
 	window := openFocused(t, h)

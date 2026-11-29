@@ -617,6 +617,24 @@ func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	}
 }
 
+func TestWhatAWindowHadYetToReportGoesWithItsClose(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	onMainThread(func() {
+		gogpu.ReportKey(h.plugin, window, gpucontext.KeyW, 0, true)
+		gogpu.ReportFocus(h.plugin, window, true)
+	})
+	h.pump(func(manager *platform.WindowManager) { manager.Close(window) })
+
+	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowClosedEvent{Window: window}}) {
+		t.Errorf("closing published %v, want the window closed alone", published)
+	}
+}
+
 func TestTheUsersCloseIsReportedAndKeepsTheWindow(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
@@ -832,6 +850,33 @@ func TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T) {
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("the press after the focus loss published %v, want %v", published, want)
 	}
+}
+
+func TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+	pressed := platform.KeyEvent{Window: window, Key: platform.KeyW, Pressed: true, Label: h.label(platform.KeyW)}
+	released := pressed
+	released.Pressed = false
+
+	onMainThread(func() {
+		gogpu.ReportKey(h.plugin, window, gpucontext.KeyW, 0, true)
+		gogpu.ReportFocus(h.plugin, window, false)
+	})
+	h.pump(nil)
+
+	want := []any{pressed, released}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("a press and a focus loss in one run published %v, want %v", published, want)
+	}
+	h.readInputState(func(input *platform.InputState) {
+		if input.IsHeld(platform.KeyW) {
+			t.Error("KeyW is held after the focus loss")
+		}
+	})
 }
 
 func TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot(t *testing.T) {

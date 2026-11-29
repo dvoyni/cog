@@ -38,8 +38,8 @@ type Plugin struct {
 	// changes is what the window system's next Pump reports, in the order it
 	// happened.
 	changes []platform.InputChange
-	// inputChanges is what the input source's next AppendChanges reports, in
-	// the order it happened.
+	// inputChanges is what the input source's next AppendChanges reports, the
+	// focus changes among the keys, in the order it happened.
 	inputChanges []platform.InputChange
 	// heldKeys holds each Key the input source reported pressed and not since
 	// released, or forgotten at a focus loss, as platform holds and forgets
