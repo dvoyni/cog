@@ -36,17 +36,22 @@ const (
 //
 //   - measureWidths records going down what a share counts against before any
 //     size is final and which heights are known by then, and coming up asks each
-//     visual for its size and minimum and finds the width and minimum width
-//     each element sizes its parent with;
-//   - layOutWidths gives the final widths going down, and coming up asks a
-//     visual for its height at that width and finds the heights, minimum heights
-//     and baselines;
+//     visual for its size and minimum, breaks a wrapping vertical element into
+//     columns and finds the width and minimum width each element sizes its
+//     parent with;
+//   - layOutWidths gives the final widths going down, breaking a wrapping
+//     horizontal element into lines, and coming up asks a visual for its height
+//     at that width and finds the heights, minimum heights and baselines;
 //   - layOutHeights, going down, gives the final heights and the places.
 //
 // The two axes share their code: measure finds one element's sizes along an
 // axis from its visual's and its children's, sizeChildren gives them their
 // final ones and placeChildren their places. What is kept for an axis is indexed
 // by it.
+//
+// The children in an element's layout are taken line by line, from a line's
+// first child to the one findNextLine answers: all of them are one line unless
+// the element wraps.
 type declaredElement[I comparable, M, D, T any] struct {
 	tree        *Tree[I, M, D, T]
 	parent      *declaredElement[I, M, D, T]
@@ -112,6 +117,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// preservesAspectRatio whether the element keeps the visual's ratio.
 	ignoresVisualSize    bool
 	preservesAspectRatio bool
+	// wraps is whether Wrap asked for the children in lines, and startsNewLine
+	// whether layout broke the parent's lines before the element, so that it is
+	// the first of a line after the first.
+	wraps         bool
+	startsNewLine bool
 	// attached is whether it is a child or a root, which it may be only once.
 	attached bool
 	laidOut  bool
@@ -151,6 +161,7 @@ func (declared *declaredElement[I, M, D, T]) sizeAsRoot(width, height float32) {
 func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.Maybe[float32]) {
 	declared.containingSize = containingSize
 	declared.baselineFound = false
+	declared.startsNewLine = false
 	declared.heightBeforeWidths = declared.findHeightBeforeWidths()
 	if declared.firstChild != nil {
 		var wholeBoxSize, contentBoxSize [2]m.Maybe[float32]
@@ -170,6 +181,9 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 		}
 	}
 	declared.askVisualSizes()
+	if height, ok := declared.findColumnBreakHeight().Get(); ok {
+		declared.breakIntoColumns(height)
+	}
 	declared.measure(axisX)
 }
 
@@ -207,7 +221,13 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights() {
 // shrinking keeps declared within the room; what ignores layout is neither
 // stretched nor shrunk. Its minimum and maximum bound every length.
 func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32) {
-	authored := declared.authoredSize(axis, m.Some(room))
+	declared.sizeInLine(axis, room, room)
+}
+
+// sizeInLine is sizeAcross for a child of a line, whose room is the line's: its
+// shares stay of containingLength, its parent's content box.
+func (declared *declaredElement[I, M, D, T]) sizeInLine(axis axis, containingLength, room float32) {
+	authored := declared.authoredSize(axis, m.Some(containingLength))
 	size := authored.Or(declared.exactSize[axis])
 	placement := declared.placementAlong(axis)
 	if between, ok := placement.sizeBetweenEdges(room).Get(); ok && !authored.Present() {
@@ -222,7 +242,7 @@ func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32)
 			size = min(size, room)
 		}
 	}
-	minimumSize, maximumSize := declared.limits(axis, m.Some(room), authored)
+	minimumSize, maximumSize := declared.limits(axis, m.Some(containingLength), authored)
 	declared.size[axis] = m.Clamp(size, minimumSize, maximumSize)
 }
 
@@ -277,19 +297,23 @@ func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignmen
 
 // rowBaseline answers the baseline declared's parent sits it on: none unless the
 // parent is a horizontal that aligns it so, declared does not fill it across,
-// and declared has one.
+// and declared has one. Nor is there one yet while heights are measured with
+// nothing wrapped, no width being final.
 func (declared *declaredElement[I, M, D, T]) rowBaseline() m.Maybe[float32] {
-	if declared.alignmentAcross(axisY) != AlignBaseline || declared.stretchWeight[axisY] > 0 {
+	if declared.tree.isMeasuringUnwrapped ||
+		declared.alignmentAcross(axisY) != AlignBaseline || declared.stretchWeight[axisY] > 0 {
 		return m.Maybe[float32]{}
 	}
 	return declared.findBaseline()
 }
 
-// baselineExtents answers how far above the baseline declared's children share
-// those on it reach, their ascent, and how far below it, their descent, and
-// whether any sits on it.
-func (declared *declaredElement[I, M, D, T]) baselineExtents() (ascent, descent float32, isShared bool) {
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+// baselineExtents answers, for the line of children from declared to before
+// lineEnd, how far above the baseline they share those on it reach, their ascent,
+// and how far below it, their descent, and whether any sits on it.
+func (declared *declaredElement[I, M, D, T]) baselineExtents(
+	lineEnd *declaredElement[I, M, D, T],
+) (ascent, descent float32, isShared bool) {
+	for child := declared; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		if baseline, ok := child.rowBaseline().Get(); ok {
 			ascent = max(ascent, baseline)
 			descent = max(descent, child.exactSize[axisY]-baseline)
@@ -311,9 +335,9 @@ func (declared *declaredElement[I, M, D, T]) findBaseline() m.Maybe[float32] {
 }
 
 // measureBaseline is the visual's baseline where it has one, and otherwise a
-// vertical's first child's, or a horizontal's: the one its children share, and
-// where none sits on one, its first child's. A child that ignores layout is
-// none of these. Any other element has none.
+// vertical's first child's, or a horizontal's: the one the children of its first
+// line share, and where none sits on one, its first child's. A child that
+// ignores layout is none of these. Any other element has none.
 func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] {
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
@@ -328,8 +352,10 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	if declared.layout == layoutNone || firstChild == nil {
 		return m.Maybe[float32]{}
 	}
+	var lineEnd *declaredElement[I, M, D, T]
 	if declared.layout == layoutHorizontal {
-		if ascent, _, isShared := declared.baselineExtents(); isShared {
+		lineEnd = firstChild.findNextLine()
+		if ascent, _, isShared := firstChild.baselineExtents(lineEnd); isShared {
 			return m.Some(top + ascent)
 		}
 	}
@@ -341,8 +367,9 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	if declared.layout == layoutHorizontal {
 		// The child is sized and placed across as the third pass will do it, which
 		// gives it its height anew.
-		room := max(height-top-bottom, 0)
-		firstChild.sizeAcross(axisY, room)
+		contentHeight := max(height-top-bottom, 0)
+		room := declared.measureLineAcross(axisY, firstChild, lineEnd, contentHeight).size
+		firstChild.sizeInLine(axisY, contentHeight, room)
 		offset = firstChild.offsetAcross(axisY, room)
 	}
 	return m.Some(top + offset + baseline)
@@ -373,6 +400,20 @@ func (declared *declaredElement[I, M, D, T]) skipOutOfLayout() *declaredElement[
 		declared = declared.nextSibling
 	}
 	return declared
+}
+
+// findNextLine answers the child that begins the line after the one declared is
+// the first child of, among those in the layout, or nil where that line is the
+// last.
+func (declared *declaredElement[I, M, D, T]) findNextLine() *declaredElement[I, M, D, T] {
+	if !declared.parent.wraps {
+		return nil
+	}
+	sibling := declared.nextSibling.skipOutOfLayout()
+	for sibling != nil && !sibling.startsNewLine {
+		sibling = sibling.nextSibling.skipOutOfLayout()
+	}
+	return sibling
 }
 
 // find answers the first of declared and everything inside it, in the tree's
@@ -406,28 +447,7 @@ func (declared *declaredElement[I, M, D, T]) rect() m.Rect {
 func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	var contentSize, contentMinimumSize float32
 	if !declared.ignoresChildrenSize {
-		isMainAxis := declared.isMainAxis(axis)
-		childCount := 0
-		for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-			if isMainAxis {
-				contentSize += child.exactSize[axis]
-				contentMinimumSize += child.minimumSize[axis]
-			} else {
-				size, minimumSize := child.sizesGivenAcross(axis)
-				contentSize = max(contentSize, size)
-				contentMinimumSize = max(contentMinimumSize, minimumSize)
-			}
-			childCount++
-		}
-		if isMainAxis {
-			gaps := declared.gapAt(axis, m.Maybe[float32]{}) * float32(max(childCount-1, 0))
-			contentSize += gaps
-			contentMinimumSize += gaps
-		}
-		if declared.layout == layoutHorizontal && axis == axisY {
-			ascent, descent, _ := declared.baselineExtents()
-			contentSize = max(contentSize, ascent+descent)
-		}
+		contentSize, contentMinimumSize = declared.measureLines(axis)
 	}
 	visualSize, visualMinimumSize := declared.findVisualSizes(axis)
 	contentSize = max(contentSize, visualSize)
@@ -440,6 +460,74 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	minimumSize, maximumSize := declared.limits(axis, declared.containingSize[axis], authored)
 	declared.minimumSize[axis] = minimumSize
 	declared.exactSize[axis] = m.Clamp(exactSize, minimumSize, maximumSize)
+}
+
+// measureLines answers what declared's children give its size along an axis,
+// and the least they let it be: along the main axis what the longest line
+// gives, and across it the lines one after another with their gaps.
+func (declared *declaredElement[I, M, D, T]) measureLines(axis axis) (size, minimumSize float32) {
+	isMainAxis := declared.isMainAxis(axis)
+	lineCount := 0
+	var lineEnd *declaredElement[I, M, D, T]
+	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
+		lineEnd = firstInLine.findNextLine()
+		lineSize, lineMinimumSize := declared.measureLine(axis, firstInLine, lineEnd)
+		if isMainAxis {
+			size = max(size, lineSize)
+			minimumSize = max(minimumSize, lineMinimumSize)
+		} else {
+			size += lineSize
+			minimumSize += lineMinimumSize
+		}
+		lineCount++
+	}
+	if !isMainAxis && lineCount > 1 {
+		gaps := declared.gapAt(axis, m.Maybe[float32]{}) * float32(lineCount-1)
+		size += gaps
+		minimumSize += gaps
+	}
+	return size, minimumSize
+}
+
+// measureLine answers what the line of declared's children from firstInLine to
+// before lineEnd gives along an axis, and the least it lets declared be: along
+// the main axis its children one after another with their gaps, and across it
+// the longest of them, or what a horizontal's need to sit on their baseline.
+//
+// A wrapping horizontal is one line along its main axis until it is broken, and
+// lets itself be as narrow as its widest child, since a narrower one only breaks
+// into more lines.
+func (declared *declaredElement[I, M, D, T]) measureLine(
+	axis axis, firstInLine, lineEnd *declaredElement[I, M, D, T],
+) (size, minimumSize float32) {
+	isMainAxis := declared.isMainAxis(axis)
+	childCount := 0
+	var widestMinimumSize float32
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
+		if isMainAxis {
+			size += child.exactSize[axis]
+			minimumSize += child.minimumSize[axis]
+			widestMinimumSize = max(widestMinimumSize, child.minimumSize[axis])
+		} else {
+			childSize, childMinimumSize := child.sizesGivenAcross(axis)
+			size = max(size, childSize)
+			minimumSize = max(minimumSize, childMinimumSize)
+		}
+		childCount++
+	}
+	if isMainAxis {
+		gaps := declared.gapAt(axis, m.Maybe[float32]{}) * float32(max(childCount-1, 0))
+		size += gaps
+		minimumSize += gaps
+		if declared.isWrappingHorizontal() {
+			minimumSize = widestMinimumSize
+		}
+	}
+	if declared.layout == layoutHorizontal && axis == axisY {
+		ascent, descent, _ := firstInLine.baselineExtents(lineEnd)
+		size = max(size, ascent+descent)
+	}
+	return size, minimumSize
 }
 
 // findHeightBeforeWidths answers the height declared will have, where that is
@@ -457,12 +545,21 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 			room = m.Some(max(height-start-end, 0))
 		}
 	}
+	// A wrapping horizontal's child is in a line as tall as what is in it, which
+	// is not known before widths, so it is stretched or shrunk to no height.
+	isInWrappedLine := !declared.ignoresLayout && declared.parent != nil && declared.parent.isWrappingHorizontal()
 	// As in sizeAcross, nothing stretches or shrinks what ignores layout, and
 	// along its main axis a line's child is not stretched across.
-	canStretchAndShrink := !declared.ignoresLayout &&
+	canStretchAndShrink := !declared.ignoresLayout && !isInWrappedLine &&
 		(declared.parent == nil || !declared.parent.isMainAxis(axisY))
 	roomHeight, isRoomKnown := room.Get()
 	height, ok := declared.authoredSize(axisY, room).Get()
+	// A share of its parent that did not count while the parent was sized gives
+	// its line nothing, so shrinking may cut it to a line height not yet known.
+	if isInWrappedLine && declared.authorSize[axisY].share.Present() &&
+		!declared.containingSize[axisY].Present() && declared.shrinkWeight[axisY] > 0 {
+		return m.Maybe[float32]{}
+	}
 	if !ok {
 		if !isRoomKnown {
 			return m.Maybe[float32]{}
@@ -549,14 +646,15 @@ func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis) m.Maybe[fl
 // findVisualSizes answers the size the visual gives the content box along an
 // axis, and the least it lets it be, both zero where it gives none. Along Y the
 // element's width is final, and a visual whose height depends on it is asked for
-// that height, which is both.
+// that height, which is both, unless heights are being measured with nothing
+// wrapped.
 func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, minimumSize float32) {
 	if declared.visual == nil || declared.ignoresVisualSize {
 		return 0, 0
 	}
 	size = declared.visualSize[axis]
 	minimumSize = declared.visualMinimumSize[axis]
-	if axis == axisY {
+	if axis == axisY && !declared.tree.isMeasuringUnwrapped {
 		start, end := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
 		width := max(declared.size[axisX]-start-end, 0)
 		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
@@ -651,46 +749,159 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 			child.sizeAcross(axis, declared.size[axis])
 		}
 	}
+	var lineEnd *declaredElement[I, M, D, T]
 	if declared.isMainAxis(axis) {
-		declared.sizeLine(axis, room)
+		// A horizontal's width is final only now. A vertical's columns are broken
+		// already.
+		if declared.isWrappingHorizontal() {
+			declared.breakIntoLines(axis, room)
+		}
+		for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
+			lineEnd = firstInLine.findNextLine()
+			declared.sizeLine(axis, room, firstInLine, lineEnd)
+		}
 		return
 	}
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-		child.sizeAcross(axis, room)
+	linesAcross := declared.fitLinesAcross(axis, room)
+	index := 0
+	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
+		lineEnd = firstInLine.findNextLine()
+		for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
+			child.sizeInLine(axis, room, linesAcross[index].size)
+		}
+		index++
 	}
 }
 
-// sizeLine shares room, along the main axis, among declared's children and the
-// gaps between them.
-func (declared *declaredElement[I, M, D, T]) sizeLine(axis axis, room float32) {
+// sizeLine shares room, along the main axis, among the children of the line from
+// firstInLine to before lineEnd and the gaps between them.
+func (declared *declaredElement[I, M, D, T]) sizeLine(
+	axis axis, room float32, firstInLine, lineEnd *declaredElement[I, M, D, T],
+) {
 	line := &declared.tree.line
 	line.items = line.items[:0]
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-		// A share along a line stays unrounded: the line rounds its sizes
-		// together.
-		authored := child.authorSize[axis].resolve(m.Some(room))
-		if length, ok := authored.Get(); ok {
-			authored = m.Some(max(length, 0))
-		}
-		minimumSize, maximumSize := child.limits(axis, m.Some(room), authored)
-		stretchWeight := child.stretchWeight[axis]
-		if stretchWeight <= 0 && declared.childrenAlignment[axis] == AlignStretch && !authored.Present() {
-			stretchWeight = 1
-		}
-		line.items = append(line.items, lineItem{
-			size:          m.Clamp(authored.Or(child.exactSize[axis]), minimumSize, maximumSize),
-			minimum:       minimumSize,
-			maximum:       maximumSize,
-			stretchWeight: stretchWeight,
-			shrinkWeight:  child.shrinkWeight[axis],
-		})
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
+		line.items = append(line.items, child.makeLineItem(axis, room))
 	}
 	line.fit(room - declared.gapAt(axis, m.Some(room))*float32(max(len(line.items)-1, 0)))
 	index := 0
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		child.size[axis] = line.items[index].size
 		index++
 	}
+}
+
+// makeLineItem answers declared as it goes into a line of its parent's, along the
+// main axis, in room, the parent's content box: the length it has before the line
+// is fitted, what holds it and the weights it stretches and shrinks by.
+func (declared *declaredElement[I, M, D, T]) makeLineItem(axis axis, room float32) lineItem {
+	// A share along a line stays unrounded: the line rounds its sizes together.
+	authored := declared.authorSize[axis].resolve(m.Some(room))
+	if length, ok := authored.Get(); ok {
+		authored = m.Some(max(length, 0))
+	}
+	minimumSize, maximumSize := declared.limits(axis, m.Some(room), authored)
+	stretchWeight := declared.stretchWeight[axis]
+	if stretchWeight <= 0 && declared.parent.childrenAlignment[axis] == AlignStretch && !authored.Present() {
+		stretchWeight = 1
+	}
+	return lineItem{
+		size:          m.Clamp(authored.Or(declared.exactSize[axis]), minimumSize, maximumSize),
+		minimum:       minimumSize,
+		maximum:       maximumSize,
+		stretchWeight: stretchWeight,
+		shrinkWeight:  declared.shrinkWeight[axis],
+	}
+}
+
+// isWrappingHorizontal is whether declared is a horizontal that wraps, whose
+// lines are broken at its final width.
+func (declared *declaredElement[I, M, D, T]) isWrappingHorizontal() bool {
+	return declared.wraps && declared.layout == layoutHorizontal
+}
+
+// findColumnBreakHeight answers the height declared breaks its columns at: a
+// wrapping vertical's, where that is set. No other element has one.
+func (declared *declaredElement[I, M, D, T]) findColumnBreakHeight() m.Maybe[float32] {
+	if !declared.wraps || declared.layout != layoutVertical {
+		return m.Maybe[float32]{}
+	}
+	return declared.sizeBeforeLayout(axisY)
+}
+
+// breakIntoColumns breaks, in the first pass, the children of a wrapping vertical
+// of height into columns, by the heights they would have with nothing wrapped.
+// The columns are not broken again.
+func (declared *declaredElement[I, M, D, T]) breakIntoColumns(height float32) {
+	declared.tree.isMeasuringUnwrapped = true
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		child.measureUnwrappedHeights()
+	}
+	declared.tree.isMeasuringUnwrapped = false
+	start, end := declared.paddingAlong(axisY, m.Some(height))
+	declared.breakIntoLines(axisY, max(height-start-end, 0))
+}
+
+// measureUnwrappedHeights finds the heights declared and everything in its
+// layout would size their parents with were nothing wrapped, each as wide as it
+// sizes its parent with. The second pass finds them anew.
+func (declared *declaredElement[I, M, D, T]) measureUnwrappedHeights() {
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		child.measureUnwrappedHeights()
+	}
+	declared.size[axisX] = declared.exactSize[axisX]
+	declared.measure(axisY)
+}
+
+// breakIntoLines marks which of declared's children begin a line after the
+// first: each line holds as many as their lengths along axis, the main one, and
+// the gaps between them fit into room, the content box, and one at least.
+func (declared *declaredElement[I, M, D, T]) breakIntoLines(axis axis, room float32) {
+	gap := declared.gapAt(axis, m.Some(room))
+	firstInLayout := declared.firstChild.skipOutOfLayout()
+	var usedRoom float32
+	for child := firstInLayout; child != nil; child = child.nextSibling.skipOutOfLayout() {
+		length := child.makeLineItem(axis, room).size
+		// Shares adding up to the room fill it, whatever the arithmetic leaves.
+		child.startsNewLine = child != firstInLayout && usedRoom+gap+length > room+roundingTolerance
+		if child == firstInLayout || child.startsNewLine {
+			usedRoom = length
+		} else {
+			usedRoom += gap + length
+		}
+	}
+}
+
+// fitLinesAcross answers the room each of declared's lines gives its children
+// across the main axis, in their order, room being the content box's: each line's
+// length across, a wrapping vertical's columns narrowing where they are too wide
+// together. What it answers is the tree's line, good until another line is sized.
+func (declared *declaredElement[I, M, D, T]) fitLinesAcross(axis axis, room float32) []lineItem {
+	line := &declared.tree.line
+	line.items = line.items[:0]
+	var lineEnd *declaredElement[I, M, D, T]
+	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
+		lineEnd = firstInLine.findNextLine()
+		line.items = append(line.items, declared.measureLineAcross(axis, firstInLine, lineEnd, room))
+	}
+	if declared.findColumnBreakHeight().Present() {
+		line.narrow(room - declared.gapAt(axis, m.Some(room))*float32(max(len(line.items)-1, 0)))
+	}
+	return line.items
+}
+
+// measureLineAcross answers how long the line of declared's children from
+// firstInLine to before lineEnd is across the main axis, and the least it can
+// be, room being the content box's: a wrapping horizontal's line and a column
+// are as long as what is in them, and any other line is the whole room.
+func (declared *declaredElement[I, M, D, T]) measureLineAcross(
+	axis axis, firstInLine, lineEnd *declaredElement[I, M, D, T], room float32,
+) lineItem {
+	if !declared.isWrappingHorizontal() && !declared.findColumnBreakHeight().Present() {
+		return lineItem{size: room}
+	}
+	size, minimumSize := declared.measureLine(axis, firstInLine, lineEnd)
+	return lineItem{size: size, minimum: minimumSize}
 }
 
 // placeChildren puts each child at its place along an axis in declared's content
@@ -708,11 +919,33 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 			child.position[axis] = declared.position[axis] + child.offsetAcross(axis, declared.size[axis])
 		}
 	}
+	var lineEnd *declaredElement[I, M, D, T]
 	if declared.isMainAxis(axis) {
-		declared.placeLine(axis, start, room)
+		for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
+			lineEnd = firstInLine.findNextLine()
+			declared.placeLine(axis, start, room, firstInLine, lineEnd)
+		}
 		return
 	}
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+	linesAcross := declared.fitLinesAcross(axis, room)
+	gap := declared.gapAt(axis, m.Some(room))
+	position := start
+	index := 0
+	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
+		lineEnd = firstInLine.findNextLine()
+		declared.placeAcrossLine(axis, position, linesAcross[index].size, firstInLine, lineEnd)
+		position += linesAcross[index].size + gap
+		index++
+	}
+}
+
+// placeAcrossLine puts the children of the line from firstInLine to before
+// lineEnd at their places across the main axis, in the room of the line, which
+// begins at start.
+func (declared *declaredElement[I, M, D, T]) placeAcrossLine(
+	axis axis, start, room float32, firstInLine, lineEnd *declaredElement[I, M, D, T],
+) {
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		child.position[axis] = start + child.offsetAcross(axis, room)
 	}
 	if declared.layout != layoutHorizontal {
@@ -720,25 +953,27 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 	}
 	// Across a horizontal, which is along Y, what sits on the baseline goes to
 	// it.
-	ascent, _, isShared := declared.baselineExtents()
+	ascent, _, isShared := firstInLine.baselineExtents(lineEnd)
 	if !isShared {
 		return
 	}
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		if baseline, ok := child.rowBaseline().Get(); ok {
 			child.position[axis] = start + ascent - baseline
 		}
 	}
 }
 
-// placeLine puts declared's children one after another along the main axis,
-// from start, their gaps between them, and spreads what room they leave as
-// declared's alignment says.
-func (declared *declaredElement[I, M, D, T]) placeLine(axis axis, start, room float32) {
+// placeLine puts the children of the line from firstInLine to before lineEnd one
+// after another along the main axis, from start, their gaps between them, and
+// spreads what room they leave as declared's alignment says.
+func (declared *declaredElement[I, M, D, T]) placeLine(
+	axis axis, start, room float32, firstInLine, lineEnd *declaredElement[I, M, D, T],
+) {
 	gap := declared.gapAt(axis, m.Some(room))
 	var usedRoom float32
 	childCount := 0
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		usedRoom += child.size[axis]
 		childCount++
 	}
@@ -748,7 +983,7 @@ func (declared *declaredElement[I, M, D, T]) placeLine(axis axis, start, room fl
 
 	position := start
 	index := 0
-	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		// What is spread is rounded down as a whole at each child, so the room
 		// is split into whole units that add up to it.
 		child.position[axis] = position + roundDown(leadingRoom+float32(index)*roomBetween)

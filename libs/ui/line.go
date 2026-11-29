@@ -6,7 +6,8 @@ import (
 )
 
 // line is what the children of a horizontal or vertical element are sized in
-// along its main axis. A tree has one, which each such element fills in turn.
+// along its main axis, line by line, and what an element's lines are given their
+// lengths across in. A tree has one, which each use fills anew.
 type line struct {
 	items []lineItem
 	// lostFractions is what roundSizes ranks the items in.
@@ -26,6 +27,20 @@ func (line *line) fit(room float32) {
 	case usedRoom > room:
 		line.shrink(usedRoom - room)
 	}
+	line.roundSizes()
+}
+
+// narrow takes from the items what they are together too long for room by, each
+// by the room it has above its minimum, none below it, and makes them whole.
+func (line *line) narrow(room float32) {
+	var usedRoom float32
+	for index := range line.items {
+		item := &line.items[index]
+		usedRoom += item.size
+		item.weight = item.size - item.minimum
+		item.limit = item.minimum
+	}
+	line.moveTowardsLimits(usedRoom - room)
 	line.roundSizes()
 }
 

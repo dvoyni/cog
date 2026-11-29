@@ -42,7 +42,8 @@ const (
 	// own: the one its children share, and where none sits on one, its first
 	// child's. The horizontal grows to hold those that sit on it, and a child
 	// StretchY makes fill it does not. A child that ignores layout neither sits
-	// on it nor gives one. Elsewhere it is AlignCenter.
+	// on it nor gives one. Elsewhere it is AlignCenter. A wrapping horizontal
+	// has a baseline in each line, and its own is the first line's.
 	AlignBaseline
 
 	// AlignTop, AlignMiddle and AlignBottom are the names for the Y axis.

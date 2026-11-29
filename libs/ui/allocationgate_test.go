@@ -23,7 +23,7 @@ const gateMeasuredRunCount = 10
 // units, an overlay on another layer, a bar of relative sizes aligned every
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, and what
-// declareGateVisuals declares.
+// declareGateVisuals and declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -74,6 +74,30 @@ func declareGateScreen(tree *tree) {
 		).Left(1),
 	).Width(100).Height(60))
 	tree.Add(1003, declareGateVisuals(tree))
+	tree.Add(1004, declareGateWrapping(tree))
+}
+
+// gateTagCount is how many elements each of the gate's wrapping elements has,
+// enough to break into more lines than a tree's line starts with room for.
+const gateTagCount = 100
+
+// declareGateWrapping declares a wrapping horizontal on baselines, its tags'
+// texts wrapping, and a wrapping vertical of a set height too narrow for its
+// columns, of rows and columns that are measured with nothing wrapped first.
+func declareGateWrapping(tree *tree) element {
+	tags := tree.Horizontal().ID(22).Wrap().GapX(4).GapY(2).ChildrenAlignmentY(ui.AlignBaseline)
+	columns := tree.Vertical().ID(23).Wrap().Height(100).Width(200).GapX(2).GapY(1)
+	for tag := range gateTagCount {
+		tags.Children(
+			tree.Visual(textVisual{}, textParams{text: "a tag", wraps: true}),
+			tree.NewElement().Width(float32(10+tag%30)).HeightRel(0.5),
+		)
+		columns.Children(tree.Horizontal(
+			tree.Visual(textVisual{}, textParams{text: "a longer tag", wraps: true}),
+			tree.Visual(pictureVisual{}, pictureParams{width: 8, height: 8}).PreserveAspectRatio(),
+		).ChildrenAlignmentY(ui.AlignBaseline))
+	}
+	return tree.Vertical(tags, columns).Width(300)
 }
 
 // gateVisualRowCount is how many rows of visuals the gate's screen lists, enough
@@ -113,7 +137,7 @@ func declareGateVisuals(tree *tree) element {
 func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
-	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
+	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23}
 	for row := range gameID(gateRowCount) {
 		ids = append(ids, 100+row)
 	}

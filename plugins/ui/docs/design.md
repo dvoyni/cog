@@ -16,7 +16,8 @@ and places them by edges and pivots and out of layout, from
 [ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011),
 and sizes them by their visuals, wrapped text and aspect ratios, from
 [ui: measured visuals, wrapped text and aspect](https://github.com/dvoyni/cog/issues/1010),
-its visuals measured and not yet drawn;
+its visuals measured and not yet drawn, and wraps horizontals and verticals, from
+[ui: wrapping horizontals and verticals](https://github.com/dvoyni/cog/issues/1013);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -323,6 +324,9 @@ leaving it after them.
 - A root is placed on the screen the way an overlay places a child.
 - **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form, another count of values panicking, and padding below zero is zero, as v1's was. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it. Padding and gap are shares of the element's own size, edges of its parent's.
 - **Wrapping:** a wrapping horizontal is sized as one line for its parent, then wraps at its final width and grows taller, each line stretching and aligning its own children, lines stacking from the start. A wrapping vertical needs its height before widths, so it wraps only when its height is set in pixels.
+- **A line** takes as many children as fit with their gaps at the lengths they have before stretching and shrinking, and one at least. Across, it is as long as the longest in it, even where it is the only one: that is what stretching and alignment have there and what shrinking keeps a child within, while a child's `Rel` stays a share of the content box. A height in a wrapping horizontal's line is not known before widths, except one set on the element. Each line has its own baseline, and the horizontal's is the first line's.
+- **A height set in pixels** is one that is a number before layout: `Height`, or `HeightRel` of a size that is itself set, within minimum and maximum. Two edges, stretching and a maximum alone give none, and the vertical then lays out as one that does not wrap.
+- **Columns** are broken by the heights the children have with nothing wrapped, each as wide as it sizes its parent with, and with no row grown for a baseline. A vertical too narrow for them narrows each by its room above its minimum. A wrapping horizontal's lines are never made shorter, so under a height set too small they stick out.
 - **Grid shape** with neither `Columns` nor `Rows`, by what is set in pixels on the grid (a maximum width counts as a width):
 
   | Width | Height | Shape |
@@ -334,7 +338,7 @@ leaving it after them.
 
   It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
 - **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width. Rows follow the same rule. A child's `Rel` is a share of its cell.
-- **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either has the sum of its columns'.
+- **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either, and a wrapping vertical, have the sum of their columns'.
 - **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. `IgnoreClip` resets to the screen.
 - **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.
 - `IgnoreLayout`, `Fill`, `StayOnScreen` and `WithFloating` stay as in v1. `Spacer` stretches on both axes.

@@ -29,6 +29,9 @@ and [libs/m](../m).
   parent.
 - **Out of layout.** `IgnoreLayout` takes an element out of its parent's line
   and size, and places it in the parent's whole box.
+- **Wrapping.** `Wrap` breaks a horizontal into lines at the width it gets, and
+  a vertical of a set height into columns, each line stretching and aligning its
+  own children.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, read
   back by an ID of your own type.
 - **Checked references.** An element given a second parent, or used after its
@@ -51,7 +54,7 @@ built.
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `AlignX`, `AlignY`, `ChildrenAlignmentX`,
   `ChildrenAlignmentY`, `ID`, `Children`, `Visual`, `IgnoreVisualSize`,
-  `PreserveAspectRatio` and `AspectRatio`.
+  `PreserveAspectRatio`, `AspectRatio` and `Wrap`.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
 - **`Visual[M, P]`** is a visual with params of type `P`, measured with the
