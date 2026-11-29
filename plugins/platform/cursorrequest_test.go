@@ -29,6 +29,18 @@ func expectEffectiveCursorMode(t *testing.T, h *harness, window platform.Window,
 	}
 }
 
+// expectRequestedCursorShape checks the cursor shape asked for window, and
+// whether window names an entry, against shape and found.
+func expectRequestedCursorShape(t *testing.T, h *harness, window platform.Window, shape platform.CursorShape, found bool) {
+	t.Helper()
+	var got platform.CursorShape
+	var ok bool
+	h.change(func(manager *platform.WindowManager) { got, ok = manager.RequestedCursorShape(window) })
+	if got != shape || ok != found {
+		t.Errorf("the requested cursor shape of %v is %v, %v, want %v, %v", window, got, ok, shape, found)
+	}
+}
+
 // setCursorMode requests mode for window's cursor and pumps.
 func setCursorMode(t *testing.T, h *harness, window platform.Window, mode platform.CursorMode) {
 	t.Helper()
@@ -83,6 +95,29 @@ func TestTheCursorRequestAppliesOnlyWhatChanged(t *testing.T) {
 	if slices.Contains(answers, true) {
 		t.Errorf("the cursor setters on a closed window answered %v, want all false", answers)
 	}
+}
+
+func TestTheRequestedCursorShapeIsTheLastSet(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "first"})
+	other := h.open(platform.WindowEntry{Title: "second"})
+	expectRequestedCursorShape(t, h, window, platform.CursorShapeDefault, true)
+
+	h.change(func(manager *platform.WindowManager) { manager.SetCursorShape(window, platform.CursorShapeText) })
+	expectRequestedCursorShape(t, h, window, platform.CursorShapeText, true)
+	expectRequestedCursorShape(t, h, other, platform.CursorShapeDefault, true)
+
+	h.pump()
+	h.change(func(manager *platform.WindowManager) {
+		manager.SetCursorShape(window, platform.CursorShapePointer)
+		manager.SetCursorHidden(window, true)
+		manager.SetCursorMode(window, platform.CursorModeLocked)
+	})
+	h.pump()
+	expectRequestedCursorShape(t, h, window, platform.CursorShapePointer, true)
+
+	h.change(func(manager *platform.WindowManager) { manager.Close(window) })
+	expectRequestedCursorShape(t, h, window, platform.CursorShapeDefault, false)
 }
 
 func TestEveryCursorShapeAndModeIsDistinct(t *testing.T) {

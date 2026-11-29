@@ -283,10 +283,13 @@ From [Cursor control: show, hide, lock and shape](https://github.com/dvoyni/cog/
   `SetCursorShape`, `SetCursorHidden`, `SetCursorMode` and
   `SetCursorPosition` set one each, and `Entry` and `Change` do not carry it.
   The pump applies what changed.
-- **Only the shape is read back,** by `RequestedCursorShape(window)`, so a
-  plugin that shows a shape of its own for a while, as ui does over a text
-  field, can put back the one asked for. Decided in
-  [ui: pointer input](https://github.com/dvoyni/cog/issues/985), not built.
+- **Only the shape is read back,** by `RequestedCursorShape(window)`: the
+  shape last given to `SetCursorShape`, by any caller, the default shape
+  before any, and false for a window that names no entry. A plugin that shows
+  a shape of its own for a while, as ui does over a text field, sets it with
+  `SetCursorShape` too, so it reads the one asked for first and puts it back
+  after. Decided in
+  [ui: pointer input](https://github.com/dvoyni/cog/issues/985).
 - **Visibility is a flag of its own,** so hiding does not forget the shape.
 - **Shapes:** default, pointer, text, crosshair, move, the four resizes,
   not-allowed, wait.
