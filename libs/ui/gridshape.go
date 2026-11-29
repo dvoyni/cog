@@ -39,52 +39,61 @@ func makeGridShape(givenTrackCount [2]int, cellCount int) gridShape {
 }
 
 // makeChosenGridShape answers the shape a grid with neither columns nor rows
-// set chooses for cellCount children in its cells, the widest and the tallest
-// of which are largestCell. room is the length of the grid's content box along
-// each axis it is to go by one, and gap the room it leaves between two cells.
+// set chooses for cellCount children in its cells, largestChildSize being the
+// width of the widest and the height of the tallest. room is the length of the
+// grid's content box along each axis it is to go by one, and gap the room it
+// leaves between two cells.
 //
-// With both lengths its cells are as near largestCell in shape as a count of
-// columns gets them. With one, it has as many columns of largestCell, filled row
+// With both lengths its cells are as near that size in shape as a count of
+// columns gets them. With one, it has as many columns of that width, filled row
 // by row, or rows, filled column by column, as fit, and none that no child
 // reaches. With neither, or with no size of the children to go by, it is near
 // square.
-func makeChosenGridShape(cellCount int, room [2]m.Maybe[float32], largestCell, gap [2]float32) gridShape {
+func makeChosenGridShape(cellCount int, room [2]m.Maybe[float32], largestChildSize, gap [2]float32) gridShape {
 	width, hasWidth := room[axisX].Get()
 	height, hasHeight := room[axisY].Get()
-	var chosenCount [2]int
+	var chosenTrackCount [2]int
 	switch {
-	case hasWidth && hasHeight && width > 0 && height > 0 && largestCell[axisX] > 0 && largestCell[axisY] > 0:
-		chosenCount[axisX] = findBestFitColumnCount(cellCount, [2]float32{width, height}, largestCell)
-	case hasWidth && !hasHeight && largestCell[axisX] > 0:
-		chosenCount[axisX] = countFittingTracks(cellCount, width, largestCell[axisX], gap[axisX])
-	case hasHeight && !hasWidth && largestCell[axisY] > 0:
-		chosenCount[axisY] = countFittingTracks(cellCount, height, largestCell[axisY], gap[axisY])
+	case hasWidth && hasHeight && width > 0 && height > 0 && largestChildSize[axisX] > 0 && largestChildSize[axisY] > 0:
+		chosenTrackCount[axisX] = findBestFitColumnCount(cellCount, [2]float32{width, height}, largestChildSize)
+	case hasWidth && !hasHeight && largestChildSize[axisX] > 0:
+		chosenTrackCount[axisX] = countFittingTracks(cellCount, width, largestChildSize[axisX], gap[axisX])
+	case hasHeight && !hasWidth && largestChildSize[axisY] > 0:
+		chosenTrackCount[axisY] = countFittingTracks(cellCount, height, largestChildSize[axisY], gap[axisY])
 	default:
-		chosenCount[axisX] = int(math.Ceil(math.Sqrt(float64(cellCount))))
+		chosenTrackCount[axisX] = int(math.Ceil(math.Sqrt(float64(cellCount))))
 	}
-	return makeGridShape(chosenCount, cellCount)
+	return makeGridShape(chosenTrackCount, cellCount)
+}
+
+// trackOf answers which column, along X, or row, along Y, the child that is
+// cellIndex-th among those with a cell lies in, counting from zero.
+func (shape gridShape) trackOf(axis axis, cellIndex int) int {
+	if axis == shape.fillAxis {
+		return cellIndex % shape.trackCount[axis]
+	}
+	return cellIndex / shape.trackCount[shape.fillAxis]
 }
 
 // findBestFitColumnCount answers how many columns of cellCount children make
-// the cells of a room nearest largestCell in shape, as v1 did: of the count
-// nearest the ideal one and two on either side of it, the gaps aside. Every
-// length is above zero.
-func findBestFitColumnCount(cellCount int, room, largestCell [2]float32) int {
-	ideal := math.Sqrt(float64(cellCount) * float64(room[axisX]) * float64(largestCell[axisY]) /
-		(float64(room[axisY]) * float64(largestCell[axisX])))
+// the cells of a room nearest largestChildSize in shape, as v1 did: of the count
+// nearest the ideal one and two on either side of it, the gaps aside.
+func findBestFitColumnCount(cellCount int, room, largestChildSize [2]float32) int {
+	idealColumnCount := math.Sqrt(float64(cellCount) * float64(room[axisX]) * float64(largestChildSize[axisY]) /
+		(float64(room[axisY]) * float64(largestChildSize[axisX])))
 	// Every count past the children's is theirs, so an ideal one is held near
 	// them, within what an int takes.
-	center := int(min(math.Round(ideal), float64(cellCount+2)))
+	nearestColumnCount := int(min(math.Round(idealColumnCount), float64(cellCount+2)))
 	bestColumnCount := 1
-	bestScore := math.Inf(1)
-	for candidate := center - 2; candidate <= center+2; candidate++ {
+	smallestDifference := math.Inf(1)
+	for candidate := nearestColumnCount - 2; candidate <= nearestColumnCount+2; candidate++ {
 		columnCount := max(min(candidate, cellCount), 1)
 		rowCount := makeGridShape([2]int{columnCount, 0}, cellCount).trackCount[axisY]
 		cellRatio := float64(room[axisX]/float32(columnCount)) / float64(room[axisY]/float32(rowCount))
-		score := math.Abs(math.Log(cellRatio / float64(largestCell[axisX]/largestCell[axisY])))
-		if score < bestScore {
+		difference := math.Abs(math.Log(cellRatio / float64(largestChildSize[axisX]/largestChildSize[axisY])))
+		if difference < smallestDifference {
 			bestColumnCount = columnCount
-			bestScore = score
+			smallestDifference = difference
 		}
 	}
 	return bestColumnCount
@@ -100,13 +109,4 @@ func countFittingTracks(cellCount int, room, length, gap float32) int {
 		fittingCount = min((room+gap)/(length+gap)+roundingTolerance, fittingCount)
 	}
 	return max(int(fittingCount), 1)
-}
-
-// trackOf answers which column, along X, or row, along Y, the child that is
-// cellIndex-th among those with a cell lies in, counting from zero.
-func (shape gridShape) trackOf(axis axis, cellIndex int) int {
-	if axis == shape.fillAxis {
-		return cellIndex % shape.trackCount[axis]
-	}
-	return cellIndex / shape.trackCount[shape.fillAxis]
 }

@@ -12,46 +12,46 @@ import (
 	"github.com/dvoyni/cog/libs/ui"
 )
 
-// drawGrid writes out where the elements with the IDs 1 to count lie among each
+// describeGrid writes out where the elements with the IDs 1 to count lie among each
 // other, from their top left corners: each row's IDs from left to right, and the
 // rows from the top, so five filled row by row into three columns are
 // "1 2 3 / 4 5".
-func drawGrid(t *testing.T, tree *tree, count int) string {
+func describeGrid(t *testing.T, tree *tree, count int) string {
 	t.Helper()
-	type placed struct {
+	type placedElement struct {
 		id   gameID
 		x, y float32
 	}
-	elements := make([]placed, 0, count)
+	elements := make([]placedElement, 0, count)
 	for id := gameID(1); id <= gameID(count); id++ {
 		rect, ok := tree.Rect(id)
 		if !ok {
 			t.Fatalf("element %d was not laid out", id)
 		}
-		elements = append(elements, placed{id: id, x: rect.X, y: rect.Y})
+		elements = append(elements, placedElement{id: id, x: rect.X, y: rect.Y})
 	}
-	slices.SortFunc(elements, func(first, second placed) int {
+	slices.SortFunc(elements, func(first, second placedElement) int {
 		return cmp.Or(cmp.Compare(first.y, second.y), cmp.Compare(first.x, second.x))
 	})
-	var drawn strings.Builder
+	var description strings.Builder
 	for index, element := range elements {
 		switch {
 		case index == 0:
 		case element.y != elements[index-1].y:
-			drawn.WriteString(" / ")
+			description.WriteString(" / ")
 		default:
-			drawn.WriteString(" ")
+			description.WriteString(" ")
 		}
-		drawn.WriteString(strconv.Itoa(int(element.id)))
+		description.WriteString(strconv.Itoa(int(element.id)))
 	}
-	return drawn.String()
+	return description.String()
 }
 
 // expectGrid fails t unless the elements with the IDs 1 to count lie as want,
-// in drawGrid's writing, says.
+// in describeGrid's writing, says.
 func expectGrid(t *testing.T, tree *tree, count int, want string) {
 	t.Helper()
-	if got := drawGrid(t, tree, count); got != want {
+	if got := describeGrid(t, tree, count); got != want {
 		t.Errorf("the grid lies %q, want %q", got, want)
 	}
 }
@@ -121,38 +121,44 @@ func expectShapes(t *testing.T, cases []shapeCase) {
 	}
 }
 
-// declareSixSlots declares a grid of six boxes of 20 by 10 with nothing set.
-func declareSixSlots(tree *tree) element {
+// declareSixBoxGrid declares a grid of six boxes of 20 by 10 with nothing set.
+func declareSixBoxGrid(tree *tree) element {
 	return tree.Grid(declareBoxes(tree, 6, 20, 10)...)
 }
 
 // Each row of the design's shape table, over the same six children.
 func TestAGridChoosesItsShapeByWhatIsSetOnIt(t *testing.T) {
-	six := func(name string, set func(grid element) element, want string) shapeCase {
-		return shapeCase{name, 6, func(tree *tree) element { return set(declareSixSlots(tree)) }, want}
+	makeCase := func(name string, set func(grid element) element, want string) shapeCase {
+		return shapeCase{name, 6, func(tree *tree) element { return set(declareSixBoxGrid(tree)) }, want}
 	}
 	expectShapes(t, []shapeCase{
-		six("neither", func(grid element) element { return grid }, "1 2 3 / 4 5 6"),
+		makeCase("neither", func(grid element) element { return grid }, "1 2 3 / 4 5 6"),
 		// As many columns of 20 as fit.
-		six("a width", func(grid element) element { return grid.Width(70) }, "1 2 3 / 4 5 6"),
-		six("a wider width", func(grid element) element { return grid.Width(120) }, "1 2 3 4 5 6"),
-		six("a maximum width", func(grid element) element { return grid.MaxWidth(50) }, "1 2 / 3 4 / 5 6"),
-		six("a width over its maximum", func(grid element) element { return grid.Width(120).MaxWidth(50) },
+		makeCase("a width", func(grid element) element { return grid.Width(70) }, "1 2 3 / 4 5 6"),
+		makeCase("a wider width", func(grid element) element { return grid.Width(120) }, "1 2 3 4 5 6"),
+		makeCase("a maximum width", func(grid element) element { return grid.MaxWidth(50) }, "1 2 / 3 4 / 5 6"),
+		makeCase("a width over its maximum", func(grid element) element { return grid.Width(120).MaxWidth(50) },
 			"1 2 / 3 4 / 5 6"),
-		six("a maximum width under its minimum", func(grid element) element { return grid.MaxWidth(20).MinWidth(80) },
+		makeCase("a maximum width under its minimum", func(grid element) element { return grid.MaxWidth(20).MinWidth(80) },
 			"1 2 3 4 / 5 6"),
 		// As many rows of 10 as fit, filled column by column.
-		six("a height", func(grid element) element { return grid.Height(25) }, "1 3 5 / 2 4 6"),
-		six("a taller height", func(grid element) element { return grid.Height(30) }, "1 4 / 2 5 / 3 6"),
-		// A maximum height is no height, and a share is nothing set in units.
-		six("a maximum height", func(grid element) element { return grid.MaxHeight(25) }, "1 2 3 / 4 5 6"),
+		makeCase("a height", func(grid element) element { return grid.Height(25) }, "1 3 5 / 2 4 6"),
+		makeCase("a taller height", func(grid element) element { return grid.Height(30) }, "1 4 / 2 5 / 3 6"),
+		// The screen's size is set, so a share of it is: 120 of 800 and 30 of
+		// 600.
+		makeCase("a share of a set width", func(grid element) element { return grid.WidthRel(0.15) }, "1 2 3 4 5 6"),
+		makeCase("a share of a set height", func(grid element) element { return grid.HeightRel(0.05) },
+			"1 4 / 2 5 / 3 6"),
+		makeCase("a share of a set maximum width", func(grid element) element { return grid.MaxWidthRel(0.0625) },
+			"1 2 / 3 4 / 5 6"),
+		makeCase("a maximum height", func(grid element) element { return grid.MaxHeight(25) }, "1 2 3 / 4 5 6"),
 		// Cells as near 2 to 1, as the children are, as a count of columns
 		// gets them: four columns of 30 by two rows of 15.
-		six("both", func(grid element) element { return grid.Width(120).Height(30) }, "1 2 3 4 / 5 6"),
-		six("a maximum width and a height", func(grid element) element { return grid.MaxWidth(120).Height(30) },
+		makeCase("both", func(grid element) element { return grid.Width(120).Height(30) }, "1 2 3 4 / 5 6"),
+		makeCase("a maximum width and a height", func(grid element) element { return grid.MaxWidth(120).Height(30) },
 			"1 2 3 4 / 5 6"),
 		// A cell of 40 by 15 is nearer 2 to 1 than one of 20 by 30.
-		six("a narrow box", func(grid element) element { return grid.Width(40).Height(90) },
+		makeCase("a narrow box", func(grid element) element { return grid.Width(40).Height(90) },
 			"1 / 2 / 3 / 4 / 5 / 6"),
 	})
 }
@@ -161,22 +167,22 @@ func TestAGridChoosesItsShapeByWhatIsSetOnIt(t *testing.T) {
 func TestAGridCountsItsGapsAndPaddingInWhatFits(t *testing.T) {
 	expectShapes(t, []shapeCase{
 		{"a gap along a width", 6, func(tree *tree) element {
-			return declareSixSlots(tree).Width(70).GapX(6)
+			return declareSixBoxGrid(tree).Width(70).GapX(6)
 		}, "1 2 / 3 4 / 5 6"},
 		{"padding along a width", 6, func(tree *tree) element {
-			return declareSixSlots(tree).Width(70).Padding(0, 6)
+			return declareSixBoxGrid(tree).Width(70).Padding(0, 6)
 		}, "1 2 / 3 4 / 5 6"},
 		{"padding along a maximum width", 6, func(tree *tree) element {
-			return declareSixSlots(tree).MaxWidth(70).Padding(0, 6)
+			return declareSixBoxGrid(tree).MaxWidth(70).Padding(0, 6)
 		}, "1 2 / 3 4 / 5 6"},
 		{"a gap along a height", 6, func(tree *tree) element {
-			return declareSixSlots(tree).Height(34).GapY(3)
+			return declareSixBoxGrid(tree).Height(34).GapY(3)
 		}, "1 3 5 / 2 4 6"},
 		{"padding along a height", 6, func(tree *tree) element {
-			return declareSixSlots(tree).Height(34).Padding(3, 0)
+			return declareSixBoxGrid(tree).Height(34).Padding(3, 0)
 		}, "1 3 5 / 2 4 6"},
 		{"padding in a best fit", 6, func(tree *tree) element {
-			return declareSixSlots(tree).Width(160).Height(70).Padding(20)
+			return declareSixBoxGrid(tree).Width(160).Height(70).Padding(20)
 		}, "1 2 3 4 / 5 6"},
 	})
 }
@@ -215,19 +221,19 @@ func TestAGridChoosesByItsLargestChild(t *testing.T) {
 // Children with no width, or no height, give a length set on the grid nothing
 // to count by, as in v1.
 func TestAGridOfChildrenWithNoSizeToCountByIsNearSquare(t *testing.T) {
-	declareFour := func(tree *tree, width, height float32) element {
+	declareFourBoxGrid := func(tree *tree, width, height float32) element {
 		return tree.Grid(declareBoxes(tree, 4, width, height)...)
 	}
 	// What has no size is told apart by the gaps between its cells.
 	expectShapes(t, []shapeCase{
 		{"no width, a width set", 4, func(tree *tree) element {
-			return declareFour(tree, 0, 10).Width(100).GapX(1)
+			return declareFourBoxGrid(tree, 0, 10).Width(100).GapX(1)
 		}, "1 2 / 3 4"},
 		{"no height, a height set", 4, func(tree *tree) element {
-			return declareFour(tree, 10, 0).Height(100).GapY(1)
+			return declareFourBoxGrid(tree, 10, 0).Height(100).GapY(1)
 		}, "1 2 / 3 4"},
 		{"no width, both set", 4, func(tree *tree) element {
-			return declareFour(tree, 0, 10).Width(100).Height(100).GapX(1)
+			return declareFourBoxGrid(tree, 0, 10).Width(100).Height(100).GapX(1)
 		}, "1 2 / 3 4"},
 	})
 }
@@ -283,9 +289,11 @@ func TestAGridChoosingByAHeightCountsWhatEachChildHolds(t *testing.T) {
 		{"a maximum height", func(tree *tree, id gameID) element {
 			return declarePicture(tree, id, 10, 90).MaxHeight(22)
 		}},
-		// No width is final yet, so a share of it takes nothing from the ratio.
-		{"a ratio inside the exact padding", func(tree *tree, id gameID) element {
-			return declareImage(tree, id, 40, 40).Width(22).PaddingRel(0, 0.25)
+		// Two lines of 22 at that width, and one with nothing wrapped.
+		{"a wrapping horizontal as one line", func(tree *tree, id gameID) element {
+			return tree.Horizontal(
+				tree.NewElement().Width(8).Height(22), tree.NewElement().Width(8).Height(22),
+			).ID(id).Wrap().Width(10)
 		}},
 		// Three lines of 20 at that width, and one before it has any.
 		{"text not yet wrapped", func(tree *tree, id gameID) element {
@@ -309,9 +317,9 @@ func TestAGridChoosingByAHeightCountsWhatEachChildHolds(t *testing.T) {
 	expectShapes(t, shapes)
 }
 
-// declareFilledColumn declares a vertical element of a set width, which
+// declareStretchingVertical declares a vertical element of a set width, which
 // stretches child to it.
-func declareFilledColumn(tree *tree, width float32, child element) element {
+func declareStretchingVertical(tree *tree, width float32, child element) element {
 	return tree.Vertical(child).Width(width).ChildrenAlignmentX(ui.AlignStretch)
 }
 
@@ -321,32 +329,35 @@ func declareFilledColumn(tree *tree, width float32, child element) element {
 func TestAGridPicksItsShapeAgainAtADifferentWidth(t *testing.T) {
 	expectShapes(t, []shapeCase{
 		{"narrower than near square", 6, func(tree *tree) element {
-			return declareFilledColumn(tree, 50, declareSixSlots(tree))
+			return declareStretchingVertical(tree, 50, declareSixBoxGrid(tree))
 		}, "1 2 / 3 4 / 5 6"},
 		{"wider than near square", 6, func(tree *tree) element {
-			return declareFilledColumn(tree, 130, declareSixSlots(tree))
+			return declareStretchingVertical(tree, 130, declareSixBoxGrid(tree))
 		}, "1 2 3 4 5 6"},
 		{"stretched as a root", 6, func(tree *tree) element {
-			return declareSixSlots(tree).StretchX(1)
+			return declareSixBoxGrid(tree).StretchX(1)
 		}, "1 2 3 4 5 6"},
 		{"shrunk and not stretched", 6, func(tree *tree) element {
-			return tree.Overlay(declareSixSlots(tree)).Width(50)
+			return tree.Overlay(declareSixBoxGrid(tree)).Width(50)
+		}, "1 2 / 3 4 / 5 6"},
+		{"narrowed by a wrapping horizontal's line", 6, func(tree *tree) element {
+			return tree.Horizontal(declareSixBoxGrid(tree)).Wrap().Width(50)
 		}, "1 2 / 3 4 / 5 6"},
 		{"narrower than the width set on it", 6, func(tree *tree) element {
-			return tree.Overlay(declareSixSlots(tree).Width(120)).Width(50)
+			return tree.Overlay(declareSixBoxGrid(tree).Width(120)).Width(50)
 		}, "1 2 / 3 4 / 5 6"},
 		{"a share of a width its siblings give", 6, func(tree *tree) element {
-			return tree.Vertical(declareSixSlots(tree).WidthRel(1), tree.NewElement().Width(120))
+			return tree.Vertical(declareSixBoxGrid(tree).WidthRel(1), tree.NewElement().Width(120))
 		}, "1 2 3 4 5 6"},
 		// It first took three rows of its set height, filled column by column.
 		{"with a height set", 6, func(tree *tree) element {
-			return declareFilledColumn(tree, 120, declareSixSlots(tree).Height(30))
+			return declareStretchingVertical(tree, 120, declareSixBoxGrid(tree).Height(30))
 		}, "1 2 3 4 / 5 6"},
 		{"by its content box", 6, func(tree *tree) element {
-			return declareFilledColumn(tree, 100, declareSixSlots(tree).Padding(0, 10))
+			return declareStretchingVertical(tree, 100, declareSixBoxGrid(tree).Padding(0, 10))
 		}, "1 2 3 4 / 5 6"},
 		{"by the gap it has at that width", 4, func(tree *tree) element {
-			return declareFilledColumn(tree, 100, tree.Grid(declareBoxes(tree, 4, 30, 10)...).GapXRel(0.1))
+			return declareStretchingVertical(tree, 100, tree.Grid(declareBoxes(tree, 4, 30, 10)...).GapXRel(0.1))
 		}, "1 2 / 3 4"},
 	})
 }
@@ -356,23 +367,19 @@ func TestAGridPicksItsShapeAgainAtADifferentWidth(t *testing.T) {
 func TestAGridKeepsItsShapeAtTheWidthItAskedFor(t *testing.T) {
 	expectShapes(t, []shapeCase{
 		{"stretched to it", 6, func(tree *tree) element {
-			return tree.Vertical(declareSixSlots(tree).Height(30)).ChildrenAlignmentX(ui.AlignStretch)
+			return tree.Vertical(declareSixBoxGrid(tree).Height(30)).ChildrenAlignmentX(ui.AlignStretch)
 		}, "1 4 / 2 5 / 3 6"},
 		{"given it along a line", 6, func(tree *tree) element {
-			return tree.Horizontal(declareSixSlots(tree).Height(30))
+			return tree.Horizontal(declareSixBoxGrid(tree).Height(30))
 		}, "1 4 / 2 5 / 3 6"},
-		// A share of a width known before layout is what the grid asks for.
-		{"asked for as a share", 6, func(tree *tree) element {
-			return tree.Vertical(declareSixSlots(tree).WidthRel(1)).Width(120)
-		}, "1 2 3 / 4 5 6"},
 	})
 }
 
 func TestMeasureAnswersTheShapeAGridPicksAtTheSizeAvailable(t *testing.T) {
 	tree := newTree()
 
-	expectMeasure(t, tree, declareSixSlots(tree), screen.Size(), m.Vec2{X: 60, Y: 20})
-	expectMeasure(t, tree, declareSixSlots(tree), m.Vec2{X: 50, Y: 600}, m.Vec2{X: 50, Y: 30})
+	expectMeasure(t, tree, declareSixBoxGrid(tree), screen.Size(), m.Vec2{X: 60, Y: 20})
+	expectMeasure(t, tree, declareSixBoxGrid(tree), m.Vec2{X: 50, Y: 600}, m.Vec2{X: 50, Y: 30})
 }
 
 // A grid that chooses its shape can be left with one column, so its minimum
@@ -389,25 +396,25 @@ func TestTheMinimumWidthOfAGridChoosingItsShapeIsItsWidestChilds(t *testing.T) {
 	expectRect(t, tree, 9, m.Rect{Width: 64, Height: 30})
 }
 
-// declareUnshrinkableSlots declares six elements of 20 by 10 that cannot be
+// declareUnshrinkableBoxes declares six elements of 20 by 10 that cannot be
 // narrower.
-func declareUnshrinkableSlots(tree *tree) []element {
-	slots := make([]element, 6)
-	for index := range slots {
+func declareUnshrinkableBoxes(tree *tree) []element {
+	boxes := make([]element, 6)
+	for index := range boxes {
 		size := m.Vec2{X: 20, Y: 10}
-		slots[index] = declareShrinkableBox(tree, gameID(index+1), size, size)
+		boxes[index] = declareShrinkableBox(tree, gameID(index+1), size, size)
 	}
-	return slots
+	return boxes
 }
 
 func TestALineNarrowsAGridIntoFewerColumns(t *testing.T) {
 	expectShapes(t, []shapeCase{
 		{"choosing its shape", 6, func(tree *tree) element {
-			return tree.Horizontal(tree.Grid(declareUnshrinkableSlots(tree)...)).Width(50)
+			return tree.Horizontal(tree.Grid(declareUnshrinkableBoxes(tree)...)).Width(50)
 		}, "1 2 / 3 4 / 5 6"},
 		// With either set it has the columns it has, and sticks out.
 		{"with rows set", 6, func(tree *tree) element {
-			return tree.Horizontal(tree.Grid(declareUnshrinkableSlots(tree)...).Rows(2)).Width(50)
+			return tree.Horizontal(tree.Grid(declareUnshrinkableBoxes(tree)...).Rows(2)).Width(50)
 		}, "1 3 5 / 2 4 6"},
 	})
 }

@@ -33,6 +33,10 @@
 // what they are too big by comes from those that shrink, which every element
 // does unless told not to, the largest first.
 //
+// Wrap breaks a horizontal's children into lines at the width it gets, having
+// been sized as one line for its parent, and a vertical's into columns where its
+// height is set. Each line stretches and aligns its own children.
+//
 // A size, a minimum, a maximum, padding and a gap can each be a share too, set
 // by the call's Rel form: of the parent's content box for a size, and of the
 // element's own box for padding and gaps. The parent is sized from exact values
@@ -91,6 +95,6 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring and laying out an unchanged screen allocates nothing.
 //
-// So far visuals are measured and not drawn, and there are no wrapping elements
-// or input: the rest of the design is not built.
+// So far visuals are measured and not drawn, and there is no input: the rest of
+// the design is not built.
 package ui

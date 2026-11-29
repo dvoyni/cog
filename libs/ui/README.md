@@ -34,6 +34,9 @@ and [libs/m](../m).
   parent.
 - **Out of layout.** `IgnoreLayout` takes an element out of its parent's line
   and size, and places it in the parent's whole box.
+- **Wrapping.** `Wrap` breaks a horizontal into lines at the width it gets, and
+  a vertical of a set height into columns, each line stretching and aligning its
+  own children.
 - **Floating elements.** `WithFloating` hangs a tooltip or a badge on an anchor
   without resizing it, and `StayOnScreen` slides an element back onto the
   screen.
@@ -65,8 +68,8 @@ built.
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
-  `Children`, `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio` and
-  `AspectRatio`.
+  `Children`, `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio`,
+  `AspectRatio` and `Wrap`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
