@@ -87,3 +87,38 @@ func TestLayoutsMadeAtOnceAreEachAsOneMadeAlone(t *testing.T) {
 		t.Errorf("%d runs laid out at once measured otherwise than alone, want none", mismatchCount)
 	}
 }
+
+func TestATextsNarrowestWidthIsItsWidestWordOrIcon(t *testing.T) {
+	// At an em of 10 each letter of JetBrains Mono is 6 units wide, and the
+	// wide icon, twice as wide as it is tall and twice the cap height tall,
+	// four cap heights.
+	const advance = float32(builtInAdvance * 10)
+	iconWidth := float32(4 * builtInCapHeight * 10)
+	runs := []struct {
+		label string
+		text  canvas.Text
+		want  float32
+	}{
+		{label: "a word, wrapped narrower than it", text: canvas.Text{String: "a jumping fox", WrapWidth: 12}, want: 7 * advance},
+		{label: "a word split among spans", text: canvas.Text{Spans: []canvas.Span{{Text: "a ju"}, {Text: "mping", Tint: m.White}, {Text: " fox"}}}, want: 7 * advance},
+		{label: "an icon among shorter words", text: canvas.Text{Spans: []canvas.Span{{Text: "hop "}, {Icon: "wide"}, {Text: " on"}}}, want: iconWidth},
+		{label: "an icon and the full stop no break parts from it", text: canvas.Text{String: `go \i:wide. on`, Markup: true}, want: iconWidth + advance},
+	}
+	got := make([]float32, len(runs))
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: makeIconFiles(t)}, &fontLibraryUser{
+		write: func(fonts canvas.WriteFontLibrary, frame int) {
+			fonts.RegisterIcon("wide", canvas.IconDescriptor{Image: canvas.ImageFromFile(wideIconPath), Scale: 2})
+		},
+		read: func(fonts canvas.FontLibrary, frame int) {
+			for index, run := range runs {
+				run.text.Size = 10
+				got[index] = fonts.Layout(run.text).NarrowestWidth()
+			}
+		},
+	})
+	h.Step()
+	for index, run := range runs {
+		expectNear(t, run.label, got[index], run.want)
+	}
+}

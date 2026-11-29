@@ -43,6 +43,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
   Unicode line breaking, drawn from distance-field glyphs at any size or from
   bitmap fonts, laid out once through a layout cache, with spans, icons and
   markup.
+  A layout answers how narrow its text can be, for a layout engine.
 - **Meshes.** Triangles given for one frame, and mesh files drawn instanced,
   in canvas's vertex or a layout of your own through your material's vertex
   stage.

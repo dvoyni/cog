@@ -369,3 +369,54 @@ func TestAJapaneseRunBreaksBetweenIdeographsNeverBeforeClosingPunctuation(t *tes
 	expectPositionNear(t, "章's position, starting the second line", layout.ClusterPositions[5], m.Vec2{Y: metrics.Ascent + metrics.LineHeight})
 	expectPositionNear(t, "the full stop's position, after 章", layout.ClusterPositions[6], m.Vec2{X: 10, Y: metrics.Ascent + metrics.LineHeight})
 }
+
+func TestTheNarrowestWidthIsTheWidestWordItsSpacesLeftOut(t *testing.T) {
+	set := loadDefaultFont(t, "")
+	var shaper font.Shaper
+	for _, run := range []struct {
+		label, text    string
+		characterCount int
+	}{
+		{label: "the longest of three words", text: "a hello of", characterCount: 5},
+		{label: "a word before several spaces", text: "abcd   ef", characterCount: 4},
+		{label: "a word after a newline", text: "ab c\ndefg h", characterCount: 4},
+		{label: "two words a no-break space joins", text: "ab\u00a0cd e", characterCount: 5},
+		{label: "the halves of a hyphenated word", text: "well-known", characterCount: 5},
+		{label: "no word at all", text: "   ", characterCount: 0},
+		{label: "no text", text: "", characterCount: 0},
+	} {
+		input := font.Input{Set: set, Runes: []rune(run.text), Em: 10}
+		expectNear(t, run.label, shaper.LayOut(input).NarrowestWidth, float32(run.characterCount)*builtInAdvance)
+		input.WrapWidth = 12
+		expectNear(t, run.label+", wrapped narrower", shaper.LayOut(input).NarrowestWidth, float32(run.characterCount)*builtInAdvance)
+	}
+}
+
+func TestARunWrappedAtItsNarrowestWidthBreaksBetweenItsWordsAlone(t *testing.T) {
+	var shaper font.Shaper
+	for _, run := range []struct {
+		label, font, text string
+		em, tracking      float32
+	}{
+		{label: "a word before several spaces", text: "abcde   fg h", em: 10},
+		{label: "tracked words", text: "abcde fg hijkl m", em: 10, tracking: 0.2},
+		{label: "words spaced closer", text: "abcde fg hijkl m", em: 10, tracking: -0.05},
+		{label: "a tracked right-to-left word", font: "notosansarabic.ttf", text: "بالعالم", em: 16, tracking: 0.1},
+		{label: "tracked right-to-left words", font: "notosansarabic.ttf", text: "نص بالعالم نص 123 مرحبا", em: 16, tracking: 0.1},
+		{label: "words of both directions", font: "notosansarabic.ttf", text: "abc بالعالم abcdefghij مرحبا", em: 16},
+		{label: "a left-to-right word among right-to-left ones", font: "notosansarabic.ttf", text: "مرحبا abcdefghij مرحبا", em: 16},
+		{label: "a size of many shaping units", text: "The quick brown fox", em: 23},
+	} {
+		input := font.Input{Set: loadDefaultFont(t, run.font), Runes: []rune(run.text), Em: run.em, Tracking: run.tracking}
+		input.WrapWidth = shaper.LayOut(input).NarrowestWidth
+		positions := shaper.LayOut(input).ClusterPositions
+		// Each of these runes is a cluster of its own.
+		for index := 1; index < len(input.Runes); index++ {
+			betweenWords := input.Runes[index-1] == ' ' && input.Runes[index] != ' '
+			if positions[index].Y != positions[index-1].Y && !betweenWords {
+				t.Errorf("%s: %q wrapped at its narrowest width, %v, breaks between runes %d and %d", run.label, run.text, input.WrapWidth, index-1, index)
+				break
+			}
+		}
+	}
+}

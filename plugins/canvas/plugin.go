@@ -71,7 +71,8 @@ type Config struct {
 	TextSize float32
 	// LayoutIdleFrames is how many frames a run's layout may go unused,
 	// neither drawn nor measured, before the layout cache frees it; zero
-	// means 2.
+	// means 120, so a run measured on one beat and drawn on another, such as
+	// one a layout engine sizes, is not laid out again between them.
 	LayoutIdleFrames int
 	// GlyphFieldEm is the em, in field texels, a font's glyphs are made
 	// distance fields at when its font.Font.FieldEm is zero; zero means 48.

@@ -259,6 +259,13 @@
 //	layout := libraryHandle.Get().Layout(canvas.Text{String: "Continue", Font: title, Size: 24, WrapWidth: 200, Align: canvas.TextAlignCenter})
 //	buttonSize := layout.Size()
 //
+// A layout's NarrowestWidth is how narrow its run can be, the width of its
+// widest word or icon: a run wrapped at it or wider breaks no word, so a
+// caller sizing the run, such as a layout engine, takes it as its minimum
+// width. A layout is kept until it has gone unused for
+// Config.LayoutIdleFrames frames, 120 by default, so a run measured on one
+// beat and drawn on a later one is shaped once.
+//
 // A run of text is drawn as one entry, through a transform about a pivot of
 // its layout's box, laid out through the layout cache Layout answers from,
 // so a label drawn every frame is shaped once, each glyph made a distance

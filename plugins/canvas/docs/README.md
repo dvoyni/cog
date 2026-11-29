@@ -307,8 +307,8 @@ var canvasConfig = map[kernel.PluginName]any{
 		Language: "en",
 		// A run of text of no size is 18 world units to the em; zero means 16.
 		TextSize: 18,
-		// A layout unused for 4 frames is freed; zero means 2.
-		LayoutIdleFrames: 4,
+		// A layout unused for 600 frames is freed; zero means 120.
+		LayoutIdleFrames: 600,
 		// Glyphs are distance fields 64 texels to the em reaching 16 texels
 		// across their edge; zero means 48 and 16.
 		GlyphFieldEm:    64,
@@ -1288,6 +1288,20 @@ algorithm, so a paragraph in Arabic starts at the right, and broken on
 Unicode's line-break opportunities, so Japanese breaks between ideographs.
 A character no font of the set has draws the default font's missing-glyph
 box, reported once for the set.
+
+A layout's `NarrowestWidth()` is how narrow its run can be: the width of its
+widest word or icon, with what no line break parts from it, such as the full
+stop after it. A run wrapped at it or wider breaks no word, so a layout engine
+takes it as a wrapping run's minimum width. A layout is kept until it has gone
+unused for `Config.LayoutIdleFrames` frames, 120 by default, so a run measured
+on one beat and drawn on a later one is shaped once:
+
+```go
+func fitStory(library kernel.Read[canvas.FontLibrary], story canvas.Text, room float32) canvas.Text {
+	story.WrapWidth = max(room, library.Get().Layout(story).NarrowestWidth())
+	return story
+}
+```
 
 A `TextLayout` answers `Size()`, its box, `LineCount()`, `Baseline()`,
 `LineWidth(line)` and `ClusterPosition(cluster)`, where a grapheme cluster

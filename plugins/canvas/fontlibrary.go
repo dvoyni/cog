@@ -79,7 +79,7 @@ func newFontLibrary(reporter *reporter, config *Config) *fontLibrary {
 		malformedMarkup:   map[string]struct{}{},
 		shapers:           sync.Pool{New: func() any { return new(textShaper) }},
 		glyphs:            glyphTable{indexes: map[glyphKey]uint32{}, fieldEm: cmp.Or(config.GlyphFieldEm, 48), fieldRange: cmp.Or(config.GlyphFieldRange, 16)},
-		layouts:           layoutCache{layouts: map[layoutInput]*cachedLayout{}, idleFrames: uint64(cmp.Or(config.LayoutIdleFrames, 2))},
+		layouts:           layoutCache{layouts: map[layoutInput]*cachedLayout{}, idleFrames: uint64(cmp.Or(config.LayoutIdleFrames, 120))},
 	}
 }
 
