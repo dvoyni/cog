@@ -187,7 +187,7 @@ what `HostLoop` or the OS requires:
   `ProcessEvents`. Each window's resize is recorded there and applied at its
   `BeginFrame`, so no surface is reconfigured outside gfx's lock. It reports
   each resize, a scale change included, at the window's sizes and the
-  system's scale, as `Open` reports them, and each gain and loss of the focus
+  system's scale, as `Open` reports them
   ([gogpu plugin: resizes, scale and focus reported, for several windows](https://github.com/dvoyni/cog/issues/757)).
 - **The user's close** is reported and the window kept: closing is the
   application's, and gogpu's quit on the last window closed is off.
@@ -203,6 +203,10 @@ what `HostLoop` or the OS requires:
   `Window`: close, key press and release, text, pointer, scroll, resize, a
   scale change included, and the focus report the fork adds. gogpu's input
   queue names no window, so it is not used.
+- **Each gain and loss of the focus** is reported from `AppendChanges`, in
+  order with the keys, so platform releases at a loss the keys that went down
+  before it
+  ([platform: a key that goes down in the run that loses the focus stays held](https://github.com/dvoyni/cog/issues/993)).
 - **Keys** map from gogpu's physical keys by a table, dense on cog's side.
   Modifiers convert by cast, Caps and Num Lock included.
 - **Repeats** arrive as further key-downs on every OS. The plugin flags a press

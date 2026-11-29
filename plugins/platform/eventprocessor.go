@@ -39,7 +39,8 @@ type appliedWindow struct {
 // through the bound WindowsSocket, lets it pump, collects the input changes,
 // folds them into the window and input state, then publishes them in order.
 // Without a WindowsSocket it applies nothing, and without an
-// InputSourceSocket it collects no input.
+// InputSourceSocket it collects no input. With one, a focus change from the
+// WindowsSocket panics.
 func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*eventProcessor], managerHandle kernel.Write[*WindowManager], inputHandle kernel.Write[*InputState]) kernel.NoResult {
 	processor := processorHandle.Get()
 	manager := managerHandle.Get()
@@ -52,6 +53,11 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		processor.changes = windows.Pump(processor.changes)
 	}
 	if inputSource := processor.inputSource.Get(); inputSource != nil {
+		for _, change := range processor.changes {
+			if change.Kind == InputChangeFocus {
+				panic(fmt.Sprintf("platform: Pump reported a focus change of %v, which the input source's AppendChanges reports, in order with the keys", change.Window))
+			}
+		}
 		processor.changes = inputSource.AppendChanges(processor.changes)
 		if !processor.labelled {
 			input.rebuildLabels(inputSource)

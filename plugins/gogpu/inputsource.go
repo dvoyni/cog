@@ -8,15 +8,16 @@ import (
 )
 
 // inputSource is the plugin's platform.InputSourceSocket: it reports the
-// input the window system's windows report to it, and labels the keys as
-// gogpu's App does. platform calls it on the main thread alone.
+// input and the focus changes the window system's windows report to it, and
+// labels the keys as gogpu's App does. platform calls it on the main thread
+// alone.
 type inputSource struct {
 	// plugin holds what the next AppendChanges reports.
 	plugin *Plugin
 }
 
-// AppendChanges appends to changes the input the windows reported since its
-// last call, in the order it happened, and answers it.
+// AppendChanges appends to changes the input and focus changes the windows
+// reported since its last call, in the order they happened, and answers it.
 func (s inputSource) AppendChanges(changes []platform.InputChange) []platform.InputChange {
 	changes = append(changes, s.plugin.inputChanges...)
 	s.plugin.inputChanges = s.plugin.inputChanges[:0]
@@ -76,6 +77,16 @@ func (s inputSource) reportKey(window platform.Window, key gpucontext.Key, modif
 		s.plugin.heldKeys.Unset(int(change.Key))
 	}
 	s.plugin.inputChanges = append(s.plugin.inputChanges, change)
+}
+
+// reportFocus reports from the next AppendChanges window's gain of the
+// focus, or its loss when focused is false, which forgets the keys held:
+// platform releases them, so the next press of one is no repeat.
+func (s inputSource) reportFocus(window platform.Window, focused bool) {
+	s.plugin.inputChanges = append(s.plugin.inputChanges, platform.InputChange{Kind: platform.InputChangeFocus, Window: window, Focused: focused})
+	if !focused {
+		s.plugin.heldKeys.Clear()
+	}
 }
 
 // reportLayoutChanged reports from the next AppendChanges that the keyboard

@@ -12,7 +12,7 @@ import (
 
 // windowSystem is the plugin's platform.WindowsSocket: it opens, changes and
 // closes the HostLoop's windows, sets their cursors, pumps their events,
-// reports their sizes and focus, and their input through the input source.
+// reports their sizes, and their focus and input through the input source.
 // platform calls it on the main thread alone.
 type windowSystem struct {
 	// plugin holds the HostLoop, the windows open and what the next Pump
@@ -24,9 +24,9 @@ type windowSystem struct {
 // size and fullscreen, gogpu's default size for a zero width or height, and
 // shows it unless entry hides it. It reports the window open from the next
 // Pump, at its sizes, and from later Pumps each resize, a scale change
-// included, and each gain and loss of the focus. The user's close of the
-// window is reported, and keeps it open, and its keys, text, pointer and
-// scroll from the input source's next AppendChanges. It answers an error
+// included. The user's close of the window is reported, and keeps it open.
+// Its gains and losses of the focus, keys, text, pointer and scroll are
+// reported from the input source's next AppendChanges. It answers an error
 // before gfx's adapter request, which starts the HostLoop.
 func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) error {
 	if w.plugin.loop == nil {
@@ -45,7 +45,7 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 	}
 	opened.SetOnClose(func() bool { return w.requestClose(window) })
 	opened.SetOnResize(func(int, int) { w.reportSizes(platform.InputChangeResize, window, opened) })
-	opened.SetOnFocus(func(focused bool) { w.reportFocus(window, focused) })
+	opened.SetOnFocus(func(focused bool) { inputSource(w).reportFocus(window, focused) })
 	opened.SetOnKeyPress(func(key gpucontext.Key, modifiers gpucontext.Modifiers) {
 		inputSource(w).reportKey(window, key, modifiers, true)
 	})
@@ -137,8 +137,8 @@ func (w windowSystem) SetCursorPosition(window platform.Window, position platfor
 }
 
 // Close destroys window's gogpu window at once, with its surface, and drops
-// what the next Pump would have reported of it. It reports nothing, as
-// platform.WindowsSocket says; a window not open is left alone.
+// what the next Pump and AppendChanges would have reported of it. It reports
+// nothing, as platform.WindowsSocket says; a window not open is left alone.
 func (w windowSystem) Close(window platform.Window) error {
 	closed, ok := w.plugin.windows[window]
 	if !ok {
@@ -146,6 +146,7 @@ func (w windowSystem) Close(window platform.Window) error {
 	}
 	delete(w.plugin.windows, window)
 	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.InputChange) bool { return change.Window == window })
+	w.plugin.inputChanges = slices.DeleteFunc(w.plugin.inputChanges, func(change platform.InputChange) bool { return change.Window == window })
 	closed.Destroy()
 	return nil
 }
@@ -182,16 +183,6 @@ func (w windowSystem) reportSizes(kind platform.InputChangeKind, window platform
 		FramebufferSize: platform.Size{Width: framebufferWidth, Height: framebufferHeight},
 		Scale:           float32(opened.ScaleFactor()),
 	})
-}
-
-// reportFocus reports from the next Pump window's gain of the focus, or its
-// loss when focused is false, which forgets the keys held: platform releases
-// them, so the next press of one is no repeat.
-func (w windowSystem) reportFocus(window platform.Window, focused bool) {
-	w.plugin.changes = append(w.plugin.changes, platform.InputChange{Kind: platform.InputChangeFocus, Window: window, Focused: focused})
-	if !focused {
-		w.plugin.heldKeys.Clear()
-	}
 }
 
 // reportClosed reports from the next Pump the window gogpu closed by itself,

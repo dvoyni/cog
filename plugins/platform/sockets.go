@@ -29,7 +29,11 @@ type WindowsSocket interface {
 	// WindowClosedEvent itself; Close reports nothing.
 	Close(window Window) error
 	// Pump handles the operating system's pending events, appends the window
-	// changes they make to changes, and answers it.
+	// changes they make to changes, and answers it. A focus change is not one
+	// of them while an InputSourceSocket is bound: its AppendChanges reports
+	// it, and one from Pump panics. platform folds everything Pump reports
+	// before every input change, so a loss from here would leave a key that
+	// went down before it held.
 	Pump(changes []InputChange) []InputChange
 }
 
@@ -40,8 +44,9 @@ type WindowsSocket interface {
 // reports no input and labels no key. Only ProcessEvents calls it, on the
 // main thread, after WindowsSocket.Pump.
 type InputSourceSocket interface {
-	// AppendChanges appends the input changes since its last call to changes,
-	// in the order they happened, and answers it.
+	// AppendChanges appends the input changes since its last call, the focus
+	// changes among them, to changes, in the order they happened, and answers
+	// it.
 	AppendChanges(changes []InputChange) []InputChange
 	// Label answers the character the current layout prints on key, a
 	// keyboard key, unshifted, or 0. ProcessEvents asks it for every keyboard
