@@ -13,7 +13,10 @@ shrink, from
 and gives them relative sizes and alignment, from
 [ui: relative sizes and alignment](https://github.com/dvoyni/cog/issues/1009),
 and places them by edges and pivots and out of layout, from
-[ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011);
+[ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011),
+and sizes them by their visuals, wrapped text and aspect ratios, from
+[ui: measured visuals, wrapped text and aspect](https://github.com/dvoyni/cog/issues/1010),
+its visuals measured and not yet drawn;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -252,6 +255,9 @@ Each `Config` field's zero value is its default.
 - Both stay within minimum and maximum. An element that ignores layout is neither stretched nor shrunk by what it hangs on.
 - **A relative gap** is a share of the content box; relative padding of the whole box.
 - **Aspect.** The ratio fills the axis nothing else set; with both set, they win. An image takes no height from its siblings.
+- A width follows a height only where that height is known before any width: one set on the element, one two opposite edges give it, or the room it is stretched to across, where the room's height is known so in turn. The room of an element that ignores layout is its parent's whole box.
+- An axis two opposite edges size counts as set: the ratio fills the other axis from it.
+- `AspectRatio(r)` beats `PreserveAspectRatio`, and a ratio that is not a finite number above zero is none. `IgnoreVisualSize` drops the visual's sizes, not its ratio: `PreserveAspectRatio` still keeps the ratio of `DefaultSize`.
 - A visual with `HeightForWidth` cannot be shrunk below the height it gives.
 
 **Alignment.** `ChildrenAlignmentX` and `ChildrenAlignmentY` are set on a parent;
@@ -268,6 +274,11 @@ the main one. The default is `AlignStart`.
 
 An overlay and a grid have no main axis: both their axes follow the cross-axis
 column. A child with no baseline in a row aligned on baselines is centred.
+A child's baseline is its visual's, else a vertical's first child's, taken to
+lie at its top, or a horizontal's shared one or first child's, as v1's was. The
+row grows to hold those sitting on it, and a child `StretchY` makes fill the row
+does not sit on it. An element that ignores layout neither sits on its parent's
+baseline, `AlignBaseline` centring it, nor gives its parent one.
 
 On the main axis `AlignStretch` is a stretch weight of 1 for each child with no
 size set there, exact or relative, and no weight of its own. What has no room to
@@ -285,12 +296,15 @@ leaving it after them.
 
 | Pass | Going down | Coming up |
 |---|---|---|
-| 1 | what is known of a size before any width: set sizes, shares of those, a height a child will be stretched to | exact and minimum widths, heights with nothing wrapped, a grid's shape, a wrapping vertical's columns |
+| 1 | what is known of a size before any width: set sizes, shares of those, a height a child will be stretched to or two opposite edges give it | exact and minimum widths, heights with nothing wrapped, a grid's shape, a wrapping vertical's columns |
 | 2 | final widths: shares, stretch, shrink, grid columns, a wrapping horizontal's lines | exact and minimum heights, a visual asked for its height at the width it got, baselines |
 | 3 | final heights, places and clips | nothing |
 
 - Drawing is apart, on the render beat.
 - A layout asks each visual for `DefaultSize`, `MinimumSize` and `HeightForWidth` once, and for `Baseline` only where a row aligns on it.
+- `Baseline` is told the content box's width and the height the element sizes its parent with. An element that ends up another height keeps the baseline answered for that one.
+- libs/ui's `LayOut` and `Measure` are handed the measuring object, and keep it for that call only.
+- **`Measure`** sizes an element as a root on a screen of the size available, whether or not it has a parent yet, and places nothing, so the element can be added or given to a parent afterwards. An element a layout has reached panics.
 - Laying one tree out twice gives the same result.
 - **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's tracks, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33.
 
@@ -332,6 +346,7 @@ leaving it after them.
 
 - A visual is stateless, takes typed params and needs no registration: `Visual(visual, params)`, on the tree to make an element and on an element to set its own.
 - **Required:** `DefaultSize` and `Draw`. **Optional:** `MinimumSize` (zero if absent), `HeightForWidth` (wrapping text needs it) and `Baseline`, told the width as well as the height.
+- An optional method whose parameters or results differ is not that method: the visual is measured without it, so a game asserts the interface where it declares the visual.
 - Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials.
 - The narrowed list's layer and order win over an entry's own, so a visual draws in the order of its calls and cannot jump above other elements: for that it uses a child element with its own `Layer`. An entry's own clip narrows the element's further.
 - An element's size is its visual's or its children's, whichever is larger, plus padding, so the visual's three size calls speak of the content box.

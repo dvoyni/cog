@@ -21,8 +21,9 @@ const gateMeasuredRunCount = 10
 // header over a list of rows added in a loop, more of them than it has room
 // for, a footer whose children stretch and shrink into thirds and parts of
 // units, an overlay on another layer, a bar of relative sizes aligned every
-// way, the zero Element as a child and a root, and elements placed by edges and
-// pivots, in an overlay and out of the layout of a row.
+// way, the zero Element as a child and a root, elements placed by edges and
+// pivots, in an overlay and out of the layout of a row, and what
+// declareGateVisuals declares.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -72,22 +73,57 @@ func declareGateScreen(tree *tree) {
 			tree.NewElement().ID(17).Fill().IgnoreLayout(),
 		).Left(1),
 	).Width(100).Height(60))
+	tree.Add(1003, declareGateVisuals(tree))
+}
+
+// gateVisualRowCount is how many rows of visuals the gate's screen lists, enough
+// to outgrow the places the tree makes at once for visuals of one type of
+// params.
+const gateVisualRowCount = 100
+
+// declareGateVisuals declares a list through every call a visual takes part in:
+// rows on baselines of an image keeping its ratio and wrapped text, with one
+// that ignores layout among them, a visual with a minimum, one ignored but for
+// its ratio, an author's ratio, and an image two edges give a height.
+func declareGateVisuals(tree *tree) element {
+	list := tree.Vertical().ID(18).MaxWidth(200).Height(300).ChildrenAlignmentX(ui.AlignStretch)
+	for range gateVisualRowCount {
+		list.Children(tree.Horizontal(
+			tree.Visual(pictureVisual{}, pictureParams{width: 32, height: 32}).PreserveAspectRatio(),
+			tree.Visual(textVisual{}, textParams{text: "text long enough to wrap in its list", wraps: true}),
+			tree.Horizontal(
+				tree.Visual(glyphVisual{}, glyphParams{width: 10, height: 20, ascent: 15}),
+			).ChildrenAlignmentY(ui.AlignBaseline),
+			tree.Visual(glyphVisual{}, glyphParams{width: 10, height: 20, ascent: 15}).IgnoreLayout(),
+		).GapX(8).ChildrenAlignmentY(ui.AlignBaseline))
+	}
+	return tree.Vertical(
+		list,
+		tree.NewElement().ID(19).AspectRatio(2).Width(50).
+			Visual(nineSliceVisual{}, nineSliceParams{size: m.Vec2{X: 20, Y: 20}, minimum: m.Vec2{X: 4, Y: 4}}),
+		tree.Visual(pictureVisual{}, pictureParams{width: 40, height: 20}).ID(20).
+			IgnoreVisualSize().PreserveAspectRatio().Height(30),
+		tree.Overlay(
+			tree.Visual(pictureVisual{}, pictureParams{width: 40, height: 20}).ID(21).
+				PreserveAspectRatio().Top(5).Bottom(5),
+		).Height(40),
+	)
 }
 
 func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
-	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
+	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
 	for row := range gameID(gateRowCount) {
 		ids = append(ids, 100+row)
 	}
 
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 	first := make([]m.Rect, len(ids))
 	for index, id := range ids {
 		first[index], _ = tree.Rect(id)
 	}
-	tree.LayOut(screen)
+	tree.LayOut(screen, measurer{})
 
 	for index, id := range ids {
 		expectRect(t, tree, id, first[index])
@@ -99,7 +135,11 @@ func TestDeclaringAndLayingOutAnUnchangedScreenAllocatesNothing(t *testing.T) {
 	update := func() {
 		tree.Reset()
 		declareGateScreen(tree)
-		tree.LayOut(screen)
+		measured := tree.Visual(textVisual{}, textParams{text: "measured on its own", wraps: true}).Padding(4)
+		if size := tree.Measure(measured, m.Vec2{X: 100, Y: 100}, measurer{}); size.Y == 0 {
+			t.Fatal("the element measured alone has no height")
+		}
+		tree.LayOut(screen, measurer{})
 		if _, ok := tree.Rect(100 + gateRowCount - 1); !ok {
 			t.Fatal("the list's last row was not laid out")
 		}
