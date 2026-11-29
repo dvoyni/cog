@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -140,5 +141,40 @@ func TestASteadyFrameAllocatesNothingOnceWarm(t *testing.T) {
 				t.Errorf("a warm frame allocated %v times, want none", allocations)
 			}
 		})
+	}
+}
+
+func TestATextFieldsQueriesOfALayoutAllocateNothingInASteadyFrame(t *testing.T) {
+	// Each frame lays the run out from the cache and asks it everything a text
+	// field does, its selection's rects appended to the same slice each time.
+	// The run wraps, within a word and at spaces, so a point past a line's end
+	// takes each way.
+	h := canvastest.NewHarness(t)
+	h.RecordNothing()
+	var rects []m.Rect
+	var clusterCount, rectCount int
+	h.Spawn(nil, nil, &fontLibraryUser{read: func(fonts canvas.FontLibrary, frame int) {
+		layout := fonts.Layout(canvas.Text{String: "a field's text,\nwrapped and incomprehensibly long", Size: 10, WrapWidth: 40})
+		clusterCount = layout.ClusterCount()
+		for cluster := range clusterCount + 1 {
+			layout.ClusterStart(cluster)
+			layout.ClusterLine(cluster)
+			layout.IsWordStart(cluster)
+			layout.IsWordEnd(cluster)
+			layout.ClusterAt(layout.ClusterPosition(cluster).Add(m.Vec2{X: 100}))
+		}
+		rects = layout.SelectionRects(0, clusterCount, rects[:0])
+		rectCount = len(rects)
+	}})
+	for range gateWarmFrameCount {
+		h.Step()
+	}
+	allocations := testing.AllocsPerRun(gateMeasuredFrameCount, h.Step)
+
+	if clusterCount != 49 || rectCount < 2 {
+		t.Fatalf("the frames asked of a run of %d clusters whose selection took %d rects, want 49 and a rect a line", clusterCount, rectCount)
+	}
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("a warm frame allocated %v times, want none", allocations)
 	}
 }

@@ -1,6 +1,11 @@
 package canvas
 
 import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas/font"
 )
@@ -28,6 +33,9 @@ type TextLayout struct {
 	// text and for a name no icon is registered under, and none for a run
 	// of no spans.
 	spanIcons []*placedIcon
+	// clusterByteStarts are the byte of the run's text each of its clusters
+	// starts at, then the text's length.
+	clusterByteStarts []int
 }
 
 // Size answers the layout's box.
@@ -49,8 +57,108 @@ func (l TextLayout) LineWidth(line int) float32 { return l.layout.LineWidths[lin
 // left-to-right text, its right edge in right-to-left text. One past the
 // last cluster answers where the text ends; a hard break's cluster, such as
 // a newline's, is where its line ends. A ligature's width is shared evenly
-// by the clusters it draws.
+// by the clusters it draws. A space a line ends in, which LineWidth leaves
+// out, still takes its advance, past that width, so the text ends after it
+// and a caret moves as the space is typed.
 func (l TextLayout) ClusterPosition(cluster int) m.Vec2 { return l.layout.ClusterPositions[cluster] }
+
+// ClusterCount answers how many grapheme clusters the run's text has, what a
+// reader takes as its characters: a letter with its accents is one, as are a
+// carriage return and newline, and an icon. Its clusters are counted from
+// zero, and every query of a cluster takes ClusterCount too, one past the
+// last, for the text's end.
+func (l TextLayout) ClusterCount() int { return len(l.clusterByteStarts) - 1 }
+
+// ClusterStart answers the byte of the run's text that cluster starts at,
+// and the text's length for one past the last. The run's text is its String;
+// for a run of Spans, or of markup that parses, it is the spans' texts end
+// to end, each icon the three bytes of U+FFFC, the object replacement
+// character.
+func (l TextLayout) ClusterStart(cluster int) int { return l.clusterByteStarts[cluster] }
+
+// ClusterAt answers the cluster nearest point, in the layout's box: on the
+// line point lies on, the first line above the box and the last below it, the
+// cluster whose ClusterPosition is nearest point across, a hard break's
+// cluster and one past the last among them. That is where a caret goes, such
+// as one a press puts, which need not be the cluster point is inside. Past
+// the end of a line wrapped within a word or between ideographs, which has no
+// space to stand before, it answers the next line's first cluster, so a
+// selection reaching there takes the line's last. Where clusters of both
+// directions start at one place, it answers the one on point's side of it.
+func (l TextLayout) ClusterAt(point m.Vec2) int {
+	lineCount := l.LineCount()
+	line := min(max(int(point.Y*float32(lineCount)/l.layout.Size.Y), 0), lineCount-1)
+	nearest := l.ClusterCount()
+	nearestDistance := float32(math.MaxFloat32)
+	for index, cluster := range l.layout.Clusters {
+		if cluster.Line != line {
+			continue
+		}
+		start := l.layout.ClusterPositions[index].X
+		distance := max(start-point.X, point.X-start)
+		isOnItsSide := point.X >= cluster.Bounds.X && point.X < cluster.Bounds.X+cluster.Bounds.Width
+		if distance < nearestDistance || distance == nearestDistance && isOnItsSide {
+			nearest = index
+			nearestDistance = distance
+		}
+		if !cluster.IsWrappedWithoutSpace {
+			continue
+		}
+		// This cluster's other side, across its bounds from where it starts,
+		// is the next line's first cluster's.
+		end := 2*cluster.Bounds.X + cluster.Bounds.Width - start
+		if endDistance := max(end-point.X, point.X-end); endDistance < nearestDistance {
+			nearest = index + 1
+			nearestDistance = endDistance
+		}
+	}
+	return nearest
+}
+
+// ClusterLine answers the line cluster lies on, counted from zero.
+func (l TextLayout) ClusterLine(cluster int) int { return l.layout.Clusters[cluster].Line }
+
+// IsWordStart answers whether a word starts with cluster. A word is one of
+// Unicode's (UAX #29) that starts with a letter or a number, so spaces,
+// punctuation and icons are of none, and each ideograph is a word.
+func (l TextLayout) IsWordStart(cluster int) bool { return l.layout.Clusters[cluster].IsWordStart }
+
+// IsWordEnd answers whether a word ends where cluster starts, the cluster
+// before it the word's last: a word runs from a cluster IsWordStart answers
+// true for up to, and not including, the next IsWordEnd does.
+func (l TextLayout) IsWordEnd(cluster int) bool { return l.layout.Clusters[cluster].IsWordEnd }
+
+// SelectionRects appends to rects the rectangles covering the clusters from
+// from up to, and not including, to, in world units from the box's top left,
+// and answers them: each a stretch of one line they cover, its height the
+// line's, line by line and each line's left to right, so right-to-left text
+// among left-to-right may take several on a line. A hard break covers
+// nothing. It panics unless 0 <= from <= to <= ClusterCount(). It allocates
+// only when rects has no room.
+func (l TextLayout) SelectionRects(from, to int, rects []m.Rect) []m.Rect {
+	if from < 0 || to < from || to > l.ClusterCount() {
+		panic(fmt.Sprintf("canvas: TextLayout.SelectionRects from cluster %d to %d, want 0 <= from <= to <= ClusterCount(), %d", from, to, l.ClusterCount()))
+	}
+	// Edges worked out apart, which meet, differ by rounding.
+	tolerance := l.em / 256
+	first := len(rects)
+	for _, cluster := range l.layout.Clusters[from:to] {
+		if cluster.Bounds.Width > 0 {
+			rects = appendOrJoinRect(rects, first, cluster.Bounds, tolerance)
+		}
+	}
+	// Where directions mix, clusters in order are not drawn in order, so
+	// stretches that meet may have been appended apart: sorted, they are
+	// joined in place.
+	slices.SortFunc(rects[first:], func(left, right m.Rect) int {
+		return cmp.Or(cmp.Compare(left.Y, right.Y), cmp.Compare(left.X, right.X))
+	})
+	joined := rects[:first]
+	for _, rect := range rects[first:] {
+		joined = appendOrJoinRect(joined, first, rect, tolerance)
+	}
+	return joined
+}
 
 // findIcon answers the icon glyph is, nil for a glyph of a font.
 func (l TextLayout) findIcon(glyph placedGlyph) *placedIcon {
@@ -84,4 +192,20 @@ type placedIcon struct {
 	size   m.Vec2
 	offset float32
 	tinted bool
+}
+
+// appendOrJoinRect appends rect, a stretch of a line, to rects, and answers
+// them: where it meets the last of those from first on, on one line, within
+// tolerance, that one is widened over it instead of rect being appended.
+func appendOrJoinRect(rects []m.Rect, first int, rect m.Rect, tolerance float32) []m.Rect {
+	if len(rects) > first {
+		last := &rects[len(rects)-1]
+		if last.Y == rect.Y && rect.X <= last.X+last.Width+tolerance && last.X <= rect.X+rect.Width+tolerance {
+			right := max(last.X+last.Width, rect.X+rect.Width)
+			last.X = min(last.X, rect.X)
+			last.Width = right - last.X
+			return rects
+		}
+	}
+	return append(rects, rect)
 }

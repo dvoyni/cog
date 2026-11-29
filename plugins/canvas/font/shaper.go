@@ -6,6 +6,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"unicode"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/go-text/typesetting/bidi"
@@ -82,10 +83,14 @@ type Layout struct {
 	LineWidths []float32
 	// ClusterPositions are each on its line's baseline: a cluster's left
 	// edge in left-to-right text and its right edge in right-to-left text,
-	// a hard break's where its line ends. A ligature's width is shared
-	// evenly by the clusters it draws.
+	// a hard break's where its line ends, past the line's width by the space
+	// it ends in. A ligature's width is shared evenly by the clusters it
+	// draws.
 	ClusterPositions []m.Vec2
-	Glyphs           []Glyph
+	// Clusters are what else is known of each place in ClusterPositions: each
+	// grapheme cluster of the runes, then the runes' end.
+	Clusters []Cluster
+	Glyphs   []Glyph
 	// MissingRunes are the index among the input's runes of each rune no
 	// font of the set has, in order, nil when every font needed was found:
 	// each is drawn as the default font's missing glyph. Neither objects nor
@@ -104,6 +109,24 @@ type Glyph struct {
 	ID   GlyphID
 	Rune int
 	Pen  m.Vec2
+}
+
+// Cluster is a grapheme cluster a layout places, or the end of its runes: the
+// index among the input's runes of its first Rune, the number of runes for
+// their end; the Line it lies on, counted from zero; its Bounds, the
+// rectangle it covers there, its share of its glyphs' advances by the line's
+// height, of no width for a hard break's and the end; whether a word starts
+// with it, or ends where it starts; and whether the next line starts right
+// after it with no space between, as within a word or between ideographs. A
+// word is one of Unicode's (UAX #29) that starts with a letter or a number, so
+// spaces, punctuation and objects are of none.
+type Cluster struct {
+	Rune                  int
+	Line                  int
+	Bounds                m.Rect
+	IsWordStart           bool
+	IsWordEnd             bool
+	IsWrappedWithoutSpace bool
 }
 
 // Coverage is a glyph's outline filled: its Bounds about its pen on the
@@ -184,13 +207,17 @@ type Shaper struct {
 	// in their order, so the next it asks of is there or after.
 	nextRuneToResolve int
 	// lineRightToLeft is whether each line's paragraph runs right to left,
-	// lineOfCluster the line each cluster position lies on, and lineOfGlyph
-	// the line each glyph lies on, which align the positions and the glyphs
-	// once the box's width is known, by each line's lineOffsets.
+	// and lineOfGlyph the line each glyph lies on, which aligns the glyphs,
+	// as each cluster's line aligns its position, once the box's width is
+	// known, by each line's lineOffsets.
 	lineRightToLeft []bool
-	lineOfCluster   []int
 	lineOfGlyph     []int
 	lineOffsets     []float32
+	// lineEndX is where the last line placed ends, in its paragraph's
+	// direction, before alignment, and wordSegmenter segments again what lies
+	// between two words of segmenter's.
+	lineEndX      float32
+	wordSegmenter segmenter.Segmenter
 }
 
 // LayOut answers input laid out: its runes shaped in their language, each
@@ -246,7 +273,11 @@ func (s *Shaper) LayOut(input Input) Layout {
 	}
 	// One more position than clusters: where the runes end.
 	s.layout.ClusterPositions = make([]m.Vec2, len(s.graphemeStarts)+1)
-	s.lineOfCluster = slices.Grow(s.lineOfCluster[:0], len(s.graphemeStarts)+1)[:len(s.graphemeStarts)+1]
+	s.layout.Clusters = make([]Cluster, len(s.graphemeStarts)+1)
+	for cluster, start := range s.graphemeStarts {
+		s.layout.Clusters[cluster].Rune = start
+	}
+	s.layout.Clusters[len(s.graphemeStarts)].Rune = len(s.runes)
 	s.lineRightToLeft = s.lineRightToLeft[:0]
 	s.lineOfGlyph = s.lineOfGlyph[:0]
 	// A paragraph ends at each mandatory break of Unicode's line breaking
@@ -267,6 +298,7 @@ func (s *Shaper) LayOut(input Input) Layout {
 		s.layOutParagraph(len(s.runes), len(s.runes))
 	}
 	s.placeLineEnd(len(s.graphemeStarts))
+	s.findWords()
 	s.alignLines()
 	layout := s.layout
 	s.layout = Layout{}
@@ -366,6 +398,7 @@ func (s *Shaper) layOutParagraph(start, end int) bool {
 	if content == start {
 		s.layout.LineWidths = append(s.layout.LineWidths, 0)
 		s.lineRightToLeft = append(s.lineRightToLeft, false)
+		s.lineEndX = 0
 	} else {
 		s.layOutContent(start, content)
 	}
@@ -413,8 +446,13 @@ func (s *Shaper) layOutContent(start, end int) {
 		var line shaping.WrappedLine
 		line, done = s.wrapper.WrapNextLineF(s.maxWidth)
 		if line.Line != nil {
-			s.placeLine(line.Line, start)
+			s.placeLine(line, start, direction)
 			s.lineRightToLeft = append(s.lineRightToLeft, direction == di.DirectionRTL)
+			// The next line starts at the paragraph's rune NextLine.
+			if next := start + line.NextLine; !done && !unicode.IsSpace(s.runes[next-1]) {
+				cluster, _ := slices.BinarySearch(s.graphemeStarts, next)
+				s.layout.Clusters[cluster-1].IsWrappedWithoutSpace = true
+			}
 		}
 	}
 }
@@ -462,7 +500,7 @@ func (s *Shaper) tryPlaceOnOneLine(config shaping.WrapConfig, start, end int) bo
 	if width > s.maxWidth {
 		return false
 	}
-	s.placeLine(line.Line, start)
+	s.placeLine(line, start, config.Direction)
 	s.lineRightToLeft = append(s.lineRightToLeft, config.Direction == di.DirectionRTL)
 	return true
 }
@@ -501,15 +539,30 @@ func (s *Shaper) sizeObjects(output *shaping.Output, start int) {
 	}
 }
 
-// placeLine places line, the next line of the paragraph whose runes start
-// at the run's rune start, its runs left to right in their visual order,
-// with each of its glyphs, and measures it.
-func (s *Shaper) placeLine(line shaping.Line, start int) {
+// placeLine places wrapped, the next line of the paragraph running in
+// direction whose runes start at the run's rune start, its runs left to right
+// in their visual order, with each of its glyphs, and measures it. The
+// wrapper takes the advance of the space ending a line from its glyph, the
+// rightmost, or the leftmost of a right-to-left paragraph: it is given back,
+// so the line's text ends after the space, which hangs past the line's width.
+func (s *Shaper) placeLine(wrapped shaping.WrappedLine, start int, direction di.Direction) {
+	line := wrapped.Line
 	s.runOfVisualIndex = slices.Grow(s.runOfVisualIndex[:0], len(line))[:len(line)]
 	for index, run := range line {
 		s.runOfVisualIndex[run.VisualIndex] = index
 	}
+	trimmed := wrapped.TrimmedTrailingWhitespace
+	rightToLeftParagraph := direction == di.DirectionRTL
 	var x fixed.Int26_6
+	if trimmed != 0 {
+		if rightToLeftParagraph {
+			line[s.runOfVisualIndex[0]].Glyphs[0].Advance += trimmed
+			x = -trimmed
+		} else {
+			glyphs := line[s.runOfVisualIndex[len(line)-1]].Glyphs
+			glyphs[len(glyphs)-1].Advance += trimmed
+		}
+	}
 	for _, runIndex := range s.runOfVisualIndex {
 		run := line[runIndex]
 		rightToLeft := run.Direction.Progression() == di.TowardTopLeft
@@ -527,7 +580,14 @@ func (s *Shaper) placeLine(line shaping.Line, start int) {
 			glyph += glyphCount
 		}
 	}
-	s.layout.LineWidths = append(s.layout.LineWidths, float32(x)*s.scale)
+	width := x - trimmed
+	endX := x
+	if rightToLeftParagraph {
+		width = x
+		endX = -trimmed
+	}
+	s.layout.LineWidths = append(s.layout.LineWidths, float32(width)*s.scale)
+	s.lineEndX = float32(endX) * s.scale
 }
 
 // placeGlyph places glyph, of glyphFont, shaped of the cluster starting at
@@ -549,33 +609,53 @@ func (s *Shaper) placeGlyph(glyphFont *Loaded, glyph shaping.Glyph, x fixed.Int2
 // placeClusters places, on the line being placed, the grapheme clusters
 // starting in the runes of cluster, a glyph cluster of a paragraph whose
 // runes start at the run's rune start, drawn at x, sharing its advance
-// evenly, from its right when rightToLeft.
+// evenly, from its right when rightToLeft. A glyph cluster starting none,
+// drawn in another font within a grapheme, is covered by that grapheme.
 func (s *Shaper) placeClusters(cluster shaping.Glyph, start int, x, advance fixed.Int26_6, rightToLeft bool) {
 	line := len(s.layout.LineWidths)
 	first, _ := slices.BinarySearch(s.graphemeStarts, start+cluster.ClusterIndex)
 	end, _ := slices.BinarySearch(s.graphemeStarts, start+cluster.ClusterIndex+cluster.RuneCount)
 	left := float32(x) * s.scale
 	width := float32(advance) * s.scale
+	if first == end && first > 0 {
+		s.widenClusterBounds(first-1, left, width)
+	}
 	for grapheme := first; grapheme < end; grapheme++ {
+		share := width / float32(end-first)
 		offset := width * float32(grapheme-first) / float32(end-first)
+		shareLeft := left + offset
 		if rightToLeft {
 			offset = width - offset
+			shareLeft = left + offset - share
 		}
 		s.layout.ClusterPositions[grapheme] = m.Vec2{X: left + offset, Y: s.layout.Baseline + float32(line)*s.lineHeight}
-		s.lineOfCluster[grapheme] = line
+		s.widenClusterBounds(grapheme, shareLeft, share)
 	}
+}
+
+// widenClusterBounds widens the bounds of the cluster at index, on the line
+// being placed, to cover width from left.
+func (s *Shaper) widenClusterBounds(index int, left, width float32) {
+	line := len(s.layout.LineWidths)
+	cluster := &s.layout.Clusters[index]
+	// Bounds not yet placed have no height.
+	if cluster.Bounds.Height != 0 {
+		right := max(left+width, cluster.Bounds.X+cluster.Bounds.Width)
+		left = min(left, cluster.Bounds.X)
+		width = right - left
+	}
+	cluster.Line = line
+	cluster.Bounds = m.Rect{X: left, Y: float32(line) * s.lineHeight, Width: width, Height: s.lineHeight}
 }
 
 // placeLineEnd places cluster, a hard break's or the runes' end, where the
 // layout's last line ends.
 func (s *Shaper) placeLineEnd(cluster int) {
 	line := len(s.layout.LineWidths) - 1
-	position := m.Vec2{Y: s.layout.Baseline + float32(line)*s.lineHeight}
-	if !s.lineRightToLeft[line] {
-		position.X = s.layout.LineWidths[line]
-	}
+	position := m.Vec2{X: s.lineEndX, Y: s.layout.Baseline + float32(line)*s.lineHeight}
 	s.layout.ClusterPositions[cluster] = position
-	s.lineOfCluster[cluster] = line
+	s.layout.Clusters[cluster].Line = line
+	s.layout.Clusters[cluster].Bounds = m.Rect{X: position.X, Y: float32(line) * s.lineHeight, Height: s.lineHeight}
 }
 
 // alignLines sizes the layout's box, the input's wrap width or its widest
@@ -599,12 +679,61 @@ func (s *Shaper) alignLines() {
 		}
 		s.lineOffsets = append(s.lineOffsets, offset)
 	}
-	for cluster, line := range s.lineOfCluster {
-		s.layout.ClusterPositions[cluster].X += s.lineOffsets[line]
+	for index, cluster := range s.layout.Clusters {
+		offset := s.lineOffsets[cluster.Line]
+		s.layout.ClusterPositions[index].X += offset
+		s.layout.Clusters[index].Bounds.X += offset
 	}
 	for glyph, line := range s.lineOfGlyph {
 		s.layout.Glyphs[glyph].Pen.X += s.lineOffsets[line]
 	}
+}
+
+// findWords finds the words of the runes, each placed on its clusters.
+// go-text's iterator skips a word starting where the one it answered ends, as
+// an ideograph after an ideograph does, so what lies between two of its words
+// is segmented again for the word it begins with.
+func (s *Shaper) findWords() {
+	// Lines break around an object as around a letter, which to a word it is
+	// not, so the segmenter is given the runes, whatever it read for them.
+	if len(s.input.Objects) > 0 {
+		s.segmenter.Init(s.runes)
+	}
+	// Where the word before ends: past the runes before the first, so nothing
+	// ahead of it is segmented again.
+	previousEnd := len(s.runes)
+	for words := s.segmenter.WordIterator(); words.Next(); {
+		word := words.Word()
+		s.findSkippedWord(previousEnd, word.Offset)
+		previousEnd = word.Offset + len(word.Text)
+		s.placeWord(word.Offset, previousEnd)
+	}
+	s.findSkippedWord(previousEnd, len(s.runes))
+}
+
+// findSkippedWord finds the word the runes from start to end begin with, if
+// they begin with one. A space or a punctuation mark begins none, as most
+// of what lies between words does.
+func (s *Shaper) findSkippedWord(start, end int) {
+	if start >= end || unicode.IsSpace(s.runes[start]) || unicode.IsPunct(s.runes[start]) {
+		return
+	}
+	s.wordSegmenter.Init(s.runes[start:end])
+	if words := s.wordSegmenter.WordIterator(); words.Next() && words.Word().Offset == 0 {
+		s.placeWord(start, start+len(words.Word().Text))
+	}
+}
+
+// placeWord places the word of the runes from start to end: its start on the
+// cluster it starts in, and its end on the first cluster after it.
+func (s *Shaper) placeWord(start, end int) {
+	first, found := slices.BinarySearch(s.graphemeStarts, start)
+	if !found {
+		first--
+	}
+	after, _ := slices.BinarySearch(s.graphemeStarts, end)
+	s.layout.Clusters[first].IsWordStart = true
+	s.layout.Clusters[after].IsWordEnd = true
 }
 
 // fontFace is a face the shaper made of a font, and the font.

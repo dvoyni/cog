@@ -3,6 +3,7 @@ package canvas
 import (
 	"cmp"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas/font"
@@ -24,11 +25,13 @@ type textShaper struct {
 	spanKey     []byte
 	markupSpans []Span
 	// runes are the run's text, its spans' end to end, each icon
-	// iconCharacter; runeSpans the span each rune is of; and objects each
-	// icon's object.
-	runes     []rune
-	runeSpans []uint32
-	objects   []font.Object
+	// iconCharacter; runeSpans the span each rune is of; runeByteStarts the
+	// byte of that text each starts at, then the text's length; and objects
+	// each icon's object.
+	runes          []rune
+	runeSpans      []uint32
+	runeByteStarts []int
+	objects        []font.Object
 }
 
 // layOut answers the layout of input, its text laid out in its set at its
@@ -46,7 +49,9 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 	}
 	s.runes = s.runes[:0]
 	s.runeSpans = s.runeSpans[:0]
+	s.runeByteStarts = s.runeByteStarts[:0]
 	s.objects = s.objects[:0]
+	byteCount := 0
 	if input.spanned {
 		capHeight := measuringFont.Metrics(input.em).CapHeight
 		for span := range decodeSpans(input.text) {
@@ -60,19 +65,23 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 					object.Raise = icon.offset * input.em
 				}
 				s.objects = append(s.objects, object)
-				s.appendRune(iconCharacter, spanIndex)
+				s.appendRune(iconCharacter, spanIndex, byteCount)
+				byteCount += utf8.RuneLen(iconCharacter)
 			} else {
-				for _, character := range span.content {
-					s.appendRune(character, spanIndex)
+				for offset, character := range span.content {
+					s.appendRune(character, spanIndex, byteCount+offset)
 				}
+				byteCount += len(span.content)
 			}
 			layout.spanIcons = append(layout.spanIcons, icon)
 		}
 	} else {
-		for _, character := range input.text {
-			s.appendRune(character, 0)
+		for offset, character := range input.text {
+			s.appendRune(character, 0, offset)
 		}
+		byteCount = len(input.text)
 	}
+	s.runeByteStarts = append(s.runeByteStarts, byteCount)
 	layout.layout = s.shaper.LayOut(font.Input{
 		Set:        input.set.fonts,
 		Runes:      s.runes,
@@ -87,6 +96,10 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 	if missing := layout.layout.MissingRunes; len(missing) > 0 {
 		input.set.reportCharacterMissing(input.language, s.runes[missing[0]])
 	}
+	layout.clusterByteStarts = make([]int, len(layout.layout.Clusters))
+	for index, cluster := range layout.layout.Clusters {
+		layout.clusterByteStarts[index] = s.runeByteStarts[cluster.Rune]
+	}
 	// The layout's glyphs are kept with their spans, leaving its own.
 	layout.glyphs = make([]placedGlyph, len(layout.layout.Glyphs))
 	for index, glyph := range layout.layout.Glyphs {
@@ -97,10 +110,11 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 }
 
 // appendRune appends character to the run's runes, of the span at
-// spanIndex.
-func (s *textShaper) appendRune(character rune, spanIndex uint32) {
+// spanIndex, starting at the byte byteStart of the run's text.
+func (s *textShaper) appendRune(character rune, spanIndex uint32, byteStart int) {
 	s.runes = append(s.runes, character)
 	s.runeSpans = append(s.runeSpans, spanIndex)
+	s.runeByteStarts = append(s.runeByteStarts, byteStart)
 }
 
 // placeIcon answers the icon registered in icons under name, placed at an
