@@ -23,7 +23,8 @@ operating system.
   `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
   currently is, the effective cursor mode, `EffectiveCursorMode`, among it.
-  `SetCursorPosition` moves the cursor on the next pump run.
+  `RequestedCursorShape` answers the shape last set, the default shape before
+  any. `SetCursorPosition` moves the cursor on the next pump run.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked. While
   locked, the pointer position stays and `PointerMoveEvent`'s delta carries

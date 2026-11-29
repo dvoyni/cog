@@ -107,9 +107,22 @@ func (m *WindowManager) SetHidden(window Window, hidden bool) bool {
 }
 
 // SetCursorShape requests shape for window's cursor, and answers false if
-// window names no entry.
+// window names no entry. It replaces the shape asked for before; a caller that
+// means to put that one back reads it with RequestedCursorShape first.
 func (m *WindowManager) SetCursorShape(window Window, shape CursorShape) bool {
 	return m.editCursor(window, func(cursor *CursorRequest) { cursor.Shape = shape })
+}
+
+// RequestedCursorShape answers the shape last given to SetCursorShape for
+// window, by any caller, or CursorShapeDefault before any, and false if window
+// names no entry. A caller showing a shape of its own for a while reads it
+// before setting that one, to put it back after.
+func (m *WindowManager) RequestedCursorShape(window Window) (CursorShape, bool) {
+	index := m.findEntry(window)
+	if index < 0 {
+		return CursorShapeDefault, false
+	}
+	return m.entries[index].cursor.Shape, true
 }
 
 // SetCursorHidden requests window's cursor hidden or shown, and answers false

@@ -303,6 +303,12 @@ manager.SetCursorMode(window, platform.CursorModeLocked) // or Confined, Normal
 manager.SetCursorPosition(window, platform.Point{X: 640, Y: 360})
 ```
 
+- **The requested shape** is read back with `RequestedCursorShape(window)`:
+  the one last given to `SetCursorShape`, by any caller,
+  `CursorShapeDefault` before any, and false for a window that names no
+  entry. A plugin showing a shape of its own for a while reads it before
+  setting that one, then puts it back with `SetCursorShape`. Nothing else of
+  the cursor request is read back.
 - **The effective mode** is the one in force, `EffectiveCursorMode(window)`.
   It reads Normal while the window lacks focus, or where the platform lacks
   the mode. The pump applies the requested mode again when the focus returns.
