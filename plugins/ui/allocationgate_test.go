@@ -88,7 +88,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	var rect m.Rect
-	var clickCount, dragCount, interactionCount int
+	var clickCount, dragCount, arrivalCount, interactionCount int
 	var isTaken bool
 	h.Spawn(nil, nil, nil,
 		makePicturePlugin(t),
@@ -115,6 +115,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			if _, isDragged := interactions.Has(gateDraggedID, ui.InteractionDrag, ui.ButtonRight); isDragged {
 				dragCount++
 			}
+			if _, hasCome := interactions.Has(gateButtonID, ui.InteractionIn, ui.ButtonNone); hasCome {
+				arrivalCount++
+			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
 		}),
 	)
@@ -122,16 +125,19 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.Step()
 	button, _ := h.Rect(gateButtonID)
 	dragged, _ := h.Rect(gateDraggedID)
+	end := platform.Point{X: 5, Y: 5}
+	nextEnd := platform.Point(button.Center())
 	update := func() {
 		// Both holds are lost with the focus. Then the button is clicked, pressed again and
-		// held, and what is dragged is dragged.
+		// held, and what is dragged is dragged, every other time onto the button.
 		h.SetFocused(window, false)
 		h.SetFocused(window, true)
 		clickAt(h, window, button.Center().X, button.Center().Y)
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 		h.KeyboardMouse().MovePointer(window, platform.Point(dragged.Center()))
 		h.KeyboardMouse().PressKey(window, input.KeyMouseRight)
-		h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
+		h.KeyboardMouse().MovePointer(window, end)
+		end, nextEnd = nextEnd, end
 		h.Step()
 	}
 	for range gateWarmStepCount {
@@ -139,11 +145,12 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	}
 	clickCount = 0
 	dragCount = 0
+	arrivalCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
-	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || interactionCount == 0 || !isTaken {
-		t.Errorf("%d updates told of %d clicks and %d drags, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, isTaken)
+	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || arrivalCount < gateMeasuredStepCount/2 || interactionCount == 0 || !isTaken {
+		t.Errorf("%d updates told of %d clicks, %d drags and %d arrivals, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, arrivalCount, isTaken)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a steady screen allocated %v times, want none", allocations)

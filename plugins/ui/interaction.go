@@ -18,4 +18,7 @@ const (
 	InteractionDrag        = engine.InteractionDrag
 	InteractionDragEnd     = engine.InteractionDragEnd
 	InteractionCancel      = engine.InteractionCancel
+	InteractionIn          = engine.InteractionIn
+	InteractionHover       = engine.InteractionHover
+	InteractionOut         = engine.InteractionOut
 )

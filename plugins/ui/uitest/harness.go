@@ -148,6 +148,15 @@ func (h *Harness[ID]) Click(id ID) {
 	h.keyboardMouse.ReleaseKey(window, input.KeyMouseLeft)
 }
 
+// Hover has the player move the pointer to the middle of the element with id, in the update
+// of the next Step. It fails the test at once where Click would. A disabled element takes
+// the pointer, and reports nothing.
+func (h *Harness[ID]) Hover(id ID) {
+	h.t.Helper()
+	window, position := h.requirePointerPlace(id)
+	h.keyboardMouse.MovePointer(window, position)
+}
+
 // Drag has the player move the pointer to the middle of the element with id, press the left
 // button there and, holding it, move the pointer by movement, in the window's points, all in
 // the update of the next Step. The drag is on until Drop, the pointer moving by

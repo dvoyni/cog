@@ -72,8 +72,7 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 	}
 	s.laidOut.settleLayers(s.reporter)
 	s.laidOut.placeTrees()
-	state.SettleVisualStates(s.laidOut.placed)
-	s.laidOut.findCursorShapes(state, manager)
+	s.laidOut.cursorShapes = state.SettleVisualStates(s.laidOut.placed, s.laidOut.cursorShapes[:0])
 	s.isLaidOut = true
 }
 

@@ -462,8 +462,8 @@ func TestAnInspectionShowsWhatIsDraggedAsItIsDragged(t *testing.T) {
 	if !dragged.Declaration.Draggable || dragged.Declaration.Cursor != m.Some(ui.CursorShapeMove) {
 		t.Errorf("the dragged element was declared as %+v, want it draggable with its cursor", dragged.Declaration)
 	}
-	if dragged.VisualStates != ui.VisualStateFlagPressed || dragged.WindowRect != m.Some(m.Rect{X: 30, Y: 8, Width: 20, Height: 20}) {
-		t.Errorf("the dragged element is in states %b at %+v, want it pressed where it was dragged to", dragged.VisualStates, dragged.WindowRect)
+	if dragged.VisualStates != ui.VisualStateFlagPressed|ui.VisualStateFlagHovered || dragged.WindowRect != m.Some(m.Rect{X: 30, Y: 8, Width: 20, Height: 20}) {
+		t.Errorf("the dragged element is in states %b at %+v, want it pressed, and hovered where it was dragged to", dragged.VisualStates, dragged.WindowRect)
 	}
 	if text := written.String(); !strings.Contains(text, "Draggable()") || !strings.Contains(text, "Cursor(CursorShapeMove)") {
 		t.Errorf("the inspection does not write the drag's calls:\n%s", text)
@@ -475,7 +475,7 @@ func TestAnInspectionShowsWhatIsDraggedAsItIsDragged(t *testing.T) {
 	// The frame in which the hold is lost shows it.
 	h.SetFocused(window, false)
 	h.Step()
-	if states := requireInspected(t, lastInspection(t, h), 1).VisualStates; states != 0 {
+	if states := requireInspected(t, lastInspection(t, h), 1).VisualStates; states != ui.VisualStateFlagHovered {
 		t.Errorf("once the hold is lost the element is in states %b", states)
 	}
 }

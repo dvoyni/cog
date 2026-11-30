@@ -17,15 +17,15 @@ const (
 )
 
 // Interface is what of an interface lasts from one update to the next, whatever is
-// declared: where each window's pointer is, and which elements hold its buttons. An
-// update calls ApplyInput with the trees the last one laid out and, once its own are
-// laid out, SettleVisualStates and FindCursorShape with those.
+// declared: where each window's pointer is and what it hovers, and which elements hold its
+// buttons. An update calls ApplyInput with the trees the last one laid out and, once its own
+// are laid out, SettleVisualStates with those.
 //
 // I is the game's ID type, W what the caller names a window by, and the rest are its
 // trees'. The zero Interface is ready. Only ApplyInput and the setters change it, so the rest
 // may be called beside each other.
 type Interface[I, W comparable, M, D, T any] struct {
-	pointers []pointer[W]
+	pointers []pointer[I, W]
 	// holds are the buttons held, each by one target, the first pressed first.
 	holds []hold[I, W]
 	// time is the input's time passed altogether, and lastClick the hold whose release
@@ -64,8 +64,8 @@ func (state *Interface[I, W, M, D, T]) SetDoubleClickTime(duration time.Duration
 // A press and a release are each tested where they happened. One whose pointer is in no
 // window, or in one that locks it, is over nothing, and so is one on a target that is
 // disabled, which takes the pointer from what lies beneath all the same. Movement is handled
-// once, where the pointer is after it all. A hold lost without a release ends with
-// InteractionCancel.
+// once, where the pointer is after it all: what is hovered then, and what is dragged. A hold
+// lost without a release ends with InteractionCancel.
 func (state *Interface[I, W, M, D, T]) ApplyInput(
 	trees PlacedTrees[I, W, M, D, T], input Input[W], interactions []Interaction[I],
 ) []Interaction[I] {
@@ -87,7 +87,7 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 	for _, event := range input.Events {
 		switch event.Kind {
 		case InputEventWindowClose:
-			interactions = state.forgetWindow(event.Window, interactions)
+			interactions = state.closeWindow(event.Window, interactions)
 			continue
 		case InputEventFocusLoss:
 			interactions = state.cancelHolds(func(hold[I, W]) bool { return true }, interactions)
@@ -113,53 +113,49 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		pointer := &state.pointers[index]
 		hit := pointer.findHit(trees)
 		pointer.isOverElement = hit.placed != nil
-		interactions = state.dragHolds(pointer.window, pointer.position, hit.describeTarget().ID, interactions)
+		target := hit.describeTarget()
+		interactions = pointer.hover(&hit, target, trees, interactions)
+		interactions = state.dragHolds(pointer.window, pointer.position, target.ID, interactions)
 	}
+	state.pointers = slices.DeleteFunc(state.pointers, func(pointer pointer[I, W]) bool { return pointer.isClosed })
 	return interactions
 }
 
 // SettleVisualStates puts the elements of trees, just laid out, in the visual states
-// their input gives them: pressed, for what holds a button, with what is inside it.
-func (state *Interface[I, W, M, D, T]) SettleVisualStates(trees PlacedTrees[I, W, M, D, T]) {
-	for index := range state.holds {
-		for _, placed := range trees {
-			placed.Tree.addInteractionStates(state.holds[index].down.ID, VisualStateFlagPressed)
+// their input gives them, each with what is inside it: hovered, for the target under a
+// window's pointer in these trees, unless it is disabled, and pressed, for what holds a
+// button.
+//
+// The same hit tests find the shapes Element.Cursor gives the windows' pointers, which it
+// appends to cursorShapes, at most one a window, and answers. While an element holds a
+// button in the window the shape is that over it, the first pressed of several, wherever the
+// pointer is, and the last it had where trees no longer declare it. Otherwise it is that
+// over the topmost element under the pointer.
+func (state *Interface[I, W, M, D, T]) SettleVisualStates(
+	trees PlacedTrees[I, W, M, D, T], cursorShapes []WindowCursorShape[W],
+) []WindowCursorShape[W] {
+	for index := range state.pointers {
+		pointer := &state.pointers[index]
+		hit := pointer.findHit(trees)
+		if id, ok := hit.describeTarget().findEnabledID(); ok {
+			trees.addInteractionStates(id, VisualStateFlagHovered)
+		}
+		if shape, ok := state.findCursorShape(pointer.window, hit.topmost, trees).Get(); ok {
+			cursorShapes = append(cursorShapes, WindowCursorShape[W]{Window: pointer.window, Shape: shape})
 		}
 	}
+	for index := range state.holds {
+		trees.addInteractionStates(state.holds[index].down.ID, VisualStateFlagPressed)
+	}
+	return cursorShapes
 }
 
 // IsPointerTaken answers whether the interface has window's pointer as the last ApplyInput
 // left it: over an element, or holding a button for one.
 func (state *Interface[I, W, M, D, T]) IsPointerTaken(window W) bool {
-	return slices.ContainsFunc(state.pointers, func(pointer pointer[W]) bool {
+	return slices.ContainsFunc(state.pointers, func(pointer pointer[I, W]) bool {
 		return pointer.window == window && pointer.isOverElement
 	}) || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool { return hold.window == window })
-}
-
-// FindCursorShape answers the shape Element.Cursor gives window's pointer over trees, just
-// laid out, and whether any does. While an element holds a button in the window it is the
-// shape over that one, the first pressed of several, wherever the pointer is, and the last
-// it had where trees no longer declare it. Otherwise it is the shape over the topmost
-// element under the pointer.
-func (state *Interface[I, W, M, D, T]) FindCursorShape(trees PlacedTrees[I, W, M, D, T], window W) (CursorShape, bool) {
-	for index := range state.holds {
-		if held := &state.holds[index]; held.window == window {
-			if found, _ := trees.findElement(window, held.down.ID); found != nil {
-				return found.findCursorShape().Get()
-			}
-			return held.cursor.Get()
-		}
-	}
-	// Most screens have none, and are not searched for one.
-	if !slices.ContainsFunc(trees, func(placed PlacedTree[I, W, M, D, T]) bool { return placed.Tree.hasCursors }) {
-		return CursorShapeDefault, false
-	}
-	for index := range state.pointers {
-		if pointer := &state.pointers[index]; pointer.window == window {
-			return pointer.findHit(trees).topmost.findCursorShape().Get()
-		}
-	}
-	return CursorShapeDefault, false
 }
 
 // press has the target of hit hold the button event presses, unless there is none or it is
@@ -172,22 +168,23 @@ func (state *Interface[I, W, M, D, T]) press(
 	earlier, isLater := state.lastClick.Get()
 	state.lastClick = m.Maybe[hold[I, W]]{}
 	target := hit.describeTarget()
-	id, ok := target.ID.Get()
-	if !ok || target.IsDisabled {
+	id, ok := target.findEnabledID()
+	if !ok {
 		return interactions
 	}
 	down := Interaction[I]{
 		ID: id, Kind: InteractionDown, Button: event.Button, Position: target.Position, Rect: target.Rect,
 	}
 	held := hold[I, W]{
-		down:          down,
-		window:        event.Window,
-		pointsToUnits: hit.placed.PointsToUnits,
-		pressPoint:    event.Position,
-		pressTime:     state.time,
-		clickCount:    1,
-		isDraggable:   hit.target.isDraggable,
-		cursor:        hit.target.findCursorShape(),
+		followedTarget: followedTarget[I, W]{
+			id: id, window: event.Window, rect: target.Rect, pointsToUnits: hit.placed.PointsToUnits,
+		},
+		down:        down,
+		pressPoint:  event.Position,
+		pressTime:   state.time,
+		clickCount:  1,
+		isDraggable: hit.target.isDraggable,
+		cursor:      hit.target.findCursorShape(),
 	}
 	if isLater && earlier.down.ID == id && earlier.down.Button == event.Button && earlier.window == event.Window &&
 		state.time-earlier.pressTime <= cmp.Or(state.doubleClickTime, defaultDoubleClickTime) &&
@@ -216,8 +213,8 @@ func (state *Interface[I, W, M, D, T]) release(
 	interactions = held.startDrag(point, state.findDragThreshold(), target.ID, interactions)
 	interactions = held.tellDrag(InteractionDragEnd, point, target.ID, interactions)
 	interaction := held.makeInteraction(InteractionUp, point)
-	id, ok := target.ID.Get()
-	isClick := !held.isDragging && ok && id == held.down.ID && !target.IsDisabled
+	id, ok := target.findEnabledID()
+	isClick := !held.isDragging && ok && id == held.down.ID
 	if !isClick {
 		return append(interactions, interaction)
 	}
@@ -265,6 +262,22 @@ func (state *Interface[I, W, M, D, T]) cancelHolds(
 	return interactions
 }
 
+// findCursorShape answers the shape the elements of trees give window's pointer, over
+// topmost or over nothing, where they give it one.
+func (state *Interface[I, W, M, D, T]) findCursorShape(
+	window W, topmost *declaredElement[I, M, D, T], trees PlacedTrees[I, W, M, D, T],
+) m.Maybe[CursorShape] {
+	for index := range state.holds {
+		if held := &state.holds[index]; held.window == window {
+			if found, _ := trees.findElement(window, held.down.ID); found != nil {
+				return found.findCursorShape()
+			}
+			return held.cursor
+		}
+	}
+	return topmost.findCursorShape()
+}
+
 // findDragThreshold answers the drag threshold in force.
 func (state *Interface[I, W, M, D, T]) findDragThreshold() float32 {
 	return cmp.Or(state.dragThreshold, defaultDragThreshold)
@@ -272,25 +285,26 @@ func (state *Interface[I, W, M, D, T]) findDragThreshold() float32 {
 
 // findPointer answers window's pointer, which is valid until the next call, adding it
 // where there is none yet.
-func (state *Interface[I, W, M, D, T]) findPointer(window W) *pointer[W] {
-	index := slices.IndexFunc(state.pointers, func(pointer pointer[W]) bool { return pointer.window == window })
+func (state *Interface[I, W, M, D, T]) findPointer(window W) *pointer[I, W] {
+	index := slices.IndexFunc(state.pointers, func(pointer pointer[I, W]) bool { return pointer.window == window })
 	if index < 0 {
 		index = len(state.pointers)
-		state.pointers = append(state.pointers, pointer[W]{window: window})
+		state.pointers = append(state.pointers, pointer[I, W]{window: window})
 	}
 	return &state.pointers[index]
 }
 
-// forgetWindow lets go of window's pointer, and of what is held in it, and appends the
-// interactions.
-func (state *Interface[I, W, M, D, T]) forgetWindow(window W, interactions []Interaction[I]) []Interaction[I] {
-	interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.window == window }, interactions)
-	state.pointers = slices.DeleteFunc(state.pointers, func(pointer pointer[W]) bool { return pointer.window == window })
-	return interactions
+// closeWindow cancels what is held in window, appending the interactions, and takes its
+// pointer out of it for good.
+func (state *Interface[I, W, M, D, T]) closeWindow(window W, interactions []Interaction[I]) []Interaction[I] {
+	pointer := state.findPointer(window)
+	pointer.isInside = false
+	pointer.isClosed = true
+	return state.cancelHolds(func(held hold[I, W]) bool { return held.window == window }, interactions)
 }
 
 // pointer is the pointer of one window.
-type pointer[W comparable] struct {
+type pointer[I, W comparable] struct {
 	window W
 	// position is where it last was, in the window's points.
 	position m.Vec2
@@ -299,13 +313,43 @@ type pointer[W comparable] struct {
 	isInside      bool
 	isLocked      bool
 	isOverElement bool
+	// isClosed is whether the window has closed, after which the pointer is dropped.
+	isClosed bool
+	// hovered is the target it was over then, where there was one that was not disabled.
+	hovered m.Maybe[followedTarget[I, W]]
 }
 
 // findHit answers what the pointer is over in trees: nothing outside its window, or in one
 // that locks it.
-func (pointer *pointer[W]) findHit[I comparable, M, D, T any](trees PlacedTrees[I, W, M, D, T]) pointerHit[I, W, M, D, T] {
+func (pointer *pointer[I, W]) findHit[M, D, T any](trees PlacedTrees[I, W, M, D, T]) pointerHit[I, W, M, D, T] {
 	if !pointer.isInside || pointer.isLocked {
 		return pointerHit[I, W, M, D, T]{}
 	}
 	return trees.findHit(pointer.window, pointer.position)
+}
+
+// hover takes hit, in trees, whose target is given, as what the pointer is over, and appends
+// the interactions of the target it was over and of the one it is.
+func (pointer *pointer[I, W]) hover[M, D, T any](
+	hit *pointerHit[I, W, M, D, T], target Target[I], trees PlacedTrees[I, W, M, D, T], interactions []Interaction[I],
+) []Interaction[I] {
+	earlier, wasOver := pointer.hovered.Get()
+	id, isOver := target.findEnabledID()
+	stays := wasOver && isOver && earlier.id == id
+	if wasOver && !stays {
+		earlier.follow(trees)
+		interactions = append(interactions, earlier.makeInteraction(InteractionOut, ButtonNone, pointer.position))
+	}
+	if !isOver {
+		pointer.hovered = m.Maybe[followedTarget[I, W]]{}
+		return interactions
+	}
+	hovered := followedTarget[I, W]{
+		id: id, window: pointer.window, rect: target.Rect, pointsToUnits: hit.placed.PointsToUnits,
+	}
+	pointer.hovered = m.Some(hovered)
+	if !stays {
+		interactions = append(interactions, hovered.makeInteraction(InteractionIn, ButtonNone, pointer.position))
+	}
+	return append(interactions, hovered.makeInteraction(InteractionHover, ButtonNone, pointer.position))
 }

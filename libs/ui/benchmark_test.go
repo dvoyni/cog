@@ -131,10 +131,11 @@ func BenchmarkApplyInput(b *testing.B) {
 			}
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var interactions []interaction
+			var cursorShapes []ui.WindowCursorShape[windowID]
 			b.ReportAllocs()
 			for b.Loop() {
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events}, interactions[:0])
-				state.SettleVisualStates(trees)
+				cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])
 			}
 		})
 	}

@@ -35,6 +35,15 @@ const (
 	// pointer locked, every element with the ID disabled, or the button pressed again,
 	// its release having gone unseen. Nothing more comes of that press.
 	InteractionCancel
+	// InteractionIn is the pointer's coming onto the target, InteractionHover its being
+	// there as an update's input ends, the one it came in too, and InteractionOut its
+	// going off it: elsewhere, out of the window or into its lock, or with the target
+	// disabled, gone or moved from under it. Moving between elements with one ID is none
+	// of them. They come after all the update's presses and releases, an InteractionOut
+	// before the InteractionIn of the next target, and a button held changes none of it.
+	InteractionIn
+	InteractionHover
+	InteractionOut
 )
 
 // Interaction is one thing that happened to a target, which Interface.ApplyInput

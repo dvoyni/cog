@@ -324,8 +324,10 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var trees placedTrees
 			var interactions []interaction
+			var cursorShapes []ui.WindowCursorShape[windowID]
 			// The button is clicked twice, and then pressed again and held until the focus
-			// is lost, and what is below it dragged to where it was dragged from.
+			// is lost, and what is below it dragged to where it was dragged from, or onto the
+			// button, every other time, so that each update the pointer leaves one for the other.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
@@ -342,11 +344,13 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: draggedY - 10}},
 			}
 			isWarm := false
+			lastMove := &events[len(events)-1].Position
 			update := func() {
+				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, interactions[:0])
-				// The drag and the press before end, two clicks come and another press, and
-				// a drag begins.
-				if isWarm && (len(interactions) != 14 || !state.IsPointerTaken(mainWindow)) {
+				// The drag and the press before end, two clicks come and another press, one is
+				// left for the other, and a drag begins.
+				if isWarm && (len(interactions) != 17 || interactions[12].Kind != ui.InteractionOut || !state.IsPointerTaken(mainWindow)) {
 					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))
 				}
 				tree.Reset()
@@ -370,9 +374,9 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
 				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
-				state.SettleVisualStates(trees)
-				if shape, ok := state.FindCursorShape(trees, mainWindow); isWarm && (!ok || shape != ui.CursorShapePointer) {
-					t.Fatalf("the cursor's shape is %d, %v", shape, ok)
+				cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])
+				if isWarm && (len(cursorShapes) != 1 || cursorShapes[0].Shape != ui.CursorShapePointer) {
+					t.Fatalf("the cursors' shapes are %+v", cursorShapes)
 				}
 				drawnCount := 0
 				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {

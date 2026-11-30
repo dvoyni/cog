@@ -50,6 +50,12 @@ type Target[I comparable] struct {
 	Rect     m.Rect
 }
 
+// findEnabledID answers the target's ID, and whether there is one that is not disabled.
+func (target Target[I]) findEnabledID() (I, bool) {
+	id, hasID := target.ID.Get()
+	return id, hasID && !target.IsDisabled
+}
+
 // FindTarget answers what the pointer is over at point, in window's points, and whether
 // any element takes it there. It goes to the topmost element that shows at the point,
 // drawn or not, and its target is that element if it has an ID, or else the nearest
@@ -97,6 +103,14 @@ func (trees PlacedTrees[I, W, M, D, T]) findElement(
 		}
 	}
 	return nil, nil
+}
+
+// addInteractionStates puts every element with id, unless it is disabled, in states, beside
+// those it is in, and settles anew what is inside it.
+func (trees PlacedTrees[I, W, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
+	for index := range trees {
+		trees[index].Tree.addInteractionStates(id, states)
+	}
 }
 
 // isDisabled is whether there are elements with id in the trees that take window's
