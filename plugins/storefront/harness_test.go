@@ -1,6 +1,7 @@
 package storefront_test
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -18,9 +19,13 @@ type readEvent struct{}
 // lock, elevated.
 type writeEvent struct{}
 
+// pumpEvent asks the harness to schedule storefront's Tasks.Pump with delta,
+// as a game does on its update beat with the beat's Delta plus its Lost.
+type pumpEvent struct{ delta time.Duration }
+
 // harness is a kernel of storefront and a test plugin, listed after it, which
-// binds the fake backend, as a game's plugin does, runs reads and writes on
-// demand, and keeps the errors the kernel logged.
+// binds the fake backend, as a game's plugin does, runs reads, writes and
+// pumps on demand, and keeps the errors and warnings the kernel logged.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
@@ -32,9 +37,11 @@ type harness struct {
 	// jobs startRead is.
 	readingAtStart bool
 	startRead      kernel.JobHandle
-	// mutex guards errorList, what the kernel logged as errors.
-	mutex     sync.Mutex
-	errorList []error
+	// mutex guards errorList and warningList, what the kernel logged as
+	// errors and as warnings.
+	mutex       sync.Mutex
+	errorList   []error
+	warningList []string
 }
 
 func (*harness) Name() kernel.PluginName { return "test" }
@@ -61,6 +68,10 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event writeEvent) (writeEvent, kernel.JobHandle) {
 		return event, ex.Schedule(write, kernel.NoArg{}, in).Handle()
 	})
+	tasks, _ := c.Resource[storefront.Tasks]()
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
+		return event, ex.Schedule(tasks.Pump, event.delta, in).Handle()
+	})
 	return nil
 }
 
@@ -81,7 +92,11 @@ func (h *harness) LogErr(_ kernel.KernelID, err error) {
 	h.errorList = append(h.errorList, err)
 }
 
-func (*harness) LogWarn(kernel.KernelID, string, ...any) {}
+func (h *harness) LogWarn(_ kernel.KernelID, message string, args ...any) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	h.warningList = append(h.warningList, fmt.Sprintf("%s %v", message, args))
+}
 
 func (*harness) LogDebug(kernel.KernelID, string, ...any) {}
 
@@ -124,6 +139,13 @@ func (h *harness) runWrite(write func(writable storefront.WriteStorefront)) {
 	h.wait(out)
 }
 
+// pump runs storefront's Tasks.Pump with delta, and waits for it.
+func (h *harness) pump(delta time.Duration) {
+	h.t.Helper()
+	_, out := h.kernel.Publish(pumpEvent{delta: delta})
+	h.wait(out)
+}
+
 // wait waits until out has finished.
 func (h *harness) wait(out kernel.JobHandle) {
 	h.t.Helper()
@@ -146,4 +168,12 @@ func (h *harness) loggedErrors() []string {
 		messages[i] = err.Error()
 	}
 	return messages
+}
+
+// loggedWarnings answers what the kernel logged as warnings so far, each its
+// message followed by its args.
+func (h *harness) loggedWarnings() []string {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.warningList)
 }

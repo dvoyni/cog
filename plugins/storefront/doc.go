@@ -11,5 +11,9 @@
 // the spot. A name the backend refuses is logged once for that name, as an
 // error.
 //
+// The game schedules Tasks.Pump on its update beat. It gives the backend its
+// turn and uploads what is pending, at most once every Config.StoreInterval,
+// trying a failed upload again at the next.
+//
 // See docs/design.md.
 package storefront

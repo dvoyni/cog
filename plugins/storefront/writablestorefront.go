@@ -12,19 +12,24 @@ const (
 // it, adding the writes to the reads of boundStorefront.
 type writableStorefront struct{ *boundStorefront }
 
-// UnlockAchievement tells the backend, and logs its refusal once under the
-// name.
+// UnlockAchievement tells the backend, and marks an upload pending when it
+// accepts the unlock or logs its refusal once under the name.
 func (w writableStorefront) UnlockAchievement(name string) {
 	if err := w.backend.Get().UnlockAchievement(name); err != nil {
 		w.logger.LogErrOnce(achievementRefusedKey+name, err)
+		return
 	}
+	w.uploadPending = true
 }
 
-// SetStat tells the backend, and logs its refusal once under the name.
+// SetStat tells the backend, and marks an upload pending when it accepts the
+// stat or logs its refusal once under the name.
 func (w writableStorefront) SetStat(name string, value int32) {
 	if err := w.backend.Get().SetStat(name, value); err != nil {
 		w.logger.LogErrOnce(statRefusedKey+name, err)
+		return
 	}
+	w.uploadPending = true
 }
 
 // ShowTextInput answers whether the backend opened its keyboard.
