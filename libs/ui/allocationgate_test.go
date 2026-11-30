@@ -317,7 +317,6 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var trees placedTrees
 			var interactions []interaction
-			var takenWindows []windowID
 			// The button is clicked, and then pressed again and held.
 			const buttonX, buttonY = 790, 5
 			events := []ui.InputEvent[windowID]{
@@ -329,9 +328,8 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			}
 			update := func() {
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events}, interactions[:0])
-				takenWindows = state.AppendTakenWindows(takenWindows[:0])
-				if len(trees) > 0 && (len(interactions) != 4 || len(takenWindows) != 1) {
-					t.Fatalf("the interactions are %+v, the windows taken %v", interactions, takenWindows)
+				if len(trees) > 0 && (len(interactions) != 4 || !state.IsPointerTaken(mainWindow)) {
+					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))
 				}
 				tree.Reset()
 				tree.SetPixelsPerUnit(test.pixelsPerUnit)
@@ -353,14 +351,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				}
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
-				trees = append(trees[:0], placedTree{
-					Tree:          tree,
-					Layers:        layers,
-					Window:        mainWindow,
-					Area:          screen,
-					PointsToUnits: m.Translation2x3(0, 0),
-					TakesPointer:  true,
-				})
+				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
 				state.SettleVisualStates(trees)
 				drawnCount := 0
 				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {

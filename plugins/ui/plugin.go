@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/dvoyni/cog/kernel"
+	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
@@ -42,8 +43,7 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 }
 
 // Init installs Interactions and Handlers, with the private state of what is being
-// declared, of what lasts between updates and of what the player did since the last, and
-// subscribes to metronome.UpdateEvent, canvas.FrameEvent, input's KeyEvent,
+// declared and of what the player did since the last update, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, input's KeyEvent,
 // PointerEnterEvent and PointerLeaveEvent, and platform.WindowClosedEvent. A config of
 // another type than *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
@@ -54,10 +54,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		floatingPointPosition: uiConfig.FloatingPointPosition,
 	})
 	configurator.InitResource[Interactions[ID]](&interactions[ID]{})
-	configurator.InitResource(&interfaceState[ID]{})
 	configurator.InitResource(&inputQueue{})
 	collectTask := configurator.RegisterTask1(collectInput)
-	applyInputTask := configurator.RegisterTask5(applyInput[ID])
+	applyInputTask := configurator.RegisterTask4(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
 	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
@@ -73,13 +72,13 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 			return collectKey(ex, in, event, collectTask)
 		}),
 		CollectPointerEnter: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.PointerEnterEvent) (input.PointerEnterEvent, kernel.JobHandle) {
-			return collectPointerEnter(ex, in, event, collectTask)
+			return collectWindowEvent(ex, in, event, engine.InputEventPointerEnter, event.Window, collectTask)
 		}),
 		CollectPointerLeave: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.PointerLeaveEvent) (input.PointerLeaveEvent, kernel.JobHandle) {
-			return collectPointerLeave(ex, in, event, collectTask)
+			return collectWindowEvent(ex, in, event, engine.InputEventPointerLeave, event.Window, collectTask)
 		}),
 		CollectWindowClose: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-			return collectWindowClose(ex, in, event, collectTask)
+			return collectWindowEvent(ex, in, event, engine.InputEventWindowClose, event.Window, collectTask)
 		}),
 	})
 	return nil

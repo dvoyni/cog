@@ -41,22 +41,11 @@ func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, 
 	return event, scheduleCollecting(ex, in, collected, collectTask)
 }
 
-// collectPointerEnter is Handlers.CollectPointerEnter: it schedules collectTask with the
-// pointer's coming, and returns its job joined with in.
-func collectPointerEnter(ex *kernel.Executor, in kernel.JobHandle, event input.PointerEnterEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (input.PointerEnterEvent, kernel.JobHandle) {
-	return event, scheduleCollecting(ex, in, inputEvent{Kind: engine.InputEventPointerEnter, Window: event.Window}, collectTask)
-}
-
-// collectPointerLeave is Handlers.CollectPointerLeave: it schedules collectTask with the
-// pointer's going, and returns its job joined with in.
-func collectPointerLeave(ex *kernel.Executor, in kernel.JobHandle, event input.PointerLeaveEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (input.PointerLeaveEvent, kernel.JobHandle) {
-	return event, scheduleCollecting(ex, in, inputEvent{Kind: engine.InputEventPointerLeave, Window: event.Window}, collectTask)
-}
-
-// collectWindowClose is Handlers.CollectWindowClose: it schedules collectTask with the
-// window's end, and returns its job joined with in.
-func collectWindowClose(ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (platform.WindowClosedEvent, kernel.JobHandle) {
-	return event, scheduleCollecting(ex, in, inputEvent{Kind: engine.InputEventWindowClose, Window: event.Window}, collectTask)
+// collectWindowEvent is Handlers.CollectPointerEnter, CollectPointerLeave and
+// CollectWindowClose: it schedules collectTask with what event told of window, which kind
+// says, and returns its job joined with in.
+func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E, kind engine.InputEventKind, window platform.Window, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (E, kernel.JobHandle) {
+	return event, scheduleCollecting(ex, in, inputEvent{Kind: kind, Window: window}, collectTask)
 }
 
 // scheduleCollecting schedules collectTask with event, and returns its job joined with
@@ -82,10 +71,10 @@ func collectInput(_ *kernel.Kernel, event inputEvent, queueHandle kernel.Write[*
 
 // applyInput applies what was collected since the last update to the trees it laid out,
 // and puts what that did into Interactions in place of what the last one's did.
-func applyInput[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, queueHandle kernel.Write[*inputQueue], stateHandle kernel.Write[*interfaceState[ID]], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager]) kernel.NoResult {
+func applyInput[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager]) kernel.NoResult {
 	manager := managerHandle.Get()
 	input := queueHandle.Get().takeInput(inputHandle.Get(), manager)
-	interactionsHandle.Get().(*interactions[ID]).applyInput(stateHandle.Get(), input, findWindow(platform.Window{}, manager))
+	interactionsHandle.Get().(*interactions[ID]).applyInput(input, findWindow(platform.Window{}, manager))
 	return kernel.NoResult{}
 }
 
@@ -96,10 +85,10 @@ func openDeclaring[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHan
 	return kernel.NoResult{}
 }
 
-// layOut closes the trees to the update's declaring and lays them out. It leaves
-// Interactions alone, so a frame is drawn, and the game reads, while it runs.
-func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], stateHandle kernel.Write[*interfaceState[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
-	declaringHandle.Get().layOut(stateHandle.Get(), managerHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get(), assets: assets})
+// layOut closes the trees to the update's declaring and lays them out. It only reads
+// Interactions, so a frame is drawn, and the game reads, while it runs.
+func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Read[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
+	declaringHandle.Get().layOut(&interactionsHandle.Get().(*interactions[ID]).state, managerHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get(), assets: assets})
 	return kernel.NoResult{}
 }
 

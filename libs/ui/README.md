@@ -110,7 +110,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   out, each **`PlacedTree`** saying where it lies in its window, and an **`Input`** of
   **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`** and a
   **`PointerButton`**. `SettleVisualStates` puts trees just laid out in the states of their
-  input, and `AppendTakenWindows` answers whose pointers the interface has.
+  input, and `IsPointerTaken` answers whether the interface has a window's pointer.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its

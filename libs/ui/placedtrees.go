@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"math"
 	"slices"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -54,54 +56,30 @@ type Target[I comparable] struct {
 // around it that does. One that ignores hit tests, reached on the way to the target,
 // lets the pointer through to what lies beneath.
 func (trees PlacedTrees[I, W, M, D, T]) FindTarget(window W, point m.Vec2) (Target[I], bool) {
-	target, placed := trees.findTarget(window, point)
-	return target, placed != nil
+	trees.requireInOrder()
+	hit := trees.findHit(window, point)
+	return hit.describeTarget(), hit.placed != nil
 }
 
-// findTarget answers the target at point, as FindTarget does, with the tree of the
-// element that takes the pointer there, nil where none does.
-func (trees PlacedTrees[I, W, M, D, T]) findTarget(window W, point m.Vec2) (Target[I], *PlacedTree[I, W, M, D, T]) {
-	for end := len(trees); end > 0; {
-		start := end - 1
-		for start > 0 && trees[start-1].Screen == trees[start].Screen {
-			start--
-		}
-		if target, placed := trees[start:end].findTargetOnScreen(window, point); placed != nil {
-			return target, placed
-		}
-		end = start
-	}
-	return Target[I]{}, nil
-}
-
-// findTargetOnScreen answers what findTarget does, trees being those of one screen.
-func (trees PlacedTrees[I, W, M, D, T]) findTargetOnScreen(
-	window W, point m.Vec2,
-) (found Target[I], foundIn *PlacedTree[I, W, M, D, T]) {
-	var topmostLayer int32
+// findHit answers what a pointer at point of window is over, as FindTarget does.
+func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerHit[I, W, M, D, T] {
+	var found pointerHit[I, W, M, D, T]
+	lowestLayer := int64(math.MinInt32)
 	for index := range slices.Backward(trees) {
 		placed := &trees[index]
+		if found.placed != nil && placed.Screen != found.placed.Screen {
+			break
+		}
 		if !placed.TakesPointer || placed.Window != window || !holdsPoint(placed.Area, point) {
 			continue
 		}
 		position := placed.PointsToUnits.TransformPoint(point)
-		target, layer, isTaken := placed.Tree.findTarget(position, placed.Layers)
-		if !isTaken || foundIn != nil && layer <= topmostLayer {
-			continue
-		}
-		foundIn = placed
-		topmostLayer = layer
-		found = Target[I]{}
-		if target != nil {
-			found = Target[I]{
-				ID:         target.id,
-				IsDisabled: target.isDisabled(),
-				Position:   position,
-				Rect:       placed.Tree.scaleToUnits(target.box()),
-			}
+		if target, layer, isTaken := placed.Tree.findTarget(position, placed.Layers, lowestLayer); isTaken {
+			found = pointerHit[I, W, M, D, T]{placed: placed, target: target, position: position}
+			lowestLayer = int64(layer) + 1
 		}
 	}
-	return found, foundIn
+	return found
 }
 
 // findElement answers the rectangle of the first element with id in the trees that take
@@ -117,4 +95,22 @@ func (trees PlacedTrees[I, W, M, D, T]) findElement(window W, id I) (m.Rect, *Pl
 		}
 	}
 	return m.Rect{}, nil
+}
+
+// requireInOrder panics for trees of one screen that are not next to each other, and for
+// layers that are not the lowest first.
+func (trees PlacedTrees[I, W, M, D, T]) requireInOrder() {
+	for index := range trees {
+		if !slices.IsSorted(trees[index].Layers) {
+			panic(fmt.Sprintf("ui: the layers of placed tree %d are %v, not the lowest first", index, trees[index].Layers))
+		}
+		if index == 0 || trees[index].Screen == trees[index-1].Screen {
+			continue
+		}
+		for earlier := range index - 1 {
+			if trees[earlier].Screen == trees[index].Screen {
+				panic(fmt.Sprintf("ui: placed trees %d and %d are of one screen, and not next to each other", earlier, index))
+			}
+		}
+	}
 }

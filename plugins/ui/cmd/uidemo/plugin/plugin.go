@@ -41,8 +41,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, canvas.PluginName, ui.PluginName}
 }
 
-// Init installs the screen shown, the demo's materials, what the player did and Handlers,
-// mounts its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
+// Init installs the screen shown, what the screens are declared with and Handlers, mounts its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
 // ui's handler of it, ui.ReactEvent, ui.DeclareEvent, platform.CloseRequestedEvent and
 // platform.WindowClosedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
@@ -52,8 +51,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return fmt.Errorf("uidemo: no screen is named %q: there are %v", demoConfig.Screen, listScreenNames())
 	}
 	configurator.InitResource(&shown)
-	configurator.InitResource(&demoMaterials{})
-	configurator.InitResource(&buttonsState{})
+	configurator.InitResource(&demoState{})
 	shaders, err := makeShaderFS()
 	if err != nil {
 		return err
@@ -69,7 +67,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
 	reactTask := configurator.RegisterTask2(react)
-	declareTask := configurator.RegisterTask5(declare)
+	declareTask := configurator.RegisterTask4(declare)
 	closeWindowTask := configurator.RegisterTask1(closeWindow)
 	supervisor := demoConfig.Supervisor
 	handlers := Handlers{

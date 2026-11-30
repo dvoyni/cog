@@ -1053,7 +1053,9 @@ the size in pixels: a window's `FramebufferSize` with its `Scale`, or a
 texture's size with 1. Its `CameraView` answers `VisibleRect`,
 `ScreenToWorld`, `WorldToScreen` and `PixelsPerUnit`, each axis's target
 pixels to a world unit, as the camera will draw into a target of that size,
-and false for a camera that would draw nothing there:
+and false for a camera that would draw nothing there. `DrawnRect` and
+`ScreenToWorldTransform` are what `ScreenToWorld` goes by, to convert points
+later:
 
 ```go
 // findBannerRect answers a banner 40 units tall across the top of what

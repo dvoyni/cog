@@ -26,9 +26,15 @@ type placedTrees = ui.PlacedTrees[gameID, windowID, measurer, drawer, material]
 // a point.
 func placeTree(tree *tree) placedTree {
 	tree.LayOut(screen, measurer{})
+	return placeLaidOutTree(tree, screen, tree.AppendVisualLayers(nil))
+}
+
+// placeLaidOutTree answers tree, laid out on screen, with its visuals drawn on layers, as
+// the main window shows it at one unit to a point.
+func placeLaidOutTree(tree *tree, screen m.Rect, layers []int32) placedTree {
 	return placedTree{
 		Tree:          tree,
-		Layers:        tree.AppendVisualLayers(nil),
+		Layers:        layers,
 		Window:        mainWindow,
 		Area:          screen,
 		PointsToUnits: m.Translation2x3(0, 0),
@@ -245,6 +251,16 @@ func TestOfTheTreesOfOneScreenTheTopmostTakesThePointerWithNoID(t *testing.T) {
 	expectNoTarget(t, trees, m.Vec2{X: 5, Y: 5}, true)
 }
 
+func TestTreesOfOneScreenApartAndLayersOutOfOrderPanic(t *testing.T) {
+	first := placeTree(newTree())
+	second := placeTree(newTree())
+	second.Screen = 1
+	expectPanic(t, "next to each other", func() { placedTrees{first, second, first}.FindTarget(mainWindow, m.Vec2{}) })
+	expectPanic(t, "next to each other", func() { newPlayer(t).update(second, first, first, second) })
+	first.Layers = []int32{2, 1}
+	expectPanic(t, "lowest first", func() { placedTrees{first}.FindTarget(mainWindow, m.Vec2{}) })
+}
+
 func TestATreeTakesThePointerOfItsOwnWindowInItsAreaAloneAndNotWhereItTakesNone(t *testing.T) {
 	place := func(change func(placed *placedTree)) placedTrees {
 		placed := placeTreeOf(func(tree *tree) []element { return []element{declareBox(tree, 1, 100, 100)} })
@@ -285,14 +301,7 @@ func TestTheTargetOfARandomTreeIsTheOneDrawnLastThatShowsThere(t *testing.T) {
 		if slices.ContainsFunc(random.elements, func(declared randomElement) bool { return declared.isZero }) {
 			return
 		}
-		trees := placedTrees{{
-			Tree:          random.tree,
-			Layers:        random.tree.AppendVisualLayers(nil),
-			Window:        mainWindow,
-			Area:          random.screen,
-			PointsToUnits: m.Translation2x3(0, 0),
-			TakesPointer:  true,
-		}}
+		trees := placedTrees{placeLaidOutTree(random.tree, random.screen, random.tree.AppendVisualLayers(nil))}
 		holds := func(rect m.Rect, point m.Vec2) bool {
 			return point.X >= rect.X && point.X < rect.X+rect.Width && point.Y >= rect.Y && point.Y < rect.Y+rect.Height
 		}

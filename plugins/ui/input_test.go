@@ -52,17 +52,6 @@ func expectClicked(t *testing.T, h *uitest.Harness[gameID], window platform.Wind
 	}
 }
 
-// makeManagerPlugin answers a plugin that does change to the windows as each update
-// reacts.
-func makeManagerPlugin(change func(manager *platform.WindowManager)) kernel.Plugin {
-	return testPlugin{name: "manager", init: func(configurator *kernel.Configurator) {
-		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-			change(manager.Get())
-			return kernel.NoResult{}
-		}), kernel.NoArg{})
-	}}
-}
-
 func TestAClickIsHandledAndShownInTheSameUpdate(t *testing.T) {
 	isOpen := false
 	h := newHarness(t, makeReadingPlugin(func(interactions interactions) {
@@ -97,7 +86,7 @@ func TestAnUpdatesInteractionsTellWhatHappenedInTheUnitsOfTheScreen(t *testing.T
 	var last []interaction
 	var latest interaction
 	var hasUp, hasRight, hasOther, clicked bool
-	h := newHarness(t, makeReadingPlugin(func(interactions interactions) {
+	h, window := newWindowHarness(t, makeReadingPlugin(func(interactions interactions) {
 		last = slices.Clone(interactions.All())
 		latest, hasUp = interactions.Has(1, ui.InteractionUp, ui.ButtonLeft)
 		_, hasRight = interactions.Has(1, ui.InteractionUp, ui.ButtonRight)
@@ -105,10 +94,9 @@ func TestAnUpdatesInteractionsTellWhatHappenedInTheUnitsOfTheScreen(t *testing.T
 		// Reading takes nothing away.
 		clicked = interactions.Clicked(1) && interactions.Clicked(1)
 	}))
-	window := h.OpenWindow(windowSize)
 	h.Declare(func(tree tree) {
 		// Two units to a point, from (100, 50).
-		tree.SetCamera(canvas.Camera{Window: window, Position: m.Vec2{X: 100, Y: 50}, Pivot: m.Vec2{X: -0.5, Y: -0.5}, Zoom: 0.5})
+		tree.SetCamera(canvas.Camera{Position: m.Vec2{X: 100, Y: 50}, Pivot: topLeft, Zoom: 0.5})
 		tree.Add(0, declarePanel(tree, red, 40, 40).ID(1).Left(20).Top(10))
 	})
 	h.Step()
@@ -135,15 +123,10 @@ func TestAnUpdatesInteractionsTellWhatHappenedInTheUnitsOfTheScreen(t *testing.T
 // what happened to others.
 func TestHasAnswersTheLatestInteractionWhateverElseHappened(t *testing.T) {
 	var latest interaction
-	h := newHarness(t, makeReadingPlugin(func(interactions interactions) {
+	h, window := newWindowHarness(t, makeReadingPlugin(func(interactions interactions) {
 		latest, _ = interactions.Has(1, ui.InteractionDown, ui.ButtonLeft)
 	}))
 	h.Declare(func(tree tree) {
-		tree.Add(0, tree.Horizontal(declarePanel(tree, red, 20, 20).ID(1), declarePanel(tree, red, 20, 20).ID(2)))
-	})
-	window := h.OpenWindow(windowSize)
-	h.Declare(func(tree tree) {
-		tree.SetCamera(canvas.Camera{Window: window, Pivot: m.Vec2{X: -0.5, Y: -0.5}})
 		tree.Add(0, tree.Horizontal(declarePanel(tree, red, 20, 20).ID(1), declarePanel(tree, red, 20, 20).ID(2)))
 	})
 	h.Step()
@@ -163,17 +146,14 @@ func TestHasAnswersTheLatestInteractionWhateverElseHappened(t *testing.T) {
 
 // Events are collected by jobs of their own, and taken in the order they came.
 func TestNothingThePlayerDoesInOneUpdateIsLostOrOutOfOrder(t *testing.T) {
-	var window platform.Window
-	h := newHarness(t)
+	h, window := newWindowHarness(t)
 	h.Declare(func(tree tree) {
 		row := tree.Horizontal()
 		for id := range gameID(30) {
 			row.Children(declarePanel(tree, red, 10, 10).ID(id))
 		}
-		tree.SetCamera(canvas.Camera{Window: window, Pivot: m.Vec2{X: -0.5, Y: -0.5}})
 		tree.Add(0, row)
 	})
-	window = h.OpenWindow(windowSize)
 	h.Step()
 	var want []interaction
 	for round := range 20 {
@@ -195,9 +175,7 @@ func TestNothingThePlayerDoesInOneUpdateIsLostOrOutOfOrder(t *testing.T) {
 // The update that moves an element applies its input to where it was.
 func TestInputIsAppliedToTheTreesTheUpdateBeforeLaidOut(t *testing.T) {
 	left := float32(0)
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil)
-	window := h.OpenWindow(windowSize)
+	h, window := newWindowHarness(t)
 	h.Declare(func(tree tree) {
 		tree.Add(0, declarePanel(tree, red, 10, 10).ID(1).Left(left))
 		left += 100
@@ -215,7 +193,7 @@ func TestEachWindowsPointerIsTriedAgainstItsOwnCameras(t *testing.T) {
 	h := uitest.NewHarness[gameID](t)
 	h.Spawn(nil, nil, nil,
 		makeDeclaringPlugin(func(tree tree) {
-			tree.SetCamera(canvas.Camera{Window: second, Pivot: m.Vec2{X: -0.5, Y: -0.5}, Layers: canvas.MakeLayer(5)})
+			tree.SetCamera(canvas.Camera{Window: second, Pivot: topLeft, Layers: canvas.MakeLayer(5)})
 			tree.Add(5, declarePanel(tree, green, 50, 50).ID(2))
 		}),
 		makeReadingPlugin(func(interactions interactions) {
@@ -247,12 +225,11 @@ func TestEachWindowsPointerIsTriedAgainstItsOwnCameras(t *testing.T) {
 func TestAClickIsRoutedByTryingTheCamerasFromTheHighestOrderDown(t *testing.T) {
 	makeTree := func(id gameID, layer int32, order render.Order, width float32) func(tree tree) {
 		return func(tree tree) {
-			tree.SetCamera(canvas.Camera{Pivot: m.Vec2{X: -0.5, Y: -0.5}, Order: order, Layers: canvas.MakeLayer(layer)})
+			tree.SetCamera(canvas.Camera{Pivot: topLeft, Order: order, Layers: canvas.MakeLayer(layer)})
 			tree.Add(layer, declarePanel(tree, red, width, 10).ID(id))
 		}
 	}
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil, makeDeclaringPlugin(
+	h, window := newWindowHarness(t, makeDeclaringPlugin(
 		makeTree(2, 2, 5, 40),
 		makeTree(3, 9, 1, 60),
 		makeTree(4, 1, 5, 30),
@@ -261,7 +238,6 @@ func TestAClickIsRoutedByTryingTheCamerasFromTheHighestOrderDown(t *testing.T) {
 		// Of the first's camera, which the third's lies over.
 		makeTree(6, 2, 5, 25),
 	))
-	window := h.OpenWindow(windowSize)
 	// The default camera is drawn after every other, though its tree is the first.
 	h.Declare(func(tree tree) { tree.Add(100, declarePanel(tree, red, 10, 10).ID(1)) })
 	h.Step()
@@ -276,13 +252,11 @@ func TestAClickIsRoutedByTryingTheCamerasFromTheHighestOrderDown(t *testing.T) {
 
 // Of the trees of one camera, a layer goes before the order of the trees.
 func TestTreesThatShareACameraAreOneInterfaceToThePointer(t *testing.T) {
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil, makeDeclaringPlugin(
+	h, window := newWindowHarness(t, makeDeclaringPlugin(
 		func(tree tree) { tree.Add(0, declarePanel(tree, red, 10, 10).ID(1).Layer(5)) },
 		func(tree tree) { tree.Add(0, declarePanel(tree, red, 20, 10).ID(2)) },
 		func(tree tree) { tree.Add(0, declarePanel(tree, red, 15, 10).ID(3)) },
 	))
-	window := h.OpenWindow(windowSize)
 	h.Step()
 
 	expectClicked(t, h, window, 5, 5, 1)
@@ -292,7 +266,6 @@ func TestTreesThatShareACameraAreOneInterfaceToThePointer(t *testing.T) {
 
 // Each case clicks at (40, 30) of the window, with what a camera shows there.
 func TestAClickIsConvertedByTheCameraAndKeptToWhatItDrawsInto(t *testing.T) {
-	topLeft := m.Vec2{X: -0.5, Y: -0.5}
 	cases := []struct {
 		name       string
 		camera     canvas.Camera
@@ -315,12 +288,10 @@ func TestAClickIsConvertedByTheCameraAndKeptToWhatItDrawsInto(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			h := uitest.NewHarness[gameID](t)
-			h.Spawn(nil, nil, nil)
+			h, window := newWindowHarness(t)
 			if test.hasReports {
 				h.ExpectReport(ui.ReportKindCameraUneven)
 			}
-			window := h.OpenWindow(windowSize)
 			h.Declare(func(tree tree) {
 				tree.SetCamera(test.camera)
 				tree.Add(0, tree.NewElement().Fill().ID(1))
@@ -346,9 +317,7 @@ func TestAClickIsConvertedByTheCameraAndKeptToWhatItDrawsInto(t *testing.T) {
 
 func TestAViewportTakesThePointerFromItsOwnPixelsAtAnyZoom(t *testing.T) {
 	var camera canvas.Camera
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil)
-	window := h.OpenWindow(windowSize)
+	h, window := newWindowHarness(t)
 	h.Declare(func(tree tree) {
 		tree.SetCamera(camera)
 		// Past the screen, whose last pixels layout cuts.
@@ -369,11 +338,9 @@ func TestAViewportTakesThePointerFromItsOwnPixelsAtAnyZoom(t *testing.T) {
 
 func TestATreeOnATextureTakesNoPointer(t *testing.T) {
 	var texture render.Texture
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil, makeTextureMaker(&texture))
-	window := h.OpenWindow(windowSize)
+	h, window := newWindowHarness(t, makeTextureMaker(&texture))
 	h.Declare(func(tree tree) {
-		tree.SetCamera(canvas.Camera{Texture: texture, Pivot: m.Vec2{X: -0.5, Y: -0.5}})
+		tree.SetCamera(canvas.Camera{Texture: texture, Pivot: topLeft})
 		tree.Add(0, declarePanel(tree, red, 64, 32).ID(1))
 	})
 	h.Step()
@@ -384,12 +351,10 @@ func TestATreeOnATextureTakesNoPointer(t *testing.T) {
 }
 
 func TestAVisualOnALayerItsCameraDoesNotTakeTakesNoPointer(t *testing.T) {
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil)
+	h, window := newWindowHarness(t)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
-	window := h.OpenWindow(windowSize)
 	h.Declare(func(tree tree) {
-		tree.SetCamera(canvas.Camera{Pivot: m.Vec2{X: -0.5, Y: -0.5}, Layers: canvas.MakeLayer(1)})
+		tree.SetCamera(canvas.Camera{Pivot: topLeft, Layers: canvas.MakeLayer(1)})
 		tree.Add(1, tree.Overlay(declarePanel(tree, green, 20, 20).ID(2).Layer(1)).ID(1).Width(20).Height(20))
 	})
 	h.Step()
@@ -494,7 +459,7 @@ func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 	// The one opened last has the focus, which its end loses.
 	window = h.OpenWindow(windowSize)
 	h.Declare(func(tree tree) {
-		tree.SetCamera(canvas.Camera{Window: window, Pivot: m.Vec2{X: -0.5, Y: -0.5}})
+		tree.SetCamera(canvas.Camera{Window: window, Pivot: topLeft})
 		tree.Add(0, declarePanel(tree, red, 20, 20).ID(1))
 	})
 	h.Step()
@@ -517,37 +482,8 @@ func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 	}
 }
 
-// v1's TestPluginProcessesAndClearsEveryUpdate: the release is told of though the element
-// is gone, and is no click.
-func TestAnElementGoneWhileItHoldsAButtonIsToldOfTheReleaseAndNotClicked(t *testing.T) {
-	isDeclared := true
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil)
-	window := h.OpenWindow(windowSize)
-	h.Declare(func(tree tree) {
-		if isDeclared {
-			tree.Add(0, declarePanel(tree, red, 20, 20).ID(1))
-		}
-	})
-	h.Step()
-	h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
-	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
-	isDeclared = false
-	h.Step()
-
-	h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
-	h.Step()
-
-	want := []interaction{{ID: 1, Kind: ui.InteractionUp, Position: m.Vec2{X: 5, Y: 5}, Rect: m.Rect{Width: 20, Height: 20}}}
-	if got := lastInteractions(h); !slices.Equal(got, want) {
-		t.Errorf("told of %+v, want %+v", got, want)
-	}
-}
-
 func TestAnElementLooksPressedFromTheUpdateOfThePressUntilThatOfTheRelease(t *testing.T) {
-	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil)
-	window := h.OpenWindow(windowSize)
+	h, window := newWindowHarness(t)
 	h.Declare(func(tree tree) {
 		tree.Add(0, tree.Button(1, declareStatePanel(tree)).Width(40))
 	})

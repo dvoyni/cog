@@ -401,13 +401,17 @@ func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
 	}
 }
 
-// settleVisualStatesInside settles the states of declared and of everything inside it
-// anew, once it was laid out.
-func (declared *declaredElement[I, M, D, T]) settleVisualStatesInside() {
+// settleVisualStatesAnew settles the states of declared, laid out since its own were last
+// changed, and, where they are others than they were, of everything inside it.
+func (declared *declaredElement[I, M, D, T]) settleVisualStatesAnew() {
+	earlier := declared.visualStates
 	declared.settleVisualStates()
+	if declared.visualStates == earlier {
+		return
+	}
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		if !child.hasNoCell {
-			child.settleVisualStatesInside()
+			child.settleVisualStatesAnew()
 		}
 	}
 }

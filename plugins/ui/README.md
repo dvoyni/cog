@@ -79,9 +79,9 @@ pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
   `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`), to order handlers
   around; `Interactions[ID]`, written as an update applies input and as its layout is
-  exchanged with the one drawn; a private state of what is being declared, which every
-  task with a `Tree` locks for read; and private ones of what lasts between updates and
-  of what the player did since the last.
+  exchanged with the one drawn, and locked for read while it lays out; a private state of
+  what is being declared, which every task with a `Tree` locks for read; and one of what
+  the player did since the last update.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
   pointer is; `platform.WindowManager`, for read, for a window's size and scale, and
   whether its cursor is locked; `canvas.FontLibrary`, for read, to measure text with;

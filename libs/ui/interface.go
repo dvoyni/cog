@@ -12,7 +12,8 @@ import (
 // laid out, SettleVisualStates with those.
 //
 // I is the game's ID type, W what the caller names a window by, and the rest are its
-// trees'. The zero Interface is ready. It is not safe for concurrent use.
+// trees'. The zero Interface is ready. Only ApplyInput changes it, so the rest may be called
+// beside each other.
 type Interface[I, W comparable, M, D, T any] struct {
 	pointers []pointer[W]
 	// holds are the buttons held, each by one target.
@@ -29,12 +30,20 @@ type Interface[I, W comparable, M, D, T any] struct {
 func (state *Interface[I, W, M, D, T]) ApplyInput(
 	trees PlacedTrees[I, W, M, D, T], input Input[W], interactions []Interaction[I],
 ) []Interaction[I] {
+	trees.requireInOrder()
 	for index := range state.holds {
 		held := &state.holds[index]
-		if rect, placed := trees.findElement(held.window, held.id); placed != nil {
-			held.rect = rect
+		if rect, placed := trees.findElement(held.window, held.down.ID); placed != nil {
+			held.down.Rect = rect
 			held.pointsToUnits = placed.PointsToUnits
 		}
+	}
+	for _, window := range input.LockedWindows {
+		state.findPointer(window)
+	}
+	for index := range state.pointers {
+		pointer := &state.pointers[index]
+		pointer.isLocked = slices.Contains(input.LockedWindows, pointer.window)
 	}
 	for _, event := range input.Events {
 		if event.Kind == InputEventWindowClose {
@@ -51,18 +60,15 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			pointer.position = event.Position
 		case InputEventPress:
 			pointer.position = event.Position
-			target, placed := pointer.findTarget(trees, input)
-			interactions = state.press(event, target, placed, interactions)
+			interactions = state.press(event, pointer.findHit(trees), interactions)
 		case InputEventRelease:
 			pointer.position = event.Position
-			target, _ := pointer.findTarget(trees, input)
-			interactions = state.release(event, target, interactions)
+			interactions = state.release(event, pointer.findHit(trees), interactions)
 		}
 	}
 	for index := range state.pointers {
 		pointer := &state.pointers[index]
-		_, placed := pointer.findTarget(trees, input)
-		pointer.isOverElement = placed != nil
+		pointer.isOverElement = pointer.findHit(trees).placed != nil
 	}
 	return interactions
 }
@@ -72,66 +78,54 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 func (state *Interface[I, W, M, D, T]) SettleVisualStates(trees PlacedTrees[I, W, M, D, T]) {
 	for index := range state.holds {
 		for _, placed := range trees {
-			placed.Tree.addInteractionStates(state.holds[index].id, VisualStateFlagPressed)
+			placed.Tree.addInteractionStates(state.holds[index].down.ID, VisualStateFlagPressed)
 		}
 	}
 }
 
-// AppendTakenWindows appends to windows each whose pointer the interface has as the last
-// ApplyInput left it, over an element or holding a button for one, once, and answers it.
-func (state *Interface[I, W, M, D, T]) AppendTakenWindows(windows []W) []W {
-	for index := range state.pointers {
-		pointer := &state.pointers[index]
-		isTaken := pointer.isOverElement || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool {
-			return hold.window == pointer.window
-		})
-		if isTaken {
-			windows = append(windows, pointer.window)
-		}
-	}
-	return windows
+// IsPointerTaken answers whether the interface has window's pointer as the last ApplyInput
+// left it: over an element, or holding a button for one.
+func (state *Interface[I, W, M, D, T]) IsPointerTaken(window W) bool {
+	return slices.ContainsFunc(state.pointers, func(pointer pointer[W]) bool {
+		return pointer.window == window && pointer.isOverElement
+	}) || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool { return hold.window == window })
 }
 
-// press has target, of placed, hold the button event presses, unless it has no ID, as
-// where there is none, or is disabled, and appends the interaction.
+// press has the target of hit hold the button event presses, unless there is none or it is
+// disabled, and appends the interaction.
 func (state *Interface[I, W, M, D, T]) press(
-	event InputEvent[W], target Target[I], placed *PlacedTree[I, W, M, D, T], interactions []Interaction[I],
+	event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
 	// A button pressed again was released unseen.
-	state.holds = slices.DeleteFunc(state.holds, func(hold hold[I, W]) bool { return hold.button == event.Button })
+	state.holds = slices.DeleteFunc(state.holds, func(hold hold[I, W]) bool { return hold.down.Button == event.Button })
+	target := hit.describeTarget()
 	id, ok := target.ID.Get()
 	if !ok || target.IsDisabled {
 		return interactions
 	}
-	state.holds = append(state.holds, hold[I, W]{
-		id:            id,
-		button:        event.Button,
-		window:        event.Window,
-		position:      target.Position,
-		rect:          target.Rect,
-		pointsToUnits: placed.PointsToUnits,
-	})
-	return append(interactions, Interaction[I]{
+	down := Interaction[I]{
 		ID: id, Kind: InteractionDown, Button: event.Button, Position: target.Position, Rect: target.Rect,
-	})
+	}
+	state.holds = append(state.holds, hold[I, W]{down: down, window: event.Window, pointsToUnits: hit.placed.PointsToUnits})
+	return append(interactions, down)
 }
 
 // release ends the hold of the button event releases, if there is one, and appends the
-// interactions: a click too, where target is what holds it.
+// interactions: a click too, where the target of hit is what holds it.
 func (state *Interface[I, W, M, D, T]) release(
-	event InputEvent[W], target Target[I], interactions []Interaction[I],
+	event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
-	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.button == event.Button })
+	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.down.Button == event.Button })
 	if index < 0 {
 		return interactions
 	}
 	held := state.holds[index]
 	state.holds = slices.Delete(state.holds, index, index+1)
-	interaction := Interaction[I]{
-		ID: held.id, Kind: InteractionUp, Button: event.Button, Position: held.position, Rect: held.rect,
-	}
+	interaction := held.down
+	interaction.Kind = InteractionUp
+	target := hit.describeTarget()
 	id, ok := target.ID.Get()
-	isClick := ok && id == held.id && !target.IsDisabled
+	isClick := ok && id == held.down.ID && !target.IsDisabled
 	switch {
 	case isClick:
 		interaction.Position = target.Position
@@ -169,33 +163,28 @@ type pointer[W comparable] struct {
 	window W
 	// position is where it last was, in the window's points.
 	position m.Vec2
-	// isInside is whether it is in the window, and isOverElement whether it was over
-	// an element as the last ApplyInput ended.
+	// isInside is whether it is in the window, isLocked whether the window locks it,
+	// and isOverElement whether it was over an element as the last ApplyInput ended.
 	isInside      bool
+	isLocked      bool
 	isOverElement bool
 }
 
-// findTarget answers the pointer's target in trees, as PlacedTrees.findTarget does: one
-// outside its window, or in one that input says locks it, is over nothing.
-func (pointer *pointer[W]) findTarget[I comparable, M, D, T any](
-	trees PlacedTrees[I, W, M, D, T], input Input[W],
-) (Target[I], *PlacedTree[I, W, M, D, T]) {
-	if !pointer.isInside || slices.Contains(input.LockedWindows, pointer.window) {
-		return Target[I]{}, nil
+// findHit answers what the pointer is over in trees: nothing outside its window, or in one
+// that locks it.
+func (pointer *pointer[W]) findHit[I comparable, M, D, T any](trees PlacedTrees[I, W, M, D, T]) pointerHit[I, W, M, D, T] {
+	if !pointer.isInside || pointer.isLocked {
+		return pointerHit[I, W, M, D, T]{}
 	}
-	return trees.findTarget(pointer.window, pointer.position)
+	return trees.findHit(pointer.window, pointer.position)
 }
 
 // hold is a target's claim on a button pressed on it.
 type hold[I, W comparable] struct {
-	id     I
-	button PointerButton
-	// window is the one the button was pressed in, and position where, in the units
-	// of the target's screen.
-	window   W
-	position m.Vec2
-	// rect is the target's rectangle as it was last laid out, and pointsToUnits what
-	// takes the window's points to its screen's units.
-	rect          m.Rect
+	// down is the press, with the target's rectangle as it was last laid out, and window
+	// the one the button was pressed in.
+	down   Interaction[I]
+	window W
+	// pointsToUnits is what takes the window's points to the target's screen's units.
 	pointsToUnits m.Mat2x3
 }

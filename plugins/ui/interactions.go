@@ -9,8 +9,7 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// interfaceState is ui's private state of what lasts from one update to the next: the
-// jobs that apply input and lay out write it, and nothing else reads it.
+// interfaceState is what lasts from one update to the next, as ui uses libs/ui's.
 type interfaceState[ID comparable] = engine.Interface[ID, platform.Window, Measurer, canvas.CommandList, canvas.Material]
 
 // interactions is the Interactions ui installs, with the trees it reads.
@@ -18,10 +17,11 @@ type interactions[ID comparable] struct {
 	// drawing is what is drawn, which ui's own draw task reads as any reader of
 	// Interactions does.
 	drawing drawingState[ID]
-	// happened is what the last update's input did, and takenWindows the windows whose
-	// pointer it left the interface with.
-	happened     []Interaction[ID]
-	takenWindows []platform.Window
+	// state is what lasts between updates, which the job that applies input changes and
+	// the one that lays out reads.
+	state interfaceState[ID]
+	// happened is what the last update's input did.
+	happened []Interaction[ID]
 	// mainWindow is the main window as the input was applied.
 	mainWindow platform.Window
 }
@@ -50,7 +50,7 @@ func (i *interactions[ID]) IsPointerTaken(window platform.Window) bool {
 	if window == (platform.Window{}) {
 		window = i.mainWindow
 	}
-	return slices.Contains(i.takenWindows, window)
+	return i.state.IsPointerTaken(window)
 }
 
 // Rect answers the rectangle of the first element with id in the trees last laid
@@ -64,11 +64,10 @@ func (i *interactions[ID]) Rect(id ID) (m.Rect, bool) {
 	return m.Rect{}, false
 }
 
-// applyInput puts what input did to the trees drawn, which state knows the rest of, in
-// place of what happened before. mainWindow is the main window now.
-func (i *interactions[ID]) applyInput(state *interfaceState[ID], input engine.Input[platform.Window], mainWindow platform.Window) {
-	i.happened = state.ApplyInput(i.drawing.placed, input, i.happened[:0])
-	i.takenWindows = state.AppendTakenWindows(i.takenWindows[:0])
+// applyInput applies input to the trees drawn, and puts what it did in place of what
+// happened before. mainWindow is the main window now.
+func (i *interactions[ID]) applyInput(input engine.Input[platform.Window], mainWindow platform.Window) {
+	i.happened = i.state.ApplyInput(i.drawing.placed, input, i.happened[:0])
 	i.mainWindow = mainWindow
 }
 
@@ -77,17 +76,12 @@ func (i *interactions[ID]) applyInput(state *interfaceState[ID], input engine.In
 // the pointer. It is for uitest, as FindTarget is, and no part of Interactions.
 func (i *interactions[ID]) FindPointerPlace(id ID) (platform.Window, platform.Point, bool) {
 	for index := range i.drawing.trees {
-		rect, ok := i.drawing.trees[index].elements.Rect(id)
-		if !ok {
-			continue
+		tree := &i.drawing.trees[index]
+		if rect, ok := tree.elements.Rect(id); ok {
+			view := &i.drawing.cameras[tree.cameraIndex].view
+			unitsToPoints, _ := view.pointsToUnits.Inverse()
+			return view.window, platform.Point(unitsToPoints.TransformPoint(rect.Center())), view.window != (platform.Window{})
 		}
-		for _, placed := range i.drawing.placed {
-			unitsToPoints, isInvertible := placed.PointsToUnits.Inverse()
-			if placed.Tree == i.drawing.trees[index].elements && placed.TakesPointer && isInvertible {
-				return placed.Window, platform.Point(unitsToPoints.TransformPoint(rect.Center())), true
-			}
-		}
-		break
 	}
 	return platform.Window{}, platform.Point{}, false
 }

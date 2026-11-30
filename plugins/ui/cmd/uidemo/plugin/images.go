@@ -37,13 +37,13 @@ var panelSlice = canvas.Insets{Left: 8, Top: 8, Right: 8, Bottom: 8}
 // declareImages declares a screen of pictures: images in a row, fitted, turned, mirrored
 // and tinted; the frames of a sheet; nine-slices; tiled nine-slices; and some of each
 // painted grey by a material set on the row around them.
-func declareImages(tree ui.Tree[ElementID], materials *demoMaterials, _ *buttonsState) {
+func declareImages(tree ui.Tree[ElementID], state *demoState) {
 	tree.Add(0, tree.Vertical(
 		declareImagesRow(tree),
 		declareFramesRow(tree),
 		declareNineSlicesRow(tree),
 		declareTiledNineSlicesRow(tree),
-		declareGreyRow(tree, materials),
+		declareGreyRow(tree, &state.materials),
 	).Fill().Padding(12).GapY(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
 }
 

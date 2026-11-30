@@ -493,14 +493,11 @@ func TestASampleCountCanvasDoesNotTakePanicsInSetCamera(t *testing.T) {
 func TestTheDefaultCamerasScreenIsTheMainWindow(t *testing.T) {
 	closing := false
 	var first platform.Window
-	closer := testPlugin{name: "closer", init: func(configurator *kernel.Configurator) {
-		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-			if closing {
-				manager.Get().Close(first)
-			}
-			return kernel.NoResult{}
-		}), kernel.NoArg{})
-	}}
+	closer := makeManagerPlugin(func(manager *platform.WindowManager) {
+		if closing {
+			manager.Close(first)
+		}
+	})
 	h := uitest.NewHarness[gameID](t)
 	h.Spawn(nil, nil, nil, closer)
 	first = h.OpenWindow(windowSize)

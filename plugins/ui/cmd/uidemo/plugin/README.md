@@ -16,8 +16,8 @@ beside it made with `go generate`.
 - **Resources it installs:**
   - `Handlers`: `Update`, `React`, `Declare`, `CloseWindow` and `Quit`, to order handlers
     around.
-  - a private resource of the screen shown, one of the demo's own 2D materials, and one of
-    what the player did on the buttons screen.
+  - a private resource of the screen shown, and one of what the screens are declared with:
+    the demo's own 2D materials, and what the player did on the buttons screen.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks` and
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;
   ui's, through `ui.Tree`, and `ui.Interactions`, for read; and canvas's, through `canvas.Assets`, to make its

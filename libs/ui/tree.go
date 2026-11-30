@@ -312,13 +312,10 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
 		root.position = [2]float32{root.offsetAcross(axisX, width), root.offsetAcross(axisY, height)}
 		root.layOutHeights(m.Maybe[m.Rect]{})
 	}
-	compareLayers := func(lower, upper *declaredElement[I, M, D, T]) int {
-		return cmp.Compare(lower.layer, upper.layer)
-	}
 	// Most screens come out of the walk in order, which is cheaper to see than
 	// to sort again.
-	if !slices.IsSortedFunc(tree.drawnElements, compareLayers) {
-		slices.SortStableFunc(tree.drawnElements, compareLayers)
+	if !slices.IsSortedFunc(tree.drawnElements, compareDrawOrders) {
+		slices.SortFunc(tree.drawnElements, compareDrawOrders)
 	}
 }
 
@@ -466,9 +463,7 @@ func (tree *Tree[I, M, D, T]) Clip(id I) (m.Rect, bool) {
 // top.
 func (tree *Tree[I, M, D, T]) DrawOrder(id I) (int, bool) {
 	if found, ok := tree.elementsByID[id]; ok {
-		return slices.BinarySearchFunc(tree.drawnElements, found, func(candidate, found *declaredElement[I, M, D, T]) int {
-			return cmp.Or(cmp.Compare(candidate.layer, found.layer), cmp.Compare(candidate.orderInTree, found.orderInTree))
-		})
+		return slices.BinarySearchFunc(tree.drawnElements, found, compareDrawOrders)
 	}
 	return 0, false
 }
@@ -527,13 +522,27 @@ func (tree *Tree[I, M, D, T]) addDrawn(declared *declaredElement[I, M, D, T]) {
 	tree.elementsByID[id] = declared
 }
 
+// compareDrawOrders answers which of two elements is drawn first: the one on the lower
+// layer, or of one layer the one earlier in the tree.
+func compareDrawOrders[I comparable, M, D, T any](earlier, later *declaredElement[I, M, D, T]) int {
+	if earlier.layer != later.layer {
+		return cmp.Compare(earlier.layer, later.layer)
+	}
+	return cmp.Compare(earlier.orderInTree, later.orderInTree)
+}
+
 // findTarget answers the pointer's target at point, in the screen's units, nil where
 // what takes the pointer there has none, and the layer of the element that takes it.
-// It answers false where nothing does. layers are those the tree's visuals are seen on,
-// the lowest first.
-func (tree *Tree[I, M, D, T]) findTarget(point m.Vec2, layers []int32) (target *declaredElement[I, M, D, T], layer int32, isTaken bool) {
+// It answers false where nothing on lowestLayer or above does. layers are those the
+// tree's visuals are seen on, the lowest first.
+func (tree *Tree[I, M, D, T]) findTarget(
+	point m.Vec2, layers []int32, lowestLayer int64,
+) (target *declaredElement[I, M, D, T], layer int32, isTaken bool) {
 	pixel := point.Sub(m.Vec2{X: tree.screenOrigin[axisX], Y: tree.screenOrigin[axisY]}).MulS(tree.scale.pixelsPerUnit)
 	for _, declared := range slices.Backward(tree.drawnElements) {
+		if int64(declared.layer) < lowestLayer {
+			break
+		}
 		if !declared.showsAt(pixel) {
 			continue
 		}
@@ -554,7 +563,7 @@ func (tree *Tree[I, M, D, T]) findTarget(point m.Vec2, layers []int32) (target *
 func (tree *Tree[I, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
 	for found := tree.elementsByID[id]; found != nil; found = found.nextSharingID {
 		found.interactionStates |= states
-		found.settleVisualStatesInside()
+		found.settleVisualStatesAnew()
 	}
 }
 

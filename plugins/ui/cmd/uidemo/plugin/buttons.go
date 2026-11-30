@@ -31,7 +31,7 @@ var interactionNames = map[ui.InteractionKind]string{
 // pressedColor is a button's while it is held.
 var pressedColor = m.NewColorSrgb8(48, 84, 156, 255)
 
-// buttonsState is the demo's private state of what the player did on the buttons screen.
+// buttonsState is what the player did on the buttons screen.
 type buttonsState struct {
 	// clickCounts are how often each button was clicked, by the left button.
 	clickCounts [buttonCount]int
@@ -58,7 +58,8 @@ func (s *buttonsState) react(interactions ui.Interactions[ElementID]) {
 // declareButtons declares a screen of buttons at the left, each counting its clicks, and at
 // the right what the game was told last and whether the interface has the pointer. Nothing
 // is under the pointer in the middle, the containers around it ignoring hit tests.
-func declareButtons(tree ui.Tree[ElementID], _ *demoMaterials, state *buttonsState) {
+func declareButtons(tree ui.Tree[ElementID], demo *demoState) {
+	state := &demo.buttons
 	buttons := tree.Vertical(
 		declareCountingButton(tree, state, plainButtonID),
 		declareCountingButton(tree, state, disabledButtonID).State(ui.VisualStateFlagDisabled, 0),

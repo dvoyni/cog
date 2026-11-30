@@ -18,7 +18,6 @@ type player struct {
 	events        []ui.InputEvent[windowID]
 	lockedWindows []windowID
 	interactions  []interaction
-	takenWindows  []windowID
 }
 
 // newPlayer answers a player whose pointer is in the main window.
@@ -58,7 +57,6 @@ func (p *player) update(trees ...placedTree) []interaction {
 	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows}
 	p.interactions = p.state.ApplyInput(trees, input, p.interactions[:0])
 	p.events = p.events[:0]
-	p.takenWindows = p.state.AppendTakenWindows(p.takenWindows[:0])
 	return p.interactions
 }
 
@@ -70,12 +68,18 @@ func (p *player) expect(interactions []interaction, want ...interaction) {
 	}
 }
 
-// expectTaken fails the test unless the interface had the main window's pointer as the
-// last update ended, or not, as isTaken says.
-func (p *player) expectTaken(isTaken bool) {
+// expectTaken fails the test unless the interface had the pointers of the windows want, and
+// of no others, as the last update ended.
+func (p *player) expectTaken(want ...windowID) {
 	p.t.Helper()
-	if got := slices.Contains(p.takenWindows, mainWindow); got != isTaken {
-		p.t.Errorf("the pointer is the interface's: %v, want %v", got, isTaken)
+	var taken []windowID
+	for _, window := range [...]windowID{mainWindow, otherWindow} {
+		if p.state.IsPointerTaken(window) {
+			taken = append(taken, window)
+		}
+	}
+	if !slices.Equal(taken, want) {
+		p.t.Errorf("the pointers of windows %v are the interface's, want those of %v", taken, want)
 	}
 }
 
@@ -213,7 +217,7 @@ func TestADisabledTargetTakesThePressAndReportsNothing(t *testing.T) {
 	player.release(ui.ButtonLeft, 5, 5)
 
 	player.expect(player.update(trees))
-	player.expectTaken(true)
+	player.expectTaken(mainWindow)
 }
 
 // A disabled container's child that is not disabled is pressed, and one that inherits it
@@ -258,6 +262,7 @@ func TestAHolderThatMovedIsToldOfWhereItIsNow(t *testing.T) {
 	})), interaction{ID: 1, Kind: ui.InteractionUp, Position: m.Vec2{X: 5, Y: 5}, Rect: m.Rect{X: 100, Width: 20, Height: 20}})
 }
 
+// v1's TestPluginProcessesAndClearsEveryUpdate among them.
 func TestAHoldStaysWithAnElementNoLongerDeclaredWithTheLastRectangleItHad(t *testing.T) {
 	moved := placeTreeOf(func(tree *tree) []element { return []element{declareBox(tree, 1, 20, 20).Left(2)} })
 	gone := placeTreeOf(func(tree *tree) []element { return nil })
@@ -266,11 +271,11 @@ func TestAHoldStaysWithAnElementNoLongerDeclaredWithTheLastRectangleItHad(t *tes
 	player.update(placeBoxes(1))
 	player.update(moved)
 	player.update(gone)
-	player.expectTaken(true)
+	player.expectTaken(mainWindow)
 
 	player.release(ui.ButtonLeft, 5, 5)
 	player.expect(player.update(gone), interaction{ID: 1, Kind: ui.InteractionUp, Position: m.Vec2{X: 5, Y: 5}, Rect: m.Rect{X: 2, Width: 20, Height: 20}})
-	player.expectTaken(false)
+	player.expectTaken()
 
 	// Declared again in time, it is clicked.
 	player.press(ui.ButtonLeft, 5, 5)
@@ -346,7 +351,7 @@ func TestAPressOrAReleaseWhileThePointerIsOutsideItsWindowIsOverNothing(t *testi
 		makeInteraction(1, ui.InteractionDown, 5, 5),
 		makeInteraction(1, ui.InteractionUp, 6, 6),
 	)
-	player.expectTaken(false)
+	player.expectTaken()
 }
 
 func TestAWindowWhosePointerIsLockedGivesTheInterfaceNone(t *testing.T) {
@@ -358,7 +363,7 @@ func TestAWindowWhosePointerIsLockedGivesTheInterfaceNone(t *testing.T) {
 	player.release(ui.ButtonLeft, 5, 5)
 
 	player.expect(player.update(trees))
-	player.expectTaken(false)
+	player.expectTaken()
 }
 
 func TestEachWindowsPointerIsItsOwn(t *testing.T) {
@@ -373,18 +378,14 @@ func TestEachWindowsPointerIsItsOwn(t *testing.T) {
 	// The pointer is in the main window alone until it enters.
 	player.press(ui.ButtonLeft, 15, 5)
 	player.expect(player.update(onMain, onOther))
-	if !slices.Equal(player.takenWindows, []windowID{mainWindow}) {
-		t.Errorf("the pointers of windows %v are taken, want the main one's", player.takenWindows)
-	}
+	player.expectTaken(mainWindow)
 	player.enter()
 	player.press(ui.ButtonLeft, 15, 5)
 	player.expect(player.update(onMain, onOther), makeInteraction(2, ui.InteractionDown, 15, 5))
 	player.window = mainWindow
 	player.moveTo(500, 500)
 	player.update(onMain, onOther)
-	if !slices.Equal(player.takenWindows, []windowID{otherWindow}) {
-		t.Errorf("the pointers of windows %v are taken, want the one's that holds a button", player.takenWindows)
-	}
+	player.expectTaken(otherWindow)
 
 	// A release the system makes up names whichever window it does.
 	player.window = mainWindow
@@ -400,9 +401,7 @@ func TestAClosedWindowsPointerAndHoldsAreLetGoOf(t *testing.T) {
 
 	player.closeWindow()
 	player.expect(player.update(trees))
-	if len(player.takenWindows) != 0 {
-		t.Errorf("the pointers of windows %v are taken, want none", player.takenWindows)
-	}
+	player.expectTaken()
 
 	player.release(ui.ButtonLeft, 5, 5)
 	player.expect(player.update(trees))
@@ -437,7 +436,7 @@ func TestThePointerIsTakenWhileItIsOverAnElementOrHoldsAButtonForOne(t *testing.
 			step.do()
 		}
 		player.update(trees...)
-		if got := slices.Contains(player.takenWindows, mainWindow); got != step.taken {
+		if got := player.state.IsPointerTaken(mainWindow); got != step.taken {
 			t.Errorf("%s, the pointer is taken: %v, want %v", step.name, got, step.taken)
 		}
 	}
