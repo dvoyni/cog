@@ -136,7 +136,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// its padding.
 	contentMinimumSize [2]float32
 	// visual is what the element shows, nil where it shows nothing.
-	visual elementVisual[M]
+	visual elementVisual[M, D, T]
 	// visualSize and visualMinimumSize are what the visual answered DefaultSize
 	// and MinimumSize with, as it answered them, in units.
 	visualSize        [2]float32
@@ -485,9 +485,9 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
 	if declared.visual != nil {
-		left, right := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
+		_, contentWidth := declared.contentRange(axisX)
 		scale := declared.tree.scale
-		width := scale.scaleLengthToUnits(max(declared.size[axisX]-left-right, 0))
+		width := scale.scaleLengthToUnits(contentWidth)
 		contentHeight := scale.scaleLengthToUnits(max(height-top-bottom, 0))
 		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
@@ -593,6 +593,21 @@ func (declared *declaredElement[I, M, D, T]) box() m.Rect {
 		Width:  declared.size[axisX],
 		Height: declared.size[axisY],
 	}
+}
+
+// contentBox is box less the padding, in pixels.
+func (declared *declaredElement[I, M, D, T]) contentBox() m.Rect {
+	left, width := declared.contentRange(axisX)
+	top, height := declared.contentRange(axisY)
+	return m.Rect{X: left, Y: top, Width: width, Height: height}
+}
+
+// contentRange answers where the element's content box starts along an axis, in
+// pixels from the screen's top left, once its place is final, and how long it is, its
+// size being final.
+func (declared *declaredElement[I, M, D, T]) contentRange(axis axis) (start, length float32) {
+	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
+	return declared.position[axis] + paddingStart, max(declared.size[axis]-paddingStart-paddingEnd, 0)
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
@@ -907,8 +922,8 @@ func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, m
 	size = declared.visualSize[axis]
 	minimumSize = declared.visualMinimumSize[axis]
 	if axis == axisY && !declared.tree.isMeasuringUnwrapped {
-		start, end := declared.paddingAlong(axisX, m.Some(declared.size[axisX]))
-		width := scale.scaleLengthToUnits(max(declared.size[axisX]-start-end, 0))
+		_, contentWidth := declared.contentRange(axisX)
+		width := scale.scaleLengthToUnits(contentWidth)
 		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
 			size = height
 			minimumSize = height
@@ -1015,8 +1030,7 @@ func (declared *declaredElement[I, M, D, T]) sizeBeforeLayout(axis axis) m.Maybe
 // sizeChildren gives each child, of which there are some, its length along an axis,
 // declared's own being final.
 func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
-	start, end := declared.paddingAlong(axis, m.Some(declared.size[axis]))
-	room := max(declared.size[axis]-start-end, 0)
+	_, room := declared.contentRange(axis)
 	// What ignores layout is sized in the whole box, however the rest are laid
 	// out.
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
@@ -1229,9 +1243,7 @@ func (declared *declaredElement[I, M, D, T]) fitLinesAcross(axis axis, room floa
 // in declared's content box, or in its whole box one that ignores layout, the sizes
 // of both being final.
 func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
-	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
-	start := declared.position[axis] + paddingStart
-	room := max(declared.size[axis]-paddingStart-paddingEnd, 0)
+	start, room := declared.contentRange(axis)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		if child.ignoresLayout {
 			child.position[axis] = declared.position[axis] + child.offsetAcross(axis, declared.size[axis])

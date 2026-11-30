@@ -18,10 +18,10 @@ const maximumStripCount = 10000
 // element.
 //
 // An element has one parent: giving it a second, as a child or a root, panics.
-// It lives until its tree's next Reset: using it after panics. The zero Element
-// names no element: Children and Tree.Add take it as an empty one, which has
-// its place among its siblings and their gaps, and a setter on it panics, so an
-// element to set is made with Tree.NewElement.
+// It lives until its tree's next EndDeclaration or Reset: using it after panics.
+// The zero Element names no element: Children and Tree.Add take it as an empty
+// one, which has its place among its siblings and their gaps, and a setter on it
+// panics, so an element to set is made with Tree.NewElement.
 //
 // A setter panics for NaN, and for an infinite size, minimum, padding, gap, edge,
 // pivot, weight or share, or a maximum infinite below zero. A maximum infinite
@@ -63,10 +63,10 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 //
 // The tree keeps visual and its own copy of params until its next Reset, which
 // lets go of both. It copies nothing they point to, so none of that may be
-// changed in place while the element lives. A visual that is a value with fields
+// changed in place until then. A visual that is a value with fields
 // of its own allocates each time it is given: what differs between elements
 // belongs in params.
-func (element Element[I, M, D, T]) Visual[P any](visual Visual[M, P], params P) Element[I, M, D, T] {
+func (element Element[I, M, D, T]) Visual[P any](visual Visual[M, D, T, P], params P) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	if visual == nil {
 		panic("ui: Visual was given no visual")
@@ -884,13 +884,13 @@ func spreadValuesOverSides(call string, values []float32) (top, right, bottom, l
 }
 
 // requireCurrent answers the element the reference names, panicking for the
-// zero Element and for one from before its tree's last Reset.
+// zero Element and for one from before its tree's last Reset or EndDeclaration.
 func (element Element[I, M, D, T]) requireCurrent() *declaredElement[I, M, D, T] {
 	if element.declared == nil {
 		panic("ui: a setter was called on the zero Element, which names none: make one with Tree.NewElement")
 	}
 	if element.declarationNumber != element.declared.tree.declarationNumber {
-		panic("ui: an Element from before its tree's last Reset was used")
+		panic("ui: an Element from before its tree's last Reset or EndDeclaration was used")
 	}
 	return element.declared
 }

@@ -1,0 +1,365 @@
+# ui guide
+
+How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
+the update it is declared in, its layers and cameras, visuals of your own, and testing
+a screen. For the reasons behind each choice, see [design.md](design.md); for the words
+it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
+[kernel guide](../../../kernel/docs/README.md) and the
+[canvas guide](../../canvas/docs/README.md). What each call on an element does is in
+[libs/ui](../../../libs/ui/README.md)'s documentation.
+
+- [Quick start](#quick-start)
+- [The plugin and its Config](#the-plugin-and-its-config)
+- [The update](#the-update)
+- [Declaring](#declaring)
+- [Layers](#layers)
+- [Cameras](#cameras)
+- [Visuals](#visuals)
+- [Where an element is](#where-an-element-is)
+- [Reports](#reports)
+- [Testing with uitest](#testing-with-uitest)
+
+## Quick start
+
+A game opens a window and shows a panel with three bars in it. Its plugin declares the
+panel on each `ui.DeclareEvent`, and sets no camera.
+
+```go
+package main
+
+import (
+	"runtime"
+	"time"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/gogpu"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/ui"
+)
+
+// GameID is the game's type of element IDs: any comparable type.
+type GameID int
+
+const menuID GameID = 1
+
+// layerMenu is the canvas layer the menu is on, above the game's own.
+const layerMenu int32 = 1000
+
+// game declares its menu on each update.
+type game struct{}
+
+func (*game) Name() kernel.PluginName { return "game" }
+
+// Dependencies names platform, whose Tasks Init reads, and ui, whose Tree it takes.
+func (*game) Dependencies() []kernel.PluginName {
+	return []kernel.PluginName{platform.PluginName, ui.PluginName}
+}
+
+func (*game) Init(configurator *kernel.Configurator, _ any) error {
+	declareMenuTask := configurator.RegisterTask1(declareMenu)
+	// Declaring starts once ui has opened the trees, and ui lays out once what is
+	// joined into the out dependency has ended.
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+		return event, ex.Join(in, ex.Schedule(declareMenuTask, kernel.NoArg{}, event.Ready).Handle())
+	})
+	tasks, _ := configurator.Resource[platform.Tasks]()
+	processEvents := tasks.ProcessEvents
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat gfx.RenderEvent) (gfx.RenderEvent, kernel.JobHandle) {
+		return beat, ex.Join(in, ex.Schedule(processEvents, kernel.NoArg{}).Handle())
+	})
+	return nil
+}
+
+func (*game) Start(*kernel.Kernel) error { return nil }
+func (*game) Stop(*kernel.Kernel) error  { return nil }
+func (*game) Destroy() error             { return nil }
+
+// declareMenu declares the menu: three bars, each as wide as the panel around them.
+func declareMenu(k *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[GameID]) kernel.NoResult {
+	menu := tree.Vertical().ID(menuID).Width(300).Padding(8).GapY(4).
+		ChildrenAlignmentX(ui.AlignStretch).
+		Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(40, 44, 52, 255)}))
+	for range 3 {
+		menu.Children(tree.ColorPanel(ui.ColorParams{Color: m.NewColorSrgb8(90, 140, 220, 255)}).Height(32))
+	}
+	tree.Add(layerMenu, menu.AlignX(ui.AlignCenter).AlignY(ui.AlignCenter))
+	return kernel.NoResult{}
+}
+
+func init() { runtime.LockOSThread() }
+
+func main() {
+	vsync := metronome.Variable()
+	vsync.MinInterval = time.Second / 240
+	vsync.MaxDelta = 250 * time.Millisecond
+
+	supervisor := kernel.NewSupervisor(nil)
+	config := map[kernel.PluginName]any{
+		metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
+			metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)),
+			metronome.NewTrack[gfx.RenderEvent](vsync),
+		}},
+		gogpu.PluginName: &gogpu.Config{
+			MainWindow: platform.WindowEntry{Title: "Menu", Size: platform.Size{Width: 1280, Height: 720}},
+		},
+	}
+	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
+		metronome.NewPlugin(),
+		platform.NewPlugin(),
+		input.NewPlugin(),
+		gfx.NewPlugin(),
+		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
+		render.NewPlugin(),
+		canvas.NewPlugin(),
+		ui.NewPlugin[GameID](),
+		&game{},
+	); err != nil {
+		panic(err)
+	}
+	for supervisor.WaitMainThread() {
+		supervisor.TickMainThread()
+	}
+}
+```
+
+## The plugin and its Config
+
+ui is listed after platform, render and canvas, and every plugin that takes a `Tree`
+after ui. Its `Config` sits under `ui.PluginName`, and each field has a default when
+zero:
+
+```go
+var uiConfig = map[kernel.PluginName]any{
+	ui.PluginName: &ui.Config{
+		// Each tree starts with room for 4096 elements; zero means 1024. It grows
+		// past that.
+		TreeElements: 4096,
+		// Places and sizes are not made whole framebuffer pixels.
+		FloatingPointPosition: true,
+	},
+}
+```
+
+The type given to `NewPlugin` is that of every element's ID, and is written wherever a
+`Tree`, an `Element` or `Interactions` is named. An element needs no ID unless the game
+asks about it.
+
+## The update
+
+```
+ metronome.UpdateEvent, after the jobs of the handlers ordered before ui's
+        │
+        ├─ ReactEvent ── what happened since the last update changes the game's state
+        │      everything joined to it ends
+        ├─ DeclareEvent ── tasks declare into trees of their own, beside each other
+        │      everything joined to it ends
+        └─ layout
+
+ canvas.FrameEvent ── the trees last laid out are drawn, however often it comes
+```
+
+Both events carry the update's beat and a `Ready`. A handler schedules its tasks after
+`Ready`, not after `in`, and returns `ex.Join(in, own)`:
+
+- Scheduled after `in`, a declarer waits for those of the handlers before it.
+- Scheduled after neither, it may run before the trees are open, and what it adds is
+  refused and reported.
+- Not joined, it is not waited for. What it adds once layout has begun is refused and
+  reported.
+
+A game's own handler of `metronome.UpdateEvent`, such as its simulation's, is shown in
+the same update only where it is ordered before ui's:
+
+```go
+func subscribeSimulation(configurator *kernel.Configurator, simulate kernel.SubscriptionFunc[metronome.UpdateEvent]) {
+	simulation := configurator.Subscribe(simulate)
+	handlers, _ := configurator.Resource[ui.Handlers]()
+	configurator.OrderSubscriptions(simulation, handlers.Update)
+}
+```
+
+## Declaring
+
+A task declares through its `Tree`. An `Element` is a reference: a setter changes the
+element it is called on and answers it again. It has one parent, and lives for one
+update: using it once its tree was laid out panics.
+
+```go
+func declareList(tree ui.Tree[GameID], colors []m.Color) ui.Element[GameID] {
+	list := tree.Vertical().MaxWidth(300).GapY(2).ChildrenAlignmentX(ui.AlignStretch)
+	for _, color := range colors {
+		list.Children(tree.Horizontal(
+			tree.ColorPanel(ui.ColorParams{Color: color}).Width(16).Height(16),
+			tree.Spacer(),
+		))
+	}
+	return list
+}
+```
+
+Trees are one screen: within a layer, what a task registered later declares is on top.
+A task's tree is for one job at a time, so a task scheduled twice in an update orders its
+jobs.
+
+`tree.Measure` answers an element's size before it is added, in any job of a task with a
+`Tree`, on an update or not:
+
+```go
+func measureList(tree ui.Tree[GameID], colors []m.Color) m.Vec2 {
+	return tree.Measure(declareList(tree, colors), m.Vec2{X: 1280, Y: 720})
+}
+```
+
+What params point to is read each time the element is drawn, until the next update's
+trees replace it, so it is not changed in place. Text a game formats each update is the
+game's own cost.
+
+## Layers
+
+The layer given to `tree.Add` is a canvas layer, numbered as the game's own entries are,
+and `Element.Layer` counts from it. The interface is drawn over what is on lower layers,
+and among what is on its own. A game that draws through canvas too gives the interface
+layers above its own, such as 1000.
+
+ui's layers must not be in canvas's `Config.RegroupedLayers`, which would draw elements
+out of their order.
+
+## Cameras
+
+A tree given no camera is seen through ui's default one: the main window, one unit to a
+point from its top left, clearing nothing, drawn after every other camera. It takes every
+canvas layer from the lowest those trees show anything on upward, and claims them: a
+camera of the game's that names no layers leaves them to it, and canvas's default camera
+still draws the layers below in a game that sets no camera. A game's own entry above that
+lowest layer is drawn through it too, in points of the window.
+
+`tree.SetCamera` gives a tree another camera for the update. What it shows is the screen
+roots are placed on:
+
+```go
+func declarePlayerHUD(tree ui.Tree[GameID], player int32, health float32) {
+	// Each half of a split screen, on layers of its own.
+	tree.SetCamera(canvas.Camera{
+		Pivot:    m.Vec2{X: -0.5, Y: -0.5},
+		Viewport: m.Rect{X: 0.5 * float32(player), Width: 0.5, Height: 1},
+		Layers:   canvas.MakeLayer(1000 + player),
+		Order:    1,
+	})
+	tree.Add(1000+player, tree.ColorPanel(ui.ColorParams{Color: m.Color{R: 1, A: 1}}).Width(health).Height(8))
+}
+```
+
+- ui sets that camera each frame as it is written, its layers and order included, once
+  for all the trees that give the same one. **The game does not set it too: a camera given
+  to a tree and set by the game as well draws its entries twice.**
+- No layers means every layer, less those another camera claims, as on any canvas
+  camera. Cameras that split the screen take layers apart, as above, or each draws the
+  other's. What is on a layer the tree's camera does not take is not drawn, and
+  reported.
+- A camera without `KeepDefaultCamera` drops canvas's default camera, as anywhere.
+- A camera that is turned, mirrored, or shows different pixels to a unit on X and Y is
+  reported once, and its tree laid out at the X scale in floating point.
+- A camera into a texture lays its tree out on all of the texture.
+- With no window, or one of no size, trees are declared and laid out on a screen of no
+  size, and nothing is drawn.
+
+A game that draws its own things over the interface, in units of its own, gives ui a
+camera of the game's and orders the two.
+
+## Visuals
+
+A colour panel covers its element's whole box. `tree.ColorPanel` makes an element that is
+one, and `ui.Color` gives its visual to any other, as the menu's background is above. No
+colour means white.
+
+A game's own visual is a type with two methods, for params of a type of its own. It is
+stateless, and needs no registration:
+
+```go
+// healthParams are a health bar's.
+type healthParams struct {
+	share float32
+	color m.Color
+}
+
+// healthVisual shows a bar filled as far as the share says.
+type healthVisual struct{}
+
+var _ ui.Visual[healthParams] = healthVisual{}
+
+// DefaultSize is the size the bar asks for.
+func (healthVisual) DefaultSize(ui.Measurer, healthParams) m.Vec2 { return m.Vec2{X: 100, Y: 8} }
+
+// Draw fills part of the content box.
+func (healthVisual) Draw(list canvas.CommandList, element ui.DrawnElement, params healthParams) {
+	filled := element.ContentBox
+	filled.Width *= params.share
+	list.DrawShape(canvas.Shape{Rect: filled, Tint: params.color})
+}
+
+func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
+	return tree.Visual(healthVisual{}, healthParams{share: share, color: m.Color{G: 1, A: 1}})
+}
+```
+
+The command list is narrowed to the element: what is drawn takes the element's layer and
+clip, in the order of the calls, whatever layer and order an entry gives. An entry's own
+clip cuts it further. libs/ui's `Visual` says which methods one may have beside these.
+
+## Where an element is
+
+`ui.Interactions` is a resource of reads, and answers where an element was laid out last,
+so a game can draw beside it or fly something to it:
+
+```go
+func findMenu(interactions kernel.Read[ui.Interactions[GameID]]) (m.Rect, bool) {
+	return interactions.Get().Rect(menuID)
+}
+```
+
+In a job of `ReactEvent` or `DeclareEvent` that is the last update's, so an element
+declared for the first time is found an update later.
+
+## Reports
+
+A mistake the caller can check panics. One found while running is a `ui.Report`, logged
+through `LogErr` once and carried past:
+
+| Kind | What |
+|---|---|
+| `ReportKindDeclaredOutsideEvent` | a root added, or a camera given, while no update declares |
+| `ReportKindLayerNotTaken` | an element on a layer its tree's camera does not take |
+| `ReportKindCameraUneven` | a camera that is turned, mirrored or stretched |
+
+## Testing with uitest
+
+`uitest` runs ui in a real kernel on render's fake GPU. A test hands it a function that
+declares a screen, and each `Step` runs one update and draws one frame:
+
+```go
+func TestTheMenuIsCentred(t *testing.T) {
+	h := uitest.NewHarness[GameID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 400, Height: 300})
+	h.Declare(func(tree ui.Tree[GameID]) {
+		tree.Add(0, tree.ColorPanel(ui.ColorParams{}).ID(menuID).Width(200).Height(100).
+			AlignX(ui.AlignCenter).AlignY(ui.AlignCenter))
+	})
+
+	h.Step()
+
+	if rect, found := h.Rect(menuID); !found || rect != (m.Rect{X: 100, Y: 100, Width: 200, Height: 100}) {
+		t.Errorf("the menu lies at %+v", rect)
+	}
+}
+```
+
+A test of the game's own plugins lists them in `Spawn`. `Frames` answers what each frame
+drew in canvas's words. The test fails on any error the kernel logs, a `ui.Report` among
+them, unless it named its kind with `ExpectReport`.

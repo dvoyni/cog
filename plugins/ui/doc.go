@@ -1,0 +1,42 @@
+// Package ui is the plugin that shows a game's interface: trees of elements declared
+// anew each update, sized, placed and drawn through canvas. The engine under it is
+// libs/ui, whose documentation says what each call on an Element does.
+//
+// A game lists the plugin after canvas, with its own type of element IDs:
+//
+//	ui.NewPlugin[GameID]()
+//
+// On each metronome.UpdateEvent, whose track the application declares, ui publishes
+// ReactEvent, where the game acts on what happened, and then DeclareEvent, where it
+// declares, and lays out. A handler schedules its tasks after the event's Ready and
+// joins them into the out dependency it returns:
+//
+//	func declare(ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+//		return event, ex.Join(in, ex.Schedule(declareMenu, kernel.NoArg{}, event.Ready).Handle())
+//	}
+//
+// A declaring task takes a Tree, one of its own, so declarers run beside each other:
+//
+//	func declareMenu(k *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[GameID]) kernel.NoResult {
+//		tree.Add(1000, tree.Vertical(
+//			tree.ColorPanel(ui.ColorParams{Color: red}).ID(headerID).Height(40),
+//			tree.Spacer(),
+//		).Width(300).Padding(8).ChildrenAlignmentX(ui.AlignStretch))
+//		return kernel.NoResult{}
+//	}
+//
+// Each canvas.FrameEvent draws the trees last laid out, with no camera of the game's:
+// ui's default one shows the main window, one unit to a point from its top left, and
+// takes the canvas layers from the lowest the interface draws on upward.
+// Tree.SetCamera gives a tree another.
+//
+// The layer a root is added on is a canvas layer, as the game's own entries' are.
+// ui's layers must not be in canvas.Config.RegroupedLayers, which would draw elements
+// out of their order.
+//
+// Interactions answers where an element with an ID is. A mistake the caller can check
+// panics, and one found while running is a Report, logged once.
+//
+// A test runs a screen through the uitest package. See docs/README.md for the guide
+// and docs/design.md for the design.
+package ui

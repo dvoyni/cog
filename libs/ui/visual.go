@@ -6,7 +6,8 @@ import "github.com/dvoyni/cog/libs/m"
 // an image, a label or one a game writes. It is stateless: what one element
 // shows is in its params, of type P, so one visual serves many elements, and
 // Element.Visual takes any with no registration. M is the tree's measuring
-// object, which LayOut and Measure are given and hand on.
+// object, which LayOut and Measure are given and hand on, D what its visuals draw
+// with, and T the material they are painted by.
 //
 // An element's size along an axis is its visual's or its children's, whichever
 // is larger, plus its padding, so every size a visual answers or is told is of
@@ -22,10 +23,14 @@ import "github.com/dvoyni/cog/libs/m"
 // assert it where the visual is declared:
 //
 //	var _ ui.HeightForWidthVisual[*Measurer, TextParams] = textVisual{}
-type Visual[M, P any] interface {
+type Visual[M, D, T, P any] interface {
 	// DefaultSize is the size the visual asks for with nothing wrapped: a
 	// label's whole line, an image's own size.
 	DefaultSize(measurer M, params P) m.Vec2
+	// Draw draws what element shows with params, into drawing, which Tree.Draw was
+	// answered for the element, its layer and clip already in force. It is called every time the tree is drawn, so what
+	// params point to is read then.
+	Draw(drawing D, element DrawnElement[T], params P)
 }
 
 // MinimumSizeVisual is a Visual with a size it cannot be shrunk below, such as a

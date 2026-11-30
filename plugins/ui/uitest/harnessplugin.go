@@ -1,0 +1,84 @@
+package uitest
+
+import (
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/ui"
+)
+
+// readEvent has the harness's plugin read Interactions, between two beats.
+type readEvent struct{}
+
+// harnessPlugin is the harness's own plugin, listed right after ui: it binds the
+// fake devices, pumps and processes input on each update before ui's handler of it,
+// and its tasks call the function Harness.Declare gave with their tree and the one
+// Harness.readInteractions gave with Interactions.
+type harnessPlugin[ID comparable] struct {
+	harness *Harness[ID]
+}
+
+// Name answers the harness plugin's name.
+func (harnessPlugin[ID]) Name() kernel.PluginName { return "uitest" }
+
+// Dependencies names ui, and platform and input, whose tasks it schedules.
+func (harnessPlugin[ID]) Dependencies() []kernel.PluginName {
+	return []kernel.PluginName{platform.PluginName, input.PluginName, ui.PluginName}
+}
+
+// Init binds input's sockets to the fake devices; subscribes to
+// metronome.UpdateEvent, ordered before ui's handler, to pump and process input;
+// registers the declaring task and the reading one; and subscribes to
+// ui.DeclareEvent, to schedule the declaring task after Ready, joined into the out
+// dependency, and to readEvent. The tasks' bodies stay closures, since they hand the
+// test's functions the tree and Interactions.
+func (p harnessPlugin[ID]) Init(configurator *kernel.Configurator, _ any) error {
+	configurator.BindSocket[input.KeyboardMouseSocket](p.harness.keyboardMouse)
+	configurator.BindSocket[input.GamepadSocket](p.harness.gamepads)
+	platformTasks, _ := configurator.Resource[platform.Tasks]()
+	inputTasks, _ := configurator.Resource[input.Tasks]()
+	processEvents := platformTasks.ProcessEvents
+	processInput := inputTasks.ProcessInput
+	processing := configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+		pumped := ex.Schedule(processEvents, kernel.NoArg{}, in).Handle()
+		return event, ex.Schedule(processInput, kernel.NoArg{}, pumped).Handle()
+	})
+	uiHandlers, _ := configurator.Resource[ui.Handlers]()
+	configurator.OrderSubscriptions(processing, uiHandlers.Update)
+	declare := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ID]) kernel.NoResult {
+		p.harness.mutex.Lock()
+		declare := p.harness.declare
+		p.harness.mutex.Unlock()
+		if declare != nil {
+			declare(tree)
+		}
+		return kernel.NoResult{}
+	})
+	read := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ID]]) kernel.NoResult {
+		p.harness.mutex.Lock()
+		read := p.harness.read
+		p.harness.mutex.Unlock()
+		read(interactions.Get())
+		return kernel.NoResult{}
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+		return event, ex.Join(in, ex.Schedule(declare, kernel.NoArg{}, event.Ready).Handle())
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readEvent) (readEvent, kernel.JobHandle) {
+		return event, ex.Schedule(read, kernel.NoArg{}, in).Handle()
+	})
+	return nil
+}
+
+// Start hands the harness the kernel, which it publishes its reads into.
+func (p harnessPlugin[ID]) Start(k *kernel.Kernel) error {
+	p.harness.kernel = k
+	return nil
+}
+
+// Stop does nothing.
+func (harnessPlugin[ID]) Stop(*kernel.Kernel) error { return nil }
+
+// Destroy does nothing.
+func (harnessPlugin[ID]) Destroy() error { return nil }

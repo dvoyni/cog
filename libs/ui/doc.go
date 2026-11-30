@@ -23,11 +23,17 @@
 //	).Width(300).Padding(8).GapY(4))
 //	tree.LayOut(m.Rect{Width: 800, Height: 600}, measurer)
 //	rect, found := tree.Rect(closeID) // {X: 268, Y: 8, Width: 24, Height: 24}
+//	tree.Draw(func(element ui.DrawnElement[Material]) (*Drawer, bool) {
+//		return drawer.On(element.Layer, element.Clip), true
+//	})
+//
+// A caller that draws one declaration while it makes the next keeps two trees, used
+// in turn, and ends each declaration, once laid out, with EndDeclaration.
 //
 // An Element is a reference: a setter changes the element it is called on. An
-// element has one parent and lives until its tree's next Reset, and giving it a
-// second one, or using it after, panics. So does giving a setter a number that is
-// infinite or NaN, but that an infinite maximum is none.
+// element has one parent and lives until its tree's next EndDeclaration or Reset,
+// and giving it a second one, or using it after, panics. So does giving a setter a
+// number that is infinite or NaN, but that an infinite maximum is none.
 //
 // An element with no set size takes its children's, within its minimum and
 // maximum. Room a parent has to spare goes to the children that stretch, and
@@ -81,9 +87,9 @@
 // unit, and puts everything on whole ones unless SetFloatingPointPosition says
 // otherwise. What it answers is in units.
 //
-// A Visual gives an element the size its look asks for. It is stateless, takes
-// one element's params and needs no registration, so a caller's own is as the
-// ones a caller is handed:
+// A Visual gives an element its look and the size that look asks for. It is
+// stateless, takes one element's params and needs no registration, so a caller's
+// own is as the ones a caller is handed:
 //
 //	tree.Visual(textVisual, TextParams{Text: "Healing potion"}).MaxWidth(300)
 //
@@ -97,8 +103,8 @@
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
-// Declaring and laying out an unchanged screen allocates nothing.
+// Declaring, laying out and drawing an unchanged screen allocates nothing.
 //
-// So far visuals are measured and not drawn, and there is no input: the rest of
-// the design is not built.
+// So far there is no input, and a visual is given no material and no state: the
+// rest of the design is not built.
 package ui

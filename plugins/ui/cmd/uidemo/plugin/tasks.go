@@ -1,0 +1,47 @@
+package plugin
+
+import (
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/ui"
+)
+
+// update is Handlers.Update: after in, it schedules platform's pump and then
+// ProcessInput, and returns the latter's job.
+func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, processEvents, processInput *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
+	pumped := ex.Schedule(processEvents, kernel.NoArg{}, in).Handle()
+	return event, ex.Schedule(processInput, kernel.NoArg{}, pumped).Handle()
+}
+
+// declareOnEvent is Handlers.Declare: after Ready, it schedules declareTask, and
+// returns its job joined with in.
+func declareOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent, declareTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (ui.DeclareEvent, kernel.JobHandle) {
+	return event, ex.Join(in, ex.Schedule(declareTask, kernel.NoArg{}, event.Ready).Handle())
+}
+
+// declare declares the screen shown.
+func declare(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen]) kernel.NoResult {
+	shown.Get().declare(tree)
+	return kernel.NoResult{}
+}
+
+// closeWindowOnRequest is Handlers.CloseWindow: after in, it schedules
+// closeWindowTask with the window to close, and returns its job.
+func closeWindowOnRequest(ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent, closeWindowTask *kernel.Task[platform.Window, kernel.NoResult]) (platform.CloseRequestedEvent, kernel.JobHandle) {
+	return event, ex.Schedule(closeWindowTask, event.Window, in).Handle()
+}
+
+// closeWindow closes window.
+func closeWindow(_ *kernel.Kernel, window platform.Window, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
+	manager.Get().Close(window)
+	return kernel.NoResult{}
+}
+
+// quit is Handlers.Quit: it quits supervisor, unless there is none.
+func quit(in kernel.JobHandle, event platform.WindowClosedEvent, supervisor *kernel.Supervisor) (platform.WindowClosedEvent, kernel.JobHandle) {
+	if supervisor != nil {
+		supervisor.Quit()
+	}
+	return event, in
+}

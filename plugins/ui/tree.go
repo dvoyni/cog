@@ -1,0 +1,162 @@
+package ui
+
+import (
+	"fmt"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/render"
+)
+
+// Tree is the task parameter a task declares elements through, declared in its
+// signature as kernel.Read is, ID being the game's own, as NewPlugin was given it:
+//
+//	func declareMenu(k *kernel.Kernel, event ui.DeclareEvent, tree ui.Tree[GameID]) kernel.NoResult
+//
+// Each task declaring it gets a tree of its own at registration, so tasks declaring
+// together never contend. The trees are one screen, in registration order: plugin
+// order, then the order each plugin registers its tasks, so within a layer a later
+// tree is on top. A tree is declared anew each update, and what an update declares is
+// drawn until the next one's is laid out.
+//
+// A task that takes a tree locks, all for read, ui's own state, which is written only
+// as ui opens the trees and lays them out, platform's WindowManager, and what
+// render.Inventory does. Its tree is for one job at a time, so a task scheduled twice
+// in an update orders its jobs. It is valid only while the task's job runs.
+//
+// Roots are added, and the camera set, from DeclareEvent's Ready until ui lays out,
+// and at any other time refused and reported once for the tree, as
+// ReportKindDeclaredOutsideEvent. Measure works in any job.
+type Tree[ID comparable] struct {
+	declaring kernel.Read[*declaringState[ID]]
+	manager   kernel.Read[*platform.WindowManager]
+	inventory render.Inventory
+	declarer  *declarer[ID]
+}
+
+// Declare declares Tree's locks, gives the task being registered a tree of its own,
+// after every tree given before, and answers Tree bound to it.
+func (Tree[ID]) Declare(access *kernel.Access) Tree[ID] {
+	declaring := access.Read[*declaringState[ID]]()
+	return Tree[ID]{
+		declaring: declaring,
+		manager:   access.Read[*platform.WindowManager](),
+		inventory: render.Inventory{}.Declare(access),
+		declarer:  declaring.Get().addDeclarer(),
+	}
+}
+
+// NewElement declares an empty element, to be set up by its setters.
+func (t Tree[ID]) NewElement() Element[ID] {
+	return t.declarer.elements.NewElement()
+}
+
+// Overlay declares an element whose children each lie at the top left of its content
+// box unless placed or aligned otherwise, a later one over an earlier.
+//
+// Call it directly, as every constructor that takes children: picked into a variable
+// first, as in declare := tree.Overlay, and then called with children, it allocates
+// for them.
+func (t Tree[ID]) Overlay(children ...Element[ID]) Element[ID] {
+	return t.declarer.elements.Overlay(children...)
+}
+
+// Horizontal declares an element that places its children from left to right.
+func (t Tree[ID]) Horizontal(children ...Element[ID]) Element[ID] {
+	return t.declarer.elements.Horizontal(children...)
+}
+
+// Vertical declares an element that places its children from top to bottom.
+func (t Tree[ID]) Vertical(children ...Element[ID]) Element[ID] {
+	return t.declarer.elements.Vertical(children...)
+}
+
+// Grid declares an element that places each child in a cell of its columns and rows.
+func (t Tree[ID]) Grid(children ...Element[ID]) Element[ID] {
+	return t.declarer.elements.Grid(children...)
+}
+
+// Spacer declares an element that holds room among its siblings, stretching on both
+// axes.
+func (t Tree[ID]) Spacer() Element[ID] {
+	return t.declarer.elements.Spacer()
+}
+
+// Visual declares an element that shows visual with params, as Element.Visual sets
+// them on one declared otherwise.
+//
+// params are read at every frame that draws the element, and nothing they point to is
+// copied, so none of that may be changed in place until a later update's declaration
+// has been laid out in its stead. A visual that is a value with fields of its own
+// allocates each time it is given: what differs between elements belongs in params.
+func (t Tree[ID]) Visual[P any](visual Visual[P], params P) Element[ID] {
+	return t.declarer.elements.Visual(visual, params)
+}
+
+// ColorPanel declares an element filled with a colour, white where params name none.
+// It is as large as it is set to be, stretched or placed.
+func (t Tree[ID]) ColorPanel(params ColorParams) Element[ID] {
+	return t.Visual(Color(params))
+}
+
+// Add adds roots on layer, a canvas layer, from which Element.Layer counts. Each is
+// placed on the screen of the tree's camera, as an overlay places a child. A root
+// takes its one place, as a child does, and the zero Element is an empty one.
+//
+// What the trees without a camera of their own draw is seen through ui's default
+// camera, which takes every layer from the lowest of theirs on upward, so a game
+// that draws on canvas itself gives the interface layers above its own.
+func (t Tree[ID]) Add(layer int32, roots ...Element[ID]) {
+	if t.checkDeclaring() {
+		t.declarer.elements.Add(layer, roots...)
+	}
+}
+
+// SetCamera sets the camera the tree is seen through this update, in place of ui's
+// default one: what it shows is the screen the roots are placed on, as large as its
+// window or texture is when the tree is laid out. A tree given none in an update is
+// seen through the default one in it, and one given a second is seen through that.
+//
+// ui sets the camera in each frame as it is written, its layers and order included,
+// once for all the trees it is given to, so a game does not set it too: that draws
+// its entries twice. As on any canvas camera, no layers means every layer, less those
+// another claims, so cameras that split the screen take layers apart. An element on a
+// layer the camera does not take is not drawn, and reported as
+// ReportKindLayerNotTaken.
+//
+// A camera that is turned, mirrored, or shows different pixels to a unit on X and Y
+// is reported once, as ReportKindCameraUneven, and the trees it is given to are laid
+// out at the X scale in floating point. A sample count other than 0, 1 and 4 panics, as it
+// does in canvas.
+func (t Tree[ID]) SetCamera(camera canvas.Camera) {
+	if camera.SampleCount > 1 && camera.SampleCount != 4 {
+		panic(fmt.Sprintf("ui: a camera's SampleCount is 0, 1 or 4, not %d", camera.SampleCount))
+	}
+	if !t.checkDeclaring() {
+		return
+	}
+	t.declarer.camera = m.Some(camera)
+	t.declarer.setPixels(findScreenView(camera, t.manager.Get(), t.inventory))
+}
+
+// Measure answers the size element would have as a root on a screen of available's
+// size, in the screen's units, its visuals and everything inside it counted. It places
+// nothing and takes no element's one place, so what is measured can be added or given
+// to a parent afterwards. As an update declares, it goes by the pixels of the camera
+// the tree was given before the call, or else the default camera's, and between
+// updates by those the tree was last laid out by. The zero Element measures nothing.
+func (t Tree[ID]) Measure(element Element[ID], available m.Vec2) m.Vec2 {
+	return t.declarer.elements.Measure(element, available, Measurer{})
+}
+
+// checkDeclaring answers whether an update is declaring, reporting once for the tree
+// where none is.
+func (t Tree[ID]) checkDeclaring() bool {
+	declaring := t.declaring.Get()
+	if !declaring.isDeclaring {
+		declaring.reporter.reportOnce(t.declarer.outsideEvent)
+	}
+	return declaring.isDeclaring
+}

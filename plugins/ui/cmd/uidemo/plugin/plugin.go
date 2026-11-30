@@ -1,0 +1,87 @@
+// Package plugin is cmd/uidemo's own plugin, listed after ui: on each update it pumps
+// platform and processes input before ui, and declares the screen its Config names; it
+// closes the window when asked to, and quits once it has closed.
+package plugin
+
+import (
+	"fmt"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/ui"
+)
+
+// PluginName is the plugin's name.
+const PluginName kernel.PluginName = "uidemo"
+
+// Config is the plugin's part of the kernel's config, under PluginName.
+type Config struct {
+	// Supervisor is quit once a window has closed; nil quits nothing.
+	Supervisor *kernel.Supervisor
+	// Screen names the screen shown, the first where it is empty. Init fails where
+	// no screen has the name, listing those there are.
+	Screen string
+}
+
+// Plugin is the command's plugin: it declares the screen Config names.
+type Plugin struct{}
+
+// NewPlugin returns the plugin.
+func NewPlugin() *Plugin { return &Plugin{} }
+
+// Name returns PluginName.
+func (*Plugin) Name() kernel.PluginName { return PluginName }
+
+// Dependencies names platform and input, whose tasks the plugin schedules, and ui,
+// whose Tree it takes.
+func (*Plugin) Dependencies() []kernel.PluginName {
+	return []kernel.PluginName{platform.PluginName, input.PluginName, ui.PluginName}
+}
+
+// Init installs the screen shown and Handlers, and subscribes to
+// metronome.UpdateEvent, ordered before ui's handler of it, ui.DeclareEvent,
+// platform.CloseRequestedEvent and platform.WindowClosedEvent.
+func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
+	demoConfig := kernel.PluginConfigOrDefault[Config](config)
+	shown, ok := findScreen(demoConfig.Screen)
+	if !ok {
+		return fmt.Errorf("uidemo: no screen is named %q: there are %v", demoConfig.Screen, listScreenNames())
+	}
+	configurator.InitResource(&shown)
+	platformTasks, _ := configurator.Resource[platform.Tasks]()
+	inputTasks, _ := configurator.Resource[input.Tasks]()
+	processEvents := platformTasks.ProcessEvents
+	processInput := inputTasks.ProcessInput
+	declareTask := configurator.RegisterTask2(declare)
+	closeWindowTask := configurator.RegisterTask1(closeWindow)
+	supervisor := demoConfig.Supervisor
+	handlers := Handlers{
+		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+			return update(ex, in, event, processEvents, processInput)
+		}),
+		Declare: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+			return declareOnEvent(ex, in, event, declareTask)
+		}),
+		CloseWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
+			return closeWindowOnRequest(ex, in, event, closeWindowTask)
+		}),
+		Quit: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
+			return quit(in, event, supervisor)
+		}),
+	}
+	uiHandlers, _ := configurator.Resource[ui.Handlers]()
+	configurator.OrderSubscriptions(handlers.Update, uiHandlers.Update)
+	configurator.InitResource(handlers)
+	return nil
+}
+
+// Start does nothing.
+func (*Plugin) Start(*kernel.Kernel) error { return nil }
+
+// Stop does nothing.
+func (*Plugin) Stop(*kernel.Kernel) error { return nil }
+
+// Destroy does nothing.
+func (*Plugin) Destroy() error { return nil }

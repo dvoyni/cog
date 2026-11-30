@@ -20,9 +20,9 @@ const defaultElementCount = 1024
 const visualChunkLength = 64
 
 // Tree holds the elements one declarer makes, with those among them it adds to
-// the screen as roots, and lays them out. Its constructors answer the elements,
-// which are preallocated and handed out again after each Reset, so declaring
-// and laying out an unchanged screen allocates nothing.
+// the screen as roots, lays them out and draws them. Its constructors answer the
+// elements, which are preallocated and handed out again after each Reset, so
+// declaring, laying out and drawing an unchanged screen allocates nothing.
 //
 // I is the game's own ID type. M is what visuals measure with, D what they draw
 // with, and T the material they are painted by: the library only hands them on.
@@ -60,8 +60,11 @@ type Tree[I comparable, M, D, T any] struct {
 	// isMeasuringUnwrapped is whether the heights being measured are those with
 	// nothing wrapped, which a wrapping vertical breaks its columns by.
 	isMeasuringUnwrapped bool
-	// declarationNumber counts the Resets, to refuse an Element of before one.
+	// declarationNumber counts the Resets and the declarations ended, to refuse an
+	// Element of before one.
 	declarationNumber uint64
+	// declarationEnded is whether EndDeclaration was called since the last Reset.
+	declarationEnded bool
 }
 
 // NewTree answers a tree with room for elementCount elements, zero meaning
@@ -179,7 +182,7 @@ func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
 
 // Visual declares an element that shows visual with params, as Element.Visual
 // sets them on one declared otherwise.
-func (tree *Tree[I, M, D, T]) Visual[P any](visual Visual[M, P], params P) Element[I, M, D, T] {
+func (tree *Tree[I, M, D, T]) Visual[P any](visual Visual[M, D, T, P], params P) Element[I, M, D, T] {
 	return tree.NewElement().Visual(visual, params)
 }
 
@@ -203,6 +206,7 @@ func (tree *Tree[I, M, D, T]) Add(layer int32, roots ...Element[I, M, D, T]) {
 // used.
 func (tree *Tree[I, M, D, T]) Reset() {
 	tree.declarationNumber++
+	tree.declarationEnded = false
 	for _, chunk := range tree.elementChunks {
 		used := chunk[:min(tree.declaredCount, elementChunkLength)]
 		clear(used)
@@ -217,6 +221,15 @@ func (tree *Tree[I, M, D, T]) Reset() {
 	}
 	tree.roots = tree.roots[:0]
 	tree.drawnElements = tree.drawnElements[:0]
+}
+
+// EndDeclaration leaves the tree as it was declared and laid out, to be drawn and
+// asked about while the next declaration goes on in another tree: every Element
+// declared before it panics when used, as after a Reset, and so does a
+// constructor until the next one.
+func (tree *Tree[I, M, D, T]) EndDeclaration() {
+	tree.declarationNumber++
+	tree.declarationEnded = true
 }
 
 // SetPixelsPerUnit sets how many framebuffer pixels a unit of the screen is, 1.5
@@ -293,6 +306,55 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
 	// to sort again.
 	if !slices.IsSortedFunc(tree.drawnElements, compareLayers) {
 		slices.SortStableFunc(tree.drawnElements, compareLayers)
+	}
+}
+
+// AppendVisualLayers appends to layers those the last LayOut found elements with a
+// visual on, each once and the lowest first, and answers it. It counts an element cut
+// to nothing too, so that the layers stay as they are while content moves out of
+// sight.
+func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
+	appendedStart := len(layers)
+	for _, declared := range tree.drawnElements {
+		isAppended := len(layers) > appendedStart && layers[len(layers)-1] == declared.layer
+		if declared.visual != nil && !isAppended {
+			layers = append(layers, declared.layer)
+		}
+	}
+	return layers
+}
+
+// Draw has the visual of each element the last LayOut reached draw it, in the
+// order DrawOrder numbers them by. An element with no visual draws nothing, and
+// neither does one cut to nothing.
+//
+// place answers what an element is drawn with, on its layer and cut to its clip, or
+// false to draw nothing of it. It is called for each element, right before its visual
+// draws.
+//
+// Drawing changes nothing of the tree, so a tree can be drawn again and again,
+// after EndDeclaration too.
+func (tree *Tree[I, M, D, T]) Draw(place func(element DrawnElement[T]) (D, bool)) {
+	for _, declared := range tree.drawnElements {
+		if declared.visual == nil {
+			continue
+		}
+		clip := declared.clip
+		if cut, ok := clip.Get(); ok {
+			if cut.Width <= 0 || cut.Height <= 0 {
+				continue
+			}
+			clip = m.Some(tree.scaleToUnits(cut))
+		}
+		element := DrawnElement[T]{
+			Box:        tree.scaleToUnits(declared.box()),
+			ContentBox: tree.scaleToUnits(declared.contentBox()),
+			Layer:      declared.layer,
+			Clip:       clip,
+		}
+		if drawing, ok := place(element); ok {
+			declared.visual.draw(drawing, element)
+		}
 	}
 }
 
@@ -411,8 +473,11 @@ func (tree *Tree[I, M, D, T]) scaleToUnits(rect m.Rect) m.Rect {
 }
 
 // declare takes the next element, adding a chunk when those there are, are
-// full.
+// full. It panics once the declaration has ended.
 func (tree *Tree[I, M, D, T]) declare(childLayout Layout) Element[I, M, D, T] {
+	if tree.declarationEnded {
+		panic("ui: an element was declared in a tree whose declaration has ended: Reset it first")
+	}
 	chunkIndex := tree.declaredCount / elementChunkLength
 	if chunkIndex == len(tree.elementChunks) {
 		tree.elementChunks = append(tree.elementChunks, new([elementChunkLength]declaredElement[I, M, D, T]))
@@ -456,13 +521,15 @@ func (tree *Tree[I, M, D, T]) requireOwn(reference Element[I, M, D, T]) *declare
 }
 
 // storeVisual keeps visual with params until the next Reset.
-func (tree *Tree[I, M, D, T]) storeVisual[P any](visual Visual[M, P], params P) elementVisual[M] {
+func (tree *Tree[I, M, D, T]) storeVisual[P any](
+	visual Visual[M, D, T, P], params P,
+) elementVisual[M, D, T] {
 	for _, existing := range tree.visualStores {
-		if store, ok := existing.(*visualStore[M, P]); ok {
+		if store, ok := existing.(*visualStore[M, D, T, P]); ok {
 			return store.put(visual, params)
 		}
 	}
-	store := &visualStore[M, P]{}
+	store := &visualStore[M, D, T, P]{}
 	tree.visualStores = append(tree.visualStores, store)
 	return store.put(visual, params)
 }
@@ -474,17 +541,19 @@ type clearableStore interface {
 
 // visualStore holds the visuals bound to params of one type, in chunks that
 // never move, so the elements' pointers into them stay good as it grows.
-type visualStore[M, P any] struct {
-	boundVisualChunks []*[visualChunkLength]boundVisual[M, P]
+type visualStore[M, D, T, P any] struct {
+	boundVisualChunks []*[visualChunkLength]boundVisual[M, D, T, P]
 	usedCount         int
 }
 
 // put keeps visual with params in the next place, adding a chunk when those there
 // are, are full.
-func (store *visualStore[M, P]) put(visual Visual[M, P], params P) *boundVisual[M, P] {
+func (store *visualStore[M, D, T, P]) put(
+	visual Visual[M, D, T, P], params P,
+) *boundVisual[M, D, T, P] {
 	chunkIndex := store.usedCount / visualChunkLength
 	if chunkIndex == len(store.boundVisualChunks) {
-		store.boundVisualChunks = append(store.boundVisualChunks, new([visualChunkLength]boundVisual[M, P]))
+		store.boundVisualChunks = append(store.boundVisualChunks, new([visualChunkLength]boundVisual[M, D, T, P]))
 	}
 	place := &store.boundVisualChunks[chunkIndex][store.usedCount%visualChunkLength]
 	store.usedCount++
@@ -494,7 +563,7 @@ func (store *visualStore[M, P]) put(visual Visual[M, P], params P) *boundVisual[
 }
 
 // clear lets go of the visuals and params it holds, whose places are free again.
-func (store *visualStore[M, P]) clear() {
+func (store *visualStore[M, D, T, P]) clear() {
 	for _, chunk := range store.boundVisualChunks {
 		used := chunk[:min(store.usedCount, visualChunkLength)]
 		clear(used)

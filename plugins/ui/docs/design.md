@@ -16,7 +16,6 @@ and places them by edges and pivots and out of layout, from
 [ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011),
 and sizes them by their visuals, wrapped text and aspect ratios, from
 [ui: measured visuals, wrapped text and aspect](https://github.com/dvoyni/cog/issues/1010),
-its visuals measured and not yet drawn,
 and lays out grids with their columns or rows set, from
 [ui: a grid with columns or rows set](https://github.com/dvoyni/cog/issues/1014),
 and floats, layers and clips them and puts them on whole pixels, from
@@ -26,7 +25,11 @@ and wraps horizontals and verticals, from
 and lets a grid with neither choose its shape, from
 [ui: a grid choosing its own shape](https://github.com/dvoyni/cog/issues/1015),
 all of it checked over random trees and benchmarked, from
-[ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016);
+[ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016).
+[`plugins/ui`](../README.md) declares them on the kernel, draws them and runs them in a
+test, with colour panels as its one visual, from
+[ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017):
+of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
@@ -175,12 +178,13 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 [ui on the kernel](https://github.com/dvoyni/cog/issues/984)
 
 - **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update. `NewTree` takes how many a tree starts with, zero meaning 1024, and a tree grows past that; the library's zero `Tree` starts with none. `Reset` lets go of the IDs, visuals and params of what it takes back.
-- **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics, as do putting it inside itself and giving it to another tree) and it lives one update (using it later panics).
+- **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics, as do putting it inside itself and giving it to another tree) and it lives one update (using it later panics). The library's `EndDeclaration` ends that life without taking the elements back, so a tree laid out is drawn while the next is declared into another: from then a constructor panics too, until `Reset`.
 - **Constructors are calls on the tree:** `Horizontal`, `Vertical`, `Overlay`, `Grid`, `Spacer`, `NewElement`, `Button`, `TextField`, `Visual`, and one per built-in visual. `WithFloating` stays a function of two elements.
 - **The zero `Element`** is accepted by `Children` and `tree.Add` as an empty element, for conditional composition and grid placeholders. It has its place among its siblings, and so its gap, as v1's did. A setter on it panics: use `NewElement`.
 - **The ID is the game's own `comparable` type,** a type parameter: `ui.NewPlugin[GameID]()`. An element without an ID is marked so, and the type's zero value is an ID like any other. Matching is `==`. ui never makes one.
 - **`ui.Tree[ID]` is a task parameter,** one for each declaring task, as a `canvas.CommandList` is, so declarers never wait for each other. Trees merge in the order their tasks were registered: within a layer a later one is on top.
-- `tree.Add(layer, roots...)` adds roots on a canvas layer, only on `ui.DeclareEvent`. `tree.SetCamera(camera)` gives the tree a camera. `tree.Measure(element, available)` works in any task that takes a tree.
+- `tree.Add(layer, roots...)` adds roots on a canvas layer, and `tree.SetCamera(camera)` gives the tree a camera for the update, both only on `ui.DeclareEvent`, and refused and reported elsewhere. `tree.Measure(element, available)` works in any task that takes a tree, by the pixels of the camera given before it, or else of the default one, and between updates by those of the last layout.
+- **One tree is for one job at a time:** a tree is not safe for concurrent use, so a task scheduled twice in an update orders its jobs.
 - Text a game formats each frame is the game's own cost, outside "allocates nothing". Documented on the calls: a constructor picked into a variable and then called, and a visual with state of its own passed by value, each bring an allocation back.
 
 ### The update and the frame
@@ -196,6 +200,7 @@ One handler on metronome's `UpdateEvent`, in turn:
 
 - **Both events carry `Ready`,** as `canvas.FrameEvent` does: for `ui.ReactEvent` the job that applied input, for `ui.DeclareEvent` the job that everything joined to the first has ended by. A handler schedules its tasks after `Ready` and returns `ex.Join(in, own)`, with no ordering among the handlers, so declarers run beside each other. What is not joined is not waited for: a root added once layout has begun is reported.
 - `canvas.FrameEvent` draws the last tree laid out, however many frames pass before the next update.
+- **What the locks keep apart:** a task with a tree locks what is being declared for read, and the jobs that open the trees and lay them out for write, so no tree is laid out while its job runs. `ui.Interactions` holds what is drawn: layout writes it, and drawing reads it as the game does, so declaring and drawing never wait for each other.
 - ui collects input's events as they arrive and takes them all at its next update, so none is lost.
 - ui keeps two sets of elements: the one being declared and the one being drawn.
 - Params are read at every drawn frame, so nothing they point to may be changed in place until the next tree replaces them. ui copies nothing behind a pointer.
@@ -374,7 +379,8 @@ leaving it after them.
 - A visual is stateless, takes typed params and needs no registration: `Visual(visual, params)`, on the tree to make an element and on an element to set its own.
 - **Required:** `DefaultSize` and `Draw`. **Optional:** `MinimumSize` (zero if absent), `HeightForWidth` (wrapping text needs it) and `Baseline`, told the width as well as the height.
 - An optional method whose parameters or results differ is not that method: the visual is measured without it, so a game asserts the interface where it declares the visual.
-- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials.
+- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials, all but the list in one `DrawnElement`, so that one more thing told changes no visual.
+- **The library's `Draw`** goes through the elements with a visual in drawing order, and asks its caller for what each draws with, given the same `DrawnElement`, with its layer and clip, or to draw nothing of it. An element cut to nothing is not asked about.
 - The narrowed list's layer and order win over an entry's own, so a visual draws in the order of its calls and cannot jump above other elements: for that it uses a child element with its own `Layer`. An entry's own clip narrows the element's further.
 - An element's size is its visual's or its children's, whichever is larger, plus padding, so the visual's three size calls speak of the content box.
 - **Labels and images draw in the content box;** nine-slices and colour panels cover the whole box, being backgrounds. A game's own visual is given both and chooses.
@@ -533,10 +539,11 @@ and the time passed; the plugin makes them from input.
 [canvas](https://github.com/dvoyni/cog/issues/992)
 
 - **A root's layer is a canvas layer,** numbered as the game's own entries are: `tree.Add(layer, …)` draws on `layer`, and `Layer(n)` counts from there. ui has no setting for layers. Which an interface uses, and how many, is the game's, so this replaces the band of layers ui on the kernel gave each camera: `Add(0, …)` shares layer 0 with whatever else records there.
-- **The default camera,** for the trees given none: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera. It takes every canvas layer from the lowest those trees draw on upward, claiming them, so a game's camera that names no layers leaves them to it, and is drawn after every other camera. It takes the layers above too, so that a game's own entry between two of ui's does not change cameras as a window opens over it.
+- **The default camera,** for the trees given none: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera, at the highest order but the one render keeps for itself. It takes every canvas layer from the lowest those trees draw on upward, claiming them, so a game's camera that names no layers leaves them to it, and is drawn after every other camera. It takes the layers above too, so that a game's own entry between two of ui's does not change cameras as a window opens over it. The lowest layer is that of an element with a visual, so a container holding others on a layer of the game's claims none of it. No half-open range reaches the last layer, `math.MaxInt32`, so an element there is on a layer its camera does not take.
+- **An element on a layer its tree's camera does not take** is reported and not drawn, so that no other camera shows it at the wrong place. Of the cameras that may claim a layer from one that names none, ui knows its own alone.
 - **A tree gives another with `SetCamera`,** one a tree; trees giving the same camera share it. ui uses it as the game wrote it, its layers and order included, and writes nothing into it. As on any canvas camera, no layers means every layer, less those another claims, so cameras that split the screen take separate ones. A camera given to a tree and set by the game too draws the entries twice. A game that draws over its interface in other units gives ui a camera of the game's own and orders the two.
-- **A camera that is turned, or shows different pixels to a unit on X and Y,** is reported once, and its trees are laid out at the X scale in floating point.
-- A camera's view is the screen: where roots are placed, what `StayOnScreen` clamps into and what `IgnoreClip` resets to.
+- **A camera that is turned, or shows different pixels to a unit on X and Y,** is reported once, and its trees are laid out at the X scale in floating point. So is a mirrored one.
+- A camera's view is the screen: where roots are placed, what `StayOnScreen` clamps into and what `IgnoreClip` resets to. It is of the window's or the texture's size as the tree is laid out. The main window is the first that platform's window state knows open, in the order they were opened, as canvas's is. With no window, one of no size or a texture render does not hold, the screen has no size and the tree is not drawn; a camera the game gave is set all the same, for canvas to clear with or report.
 - ui's layers must not be in canvas's `RegroupedLayers`.
 
 ### Inspection
