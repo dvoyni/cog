@@ -131,5 +131,10 @@
 // Applying input to, declaring, laying out and drawing an unchanged screen allocates
 // nothing.
 //
+// Inspect writes a tree down as it is, what each element was declared as beside what
+// layout made of it, as a value whose String is an indented tree for an agent to log:
+//
+//	log.Print(tree.Inspect(nil))
+//
 // So far the pointer is pressed and released alone: the rest of the design is not built.
 package ui

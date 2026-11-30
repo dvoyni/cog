@@ -107,6 +107,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	setsTextMaterial bool
 	// attached is whether it is a child or a root, which it may be only once.
 	attached bool
+	// setsStretch and setsShrink are whether the author set the weights along an axis,
+	// which Inspect tells from what they are unless set. They are kept apart from the
+	// weights so that the element stays small.
+	setsStretch [2]bool
+	setsShrink  [2]bool
 	// laidOut is whether a layout has reached the element since it was declared,
 	// which an earlier one than the last may have, when its grid had a cell for it.
 	laidOut bool
@@ -126,7 +131,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// alignment is the element's own across its parent, and childrenAlignment
 	// the one it gives its children.
 	alignment         [2]m.Maybe[Alignment]
-	childrenAlignment [2]Alignment
+	childrenAlignment [2]m.Maybe[Alignment]
 	// placement is the edges and pivots set on the element, indexed by axis.
 	placement [2]authoredPlacement
 
@@ -141,13 +146,15 @@ type declaredElement[I comparable, M, D, T any] struct {
 	minimumSize [2]float32
 	// unlimitedSize is exactSize as it was before a minimum or a maximum held it.
 	unlimitedSize [2]float32
-	// contentMinimumSize is the least what the element holds lets it be, with
-	// its padding.
+	// contentSize is what the element holds asks for, with its padding, whatever was
+	// set on it, and contentMinimumSize the least that lets it be.
+	contentSize        [2]float32
 	contentMinimumSize [2]float32
 	// visual is what the element shows, nil where it shows nothing.
 	visual elementVisual[M, D, T]
 	// visualSize and visualMinimumSize are what the visual answered DefaultSize
-	// and MinimumSize with, as it answered them, in units.
+	// and MinimumSize with, as it answered them, in units, the height it answered for
+	// its width taking the place of the minimum one.
 	visualSize        [2]float32
 	visualMinimumSize [2]float32
 	// aspectRatio is the width over height the author set, zero where none is.
@@ -521,7 +528,7 @@ func (declared *declaredElement[I, M, D, T]) sizesGivenAcross(axis axis) (size, 
 func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignment {
 	alignment, ok := declared.alignment[axis].Get()
 	if !ok && declared.parent != nil {
-		alignment = declared.parent.childrenAlignment[axis]
+		alignment = declared.parent.childrenAlignment[axis].Or(AlignStart)
 	}
 	switch alignment {
 	case AlignSpaceBetween:
@@ -717,6 +724,7 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	contentSize = max(contentSize, visualSize)
 	contentMinimumSize = max(contentMinimumSize, visualMinimumSize)
 	contentSize = max(contentSize, 0) + start + end
+	declared.contentSize[axis] = contentSize
 	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
 
 	authored := declared.authoredSize(axis, declared.containingSize[axis])
@@ -1010,6 +1018,8 @@ func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, m
 	minimumSize = declared.visualMinimumSize[axis]
 	if axis == axisY && !declared.tree.isMeasuringUnwrapped {
 		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, declared.measuredWidth()); ok {
+			// Nothing asks for the minimum it replaces again: an inspection tells it.
+			declared.visualMinimumSize[axisY] = height
 			size = height
 			minimumSize = height
 		}
@@ -1211,7 +1221,7 @@ func (declared *declaredElement[I, M, D, T]) fillLineItem(item *lineItem, axis a
 		size = declared.unlimitedSize[axis]
 	}
 	stretchWeight := declared.stretchWeight[axis]
-	if stretchWeight <= 0 && declared.parent.childrenAlignment[axis] == AlignStretch && !authored.Present() {
+	if stretchWeight <= 0 && declared.parent.childrenAlignment[axis].Or(AlignStart) == AlignStretch && !authored.Present() {
 		stretchWeight = 1
 	}
 	item.size = float64(m.Clamp(authored.Or(size), minimumSize, maximumSize))
@@ -1419,7 +1429,7 @@ func (declared *declaredElement[I, M, D, T]) placeLine(
 	}
 	usedRoom += float64(gap) * float64(max(childCount-1, 0))
 	freeRoom := max(float32(float64(room)-usedRoom), 0)
-	leadingRoom, roomBetween := declared.childrenAlignment[axis].spreadRoom(freeRoom, childCount)
+	leadingRoom, roomBetween := declared.childrenAlignment[axis].Or(AlignStart).spreadRoom(freeRoom, childCount)
 
 	position := start
 	index := 0

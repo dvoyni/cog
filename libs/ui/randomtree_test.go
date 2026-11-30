@@ -426,6 +426,10 @@ func (random *randomTree) declareContainer(index int, layout ui.Layout) element 
 	noted := &random.elements[index]
 	noted.isContainer = true
 	noted.layout = layout
+	if layout == ui.LayoutVertical && random.drawChance(4) {
+		noted.childrenAlignmentY = ui.AlignCenter
+		return random.setStrips(random.tree.Button(gameID(index)))
+	}
 	declaredLayout := layout
 	if random.drawChance(4) {
 		declaredLayout = random.makeLayout()

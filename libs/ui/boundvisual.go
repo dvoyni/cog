@@ -1,6 +1,11 @@
 package ui
 
-import "github.com/dvoyni/cog/libs/m"
+import (
+	"reflect"
+	"slices"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // elementVisual is an element's visual with its params bound, which is how an
 // element keeps one whatever the type of its params.
@@ -14,6 +19,11 @@ type elementVisual[M, D, T any] interface {
 	baseline(measurer M, width, height float32) (float32, bool)
 	// draw draws with the params of the states element is in.
 	draw(drawing D, element DrawnElement[M, T])
+	// findTypeNames answers the names of the types of the visual and of its params.
+	findTypeNames() (visualType, paramsType string)
+	// findParamsStates answers the states params were given for, in the order they were
+	// given.
+	findParamsStates() []VisualStateFlags
 }
 
 // boundVisual is a Visual and the params of one element.
@@ -52,6 +62,19 @@ func (bound *boundVisual[M, D, T, P]) baseline(measurer M, width, height float32
 
 func (bound *boundVisual[M, D, T, P]) draw(drawing D, element DrawnElement[M, T]) {
 	bound.visual.Draw(drawing, element, *bound.findParams(element.VisualStates))
+}
+
+func (bound *boundVisual[M, D, T, P]) findTypeNames() (visualType, paramsType string) {
+	return reflect.TypeOf(bound.visual).String(), reflect.TypeFor[P]().String()
+}
+
+func (bound *boundVisual[M, D, T, P]) findParamsStates() []VisualStateFlags {
+	var paramsStates []VisualStateFlags
+	for given := bound.lastStateParams; given != nil; given = given.earlier {
+		paramsStates = append(paramsStates, given.states)
+	}
+	slices.Reverse(paramsStates)
+	return paramsStates
 }
 
 // findParams answers the params the visual draws with in states: those given last for

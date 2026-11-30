@@ -25,7 +25,9 @@ and wraps horizontals and verticals, from
 and lets a grid with neither choose its shape, from
 [ui: a grid choosing its own shape](https://github.com/dvoyni/cog/issues/1015),
 all of it checked over random trees and benchmarked, from
-[ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016).
+[ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016),
+and writes a laid-out tree down, from
+[ui: writing down a laid-out tree](https://github.com/dvoyni/cog/issues/1038).
 [`plugins/ui`](../README.md) declares them on the kernel, draws them and runs them in a
 test, with colour panels, from
 [ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017),
@@ -566,6 +568,12 @@ and the time passed; the plugin makes them from input.
 - `RequestInspection` asks. ui writes down the trees drawn in the next frame, asks canvas to inspect that same frame, and publishes `ui.InspectedEvent`, during whose jobs `ReadInspection` answers a `ui.Inspection[ID]` with canvas's beside it, which holds render's.
 - Each tree: camera, screen, window, pixels per unit, the update it was laid out in. Each element: rectangle, content box, clip, layer, draw order, active, visual state and type, ID, every declared property, the sizes the passes found, its rectangle in window points, its canvas entries, and a scroll area's position and content size. And ui's reports.
 - A Go value whose `String` writes an indented tree. `libs/ui` writes the tree's part; the plugin adds camera, window and canvas.
+- **The library's part** is `tree.Inspect(reports)`, which answers an `InspectedTree[ID, Material]`: the screen and its pixels per unit, the reports its caller hands it, and the elements in the tree's order in one flat list, each with its parent's index and its depth. The plugin adds to it by its own element type beside each, and writes each with the element's own `String`.
+- **What was declared** is a field for each setter, absent where it was not called, so a weight of zero is told from none, and is written as the setter's call. Of the visual and its params only the types are named, and of `StateParams` the states.
+- **The sizes** are what the visual, the content and the author asked for, what the parent was sized with and the least of each, and what was known before layout. They are in the screen's units, as everything is. Where a visual's height depends on its width, its least height is the one at the width it got.
+- **Active** is an element the last layout reached, by the list it made to draw. One that is not has no rectangle or sizes, even where an earlier layout gave it some.
+- **An element neither a root nor inside one** is not written down.
+- The library writes a tree down only when asked to. All one not inspected costs is what a layout would otherwise let go of: the size the content asks for, the height a visual has at its width, and whether a weight was set.
 - A frame not inspected pays one check.
 
 ### Mistakes

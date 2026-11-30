@@ -1,6 +1,10 @@
 package ui
 
-import "math/bits"
+import (
+	"fmt"
+	"math/bits"
+	"strings"
+)
 
 // VisualStateFlags are conditions an element is in that can change its look, never
 // its size. An element is in those its parent is in, unless WithFloating hung it, as
@@ -38,4 +42,27 @@ const (
 // and zero where there is none.
 func (states VisualStateFlags) findHighest() int {
 	return bits.Len32(uint32(states))
+}
+
+// describe answers the names of the states, the lowest first, a game's own by their
+// place among those it may define, counted from 0.
+func (states VisualStateFlags) describe() string {
+	switch states {
+	case 0:
+		return "none"
+	case ^VisualStateFlags(0):
+		return "all"
+	}
+	names := [...]string{"disabled", "active", "focused", "hovered", "pressed", "editing"}
+	var described []string
+	for index := range states.findHighest() {
+		switch {
+		case states&(1<<index) == 0:
+		case index < len(names):
+			described = append(described, names[index])
+		default:
+			described = append(described, fmt.Sprintf("user-defined %d", index-len(names)))
+		}
+	}
+	return strings.Join(described, "|")
 }

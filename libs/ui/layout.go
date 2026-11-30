@@ -20,6 +20,16 @@ const (
 	LayoutGrid
 )
 
+// describe answers the name of the constructor of elements that have the layout.
+func (layout Layout) describe() string {
+	return [...]string{
+		LayoutNone:       "overlay",
+		LayoutHorizontal: "horizontal",
+		LayoutVertical:   "vertical",
+		LayoutGrid:       "grid",
+	}[layout]
+}
+
 // requireKnown panics for a value that is none of the constants.
 func (layout Layout) requireKnown() {
 	if layout > LayoutGrid {

@@ -335,7 +335,9 @@ func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, 
 // Where the parent wraps, a horizontal's children split the spare room of their
 // own line, and a vertical's child fills its column, as Wrap says.
 func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().stretchWeight[axisX] = requireFinite("StretchX", weight)
+	declared := element.requireCurrent()
+	declared.stretchWeight[axisX] = requireFinite("StretchX", weight)
+	declared.setsStretch[axisX] = true
 	return element
 }
 
@@ -346,7 +348,9 @@ func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] 
 // there. A horizontal's child with a weight above zero does not sit on its
 // baseline. It does nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().stretchWeight[axisY] = requireFinite("StretchY", weight)
+	declared := element.requireCurrent()
+	declared.stretchWeight[axisY] = requireFinite("StretchY", weight)
+	declared.setsStretch[axisY] = true
 	return element
 }
 
@@ -366,7 +370,9 @@ func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] 
 // Where the parent wraps, a horizontal takes from the children of one line at a
 // time, and a vertical's child is kept within its column, as Wrap says.
 func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().shrinkWeight[axisX] = requireFinite("ShrinkX", weight)
+	declared := element.requireCurrent()
+	declared.shrinkWeight[axisX] = requireFinite("ShrinkX", weight)
+	declared.setsShrink[axisX] = true
 	return element
 }
 
@@ -376,7 +382,9 @@ func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
 // within its cell. A height two opposite edges give is not shrunk, and it does
 // nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) ShrinkY(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().shrinkWeight[axisY] = requireFinite("ShrinkY", weight)
+	declared := element.requireCurrent()
+	declared.shrinkWeight[axisY] = requireFinite("ShrinkY", weight)
+	declared.setsShrink[axisY] = true
 	return element
 }
 
@@ -883,7 +891,7 @@ func (element Element[I, M, D, T]) AlignY(alignment Alignment) Element[I, M, D, 
 func (element Element[I, M, D, T]) ChildrenAlignmentX(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()
-	declared.childrenAlignment[axisX] = alignment
+	declared.childrenAlignment[axisX] = m.Some(alignment)
 	return element
 }
 
@@ -893,7 +901,7 @@ func (element Element[I, M, D, T]) ChildrenAlignmentX(alignment Alignment) Eleme
 func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	alignment.requireKnown()
-	declared.childrenAlignment[axisY] = alignment
+	declared.childrenAlignment[axisY] = m.Some(alignment)
 	return element
 }
 
