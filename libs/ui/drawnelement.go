@@ -15,4 +15,7 @@ type DrawnElement[T any] struct {
 	// where it is, as Tree.Clip says.
 	Layer int32
 	Clip  m.Maybe[m.Rect]
+	// VisualStates are the states the element is in, by which the params it is drawn
+	// with were chosen.
+	VisualStates VisualStateFlags
 }
