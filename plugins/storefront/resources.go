@@ -1,6 +1,34 @@
 package storefront
 
-import "github.com/dvoyni/cog/kernel"
+import (
+	"time"
+
+	"github.com/dvoyni/cog/kernel"
+)
+
+// Tasks is the resource holding every task storefront offers others to
+// schedule, read in a later plugin's Init with
+// configurator.Resource[storefront.Tasks]().
+type Tasks struct {
+	// Pump gives the backend its turn, warning of whatever its Update
+	// answers, and uploads what is pending when Config.StoreInterval has
+	// passed since the last upload it attempted, successful or not. Changes
+	// made inside one interval go up together; the first upload does not
+	// wait for an interval, and a failed one leaves everything pending for
+	// the next. It holds the Storefront's write lock.
+	//
+	// storefront schedules it nowhere. A game schedules it on each update
+	// beat, passing the beat's Delta plus its Lost, since the interval is
+	// measured in the time Pump is given, and joins it into the handler's out
+	// dependency:
+	//
+	//	pumped := ex.Schedule(tasks.Pump, beat.Delta+beat.Lost, unlocked.Handle())
+	//	return beat, ex.Join(in, pumped.Handle())
+	//
+	// A game that never schedules it gives the backend no turn, and uploads
+	// nothing until the kernel is destroyed.
+	Pump *kernel.Task[time.Duration, kernel.NoResult]
+}
 
 // Storefront is the resource of the storefront's reads, under
 // kernel.Read[storefront.Storefront], from any job scheduled from Start on.
@@ -27,13 +55,15 @@ func ElevateStorefront(handle kernel.Write[Storefront]) WriteStorefront {
 // reach the backend on the spot, one at a time under the write lock.
 type WriteStorefront interface {
 	Storefront
-	// UnlockAchievement marks the named achievement earned. Unlocking one
-	// already earned does no harm. It answers nothing: a name the backend
-	// refuses is logged once for that name, as an error, since no caller can
-	// act on it.
+	// UnlockAchievement marks the named achievement earned, to go up with
+	// the next upload Tasks.Pump makes. Unlocking one already earned does no
+	// harm. It answers nothing: a name the backend refuses is logged once for
+	// that name, as an error, since no caller can act on it, and leaves
+	// nothing to upload.
 	UnlockAchievement(name string)
-	// SetStat sets the named stat to value, never adding to it. A name the
-	// backend refuses is logged once for that name, as an error.
+	// SetStat sets the named stat to value, never adding to it, to go up
+	// with the next upload Tasks.Pump makes. A name the backend refuses is
+	// logged once for that name, as an error, and leaves nothing to upload.
 	SetStat(name string, value int32)
 	// ShowTextInput opens the on-screen keyboard beside field, and reports
 	// whether it opened. Most of the time it does not: a desktop player has a

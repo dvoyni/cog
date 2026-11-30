@@ -1,6 +1,7 @@
 package storefront_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -21,10 +22,17 @@ type fakeBackend struct {
 	refusedNames []string
 	// opensTextInput is what ShowTextInput answers.
 	opensTextInput bool
-	// mutex guards callList, every call so far.
-	mutex    sync.Mutex
-	callList []string
+	// updateError is what every Update answers.
+	updateError error
+	// mutex guards callList, every call so far, and failedStoreCount, how
+	// many of the next Store calls fail with errStoreFailed.
+	mutex            sync.Mutex
+	callList         []string
+	failedStoreCount int
 }
+
+// errStoreFailed is what a failing Store of the fake answers.
+var errStoreFailed = errors.New("fake: the upload failed")
 
 func (b *fakeBackend) UnlockAchievement(name string) error {
 	b.record("UnlockAchievement " + name)
@@ -38,7 +46,13 @@ func (b *fakeBackend) SetStat(name string, value int32) error {
 
 func (b *fakeBackend) Store() error {
 	b.record("Store")
-	return nil
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	if b.failedStoreCount == 0 {
+		return nil
+	}
+	b.failedStoreCount--
+	return errStoreFailed
 }
 
 func (b *fakeBackend) Language() string {
@@ -60,7 +74,7 @@ func (b *fakeBackend) HideTextInput() { b.record("HideTextInput") }
 
 func (b *fakeBackend) Update() error {
 	b.record("Update")
-	return nil
+	return b.updateError
 }
 
 func (b *fakeBackend) Close() { b.record("Close") }

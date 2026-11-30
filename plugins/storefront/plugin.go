@@ -21,8 +21,8 @@ type Config struct {
 }
 
 // Plugin is storefront: it declares the BackendSocket a backend binds, and
-// installs the Storefront resource. It publishes nothing and subscribes to
-// nothing.
+// installs Tasks and the Storefront resource. It publishes nothing and
+// subscribes to nothing.
 type Plugin struct{}
 
 // NewPlugin returns storefront.
@@ -36,19 +36,20 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init declares the required BackendSocket, so a kernel no backend binds
-// panics in Spawn, and installs the Storefront resource. A config of another
-// type than *Config, or a negative StoreInterval, is a composition error,
-// and panics.
+// panics in Spawn, and installs the Storefront resource and Tasks, Pump
+// registered and scheduled nowhere. A config of another type than *Config, or
+// a negative StoreInterval, is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
 	if pluginConfig.StoreInterval < 0 {
 		panic(fmt.Sprintf("storefront: Config.StoreInterval is %v, and it may not be negative", pluginConfig.StoreInterval))
 	}
-	configurator.InitResource[Storefront](&boundStorefront{
-		backend:       configurator.DeclareExclusiveSocket[BackendSocket](false),
-		logger:        configurator.Logger(),
-		storeInterval: cmp.Or(pluginConfig.StoreInterval, defaultStoreInterval),
-	})
+	configurator.InitResource[Storefront](newBoundStorefront(
+		configurator.DeclareExclusiveSocket[BackendSocket](false),
+		configurator.Logger(),
+		cmp.Or(pluginConfig.StoreInterval, defaultStoreInterval),
+	))
+	configurator.InitResource(Tasks{Pump: configurator.RegisterTask1(pump)})
 	return nil
 }
 
