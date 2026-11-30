@@ -13,7 +13,7 @@ type focusKeeper[I, W comparable] struct {
 	id     I
 	// earlier is what had focus as the keeper took it, which has it again once the keeper
 	// goes.
-	earlier m.Maybe[focusedElement[I]]
+	earlier m.Maybe[followedElement[I]]
 }
 
 // findInnermostKeeper answers the ID of window's innermost of keepers, absent where it has

@@ -50,7 +50,7 @@ type dialogsState struct {
 
 // react notes what the player did, and opens and closes the dialogs by it.
 func (s *dialogsState) react(interactions ui.Interactions[ElementID]) {
-	s.log.note(interactions)
+	s.log.note(interactions, false)
 	id, hasFocus := interactions.Focused(platform.Window{})
 	s.hasFocus = hasFocus
 	s.focusedName = "nothing"

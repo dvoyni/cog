@@ -10,10 +10,11 @@ through [canvas](../canvas). The layout engine under it is
 [gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state, any element is pressed,
-clicked and dragged, gives the cursor a shape and is scrolled by the game, focus moves and is
-pressed by gamepad, dialogs keep it inside, and a drawn frame is inspected. Hover, scrolling by
-the player, adjustable elements and text fields are [designed](docs/design.md), not yet built.
+are declared, laid out and drawn, with other params for a state, any element is hovered,
+pressed, clicked and dragged, gives the cursor a shape and is scrolled by the game, focus
+moves and is pressed by gamepad, dialogs keep it inside, and a drawn frame is inspected.
+Scrolling by the player, adjustable elements and text fields are
+[designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -36,6 +37,8 @@ the player, adjustable elements and text fields are [designed](docs/design.md), 
 - **Pressed and clicked by ID,** the topmost element taking the pointer in each window,
   through any camera, with no hit test of the game's. A click is handled and shown in the
   same update, and no tap between two updates is lost.
+- **Hovered by ID,** told of as the pointer arrives, stays and leaves, and looking so in the
+  frame that shows it under the pointer, moved there or laid out there.
 - **Scroll areas.** Any element with an ID shows more than fits it, along either axis: it
   grows with its content up to a maximum and then scrolls, and the game moves it, brings what
   is in it into view and reads where it is.

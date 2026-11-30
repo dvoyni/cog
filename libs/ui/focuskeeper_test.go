@@ -135,6 +135,10 @@ func TestADialogsFirstElementIsThatMarkedOrElseTheFirstInTheTree(t *testing.T) {
 		{"one that floats on what is inside", func(tree *tree) element {
 			return declareDialog(tree, 10, ui.WithFloating(declareBox(tree, 11, 10, 10), declareFocusableBox(tree, 12)))
 		}, 12},
+		{"none its grid has no cell for", func(tree *tree) element {
+			return declareDialog(tree, 10,
+				tree.Grid(tree.NewElement(), declareFocusableBox(tree, 11)).Columns(1).Rows(1), declareFocusableBox(tree, 12))
+		}, 12},
 		{"what is inside before itself", func(tree *tree) element {
 			return declareDialog(tree, 10, declareFocusableBox(tree, 11)).Focusable().FocusFirst()
 		}, 11},
@@ -407,7 +411,7 @@ func TestWithNothingToFocusInsideADialogCountsAsFocusedItself(t *testing.T) {
 	// It is pressed as what has focus is, and looks so.
 	player.pressAction(ui.NavigationPress)
 	player.update(trees)
-	player.state.SettleVisualStates(placedTrees{trees})
+	player.state.SettleVisualStates(placedTrees{trees}, nil)
 	dialog := findInspected(t, trees.Tree.Inspect(nil), 30)
 	if want := ui.VisualStateFlagPressed | ui.VisualStateFlagFocused; dialog.VisualStates != want {
 		t.Errorf("the dialog is in states %b", dialog.VisualStates)
@@ -614,6 +618,70 @@ func TestADialogThatIsNotThereKeepsNothing(t *testing.T) {
 	}
 }
 
+// Only what keeps focus has anything inside it, whatever else has its ID.
+func TestAnElementThatSharesADialogsIDHasNothingInsideTheDialog(t *testing.T) {
+	trees := placeMenu(declareFirstDialog, func(tree *tree) element {
+		return tree.Horizontal(declareFocusableBox(tree, 13)).ID(10)
+	})
+	player := newNavigator(t, 1, placeMenu())
+	player.settle(nil, trees)
+
+	player.tap(ui.NavigationDown)
+
+	player.update(trees)
+	player.expectFocused(11)
+}
+
+// It is drawn into a texture from now on.
+func TestADialogThatIsThereNoMoreGivesFocusBack(t *testing.T) {
+	dialog := placeTreeOf(func(tree *tree) []element { return []element{declareFirstDialog(tree).Top(20)} })
+	player := newNavigator(t, 2, placeMenu())
+	player.settle(nil, placeMenu(), dialog)
+	player.expectFocused(11)
+
+	dialog.TakesFocus = false
+	player.settle(nil, placeMenu(), dialog)
+
+	player.expectFocused(2)
+}
+
+func TestATreeDeclaredAnewHasNoneOfTheDialogsItHad(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, declareFirstDialog(tree))
+	tree.LayOut(screen, measurer{})
+	tree.Reset()
+	tree.Add(0, tree.NewElement(), tree.NewElement(), tree.NewElement().ID(10).Children(declareFocusableBox(tree, 11)))
+	tree.LayOut(screen, measurer{})
+	player := newPlayer(t)
+
+	player.settle(nil, placeLaidOutTree(tree, screen, nil))
+
+	player.expectNoFocus()
+}
+
+// The other window's, with the same IDs, appeared later.
+func TestADialogGivesFocusBackInItsOwnWindow(t *testing.T) {
+	menu := placeMenu()
+	one := placeMenu(declareFirstDialog)
+	two := placeMenu(declareFirstDialog, declareSecondDialog)
+	onOther := placeInOtherWindow(placeMenu(declareFirstDialog))
+	player := newNavigator(t, 2, menu)
+	player.settle(nil, one)
+	player.settle(nil, two)
+	player.settle(nil, two, onOther)
+
+	player.settle(player.requestFocus(12), two, onOther)
+	player.expectFocused(21)
+	player.settle(nil, one, onOther)
+	player.expectFocused(12)
+	player.settle(nil, menu, onOther)
+	player.expectFocused(2)
+	player.window = otherWindow
+	player.expectFocused(11)
+	player.settle(nil, menu, placeInOtherWindow(placeMenu()))
+	player.expectNoFocus()
+}
+
 func TestEachWindowHasItsOwnDialogs(t *testing.T) {
 	menu := placeMenu()
 	onOther := placeInOtherWindow(placeMenu(declareFirstDialog))
@@ -756,7 +824,7 @@ func TestADialogThatComesAndGoesAllocatesNothing(t *testing.T) {
 		for _, trees := range screens {
 			player.state.SettleFocus(trees, nil, &settled)
 			player.state.TakeFocus(&settled)
-			player.update(trees...)
+			player.updateAll(trees...)
 		}
 	}
 	for range 3 {

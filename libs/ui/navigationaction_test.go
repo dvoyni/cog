@@ -71,6 +71,7 @@ func TestWhatTheActionPressesLooksPressedUntilItIsReleased(t *testing.T) {
 		)}
 	}
 	player := newNavigator(t, 1, placeTreeOf(declare))
+	player.moveTo(500, 500)
 	drawn := func() []drawingNote {
 		placed := placeTreeOf(declare)
 		player.settleFocus(nil, placed)
@@ -323,9 +324,7 @@ func TestThePointersButtonAndTheActionAreHeldApart(t *testing.T) {
 	player.enter()
 	player.moveTo(15, 5)
 	player.expect(player.update(trees))
-	if shape, _ := player.state.FindCursorShape(placedTrees{trees}, mainWindow); shape != ui.CursorShapePointer {
-		t.Errorf("the cursor's shape is %d", shape)
-	}
+	player.expectCursorShape(m.Some(ui.CursorShapePointer), trees)
 
 	player.click(ui.ButtonLeft, 15, 5)
 	player.expect(player.update(trees),
@@ -346,7 +345,7 @@ func TestAClickByThePointerAndOneByTheActionMakeNoDoubleOne(t *testing.T) {
 	player := newNavigator(t, 1, trees)
 	for range 2 {
 		player.tap(ui.NavigationPress)
-		player.click(ui.ButtonLeft, 5, 5)
+		player.click(ui.ButtonLeft, 1, 1)
 	}
 
 	for _, told := range player.update(trees) {

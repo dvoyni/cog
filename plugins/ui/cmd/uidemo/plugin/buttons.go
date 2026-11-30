@@ -43,7 +43,7 @@ func (s *buttonsState) react(interactions ui.Interactions[ElementID]) {
 			s.clickCounts[interaction.ID-plainButtonID]++
 		}
 	}
-	s.log.note(interactions)
+	s.log.note(interactions, false)
 }
 
 // declareButtons declares a screen of buttons at the left, each counting its clicks, and at

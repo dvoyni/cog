@@ -39,9 +39,6 @@ func (settled *SettledFocus[I, W]) settleKeepers[M, D, T any](trees PlacedTrees[
 				continue
 			}
 			index := slices.IndexFunc(settled.keepers, func(keeper focusKeeper[I, W]) bool {
-				if keeper.window != placed.Window {
-					return false
-				}
 				_, inner := trees.findKeeper(keeper.window, keeper.id)
 				return declared.holds(inner)
 			})
@@ -50,7 +47,7 @@ func (settled *SettledFocus[I, W]) settleKeepers[M, D, T any](trees PlacedTrees[
 			}
 			outside := settled.findFocusOutside(placed.Window, index)
 			keeper := focusKeeper[I, W]{window: placed.Window, id: id, earlier: *outside}
-			*outside = m.Some(makeFocusedElement(placed, declared))
+			*outside = m.Some(makeFollowedElement(placed, declared))
 			settled.keepers = slices.Insert(settled.keepers, index, keeper)
 		}
 	}
@@ -62,7 +59,7 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 	id, ok := request.ID.Get()
 	if !ok {
 		if findWindowFocus(settled.windows, request.Window) != nil {
-			*settled.findFocusOutside(request.Window, 0) = m.Maybe[focusedElement[I]]{}
+			*settled.findFocusOutside(request.Window, 0) = m.Maybe[followedElement[I]]{}
 		}
 		return
 	}
@@ -91,13 +88,13 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 			break
 		}
 	}
-	*settled.findFocusOutside(found.Window, keeperCount) = m.Some(makeFocusedElement(found, declared))
+	*settled.findFocusOutside(found.Window, keeperCount) = m.Some(makeFollowedElement(found, declared))
 }
 
 // findFocusOutside answers what has window's focus outside the keepers from index on: what
 // the window's first of them gives it back to or, where there is none, what has it. It is
 // valid until a keeper or a window is added or removed.
-func (settled *SettledFocus[I, W]) findFocusOutside(window W, index int) *m.Maybe[focusedElement[I]] {
+func (settled *SettledFocus[I, W]) findFocusOutside(window W, index int) *m.Maybe[followedElement[I]] {
 	for ; index < len(settled.keepers); index++ {
 		if keeper := &settled.keepers[index]; keeper.window == window {
 			return &keeper.earlier

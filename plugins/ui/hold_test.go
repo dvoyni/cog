@@ -13,15 +13,11 @@ import (
 	"github.com/dvoyni/cog/plugins/ui/uitest"
 )
 
-// stepKinds runs one update and frame, and answers the kinds of what the update told, in
-// their order.
+// stepKinds runs one update and frame, and answers the kinds of what the update told but for
+// hovering, in their order.
 func stepKinds(h *uitest.Harness[gameID]) []ui.InteractionKind {
 	h.Step()
-	var kinds []ui.InteractionKind
-	for _, interaction := range lastInteractions(h) {
-		kinds = append(kinds, interaction.Kind)
-	}
-	return kinds
+	return findKinds(lastInteractions(h))
 }
 
 // expectKinds fails t unless the next update tells of want alone, as the situation is.
@@ -236,6 +232,7 @@ func TestAHoldWhoseElementIsDisabledIsCancelledAndNotShown(t *testing.T) {
 	expectKinds(t, h, "as it is disabled")
 	expectKinds(t, h, "disabled", ui.InteractionCancel)
 	isDisabled = false
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: 200, Y: 200})
 	h.Step()
 	h.Step()
 	if colors := frameColors(lastFrame(t, h)); !slices.Equal(colors, []m.Color{red}) {

@@ -837,12 +837,11 @@ func (element Element[I, M, D, T]) Draggable() Element[I, M, D, T] {
 // not, but one that lets the pointer through gives it none. An unknown shape panics.
 //
 // An element that holds a button gives the pointer its shape wherever the pointer is, as
-// Interface.FindCursorShape says.
+// Interface.SettleVisualStates says.
 func (element Element[I, M, D, T]) Cursor(shape CursorShape) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	shape.requireKnown()
 	declared.cursor = m.Some(shape)
-	declared.tree.hasCursors = true
 	return element
 }
 
