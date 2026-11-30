@@ -12,6 +12,7 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -260,7 +261,7 @@ func TestFramesWithNoUpdateBetweenThemDrawTheTreeLastLaidOut(t *testing.T) {
 	})
 	h := canvastest.NewHarness(t)
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(20)))
-	h.Spawn(nil, nil, ui.NewPlugin[gameID](), declaring)
+	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), declaring)
 	h.OpenWindow(windowSize)
 
 	for range 9 {

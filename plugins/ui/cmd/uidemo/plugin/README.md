@@ -1,27 +1,30 @@
 # uidemo plugin
 
 `cmd/uidemo`'s own plugin, listed after ui. On each update it runs platform's pump and
-input's `ProcessInput` before ui, and declares the screen its `Config.Screen` names, the
-first where it names none. It closes a window when asked to, and quits
+input's `ProcessInput` before ui, notes what the player did, and declares the screen its
+`Config.Screen` names, the first where it names none. It closes a window when asked to, and quits
 `Config.Supervisor` once one has closed.
 
 Each screen shows one feature and is a function of `ui.Tree` in a file of its own, listed
-in `screen.go`. It is given the demo's own materials too. The pictures are painted in
+in `screen.go`. It is given the demo's own materials and what the player did on the buttons
+screen too. The pictures are painted in
 `pictures.go`, and a material's shader is in `assets/shaders`, its binding declaration
 beside it made with `go generate`.
 
 ## Kernel surface
 
 - **Resources it installs:**
-  - `Handlers`: `Update`, `Declare`, `CloseWindow` and `Quit`, to order handlers around.
-  - a private resource of the screen shown, and one of the demo's own 2D materials.
+  - `Handlers`: `Update`, `React`, `Declare`, `CloseWindow` and `Quit`, to order handlers
+    around.
+  - a private resource of the screen shown, and one of what the screens are declared with:
+    the demo's own 2D materials, and what the player did on the buttons screen.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks` and
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;
-  and ui's, through `ui.Tree`; and canvas's, through `canvas.Assets`, to make its
+  ui's, through `ui.Tree`, and `ui.Interactions`, for read; and canvas's, through `canvas.Assets`, to make its
   materials.
 - **Events it publishes:** none.
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`),
-  `ui.DeclareEvent` (`Handlers.Declare`), `platform.CloseRequestedEvent`
+  `ui.ReactEvent` (`Handlers.React`), `ui.DeclareEvent` (`Handlers.Declare`), `platform.CloseRequestedEvent`
   (`Handlers.CloseWindow`) and `platform.WindowClosedEvent` (`Handlers.Quit`).
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.ReadMountSocket`, for its shaders and its pictures.

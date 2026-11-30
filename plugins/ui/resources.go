@@ -4,7 +4,9 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
 )
 
 // Handlers is the resource holding every event handler ui subscribes, so a plugin
@@ -14,24 +16,52 @@ import (
 //	handlers, _ := configurator.Resource[ui.Handlers]()
 //	configurator.OrderSubscriptions(simulate, handlers.Update)
 type Handlers struct {
-	// Update handles metronome.UpdateEvent: it publishes ReactEvent and then
-	// DeclareEvent, and lays out after both. State that a game's own handler of
+	// Update handles metronome.UpdateEvent: it applies what the player did, publishes
+	// ReactEvent and then DeclareEvent, and lays out after both. State that a game's own handler of
 	// the event computes is declared in the same update only where that handler
 	// is ordered before this one.
 	Update kernel.Sub[metronome.UpdateEvent]
 	// RecordFrame handles canvas.FrameEvent: it draws the trees last laid out.
 	RecordFrame kernel.Sub[canvas.FrameEvent]
+	// CollectKey, CollectPointerEnter and CollectPointerLeave handle input's KeyEvent,
+	// PointerEnterEvent and PointerLeaveEvent, and CollectWindowClose handles
+	// platform.WindowClosedEvent: they keep what each tells for the next update.
+	CollectKey          kernel.Sub[input.KeyEvent]
+	CollectPointerEnter kernel.Sub[input.PointerEnterEvent]
+	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
+	CollectWindowClose  kernel.Sub[platform.WindowClosedEvent]
 }
 
-// Interactions is the resource of what there is to know of the interface last laid
-// out, as the interface of its reads alone: read it under
+// Interactions is the resource of what the player did to the interface and of where it
+// is, as the interface of its reads alone: read it under
 // kernel.Read[ui.Interactions[ID]]. ID is the game's, as NewPlugin was given it.
-// In a job of ReactEvent or DeclareEvent it is what the last update laid out.
+//
+// What the player did is what the update's input did to the interface as the update
+// before laid it out: there from the update's ReactEvent until the next's. It is done to
+// a target, the topmost element under the pointer or the nearest around it that has an
+// ID, as libs/ui's PlacedTrees.FindTarget says.
 type Interactions[ID comparable] interface {
+	// All answers everything that happened, in the order it did. It is ui's own list,
+	// valid while the lock is held, and not to be changed.
+	All() []Interaction[ID]
+	// Has answers the latest interaction of kind with id that button caused, and
+	// whether there is one.
+	Has(id ID, kind InteractionKind, button PointerButton) (Interaction[ID], bool)
+	// Clicked answers whether the left button clicked id.
+	Clicked(id ID) bool
+	// IsPointerTaken answers whether window's pointer is the interface's, as the
+	// update's input left it: over an element, whether it has an ID or not, or holding
+	// a button for one. The zero Window is the main one, the first opened of those
+	// open.
+	IsPointerTaken(window platform.Window) bool
 	// Rect answers the rectangle of the element with id, in its screen's units,
 	// and whether there is one: the whole rectangle, even where it is cut, and
 	// the first declared's where several share the ID, trees in the order their
-	// tasks were registered and a parent before its children. An element
+	// tasks were registered and a parent before its children. In a job of ReactEvent
+	// or DeclareEvent it is where the last update laid the element out, so one
 	// declared for the first time is found an update later.
+	//
+	// An ID makes an element a target, so one given for this alone goes with
+	// IgnoreHitTest.
 	Rect(id ID) (m.Rect, bool)
 }

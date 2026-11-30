@@ -54,7 +54,8 @@
 //
 // MakeCameraView answers what a camera will show of a target of a size given
 // in pixels, before anything is drawn, as a CameraView: the world rectangle
-// it sees, both conversions and the target's pixels to a world unit:
+// it sees, the rectangle of the target it draws into, both conversions and the
+// target's pixels to a world unit:
 //
 //	view, ok := canvas.MakeCameraView(camera, framebufferSize, scale)
 //

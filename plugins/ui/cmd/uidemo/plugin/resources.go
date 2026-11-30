@@ -14,6 +14,8 @@ type Handlers struct {
 	// Update handles metronome.UpdateEvent, before ui does: it runs platform's pump
 	// and ProcessInput.
 	Update kernel.Sub[metronome.UpdateEvent]
+	// React handles ui.ReactEvent: it notes what the player did.
+	React kernel.Sub[ui.ReactEvent]
 	// Declare handles ui.DeclareEvent: it declares the screen shown.
 	Declare kernel.Sub[ui.DeclareEvent]
 	// CloseWindow handles platform.CloseRequestedEvent: it closes the window.

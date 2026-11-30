@@ -2,6 +2,7 @@ package uitest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -9,11 +10,13 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
+	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/input/headless"
 	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -45,11 +48,15 @@ type Harness[ID comparable] struct {
 	// next Step.
 	keyboardMouse *headless.KeyboardMouse
 	gamepads      *headless.Gamepads
+	// keepingNothing is set by RecordNothing, when no update's interactions are kept.
+	keepingNothing bool
 	// mutex guards declare, the function Declare gave last, which the declaring
-	// task calls, and read, the one readInteractions has the reading task call.
-	mutex   sync.Mutex
-	declare func(tree ui.Tree[ID])
-	read    func(interactions ui.Interactions[ID])
+	// task calls, read, the one readInteractions has the reading task call, and
+	// interactions, each update's, which the keeping task adds to.
+	mutex        sync.Mutex
+	declare      func(tree ui.Tree[ID])
+	read         func(interactions ui.Interactions[ID])
+	interactions [][]ui.Interaction[ID]
 	// expectedReports are the kinds ExpectReport named, and reports every
 	// ui.Report the harness checked; only the test's goroutine, which checks what
 	// was logged, reads and writes them.
@@ -90,6 +97,44 @@ func (h *Harness[ID]) Declare(declare func(tree ui.Tree[ID])) {
 	h.declare = declare
 }
 
+// KeyboardMouse answers the fake keyboard and mouse, whose calls queue what the player
+// does for the update of the next Step.
+func (h *Harness[ID]) KeyboardMouse() *headless.KeyboardMouse { return h.keyboardMouse }
+
+// Click has the player move the pointer to the middle of the element with id, press the
+// left button there and release it, all in the update of the next Step, which applies it
+// to the trees laid out by now. It fails the test at once where something else would get
+// the click, or nothing would: before the first Step, with no such element, and where
+// its middle is covered, cut away or off the screen. A disabled element gets it, and
+// reports nothing.
+//
+// Several elements with the ID are one target, so where the first is covered by another
+// of them, that one is clicked.
+func (h *Harness[ID]) Click(id ID) {
+	h.t.Helper()
+	window, position := h.requirePointerPlace(id)
+	h.keyboardMouse.MovePointer(window, position)
+	h.keyboardMouse.PressKey(window, input.KeyMouseLeft)
+	h.keyboardMouse.ReleaseKey(window, input.KeyMouseLeft)
+}
+
+// Interactions answers the interactions of every update so far, as the game reacting in
+// it read them. After RecordNothing, it answers none.
+func (h *Harness[ID]) Interactions() [][]ui.Interaction[ID] {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.interactions)
+}
+
+// RecordNothing keeps no update's interactions, and no frame, as the embedded harness's
+// does, for a test that counts what an update and a frame allocate. It is called before
+// Spawn, and fails the test after.
+func (h *Harness[ID]) RecordNothing() {
+	h.t.Helper()
+	h.Harness.RecordNothing()
+	h.keepingNothing = true
+}
+
 // Rect answers the rectangle of the element with id in the trees last laid out, in
 // its screen's units, and whether there is one, as ui.Interactions.Rect does.
 func (h *Harness[ID]) Rect(id ID) (rect m.Rect, found bool) {
@@ -110,6 +155,47 @@ func (h *Harness[ID]) ExpectReport(kind ui.ReportKind) {
 // in the order logged: each Step checks what was logged during it.
 func (h *Harness[ID]) Reports() []ui.Report {
 	return slices.Clone(h.reports)
+}
+
+// requirePointerPlace answers the window and the point of it a pointer is at in the
+// middle of the element with id, failing the test where it would not be on that.
+func (h *Harness[ID]) requirePointerPlace(id ID) (platform.Window, platform.Point) {
+	h.t.Helper()
+	window, position, err := h.findPointerPlace(id)
+	if err != nil {
+		h.t.Fatalf("uitest: %v", err)
+	}
+	return window, position
+}
+
+// findPointerPlace answers what requirePointerPlace does, and an error where a pointer
+// there would not be on the element with id.
+func (h *Harness[ID]) findPointerPlace(id ID) (window platform.Window, position platform.Point, err error) {
+	h.t.Helper()
+	h.readInteractions(func(interactions ui.Interactions[ID]) {
+		if _, found := interactions.Rect(id); !found {
+			err = fmt.Errorf("no element with ID %v has been laid out", id)
+			return
+		}
+		targets := interactions.(pointerTargets[ID])
+		var takesPointer bool
+		window, position, takesPointer = targets.FindPointerPlace(id)
+		if !takesPointer {
+			err = fmt.Errorf("the element with ID %v takes no pointer, as it is drawn into a texture or not at all", id)
+			return
+		}
+		target, isTaken := targets.FindTarget(window, position)
+		targetID, hasID := target.ID.Get()
+		switch {
+		case !isTaken:
+			err = fmt.Errorf("nothing takes the pointer at the middle of the element with ID %v, %v: it is cut away, off the screen or ignores hit tests there", id, position)
+		case !hasID:
+			err = fmt.Errorf("an element with no ID takes the pointer at the middle of the element with ID %v, %v", id, position)
+		case targetID != id:
+			err = fmt.Errorf("the element with ID %v takes the pointer at the middle of the one with ID %v, %v", targetID, id, position)
+		}
+	})
+	return window, position, err
 }
 
 // readInteractions has the harness's reading task call read with Interactions
@@ -138,4 +224,11 @@ func (h *Harness[ID]) matchReport(logged error) bool {
 	}
 	h.reports = append(h.reports, report)
 	return slices.Contains(h.expectedReports, report.Kind)
+}
+
+// pointerTargets is what the value of ui.Interactions answers beside it, for the harness
+// to tell who gets a pointer.
+type pointerTargets[ID comparable] interface {
+	FindPointerPlace(id ID) (platform.Window, platform.Point, bool)
+	FindTarget(window platform.Window, point platform.Point) (engine.Target[ID], bool)
 }

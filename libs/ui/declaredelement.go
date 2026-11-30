@@ -99,6 +99,8 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// isFloating is whether WithFloating hung the element on its parent, which a
 	// child that ignores layout and clips need not be.
 	isFloating bool
+	// ignoresHitTest is whether the element lets the pointer through.
+	ignoresHitTest bool
 	// setsMaterial and setsTextMaterial are whether Material and TextMaterial were
 	// called, so that the element takes none of its parent's.
 	setsMaterial     bool
@@ -114,7 +116,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// which an earlier one than the last may have, when its grid had a cell for it.
 	laidOut bool
 
-	id            m.Maybe[I]
+	id m.Maybe[I]
+	// nextSharingID leads to another element the last LayOut reached that has the
+	// same ID, all of them from the one the tree's elementsByID holds.
+	nextSharingID *declaredElement[I, M, D, T]
 	authorSize    [2]authoredLength
 	authorMinimum [2]authoredLength
 	authorMaximum [2]authoredLength
@@ -174,11 +179,15 @@ type declaredElement[I comparable, M, D, T any] struct {
 	rootLayer   int32
 	layer       int32
 	layerOffset m.Maybe[int32]
+	// orderInTree is how many elements LayOut reached before this one.
+	orderInTree int32
 	// addedStates and removedStates are what State changes the parent's states by,
-	// and visualStates the states LayOut finds the element in.
-	addedStates   VisualStateFlags
-	removedStates VisualStateFlags
-	visualStates  VisualStateFlags
+	// interactionStates those an Interface finds for the element's own ID once it is
+	// laid out, and visualStates the states the element is in.
+	addedStates       VisualStateFlags
+	removedStates     VisualStateFlags
+	interactionStates VisualStateFlags
+	visualStates      VisualStateFlags
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
@@ -309,6 +318,7 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 	}
 	declared.settleLayerAndClip(ancestorClip)
 	declared.settleMaterials()
+	declared.interactionStates = 0
 	declared.settleVisualStates()
 	if declared.firstChild == nil {
 		return
@@ -361,7 +371,7 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 		}
 		declared.layer = int32(layer)
 	}
-	declared.tree.drawnElements = append(declared.tree.drawnElements, declared)
+	declared.tree.addDrawn(declared)
 
 	declared.clip = m.Maybe[m.Rect]{}
 	bounds, ok := ancestorClip.Get()
@@ -378,13 +388,68 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 }
 
 // settleVisualStates settles the states declared is in: its parent's, of which a
-// floating element takes none, as State changes them.
+// floating element takes none, and, unless it is disabled, those found for its own ID,
+// as State changes them all.
 func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
 	var inherited VisualStateFlags
 	if declared.parent != nil && !declared.isFloating {
 		inherited = declared.parent.visualStates
 	}
 	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
+	if declared.interactionStates != 0 && !declared.isDisabled() {
+		declared.visualStates |= declared.interactionStates &^ declared.removedStates
+	}
+}
+
+// settleVisualStatesAnew settles the states of declared, laid out since its own were last
+// changed, and, where they are others than they were, of everything inside it.
+func (declared *declaredElement[I, M, D, T]) settleVisualStatesAnew() {
+	earlier := declared.visualStates
+	declared.settleVisualStates()
+	if declared.visualStates == earlier {
+		return
+	}
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if !child.hasNoCell {
+			child.settleVisualStatesAnew()
+		}
+	}
+}
+
+// isDisabled is whether the states declared is in switch it off.
+func (declared *declaredElement[I, M, D, T]) isDisabled() bool {
+	return declared.visualStates&VisualStateFlagDisabled != 0
+}
+
+// findTarget answers the pointer's target where declared is the topmost element under
+// it: the first of declared and the elements around it that has an ID, nil where none
+// has. It answers false where one that ignores hit tests, before any that has an ID,
+// lets the pointer through.
+func (declared *declaredElement[I, M, D, T]) findTarget() (*declaredElement[I, M, D, T], bool) {
+	for ; declared != nil; declared = declared.parent {
+		if declared.ignoresHitTest {
+			return nil, false
+		}
+		if _, hasID := declared.id.Get(); hasID {
+			return declared, true
+		}
+	}
+	return nil, true
+}
+
+// showsAt is whether pixel, counted from the screen's top left, lies in the part of
+// declared's rectangle that shows.
+func (declared *declaredElement[I, M, D, T]) showsAt(pixel m.Vec2) bool {
+	if clip, ok := declared.clip.Get(); ok && !holdsPoint(clip, pixel) {
+		return false
+	}
+	return holdsPoint(declared.box(), pixel)
+}
+
+// holdsPoint is whether point lies in rect, whose far edges lie outside it, so that an
+// edge two rectangles share is one's.
+func holdsPoint(rect m.Rect, point m.Vec2) bool {
+	return point.X >= rect.X && point.X < rect.X+rect.Width && point.Y >= rect.Y && point.Y < rect.Y+rect.Height
 }
 
 // findChildrenClip answers the rectangle declared's children are cut to: its own,
@@ -609,25 +674,6 @@ func (declared *declaredElement[I, M, D, T]) findNextLine() *declaredElement[I, 
 		sibling = sibling.nextSibling.skipOutOfLayout()
 	}
 	return sibling
-}
-
-// find answers the first of declared and everything inside it, in the tree's
-// order, that has id and was laid out, or nil. A child its grid has no cell for,
-// and what is inside it, is passed over: an earlier layout may have reached it,
-// when it had one.
-func (declared *declaredElement[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
-	if ownID, hasID := declared.id.Get(); hasID && ownID == id && declared.laidOut {
-		return declared
-	}
-	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		if child.hasNoCell {
-			continue
-		}
-		if found := child.find(id); found != nil {
-			return found
-		}
-	}
-	return nil
 }
 
 // box is the element's rectangle as layout found it, in pixels.

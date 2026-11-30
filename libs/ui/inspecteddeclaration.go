@@ -75,6 +75,7 @@ type InspectedDeclaration[T any] struct {
 	PreserveAspectRatio bool
 	IgnoreLayout        bool
 	IgnoreClip          bool
+	IgnoreHitTest       bool
 	StayOnScreen        bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
@@ -134,6 +135,7 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		PreserveAspectRatio: declared.preservesAspectRatio,
 		IgnoreLayout:        declared.ignoresLayout,
 		IgnoreClip:          declared.ignoresClip,
+		IgnoreHitTest:       declared.ignoresHitTest,
 		StayOnScreen:        declared.staysOnScreen,
 		IsFloating:          declared.isFloating,
 	}
@@ -206,6 +208,7 @@ func (declaration InspectedDeclaration[T]) String() string {
 	calls.addFlag("PreserveAspectRatio", declaration.PreserveAspectRatio)
 	calls.addFlag("IgnoreLayout", declaration.IgnoreLayout)
 	calls.addFlag("IgnoreClip", declaration.IgnoreClip)
+	calls.addFlag("IgnoreHitTest", declaration.IgnoreHitTest)
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
 	calls.addFlag("WithFloating", declaration.IsFloating)
 	return strings.Join(calls.texts, " ")

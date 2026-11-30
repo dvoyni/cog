@@ -25,17 +25,24 @@ type screenView struct {
 	// isVisible is whether the camera shows anything: not into no window, one of
 	// no size, or a texture render does not hold.
 	isVisible bool
+	// window is the one the screen is seen in, the zero one for a texture's and where the
+	// camera shows nothing, area the part of it that shows the screen, in its
+	// points, and pointsToUnits what takes such a point to the screen's units.
+	window        platform.Window
+	area          m.Rect
+	pointsToUnits m.Mat2x3
 }
 
 // findScreenView answers the screen camera shows, as large as its window is now in
 // manager or its texture in inventory.
 func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inventory render.Inventory) screenView {
 	var targetSize m.Vec2i
+	var window platform.Window
 	pixelsPerPoint := float32(1)
 	if camera.Texture != (render.Texture{}) {
 		descriptor, _ := inventory.TextureDescriptor(camera.Texture)
 		targetSize = m.Vec2i{X: int(descriptor.Width), Y: int(descriptor.Height)}
-	} else if window := findWindow(camera.Window, manager); window != (platform.Window{}) {
+	} else if window = findWindow(camera.Window, manager); window != (platform.Window{}) {
 		framebufferSize := manager.FramebufferSize(window)
 		targetSize = m.Vec2i{X: framebufferSize.Width, Y: framebufferSize.Height}
 		pixelsPerPoint = manager.Scale(window)
@@ -53,6 +60,9 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 		pixelsPerUnit: pixelsPerUnit,
 		isUneven:      !isEven || scale.X < 0 || camera.Rotation != 0,
 		isVisible:     true,
+		window:        window,
+		area:          view.DrawnRect(),
+		pointsToUnits: view.ScreenToWorldTransform(),
 	}
 }
 

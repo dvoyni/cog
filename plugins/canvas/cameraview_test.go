@@ -395,3 +395,41 @@ func nearVec2(got, want m.Vec2) bool {
 func nearRect(got, want m.Rect) bool {
 	return nearVec2(m.Vec2{X: got.X, Y: got.Y}, m.Vec2{X: want.X, Y: want.Y}) && nearVec2(m.Vec2{X: got.Width, Y: got.Height}, m.Vec2{X: want.Width, Y: want.Height})
 }
+
+// What is drawn into, and the conversion it goes by, are what the conversions of points
+// answer by.
+func TestAViewsDrawnRectAndTransformAreWhatItConvertsPointsBy(t *testing.T) {
+	for _, view := range []struct {
+		name           string
+		camera         Camera
+		pixelsPerPoint float32
+		drawn          m.Rect
+	}{
+		{"plain", Camera{}, 1, m.Rect{Width: 300, Height: 200}},
+		{"on a scaled display", Camera{Zoom: 3}, 2, m.Rect{Width: 150, Height: 100}},
+		{"in a viewport", Camera{Viewport: m.Rect{X: 0.5, Y: 0.25, Width: 0.5, Height: 0.5}}, 1, m.Rect{X: 150, Y: 50, Width: 150, Height: 100}},
+		{"between bars", Camera{Size: m.Vec2{X: 100, Y: 100}, Fit: FitInscribe}, 1, m.Rect{X: 50, Width: 200, Height: 200}},
+		{"turned and moved", Camera{Rotation: 1, Position: m.Vec2{X: 30, Y: 40}, Viewport: m.Rect{Width: 0.5, Height: 1}}, 1.5, m.Rect{Width: 100, Height: 133.33333}},
+	} {
+		made, ok := MakeCameraView(view.camera, m.Vec2i{X: 300, Y: 200}, view.pixelsPerPoint)
+		if !ok {
+			t.Errorf("a camera %s has no view", view.name)
+			continue
+		}
+		drawn := made.DrawnRect()
+		if !nearRect(drawn, view.drawn) {
+			t.Errorf("a camera %s draws into %+v, want %+v", view.name, drawn, view.drawn)
+		}
+		transform := made.ScreenToWorldTransform()
+		for _, point := range []m.Vec2{drawn.Min(), drawn.Center(), {X: 7, Y: 11}} {
+			want, inside := made.ScreenToWorld(point)
+			if got := transform.TransformPoint(point); !nearVec2(got, want) {
+				t.Errorf("a camera %s takes %v to %v, and its transform to %v", view.name, point, want, got)
+			}
+			holds := point.X >= drawn.X && point.X < drawn.X+drawn.Width && point.Y >= drawn.Y && point.Y < drawn.Y+drawn.Height
+			if inside != holds {
+				t.Errorf("a camera %s draws at %v: %v, and its drawn rectangle holds it: %v", view.name, point, inside, holds)
+			}
+		}
+	}
+}

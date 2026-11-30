@@ -17,8 +17,7 @@ var embeddedShaders embed.FS
 // makeShaderFS answers the embedded shaders, under the paths the demo names them by.
 func makeShaderFS() (fs.FS, error) { return fs.Sub(embeddedShaders, "assets") }
 
-// demoMaterials are the demo's own 2D materials, made by the first job that declares. They
-// are a private resource.
+// demoMaterials are the demo's own 2D materials, made by the first job that declares.
 type demoMaterials struct {
 	// grey paints in shades of grey.
 	grey canvas.Material

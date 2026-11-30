@@ -1,6 +1,8 @@
 package uitest
 
 import (
+	"slices"
+
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
@@ -14,7 +16,7 @@ type readEvent struct{}
 // harnessPlugin is the harness's own plugin, listed right after ui: it binds the
 // fake devices, pumps and processes input on each update before ui's handler of it,
 // and its tasks call the function Harness.Declare gave with their tree and the one
-// Harness.readInteractions gave with Interactions.
+// Harness.readInteractions gave with Interactions, and keep each update's interactions.
 type harnessPlugin[ID comparable] struct {
 	harness *Harness[ID]
 }
@@ -29,9 +31,9 @@ func (harnessPlugin[ID]) Dependencies() []kernel.PluginName {
 
 // Init binds input's sockets to the fake devices; subscribes to
 // metronome.UpdateEvent, ordered before ui's handler, to pump and process input;
-// registers the declaring task and the reading one; and subscribes to
-// ui.DeclareEvent, to schedule the declaring task after Ready, joined into the out
-// dependency, and to readEvent. The tasks' bodies stay closures, since they hand the
+// registers the declaring task, the keeping one and the reading one; and subscribes to
+// ui.DeclareEvent and ui.ReactEvent, to schedule the first two after Ready, joined into
+// the out dependency, and to readEvent. The tasks' bodies stay closures, since they hand the
 // test's functions the tree and Interactions.
 func (p harnessPlugin[ID]) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.BindSocket[input.KeyboardMouseSocket](p.harness.keyboardMouse)
@@ -61,6 +63,17 @@ func (p harnessPlugin[ID]) Init(configurator *kernel.Configurator, _ any) error 
 		p.harness.mutex.Unlock()
 		read(interactions.Get())
 		return kernel.NoResult{}
+	})
+	keep := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ID]]) kernel.NoResult {
+		if !p.harness.keepingNothing {
+			p.harness.mutex.Lock()
+			p.harness.interactions = append(p.harness.interactions, slices.Clone(interactions.Get().All()))
+			p.harness.mutex.Unlock()
+		}
+		return kernel.NoResult{}
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent) (ui.ReactEvent, kernel.JobHandle) {
+		return event, ex.Join(in, ex.Schedule(keep, kernel.NoArg{}, event.Ready).Handle())
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
 		return event, ex.Join(in, ex.Schedule(declare, kernel.NoArg{}, event.Ready).Handle())

@@ -5,13 +5,13 @@ trees of elements the game declares each update, which it sizes, places and draw
 through [canvas](../canvas). The layout engine under it is
 [libs/ui](../../libs/ui). It is its own Go module (Go 1.27), importing
 [kernel](../../kernel), [libs/m](../../libs/m), libs/ui, canvas,
-[metronome](../metronome), [platform](../platform) and [render](../render); its test
-harness also imports [input](../input), and its demo [gfx](../gfx) and
-[gogpu](../gogpu).
+[input](../input), [metronome](../metronome), [platform](../platform) and
+[render](../render); its demo also imports [gfx](../gfx) and [gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state. Input, scrolling, focus,
-text fields and inspections are [designed](docs/design.md), not yet built.
+are declared, laid out and drawn, with other params for a state, and any element is
+pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections are
+[designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -31,6 +31,9 @@ text fields and inspections are [designed](docs/design.md), not yet built.
   icons, languages, font sets and outlines.
 - **Your own IDs,** of any comparable type, and your own visuals, with typed params
   and no registration.
+- **Pressed and clicked by ID,** the topmost element taking the pointer in each window,
+  through any camera, with no hit test of the game's. A click is handled and shown in the
+  same update, and no tap between two updates is lost.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -47,7 +50,7 @@ text fields and inspections are [designed](docs/design.md), not yet built.
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
-  `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Visual`,
+  `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Button`, `Visual`,
   `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
   `SetCamera` and `Measure`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
@@ -63,8 +66,9 @@ text fields and inspections are [designed](docs/design.md), not yet built.
   label, with their **`SpriteParams`** (and its **`SpriteFit`**),
   **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
-- **`Interactions[ID]`** is the resource of what there is to know of the interface last
-  laid out: `Rect`.
+- **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
+  `Has`, `Clicked` and `IsPointerTaken`, and of where an element is, `Rect`. An
+  **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
   **`ReportKind`** naming it for tests.
 - **`uitest.Harness[ID]`**, in the `uitest` subpackage, runs ui in a test.
@@ -72,11 +76,15 @@ text fields and inspections are [designed](docs/design.md), not yet built.
 
 ## Kernel surface
 
-- **Resources it installs:** `Handlers` (`Update`, `RecordFrame`), to order handlers
-  around; `Interactions[ID]`, written only by ui's own layout; and a private state of
-  what is being declared, which every task with a `Tree` locks for read.
-- **Resources it reads from other plugins:** `platform.WindowManager`, for read, for
-  a window's size and scale; `canvas.FontLibrary`, for read, to measure text with;
+- **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
+  `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`), to order handlers
+  around; `Interactions[ID]`, written as an update applies input and as its layout is
+  exchanged with the one drawn, and locked for read while it lays out; a private state of
+  what is being declared, which every task with a `Tree` locks for read; and one of what
+  the player did since the last update.
+- **Resources it reads from other plugins:** `input.State`, for read, for where a
+  pointer is; `platform.WindowManager`, for read, for a window's size and scale, and
+  whether its cursor is locked; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
   locks these too, for read.
@@ -85,11 +93,16 @@ text fields and inspections are [designed](docs/design.md), not yet built.
 - **Events it publishes:** `ReactEvent` and then `DeclareEvent`, inside its handler of
   `metronome.UpdateEvent`.
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`), whose track
-  the application declares, and `canvas.FrameEvent` (`Handlers.RecordFrame`).
+  the application declares; `canvas.FrameEvent` (`Handlers.RecordFrame`); and what the
+  player does, `input.KeyEvent` (`Handlers.CollectKey`), `input.PointerEnterEvent`
+  (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
+  (`Handlers.CollectPointerLeave`) and `platform.WindowClosedEvent`
+  (`Handlers.CollectWindowClose`). It processes no input: the application runs
+  `ProcessInput`, on the track that runs ui's update, before it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** none.
 
-ui is listed after platform, render and canvas, and a plugin that takes a `Tree` after
+ui is listed after platform, input, render and canvas, and a plugin that takes a `Tree` after
 ui.
 
 See [docs/README.md](docs/README.md) for the guide with examples,

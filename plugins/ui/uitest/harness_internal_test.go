@@ -1,6 +1,9 @@
 package uitest
 
 import (
+	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
@@ -58,8 +61,8 @@ func TestInputIsProcessedInAnUpdateBeforeUIsHandlerOfIt(t *testing.T) {
 		}
 	}})
 	window := h.OpenWindow(platform.Size{Width: 320, Height: 240})
-	h.keyboardMouse.MovePointer(window, platform.Point{X: 10, Y: 10})
-	h.keyboardMouse.PressKey(window, input.KeyMouseLeft)
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: 10, Y: 10})
+	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 	h.gamepads.Connect(input.GamepadTypeXbox, "gamepad")
 
 	h.Step()
@@ -96,6 +99,153 @@ func TestUIIsSpawnedWithTheConfigGiven(t *testing.T) {
 
 	if rect, _ := h.Rect(itemID{"half"}); rect.Width != 0.5 {
 		t.Errorf("the element is %v wide, want the half a pixel it was set to", rect.Width)
+	}
+}
+
+func TestAClickByIDIsToldOfInTheNextStepsUpdate(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(func(tree ui.Tree[itemID]) {
+		tree.Add(0, tree.ColorPanel(ui.ColorParams{}).ID(itemID{"button"}).Left(100).Top(50).Width(20).Height(10))
+	})
+	h.Step()
+	h.Click(itemID{"button"})
+	if updates := h.Interactions(); len(updates) != 1 {
+		t.Fatalf("before the step, %d updates are kept, want the one", len(updates))
+	}
+
+	h.Step()
+
+	var kinds []ui.InteractionKind
+	for _, interaction := range h.Interactions()[1] {
+		kinds = append(kinds, interaction.Kind)
+		if interaction.ID != (itemID{"button"}) || interaction.Position != (m.Vec2{X: 110, Y: 55}) {
+			t.Errorf("told of %+v, want it at the button's middle", interaction)
+		}
+	}
+	if want := []ui.InteractionKind{ui.InteractionDown, ui.InteractionUp, ui.InteractionClick}; !slices.Equal(kinds, want) {
+		t.Errorf("the click is told of as %v, want %v", kinds, want)
+	}
+}
+
+// A click on an element through a camera of another scale lands at its middle too, and one
+// on a disabled element reaches it.
+func TestAClickByIDGoesWhereItsCameraShowsTheElementAndToADisabledOne(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(func(tree ui.Tree[itemID]) {
+		tree.SetCamera(canvas.Camera{Zoom: 2})
+		tree.Add(0, tree.ColorPanel(ui.ColorParams{}).ID(itemID{"button"}).Right(0).Bottom(0).Width(10).Height(10).
+			State(ui.VisualStateFlagDisabled, 0))
+	})
+	h.Step()
+
+	_, position, err := h.findPointerPlace(itemID{"button"})
+
+	if err != nil || position != (platform.Point{X: 310, Y: 230}) {
+		t.Errorf("the pointer would be at %v, %v", position, err)
+	}
+}
+
+func TestAClickByIDThatSomethingElseOrNothingWouldGetIsAnError(t *testing.T) {
+	makePanel := func(tree ui.Tree[itemID]) ui.Element[itemID] {
+		return tree.ColorPanel(ui.ColorParams{}).Width(20).Height(20)
+	}
+	cases := []struct {
+		name    string
+		declare func(tree ui.Tree[itemID])
+		want    string
+	}{
+		{"not declared", func(tree ui.Tree[itemID]) {}, "has been laid out"},
+		{"covered by another", func(tree ui.Tree[itemID]) {
+			tree.Add(0, makePanel(tree).ID(itemID{"button"}), makePanel(tree).ID(itemID{"cover"}))
+		}, "cover"},
+		{"covered by one with no ID", func(tree ui.Tree[itemID]) {
+			tree.Add(0, makePanel(tree).ID(itemID{"button"}), makePanel(tree))
+		}, "no ID"},
+		{"a child's", func(tree ui.Tree[itemID]) {
+			tree.Add(0, tree.Vertical(makePanel(tree).ID(itemID{"child"})).ID(itemID{"button"}))
+		}, "child"},
+		{"cut away", func(tree ui.Tree[itemID]) {
+			tree.Add(0, tree.Overlay(makePanel(tree).ID(itemID{"button"}).Left(15)).Width(20).Height(20))
+		}, "cut away"},
+		{"off the screen", func(tree ui.Tree[itemID]) {
+			tree.Add(0, makePanel(tree).ID(itemID{"button"}).Left(400))
+		}, "off the screen"},
+		{"letting it through", func(tree ui.Tree[itemID]) {
+			tree.Add(0, makePanel(tree).ID(itemID{"button"}).IgnoreHitTest())
+		}, "ignores hit tests"},
+		{"in no window", func(tree ui.Tree[itemID]) {
+			tree.SetCamera(canvas.Camera{Viewport: m.Rect{Width: 1e-9, Height: 1e-9}})
+			tree.Add(0, makePanel(tree).ID(itemID{"button"}))
+		}, "takes no pointer"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			h := NewHarness[itemID](t)
+			h.Spawn(nil, nil, nil)
+			h.OpenWindow(platform.Size{Width: 320, Height: 240})
+			h.Declare(test.declare)
+			if _, _, err := h.findPointerPlace(itemID{"button"}); err == nil || !strings.Contains(err.Error(), "has been laid out") {
+				t.Errorf("before the first step, it answered %v", err)
+			}
+			h.Step()
+
+			if _, _, err := h.findPointerPlace(itemID{"button"}); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("it answered %v, want an error that says %q", err, test.want)
+			}
+		})
+	}
+}
+
+// failingTB is a testing.TB that notes it was failed, and ends the goroutine as a real one
+// does.
+type failingTB struct {
+	testing.TB
+	isFailed bool
+}
+
+func (f *failingTB) Helper() {}
+
+func (f *failingTB) Fatalf(string, ...any) {
+	f.isFailed = true
+	runtime.Goexit()
+}
+
+func TestAClickByIDThatWouldGoAstrayFailsTheTestAndDoesNothing(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Step()
+	failing := &failingTB{TB: t}
+	h.t = failing
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.Click(itemID{"nothing"})
+	}()
+	<-done
+	h.t = t
+
+	h.Step()
+
+	if !failing.isFailed || len(h.Interactions()[1]) != 0 {
+		t.Errorf("the click failed the test: %v, and was told of as %v", failing.isFailed, h.Interactions()[1])
+	}
+}
+
+func TestAfterRecordNothingNoInteractionsAreKept(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.RecordNothing()
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+
+	h.Step()
+
+	if updates := h.Interactions(); len(updates) != 0 {
+		t.Errorf("kept %v, want none", updates)
 	}
 }
 

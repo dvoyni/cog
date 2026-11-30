@@ -8,7 +8,13 @@ type ElementID int
 // screen is one screen of the demo. The one shown is a private resource.
 type screen struct {
 	name    string
-	declare func(tree ui.Tree[ElementID], materials *demoMaterials)
+	declare func(tree ui.Tree[ElementID], state *demoState)
+}
+
+// demoState is what the screens are declared with, a private resource.
+type demoState struct {
+	materials demoMaterials
+	buttons   buttonsState
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
@@ -18,6 +24,7 @@ var screens = []screen{
 	{"images", declareImages},
 	{"states", declareStates},
 	{"labels", declareLabels},
+	{"buttons", declareButtons},
 }
 
 // findScreen answers the screen called name, the first for an empty name, and whether

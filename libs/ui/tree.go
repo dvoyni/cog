@@ -35,6 +35,9 @@ type Tree[I comparable, M, D, T any] struct {
 	// drawnElements are those the last LayOut reached, in the order they are
 	// drawn: by layer, and within one in the order of the tree.
 	drawnElements []*declaredElement[I, M, D, T]
+	// elementsByID holds the first in the tree of those the last LayOut reached that
+	// have an ID, which leads to the others of it.
+	elementsByID map[I]*declaredElement[I, M, D, T]
 	// nextScale is what the next LayOut and Measure go by, zero pixels to a unit
 	// standing for one, and scale what the last LayOut did, which what it found is
 	// answered by and Measure puts back once it has run. screenOrigin is the top
@@ -177,6 +180,19 @@ func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
 	return tree.declare(LayoutNone).StretchX(1).StretchY(1)
 }
 
+// Button declares an element with id that places its children from top to bottom,
+// together in the middle of it and each stretched across it. What is pressed and
+// clicked is any element with an ID: a button is a vertical with one, so aligned, and
+// shows what its visual and its children do. One that cannot be used is
+// State(VisualStateFlagDisabled, 0).
+//
+// Call it directly: picked into a variable first, as in declare := tree.Button, and
+// then called with children, it allocates for them.
+func (tree *Tree[I, M, D, T]) Button(id I, children ...Element[I, M, D, T]) Element[I, M, D, T] {
+	return tree.declare(LayoutVertical).ID(id).Children(children...).
+		ChildrenAlignmentX(AlignStretch).ChildrenAlignmentY(AlignCenter)
+}
+
 // Visual declares an element that shows visual with params, as Element.Visual
 // sets them on one declared otherwise.
 func (tree *Tree[I, M, D, T]) Visual[P any](visual Visual[M, D, T, P], params P) Element[I, M, D, T] {
@@ -217,7 +233,7 @@ func (tree *Tree[I, M, D, T]) Reset() {
 		store.clear()
 	}
 	tree.roots = tree.roots[:0]
-	tree.drawnElements = tree.drawnElements[:0]
+	tree.clearDrawn()
 }
 
 // EndDeclaration leaves the tree as it was declared and laid out, to be drawn and
@@ -290,19 +306,16 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
 	width := tree.scale.roundDownToPixels(screen.Width)
 	height := tree.scale.roundDownToPixels(screen.Height)
 	tree.screenSize = [2]float32{width, height}
-	tree.drawnElements = tree.drawnElements[:0]
+	tree.clearDrawn()
 	for _, root := range tree.roots {
 		root.sizeAsRoot(width, height)
 		root.position = [2]float32{root.offsetAcross(axisX, width), root.offsetAcross(axisY, height)}
 		root.layOutHeights(m.Maybe[m.Rect]{})
 	}
-	compareLayers := func(lower, upper *declaredElement[I, M, D, T]) int {
-		return cmp.Compare(lower.layer, upper.layer)
-	}
 	// Most screens come out of the walk in order, which is cheaper to see than
 	// to sort again.
-	if !slices.IsSortedFunc(tree.drawnElements, compareLayers) {
-		slices.SortStableFunc(tree.drawnElements, compareLayers)
+	if !slices.IsSortedFunc(tree.drawnElements, compareDrawOrders) {
+		slices.SortFunc(tree.drawnElements, compareDrawOrders)
 	}
 }
 
@@ -403,10 +416,12 @@ func (tree *Tree[I, M, D, T]) Measure(element Element[I, M, D, T], available m.V
 // its whole rectangle, in the screen's units. Where several share the ID, it is
 // the first in the tree, whatever order the calls that made them ran in: roots
 // in the order they were added, a parent before its children, children in their
-// order. An element no LayOut has reached since it was declared, as one of no
-// root or one a grid has no cell for, has no rectangle.
+// order. An element the last LayOut did not reach, as one of no root or one a grid
+// has no cell for, has no rectangle, and one it did is found by the ID it had then.
+//
+// Finding an element by its ID takes as long in a large tree as in a small one.
 func (tree *Tree[I, M, D, T]) Rect(id I) (m.Rect, bool) {
-	if found := tree.find(id); found != nil {
+	if found, ok := tree.elementsByID[id]; ok {
 		return tree.scaleToUnits(found.box()), true
 	}
 	return m.Rect{}, false
@@ -417,7 +432,7 @@ func (tree *Tree[I, M, D, T]) Rect(id I) (m.Rect, bool) {
 // element or on the nearest around it says. Which element an ID names is as for
 // Rect.
 func (tree *Tree[I, M, D, T]) Layer(id I) (int32, bool) {
-	if found := tree.find(id); found != nil {
+	if found, ok := tree.elementsByID[id]; ok {
 		return found.layer, true
 	}
 	return 0, false
@@ -433,7 +448,7 @@ func (tree *Tree[I, M, D, T]) Layer(id I) (int32, bool) {
 // rectangle shows. IgnoreClip frees an element of those around it, and what
 // sticks out of the screen alone needs no clip.
 func (tree *Tree[I, M, D, T]) Clip(id I) (m.Rect, bool) {
-	if found := tree.find(id); found != nil {
+	if found, ok := tree.elementsByID[id]; ok {
 		if clip, ok := found.clip.Get(); ok {
 			return tree.scaleToUnits(clip), true
 		}
@@ -447,8 +462,8 @@ func (tree *Tree[I, M, D, T]) Clip(id I) (m.Rect, bool) {
 // tree, as Rect orders it, so of two the one with the greater number lies on
 // top.
 func (tree *Tree[I, M, D, T]) DrawOrder(id I) (int, bool) {
-	if found := tree.find(id); found != nil {
-		return slices.Index(tree.drawnElements, found), true
+	if found, ok := tree.elementsByID[id]; ok {
+		return slices.BinarySearchFunc(tree.drawnElements, found, compareDrawOrders)
 	}
 	return 0, false
 }
@@ -480,15 +495,76 @@ func (tree *Tree[I, M, D, T]) Inspect(reports []error) InspectedTree[I, T] {
 	return inspected
 }
 
-// find answers the first element in the tree that has id and was laid out, or
-// nil.
-func (tree *Tree[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
-	for _, root := range tree.roots {
-		if found := root.find(id); found != nil {
-			return found
+// clearDrawn empties the account of the elements a LayOut reached.
+func (tree *Tree[I, M, D, T]) clearDrawn() {
+	tree.drawnElements = tree.drawnElements[:0]
+	clear(tree.elementsByID)
+}
+
+// addDrawn adds declared to the elements LayOut reached, after those it reached
+// before.
+func (tree *Tree[I, M, D, T]) addDrawn(declared *declaredElement[I, M, D, T]) {
+	declared.orderInTree = int32(len(tree.drawnElements))
+	tree.drawnElements = append(tree.drawnElements, declared)
+	id, hasID := declared.id.Get()
+	if !hasID {
+		return
+	}
+	declared.nextSharingID = nil
+	if first, ok := tree.elementsByID[id]; ok {
+		declared.nextSharingID = first.nextSharingID
+		first.nextSharingID = declared
+		return
+	}
+	if tree.elementsByID == nil {
+		tree.elementsByID = make(map[I]*declaredElement[I, M, D, T])
+	}
+	tree.elementsByID[id] = declared
+}
+
+// compareDrawOrders answers which of two elements is drawn first: the one on the lower
+// layer, or of one layer the one earlier in the tree.
+func compareDrawOrders[I comparable, M, D, T any](earlier, later *declaredElement[I, M, D, T]) int {
+	if earlier.layer != later.layer {
+		return cmp.Compare(earlier.layer, later.layer)
+	}
+	return cmp.Compare(earlier.orderInTree, later.orderInTree)
+}
+
+// findTarget answers the pointer's target at point, in the screen's units, nil where
+// what takes the pointer there has none, and the layer of the element that takes it.
+// It answers false where nothing on lowestLayer or above does. layers are those the
+// tree's visuals are seen on, the lowest first.
+func (tree *Tree[I, M, D, T]) findTarget(
+	point m.Vec2, layers []int32, lowestLayer int64,
+) (target *declaredElement[I, M, D, T], layer int32, isTaken bool) {
+	pixel := point.Sub(m.Vec2{X: tree.screenOrigin[axisX], Y: tree.screenOrigin[axisY]}).MulS(tree.scale.pixelsPerUnit)
+	for _, declared := range slices.Backward(tree.drawnElements) {
+		if int64(declared.layer) < lowestLayer {
+			break
+		}
+		if !declared.showsAt(pixel) {
+			continue
+		}
+		if declared.visual != nil {
+			if _, isSeen := slices.BinarySearch(layers, declared.layer); !isSeen {
+				continue
+			}
+		}
+		if target, isTaken := declared.findTarget(); isTaken {
+			return target, declared.layer, true
 		}
 	}
-	return nil
+	return nil, 0, false
+}
+
+// addInteractionStates puts every element with id, unless it is disabled, in states,
+// beside those it is in, and settles anew what is inside it.
+func (tree *Tree[I, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
+	for found := tree.elementsByID[id]; found != nil; found = found.nextSharingID {
+		found.interactionStates |= states
+		found.settleVisualStatesAnew()
+	}
 }
 
 // scaleToUnits answers a rectangle of layout's, in pixels from the screen's

@@ -54,6 +54,10 @@ and [libs/m](../m).
   scale, with a switch to turn that off.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, layer,
   clip and place in the order of drawing, read back by an ID of your own type.
+- **Pressed and clicked by your IDs.** An `Interface` takes what the player did, as plain
+  values, applies it to the trees laid out last, several of them in any number of windows,
+  and answers what happened to which element. The topmost element takes the pointer, by
+  layers and clips, and one that holds a button looks pressed with what is inside it.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -63,8 +67,8 @@ and [libs/m](../m).
 - **Checked calls.** An element given a second parent, or used once its
   declaration has ended or its tree was reset, panics, as does a setter given NaN
   or an infinite length.
-- **Zero allocations** to declare, lay out and draw an unchanged screen, which the
-  tests assert.
+- **Zero allocations** to apply input to, declare, lay out and draw an unchanged screen,
+  which the tests assert.
 
 The rest of [the design](../../plugins/ui/docs/design.md) is not built.
 
@@ -79,7 +83,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `Columns`,
   `Rows`, the edges
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
-  `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
+  `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material` and `TextMaterial`.
@@ -96,11 +100,18 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   a `DrawnElement` tells: `VisualStateFlagDisabled` and the five above it, and from
   `VisualStateFlagUserDefinedBase` up the game's own.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Grid`,
-  `Spacer`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
+  `Spacer`, `Button`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
   them, `Measure` answers an element's size on its own, `Rect` answers where an
   element landed, `Draw` draws them, on the layers `AppendVisualLayers` answers,
   `EndDeclaration` keeps a tree as it was laid out and `Reset` takes the elements
   back.
+- **`Interface[I, W, M, D, T]`** is what of an interface lasts between updates, `W` being
+  what its caller names a window by: `ApplyInput` takes the **`PlacedTrees`** last laid
+  out, each **`PlacedTree`** saying where it lies in its window, and an **`Input`** of
+  **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`** and a
+  **`PointerButton`**. `SettleVisualStates` puts trees just laid out in the states of their
+  input, and `IsPointerTaken` answers whether the interface has a window's pointer.
+  `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
   **`InspectedSizes`**.
