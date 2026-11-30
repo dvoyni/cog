@@ -17,6 +17,9 @@ var interactionNames = map[ui.InteractionKind]string{
 	ui.InteractionDrag:        "drag",
 	ui.InteractionDragEnd:     "drag end",
 	ui.InteractionCancel:      "cancel",
+	ui.InteractionIn:          "in",
+	ui.InteractionHover:       "hover",
+	ui.InteractionOut:         "out",
 	ui.InteractionFocusIn:     "focus in",
 	ui.InteractionFocusOut:    "focus out",
 }
@@ -31,11 +34,17 @@ type interactionLog struct {
 	isPointerTaken bool
 }
 
-// note notes what the player did. A drag that goes on is noted once.
-func (l *interactionLog) note(interactions ui.Interactions[ElementID]) {
+// note notes what the player did, hovering too where notesHovering says so. A drag or a
+// hover that goes on is noted once.
+func (l *interactionLog) note(interactions ui.Interactions[ElementID], notesHovering bool) {
 	for _, interaction := range interactions.All() {
-		if last := len(l.told) - 1; last >= 0 && interaction.Kind == ui.InteractionDrag &&
-			l.told[last].Kind == ui.InteractionDrag && l.told[last].ID == interaction.ID {
+		isHovering := interaction.Kind == ui.InteractionIn || interaction.Kind == ui.InteractionHover || interaction.Kind == ui.InteractionOut
+		if isHovering && !notesHovering {
+			continue
+		}
+		goesOn := interaction.Kind == ui.InteractionDrag || interaction.Kind == ui.InteractionHover
+		if last := len(l.told) - 1; goesOn && last >= 0 &&
+			l.told[last].Kind == interaction.Kind && l.told[last].ID == interaction.ID {
 			l.told[last] = interaction
 			continue
 		}

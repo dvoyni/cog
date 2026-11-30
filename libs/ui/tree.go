@@ -47,8 +47,6 @@ type Tree[I comparable, M, D, T any] struct {
 	scale        pixelScale
 	screenOrigin [2]float32
 	screenSize   [2]float32
-	// hasCursors is whether Cursor was called on an element since the last Reset.
-	hasCursors bool
 	// line is what layout shares a main axis in, one line at a time, fits a
 	// grid's columns or rows in and keeps the lengths of lines across in.
 	line line
@@ -249,7 +247,6 @@ func (tree *Tree[I, M, D, T]) Reset() {
 	}
 	tree.focusNeighbors.clear()
 	tree.roots = tree.roots[:0]
-	tree.hasCursors = false
 	tree.scrollAreas = tree.scrollAreas[:0]
 	tree.scrollPositions = nil
 	clear(tree.scrollRequests)

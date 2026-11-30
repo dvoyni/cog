@@ -202,6 +202,32 @@ add `-tags nofakecgo` to the command.
     `fuse: cancel`. Release it. No line comes. After another second it is blue again.
 13. Click the fuse faster than that. Lines say `down`, `up` and `click`.
 
+## Hovers
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen hovers`. At the left a
+   lighter box holds blue cards one under another: `badged`, with a yellow badge on its top
+   right corner, `outer`, with a green card `inner` in it, `shy: hover for a second`, and
+   `sliding`, which moves slowly to the right and back. At the right a box lists what
+   happens.
+2. Move the pointer onto `badged`, pressing nothing. The card is turquoise, and lines say
+   `badged: in, button -1` and `badged: hover`, the latter's place following the pointer.
+3. Move onto the badge. The card stays turquoise, the badge yellow, and no line is added.
+4. Move onto the dark middle. The card is blue again, and a line says `badged: out`.
+5. Move onto `outer` beside `inner`. It is turquoise, and `inner`, inside it, yellow. Move
+   onto `inner`. It stays yellow, `outer` is blue again, and lines say `outer: out` and then
+   `inner: in`.
+6. Move onto `sliding` where it has just come from the left, and leave the pointer there. The
+   card is turquoise until it has slid from under the pointer, when a line says
+   `sliding: out`, and again as it slides back.
+7. Move onto `shy` and leave the pointer there. After a second it is grey, and a line says
+   `shy: hover for a second: out`. After another it is turquoise, and lines say `in` and
+   `hover`.
+8. Press on `inner`, hold the button and move onto `badged`. `badged` is turquoise, and lines
+   say `inner: out` and `badged: in`. Release.
+9. Move the pointer out of the window straight from a card. The card is blue again, and a
+   line says `out`.
+10. Close the window. The command ends by itself within a second.
+
 ## Scrolling
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen scrolling`. A dark window

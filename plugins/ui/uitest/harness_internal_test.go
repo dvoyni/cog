@@ -124,8 +124,39 @@ func TestAClickByIDIsToldOfInTheNextStepsUpdate(t *testing.T) {
 			t.Errorf("told of %+v, want it at the button's middle", interaction)
 		}
 	}
-	if want := []ui.InteractionKind{ui.InteractionDown, ui.InteractionUp, ui.InteractionClick}; !slices.Equal(kinds, want) {
+	want := []ui.InteractionKind{ui.InteractionDown, ui.InteractionUp, ui.InteractionClick, ui.InteractionIn, ui.InteractionHover}
+	if !slices.Equal(kinds, want) {
 		t.Errorf("the click is told of as %v, want %v", kinds, want)
+	}
+}
+
+func TestAHoverByIDIsToldOfUntilThePointerIsElsewhere(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(declareDragged)
+	h.Step()
+	h.Hover(itemID{"slot"})
+	h.Step()
+	h.Step()
+	h.Hover(itemID{"dragged"})
+	h.Step()
+
+	makeHovering := func(name string, kind ui.InteractionKind, x float32, rect m.Rect) ui.Interaction[itemID] {
+		return ui.Interaction[itemID]{ID: itemID{name}, Kind: kind, Button: ui.ButtonNone, Position: m.Vec2{X: x, Y: 5}, Rect: rect}
+	}
+	slot := m.Rect{X: 100, Width: 20, Height: 10}
+	dragged := m.Rect{Width: 20, Height: 10}
+	want := []ui.Interaction[itemID]{
+		makeHovering("slot", ui.InteractionIn, 110, slot),
+		makeHovering("slot", ui.InteractionHover, 110, slot),
+		makeHovering("slot", ui.InteractionHover, 110, slot),
+		makeHovering("slot", ui.InteractionOut, 10, slot),
+		makeHovering("dragged", ui.InteractionIn, 10, dragged),
+		makeHovering("dragged", ui.InteractionHover, 10, dragged),
+	}
+	if told := slices.Concat(h.Interactions()...); !slices.Equal(told, want) {
+		t.Errorf("told of %+v, want %+v", told, want)
 	}
 }
 
@@ -164,7 +195,8 @@ func TestADragByIDIsOnUntilDropped(t *testing.T) {
 	}
 	want := []ui.InteractionKind{
 		ui.InteractionDown, ui.InteractionDragStart, ui.InteractionDrag, ui.InteractionDrag, ui.InteractionDragEnd, ui.InteractionUp,
-		ui.InteractionDown, ui.InteractionDragStart, ui.InteractionDrag, ui.InteractionDragEnd, ui.InteractionUp,
+		ui.InteractionDown, ui.InteractionIn, ui.InteractionHover, ui.InteractionDragStart, ui.InteractionDrag,
+		ui.InteractionDragEnd, ui.InteractionUp, ui.InteractionHover,
 	}
 	if !slices.Equal(kinds, want) {
 		t.Errorf("the drags are told of as %v, want %v", kinds, want)
@@ -193,7 +225,7 @@ func TestTheFocusIsTakenAwayForTheWindowAndTheKeysAlike(t *testing.T) {
 	h.Step()
 
 	told := h.Interactions()[2]
-	if isHeld || len(told) != 1 || told[0].Kind != ui.InteractionCancel {
+	if isHeld || len(told) != 2 || told[0].Kind != ui.InteractionCancel || told[1].Kind != ui.InteractionHover {
 		t.Errorf("without the focus the button is held: %v, told of %+v", isHeld, told)
 	}
 }
@@ -345,6 +377,7 @@ func TestWhatThePlayerDoesByIDThatWouldGoAstrayFailsTheTestAndDoesNothing(t *tes
 	h.Step()
 	for name, do := range map[string]func(){
 		"a click":                    func() { h.Click(itemID{"nothing"}) },
+		"a hover":                    func() { h.Hover(itemID{"nothing"}) },
 		"a drag":                     func() { h.Drag(itemID{"nothing"}, platform.Point{X: 10}) },
 		"a drag onto nothing":        func() { h.DragOnto(itemID{"dragged"}, itemID{"nothing"}) },
 		"a drag of nothing":          func() { h.DragOnto(itemID{"nothing"}, itemID{"slot"}) },

@@ -50,13 +50,28 @@ func (p *player) release(button ui.PointerButton, x, y float32) {
 	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventRelease, Window: p.window, Position: m.Vec2{X: x, Y: y}, Button: button})
 }
 
+// pressAndMoveOff presses button at (x, y) and moves over nothing, so that what is pressed is
+// not hovered too.
+func (p *player) pressAndMoveOff(button ui.PointerButton, x, y float32) {
+	p.press(button, x, y)
+	p.moveTo(500, 500)
+}
+
 func (p *player) closeWindow() {
 	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventWindowClose, Window: p.window})
 }
 
 // update applies what the player did since the last update to trees, and answers the
-// interactions, which the next update overwrites.
+// interactions but for those of hovering.
 func (p *player) update(trees ...placedTree) []interaction {
+	return slices.DeleteFunc(slices.Clone(p.updateAll(trees...)), func(told interaction) bool {
+		return told.Kind == ui.InteractionIn || told.Kind == ui.InteractionHover || told.Kind == ui.InteractionOut
+	})
+}
+
+// updateAll applies what the player did since the last update to trees, and answers the
+// interactions, which the next update overwrites.
+func (p *player) updateAll(trees ...placedTree) []interaction {
 	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows, TimePassed: p.timePassed}
 	p.interactions = p.state.ApplyInput(trees, input, p.interactions[:0])
 	p.events = p.events[:0]
@@ -262,9 +277,7 @@ func TestAReleaseOverAHolderDisabledSinceIsNoClick(t *testing.T) {
 
 	player.release(ui.ButtonLeft, 5, 5)
 
-	player.expect(player.update(placeTreeOf(func(tree *tree) []element {
-		return []element{declareBox(tree, 1, 10, 10).State(ui.VisualStateFlagDisabled, 0)}
-	})), makeInteraction(1, ui.InteractionCancel, 5, 5))
+	player.expect(player.update(placeDisabledBox()), makeInteraction(1, ui.InteractionCancel, 5, 5))
 }
 
 func TestAHolderThatMovedIsToldOfWhereItIsNow(t *testing.T) {
@@ -464,17 +477,16 @@ func TestWhatWasAppliedIsAppendedToTheInteractionsGiven(t *testing.T) {
 
 	got := player.state.ApplyInput(placedTrees{placeBoxes(1)}, ui.Input[windowID]{Events: player.events}, []interaction{kept})
 
-	player.expect(got, kept, makeInteraction(1, ui.InteractionDown, 5, 5))
+	player.expect(got, append([]interaction{kept, makeInteraction(1, ui.InteractionDown, 5, 5)}, makeArrival(1, 5, 5)...)...)
 }
 
 // settleAndDraw answers what drawing placed, laid out anew, draws in the visual states the
 // player gives it.
 func (p *player) settleAndDraw(placed placedTree) []drawingNote {
-	p.state.SettleVisualStates(placedTrees{placed})
+	p.state.SettleVisualStates(placedTrees{placed}, nil)
 	return draw(placed.Tree)
 }
 
-// v1's TestAnonymousChildrenInheritInteractiveContainerState.
 func TestWhatHoldsAButtonLooksPressedWithWhatIsInsideItButWhatFloats(t *testing.T) {
 	declare := func(tree *tree) []element {
 		return []element{tree.Horizontal(
@@ -489,12 +501,12 @@ func TestWhatHoldsAButtonLooksPressedWithWhatIsInsideItButWhatFloats(t *testing.
 	}
 	const pressed = ui.VisualStateFlagPressed
 	player := newPlayer(t)
-	player.press(ui.ButtonMiddle, 5, 5)
+	player.pressAndMoveOff(ui.ButtonMiddle, 5, 5)
 	player.update(placeTreeOf(declare))
 
 	expectStates(t, player.settleAndDraw(placeTreeOf(declare)), pressed, pressed, pressed, 0, 0, 0, pressed)
 
-	// After the pointer has left it too.
+	// After it has left the window too.
 	player.leave()
 	player.update(placeTreeOf(declare))
 	expectStates(t, player.settleAndDraw(placeTreeOf(declare)), pressed, pressed, pressed, 0, 0, 0, pressed)
@@ -506,7 +518,7 @@ func TestWhatHoldsAButtonLooksPressedWithWhatIsInsideItButWhatFloats(t *testing.
 
 func TestADisabledElementDoesNotLookPressedAndWhatItHoldsMay(t *testing.T) {
 	player := newPlayer(t)
-	player.press(ui.ButtonLeft, 5, 5)
+	player.pressAndMoveOff(ui.ButtonLeft, 5, 5)
 	player.update(placeBoxes(1))
 
 	notes := player.settleAndDraw(placeTreeOf(func(tree *tree) []element {
@@ -523,7 +535,7 @@ func TestADisabledElementDoesNotLookPressedAndWhatItHoldsMay(t *testing.T) {
 
 func TestAHolderThatRemovesTheStateDoesNotLookPressed(t *testing.T) {
 	player := newPlayer(t)
-	player.press(ui.ButtonLeft, 5, 5)
+	player.pressAndMoveOff(ui.ButtonLeft, 5, 5)
 	player.update(placeBoxes(1))
 
 	notes := player.settleAndDraw(placeTreeOf(func(tree *tree) []element {
@@ -537,7 +549,7 @@ func TestAHolderThatRemovesTheStateDoesNotLookPressed(t *testing.T) {
 // Laid out again too.
 func TestEveryElementWithTheHoldersIDLooksPressed(t *testing.T) {
 	player := newPlayer(t)
-	player.press(ui.ButtonLeft, 5, 5)
+	player.pressAndMoveOff(ui.ButtonLeft, 5, 5)
 	placed := placeTreeOf(func(tree *tree) []element {
 		return []element{tree.Horizontal(
 			declareNamed(tree, "first").ID(1),
@@ -557,7 +569,7 @@ func TestEveryElementWithTheHoldersIDLooksPressed(t *testing.T) {
 // Nothing is left of a press in a tree laid out again without it.
 func TestLayingOutAgainLeavesNothingPressed(t *testing.T) {
 	player := newPlayer(t)
-	player.press(ui.ButtonLeft, 5, 5)
+	player.pressAndMoveOff(ui.ButtonLeft, 5, 5)
 	placed := placeTreeOf(func(tree *tree) []element {
 		return []element{declareNamed(tree, "pressed").ID(1).Children(declareNamed(tree, "inside"))}
 	})
@@ -569,7 +581,7 @@ func TestLayingOutAgainLeavesNothingPressed(t *testing.T) {
 
 func TestTheParamsForPressedAreDrawnWhileAButtonIsHeld(t *testing.T) {
 	player := newPlayer(t)
-	player.press(ui.ButtonLeft, 5, 5)
+	player.pressAndMoveOff(ui.ButtonLeft, 5, 5)
 	declare := func(tree *tree) []element {
 		return []element{declareNamed(tree, "up").ID(1).
 			StateParams(ui.VisualStateFlagPressed, pictureParams{name: "down"})}

@@ -41,7 +41,7 @@ func newScreenHarness(t *testing.T, screen string) (*uitest.Harness[plugin.Eleme
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "focus", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "focus", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -177,8 +177,61 @@ func TestTheDragsScreensFuseIsDisabledWhileItIsHeld(t *testing.T) {
 		h.Step()
 	}
 
-	if told := slices.Concat(h.Interactions()...); len(told) != 2 || told[1].Kind != ui.InteractionCancel {
-		t.Errorf("the fuse held tells of %+v, want its press and a cancel", told)
+	if told := findToldOf(h, 2); !slices.Equal(told[len(told)-2:], []ui.InteractionKind{ui.InteractionCancel, ui.InteractionOut}) {
+		t.Errorf("the fuse held tells of %v, want a cancel, and the pointer leaving it, last", told)
+	}
+}
+
+// findToldOf answers the kinds of everything told of the element with id so far, in their
+// order.
+func findToldOf(h *uitest.Harness[plugin.ElementID], id plugin.ElementID) []ui.InteractionKind {
+	var kinds []ui.InteractionKind
+	for _, told := range slices.Concat(h.Interactions()...) {
+		if told.ID == id {
+			kinds = append(kinds, told.Kind)
+		}
+	}
+	return kinds
+}
+
+// The IDs are the demo's own: 4 is the shy card's, and 5 the sliding one's.
+func TestTheHoversScreensShyCardIsDisabledWhileThePointerIsOnIt(t *testing.T) {
+	h, _ := newScreenHarness(t, "hovers")
+	h.Step()
+	h.Hover(4)
+
+	for range 70 {
+		h.Step()
+	}
+
+	if told := findToldOf(h, 4); told[0] != ui.InteractionIn || told[len(told)-1] != ui.InteractionOut {
+		t.Errorf("the shy card hovered tells of %v, want the pointer coming and, though it stays, leaving", told)
+	}
+	for range 60 {
+		h.Step()
+	}
+	if told := findToldOf(h, 4); told[len(told)-1] != ui.InteractionHover {
+		t.Errorf("the shy card tells of %v, want it hovered again", told)
+	}
+}
+
+func TestTheHoversScreensSlidingCardLeavesAPointerThatStays(t *testing.T) {
+	h, _ := newScreenHarness(t, "hovers")
+	h.Step()
+	countBefore := countDrawnEntries(h)
+	h.Hover(5)
+	h.Step()
+	// What was told is listed at once.
+	if count := countDrawnEntries(h); count <= countBefore {
+		t.Errorf("the frame of the hover drew %d entries, and the one before %d", count, countBefore)
+	}
+
+	for range 120 {
+		h.Step()
+	}
+
+	if told := findToldOf(h, 5); told[len(told)-1] != ui.InteractionOut {
+		t.Errorf("the sliding card tells of %v, want the pointer leaving it", told)
 	}
 }
 

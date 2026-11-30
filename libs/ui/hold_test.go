@@ -392,6 +392,8 @@ func TestALostHoldEndsWithOneCancel(t *testing.T) {
 			if told := player.update(trees); len(told) != 0 {
 				t.Errorf("%s, dragged: %v: after it, told of %+v", test.name, isDragged, told)
 			}
+			player.moveTo(500, 500)
+			player.update(trees)
 			expectStates(t, player.settleAndDraw(placeTreeOf(func(tree *tree) []element {
 				return []element{declareNamed(tree, "held before").ID(1)}
 			})), 0)

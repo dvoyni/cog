@@ -51,9 +51,10 @@
 //
 //	if interactions.Get().Clicked(startID) {
 //
-// Element.Draggable has one dragged, told of from InteractionDragStart to
-// InteractionDragEnd, or to InteractionCancel where the hold is lost. Element.Cursor gives
-// the cursor a shape over one.
+// The element under the pointer is told of by InteractionIn, InteractionHover and
+// InteractionOut, and looks hovered. Element.Draggable has one dragged, told of from
+// InteractionDragStart to InteractionDragEnd, or to InteractionCancel where the hold is
+// lost. Element.Cursor gives the cursor a shape over one.
 //
 // The topmost element under the pointer takes it, a layout container too. A container that
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's

@@ -25,7 +25,7 @@ type drawingState[ID comparable] struct {
 	// then those they were given, each once, in the order of the trees.
 	cameras []drawnCamera
 	// cursorShapes are those the elements give the windows, where they give any.
-	cursorShapes []foundCursorShape
+	cursorShapes []engine.WindowCursorShape[platform.Window]
 	// update is the beat of the update that laid the trees out.
 	update metronome.Beat
 }
@@ -83,18 +83,6 @@ func (s *drawingState[ID]) placeTrees() {
 			cmp.Compare(lower.Screen, upper.Screen),
 		)
 	})
-}
-
-// findCursorShapes finds the shapes the trees, which are placed, give the cursors of the
-// windows of manager, by the pointers and the holds of state.
-func (s *drawingState[ID]) findCursorShapes(state *interfaceState[ID], manager *platform.WindowManager) {
-	s.cursorShapes = s.cursorShapes[:0]
-	var windowBuffer [8]platform.Window
-	for _, window := range manager.AppendWindows(windowBuffer[:0]) {
-		if shape, ok := state.FindCursorShape(s.placed, window); ok {
-			s.cursorShapes = append(s.cursorShapes, foundCursorShape{window: window, shape: platformCursorShapes[shape]})
-		}
-	}
 }
 
 // draw sets the trees' cameras on list, and records into it what each tree shows,
