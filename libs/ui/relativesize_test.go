@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
 )
 
 func TestARelativeSizeIsAShareOfTheParentsContentBoxAndOfTheScreenForARoot(t *testing.T) {
@@ -45,6 +46,55 @@ func TestSharesAlongALineAreRoundedTogether(t *testing.T) {
 			return []element{tree.NewElement().WidthRel(0.1).StretchX(1), declareSized(tree, 40)}
 		}, []float32{60, 40}},
 	})
+}
+
+// A limit that is a share keeps its fraction along a line, as a size does.
+func TestRelativeLimitsAlongALineAreRoundedTogether(t *testing.T) {
+	const third = 1.0 / 3
+	repeat := func(declare func() element) []element { return []element{declare(), declare(), declare()} }
+	expectRowWidths(t, []rowCase{
+		{"minimums", 100, func(tree *tree) []element {
+			return repeat(func() element { return tree.NewElement().MinWidthRel(third) })
+		}, []float32{34, 33, 33}},
+		{"minimums with shrink off", 100, func(tree *tree) []element {
+			return repeat(func() element { return tree.NewElement().MinWidthRel(third).ShrinkX(0) })
+		}, []float32{34, 33, 33}},
+		{"minimums larger sizes are shrunk to", 100, func(tree *tree) []element {
+			return repeat(func() element { return declareSized(tree, 60).MinWidthRel(third) })
+		}, []float32{34, 33, 33}},
+		{"minimums the content is above", 103, func(tree *tree) []element {
+			return []element{
+				declareContent(tree, 0, 35, 10).MinWidthRel(third).ShrinkX(0),
+				tree.NewElement().MinWidthRel(third).ShrinkX(0),
+				tree.NewElement().StretchX(1),
+			}
+		}, []float32{35, 34, 34}},
+		// Across a parent of a set width a share is whole, as its minimum is then.
+		{"a minimum between two edges", 60, func(tree *tree) []element {
+			child := tree.NewElement().Fill().MinWidthRel(third)
+			return []element{tree.Overlay(child).Width(100), declareSized(tree, 100)}
+		}, []float32{34, 26}},
+		{"maximums with shrink off", 100, func(tree *tree) []element {
+			return repeat(func() element { return declareSized(tree, 60).MaxWidthRel(third).ShrinkX(0) })
+		}, []float32{34, 33, 33}},
+	})
+
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		tree.NewElement().ID(1).MinHeightRel(third).ShrinkY(0),
+		tree.NewElement().ID(2).MinHeightRel(third).ShrinkY(0),
+		tree.NewElement().ID(3).MinHeightRel(third).ShrinkY(0),
+	).Width(10).Height(100).ChildrenAlignmentX(ui.AlignStretch))
+	tree.Add(0, tree.Horizontal(
+		tree.NewElement().ID(4).MinWidthRel(third).Height(10),
+		tree.NewElement().ID(5).MinWidthRel(third).Height(10),
+		tree.NewElement().ID(6).MinWidthRel(third).Height(10),
+	).Wrap().Width(100))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 34})
+	expectRect(t, tree, 3, m.Rect{Y: 67, Width: 10, Height: 33})
+	expectRect(t, tree, 6, m.Rect{X: 67, Width: 33, Height: 10})
 }
 
 // A child that shares no room with a sibling along an axis has its share rounded
@@ -200,6 +250,30 @@ func TestExactPaddingCountsWhileTheParentIsSizedAndRelativePaddingReplacesIt(t *
 
 	expectRect(t, tree, 1, m.Rect{Width: 116, Height: 66})
 	expectRect(t, tree, 2, m.Rect{X: 12, Y: 7, Width: 92, Height: 50})
+}
+
+// Where a size is set the padding that is a share of it is known, and counts
+// towards the least the element can be shrunk to.
+func TestRelativePaddingOfASetSizeCountsTowardsTheMinimum(t *testing.T) {
+	padded := func(tree *tree) element { return tree.Overlay(declareWithMinimum(tree, 9, 50, 10)) }
+	expectRowWidths(t, []rowCase{
+		{"a set width", 100, func(tree *tree) []element {
+			return []element{padded(tree).Width(100).PaddingRel(0, 0.2), declareSized(tree, 100)}
+		}, []float32{90, 10}},
+		{"none, so the exact padding counts", 100, func(tree *tree) []element {
+			return []element{padded(tree).PaddingRel(0, 0.2), declareSized(tree, 100)}
+		}, []float32{50, 50}},
+	})
+
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		tree.Overlay(declareWithMinimum(tree, 9, 10, 50)).ID(1).Height(100).PaddingRel(0.2, 0),
+		declareBox(tree, 2, 10, 100),
+	).Height(100))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 90})
+	expectRect(t, tree, 2, m.Rect{Y: 90, Width: 10, Height: 10})
 }
 
 // A relative gap is a share of the content box along the gap's axis.

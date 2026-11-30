@@ -45,6 +45,24 @@ func TestAWrappingHorizontalBreaksAtItsFinalWidthAndGrowsTaller(t *testing.T) {
 	expectRect(t, tree, 6, m.Rect{Width: 100, Height: 45})
 }
 
+// Its lines never get shorter, so in a vertical too short for it what it lies
+// beside gives way.
+func TestAWrappingHorizontalsMinimumHeightIsItsLines(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		tree.Horizontal(
+			declarePicture(tree, 2, 60, 40),
+			declarePicture(tree, 3, 60, 40),
+		).ID(1).Wrap().GapY(5),
+		declarePicture(tree, 4, 100, 70),
+	).Width(100).Height(100))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 85})
+	expectRect(t, tree, 3, m.Rect{Y: 45, Width: 60, Height: 40})
+	expectRect(t, tree, 4, m.Rect{Y: 85, Width: 100, Height: 15})
+}
+
 // So a parent too narrow for it makes it reflow, down to its widest child's
 // minimum and not the sum of them.
 func TestAWrappingHorizontalCanBeAsNarrowAsItsWidestChild(t *testing.T) {
@@ -470,6 +488,17 @@ func TestAWrappingVerticalsColumnsAreNotBrokenAgain(t *testing.T) {
 	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 40})
 	expectRect(t, tree, 2, m.Rect{Y: 40, Width: 100, Height: 40})
 	expectRect(t, tree, 3, m.Rect{Width: 100, Height: 50})
+}
+
+func TestAWrappingVerticalBreaksAtAShareOfWhatRelativePaddingLeaves(t *testing.T) {
+	tree := newTree()
+	column := tree.Vertical(declareBoxes(tree, 4, 20, 50)...).Wrap().HeightRel(1)
+	tree.Add(0, tree.Overlay(column).Height(200).PaddingRel(0.25, 0))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 2, m.Rect{Y: 100, Width: 20, Height: 50})
+	expectRect(t, tree, 3, m.Rect{X: 20, Y: 50, Width: 20, Height: 50})
+	expectRect(t, tree, 4, m.Rect{X: 20, Y: 100, Width: 20, Height: 50})
 }
 
 // Columns too wide together lose width by their room above their minimums, and

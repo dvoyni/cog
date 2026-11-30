@@ -382,6 +382,33 @@ func TestMeasureAnswersTheShapeAGridPicksAtTheSizeAvailable(t *testing.T) {
 	expectMeasure(t, tree, declareSixBoxGrid(tree), m.Vec2{X: 50, Y: 600}, m.Vec2{X: 50, Y: 30})
 }
 
+// A grid a pixel too small for another column or row does not have it, however
+// large those are.
+func TestAGridCountsWhatFitsByPixels(t *testing.T) {
+	declareLarge := func(tree *tree) element {
+		return tree.Grid(
+			declareBox(tree, 1, 1000, 1000).ShrinkX(0).ShrinkY(0),
+			declareBox(tree, 2, 1000, 1000).ShrinkX(0).ShrinkY(0),
+		).ShrinkX(0).ShrinkY(0)
+	}
+	expectShapes(t, []shapeCase{
+		{"a pixel short of two columns", 2, func(tree *tree) element { return declareLarge(tree).Width(1999) }, "1 / 2"},
+		{"room for two columns", 2, func(tree *tree) element { return declareLarge(tree).Width(2000) }, "1 2"},
+		{"a pixel short of two rows", 2, func(tree *tree) element { return declareLarge(tree).Height(1999) }, "1 2"},
+		{"room for two rows", 2, func(tree *tree) element { return declareLarge(tree).Height(2000) }, "1 / 2"},
+	})
+}
+
+// The maximum it goes by is the whole pixels it can be wide, 34 of 100 here.
+func TestAGridChoosesByARelativeMaximumRoundedUp(t *testing.T) {
+	tree := newTree()
+	grid := tree.Grid(declareBox(tree, 1, 17, 10), declareBox(tree, 2, 17, 10))
+	tree.Add(0, tree.Overlay(grid.MaxWidthRel(1.0/3)).Width(100))
+	tree.LayOut(screen, measurer{})
+
+	expectGrid(t, tree, 2, "1 2")
+}
+
 // A grid that chooses its shape can be left with one column, so its minimum
 // width is its widest child's and not the sum of its columns'.
 func TestTheMinimumWidthOfAGridChoosingItsShapeIsItsWidestChilds(t *testing.T) {

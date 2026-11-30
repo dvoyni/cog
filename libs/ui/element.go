@@ -87,7 +87,13 @@ func (element Element[I, M, D, T]) IgnoreVisualSize() Element[I, M, D, T] {
 // are final, leaves the width as it was. A grid's cell has no height known
 // before widths, so a width follows neither a stretch to it nor a share of it.
 // With both set, they win, and a length two opposite edges give counts as set.
-// An author's AspectRatio beats this one.
+// Where no height is known, MaxHeight still caps the width: an image of 100 by
+// 100 with MaxHeight(50) is 50 by 50. MaxHeightRel does not. An author's
+// AspectRatio beats this one.
+//
+// PaddingRel's shares count around the ratio where the length they are of is
+// known by then; in the length the ratio finds it is the exact padding that
+// counts.
 func (element Element[I, M, D, T]) PreserveAspectRatio() Element[I, M, D, T] {
 	element.requireCurrent().preservesAspectRatio = true
 	return element
@@ -163,7 +169,8 @@ func (element Element[I, M, D, T]) WidthRel(share float32) Element[I, M, D, T] {
 }
 
 // HeightRel sets the element's height as a share of its parent's content box,
-// as WidthRel does its width.
+// as WidthRel does its width. An element with one does not sit on its row's
+// baseline, whatever the alignment.
 func (element Element[I, M, D, T]) HeightRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().authorSize[axisY].share = m.Some(share)
 	return element
@@ -188,7 +195,8 @@ func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
 // Without either the minimum is the larger of the visual's and what the
 // children's minimums give with the gaps, with the padding, and no more than
 // the height or the maximum. A visual whose height depends on its width has that
-// height for its minimum.
+// height for its minimum. A horizontal's minimum holds what sits on its baseline,
+// and a wrapping one's is the height of its lines.
 func (element Element[I, M, D, T]) MinHeight(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMinimum[axisY].exact = m.Some(value)
 	return element
@@ -208,8 +216,9 @@ func (element Element[I, M, D, T]) MaxWidth(value float32) Element[I, M, D, T] {
 // MaxHeight sets the most the element is tall, in the screen's units, its
 // padding included, rounded up and not below zero. Neither Height, the visual,
 // the children nor stretching take it past, and a minimum beats it.
-// MaxHeightRel applies beside it, and without either there is no most. A grid
-// with neither Columns nor Rows does not choose its shape by it.
+// MaxHeightRel applies beside it, and without either there is no most. A ratio
+// gives no width past the one it gives at this height, as PreserveAspectRatio
+// says. A grid with neither Columns nor Rows does not choose its shape by it.
 func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMaximum[axisY].exact = m.Some(value)
 	return element
@@ -217,7 +226,8 @@ func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] 
 
 // MinWidthRel sets the least the element is wide as a share of its parent's
 // content box, of its whole box where the element ignores layout, or of the
-// screen for a root, rounded up. It applies beside MinWidth, the larger of the
+// screen for a root, rounded up, or along a line together with the line's other
+// lengths, as WidthRel is. It applies beside MinWidth, the larger of the
 // two winning, and beats a maximum as MinWidth does.
 //
 // It holds the element once the parent is sized. While the parent is sized it
@@ -238,8 +248,8 @@ func (element Element[I, M, D, T]) MinHeightRel(share float32) Element[I, M, D, 
 
 // MaxWidthRel sets the most the element is wide as a share of its parent's
 // content box, of its whole box where the element ignores layout, or of the
-// screen for a root, rounded up. It applies beside MaxWidth, the smaller of the
-// two winning.
+// screen for a root, rounded as MinWidthRel's is. It applies beside MaxWidth, the
+// smaller of the two winning.
 //
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it, so an element
@@ -332,7 +342,7 @@ func (element Element[I, M, D, T]) IgnoreChildrenSize() Element[I, M, D, T] {
 // right; top, left and right, then bottom; or top, right, bottom and left. Any
 // other number of values panics. A side's padding is rounded up to a whole
 // pixel, and one below zero is zero, whichever call set it. A side's relative
-// padding, as PaddingRel sets, replaces it once the element is sized.
+// padding, as PaddingRel sets, replaces it where the element's size is known.
 func (element Element[I, M, D, T]) Padding(values ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	top, right, bottom, left := spreadValuesOverSides("Padding", values)
@@ -371,9 +381,12 @@ func (element Element[I, M, D, T]) PaddingLeft(value float32) Element[I, M, D, T
 // whole box, the left and right of its width and the top and bottom of its
 // height, in one to four values in the order Padding takes them.
 //
-// It replaces the padding once the element is sized. While the element's parent
-// is sized it is the exact padding that counts, zero where none is set, so a
-// share leaves the content less room, or more, than the element was sized for.
+// It replaces the padding wherever that width or height is known: once it is
+// final, and before where it is set, is a share of a set one, or is a height
+// PreserveAspectRatio counts as known. Elsewhere, as while the element is sized
+// from what it holds, it is the exact padding that counts, zero where none is
+// set, and a share then leaves the content less room, or more, than the element
+// was sized for.
 func (element Element[I, M, D, T]) PaddingRel(shares ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	top, right, bottom, left := spreadValuesOverSides("PaddingRel", shares)
@@ -462,7 +475,8 @@ func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 //
 // A horizontal is sized as one line for its parent, then breaks at the width it
 // gets and grows taller, and can be as narrow as its widest child. Its lines are
-// never made shorter, so under a height set too small for them they stick out.
+// never made shorter, so they are its least height, and under a height set too
+// small for them they stick out.
 //
 // A vertical breaks into columns only where its height is set: by Height, or by
 // HeightRel of a size that is itself set, as the screen's is and a grid's cell

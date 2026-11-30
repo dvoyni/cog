@@ -110,8 +110,8 @@ func TestChildrenOfAFittingLineOfARandomTreeLieInsideIt(t *testing.T) {
 // checkLines fails t unless the children in the layout of the element at index,
 // which lie along mainAxis in one line or more, are as checkLine has each line
 // of them. Across, a child no longer than the content box, or that could shrink
-// to it, lies inside it, unless it lies in one of several lines, or on a
-// baseline, which may put it lower than it has room for.
+// to it, lies inside it, unless it lies in one of several lines. A baseline may put
+// what cannot shrink lower than it has room for, but never above the box.
 //
 // The zero Element's size is not known, and a gap below zero lays a child over
 // the one before, so along the main axis an element with either is passed over.
@@ -136,9 +136,14 @@ func checkLines(t *testing.T, random *randomTree, landings []landing, index int,
 		}
 		box := landings[child].boxes[mainAxis]
 		boxAcross := landings[child].boxes[crossAxis]
-		fitsAcross := boxAcross.length() <= contentAcross.length() || random.canShrink(child, boxAcross.length(), crossAxis)
-		if fitsAcross && !contentAcross.holds(boxAcross) && !declared.wraps && !random.sitsOnBaseline(index, child) {
+		fitsAcross := random.canShrink(child, boxAcross.length(), crossAxis) ||
+			!random.maySitOnBaseline(index, child) && boxAcross.length() <= contentAcross.length()
+		if fitsAcross && !contentAcross.holds(boxAcross) && !declared.wraps {
 			t.Errorf("child %d lies at %v across line %d, want inside %v", child, boxAcross, index, contentAcross)
+		}
+		if boxAcross.start < contentAcross.start-findTolerance(boxAcross.start) && !declared.wraps {
+			t.Errorf("child %d lies at %v across line %d, want no higher or further left than %v",
+				child, boxAcross, index, contentAcross)
 		}
 		if declared.wraps && len(line) > 0 && box.start < lineEnd+gap-findTolerance(lineEnd) {
 			if isKnown {

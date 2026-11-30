@@ -412,6 +412,13 @@ func TestWhatSharesALongLineAddsUpToIt(t *testing.T) {
 	}{
 		{"stretching", 18685, 13, func(tree *tree) element { return tree.Horizontal() },
 			func(tree *tree, index int) element { return tree.NewElement().StretchX(float32(1 + index%3)) }},
+		{"stretching by weights of no whole number", 4331, 14, func(tree *tree) element { return tree.Horizontal() },
+			func(tree *tree, index int) element { return tree.NewElement().StretchX(0.3 + float32(index%7)) }},
+		{"a wrapping vertical's columns", 200, 3, func(tree *tree) element {
+			return tree.Vertical().Wrap().Height(10).GapX(8)
+		}, func(tree *tree, index int) element {
+			return tree.Overlay(tree.NewElement().Width(float32(8190 + index*70))).StretchX(1).Height(10)
+		}},
 		{"shrinking", 16720, 30, func(tree *tree) element { return tree.Horizontal() },
 			func(tree *tree, index int) element { return tree.NewElement().Width(float32(1000 + index*7%100)) }},
 		{"a grid's columns", 16720, 30, func(tree *tree) element { return tree.Grid().Rows(1) },

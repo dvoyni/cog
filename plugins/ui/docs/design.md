@@ -264,11 +264,11 @@ Each `Config` field's zero value is its default.
 - A stretch or shrink weight below 0 is 0. A value that is not a number panics in any setter, and so does an infinite weight. An infinite maximum is none.
 - An element that ignores its children's size still lays them out within it, and shrinks them to fit where it can.
 - Both stay within minimum and maximum. An element that ignores layout is neither stretched nor shrunk by what it hangs on.
-- **A relative gap** is a share of the content box; relative padding of the whole box.
+- **A relative gap** is a share of the content box; relative padding of the whole box. Relative padding counts wherever the length it is a share of is known: a width or height that is a number before layout, a height known before any width, as a ratio's is below, and the final size. Where it is not, the exact padding counts: while an element is sized from what it holds, and in the length a ratio finds.
 - **Aspect.** The ratio fills the axis nothing else set; with both set, they win. An image takes no height from its siblings.
 - A width follows a height only where that height is known before any width: one set on the element, one two opposite edges give it, or the room it is stretched to across, where the room's height is known so in turn. The room of an element that ignores layout is its parent's whole box.
 - An axis two opposite edges size counts as set: the ratio fills the other axis from it.
-- An exact maximum caps the length a ratio takes the other from: an `Image` of 100×100 with `MaxHeight(50)` is 50×50. A relative maximum does not, not being known then.
+- An exact maximum caps the length a ratio takes the other from: an `Image` of 100×100 with `MaxHeight(50)` is 50×50. A relative maximum does not, not being known then. An exact minimum height beats the maximum there too, and the cap is on the width a ratio gives: a width set on the element, or one it is stretched to, stays.
 - `AspectRatio(r)` beats `PreserveAspectRatio`, and a ratio that is not a finite number above zero is none. `IgnoreVisualSize` drops the visual's sizes, not its ratio: `PreserveAspectRatio` still keeps the ratio of `DefaultSize`.
 - A visual with `HeightForWidth` cannot be shrunk below the height it gives.
 
@@ -288,9 +288,12 @@ An overlay and a grid have no main axis: both their axes follow the cross-axis
 column. A child with no baseline in a row aligned on baselines is centred.
 A child's baseline is its visual's, else a vertical's first child's, taken to
 lie at its top, or a horizontal's shared one or first child's, as v1's was. The
-row grows to hold those sitting on it, and a child `StretchY` makes fill the row
-does not sit on it. An element that ignores layout neither sits on its parent's
-baseline, `AlignBaseline` centring it, nor gives its parent one.
+row grows to hold those sitting on it, and its minimum height holds them there at
+their own minimums; made shorter than they reach, it shrinks each into the room
+from its top down. A child whose height is a share, and one `StretchY` makes fill
+the row, do not sit on it, and the first is centred. An element that ignores
+layout neither sits on its parent's baseline, `AlignBaseline` centring it, nor
+gives its parent one.
 
 On the main axis `AlignStretch` is a stretch weight of 1 for each child with no
 size set there, exact or relative, and no weight of its own. What has no room to
@@ -318,7 +321,7 @@ leaving it after them.
 - libs/ui's `LayOut` and `Measure` are handed the measuring object, and keep it for that call only.
 - **`Measure`** sizes an element as a root on a screen of the size available, whether or not it has a parent yet, and places nothing, so the element can be added or given to a parent afterwards. An element a layout has reached panics.
 - Laying one tree out twice gives the same result.
-- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's tracks, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33.
+- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's tracks, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33, and so they are as relative minimums or maximums.
 
 ### Containers and placement
 
@@ -335,7 +338,7 @@ leaving it after them.
 - **A parent sized from its children** counts their exact edges around them, a negative one as none, and no pivot.
 - **An element that ignores layout** takes no place in a line, no gap and no part in its parent's sizes. Every share it takes of its parent is of the whole rectangle, and it is neither stretched nor shrunk, a root too.
 - A root is placed on the screen the way an overlay places a child.
-- **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form, another count of values panicking, and padding below zero is zero, as v1's was. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it. Padding and gap are shares of the element's own size, edges of its parent's.
+- **Spacing:** `GapX` and `GapY`, between children, wrapped lines and grid columns and rows. `Padding` keeps its one-to-four-value form, another count of values panicking, and padding below zero is zero, as v1's was. Padding, gap and edges have `Rel` forms: the plain one counts while the parent is sized, then `Rel` replaces it, relative padding as soon as the length it is a share of is known (*Sizing*). Padding and gap are shares of the element's own size, edges of its parent's.
 - **Wrapping:** a wrapping horizontal is sized as one line for its parent, then wraps at its final width and grows taller, each line stretching and aligning its own children, lines stacking from the start. A wrapping vertical needs its height before widths, so it wraps only when its height is set in pixels.
 - **A line** takes as many children as fit with their gaps at the lengths they have before stretching and shrinking, and one at least, what would not count as sticking out still fitting. Across, it is as long as the longest in it, even where it is the only one: that is what stretching and alignment have there and what shrinking keeps a child within, while a child's `Rel` stays a share of the content box. A height in a wrapping horizontal's line is not known before widths, except one set on the element. Each line has its own baseline, and the horizontal's is the first line's.
 - **A height set in pixels** is one that is a number before layout: `Height`, or `HeightRel` of a size that is itself set, which a grid's cell is not, within minimum and maximum. Two edges, stretching and a maximum alone give none, and the vertical then lays out as one that does not wrap.
@@ -351,7 +354,7 @@ leaving it after them.
 
   It keeps that shape unless its parent gives it a different width. Then it picks again: best fit if its height is in pixels, otherwise as many columns as fit.
 
-  **Set in pixels** is as for a wrapping vertical's height above: a number before layout, from `Width` or `Height`, or their `Rel` of a size that is itself set, within minimum and maximum, less the padding. Where no width is set, a maximum width stands for one. Two edges, stretching and a maximum height alone set none. The largest child is the widest's width and the tallest's height, each what it sizes its parent with, the heights with nothing wrapped. What fits is counted with the gaps, one at least and no more columns or rows than there are children. Best fit is v1's, which leaves the gaps out. Where the children have no width or height to count by, the grid is near-square, as in v1. **A different width** is one other than the grid sized its parent with.
+  **Set in pixels** is as for a wrapping vertical's height above: a number before layout, from `Width` or `Height`, or their `Rel` of a size that is itself set, within minimum and maximum, less the padding. Where no width is set, a maximum width stands for one. Two edges, stretching and a maximum height alone set none. The largest child is the widest's width and the tallest's height, each what it sizes its parent with, the heights with nothing wrapped. What fits is counted with the gaps and by pixels, a hundredth of one over still fitting, one at least and no more columns or rows than there are children. Best fit is v1's, which leaves the gaps out. Where the children have no width or height to count by, the grid is near-square, as in v1. **A different width** is one other than the grid sized its parent with.
 - **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width, and in equal shares where no column has any, so a column of spacers or relative sizes alone gets none while another holds something. A column's minimum is the largest of its children's. Rows follow the same rule. A child's `Rel` is a share of its cell.
 - **A wrapping horizontal's minimum height** is the sum of its lines' and the gaps between them, since its lines never get shorter, so its siblings give way first.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either, and a wrapping vertical, have the sum of their columns'.
