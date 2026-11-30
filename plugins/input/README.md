@@ -5,7 +5,8 @@ mouse and gamepads, as levels a game polls and as events it reads in order. It
 is its own Go module (Go 1.27), importing [kernel](../../kernel),
 [platform](../platform) and the standard library only. It holds no device code:
 it declares sockets that implementing plugins bind, [gogpu](../gogpu) the
-keyboard and mouse's, and owns the rules that are the same for every one. Its
+keyboard and mouse's and [gamepad](../gamepad) the gamepads', and owns the rules
+that are the same for every one. Its
 [`headless`](headless) package holds the keyboard, mouse and gamepads a test
 plays.
 
@@ -85,9 +86,8 @@ plays.
 - **Sockets it declares:**
   - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse:
     bound by gogpu, or by a test's plugin with `headless.NewKeyboardMouse`.
-  - `GamepadSocket`, optional and exclusive, for the gamepads: bound by a test's
-    plugin with `headless.NewGamepads`. The plugin that binds the machine's is
-    designed, [gamepad](../gamepad/docs/design.md), and not built.
+  - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
+    or by a test's plugin with `headless.NewGamepads`.
 - **Sockets it binds:** none.
 
 input is listed after platform, and a plugin that reads `Tasks` in its `Init`
@@ -103,8 +103,9 @@ supervisor.Spawn(config, workerCount,
 	platform.NewPlugin(),
 	input.NewPlugin(),
 	gfx.NewPlugin(),
-	gogpu.NewPlugin(), // binds the window implementation and the keyboard and mouse
-	game.NewPlugin(),  // schedules platform's pump and ProcessInput after it
+	gogpu.NewPlugin(),   // binds the window implementation and the keyboard and mouse
+	gamepad.NewPlugin(), // binds the machine's gamepads
+	game.NewPlugin(),    // schedules platform's pump and ProcessInput after it
 )
 ```
 
