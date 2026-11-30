@@ -181,12 +181,14 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// a horizontal has asked, which baselineFound says.
 	baseline      m.Maybe[float32]
 	baselineFound bool
-	// isDraggable is whether a button held on the element drags it, and cursor the
-	// pointer's shape over it, where Cursor set one. keepsFocusInside is whether the element
-	// keeps its window's focus inside it, where it has an ID, and isFocusedFirst whether it
-	// has focus first of what is inside one. They lie where the fields around them leave
-	// room, so that the element stays small.
+	// isDraggable is whether a button held on the element drags it, scrollsByDrag whether
+	// the left one held on what it scrolls drags that, and cursor the pointer's shape over
+	// it, where Cursor set one. keepsFocusInside is whether the element keeps its window's
+	// focus inside it, where it has an ID, and isFocusedFirst whether it has focus first of
+	// what is inside one. They lie where the fields around them leave room, so that the
+	// element stays small.
 	isDraggable      bool
+	scrollsByDrag    bool
 	keepsFocusInside bool
 	isFocusedFirst   bool
 	cursor           m.Maybe[CursorShape]
@@ -1735,6 +1737,15 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 // isScrollArea is whether declared scrolls its content along any axis.
 func (declared *declaredElement[I, M, D, T]) isScrollArea() bool { return declared.scrolledAxes != 0 }
 
+// findAreaAround answers the first of declared, which may be nil, and the elements around it that
+// scrolls and has an ID, nil where there is none. One with no ID stays at its start.
+func (declared *declaredElement[I, M, D, T]) findAreaAround() *declaredElement[I, M, D, T] {
+	for declared != nil && !(declared.isScrollArea() && declared.id.Present()) {
+		declared = declared.parent
+	}
+	return declared
+}
+
 // scrollsAlong is whether declared scrolls its content along an axis.
 func (declared *declaredElement[I, M, D, T]) scrollsAlong(axis axis) bool {
 	return declared.scrolledAxes&(1<<axis) != 0
@@ -1797,7 +1808,7 @@ func (declared *declaredElement[I, M, D, T]) scrollContent() {
 		area.settlePosition(axis, kept[axis], visibleLength, tree.scale)
 	}
 	if hasID && tree.scrollPositions != nil {
-		tree.scrollPositions.keepPosition(id, area.position)
+		tree.scrollPositions.holdPosition(id, kept, area.position)
 	}
 	if area.drawnPosition == [2]float32{} {
 		return

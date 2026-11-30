@@ -406,6 +406,9 @@ func (random *randomTree) declareElement(depth int) element {
 		declared.Draggable()
 	}
 	if random.drawChance(4) {
+		declared.DragScroll()
+	}
+	if random.drawChance(4) {
 		shape := ui.CursorShape(random.random.IntN(int(ui.CursorShapeWait) + 1))
 		random.elements[index].cursor = m.Some(shape)
 		declared.Cursor(shape)

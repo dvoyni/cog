@@ -34,8 +34,9 @@ const (
 	InteractionDragEnd
 	// InteractionCancel is a hold lost, in place of its InteractionUp and, for a drag,
 	// its InteractionDragEnd: the window closed, a window's focus lost, the window's
-	// pointer locked, every element with the ID disabled, or the button pressed again,
-	// its release having gone unseen. Nothing more comes of that press.
+	// pointer locked, every element with the ID disabled, the button pressed again, its
+	// release having gone unseen, or content that Element.DragScroll lets it drag dragged by
+	// it. Nothing more comes of that press.
 	InteractionCancel
 	// InteractionIn is the pointer's coming onto the target, InteractionHover its being
 	// there as an update's input ends, the one it came in too, and InteractionOut its

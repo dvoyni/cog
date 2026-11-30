@@ -105,7 +105,7 @@ A scroll area's easing to where a notch, or the game bringing an element into vi
 _Avoid_: Smooth scrolling, animation
 
 **Coast**:
-A scroll area's carrying on after a drag that scrolled it is released, slowing to a stop.
+A scroll area's carrying on after a drag of its content is released, slowing to a stop.
 _Avoid_: Inertia, momentum, fling
 
 **Scrollbar**:
@@ -145,7 +145,7 @@ A click soon after another on the same element, with no press between. It is a c
 _Avoid_: Double tap
 
 **Drag**:
-A hold on an element that may be dragged, once the pointer has moved far enough from where it was pressed. It ends on release and is never also a click.
+A hold on an element that may be dragged, once the pointer has moved far enough from where it was pressed. It ends on release and is never also a click. A scroll area's content may be dragged too, which takes the button from what holds it.
 _Avoid_: Swipe
 
 **Drop target**:
