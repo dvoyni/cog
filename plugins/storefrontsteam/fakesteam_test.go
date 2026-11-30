@@ -4,7 +4,9 @@ package storefrontsteam
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dvoyni/cog/plugins/storefront"
@@ -19,9 +21,15 @@ const (
 	fakeUtils
 )
 
+// openingCalls are the calls opening Steam makes, in order, when Steam does
+// not relaunch the game and opens.
+var openingCalls = []string{"RestartAppIfNecessary 480", "InitFlat",
+	"SteamUserStats", "SteamApps", "SteamFriends", "SteamUtils"}
+
 // fakeSteam is the Steam the tests open in place of the library: an api whose
-// functions record every call, in order, and answer what its fields say. Its
-// fields are set before the backend is opened.
+// functions record every call, in order, and answer what its fields say, and
+// note when two calls are in it at once. Its fields are set before the
+// backend is opened.
 type fakeSteam struct {
 	// relaunches is what RestartAppIfNecessary answers.
 	relaunches bool
@@ -41,6 +49,10 @@ type fakeSteam struct {
 	opensTextInput bool
 	// callList is every call so far.
 	callList []string
+	// callsInProgress counts the calls being recorded now, and overlapped is
+	// set once two were at the same time.
+	callsInProgress atomic.Int32
+	overlapped      atomic.Bool
 }
 
 // load answers f's api, as loadAPI answers the library's.
@@ -95,14 +107,12 @@ func (f *fakeSteam) load() (*api, error) {
 	}, nil
 }
 
-// open opens a backend over f with config, failing the test on an error, and
-// forgets the calls opening made.
+// open opens a backend over f with config in a process with no Steam open,
+// failing the test on an error, and forgets the calls opening made.
 func (f *fakeSteam) open(t *testing.T, config Config) storefront.BackendSocket {
 	t.Helper()
-	backend, err := openBackend(config, f.load)
-	if err != nil {
-		t.Fatalf("openBackend answered %v", err)
-	}
+	forgetProcessSteam(t)
+	backend := mustOpenBackend(t, config, f)
 	f.callList = nil
 	return backend
 }
@@ -117,6 +127,36 @@ func (f *fakeSteam) wantCalls(t *testing.T, want ...string) {
 	f.callList = nil
 }
 
+// record appends a call to f's list, noting whether another call is being
+// recorded at the same time, and yields in between so that one would be.
 func (f *fakeSteam) record(format string, args ...any) {
+	if f.callsInProgress.Add(1) > 1 {
+		f.overlapped.Store(true)
+	}
+	runtime.Gosched()
 	f.callList = append(f.callList, fmt.Sprintf(format, args...))
+	f.callsInProgress.Add(-1)
+}
+
+// mustOpenBackend opens a backend over steam with config, in the process as
+// the test's calls so far left it, failing the test on an error.
+func mustOpenBackend(t *testing.T, config Config, steam *fakeSteam) storefront.BackendSocket {
+	t.Helper()
+	backend, err := openBackend(config, steam.load)
+	if err != nil {
+		t.Fatalf("openBackend answered %v", err)
+	}
+	return backend
+}
+
+// forgetProcessSteam leaves the process with no Steam open, now and when the
+// test ends, so that each test opens a Steam of its own.
+func forgetProcessSteam(t *testing.T) {
+	forget := func() {
+		steamMutex.Lock()
+		defer steamMutex.Unlock()
+		processSteam = nil
+	}
+	forget()
+	t.Cleanup(forget)
 }
