@@ -102,9 +102,9 @@ func readInspectionOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.In
 
 // declareInspection asks for an inspection of the inspection screen, and declares the last
 // one's text, in a tree that comes after the screen's. On another screen it does nothing.
-func declareInspection(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], stateHandle kernel.Read[*demoState], inspector kernel.Read[*ui.Inspector[ElementID]]) kernel.NoResult {
+func declareInspection(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], stateHandle kernel.Read[*demoState], inspector ui.Inspector[ElementID]) kernel.NoResult {
 	if shown.Get().name == inspectionScreenName {
-		inspector.Get().RequestInspection()
+		inspector.RequestInspection()
 		declareInspectedText(tree, stateHandle.Get().inspectedText)
 	}
 	return kernel.NoResult{}
@@ -112,8 +112,8 @@ func declareInspection(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID]
 
 // readInspection keeps the text of the inspected frame's first tree that shows anything,
 // the screen's.
-func readInspection(k *kernel.Kernel, event ui.InspectedEvent, inspector kernel.Read[*ui.Inspector[ElementID]], stateHandle kernel.Write[*demoState]) kernel.NoResult {
-	inspection, err := inspector.Get().ReadInspection(event)
+func readInspection(k *kernel.Kernel, event ui.InspectedEvent, inspector ui.Inspector[ElementID], stateHandle kernel.Write[*demoState]) kernel.NoResult {
+	inspection, err := inspector.ReadInspection(event)
 	if err != nil {
 		k.Logger().LogErr(err)
 		return kernel.NoResult{}

@@ -938,17 +938,17 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
 
 ## Inspections
 
-A tool asks for an inspection of a frame through `ui.Inspector`, and reads it in a task off
-`InspectedEvent` joined into the out dependency:
+A tool asks for an inspection of a frame through `ui.Inspector`, a task parameter, and reads
+it in a task off `InspectedEvent` joined into the out dependency:
 
 ```go
-func requestInspection(_ *kernel.Kernel, _ kernel.NoArg, inspector kernel.Read[*ui.Inspector[GameID]]) kernel.NoResult {
-	inspector.Get().RequestInspection()
+func requestInspection(_ *kernel.Kernel, _ kernel.NoArg, inspector ui.Inspector[GameID]) kernel.NoResult {
+	inspector.RequestInspection()
 	return kernel.NoResult{}
 }
 
-func logInspection(_ *kernel.Kernel, event ui.InspectedEvent, inspector kernel.Read[*ui.Inspector[GameID]]) kernel.NoResult {
-	if inspection, err := inspector.Get().ReadInspection(event); err == nil {
+func logInspection(_ *kernel.Kernel, event ui.InspectedEvent, inspector ui.Inspector[GameID]) kernel.NoResult {
+	if inspection, err := inspector.ReadInspection(event); err == nil {
 		log.Print(inspection)
 		log.Print(inspection.Canvas)
 	}
@@ -963,9 +963,10 @@ func subscribeInspection(configurator *kernel.Configurator) {
 }
 ```
 
-Asked for while an update reacts or declares, it is of the first frame to begin once that
-update has laid out. Asked for while a frame is recorded, it is of a later one. Every other
-frame pays one check.
+It is of the first frame to begin after the request, or of a later one where canvas is
+already asked for an inspection. Asked for while an update reacts or declares, that frame may
+begin before the update is laid out and show the one before: a tree's `Update` tells which.
+Asked for while a frame is recorded, it is of the next. Every other frame pays one check.
 
 An `Inspection` holds each task's tree: the camera it is seen through and the window, the
 update and the screen it was laid out on, and its elements in one list, a parent before its
