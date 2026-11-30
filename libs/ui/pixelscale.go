@@ -31,11 +31,11 @@ func (scale pixelScale) roundUp(length float32) float32 {
 }
 
 // roundDown makes a length in pixels whole, rounding it down.
-func (scale pixelScale) roundDown(length float32) float32 {
+func (scale pixelScale) roundDown[L float32 | float64](length L) L {
 	if scale.floatingPoint {
 		return length
 	}
-	return float32(math.Floor(float64(length) + roundingTolerance))
+	return L(math.Floor(float64(length) + roundingTolerance))
 }
 
 // roundUpToPixels answers a length given in units, by the author or a visual, as

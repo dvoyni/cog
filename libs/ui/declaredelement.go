@@ -468,7 +468,7 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 		// The child is sized and placed across as the third pass will do it, which
 		// gives it its height anew.
 		contentHeight := max(height-top-bottom, 0)
-		room := declared.measureLineAcross(axisY, firstChild, lineEnd, contentHeight).size
+		room := float32(declared.measureLineAcross(axisY, firstChild, lineEnd, contentHeight).size)
 		firstChild.sizeInLine(axisY, contentHeight, room)
 		offset = firstChild.offsetAcross(axisY, room)
 	}
@@ -491,7 +491,7 @@ func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float3
 	}
 	// Across, an element lies as a line of one would.
 	leadingRoom, _ := declared.alignmentAcross(axis).spreadRoom(freeRoom, 1)
-	return scale.roundDown(leadingRoom)
+	return float32(scale.roundDown(leadingRoom))
 }
 
 // skipOutOfLayout answers declared, or the first sibling after it that is in its
@@ -613,11 +613,13 @@ func (declared *declaredElement[I, M, D, T]) measureLine(
 ) (size, minimumSize float32) {
 	isMainAxis := declared.isMainAxis(axis)
 	childCount := 0
+	// The sums are float64, as a line's are.
+	var sizeSum, minimumSum float64
 	var widestMinimumSize float32
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		if isMainAxis {
-			size += child.exactSize[axis]
-			minimumSize += child.minimumSize[axis]
+			sizeSum += float64(child.exactSize[axis])
+			minimumSum += float64(child.minimumSize[axis])
 			widestMinimumSize = max(widestMinimumSize, child.minimumSize[axis])
 		} else {
 			childSize, childMinimumSize := child.sizesGivenAcross(axis)
@@ -627,9 +629,9 @@ func (declared *declaredElement[I, M, D, T]) measureLine(
 		childCount++
 	}
 	if isMainAxis {
-		gaps := declared.gapAt(axis, m.Maybe[float32]{}) * float32(max(childCount-1, 0))
-		size += gaps
-		minimumSize += gaps
+		gaps := float64(declared.gapAt(axis, m.Maybe[float32]{})) * float64(max(childCount-1, 0))
+		size = float32(sizeSum + gaps)
+		minimumSize = float32(minimumSum + gaps)
 		if declared.isWrappingHorizontal() {
 			minimumSize = widestMinimumSize
 		}
@@ -890,7 +892,7 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
 		lineEnd = firstInLine.findNextLine()
 		for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
-			child.sizeInLine(axis, room, linesAcross[index].size)
+			child.sizeInLine(axis, room, float32(linesAcross[index].size))
 		}
 		index++
 	}
@@ -907,10 +909,10 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(
 		line.items = append(line.items, child.makeLineItem(axis, room))
 	}
 	gaps := declared.gapAt(axis, m.Some(room)) * float32(max(len(line.items)-1, 0))
-	line.fit(room-gaps, declared.tree.scale)
+	line.fit(float64(room-gaps), declared.tree.scale)
 	index := 0
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
-		child.size[axis] = line.items[index].size
+		child.size[axis] = float32(line.items[index].size)
 		index++
 	}
 }
@@ -930,11 +932,11 @@ func (declared *declaredElement[I, M, D, T]) makeLineItem(axis axis, room float3
 		stretchWeight = 1
 	}
 	return lineItem{
-		size:          m.Clamp(authored.Or(declared.exactSize[axis]), minimumSize, maximumSize),
-		minimum:       minimumSize,
-		maximum:       maximumSize,
-		stretchWeight: stretchWeight,
-		shrinkWeight:  declared.shrinkWeight[axis],
+		size:          float64(m.Clamp(authored.Or(declared.exactSize[axis]), minimumSize, maximumSize)),
+		minimum:       float64(minimumSize),
+		maximum:       float64(maximumSize),
+		stretchWeight: float64(stretchWeight),
+		shrinkWeight:  float64(declared.shrinkWeight[axis]),
 	}
 }
 
@@ -990,15 +992,15 @@ func (declared *declaredElement[I, M, D, T]) measureUnwrappedHeights() {
 func (declared *declaredElement[I, M, D, T]) breakIntoLines(axis axis, room float32) {
 	gap := declared.gapAt(axis, m.Some(room))
 	firstInLayout := declared.firstChild.skipOutOfLayout()
-	var lengthSum float32
+	var lengthSum float64
 	childCount := 0
 	for child := firstInLayout; child != nil; child = child.nextSibling.skipOutOfLayout() {
 		length := child.makeLineItem(axis, room).size
 		// The line is summed as measureLine sums one, lengths first and gaps
 		// after, so that what arithmetic leaves does not break an element sized
 		// to its own content, nor shares adding up to the room.
-		usedRoom := lengthSum + length + gap*float32(childCount)
-		child.startsNewLine = child != firstInLayout && usedRoom > room+stickOutTolerance
+		usedRoom := lengthSum + length + float64(gap)*float64(childCount)
+		child.startsNewLine = child != firstInLayout && usedRoom > float64(room)+stickOutTolerance
 		if child.startsNewLine {
 			lengthSum = 0
 			childCount = 0
@@ -1022,7 +1024,7 @@ func (declared *declaredElement[I, M, D, T]) fitLinesAcross(axis axis, room floa
 	}
 	if declared.findColumnBreakHeight().Present() {
 		// Columns never widen into room to spare, as a grid's do.
-		shortfall := declared.gapAt(axis, m.Some(room))*float32(max(len(line.items)-1, 0)) - room
+		shortfall := float64(declared.gapAt(axis, m.Some(room)))*float64(max(len(line.items)-1, 0)) - float64(room)
 		for _, column := range line.items {
 			shortfall += column.size
 		}
@@ -1040,10 +1042,10 @@ func (declared *declaredElement[I, M, D, T]) measureLineAcross(
 	axis axis, firstInLine, lineEnd *declaredElement[I, M, D, T], room float32,
 ) lineItem {
 	if !declared.isWrappingHorizontal() && !declared.findColumnBreakHeight().Present() {
-		return lineItem{size: room}
+		return lineItem{size: float64(room)}
 	}
 	size, minimumSize := declared.measureLine(axis, firstInLine, lineEnd)
-	return lineItem{size: size, minimum: minimumSize}
+	return lineItem{size: float64(size), minimum: float64(minimumSize)}
 }
 
 // placeChildren puts each child at its place along an axis in declared's content
@@ -1081,8 +1083,9 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 	index := 0
 	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
 		lineEnd = firstInLine.findNextLine()
-		declared.placeAcrossLine(axis, position, linesAcross[index].size, firstInLine, lineEnd)
-		position += linesAcross[index].size + gap
+		lineRoom := float32(linesAcross[index].size)
+		declared.placeAcrossLine(axis, position, lineRoom, firstInLine, lineEnd)
+		position += lineRoom + gap
 		index++
 	}
 }
@@ -1132,14 +1135,14 @@ func (declared *declaredElement[I, M, D, T]) placeLine(
 	axis axis, start, room float32, firstInLine, lineEnd *declaredElement[I, M, D, T],
 ) {
 	gap := declared.gapAt(axis, m.Some(room))
-	var usedRoom float32
+	var usedRoom float64
 	childCount := 0
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
-		usedRoom += child.size[axis]
+		usedRoom += float64(child.size[axis])
 		childCount++
 	}
-	usedRoom += gap * float32(max(childCount-1, 0))
-	freeRoom := max(room-usedRoom, 0)
+	usedRoom += float64(gap) * float64(max(childCount-1, 0))
+	freeRoom := max(float32(float64(room)-usedRoom), 0)
 	leadingRoom, roomBetween := declared.childrenAlignment[axis].spreadRoom(freeRoom, childCount)
 
 	position := start
@@ -1147,8 +1150,8 @@ func (declared *declaredElement[I, M, D, T]) placeLine(
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		// What is spread is rounded down as a whole at each child, so the room
 		// is split into whole pixels that add up to it.
-		offset := declared.tree.scale.roundDown(leadingRoom + float32(index)*roomBetween)
-		child.position[axis] = position + offset
+		offset := declared.tree.scale.roundDown(leadingRoom + float64(index)*roomBetween)
+		child.position[axis] = position + float32(offset)
 		position += child.size[axis] + gap
 		index++
 	}
@@ -1268,8 +1271,8 @@ func (declared *declaredElement[I, M, D, T]) fillTracks(axis axis) *line {
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		track := &line.items[declared.gridShape.trackOf(axis, cellIndex)]
-		track.size = max(track.size, child.exactSize[axis])
-		track.minimum = max(track.minimum, child.minimumSize[axis])
+		track.size = max(track.size, float64(child.exactSize[axis]))
+		track.minimum = max(track.minimum, float64(child.minimumSize[axis]))
 		cellIndex++
 	}
 	return line
@@ -1281,18 +1284,18 @@ func (declared *declaredElement[I, M, D, T]) fillTracks(axis axis) *line {
 // minimum width is the largest of its children's.
 func (declared *declaredElement[I, M, D, T]) sumTracks(axis axis) (size, minimumSize float32) {
 	line := declared.fillTracks(axis)
-	size = declared.gapAt(axis, m.Maybe[float32]{}) * float32(len(line.items)-1)
-	minimumSize = size
-	var widestMinimumSize float32
+	sizeSum := float64(declared.gapAt(axis, m.Maybe[float32]{})) * float64(len(line.items)-1)
+	minimumSum := sizeSum
+	var widestMinimum float64
 	for _, track := range line.items {
-		size += track.size
-		minimumSize += track.minimum
-		widestMinimumSize = max(widestMinimumSize, track.minimum)
+		sizeSum += track.size
+		minimumSum += track.minimum
+		widestMinimum = max(widestMinimum, track.minimum)
 	}
 	if axis == axisX && declared.hasNoAuthorTrackCount() {
-		minimumSize = widestMinimumSize
+		minimumSum = widestMinimum
 	}
-	return size, minimumSize
+	return float32(sizeSum), float32(minimumSum)
 }
 
 // sizeCells fits a grid's columns along X, or its rows along Y, into room, the
@@ -1306,13 +1309,13 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 		declared.gridShape = declared.chooseGridShape(m.Some(room))
 	}
 	line := declared.fillTracks(axis)
-	line.fitTracks(room, declared.gapAt(axis, m.Some(room)), declared.tree.scale)
+	line.fitTracks(float64(room), float64(declared.gapAt(axis, m.Some(room))), declared.tree.scale)
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		track := line.items[declared.gridShape.trackOf(axis, cellIndex)]
-		child.cellOffset[axis] = track.offset
-		child.cellSize[axis] = track.size
-		child.sizeAcross(axis, track.size)
+		child.cellOffset[axis] = float32(track.offset)
+		child.cellSize[axis] = float32(track.size)
+		child.sizeAcross(axis, child.cellSize[axis])
 		cellIndex++
 	}
 }

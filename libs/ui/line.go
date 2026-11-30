@@ -9,17 +9,21 @@ import (
 // along its main axis, line by line, a grid's columns or rows along theirs, and
 // what an element's lines are given their lengths across in. A tree has one,
 // which each use fills anew.
+//
+// It works in float64: in a room of thousands of pixels, float32's sums of a long
+// line's fractions are off by more than roundingTolerance, and the line comes out
+// a pixel too long.
 type line struct {
 	items []lineItem
 	// lostFractions is what roundSizes ranks the items in.
-	lostFractions []float32
+	lostFractions []float64
 }
 
 // fit changes the items' sizes so that together they fill room, as far as
 // stretching and shrinking can, and makes them whole pixels where scale has
 // them whole.
-func (line *line) fit(room float32, scale pixelScale) {
-	var usedRoom float32
+func (line *line) fit(room float64, scale pixelScale) {
+	var usedRoom float64
 	for _, item := range line.items {
 		usedRoom += item.size
 	}
@@ -38,9 +42,9 @@ func (line *line) fit(room float32, scale pixelScale) {
 // each starts. Room to spare is added
 // by their sizes, in equal shares where none has any, and a shortfall is taken
 // from each by its room above its minimum.
-func (line *line) fitTracks(room, gap float32, scale pixelScale) {
-	room -= gap * float32(len(line.items)-1)
-	var usedRoom float32
+func (line *line) fitTracks(room, gap float64, scale pixelScale) {
+	room -= gap * float64(len(line.items)-1)
+	var usedRoom float64
 	for _, item := range line.items {
 		usedRoom += item.size
 	}
@@ -52,14 +56,14 @@ func (line *line) fitTracks(room, gap float32, scale pixelScale) {
 			if usedRoom == 0 {
 				item.weight = 1
 			}
-			item.limit = float32(math.Inf(1))
+			item.limit = math.Inf(1)
 		}
 		line.moveTowardsLimits(room - usedRoom)
 	case usedRoom > room:
 		line.narrow(usedRoom - room)
 	}
 	line.roundSizes(scale)
-	var offset float32
+	var offset float64
 	for index := range line.items {
 		line.items[index].offset = offset
 		offset += line.items[index].size + gap
@@ -68,7 +72,7 @@ func (line *line) fitTracks(room, gap float32, scale pixelScale) {
 
 // narrow takes shortfall from the items, columns or rows, each by the room it
 // has above its minimum, none below it. A shortfall of zero or less takes none.
-func (line *line) narrow(shortfall float32) {
+func (line *line) narrow(shortfall float64) {
 	for index := range line.items {
 		item := &line.items[index]
 		item.weight = item.size - item.minimum
@@ -79,7 +83,7 @@ func (line *line) narrow(shortfall float32) {
 
 // stretch splits spare room among the items by their stretch weights, none past
 // its maximum. A weight of zero or less keeps an item out.
-func (line *line) stretch(spareRoom float32) {
+func (line *line) stretch(spareRoom float64) {
 	for index := range line.items {
 		item := &line.items[index]
 		item.weight = item.stretchWeight
@@ -91,9 +95,9 @@ func (line *line) stretch(spareRoom float32) {
 // shrink takes shortfall from the items, the largest first until it matches the
 // next, and so on, none below its minimum. Weights split what is taken from
 // equal ones, and a weight of zero or less keeps an item out.
-func (line *line) shrink(shortfall float32) {
+func (line *line) shrink(shortfall float64) {
 	for shortfall > 0 {
-		var largestSize, nextSize float32
+		var largestSize, nextSize float64
 		for _, item := range line.items {
 			switch {
 			case item.shrinkWeight <= 0 || item.size <= item.minimum:
@@ -109,7 +113,7 @@ func (line *line) shrink(shortfall float32) {
 		}
 		// excess is what the largest give in coming down to the next size, or
 		// to their minimums.
-		var excess float32
+		var excess float64
 		for index := range line.items {
 			item := &line.items[index]
 			item.weight = 0
@@ -137,9 +141,9 @@ func (line *line) shrink(shortfall float32) {
 // moveTowardsLimits splits amount among the items by their weights, each moving
 // its size towards its limit and no further, what one cannot take going to the
 // others.
-func (line *line) moveTowardsLimits(amount float32) {
+func (line *line) moveTowardsLimits(amount float64) {
 	for {
-		var totalWeight float32
+		var totalWeight float64
 		for _, item := range line.items {
 			if item.canMove() {
 				totalWeight += item.weight
@@ -188,7 +192,7 @@ func (line *line) roundSizes(scale pixelScale) {
 		wholeSize := scale.roundDown(item.size)
 		item.lostFraction = item.size - wholeSize
 		item.size = wholeSize
-		lostTotal += float64(item.lostFraction)
+		lostTotal += item.lostFraction
 	}
 	pixelsLeft := int(math.Ceil(lostTotal - roundingTolerance))
 	if pixelsLeft <= 0 {
@@ -221,15 +225,15 @@ func (line *line) roundSizes(scale pixelScale) {
 // and the weights it stretches and shrinks by. For a grid it is one column or
 // row, with its size, its minimum and where it starts.
 type lineItem struct {
-	size, minimum, maximum      float32
-	stretchWeight, shrinkWeight float32
+	size, minimum, maximum      float64
+	stretchWeight, shrinkWeight float64
 	// offset is how far into the content box a grid's column or row starts.
-	offset float32
+	offset float64
 
 	// weight and limit are what moveTowardsLimits shares an amount by.
-	weight, limit float32
+	weight, limit float64
 	// lostFraction is what rounding the size down took off it.
-	lostFraction float32
+	lostFraction float64
 }
 
 // canMove is whether moveTowardsLimits still has somewhere to take the item.

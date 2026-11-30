@@ -1,0 +1,571 @@
+package ui_test
+
+import (
+	"math"
+	"math/rand/v2"
+	"strings"
+
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
+)
+
+// randomTreeSeed seeds the random trees, each with its number beside it, so that
+// the tree of a number is the same in every run.
+const randomTreeSeed = 1016
+
+// mostRandomElements is the most elements a random tree declares, and
+// randomTreeDepth how deep it nests them.
+const (
+	mostRandomElements = 80
+	randomTreeDepth    = 7
+)
+
+// screenAxis indexes what the checks take along each axis of the screen.
+type screenAxis int
+
+const (
+	alongX screenAxis = iota
+	alongY
+)
+
+// span is where something starts and ends along an axis, in pixels from the
+// screen's top left.
+type span struct {
+	start, end float64
+}
+
+func (span span) length() float64 { return span.end - span.start }
+
+// holds is whether inner lies in span, but for a hair.
+func (span span) holds(inner span) bool {
+	return inner.start >= span.start-findTolerance(inner.start) && inner.end <= span.end+findTolerance(inner.end)
+}
+
+// findTolerance answers how far from a place in pixels float32, and the units it
+// is answered in, may leave it.
+func findTolerance(pixels float64) float64 { return 0.02 + 4e-7*math.Abs(pixels) }
+
+// randomLayout is how a random element lays out its children.
+type randomLayout int
+
+const (
+	randomLeaf randomLayout = iota
+	randomOverlay
+	randomGrid
+	randomHorizontal
+	randomVertical
+)
+
+// randomLength is a length a random element was given, in units, and the share
+// that replaces it once the length it is of is known.
+type randomLength struct {
+	exact float32
+	share m.Maybe[float32]
+}
+
+// resolve answers the length in pixels, a share being of containingLength.
+func (length randomLength) resolve(containingLength float64, pixelsPerUnit float32) float64 {
+	if share, ok := length.share.Get(); ok {
+		return float64(share * float32(containingLength))
+	}
+	return float64(length.exact * pixelsPerUnit)
+}
+
+// randomElement is what a random element was declared as, as far as the checks
+// go by it. Its ID is its index among the tree's.
+type randomElement struct {
+	// children are the indexes of those inside it.
+	children []int
+	layout   randomLayout
+	// isZero is whether it was given as the zero Element, which no ID finds.
+	isZero        bool
+	ignoresLayout bool
+	wraps         bool
+	// mayNotShrink is whether a visual, a minimum or its weight may keep it, along
+	// each axis, from shrinking to its padding.
+	mayNotShrink [2]bool
+	// padding is indexed by axis, then by the start or the end of it.
+	padding            [2][2]randomLength
+	gap                [2]randomLength
+	alignmentY         m.Maybe[ui.Alignment]
+	childrenAlignmentY ui.Alignment
+}
+
+// landing is what LayOut found of one element.
+type landing struct {
+	rect      m.Rect
+	isLaidOut bool
+	layer     int32
+	clip      m.Rect
+	isCut     bool
+	drawOrder int
+	// boxes is where rect lies along each axis.
+	boxes [2]span
+}
+
+// randomTree is a tree declared at random, with what it was declared as and the
+// screen it is for.
+type randomTree struct {
+	tree     *tree
+	random   *rand.Rand
+	elements []randomElement
+	// remainingElementCount is how many elements may still be declared.
+	remainingElementCount int
+	// isLoose is whether nothing set keeps an element from holding its children,
+	// and isNarrow whether the screen does along X.
+	isLoose  bool
+	isNarrow bool
+	number   uint64
+	// lengthScale is what every length in units is taken times.
+	lengthScale   float32
+	screen        m.Rect
+	pixelsPerUnit float32
+	floatingPoint bool
+}
+
+// newRandomTree declares the random tree of a number. A loose one sets nothing
+// that could leave an element too small for what it holds, and its screen holds
+// all of it, or, where isNarrow, all but its width.
+func newRandomTree(number uint64, isLoose bool) *randomTree {
+	random := &randomTree{
+		tree:        newTree(),
+		random:      rand.New(rand.NewPCG(randomTreeSeed, number)),
+		isLoose:     isLoose,
+		isNarrow:    isLoose && number%2 == 0,
+		number:      number,
+		lengthScale: 1,
+		screen:      m.Rect{X: 12.5, Y: -30, Width: 20000, Height: 20000},
+	}
+	if !isLoose {
+		// Sums over lines of large lengths are where float32 loses the most.
+		if random.drawChance(4) {
+			random.lengthScale = 20
+		}
+		random.screen.Width = random.makeLength(1000)
+		random.screen.Height = random.makeLength(1000)
+	}
+	if random.isNarrow {
+		random.screen.Width = random.makeLength(400)
+	}
+	scales := [...]float32{1, 1, 1.5, 1.25, 1.75, 2, 1.1, 0.7, 3}
+	random.pixelsPerUnit = scales[random.random.IntN(len(scales))]
+	random.floatingPoint = random.drawChance(5)
+	random.tree.SetPixelsPerUnit(random.pixelsPerUnit)
+	random.tree.SetFloatingPointPosition(random.floatingPoint)
+
+	random.remainingElementCount = 1 + random.random.IntN(mostRandomElements)
+	for random.remainingElementCount > 0 {
+		root := random.declareElement(0)
+		random.tree.Add(int32(random.random.IntN(3)), root)
+	}
+	return random
+}
+
+// layOut lays the tree out on its screen.
+func (random *randomTree) layOut() { random.tree.LayOut(random.screen, measurer{}) }
+
+// findLandings answers what the last LayOut found of every element.
+func (random *randomTree) findLandings() []landing {
+	landings := make([]landing, len(random.elements))
+	for index := range landings {
+		id := gameID(index)
+		found := &landings[index]
+		found.rect, found.isLaidOut = random.tree.Rect(id)
+		found.layer, _ = random.tree.Layer(id)
+		found.clip, found.isCut = random.tree.Clip(id)
+		found.drawOrder, _ = random.tree.DrawOrder(id)
+		for _, axis := range [...]screenAxis{alongX, alongY} {
+			found.boxes[axis] = random.scaleToPixels(found.rect, axis)
+		}
+	}
+	return landings
+}
+
+// scaleToPixels answers where rect lies along an axis, as layout held it: on
+// whole pixels, where the tree is on them, but for what float32 lost.
+func (random *randomTree) scaleToPixels(rect m.Rect, axis screenAxis) span {
+	units := extentFromRectX(rect.Translate(m.Vec2{X: -random.screen.X}))
+	if axis == alongY {
+		units = extentFromRectY(rect.Translate(m.Vec2{Y: -random.screen.Y}))
+	}
+	pixels := span{start: float64(units.position) * float64(random.pixelsPerUnit)}
+	pixels.end = pixels.start + float64(units.length)*float64(random.pixelsPerUnit)
+	if !random.floatingPoint {
+		pixels.start = math.Round(pixels.start)
+		pixels.end = math.Round(pixels.end)
+	}
+	return pixels
+}
+
+// findContentSpan answers where the content box of the element at index lies
+// along an axis, where its whole box lies at box.
+func (random *randomTree) findContentSpan(index int, box span, axis screenAxis) span {
+	padding := random.elements[index].padding[axis]
+	start := random.roundUp(padding[0].resolve(box.length(), random.pixelsPerUnit))
+	end := random.roundUp(padding[1].resolve(box.length(), random.pixelsPerUnit))
+	content := span{start: box.start + max(start, 0), end: box.end - max(end, 0)}
+	content.end = max(content.end, content.start)
+	return content
+}
+
+// canShrink is whether the element at index, of a length along an axis, is surely
+// above its minimum there and not kept from shrinking to it.
+func (random *randomTree) canShrink(index int, length float64, axis screenAxis) bool {
+	declared := random.elements[index]
+	if declared.layout != randomLeaf || declared.mayNotShrink[axis] {
+		return false
+	}
+	// Such an element's minimum is its padding, or less.
+	var minimum float64
+	for _, padding := range declared.padding[axis] {
+		minimum += max(random.roundUp(float64(padding.exact*random.pixelsPerUnit)), 0)
+	}
+	return length > minimum+findTolerance(length)
+}
+
+// sitsOnBaseline is whether the element at index is a horizontal that aligns its
+// child at the index child on a baseline.
+func (random *randomTree) sitsOnBaseline(index, child int) bool {
+	parent := random.elements[index]
+	alignment := random.elements[child].alignmentY.Or(parent.childrenAlignmentY)
+	return parent.layout == randomHorizontal && alignment == ui.AlignBaseline
+}
+
+// roundUp rounds a length in pixels as layout rounds one its author set.
+func (random *randomTree) roundUp(pixels float64) float64 {
+	if random.floatingPoint {
+		return pixels
+	}
+	return math.Ceil(pixels - 0.001)
+}
+
+// drawChance is true once in oneIn times.
+func (random *randomTree) drawChance(oneIn int) bool { return random.random.IntN(oneIn) == 0 }
+
+// makeLength answers a length of up to most units, a whole one half the time.
+func (random *randomTree) makeLength(most int) float32 {
+	if random.drawChance(2) {
+		return float32(random.random.IntN(most+1)) * random.lengthScale
+	}
+	return random.random.Float32() * float32(most) * random.lengthScale
+}
+
+// makeSignedLength is makeLength, below zero once in four times.
+func (random *randomTree) makeSignedLength(most int) float32 {
+	if random.drawChance(4) {
+		return -random.makeLength(most)
+	}
+	return random.makeLength(most)
+}
+
+// makeShare answers a share of up to 1.2, most often parts of a few.
+func (random *randomTree) makeShare() float32 {
+	if random.drawChance(3) {
+		return random.random.Float32() * 1.2
+	}
+	parts := 1 + random.random.IntN(7)
+	return float32(random.random.IntN(parts+1)) / float32(parts)
+}
+
+// makeWeight answers a weight to stretch or shrink by.
+func (random *randomTree) makeWeight() float32 {
+	weights := [...]float32{-1, 0, 1, 1, 2, 0.3}
+	return weights[random.random.IntN(len(weights))]
+}
+
+// makeAlignment answers any alignment.
+func (random *randomTree) makeAlignment() ui.Alignment {
+	return ui.Alignment(random.random.IntN(int(ui.AlignBaseline) + 1))
+}
+
+// makeText answers a text of words of one to seven letters.
+func (random *randomTree) makeText() string {
+	words := make([]string, 1+random.random.IntN(8))
+	for index := range words {
+		words[index] = strings.Repeat("x", 1+random.random.IntN(7))
+	}
+	return strings.Join(words, " ")
+}
+
+// declareElement declares the next element, depth elements deep, with what is
+// inside it.
+func (random *randomTree) declareElement(depth int) element {
+	random.remainingElementCount--
+	index := len(random.elements)
+	random.elements = append(random.elements, randomElement{})
+	if random.drawChance(40) {
+		random.elements[index].isZero = true
+		return element{}
+	}
+	declared := random.declareKind(index, depth).ID(gameID(index))
+	random.setSpacing(declared, index)
+	random.setAlignments(declared, index)
+	random.setWeights(declared, index)
+	if !random.isLoose {
+		random.setSizes(declared, index)
+		random.setPlacement(declared, index)
+	} else if random.elements[index].layout == randomLeaf && random.drawChance(4) {
+		declared.Width(random.makeLength(100)).Height(random.makeLength(100))
+	}
+
+	childCount := 0
+	if random.elements[index].layout != randomLeaf {
+		childCount = random.random.IntN(8)
+		// A long line now and then.
+		if random.drawChance(20) {
+			childCount += 40
+		}
+	}
+	for range childCount {
+		if random.remainingElementCount <= 0 || depth == randomTreeDepth {
+			break
+		}
+		childIndex := len(random.elements)
+		child := random.declareElement(depth + 1)
+		random.elements[index].children = append(random.elements[index].children, childIndex)
+		if !random.isLoose && !random.elements[childIndex].isZero && random.drawChance(20) {
+			ui.WithFloating(declared, child)
+			random.elements[childIndex].ignoresLayout = true
+			continue
+		}
+		declared.Children(child)
+	}
+	return declared
+}
+
+// declareKind declares the element at index through a random call of the tree,
+// always a container's where it is less than two elements deep.
+func (random *randomTree) declareKind(index, depth int) element {
+	noted := &random.elements[index]
+	tree := random.tree
+	kindCount := 15
+	if depth < 2 {
+		kindCount = 8
+	}
+	kind := random.random.IntN(kindCount)
+	switch kind {
+	case 0, 1, 2:
+		noted.layout = randomHorizontal
+		return tree.Horizontal()
+	case 3, 4:
+		noted.layout = randomVertical
+		return tree.Vertical()
+	case 5:
+		noted.layout = randomOverlay
+		return tree.Overlay()
+	case 6, 7:
+		noted.layout = randomGrid
+		return random.setTracks(tree.Grid())
+	case 8:
+		return tree.Spacer()
+	case 9, 10:
+		return tree.NewElement()
+	default:
+		noted.mayNotShrink = [2]bool{true, true}
+		return random.declareVisual(kind - 11)
+	}
+}
+
+// declareVisual declares an element that shows a visual of one of four kinds.
+func (random *randomTree) declareVisual(kind int) element {
+	tree := random.tree
+	switch kind {
+	case 0:
+		return tree.Visual(textVisual{}, textParams{text: random.makeText(), wraps: !random.drawChance(4)})
+	case 1:
+		picture := tree.Visual(pictureVisual{}, pictureParams{width: random.makeLength(80), height: random.makeLength(80)})
+		// Stretched across a large screen, a picture outgrows it along the other
+		// axis.
+		if !random.isLoose && random.drawChance(2) {
+			picture.PreserveAspectRatio()
+		}
+		return picture
+	case 2:
+		minimum := m.Vec2{X: random.makeLength(20), Y: random.makeLength(20)}
+		size := m.Vec2{X: minimum.X + random.makeLength(40), Y: minimum.Y + random.makeLength(40)}
+		return tree.Visual(nineSliceVisual{}, nineSliceParams{size: size, minimum: minimum})
+	default:
+		glyph := glyphParams{width: random.makeLength(20), height: random.makeLength(30), ascent: random.makeSignedLength(30)}
+		return tree.Visual(glyphVisual{}, glyph)
+	}
+}
+
+// setTracks gives a grid columns or rows, some of the time, and both, which may
+// leave children without a cell, only where the tree is not loose.
+func (random *randomTree) setTracks(grid element) element {
+	setsColumns := random.drawChance(3)
+	if setsColumns {
+		grid.Columns(random.random.IntN(6))
+	}
+	if random.drawChance(4) && !(setsColumns && random.isLoose) {
+		grid.Rows(random.random.IntN(6))
+	}
+	return grid
+}
+
+// setSpacing sets some of the padding and the gaps of declared, the element at
+// index, and whether it wraps.
+func (random *randomTree) setSpacing(declared element, index int) {
+	noted := &random.elements[index]
+	setPadding := [2][2]func(element, float32) element{
+		{element.PaddingLeft, element.PaddingRight}, {element.PaddingTop, element.PaddingBottom},
+	}
+	setPaddingShare := [2][2]func(element, float32) element{
+		{element.PaddingLeftRel, element.PaddingRightRel}, {element.PaddingTopRel, element.PaddingBottomRel},
+	}
+	setGap := [2]func(element, float32) element{element.GapX, element.GapY}
+	setGapShare := [2]func(element, float32) element{element.GapXRel, element.GapYRel}
+	for axis := range 2 {
+		for side := range 2 {
+			padding := &noted.padding[axis][side]
+			if random.drawChance(5) {
+				padding.exact = random.makeSignedLength(15)
+				setPadding[axis][side](declared, padding.exact)
+			}
+			if !random.isLoose && random.drawChance(25) {
+				share := random.makeShare() / 4
+				padding.share = m.Some(share)
+				setPaddingShare[axis][side](declared, share)
+			}
+		}
+		gap := &noted.gap[axis]
+		if random.drawChance(3) {
+			gap.exact = random.makeLength(10)
+			if !random.isLoose && random.drawChance(8) {
+				gap.exact = -gap.exact
+			}
+			setGap[axis](declared, gap.exact)
+		}
+		if !random.isLoose && random.drawChance(20) {
+			share := random.makeShare() / 8
+			gap.share = m.Some(share)
+			setGapShare[axis](declared, share)
+		}
+	}
+	if random.drawChance(4) {
+		declared.Wrap()
+		noted.wraps = true
+	}
+}
+
+// setAlignments sets some of how declared, the element at index, and its
+// children are aligned.
+func (random *randomTree) setAlignments(declared element, index int) {
+	if random.drawChance(4) {
+		declared.AlignX(random.makeAlignment())
+	}
+	if random.drawChance(4) {
+		alignment := random.makeAlignment()
+		random.elements[index].alignmentY = m.Some(alignment)
+		declared.AlignY(alignment)
+	}
+	if random.drawChance(3) {
+		declared.ChildrenAlignmentX(random.makeAlignment())
+	}
+	if random.drawChance(3) {
+		alignment := random.makeAlignment()
+		random.elements[index].childrenAlignmentY = alignment
+		declared.ChildrenAlignmentY(alignment)
+	}
+}
+
+// setWeights sets some of the weights declared, the element at index, stretches
+// and shrinks by, and its minimums.
+func (random *randomTree) setWeights(declared element, index int) {
+	noted := &random.elements[index]
+	setStretch := [2]func(element, float32) element{element.StretchX, element.StretchY}
+	setShrink := [2]func(element, float32) element{element.ShrinkX, element.ShrinkY}
+	setMinimum := [2]func(element, float32) element{element.MinWidth, element.MinHeight}
+	for axis := range 2 {
+		if random.drawChance(6) {
+			setStretch[axis](declared, random.makeWeight())
+		}
+		if random.drawChance(8) {
+			weight := random.makeWeight()
+			setShrink[axis](declared, weight)
+			noted.mayNotShrink[axis] = noted.mayNotShrink[axis] || weight <= 0
+		}
+		if random.drawChance(12) {
+			noted.mayNotShrink[axis] = true
+			setMinimum[axis](declared, random.makeSignedLength(100))
+		}
+	}
+}
+
+// setSizes sets some of what else sizes declared, the element at index.
+func (random *randomTree) setSizes(declared element, index int) {
+	setLengths := [...]func(element, float32) element{
+		element.Width, element.Height, element.MaxWidth, element.MaxHeight,
+	}
+	for _, setLength := range setLengths {
+		if random.drawChance(5) {
+			setLength(declared, random.makeSignedLength(200))
+		}
+	}
+	setShares := [...]func(element, float32) element{
+		element.WidthRel, element.HeightRel, element.MaxWidthRel, element.MaxHeightRel,
+	}
+	for _, setShare := range setShares {
+		if random.drawChance(14) {
+			setShare(declared, random.makeShare())
+		}
+	}
+	setMinimumShare := [2]func(element, float32) element{element.MinWidthRel, element.MinHeightRel}
+	for axis := range 2 {
+		if random.drawChance(14) {
+			random.elements[index].mayNotShrink[axis] = true
+			setMinimumShare[axis](declared, random.makeShare())
+		}
+	}
+	setFlags := [...]func(element) element{
+		element.IgnoreVisualSize, element.IgnoreChildrenSize, element.PreserveAspectRatio,
+	}
+	for _, setFlag := range setFlags {
+		if random.drawChance(25) {
+			setFlag(declared)
+		}
+	}
+	if random.drawChance(20) {
+		declared.AspectRatio(random.random.Float32() * 4)
+	}
+}
+
+// setPlacement sets some of the edges and pivots of declared, the element at
+// index, and what takes it out of its parent's layout, its clips and its layer.
+func (random *randomTree) setPlacement(declared element, index int) {
+	setLengths := [...]func(element, float32) element{
+		element.Left, element.Right, element.Top, element.Bottom,
+		element.PivotLeft, element.PivotRight, element.PivotTop, element.PivotBottom,
+	}
+	for _, setLength := range setLengths {
+		if random.drawChance(12) {
+			setLength(declared, random.makeSignedLength(30))
+		}
+	}
+	setShares := [...]func(element, float32) element{
+		element.LeftRel, element.RightRel, element.TopRel, element.BottomRel,
+		element.PivotLeftRel, element.PivotRightRel, element.PivotTopRel, element.PivotBottomRel,
+	}
+	for _, setShare := range setShares {
+		if random.drawChance(25) {
+			setShare(declared, random.makeShare()-0.2)
+		}
+	}
+	if random.drawChance(25) {
+		declared.Fill()
+	}
+	if random.drawChance(20) {
+		declared.IgnoreLayout()
+		random.elements[index].ignoresLayout = true
+	}
+	if random.drawChance(25) {
+		declared.StayOnScreen()
+		random.elements[index].ignoresLayout = true
+	}
+	if random.drawChance(20) {
+		declared.IgnoreClip()
+	}
+	if random.drawChance(15) {
+		declared.Layer(int32(random.random.IntN(7) - 3))
+	}
+}
