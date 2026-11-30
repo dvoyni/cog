@@ -18,4 +18,6 @@ const (
 	InteractionDrag        = engine.InteractionDrag
 	InteractionDragEnd     = engine.InteractionDragEnd
 	InteractionCancel      = engine.InteractionCancel
+	InteractionFocusIn     = engine.InteractionFocusIn
+	InteractionFocusOut    = engine.InteractionFocusOut
 )

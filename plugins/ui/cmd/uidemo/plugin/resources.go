@@ -22,6 +22,8 @@ type Handlers struct {
 	// on the inspection screen they ask for an inspection, show it and read it.
 	DeclareInspection kernel.Sub[ui.DeclareEvent]
 	ReadInspection    kernel.Sub[ui.InspectedEvent]
+	// BindKeys handles platform.WindowOpenedEvent: it binds the keys that navigate.
+	BindKeys kernel.Sub[platform.WindowOpenedEvent]
 	// CloseWindow handles platform.CloseRequestedEvent: it closes the window.
 	CloseWindow kernel.Sub[platform.CloseRequestedEvent]
 	// Quit handles platform.WindowClosedEvent: it quits Config.Supervisor.

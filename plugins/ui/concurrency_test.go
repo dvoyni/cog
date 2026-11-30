@@ -18,7 +18,8 @@ import (
 
 // makeOverlappingPlugin answers a plugin that, off each frame and joined to nothing,
 // measures in a tree of its own, reads where the elements are and changes canvas's
-// language, so all of them run while the next update declares and lays out.
+// language and what navigates, so all of them run while the next update declares and lays
+// out.
 func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 	return testPlugin{name: "overlapping", init: func(configurator *kernel.Configurator) {
 		measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, tree tree) kernel.NoResult {
@@ -35,6 +36,10 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 			}
 			return kernel.NoResult{}
 		})
+		bind := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[ui.FocusKeys]) kernel.NoResult {
+			ui.ElevateFocusKeys(handle).SetKeys(ui.NavigationNext, input.KeyTab)
+			return kernel.NoResult{}
+		})
 		readTask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
 			read(handle.Get())
 			return kernel.NoResult{}
@@ -43,6 +48,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 			ex.Schedule(measure, kernel.NoArg{}, event.Ready)
 			ex.Schedule(readTask, kernel.NoArg{}, event.Ready)
 			ex.Schedule(changeLanguage, kernel.NoArg{}, event.Ready)
+			ex.Schedule(bind, kernel.NoArg{}, event.Ready)
 			return event, in
 		})
 	}}
@@ -51,14 +57,16 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 // The update runs on a track of no order with the frame, so declarers, the layout,
 // the drawing of the layout before it and what reads both overlap.
 func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
-	var foundCount, updateCount atomic.Int64
+	var foundCount, focusedCount, updateCount atomic.Int64
 	var declares []func(tree tree)
 	for declarer := range gameID(4) {
 		declares = append(declares, func(tree tree) {
 			list := tree.Vertical().ID(1000 + declarer)
 			for row := range gameID(60) {
-				list.Children(declarePanel(tree, red, 10, 1).ID(declarer*100 + row))
+				list.Children(declarePanel(tree, red, 10, 1).ID(declarer*100 + row).Focusable())
 			}
+			// Focus moves as each update is laid out.
+			tree.Focus(declarer*100 + gameID(updateCount.Load()%60))
 			// Its width changes, so it is laid out anew while the last is drawn.
 			width := 60 + float32(updateCount.Add(1)%40)
 			list.Children(tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(width))
@@ -66,8 +74,16 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		})
 	}
 	read := func(interactions interactions) {
-		if len(interactions.All()) > 0 || interactions.IsPointerTaken(platform.Window{}) {
-			t.Error("something happened, or the pointer was taken, with no input")
+		for _, interaction := range interactions.All() {
+			if interaction.Kind != ui.InteractionFocusIn && interaction.Kind != ui.InteractionFocusOut {
+				t.Errorf("told of %+v with no input", interaction)
+			}
+		}
+		if interactions.IsPointerTaken(platform.Window{}) {
+			t.Error("the pointer was taken with no input")
+		}
+		if _, found := interactions.Focused(platform.Window{}); found {
+			focusedCount.Add(1)
 		}
 		for id := range gameID(400) {
 			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {
@@ -84,8 +100,8 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		h.Step()
 	}
 
-	if foundCount.Load() == 0 {
-		t.Error("no element was found while the frames were drawn")
+	if foundCount.Load() == 0 || focusedCount.Load() == 0 {
+		t.Errorf("%d elements were found while the frames were drawn, and focus %d times", foundCount.Load(), focusedCount.Load())
 	}
 	drawnCount := 0
 	for _, frame := range h.Frames() {

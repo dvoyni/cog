@@ -13,6 +13,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
@@ -48,6 +49,7 @@ func main() {
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
 		input.NewPlugin(),
+		gamepad.NewPlugin(),
 		gfx.NewPlugin(),
 		gogpu.NewPlugin(),
 		render.NewPlugin(),

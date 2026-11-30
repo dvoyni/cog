@@ -35,6 +35,11 @@ const (
 	// pointer locked, every element with the ID disabled, or the button pressed again,
 	// its release having gone unseen. Nothing more comes of that press.
 	InteractionCancel
+	// InteractionFocusIn is focus arriving at the target, and InteractionFocusOut its
+	// leaving it, which comes first where it moves from one to another. No button causes
+	// either.
+	InteractionFocusIn
+	InteractionFocusOut
 )
 
 // Interaction is one thing that happened to a target, which Interface.ApplyInput

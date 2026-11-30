@@ -35,6 +35,9 @@ type drawnCamera struct {
 	isUnused bool
 }
 
+// isOnTexture is whether the camera draws into a texture.
+func (d *drawnCamera) isOnTexture() bool { return d.camera.Texture != (render.Texture{}) }
+
 // findLayer answers whether the camera names any layers, and whether layer is among
 // them.
 func (d *drawnCamera) findLayer(layer int32) (namesLayers, holdsLayer bool) {

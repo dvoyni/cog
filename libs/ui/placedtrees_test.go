@@ -39,6 +39,7 @@ func placeLaidOutTree(tree *tree, screen m.Rect, layers []int32) placedTree {
 		Area:          screen,
 		PointsToUnits: m.Translation2x3(0, 0),
 		TakesPointer:  true,
+		TakesFocus:    true,
 	}
 }
 

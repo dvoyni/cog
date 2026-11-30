@@ -30,30 +30,33 @@ func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEven
 }
 
 // collectKey is Handlers.CollectKey: it schedules collectTask with a mouse button's press
-// or release, and returns its job joined with in.
-func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (input.KeyEvent, kernel.JobHandle) {
+// or release, or with another key's as it is, and returns its job joined with in.
+func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.KeyEvent, kernel.JobHandle) {
 	button := findPointerButton(event.Key)
-	if button == ButtonNone {
+	if event.Key == input.KeyUnknown {
 		return event, in
+	}
+	if button == ButtonNone {
+		return event, scheduleCollecting(ex, in, collectedEvent{key: event}, collectTask)
 	}
 	kind := engine.InputEventRelease
 	if event.Pressed {
 		kind = engine.InputEventPress
 	}
 	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button}
-	return event, scheduleCollecting(ex, in, collected, collectTask)
+	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
 // collectWindowEvent is Handlers.CollectPointerEnter, CollectPointerLeave and
 // CollectWindowClose: it schedules collectTask with what event told of window, which kind
 // says, and returns its job joined with in.
-func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E, kind engine.InputEventKind, window platform.Window, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (E, kernel.JobHandle) {
-	return event, scheduleCollecting(ex, in, inputEvent{Kind: kind, Window: window}, collectTask)
+func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E, kind engine.InputEventKind, window platform.Window, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (E, kernel.JobHandle) {
+	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: inputEvent{Kind: kind, Window: window}}, collectTask)
 }
 
 // collectFocus is Handlers.CollectFocus: it schedules collectTask with a window's loss of
 // the focus, and returns its job joined with in.
-func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (platform.FocusEvent, kernel.JobHandle) {
+func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (platform.FocusEvent, kernel.JobHandle) {
 	if event.Focused {
 		return event, in
 	}
@@ -63,7 +66,7 @@ func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.Focus
 // scheduleCollecting schedules collectTask with event, and returns its job joined with
 // in. The job waits for its lock alone, not for the jobs of in: the kernel grants the
 // lock to the oldest first, so what is collected lies in the order it was published.
-func scheduleCollecting(ex *kernel.Executor, in kernel.JobHandle, event inputEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) kernel.JobHandle {
+func scheduleCollecting(ex *kernel.Executor, in kernel.JobHandle, event collectedEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) kernel.JobHandle {
 	return ex.Join(in, ex.Schedule(collectTask, event).Handle())
 }
 
@@ -90,16 +93,16 @@ func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectio
 }
 
 // collectInput puts event behind those collected since the last update.
-func collectInput(_ *kernel.Kernel, event inputEvent, queueHandle kernel.Write[*inputQueue]) kernel.NoResult {
+func collectInput(_ *kernel.Kernel, event collectedEvent, queueHandle kernel.Write[*inputQueue]) kernel.NoResult {
 	queueHandle.Get().collect(event)
 	return kernel.NoResult{}
 }
 
 // applyInput applies what was collected since the last update, timePassed ago, to the trees
 // it laid out, and puts what that did into Interactions in place of what the last one's did.
-func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager]) kernel.NoResult {
+func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager], focusKeysHandle kernel.Read[FocusKeys]) kernel.NoResult {
 	manager := managerHandle.Get()
-	input := queueHandle.Get().takeInput(inputHandle.Get(), manager)
+	input := queueHandle.Get().takeInput(inputHandle.Get(), manager, focusKeysHandle.Get().(*focusKeys))
 	input.TimePassed = timePassed
 	interactionsHandle.Get().(*interactions[ID]).applyInput(input, findWindow(platform.Window{}, manager))
 	return kernel.NoResult{}
@@ -124,10 +127,11 @@ func layOut[ID comparable](k *kernel.Kernel, update metronome.Beat, declaringHan
 	return kernel.NoResult{}
 }
 
-// exchange puts the trees laid out in place of those drawn, all that Interactions' write
-// lock is held for.
+// exchange puts the trees laid out in place of those drawn, and focus where that layout
+// settled it, all that Interactions' write lock is held for.
 func exchange[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Write[Interactions[ID]]) kernel.NoResult {
-	declaringHandle.Get().exchange(&interactionsHandle.Get().(*interactions[ID]).drawing)
+	interactions := interactionsHandle.Get().(*interactions[ID])
+	declaringHandle.Get().exchange(&interactions.drawing, &interactions.state)
 	return kernel.NoResult{}
 }
 

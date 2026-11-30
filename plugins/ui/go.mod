@@ -7,6 +7,7 @@ require (
 	github.com/dvoyni/cog/libs/m v0.0.0
 	github.com/dvoyni/cog/libs/ui v0.0.0
 	github.com/dvoyni/cog/plugins/canvas v0.0.0
+	github.com/dvoyni/cog/plugins/gamepad v0.0.0
 	github.com/dvoyni/cog/plugins/gfx v0.0.0
 	github.com/dvoyni/cog/plugins/gogpu v0.0.0
 	github.com/dvoyni/cog/plugins/input v0.0.0

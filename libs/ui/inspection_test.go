@@ -15,7 +15,7 @@ type inspectedTree = ui.InspectedTree[gameID, material]
 
 type inspectedElement = ui.InspectedElement[gameID, material]
 
-type inspectedDeclaration = ui.InspectedDeclaration[material]
+type inspectedDeclaration = ui.InspectedDeclaration[gameID, material]
 
 // findInspected answers the first element with id in inspected, failing t where there
 // is none.

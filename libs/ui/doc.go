@@ -121,6 +121,9 @@
 //	interactions = state.ApplyInput(trees, ui.Input[Window]{Events: events}, interactions[:0])
 //	// Declare and lay out, and place what was laid out in its windows.
 //	state.SettleVisualStates(trees)
+//	state.SettleFocus(trees, requests, &settledFocus)
+//	// Exchange the trees with those drawn.
+//	state.TakeFocus(&settledFocus)
 //
 // The pointer goes to the topmost element under it, drawn or not, and tells the nearest
 // around it that has an ID. A container that covers the screen takes it from everything
@@ -130,6 +133,10 @@
 // every update until it is released. A hold that ends with no release, as where its window
 // loses the focus, ends with InteractionCancel. Cursor gives the pointer a shape over an
 // element and what is inside it, which FindCursorShape answers of trees just laid out.
+//
+// Each window has one focus, which the caller asks for and a player's navigation moves over
+// the laid-out rectangles, among the elements that are Focusable. Laying out only reads an
+// Interface: where that leaves focus is taken as the trees are exchanged.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
@@ -141,5 +148,6 @@
 //
 //	log.Print(tree.Inspect(nil))
 //
-// So far the pointer presses, clicks and drags alone: the rest of the design is not built.
+// So far the pointer presses, clicks and drags and focus is moved: the rest of the design
+// is not built.
 package ui

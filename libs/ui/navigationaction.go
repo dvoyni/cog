@@ -1,0 +1,40 @@
+package ui
+
+import "github.com/dvoyni/cog/libs/m"
+
+// NavigationAction is what a player asks of focus with keys and gamepad buttons.
+type NavigationAction uint8
+
+const (
+	// NavigationUp, and the three after it, move focus that way.
+	NavigationUp NavigationAction = iota + 1
+	NavigationDown
+	NavigationLeft
+	NavigationRight
+	// NavigationNext moves focus to what comes after it in the tree, and after the last
+	// to the first, and NavigationPrevious the other way.
+	NavigationNext
+	NavigationPrevious
+)
+
+// focusNeighbors are the IDs of the elements an author named for focus to move to, indexed
+// by the direction.
+type focusNeighbors[I comparable] [NavigationRight + 1]m.Maybe[I]
+
+// isDirection is whether the action is a direction.
+func (action NavigationAction) isDirection() bool {
+	return action >= NavigationUp && action <= NavigationRight
+}
+
+// axis answers the axis a direction is along, and whether it is towards its start.
+func (action NavigationAction) axis() (axis axis, isBackwards bool) {
+	switch action {
+	case NavigationUp:
+		return axisY, true
+	case NavigationDown:
+		return axisY, false
+	case NavigationLeft:
+		return axisX, true
+	}
+	return axisX, false
+}

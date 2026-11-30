@@ -39,8 +39,10 @@ inspections of a drawn frame, from
 [ui: inspecting a drawn frame beside canvas's](https://github.com/dvoyni/cog/issues/1039),
 and tells the game what is pressed and clicked, from
 [ui: pressing and clicking, and the button](https://github.com/dvoyni/cog/issues/1021),
-and what is dragged and double-clicked, with the cursor's shape, from
-[ui: drag, lost holds, double-click and the cursor's shape](https://github.com/dvoyni/cog/issues/1023):
+what is dragged and double-clicked, with the cursor's shape, from
+[ui: drag, lost holds, double-click and the cursor's shape](https://github.com/dvoyni/cog/issues/1023),
+and moves focus by gamepad, from
+[ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029):
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -195,7 +197,7 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 - **The zero `Element`** is accepted by `Children` and `tree.Add` as an empty element, for conditional composition and grid placeholders. It has its place among its siblings, and so its gap, as v1's did. A setter on it panics: use `NewElement`.
 - **The ID is the game's own `comparable` type,** a type parameter: `ui.NewPlugin[GameID]()`. An element without an ID is marked so, and the type's zero value is an ID like any other. Matching is `==`. ui never makes one.
 - **`ui.Tree[ID]` is a task parameter,** one for each declaring task, as a `canvas.CommandList` is, so declarers never wait for each other. Trees merge in the order their tasks were registered: within a layer a later one is on top.
-- `tree.Add(layer, roots...)` adds roots on a canvas layer, and `tree.SetCamera(camera)` gives the tree a camera for the update, both only on `ui.DeclareEvent`, and refused and reported elsewhere. `tree.Measure(element, available)` works in any task that takes a tree, by the pixels of the camera given before it, or else of the default one, and between updates by those of the last layout.
+- `tree.Add(layer, roots...)` adds roots on a canvas layer, `tree.SetCamera(camera)` gives the tree a camera for the update, and `tree.Focus(id)` and `tree.ClearFocus()` move focus, all only on `ui.DeclareEvent`, and refused and reported elsewhere. `tree.Measure(element, available)` works in any task that takes a tree, by the pixels of the camera given before it, or else of the default one, and between updates by those of the last layout.
 - **One tree is for one job at a time:** a tree is not safe for concurrent use, so a task scheduled twice in an update orders its jobs.
 - Text a game formats each frame is the game's own cost, outside "allocates nothing". Documented on the calls: a constructor picked into a variable and then called, and a visual with state of its own passed by value, each bring an allocation back.
 
@@ -431,10 +433,11 @@ Settled after a review of the design, before
 [ui: pressing and clicking](https://github.com/dvoyni/cog/issues/1021).
 
 - **`libs/ui`'s `Interface`** keeps what lasts between updates: hover, holds, the focus of each window, scroll positions, carets and selections. It is given the trees laid out, in drawing order, each with its window, where it lies in window points and whether it takes a pointer. It names a window by a type of its caller's. Each tree says which screen it is laid out on, since the elements of the trees of one screen are drawn by layer together, while one screen lies over another; and which of its visuals' layers are drawn. It keeps no tree between calls.
-- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions. Where the pointer is now is the last event of each window, read from input's state: a cursor the game moves and a pointer entering a window tell of no move. It is given the time passed since the last update, by which it tells a double click, all that happened between two updates counting as at one time.
+- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions. It is given the time passed since the last update, by which it tells a double click, all that happened between two updates counting as at one time. A press of an action is told whether it comes again by itself, as a keyboard key's does by the system's repeat; any other is repeated by the `Interface`, once an update at most. Where the pointer is now is the last event of each window, read from input's state: a cursor the game moves and a pointer entering a window tell of no move.
+- **`SettleFocus`** finds where focus is in the trees just laid out, the game's requests met, and leaves it in a value of its own, since laying out only reads the `Interface`; `TakeFocus` takes it as the trees are exchanged. What focus did as a layout settled is told of first in the next update's interactions.
 - **`SettleVisualStates`** puts the trees, just laid out, in the states their input gives them, before they are exchanged with those drawn. A state found for an ID is set on every element with it, and what is inside each is settled anew.
 - **An element is found by its ID in a table** that a layout fills as it goes, of every element with one, so finding one costs the same in a large tree, and what reads it needs no lock of its own. An element is found by the ID it had as it was laid out.
-- **Navigation compares rectangles in window points,** so it goes across cameras of different scale, and stays within a window. A tree on a texture camera takes neither pointer nor focus.
+- **Navigation compares rectangles in window points,** so it goes across cameras of different scale, and stays within a window. A tree on a texture camera takes neither pointer nor focus. One whose window shows nothing for now, as a minimized one, takes no pointer, and what has focus in it keeps it.
 - **Text fields.** `ApplyInput` is given the measuring object, as `LayOut` is, for the one call. A field's visual offers the queries a field asks as an optional interface.
 - **What is dropped.** What is kept by ID is kept while the element is not declared, but a scroll position of zero, and the caret and selection of a field no longer edited, are dropped then, so IDs made for each item of a list do not grow it.
 
@@ -473,7 +476,7 @@ Settled after a review of the design, before
 | `EditStart`, `Edit`, `Submit`, `EditEnd` | a text field's editing, `Edit` with the new text |
 
 - They are listed in the order they happened. An element disabled under the pointer still gets `Out`.
-- Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID; the first `Drag`, or the `DragEnd` where there was none, has all the movement since the press. A `Cancel` carries none of these. A kind no button caused carries `ButtonNone`.
+- A kind of focus carries the pointer's position too, wherever that is. Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID; the first `Drag`, or the `DragEnd` where there was none, has all the movement since the press. A `Cancel` carries none of these. A kind no button caused carries `ButtonNone`.
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
 - `ui.Interactions[ID]` changes nothing when read: `All`, which answers a list, as ranging over a sequence an interface answers allocates, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
@@ -506,14 +509,14 @@ Settled after a review of the design, before
 
 [focus](https://github.com/dvoyni/cog/issues/987)
 
-- **One focus a window.** `Focusable` elements with an ID can take it; `Button` and `TextField` declare it themselves.
+- **One focus a window.** `tree.ClearFocus()` clears that of the window its tree is seen in, and `tree.Focus(id)` goes to the element with the ID there, or else to the window it is in; several calls are met in their order, trees in registration order. Focus on a tree of a texture camera, and clearing it from one, is reported. `Focusable` elements with an ID can take it; `Button` and `TextField` declare it themselves.
 - Nothing is focused until the game focuses an element (`tree.Focus(id)`, `tree.ClearFocus()`), an element that keeps focus inside appears, or the player clicks a text field. While nothing is focused, ui uses none of its bindings.
-- A focused element no longer declared passes focus to the nearest focusable one. A disabled one keeps it but cannot be pressed, and navigation does not move onto one.
+- A focused element no longer declared, or no longer focusable, passes focus to the nearest focusable one navigation can move onto, by the straight distance between their rectangles. A disabled one keeps it, with its look, but cannot be pressed, and navigation does not move onto one; the game's `Focus` may. Nor does anything focus an element that is not there, its visual on a layer its camera does not take.
 - **`KeepFocusInside`:** navigation stays inside, focus moves to the first focusable element or the one marked `FocusFirst`, returns when it goes, and nested ones stack. It does not block the pointer. With nothing focusable inside, the element itself counts as focused, so cancel dismisses it. While it is declared a click outside takes no focus. Of two that appear at once the later declared is the innermost, and one with no ID is reported.
-- **Direction** goes by the laid-out rectangles, the nearest that way and preferably in line, with no wrapping; `FocusUp(id)`, `FocusDown`, `FocusLeft` and `FocusRight` name a neighbour. **Next and previous** go in tree order, wrapping.
+- **Direction** goes by the laid-out rectangles, the nearest that way and preferably in line, with no wrapping; `FocusUp(id)`, `FocusDown`, `FocusLeft` and `FocusRight` name a neighbour. One is in line where its side faces the focused one's: it then starts and ends further that way, and the gap between them counts, or of two as near how far apart the middles are. Only where none is in line does one that lies wholly that way get focus, by the straight distance. A named neighbour that cannot be moved onto is as none, and an element that names itself keeps focus. **Next and previous** go in tree order, wrapping, through the trees in the order they are drawn.
 - **`AdjustableX`, `AdjustableY`:** while focused, directions on that axis report `Adjust`.
 - **OK** acts as a left press and release on the focused element, and clicks only if it is released while the element still has focus. **Cancel** reports `Dismiss` to the innermost element keeping focus inside; outside any, it is the game's.
-- A click moves focus only if something already has it, or onto a text field. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`. `HoverTracker` counts dwell on the focused element while it shows, and on the pointer's otherwise; under `AlwaysShowFocus`, on whichever was used last.
+- A click moves focus only if something already has it, or onto a text field. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`: in each window its own, hidden until they are first used there, and hidden again by a pointer button pressed or the pointer moving in the window. `HoverTracker` counts dwell on the focused element while it shows, and on the pointer's otherwise; under `AlwaysShowFocus`, on whichever was used last.
 - **Focus a click gave a text field goes back,** when its editing ends, to what had it before, nothing included, unless it has moved since or that element is gone. A field navigation reached keeps it.
 - **While the focused look is hidden,** the first direction, next, previous or OK only shows it, so the player moves and presses nothing unseen. Cancel and scrolling, by stick or by page, act at once.
 - Moving brings the new element into view. The right stick scrolls the area around the focus; page up and down move it by a box; a focusable scroll area with nothing focusable inside is scrolled by the directions until its end.
@@ -528,10 +531,17 @@ Settled after a review of the design, before
 | Scroll | right stick |
 | Next, previous, page up, page down | nothing |
 
-Any gamepad drives ui unless `FocusKeys` names one. The lists hold single keys,
-no chords. A held gamepad direction repeats on ui's timing, a keyboard key bound
-directly on the system's. `libs/ui` takes the actions held, how far to scroll
-and the time passed; the plugin makes them from input.
+`FocusKeys` is an interface of reads, `Keys(action)`, `MoveStick()` and `Gamepad()`, and
+`ElevateFocusKeys` answers its writing side from a write handle: `SetKeys(action, keys...)`,
+`SetMoveStick(stick)` and `SetGamepad(gamepad)`. A stick is bound whole.
+
+Any gamepad drives ui unless `FocusKeys` names one; a keyboard key bound directly does
+all the same. The lists hold single keys, no chords, and no mouse buttons. A held gamepad
+direction repeats on ui's timing, a keyboard key bound directly on the system's. A
+direction is held until nothing presses it, a d-pad and a stick among what may. What is
+held as the keyboard focus leaves its window is let go of there, and presses nothing in
+another until it is pressed anew. `libs/ui` takes the actions pressed and released, how
+far to scroll and the time passed; the plugin makes them from input.
 
 ### Text fields
 

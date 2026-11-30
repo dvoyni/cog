@@ -166,6 +166,8 @@ func TestWhatIsDeclaredOutsideTheEventIsRefusedAndReportedOnce(t *testing.T) {
 	}{
 		{"a root before the event", false, func(tree tree) { tree.Add(0, declarePanel(tree, red, 10, 10).ID(1)) }},
 		{"a root once layout has begun", true, func(tree tree) { tree.Add(0, declarePanel(tree, red, 10, 10).ID(1)) }},
+		{"focus before the event", false, func(tree tree) { tree.Focus(1) }},
+		{"focus cleared once layout has begun", true, func(tree tree) { tree.ClearFocus() }},
 		{"a camera before the event", false, func(tree tree) { tree.SetCamera(canvas.Camera{Clear: true}) }},
 		{"a camera once layout has begun", true, func(tree tree) { tree.SetCamera(canvas.Camera{Clear: true}) }},
 	} {
