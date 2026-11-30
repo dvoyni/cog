@@ -15,6 +15,7 @@ type screen struct {
 type demoState struct {
 	materials demoMaterials
 	buttons   buttonsState
+	scrolling scrollingState
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 }
@@ -27,6 +28,7 @@ var screens = []screen{
 	{"states", declareStates},
 	{"labels", declareLabels},
 	{"buttons", declareButtons},
+	{"scrolling", declareScrolling},
 	{inspectionScreenName, declareInspected},
 }
 

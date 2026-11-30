@@ -25,8 +25,8 @@ const gateMeasuredRunCount = 10
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
 // are minimums, a grid changed to a horizontal, a button in an overlay that lets the
-// pointer through, and what declareGateVisuals, declareGateStates, declareGateGrids and
-// declareGateWrapping declare.
+// pointer through, and what declareGateVisuals, declareGateStates, declareGateGrids,
+// declareGateWrapping and declareGateScrolling declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -103,6 +103,7 @@ func declareGateScreen(tree *tree) {
 	)
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
+	tree.Add(1005, declareGateScrolling(tree))
 }
 
 // gateButtonID is the ID of the gate's button, at the screen's top right.
@@ -163,6 +164,40 @@ func declareGateWrapping(tree *tree) element {
 			declareBox(tree, 0, 30, 10),
 		).Wrap().Height(35),
 	).Width(300)
+}
+
+// gateScrollAreaCount is how many scroll areas the gate lists, more than the tree makes
+// places for at once, and gateScrollAreaID the ID of the first.
+const (
+	gateScrollAreaCount        = 100
+	gateScrollAreaID    gameID = 700
+)
+
+// gateScrollingIDs are the IDs of what declareGateScrolling declares.
+var gateScrollingIDs = []gameID{
+	gateScrollAreaID, gateScrollAreaID + 1, gateScrollAreaID + gateScrollAreaCount, gateScrollAreaID + gateScrollAreaCount + 1,
+}
+
+// declareGateScrolling declares a scroll area of scroll areas, of a label, a picture, a grid,
+// a wrapping vertical and an overlay with an element hung on it, one with no ID, and asks for
+// each to be somewhere, one that is not declared too, and for what some hold to be shown.
+func declareGateScrolling(tree *tree) element {
+	list := tree.Vertical().ID(gateScrollAreaID + gateScrollAreaCount).ScrollX().ScrollY().MaxHeight(80).MaxWidth(30)
+	for area := range gameID(gateScrollAreaCount) {
+		list.Children(declareWrapped(tree, gateScrollAreaID+area, "a label that scrolls").ScrollY().Width(80).MaxHeight(25))
+		tree.ScrollTo(gateScrollAreaID+area, m.Vec2{Y: float32(area)})
+	}
+	list.Children(
+		declareImage(tree, 0, 20, 40).ScrollY().MaxHeight(10),
+		tree.Grid(declareBox(tree, 0, 20, 20), declareBox(tree, 0, 20, 20)).ScrollX().ScrollY().Width(20).Height(20),
+		tree.Vertical(declareBox(tree, 0, 20, 20), declareBox(tree, 0, 20, 20)).ScrollX().Wrap().Width(10).Height(30),
+		tree.Overlay(declareBox(tree, gateScrollAreaID+gateScrollAreaCount+1, 20, 20).Left(90),
+			tree.NewElement().IgnoreLayout()).ID(gateScrollAreaID+gateScrollAreaCount+2).ScrollX().Width(50),
+	)
+	tree.ScrollTo(gateScrollAreaID+gateScrollAreaCount+3, m.Vec2{X: 10, Y: 10})
+	tree.ScrollIntoView(gateScrollAreaID + gateScrollAreaCount/2)
+	tree.ScrollIntoView(gateScrollAreaID + gateScrollAreaCount + 1)
+	return list
 }
 
 // gateGridChildCount is how many children the gate's largest grid has.
@@ -287,6 +322,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	}
 	ids = append(ids, gateGridIDs...)
 	ids = append(ids, gateWrappingIDs...)
+	ids = append(ids, gateScrollingIDs...)
 
 	tree.LayOut(screen, measurer{})
 	first := make([]m.Rect, len(ids))
@@ -317,6 +353,8 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var trees placedTrees
 			var interactions []interaction
+			var positions scrollPositions
+			var reports []error
 			// The button is clicked, and then pressed again and held.
 			const buttonX, buttonY = 790, 5
 			events := []ui.InputEvent[windowID]{
@@ -339,6 +377,8 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				if size := tree.Measure(measured, m.Vec2{X: 100, Y: 100}, measurer{}); size.Y == 0 {
 					t.Fatal("the element measured alone has no height")
 				}
+				state.ReadScrollPositions(&positions)
+				tree.SetScrollPositions(&positions)
 				tree.LayOut(screen, measurer{})
 				if _, ok := tree.Rect(100 + gateRowCount - 1); !ok {
 					t.Fatal("the list's last row was not laid out")
@@ -352,6 +392,12 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
 				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
+				trees.SettleScrollPositions(&positions)
+				state.KeepScrollPositions(&positions)
+				position, _, _ := tree.ScrollPosition(gateScrollAreaID + gateScrollAreaCount)
+				if reports = tree.AppendReports(reports[:0]); position.X == 0 || position.Y == 0 || len(reports) != 1 {
+					t.Fatalf("the list of scroll areas is at %v, with reports %v", position, reports)
+				}
 				state.SettleVisualStates(trees)
 				drawnCount := 0
 				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {

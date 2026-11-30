@@ -28,9 +28,10 @@ func reactOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent,
 	return event, ex.Join(in, ex.Schedule(reactTask, kernel.NoArg{}, event.Ready).Handle())
 }
 
-// react notes what the player did on the buttons screen.
+// react notes what the player did on the buttons and the scrolling screens.
 func react(_ *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ElementID]], state kernel.Write[*demoState]) kernel.NoResult {
 	state.Get().buttons.react(interactions.Get())
+	state.Get().scrolling.react(interactions.Get())
 	return kernel.NoResult{}
 }
 

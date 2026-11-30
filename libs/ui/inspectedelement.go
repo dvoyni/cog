@@ -23,8 +23,8 @@ type InspectedElement[I comparable, T any] struct {
 	// grid has no cell for and what is inside that child, has nothing of what follows,
 	// even where an earlier LayOut did: all of it is zero.
 	Active bool
-	// Box is its rectangle, ContentBox that inside its padding, and Clip what it is cut
-	// to, where it is.
+	// Box is its rectangle, ContentBox that inside its padding, a scroll area's content
+	// showing through it, and Clip what it is cut to, where it is.
 	Box        m.Rect
 	ContentBox m.Rect
 	Clip       m.Maybe[m.Rect]
@@ -36,15 +36,14 @@ type InspectedElement[I comparable, T any] struct {
 	VisualStates VisualStateFlags
 	// Sizes are those layout found on the way to Box.
 	Sizes InspectedSizes
-	// ScrollArea is how it is scrolled, where it is a scroll area. No element is one
-	// yet.
+	// ScrollArea is how it is scrolled, where it is a scroll area.
 	ScrollArea m.Maybe[InspectedScrollArea]
 }
 
 // InspectedScrollArea is how a scroll area of an InspectedTree is scrolled.
 type InspectedScrollArea struct {
-	// Position is how far it has moved its content along each axis, and ContentSize
-	// how large that content is.
+	// Position is how far it has moved its content along each axis, as it is kept, and
+	// ContentSize how large that content is, ContentBox's size at least.
 	Position    m.Vec2
 	ContentSize m.Vec2
 }
@@ -103,4 +102,10 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 	element.DrawOrder = drawOrder
 	element.VisualStates = declared.visualStates
 	element.Sizes = inspectedSizesFromDeclaredElement(declared)
+	if declared.isScrollArea() {
+		element.ScrollArea = m.Some(InspectedScrollArea{
+			Position:    declared.scrollArea().keptPosition(),
+			ContentSize: tree.scaleToUnits(declared.scrolledContentBox()).Size(),
+		})
+	}
 }

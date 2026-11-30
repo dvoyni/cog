@@ -88,6 +88,10 @@ _Avoid_: Arrangement, justification
 An element that shows its content through its own box and moves it along one or both axes.
 _Avoid_: Scroll view, viewport
 
+**Visible box**:
+A scroll area's content box as it lies in the area, through which its content shows. It is the room of everything in the area.
+_Avoid_: Viewport, window
+
 **Scroll position**:
 How far a scroll area has moved its content along each axis it scrolls.
 _Avoid_: Offset, scroll offset

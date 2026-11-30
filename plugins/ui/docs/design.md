@@ -486,7 +486,10 @@ Settled after a review of the design, before
 - What lies in the content box moves: children, a label's text, an image's picture. What a visual draws on the whole box stays.
 - **Content is clipped** to the area's whole rectangle, to the eye and to the pointer, so it shows over the padding as it scrolls: the children, and what its visual draws in the content box.
 - **Wrapping along a scrolled axis** takes the visible box as its room, and what exceeds it scrolls, as does a grid that chooses its own shape. An edge set on an overlay's child counts from the visible box.
-- A disabled area does not scroll, and the wheel passes up from it.
+- **The visible box is the room of everything in the area,** alignment and stretching across included: what is narrower sits and stretches in it, and what is larger runs past its end. A line across and a grid's cell stay what holds the child in them: a child is shrunk into its line or its cell, and its `Rel` in a grid is of the cell, since neither is the visible box.
+- **The content reaches** as far as its children in the layout do, a grid's columns and rows and what the visual asks for, unless `IgnoreVisualSize` drops that: an edge at a child's far side adds nothing. A picture that keeps its ratio is as long as the ratio makes it from the axis not scrolled, and its own size where both are. What overhangs the start, as a negative edge places, is not reached.
+- **What a visual is told of it:** its content box as large as the content and moved, and `ContentClip`, the whole rectangle, where there is more content than shows, to cut what it draws there by. What it draws on the whole box is not cut by it, so one narrowed list serves both. A label that scrolls sideways is measured at its own width.
+- A disabled area does not scroll, by the player or by the game's calls, which are dropped: it stays where it is, and the wheel passes up from it.
 - An element that ignores layout, hung directly on the area, stays put and adds nothing to the content.
 - **The position** is ui's, kept by ID even while the element is not declared, unless it is zero, within the content with no overscroll. `ScrollPosition(id)` answers it and how far it can go. `tree.ScrollTo(id, position)` jumps; `tree.ScrollIntoView(id)` glides every area around an element just far enough. Both take effect in the same update's layout.
 - **The wheel** goes from the topmost element under the pointer upwards to the first that scrolls that way and has somewhere to go, measured from where a glide is headed. A vertical wheel moves a sideways scroll area only when nothing around it has anything to scroll vertically. Shift turns it sideways.
@@ -497,7 +500,10 @@ Settled after a review of the design, before
 - With two bars, each stops short of the other. The thumb drags with no threshold.
 - **A press that stops a coast reports nothing,** neither `Down` nor `Up`. A press on the area's own ID that `DragScroll` takes over ends in `Cancel`.
 - Of areas inside each other, the innermost that can still move that way takes a content drag. A touchpad's two axes are routed separately.
-- `ScrollTo` on an area not declared is kept for when it is.
+- `ScrollTo` on an area not declared is kept for when it is. Both calls may name what any task's tree declares, and take effect only in `ui.DeclareEvent`'s tasks, as `tree.Add` does. Every `ScrollTo` is applied before the layout, the last call for an ID winning, and every `ScrollIntoView` after it, moving what is already placed. A position past the end stands for the end, so following a log's end needs no measuring.
+- **`ScrollIntoView` goes from the innermost area outwards,** each showing as much of the element as the one inside it does. The element is taken to move as its content does, so one inside what `StayOnScreen` slides may be shown by less.
+- **Elements that share an ID share its position,** each within its own content.
+- **`libs/ui` is given the positions as it lays out.** They last in `Interface`, which a layout only reads: the caller has a `ScrollPositions` read them (`ReadScrollPositions`), gives that to every tree (`SetScrollPositions`), settles what is left once all are laid out (`PlacedTrees.SettleScrollPositions`), and has `Interface` keep in the exchange what it changed (`KeepScrollPositions`), so that a layout that panics moves nothing, and one that moves nothing costs the exchange nothing.
 - A drawn position is a whole pixel unless `FloatingPointPosition` is set; the kept one may be a fraction.
 
 ### Focus and navigation
@@ -591,7 +597,7 @@ A mistake the caller can check panics, such as an element given a second parent
 or a stale one used. A mistake found while running, such as a root added outside
 `ui.DeclareEvent`, a scrolling element with no ID or an element on a layer its
 tree's camera does not take, is a report logged once and carried past; the
-library hands it to its caller and the plugin logs it. A missing image or font
+library hands it to its caller (`tree.AppendReports`) and the plugin logs it. A missing image or font
 stays canvas's report.
 
 ### What ui needs of others

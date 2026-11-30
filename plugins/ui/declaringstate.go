@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/metronome"
@@ -22,7 +24,12 @@ type declaringState[ID comparable] struct {
 	// what is drawn.
 	laidOut   drawingState[ID]
 	isLaidOut bool
-	reporter  reporter
+	// scrollPositions are what a layout makes of where the scroll areas are, which
+	// Interactions keeps as laidOut is exchanged with what is drawn, and foundReports what
+	// it finds wrong with one tree.
+	scrollPositions engine.ScrollPositions[ID]
+	foundReports    []error
+	reporter        reporter
 	// treeElementCount and floatingPointPosition are Config's.
 	treeElementCount      int
 	floatingPointPosition bool
@@ -49,15 +56,19 @@ func (s *declaringState[ID]) open(manager *platform.WindowManager) {
 }
 
 // layOut closes the trees to declaring, lays each out on the screen its camera shows,
-// measured with measurer and in the visual states of state's input, and leaves them in
-// laidOut for exchange, as laid out in the update of beat update. Until then what declares
-// between updates, to measure, does so in the same trees, so their declaration has not
-// ended.
+// measured with measurer, scrolled from where state has it, and in the visual states of its
+// input, and leaves them in laidOut for exchange, as laid out in the update of beat update.
+// Until then what declares between updates, to measure, does so in the same trees, so their
+// declaration has not ended.
 func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState[ID], manager *platform.WindowManager, inventory render.Inventory, measurer Measurer) {
 	s.isDeclaring = false
 	s.isLaidOut = false
 	s.laidOut.update = update
 	s.laidOut.cameras = append(s.laidOut.cameras[:0], drawnCamera{camera: defaultCamera, view: findScreenView(defaultCamera, manager, inventory)})
+	state.ReadScrollPositions(&s.scrollPositions)
+	for _, declarer := range s.declarers {
+		declarer.elements.SetScrollPositions(&s.scrollPositions)
+	}
 	for index, declarer := range s.declarers {
 		if index == len(s.laidOut.trees) {
 			s.laidOut.trees = append(s.laidOut.trees, drawnTree[ID]{})
@@ -69,21 +80,27 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 		declarer.setPixels(view)
 		tree.elements.LayOut(view.screen, measurer)
 		tree.layers = tree.elements.AppendVisualLayers(tree.layers[:0])
+		s.foundReports = tree.elements.AppendReports(s.foundReports[:0])
+		if slices.Contains(s.foundReports, engine.ErrScrollAreaWithoutID) {
+			s.reporter.reportOnce(declarer.scrollAreaWithoutID)
+		}
 	}
 	s.laidOut.settleLayers(s.reporter)
 	s.laidOut.placeTrees()
+	s.laidOut.placed.SettleScrollPositions(&s.scrollPositions)
 	state.SettleVisualStates(s.laidOut.placed)
 	s.isLaidOut = true
 }
 
-// exchange puts what layOut made in place of what drawing holds, and empties the trees
-// that were drawn for what is declared next. Where the layout panicked, what is drawn
-// stays as it was.
-func (s *declaringState[ID]) exchange(drawing *drawingState[ID]) {
+// exchange puts what layOut made in place of what drawing holds, has state keep where the scroll
+// areas are, and empties the trees that were drawn for what is declared next. Where the layout
+// panicked, what is drawn stays as it was.
+func (s *declaringState[ID]) exchange(drawing *drawingState[ID], state *interfaceState[ID]) {
 	if !s.isLaidOut {
 		return
 	}
 	s.isLaidOut = false
+	state.KeepScrollPositions(&s.scrollPositions)
 	earlier := *drawing
 	*drawing = s.laidOut
 	s.laidOut = earlier

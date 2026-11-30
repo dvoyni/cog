@@ -112,10 +112,11 @@ func layOut[ID comparable](k *kernel.Kernel, update metronome.Beat, declaringHan
 	return kernel.NoResult{}
 }
 
-// exchange puts the trees laid out in place of those drawn, all that Interactions' write
-// lock is held for.
+// exchange puts the trees laid out, and where their scroll areas are, in place of those drawn,
+// all that Interactions' write lock is held for.
 func exchange[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Write[Interactions[ID]]) kernel.NoResult {
-	declaringHandle.Get().exchange(&interactionsHandle.Get().(*interactions[ID]).drawing)
+	interactions := interactionsHandle.Get().(*interactions[ID])
+	declaringHandle.Get().exchange(&interactions.drawing, &interactions.state)
 	return kernel.NoResult{}
 }
 

@@ -68,6 +68,11 @@ type Interactions[ID comparable] interface {
 	// An ID makes an element a target, so one given for this alone goes with
 	// IgnoreHitTest.
 	Rect(id ID) (m.Rect, bool)
+	// ScrollPosition answers how far the scroll area with id has moved its content along
+	// each axis and how far it can, in its screen's units, as it was last laid out, and
+	// whether there is one. Where several share the ID it is the first declared, as for
+	// Rect, that scrolls.
+	ScrollPosition(id ID) (position, furthest m.Vec2, isDeclared bool)
 }
 
 // Inspector is the resource through which a frame is inspected, for an agent's tool or a

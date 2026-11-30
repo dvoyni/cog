@@ -64,6 +64,17 @@ func (i *interactions[ID]) Rect(id ID) (m.Rect, bool) {
 	return m.Rect{}, false
 }
 
+// ScrollPosition answers where the first scroll area with id in the trees last laid out is,
+// and how far it can go, and whether there is one.
+func (i *interactions[ID]) ScrollPosition(id ID) (position, furthest m.Vec2, isDeclared bool) {
+	for index := range i.drawing.trees {
+		if position, furthest, ok := i.drawing.trees[index].elements.ScrollPosition(id); ok {
+			return position, furthest, true
+		}
+	}
+	return m.Vec2{}, m.Vec2{}, false
+}
+
 // applyInput applies input to the trees drawn, and puts what it did in place of what
 // happened before. mainWindow is the main window now.
 func (i *interactions[ID]) applyInput(input engine.Input[platform.Window], mainWindow platform.Window) {

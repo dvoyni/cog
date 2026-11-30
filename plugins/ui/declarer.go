@@ -25,6 +25,8 @@ type declarer[ID comparable] struct {
 	// mistake made each update allocates nothing.
 	outsideEvent error
 	unevenCamera error
+	// scrollAreaWithoutID is its report of what scrolls with no ID, made once as they are.
+	scrollAreaWithoutID error
 }
 
 // newDeclarer answers the declarer of the tree numbered number, in registration order,
@@ -35,11 +37,15 @@ func newDeclarer[ID comparable](number, elementCount int, floatingPointPosition 
 		floatingPointPosition: floatingPointPosition,
 		outsideEvent: Report{
 			Kind: ReportKindDeclaredOutsideEvent,
-			Err:  fmt.Errorf("ui: tree %d was given a root or a camera outside DeclareEvent: not by a job scheduled after its Ready and joined to it", number),
+			Err:  fmt.Errorf("ui: tree %d was given a root or a camera, or told to scroll, outside DeclareEvent: not by a job scheduled after its Ready and joined to it", number),
 		},
 		unevenCamera: Report{
 			Kind: ReportKindCameraUneven,
 			Err:  fmt.Errorf("ui: the camera of tree %d is turned, mirrored or shows different pixels to a unit on X and Y, so what it shows is laid out at the X scale in floating point", number),
+		},
+		scrollAreaWithoutID: Report{
+			Kind: ReportKindScrollAreaWithoutID,
+			Err:  fmt.Errorf("ui: tree %d: %w", number, engine.ErrScrollAreaWithoutID),
 		},
 	}
 }

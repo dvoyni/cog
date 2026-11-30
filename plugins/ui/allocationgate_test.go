@@ -23,6 +23,9 @@ const gateMeasuredStepCount = 10
 // gateButtonID is the gate's button's ID.
 const gateButtonID gameID = 2
 
+// gateUndeclaredListID is the ID of a scroll area the gate moves and never declares.
+const gateUndeclaredListID gameID = 300
+
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
 
@@ -43,8 +46,8 @@ func declareGateLabels(tree tree) element {
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
-// game's own visual, panels and labels in states, a button, and an element measured before
-// it is added.
+// game's own visual, panels and labels in states, a button, scroll areas moved and shown, and
+// an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -73,6 +76,13 @@ func declareGateScreen(tree tree) {
 		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
+	tree.Add(5, declareScrollList(tree), tree.Vertical(
+		tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).ScrollY().Width(80).MaxHeight(20),
+		tree.Image(ui.SpriteParams{Image: wideImage}).ScrollX().Width(10),
+	))
+	tree.ScrollTo(scrollListID, m.Vec2{Y: 10})
+	tree.ScrollTo(gateUndeclaredListID, m.Vec2{Y: 10})
+	tree.ScrollIntoView(firstScrollRowID + 9)
 	tree.Add(100, tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0))
 }
 
@@ -81,9 +91,11 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.RecordNothing()
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
+	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
 	var rect m.Rect
 	var clickCount, interactionCount int
 	var isTaken bool
+	var scrollPosition m.Vec2
 	h.Spawn(nil, nil, nil,
 		makePicturePlugin(t),
 		makeDeclaringPlugin(
@@ -107,6 +119,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				clickCount++
 			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
+			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
 		}),
 	)
 	window := h.OpenWindow(windowSize)
@@ -133,5 +146,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	}
 	if rect == (m.Rect{}) {
 		t.Error("the list's last row was not laid out")
+	}
+	if scrollPosition != (m.Vec2{Y: 100}) {
+		t.Errorf("the scrolled list is at %v, want its end", scrollPosition)
 	}
 }

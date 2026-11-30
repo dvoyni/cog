@@ -46,6 +46,10 @@ const maximumToldCount = 12
 // react notes what the player did.
 func (s *buttonsState) react(interactions ui.Interactions[ElementID]) {
 	for _, interaction := range interactions.All() {
+		if interaction.ID > buttonCount {
+			// It is another screen's.
+			continue
+		}
 		if interaction.Kind == ui.InteractionClick && interaction.Button == ui.ButtonLeft {
 			s.clickCounts[interaction.ID-plainButtonID]++
 		}

@@ -65,6 +65,17 @@ type Tree[I comparable, M, D, T any] struct {
 	declarationNumber uint64
 	// declarationEnded is whether EndDeclaration was called since the last Reset.
 	declarationEnded bool
+	// scrollAreas are what its elements that scroll do it by.
+	scrollAreas []scrollArea
+	// scrollPositions are what LayOut finds and keeps positions in, nil where every area
+	// is at its start. scrollRequests are what ScrollTo asked for, and idsToShow what
+	// ScrollIntoView did.
+	scrollPositions *ScrollPositions[I]
+	scrollRequests  []scrollRequest[I]
+	idsToShow       []I
+	// hasScrollAreaWithoutID is whether the last LayOut reached an element that scrolls
+	// and has no ID.
+	hasScrollAreaWithoutID bool
 }
 
 // NewTree answers a tree with room for elementCount elements, zero meaning
@@ -215,8 +226,8 @@ func (tree *Tree[I, M, D, T]) Add(layer int32, roots ...Element[I, M, D, T]) {
 }
 
 // Reset takes every element back for the tree to be declared anew, and lets go of
-// their IDs, visuals and params. Every Element declared before it panics when
-// used.
+// their IDs, visuals and params, of the scroll positions it was given and of what it was
+// asked to scroll. Every Element declared before it panics when used.
 func (tree *Tree[I, M, D, T]) Reset() {
 	tree.declarationNumber++
 	tree.declarationEnded = false
@@ -233,6 +244,12 @@ func (tree *Tree[I, M, D, T]) Reset() {
 		store.clear()
 	}
 	tree.roots = tree.roots[:0]
+	tree.scrollAreas = tree.scrollAreas[:0]
+	tree.scrollPositions = nil
+	clear(tree.scrollRequests)
+	tree.scrollRequests = tree.scrollRequests[:0]
+	clear(tree.idsToShow)
+	tree.idsToShow = tree.idsToShow[:0]
 	tree.clearDrawn()
 }
 
@@ -337,7 +354,7 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // Draw has the visual of each element the last LayOut reached draw it, in the
 // order DrawOrder numbers them by, with the params StateParams gave for the states
 // the element is in, if any. An element with no visual draws nothing, and neither
-// does one cut to nothing.
+// does one cut to nothing, nor one with content to scroll and no area.
 //
 // measurer is what the visuals measure with as they draw, and the tree does not keep it
 // past the call. place answers what an element is drawn with, on its layer and cut to
@@ -358,11 +375,20 @@ func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M
 			}
 			clip = m.Some(tree.scaleToUnits(cut))
 		}
+		var contentClip m.Maybe[m.Rect]
+		if declared.isScrollArea() && declared.scrollArea().hasHiddenContent() {
+			box := declared.box()
+			if box.Width <= 0 || box.Height <= 0 {
+				continue
+			}
+			contentClip = m.Some(tree.scaleToUnits(box))
+		}
 		element := DrawnElement[M, T]{
 			Box:           tree.scaleToUnits(declared.box()),
-			ContentBox:    tree.scaleToUnits(declared.contentBox()),
+			ContentBox:    tree.scaleToUnits(declared.scrolledContentBox()),
 			Layer:         declared.layer,
 			Clip:          clip,
+			ContentClip:   contentClip,
 			VisualStates:  declared.visualStates,
 			Measurer:      measurer,
 			MeasuredWidth: declared.measuredWidth(),
@@ -496,8 +522,63 @@ func (tree *Tree[I, M, D, T]) Inspect(reports []error) InspectedTree[I, T] {
 	return inspected
 }
 
-// clearDrawn empties the account of the elements a LayOut reached.
+// SetScrollPositions has the next LayOut scroll by positions and keep in them where its scroll
+// areas are, and enters in them what ScrollTo asked for since the last Reset. It is called for
+// every tree of an interface, once declared, before any of them is laid out, so that a tree
+// may ask for what another holds. Without it every area lies at its start.
+func (tree *Tree[I, M, D, T]) SetScrollPositions(positions *ScrollPositions[I]) {
+	tree.scrollPositions = positions
+	for _, request := range tree.scrollRequests {
+		positions.request(request.id, request.position)
+	}
+}
+
+// ScrollTo asks for the scroll area with id to be at position from the next LayOut on: how far
+// its content is moved along each axis, in its screen's units, from zero to the end of its
+// content, which a position past it stands for. The last call for an ID wins.
+//
+// The area may be another tree's of the same interface. One that none has is there once it is
+// declared, however much later, and one that is disabled does not move, then or later. A
+// number that is infinite or NaN panics.
+func (tree *Tree[I, M, D, T]) ScrollTo(id I, position m.Vec2) {
+	requireFinite("ScrollTo", position.X)
+	requireFinite("ScrollTo", position.Y)
+	tree.scrollRequests = append(tree.scrollRequests, scrollRequest[I]{id: id, position: position})
+}
+
+// ScrollIntoView asks for the element with id, the first that has it, to be shown by the
+// scroll areas around it, each moved just far enough, once the next LayOut has placed it,
+// after every ScrollTo: it may be of another tree of the same interface, or have been added
+// just now. One larger than its area's visible box is shown from its start. An area that is
+// disabled stays where it is, and an element not declared moves nothing.
+func (tree *Tree[I, M, D, T]) ScrollIntoView(id I) {
+	tree.idsToShow = append(tree.idsToShow, id)
+}
+
+// ScrollPosition answers how far the scroll area with id has moved its content along each axis
+// as of the last LayOut, how far it can, both in the screen's units, and whether there is one.
+// Where several share the ID it is the first in the tree that scrolls.
+func (tree *Tree[I, M, D, T]) ScrollPosition(id I) (position, furthest m.Vec2, ok bool) {
+	found := tree.findScrollArea(id)
+	if found == nil {
+		return m.Vec2{}, m.Vec2{}, false
+	}
+	area := found.scrollArea()
+	return area.keptPosition(), m.Vec2{X: area.furthest[axisX], Y: area.furthest[axisY]}, true
+}
+
+// AppendReports appends to reports the mistakes the last LayOut came across and carried past,
+// each once, and answers it: ErrScrollAreaWithoutID is the one there is.
+func (tree *Tree[I, M, D, T]) AppendReports(reports []error) []error {
+	if tree.hasScrollAreaWithoutID {
+		reports = append(reports, ErrScrollAreaWithoutID)
+	}
+	return reports
+}
+
+// clearDrawn empties the account of the elements a LayOut reached, and of its mistakes.
 func (tree *Tree[I, M, D, T]) clearDrawn() {
+	tree.hasScrollAreaWithoutID = false
 	tree.drawnElements = tree.drawnElements[:0]
 	clear(tree.elementsByID)
 }
@@ -521,6 +602,18 @@ func (tree *Tree[I, M, D, T]) addDrawn(declared *declaredElement[I, M, D, T]) {
 		tree.elementsByID = make(map[I]*declaredElement[I, M, D, T])
 	}
 	tree.elementsByID[id] = declared
+}
+
+// findScrollArea answers the first element with id the last LayOut reached that scrolls, nil
+// where there is none.
+func (tree *Tree[I, M, D, T]) findScrollArea(id I) *declaredElement[I, M, D, T] {
+	var first *declaredElement[I, M, D, T]
+	for found := tree.elementsByID[id]; found != nil; found = found.nextSharingID {
+		if found.isScrollArea() && (first == nil || found.orderInTree < first.orderInTree) {
+			first = found
+		}
+	}
+	return first
 }
 
 // compareDrawOrders answers which of two elements is drawn first: the one on the lower
@@ -690,4 +783,10 @@ type visualStore[M, D, T, P any] struct {
 func (store *visualStore[M, D, T, P]) clear() {
 	store.boundVisuals.clear()
 	store.stateParams.clear()
+}
+
+// scrollRequest is what one call of ScrollTo asked for.
+type scrollRequest[I comparable] struct {
+	id       I
+	position m.Vec2
 }

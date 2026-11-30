@@ -61,6 +61,24 @@ func (trees PlacedTrees[I, W, M, D, T]) FindTarget(window W, point m.Vec2) (Targ
 	return hit.describeTarget(), hit.placed != nil
 }
 
+// SettleScrollPositions settles in positions, which the trees, just laid out, were given, what
+// is left of what they were asked to scroll: each element ScrollIntoView named is shown, the
+// first in the trees, in their order, and where ScrollTo asked an area no tree has to be, is
+// kept until one does.
+func (trees PlacedTrees[I, W, M, D, T]) SettleScrollPositions(positions *ScrollPositions[I]) {
+	for id, position := range positions.requested {
+		if !trees.haveScrollArea(id) {
+			positions.keepPosition(id, position)
+		}
+	}
+	clear(positions.requested)
+	for index := range trees {
+		for _, id := range trees[index].Tree.idsToShow {
+			trees.scrollIntoView(id)
+		}
+	}
+}
+
 // findHit answers what a pointer at point of window is over, as FindTarget does.
 func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerHit[I, W, M, D, T] {
 	var found pointerHit[I, W, M, D, T]
@@ -95,6 +113,27 @@ func (trees PlacedTrees[I, W, M, D, T]) findElement(window W, id I) (m.Rect, *Pl
 		}
 	}
 	return m.Rect{}, nil
+}
+
+// haveScrollArea is whether any of the trees has a scroll area with id.
+func (trees PlacedTrees[I, W, M, D, T]) haveScrollArea(id I) bool {
+	for index := range trees {
+		if trees[index].Tree.findScrollArea(id) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// scrollIntoView shows the first element with id, if there is one, by the scroll areas around
+// it.
+func (trees PlacedTrees[I, W, M, D, T]) scrollIntoView(id I) {
+	for index := range trees {
+		if found := trees[index].Tree.elementsByID[id]; found != nil {
+			found.scrollIntoView()
+			return
+		}
+	}
 }
 
 // requireInOrder panics for trees of one screen that are not next to each other, and for

@@ -30,7 +30,7 @@ func (p configuredPlugin) Init(configurator *kernel.Configurator, _ any) error {
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h := uitest.NewHarness[plugin.ElementID](t)
 			h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})
@@ -71,6 +71,26 @@ func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
 	// What was told is listed at once.
 	if count := countDrawnEntries(h); count <= countBefore {
 		t.Errorf("the frame of the click drew %d entries, and the one before %d", count, countBefore)
+	}
+}
+
+func TestTheScrollingScreensButtonsScrollAtOnce(t *testing.T) {
+	const addButtonID, lastRowID = 103, 321
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "scrolling"}})
+	h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	h.Step()
+	if _, found := h.Rect(lastRowID); found {
+		t.Fatal("the row is there before it is added")
+	}
+	h.Click(addButtonID)
+
+	h.Step()
+
+	list, _ := h.Rect(200)
+	row, _ := h.Rect(lastRowID)
+	if row.Height == 0 || row.Max().Y > list.Max().Y || row.Max().Y < list.Max().Y-20 {
+		t.Errorf("the row added lies at %+v, and the list at %+v, want it at the list's end", row, list)
 	}
 }
 

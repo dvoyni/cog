@@ -8,7 +8,7 @@ inspection of each frame, and shows what the last wrote in a tree of its own.
 
 Each screen shows one feature and is a function of `ui.Tree` in a file of its own, listed
 in `screen.go`. It is given the demo's own materials and what the player did on the buttons
-screen too. The pictures are painted in
+and the scrolling screens too. The pictures are painted in
 `pictures.go`, and a material's shader is in `assets/shaders`, its binding declaration
 beside it made with `go generate`.
 
@@ -18,8 +18,8 @@ beside it made with `go generate`.
   - `Handlers`: `Update`, `React`, `Declare`, `DeclareInspection`, `ReadInspection`,
     `CloseWindow` and `Quit`, to order handlers around.
   - a private resource of the screen shown, and one of what the screens are declared with:
-    the demo's own 2D materials, what the player did on the buttons screen, and the
-    inspection screen's text.
+    the demo's own 2D materials, what the player did on the buttons and the scrolling
+    screens, and the inspection screen's text.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks` and
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;
   ui's, through `ui.Tree`, and `ui.Interactions`, for read; `ui.Inspector`, for read, to ask

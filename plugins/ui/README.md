@@ -10,8 +10,8 @@ through [canvas](../canvas). The layout engine under it is
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is pressed
-and clicked, and a drawn frame is inspected. Hover, drags, scrolling, focus and text fields
-are [designed](docs/design.md), not yet built.
+and clicked, or scrolled by the game, and a drawn frame is inspected. Hover, drags, scrolling
+by the player, focus and text fields are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -34,6 +34,9 @@ are [designed](docs/design.md), not yet built.
 - **Pressed and clicked by ID,** the topmost element taking the pointer in each window,
   through any camera, with no hit test of the game's. A click is handled and shown in the
   same update, and no tap between two updates is lost.
+- **Scroll areas.** Any element with an ID shows more than fits it, along either axis: it
+  grows with its content up to a maximum and then scrolls, and the game moves it, brings what
+  is in it into view and reads where it is.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -55,7 +58,7 @@ are [designed](docs/design.md), not yet built.
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
   `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Button`, `Visual`,
   `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
-  `SetCamera` and `Measure`.
+  `SetCamera` and `Measure`; `ScrollTo` and `ScrollIntoView`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
   **`Alignment`** and **`Layout`** what those of the names take, and
   **`WithFloating`** what hangs one element on another.
@@ -70,7 +73,8 @@ are [designed](docs/design.md), not yet built.
   **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
-  `Has`, `Clicked` and `IsPointerTaken`, and of where an element is, `Rect`. An
+  `Has`, `Clicked` and `IsPointerTaken`, of where an element is, `Rect`, and of where a scroll
+  area is, `ScrollPosition`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
 - **`Inspector[ID]`** is the resource through which a frame is inspected:
   `RequestInspection` asks, and while the jobs of **`InspectedEvent`** run,
