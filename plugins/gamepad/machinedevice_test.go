@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gamepad/internal/gamepad"
@@ -124,6 +125,36 @@ func TestMachineDevicesAreReadByOneKernelAfterAnother(t *testing.T) {
 		}
 		h.quit()
 	}
+}
+
+// BenchmarkMachineFrame polls the gamepads plugged in 60 times a second, which
+// the hand check runs to see what a frame allocates with a device no test plays.
+func BenchmarkMachineFrame(b *testing.B) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	plugin := NewPlugin()
+	if err := plugin.deviceLayer.poll(); err != nil {
+		b.Fatal(err)
+	}
+	source := deviceSource{plugin: plugin}
+	changes := source.AppendChanges(make([]input.Change, 0, 256))
+	if len(changes) == 0 {
+		b.Skip("no gamepad is plugged in")
+	}
+	for _, slot := range plugin.slots {
+		if played, ok := slot.device.(machineDevice); ok {
+			// On Windows, a Sony gamepad whose HID device is read is one that rumbles.
+			b.Logf("plugged in: %q, rumbles: %v", played.name(), played.IsVibrationAvailable())
+		}
+	}
+	changeCount := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		time.Sleep(time.Second / 60)
+		changes = source.AppendChanges(changes[:0])
+		changeCount += len(changes)
+	}
+	b.ReportMetric(float64(changeCount), "changes")
 }
 
 func TestOneKernelListsThePluginAtATime(t *testing.T) {

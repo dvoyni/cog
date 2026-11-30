@@ -5,7 +5,8 @@
 gamepads. An application lists it as any plugin; it depends on input and has no
 `Config`. Its words are input's, so it keeps no glossary of its own.
 
-Status: built, but for the steady frame that allocates nothing. Decided in
+Status: built; what a Sony gamepad's frame allocates on Windows is not yet
+measured by hand, as [The device code](#the-device-code) says. Decided in
 [platform: gamepads](https://github.com/dvoyni/cog/issues/979).
 
 ## The device code
@@ -32,9 +33,13 @@ Status: built, but for the steady frame that allocates nothing. Decided in
   - **In the browser, another gamepad at an index is another gamepad.** Upstream
     keeps the one before.
   - **A steady frame allocates nothing on Windows and Linux.** Upstream
-    allocates twice per XInput gamepad and once per Sony one each frame, and
-    nothing on Linux. Where no hardware is at hand it is checked with the
-    read of XInput or evdev faked; Sony's is measured by hand.
+    allocates twice per XInput gamepad and once per Sony one each frame, once
+    more for each full report of a Sony one over Bluetooth, and nothing on
+    Linux. A test polls with the read of XInput, DirectInput or evdev faked, and
+    reads Sony's reports from a pipe; Sony's own devices are measured by hand.
+    - **Measured by hand:** not yet. Steps 22 to 26 of the
+      [hand check](handcheck.md) give the number to write here, with the date,
+      the gamepad, and whether by cable or Bluetooth.
 - **Accepted as upstream has them:**
   - The browser allocates about 100 times per gamepad per frame, and macOS many
     times (read from the code, not measured).
