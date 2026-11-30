@@ -29,7 +29,7 @@ func TestACamerasViewportRoundsEachEdgeToAPixelAndClampsItToTheTarget(t *testing
 	}
 }
 
-func TestACamerasLayerRunsAreItsRangesEntriesMergedWhereTheyOverlapOrMeet(t *testing.T) {
+func TestACamerasNamedLayerRunsAreItsRangesEntriesMergedWhereTheyOverlapOrMeet(t *testing.T) {
 	// Two entries in each of layers -1 to 3.
 	var shapes []Shape
 	for layer := int32(3); layer >= -1; layer-- {
@@ -41,8 +41,6 @@ func TestACamerasLayerRunsAreItsRangesEntriesMergedWhereTheyOverlapOrMeet(t *tes
 		ranges [4]LayerRange
 		runs   [][]int32
 	}{
-		{"none", [4]LayerRange{}, [][]int32{{-1, -1, 0, 0, 1, 1, 2, 2, 3, 3}}},
-		{"an empty range", MakeLayers(LayerRange{From: 2, To: 2}), [][]int32{{-1, -1, 0, 0, 1, 1, 2, 2, 3, 3}}},
 		{"0 to 2", MakeLayers(LayerRange{From: 0, To: 2}), [][]int32{{0, 0, 1, 1}}},
 		{"layer 1 alone", MakeLayer(1), [][]int32{{1, 1}}},
 		{"past every entry", MakeLayers(LayerRange{From: 5, To: 9}), nil},
@@ -52,7 +50,7 @@ func TestACamerasLayerRunsAreItsRangesEntriesMergedWhereTheyOverlapOrMeet(t *tes
 	} {
 		camera := Camera{Layers: layers.ranges}
 		var runs [][]int32
-		for _, run := range camera.findLayerRuns(entries) {
+		for _, run := range camera.findNamedLayerRuns(entries) {
 			if len(run) == 0 {
 				continue
 			}

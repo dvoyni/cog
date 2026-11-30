@@ -41,7 +41,8 @@ type drawState struct {
 	sorter entrySorter
 	// defaultCameraIndex is where the default camera lies among the frame's
 	// cameras, -1 in a frame without it, and takenLayerRanges the layer ranges
-	// the other cameras take from it, found as it draws.
+	// the others take from a camera that names none, the default one among
+	// them, found as it draws.
 	defaultCameraIndex int
 	takenLayerRanges   []LayerRange
 	// inspector keeps the inspection Assets.RequestInspection asks for,
@@ -132,29 +133,33 @@ func (s *drawState) closeAndSort() {
 
 // appendLayerRuns appends to runs the runs of the sorted entries that the
 // camera at cameraIndex among the frame's draws the layers of, and answers
-// runs: those of its own layers, or, for the default camera, of those no
-// other camera takes. A run may be empty.
+// runs: those of the layers it names, or, for one that names none, of those
+// the others do not take from it, the claiming ones alone, or, from the
+// default camera, all of them. A run may be empty.
 func (s *drawState) appendLayerRuns(runs [][]sortedEntry, cameraIndex int) [][]sortedEntry {
 	cameras := s.frameCommandList.cameras
 	entries := s.sorter.entries
-	if cameraIndex != s.defaultCameraIndex {
-		ownRuns := cameras[cameraIndex].findLayerRuns(entries)
-		return append(runs, ownRuns[:]...)
+	camera := &cameras[cameraIndex]
+	if camera.namesLayers() {
+		namedRuns := camera.findNamedLayerRuns(entries)
+		return append(runs, namedRuns[:]...)
 	}
+	isDefault := cameraIndex == s.defaultCameraIndex
 	s.takenLayerRanges = s.takenLayerRanges[:0]
 	for index := range cameras {
-		if index == cameraIndex {
+		other := &cameras[index]
+		if index == cameraIndex || !isDefault && !other.ClaimLayers {
 			continue
 		}
-		rangeCount := len(s.takenLayerRanges)
-		s.takenLayerRanges = cameras[index].appendLayerRanges(s.takenLayerRanges)
-		// A camera of every layer leaves the default camera none.
-		if len(s.takenLayerRanges) == rangeCount {
+		// A camera of every layer leaves none, but to one claiming every layer
+		// as it does.
+		if !other.namesLayers() && !camera.ClaimLayers {
 			return runs
 		}
+		s.takenLayerRanges = other.appendLayerRanges(s.takenLayerRanges)
 	}
 	slices.SortFunc(s.takenLayerRanges, func(a, b LayerRange) int { return cmp.Compare(a.From, b.From) })
-	// The default camera's runs lie between those taken, and past the last,
+	// The camera's runs lie between those taken, and past the last,
 	// math.MaxInt32's among them, which no half-open range takes.
 	untakenStart := 0
 	for _, layerRange := range s.takenLayerRanges {

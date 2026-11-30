@@ -38,7 +38,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
   each culling what it cannot see, with conversions between a click and the
   world. A camera's view of a target is answered before anything is drawn, and
   a plugin's camera can keep the default camera for the layers it does not
-  take.
+  take, and claim its own from cameras that name none.
 - **Text.** Font sets serving languages, shaped by go-text with bidi and
   Unicode line breaking, drawn from distance-field glyphs at any size or from
   bitmap fonts, laid out once through a layout cache, with spans, each in a language of its own if named, icons and

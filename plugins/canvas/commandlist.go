@@ -231,7 +231,9 @@ func (l CommandList) DrawMeshesWith[T any](meshes []Mesh, arguments []T) {
 // the task. A camera of a sample count other than 0, 1 and 4 panics, as
 // SetCamera on a narrowed list does. Where every camera a frame sets has
 // KeepDefaultCamera, the default one is kept beside them for the layers they
-// leave, clearing the main window at order 0, as that field says.
+// leave, clearing the main window at order 0, as that field says. A camera
+// that names no layers leaves those a camera of ClaimLayers takes to it, as
+// that field says.
 func (l CommandList) SetCamera(camera Camera) {
 	if l.narrowing.Present() {
 		panic("canvas: SetCamera on a narrowed command list: a camera is set on the list the task is given")

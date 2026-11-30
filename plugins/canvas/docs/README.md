@@ -834,7 +834,8 @@ fractions of the target, cleared there alone when it sets `Clear`. Its
 `Pivot` of the viewport shows its `Position`, turned by its `Rotation` and
 scaled by its `Zoom`. `MakeLayer(layer)` answers the layers holding one, and
 `MakeLayers(ranges…)` up to four half-open ranges; four empty ones mean
-every layer. An entry is drawn by every camera whose layers hold it.
+every layer, but those another camera claims, as below. An entry is drawn by
+every camera whose layers hold it.
 
 A frame that sets no camera is seen through the default one: every layer,
 the whole main window, cleared to opaque black, at order 0, drawing only a
@@ -910,6 +911,29 @@ The default camera kept clears the main window to black at order 0, before
 the other cameras of that order into a window, so what a camera of a lower
 order draws into the main window is cleared over. A camera of no layer ranges
 takes every layer, and leaves the default camera only its clear.
+
+A camera of `ClaimLayers` claims its layers, so that a plain camera beside it
+does not draw them again: the frame's cameras of no layer ranges draw only the
+layers no claiming camera takes, whatever their targets, and whether or not the
+claiming one draws. A camera that names its layers draws them whoever claims
+them, as a minimap showing a plugin's overlay would.
+
+```go
+func drawOverlay(list canvas.CommandList) {
+	list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(layerUI), Pivot: m.Vec2{X: -0.5, Y: -0.5}, Order: 1, KeepDefaultCamera: true, ClaimLayers: true})
+	list.DrawShape(canvas.Shape{Rect: m.Rect{X: 8, Y: 8, Width: 120, Height: 12}, Tint: m.White, Layer: layerUI})
+}
+
+// setWorldCamera sets a camera that names no layers: it draws every layer but
+// layerUI, which the overlay's claims.
+func setWorldCamera(list canvas.CommandList, focus m.Vec2) {
+	list.SetCamera(canvas.Camera{Position: focus, Clear: true})
+}
+```
+
+A claiming camera of no layer ranges claims every layer, and draws those no
+other claims by its ranges. `KeepDefaultCamera` means the same beside it: the
+default camera is left where every camera set has it.
 
 ## Logical size, fit and pixel-perfect cameras
 

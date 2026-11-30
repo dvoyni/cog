@@ -31,7 +31,7 @@ func MakeLayer(layer int32) [4]LayerRange {
 // rest empty: canvas.MakeLayers(canvas.LayerRange{From: layerGround, To:
 // layerLabels + 1}, canvas.LayerRange{From: layerUI, To: layerUI + 1}). No
 // range, or only empty ones, answers four empty ones, which mean every
-// layer. More than four panics.
+// layer, but those another camera claims. More than four panics.
 func MakeLayers(ranges ...LayerRange) [4]LayerRange {
 	var layers [4]LayerRange
 	if len(ranges) > len(layers) {
@@ -44,10 +44,10 @@ func MakeLayers(ranges ...LayerRange) [4]LayerRange {
 // Camera is a view of the frame's entries into a target, a plain value set
 // for one frame with CommandList.SetCamera and forgotten once drawn, as
 // entries are: a game computes the camera it wants each frame, and keeps it
-// to convert a click through. Its zero value sees every layer, into the whole
-// of the main window, clearing nothing, at order 0, the world's origin at its
-// viewport's centre, y down, one world unit to a point of a window or to a
-// pixel of a texture.
+// to convert a click through. Its zero value sees every layer no camera
+// claims, into the whole of the main window, clearing nothing, at order 0, the
+// world's origin at its viewport's centre, y down, one world unit to a point
+// of a window or to a pixel of a texture.
 type Camera struct {
 	// Position is the world point the camera's Pivot shows. Rotation turns
 	// the camera about it, in radians from +X towards +Y, as Rotation2x3
@@ -67,7 +67,8 @@ type Camera struct {
 	// empty range is unused, and four empty ones mean every layer.
 	// MakeLayer answers the four holding one layer, and MakeLayers those
 	// holding up to four ranges. A layer may be drawn by several cameras,
-	// and an entry is drawn by every camera whose layers hold it.
+	// and an entry is drawn by every camera whose layers hold it, but that
+	// four empty ranges leave the layers a camera of ClaimLayers takes to it.
 	Layers [4]LayerRange
 	// Window or Texture is the camera's target: a window platform opened,
 	// or a texture the game made with render, of a colour format a pass
@@ -143,6 +144,16 @@ type Camera struct {
 	// first, so what a camera of a lower order draws into the main window is
 	// cleared over.
 	KeepDefaultCamera bool
+	// ClaimLayers claims the camera's Layers, as one asks whose entries
+	// another would draw again, such as a plugin's beside a game's plain
+	// camera: the frame's cameras of four empty ranges then draw only the
+	// layers no claiming one takes, whatever their targets, and whether or
+	// not the claiming one draws. A camera that names its layers draws them
+	// whoever claims them. One claiming with four empty ranges claims every
+	// layer, and draws those no other claims by name, as any other claiming
+	// every layer does. The default camera is kept or dropped as
+	// KeepDefaultCamera says, claim or none.
+	ClaimLayers bool
 }
 
 // defaultCamera is the camera a frame that records entries and sets no
@@ -210,19 +221,21 @@ func (c *Camera) findView(targets Targets) (CameraView, bool) {
 	return MakeCameraView(*c, size.MulS(pixelsPerPoint).Round().Int(), pixelsPerPoint)
 }
 
-// findLayerRuns answers the runs of entries, the frame's in sort order,
-// whose layers the camera draws, in sort order: each range's entries, one
+// namesLayers answers whether a range of the camera's layers holds a layer:
+// a camera that names none draws every layer the others do not take from it.
+func (c *Camera) namesLayers() bool {
+	var rangeBuffer [4]LayerRange
+	return len(c.appendLayerRanges(rangeBuffer[:0])) > 0
+}
+
+// findNamedLayerRuns answers the runs of entries, the frame's in sort order,
+// whose layers the camera names, in sort order: each range's entries, one
 // run since entries sort by layer first, ranges that overlap or meet merged
-// so that each entry is in one run; or the whole of entries when every range
-// is empty. The runs past the last are empty.
-func (c *Camera) findLayerRuns(entries []sortedEntry) [4][]sortedEntry {
+// so that each entry is in one run. The runs past the last are empty.
+func (c *Camera) findNamedLayerRuns(entries []sortedEntry) [4][]sortedEntry {
 	var rangeBuffer [4]LayerRange
 	ranges := c.appendLayerRanges(rangeBuffer[:0])
 	var runs [4][]sortedEntry
-	if len(ranges) == 0 {
-		runs[0] = entries
-		return runs
-	}
 	slices.SortFunc(ranges, func(a, b LayerRange) int { return cmp.Compare(a.From, b.From) })
 	// runStarts and runEnds are each run's bounds in entries, the first
 	// runCount of them.
@@ -248,8 +261,7 @@ func (c *Camera) findLayerRuns(entries []sortedEntry) [4][]sortedEntry {
 }
 
 // appendLayerRanges appends to ranges the camera's layer ranges that hold a
-// layer, and answers ranges: none appended, of four empty ones, means the
-// camera draws every layer.
+// layer, and answers ranges.
 func (c *Camera) appendLayerRanges(ranges []LayerRange) []LayerRange {
 	for _, layerRange := range c.Layers {
 		if layerRange.To > layerRange.From {
