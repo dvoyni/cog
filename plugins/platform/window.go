@@ -3,8 +3,8 @@ package platform
 // Window names one window: an opaque, pointer-free handle, given by
 // WindowManager.Open from a counter that is never reused. A Window kept past
 // its window's close names nothing, never a window opened later. The zero
-// Window names none, but for the getters of the window state and the input
-// state, where it reads the only window the window state knows, and panics
+// Window names none, but for the getters of the window state and of input's
+// State, where it reads the only window the window state knows, and panics
 // unless it knows exactly one: a game of one window needs no handle.
 type Window struct {
 	id uint64

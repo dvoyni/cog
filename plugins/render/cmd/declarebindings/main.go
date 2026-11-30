@@ -46,6 +46,7 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -91,7 +92,7 @@ func declareBindings(config plugin.Config) error {
 		gfx.PluginName:    &gfx.Config{ForceFallbackAdapter: true},
 		plugin.PluginName: &config,
 	}
-	id, err := supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), gfx.NewPlugin(), gogpu.NewPlugin(), render.NewPlugin(), plugin.NewPlugin())
+	id, err := supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), gfx.NewPlugin(), input.NewPlugin(), gogpu.NewPlugin(), render.NewPlugin(), plugin.NewPlugin())
 	if err != nil {
 		return err
 	}

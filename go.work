@@ -9,6 +9,7 @@ use (
 	./plugins/ecs
 	./plugins/gfx
 	./plugins/gogpu
+	./plugins/input
 	./plugins/metronome
 	./plugins/mux
 	./plugins/otosound
@@ -29,6 +30,7 @@ replace (
 	github.com/dvoyni/cog/libs/meshfile v0.0.0 => ./libs/meshfile
 	github.com/dvoyni/cog/plugins/gfx v0.0.0 => ./plugins/gfx
 	github.com/dvoyni/cog/plugins/gogpu v0.0.0 => ./plugins/gogpu
+	github.com/dvoyni/cog/plugins/input v0.0.0 => ./plugins/input
 	github.com/dvoyni/cog/plugins/metronome v0.0.0 => ./plugins/metronome
 	github.com/dvoyni/cog/plugins/platform v0.0.0 => ./plugins/platform
 	github.com/dvoyni/cog/plugins/render v0.0.0 => ./plugins/render

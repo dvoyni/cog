@@ -7,7 +7,7 @@ package platform
 // window request. Only ProcessEvents calls it, on the main thread.
 type WindowsSocket interface {
 	// Open creates window's operating-system window as entry asks. It reports
-	// the window open with an InputChangeWindowOpened from a later Pump, at the
+	// the window open with a WindowChangeOpened from a later Pump, at the
 	// latest the one of this run.
 	Open(window Window, entry WindowEntry) error
 	// Change applies to window what differs between previous and next, its
@@ -29,29 +29,9 @@ type WindowsSocket interface {
 	// WindowClosedEvent itself; Close reports nothing.
 	Close(window Window) error
 	// Pump handles the operating system's pending events, appends the window
-	// changes they make to changes, and answers it. A focus change is not one
-	// of them while an InputSourceSocket is bound: its AppendChanges reports
-	// it, and one from Pump panics. platform folds everything Pump reports
-	// before every input change, so a loss from here would leave a key that
-	// went down before it held.
-	Pump(changes []InputChange) []InputChange
-}
-
-// InputSourceSocket is the input seam: it reports the input changes since
-// the last ProcessEvents run, and the key labels of the current layout. At
-// most one plugin binds it, in its Init, with
-// configurator.BindSocket[platform.InputSourceSocket]; a kernel with none
-// reports no input and labels no key. Only ProcessEvents calls it, on the
-// main thread, after WindowsSocket.Pump.
-type InputSourceSocket interface {
-	// AppendChanges appends the input changes since its last call, the focus
-	// changes among them, to changes, in the order they happened, and answers
-	// it.
-	AppendChanges(changes []InputChange) []InputChange
-	// Label answers the character the current layout prints on key, a
-	// keyboard key, unshifted, or 0. ProcessEvents asks it for every keyboard
-	// key on its first run and at each InputChangeLayout.
-	Label(key Key) rune
+	// changes they make to changes, the focus changes among them, in the order
+	// they happened, and answers it.
+	Pump(changes []WindowChange) []WindowChange
 }
 
 // WriteFSSocket is the writable filesystem, which at most one plugin binds in

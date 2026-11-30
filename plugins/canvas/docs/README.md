@@ -125,6 +125,7 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -259,8 +260,9 @@ func main() {
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows and input
+		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
 		render.NewPlugin(),
 		canvas.NewPlugin(),
 		&game{supervisor: supervisor, files: assets},
@@ -978,7 +980,7 @@ forgets its cameras, so a game keeps the ones it set, as the
 camera that drew where it landed:
 
 ```go
-func selectPoint(k *kernel.Kernel, event platform.KeyEvent, cameraSet kernel.Read[CameraSet], targets kernel.Read[canvas.Targets], selection kernel.Write[Selection]) kernel.NoResult {
+func selectPoint(k *kernel.Kernel, event input.KeyEvent, cameraSet kernel.Read[CameraSet], targets kernel.Read[canvas.Targets], selection kernel.Write[Selection]) kernel.NoResult {
 	if !event.Pressed || !event.Key.IsMouseButton() {
 		return kernel.NoResult{}
 	}
@@ -1622,8 +1624,8 @@ in development mounts its asset folder from disk above the embedded one,
 which never changes.
 
 ```go
-func reloadOnF5(k *kernel.Kernel, event platform.KeyEvent, assets canvas.Assets) kernel.NoResult {
-	if event.Pressed && event.Key == platform.KeyF5 {
+func reloadOnF5(k *kernel.Kernel, event input.KeyEvent, assets canvas.Assets) kernel.NoResult {
+	if event.Pressed && event.Key == input.KeyF5 {
 		assets.ReloadChanged()
 	}
 	return kernel.NoResult{}

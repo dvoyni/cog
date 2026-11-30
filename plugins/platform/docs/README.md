@@ -9,59 +9,55 @@ with [metronome](../../metronome/docs/README.md).
 - [Quick start](#quick-start)
 - [Windows](#windows)
 - [The pump](#the-pump)
-- [Input](#input)
 - [The cursor](#the-cursor)
 - [Files](#files)
 - [The filesystems package](#the-filesystems-package)
 - [Values](#values)
-- [Implementing the window and input seams](#implementing-the-window-and-input-seams)
+- [Implementing the window seam](#implementing-the-window-seam)
 - [Rules](#rules)
 
 ## Concepts
 
 ```
 window implementation ──┐  WindowsSocket       (gogpu)
-input source ───────────┤  InputSourceSocket   (gogpu, later a scripted one)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
 read mounts ────────────┘  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
                               │
                          platform
-          ┌───────────────────┼──────────────────────┐
-   *WindowManager        *InputState            FS, *Values
-   request + state     levels + edges     the overlay + the values
-          └─ ProcessEvents, the pump: applies the request, folds the input,
-             publishes KeyEvent, PointerMoveEvent, WindowOpenedEvent, …
+          ┌───────────────────┴──────────────────────┐
+   *WindowManager                               FS, *Values
+   request + state                        the overlay + the values
+          └─ ProcessEvents, the pump: applies the request, folds what
+             changed, publishes WindowOpenedEvent, FocusEvent, ResizeEvent, …
 ```
 
 | Type | What it is |
 |---|---|
 | `Plugin` | The kernel plugin, from `NewPlugin()`. |
 | `Config` | platform's part of the kernel's config: `ValuesFile`, `config.json` when empty. |
-| `WindowsSocket`, `InputSourceSocket` | The window and input seams an implementing plugin binds. Optional. |
+| `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
-| `*InputState` | The input levels as of the last pump run, and its edges. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
 | `Handlers` | `FlushValues`, platform's one handler, for others to order theirs around. |
 | `FS`, `WriteFS` | The files: `FS` reads the overlay, and `ElevateFileAccess` gives the `WriteFS` that writes. |
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
-| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`. |
+| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, and focused as they open or with `SetFocused`. |
 
-platform holds no platform code. The window implementation and the input
-source are other plugins (gogpu's, on the
-[gogpu map](https://github.com/dvoyni/cog/issues/611)). The filesystems are
-adapters the application's own plugin binds.
+platform holds no platform code. The window implementation is another plugin
+(gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611)), and the
+keyboard and mouse are [input](../../input/docs/README.md)'s. The filesystems
+are adapters the application's own plugin binds.
 
 ## Quick start
 
-A game plugin binds its files, schedules the pump on every update beat, opens
-its window on the first, moves a player while W or S is held, and quits once
-its window closes. gogpu's plugin, the window implementation and input
-source, is listed after platform and gfx. It opens and closes windows and
-reports the user's close; its input is not built yet, so the pump reports no
-keys.
+A game plugin binds its files, schedules the pump and input's `ProcessInput`
+after it on every update beat, opens its window on the first, moves a player
+while W or S is held, and quits once its window closes. gogpu's plugin, the
+window implementation and the keyboard and mouse, is listed after platform and
+gfx.
 
 ```go
 package main
@@ -75,6 +71,7 @@ import (
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -100,8 +97,10 @@ type game struct {
 
 func (p *game) Name() kernel.PluginName { return gameName }
 
-// Dependencies names platform: Init reads its Tasks.
-func (p *game) Dependencies() []kernel.PluginName { return []kernel.PluginName{platform.PluginName} }
+// Dependencies names platform and input: Init reads their Tasks.
+func (p *game) Dependencies() []kernel.PluginName {
+	return []kernel.PluginName{platform.PluginName, input.PluginName}
+}
 
 func (p *game) Init(c *kernel.Configurator, _ any) error {
 	configDirectory, err := os.UserConfigDir()
@@ -116,14 +115,15 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	c.BindSocket[platform.WriteFSSocket](p.writable)
 	c.BindSocket(platform.ReadMountSocket{FS: assets})
 
-	tasks, _ := c.Resource[platform.Tasks]()
+	platformTasks, _ := c.Resource[platform.Tasks]()
+	inputTasks, _ := c.Resource[input.Tasks]()
 	c.InitResource(Player{})
 	p.update = c.RegisterTask3(update)
 	p.close = c.RegisterTask1(closeWindow)
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
-		pump := ex.Schedule(tasks.ProcessEvents, kernel.NoArg{}, in)
-		// The update runs after the pump, so it sees this run's edges.
-		return beat, ex.Schedule(p.update, beat, pump.Handle()).Handle()
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, in)
+		input := ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle())
+		return beat, ex.Schedule(p.update, beat, input.Handle()).Handle()
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
 		return event, ex.Schedule(p.close, event.Window, in).Handle()
@@ -141,15 +141,15 @@ func (p *game) Destroy() error             { return p.writable.Close() }
 
 // update opens the window on the first beat and moves the player while W or
 // S is held.
-func update(k *kernel.Kernel, beat metronome.UpdateEvent, manager kernel.Write[*platform.WindowManager], input kernel.Read[*platform.InputState], player kernel.Write[Player]) kernel.NoResult {
+func update(k *kernel.Kernel, beat metronome.UpdateEvent, manager kernel.Write[*platform.WindowManager], state kernel.Read[*input.State], player kernel.Write[Player]) kernel.NoResult {
 	if beat.Tick == 1 {
 		manager.Get().Open(platform.WindowEntry{Title: "My game", Size: platform.Size{Width: 1280, Height: 720}})
 	}
 	moved := player.Get()
-	if input.Get().IsHeld(platform.KeyW) {
+	if state.Get().IsHeld(input.KeyW) {
 		moved.Y -= float32(beat.Delta.Seconds()) * 100
 	}
-	if input.Get().IsHeld(platform.KeyS) {
+	if state.Get().IsHeld(input.KeyS) {
 		moved.Y += float32(beat.Delta.Seconds()) * 100
 	}
 	player.Set(moved)
@@ -175,8 +175,9 @@ func main() {
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the window implementation and input source
+		gogpu.NewPlugin(), // the window implementation, and the keyboard and mouse
 		game,
 	); err != nil {
 		panic(err)
@@ -213,9 +214,10 @@ manager.Close(window)
   publishes it too. Its `Window` names nothing from then on.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
-  `Size`, `FramebufferSize`, `Scale`, `Native`, `EffectiveCursorMode`.
+  `Size`, `FramebufferSize`, `Scale`, `Native`, `EffectiveCursorMode`,
+  `AppliedCursorPosition`, and `AppendWindows`, every window it knows.
 - **The zero `Window`** reads the only window in the window state's getters,
-  and in the input state's pointer getters, so a game of one window needs no
+  and in input's pointer getters, so a game of one window needs no
   handle. They panic unless exactly one window is known. Everything that
   changes a window takes its real handle.
 
@@ -238,59 +240,20 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 
 1. applies what changed in the window request through the `WindowsSocket`:
    opens, changes and closes windows, sets cursors, moves the cursor;
-2. pumps the operating system's events, and collects the input source's
-   changes;
-3. folds them into the window state and the input state, under their write
-   locks;
-4. publishes every event in the order the changes happened.
+2. pumps the operating system's events;
+3. folds the window changes they made into the window state, under its write
+   lock;
+4. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
+   `FocusEvent` and `ResizeEvent`, in the order the changes happened.
 
-A kernel without a window implementation or an input source pumps nothing,
-so one spawned only to read files needs neither.
+A kernel without a window implementation pumps nothing, so one spawned only to
+read files needs none. A game that reads the keyboard and mouse schedules
+[input](../../input/docs/README.md)'s `ProcessInput` after the pump, in the same
+handler.
 
-## Input
-
-Input comes both as **levels**, in the `*InputState`, and as **events**.
-
-| Reads | For |
-|---|---|
-| `IsHeld(key)` | Gameplay: is the key down now. |
-| `JustPressed(key)`, `JustReleased(key)` | The edges of the last pump run. |
-| `Label(key)` | What the layout prints on a key, for a bindings screen. |
-| `PointerPosition(window)`, `IsPointerInside(window)` | Each window's pointer. |
-
-**The edges are correct only in the update that ran the pump**: for the
-jobs a handler schedules after `ProcessEvents` in the same publication, as
-the quick start's update is. A job of another track, or of a later beat that
-ran no pump, sees the last run's edges again, and every step of a fixed-step
-catch-up sees the same ones. Such a reader folds `KeyEvent`s in its own
-handler instead.
-
-The events are, in the order the changes happened: `KeyEvent`,
-`TextEvent`, `FocusEvent`, `LayoutChangedEvent`, `PointerMoveEvent`,
-`ScrollEvent`, `PointerEnterEvent`, `PointerLeaveEvent`, `ResizeEvent`, and
-the window's `WindowOpenedEvent`, `WindowClosedEvent` and
-`CloseRequestedEvent`.
-
-- **Keys are positions.** A `Key` names a position on a US keyboard whatever
-  the layout, so `KeyW` is the key above `KeyS` on an AZERTY keyboard too, or a
-  mouse button (`KeyMouseLeft`), in one space. It prints as its name, which
-  `ParseKey` reads back, for saved bindings. `KeyEvent` carries the
-  `Modifiers` and the key's `Label`.
-- **Text is not keys.** A text field reads `TextEvent`, one per character
-  typed, after the layout, dead keys and the input method. Gameplay and
-  shortcuts read keys.
-- **Labels follow the layout.** `Label(KeyQ)` is `'a'` on a French layout.
-  The table is filled on the first run and rebuilt on `LayoutChangedEvent`.
-- **Losing focus releases every held key**, each with its `KeyEvent`, so
-  nothing stays held while the window is in the background.
-- **Pointer moves coalesce.** A run's moves in one window are one
-  `PointerMoveEvent`, at the last position, its `Delta` the moves summed.
-- **Positions are in window space**, a window's logical points from its top
-  left, whatever the screen's scale. The framebuffer is in pixels:
-  `FramebufferSize` is `Size` times `Scale`, and `ResizeEvent` carries all
-  three.
-- **Scrolls** say whether `Delta` counts lines, a wheel's notches, or points,
-  a touchpad's.
+The framebuffer is in pixels, while sizes and positions are in window space, a
+window's logical points from its top left, whatever the screen's scale:
+`FramebufferSize` is `Size` times `Scale`, and `ResizeEvent` carries all three.
 
 ## The cursor
 
@@ -312,10 +275,11 @@ manager.SetCursorPosition(window, platform.Point{X: 640, Y: 360})
 - **The effective mode** is the one in force, `EffectiveCursorMode(window)`.
   It reads Normal while the window lacks focus, or where the platform lacks
   the mode. The pump applies the requested mode again when the focus returns.
-- **While locked**, the pointer position stays put and `PointerMoveEvent`'s
-  `Delta` carries the motion, for a mouse-look camera.
+- **While locked**, input's pointer position stays put and its
+  `PointerMoveEvent`'s `Delta` carries the motion, for a mouse-look camera.
 - **A cursor position** moves the cursor on the next run without a pointer
-  move: the user did not move it. It is dropped while the requested mode is
+  move in input: the user did not move it. `AppliedCursorPosition` answers the
+  last one applied, and how many were. It is dropped while the requested mode is
   Locked, and one the platform cannot set is logged.
 
 ## Files
@@ -534,35 +498,28 @@ write := configurator.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, files
   implementation, reads the values in a job, destroys it, and spawns the real
   kernel with that config.
 
-## Implementing the window and input seams
+## Implementing the window seam
 
-A plugin implementing windows binds a `WindowsSocket`, and one implementing
-input an `InputSourceSocket`, in its `Init`, anywhere in `Spawn`. Only the
-pump calls them, on the main thread:
+A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
+`Spawn`. Only the pump calls it, on the main thread:
 
 - **`Open`, `Change`, `Close`** apply the window request. `Open` reports the
-  window open with an `InputChangeWindowOpened` from a later `Pump`, carrying
-  its sizes, scale and `NativeHandle`. `Change` gets the entry as last
-  applied and as requested.
+  window open with a `WindowChangeOpened` from a later `Pump`, carrying its
+  sizes, scale and `NativeHandle`. `Change` gets the entry as last applied and
+  as requested.
 - **`SetCursor`, `EffectiveCursorMode`, `SetCursorPosition`** apply the
   cursor request and answer the mode in force, which the pump asks after
   every `Pump`.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, as `InputChange`s.
-- **`AppendChanges`** appends the input source's changes, in order, the focus
-  changes among the keys, and **`Label`** answers what the current layout
-  prints on a key.
+  changes they make, the focus changes among them, as `WindowChange`s.
 
-An `InputChange` is pointer-free and names a window the window
-implementation was asked to open and has not reported closed; any other, a
-key change naming no `Key`, or a focus change from `Pump` while an input
-source is bound, panics: `Pump`'s changes are all folded before the input
-source's, so a key that went down before a focus loss would stay held.
-platform folds the changes into the state and the events, so an
-implementation reports raw changes and owns no logic of its own. A test binds
-a fake of both seams and feeds the changes for each run, asserting only
-through the `InputState`, the `WindowManager` and the events, as platform's
-own tests do.
+A `WindowChange` is pointer-free and names a window the window implementation
+was asked to open and has not reported closed; any other panics. platform folds
+the changes into the state and the events, so an implementation reports raw
+changes and owns no logic of its own. A test binds a fake and feeds the changes
+for each run, asserting only through the `WindowManager` and the events, as
+platform's own tests do. The keyboard and mouse are reported through
+[input's seam](../../input/docs/README.md#implementing-the-keyboard-and-mouse-seam).
 
 ## Rules
 

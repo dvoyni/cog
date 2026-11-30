@@ -44,6 +44,13 @@ func ReportScroll(p *Plugin, window platform.Window, event gpucontext.ScrollEven
 	inputSource{plugin: p}.reportScroll(window, event)
 }
 
+// ReportClosed reports window's gogpu window closed by itself, as the plugin's
+// callback on gogpu's App does when gogpu closes it, leaving it to the test
+// to destroy.
+func ReportClosed(p *Plugin, window platform.Window) {
+	windowSystem{plugin: p}.reportClosed(p.windows[window].ID())
+}
+
 // ReportFocus reports window's gain of the focus, or its loss when focused is
 // false, as the plugin's focus callback on window's gogpu window does when
 // the operating system calls it.

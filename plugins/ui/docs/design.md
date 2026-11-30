@@ -543,14 +543,12 @@ stays canvas's report.
 
 Each is written into that module's design, decided and not built. input and
 gamepad come from [platform: gamepads](https://github.com/dvoyni/cog/issues/979):
-keyboard and mouse are built inside platform today and move out, and there are no
-gamepads yet.
+input has the keyboard and mouse, and there are no gamepads yet.
 
 | Module | What |
 |---|---|
-| [input](../../input/docs/design.md) | the plugin itself, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, `HiddenPointers`, and `headless.NewKeyboardMouse` beside `NewGamepads` |
+| [input](../../input/docs/design.md) | gamepads, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, and `headless.NewGamepads` |
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
-| [platform](../../platform/docs/design.md) | input moving out |
 | [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout`, and a camera that claims its layers |
 
 ## v1's calls

@@ -14,23 +14,18 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// fake is the implementing plugin: it installs itself as Windows and as the
-// InputSource, an in-memory writable filesystem, an in-memory value store and
-// its read mounts. It opens each window at once, reporting it open from the
+// fake is the implementing plugin: it installs itself as Windows, an in-memory
+// writable filesystem, an in-memory value store and its read mounts. It opens each window at once, reporting it open from the
 // next Pump, and records every call platform makes.
 type fake struct {
-	installWindows, installInputSource bool
-	installWritable                    bool
-	calls                              []string
-	writable                           *memoryFileSystem
-	mounts                             []platform.ReadMountSocket
-	// windowChanges are what the next Pump reports, inputChanges what the next
-	// AppendChanges does.
-	windowChanges, inputChanges []platform.InputChange
-	nextNative                  uintptr
-	// layout is what Label answers, and labelled every key it was asked for.
-	layout   map[platform.Key]rune
-	labelled []platform.Key
+	installWindows  bool
+	installWritable bool
+	calls           []string
+	writable        *memoryFileSystem
+	mounts          []platform.ReadMountSocket
+	// windowChanges are what the next Pump reports.
+	windowChanges []platform.WindowChange
+	nextNative    uintptr
 	// cursorModes is every window's effective cursor mode, which SetCursor
 	// sets to the requested one, but CursorModeNormal for lackedCursorMode.
 	cursorModes      map[platform.Window]platform.CursorMode
@@ -41,11 +36,10 @@ type fake struct {
 
 func newFake() *fake {
 	return &fake{
-		installWindows:     true,
-		installInputSource: true,
-		installWritable:    true,
-		writable:           &memoryFileSystem{MapFS: fstest.MapFS{}},
-		cursorModes:        map[platform.Window]platform.CursorMode{},
+		installWindows:  true,
+		installWritable: true,
+		writable:        &memoryFileSystem{MapFS: fstest.MapFS{}},
+		cursorModes:     map[platform.Window]platform.CursorMode{},
 	}
 }
 
@@ -56,9 +50,6 @@ func (*fake) Dependencies() []kernel.PluginName { return nil }
 func (f *fake) Init(c *kernel.Configurator, config any) error {
 	if f.installWindows {
 		c.BindSocket[platform.WindowsSocket](f)
-	}
-	if f.installInputSource {
-		c.BindSocket[platform.InputSourceSocket](f)
 	}
 	if f.installWritable {
 		c.BindSocket[platform.WriteFSSocket](f.writable)
@@ -78,8 +69,8 @@ func (*fake) Destroy() error { return nil }
 func (f *fake) Open(window platform.Window, entry platform.WindowEntry) error {
 	f.calls = append(f.calls, "open "+entry.Title)
 	f.nextNative++
-	f.windowChanges = append(f.windowChanges, platform.InputChange{
-		Kind:            platform.InputChangeWindowOpened,
+	f.windowChanges = append(f.windowChanges, platform.WindowChange{
+		Kind:            platform.WindowChangeOpened,
 		Window:          window,
 		Size:            entry.Size,
 		FramebufferSize: platform.Size{Width: entry.Size.Width * 2, Height: entry.Size.Height * 2},
@@ -117,21 +108,10 @@ func (f *fake) Close(window platform.Window) error {
 	return nil
 }
 
-func (f *fake) Pump(changes []platform.InputChange) []platform.InputChange {
+func (f *fake) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	changes = append(changes, f.windowChanges...)
 	f.windowChanges = f.windowChanges[:0]
 	return changes
-}
-
-func (f *fake) AppendChanges(changes []platform.InputChange) []platform.InputChange {
-	changes = append(changes, f.inputChanges...)
-	f.inputChanges = f.inputChanges[:0]
-	return changes
-}
-
-func (f *fake) Label(key platform.Key) rune {
-	f.labelled = append(f.labelled, key)
-	return f.layout[key]
 }
 
 // pumpEvent asks the test plugin to schedule ProcessEvents.
@@ -156,7 +136,6 @@ type harness struct {
 	kernel     *kernel.Kernel
 	fake       *fake
 	manager    *platform.WindowManager
-	input      *platform.InputState
 	edit       func(manager *platform.WindowManager)
 	read       func(filesystem platform.FS, values *platform.Values)
 	write      func(filesystem platform.WriteFS, values *platform.Values)
@@ -172,7 +151,6 @@ func (*harness) Dependencies() []kernel.PluginName { return []kernel.PluginName{
 func (h *harness) Init(c *kernel.Configurator, config any) error {
 	tasks, _ := c.Resource[platform.Tasks]()
 	h.manager, _ = c.Resource[*platform.WindowManager]()
-	h.input, _ = c.Resource[*platform.InputState]()
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		return event, ex.Join(in, ex.Schedule(tasks.ProcessEvents, kernel.NoArg{}).Handle())
 	})
@@ -200,14 +178,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
-	subscribeRecord[platform.KeyEvent](c, h)
-	subscribeRecord[platform.TextEvent](c, h)
-	subscribeRecord[platform.LayoutChangedEvent](c, h)
 	subscribeRecord[platform.FocusEvent](c, h)
-	subscribeRecord[platform.PointerMoveEvent](c, h)
-	subscribeRecord[platform.ScrollEvent](c, h)
-	subscribeRecord[platform.PointerEnterEvent](c, h)
-	subscribeRecord[platform.PointerLeaveEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
 	return nil
 }
@@ -335,6 +306,24 @@ func (h *harness) takePublished() []any {
 	published := h.published
 	h.published = nil
 	return published
+}
+
+// openFocused opens a window, pumps it open and focused, and drops what that
+// published.
+func openFocused(t *testing.T, h *harness) platform.Window {
+	t.Helper()
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true})
+	h.pump()
+	want := []any{platform.WindowOpenedEvent{Window: window}, platform.FocusEvent{Window: window, Focused: true}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("opening and focusing published %v, want %v", got, want)
+	}
+	if !h.manager.IsFocused(window) {
+		t.Fatal("the window is not focused after the focus change")
+	}
+	return window
 }
 
 func TestWindowOpensOnTheNextPumpAndClosesWhenRemoved(t *testing.T) {
@@ -477,7 +466,7 @@ func TestCloseRequestedClosesNothing(t *testing.T) {
 	h.pump()
 	h.takePublished()
 
-	h.fake.windowChanges = append(h.fake.windowChanges, platform.InputChange{Kind: platform.InputChangeCloseRequested, Window: window})
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window})
 	h.pump()
 	if got, want := h.takePublished(), []any{platform.CloseRequestedEvent{Window: window}}; !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)
@@ -499,7 +488,7 @@ func TestWindowClosedByItselfIsClosed(t *testing.T) {
 	h.pump()
 	h.takePublished()
 
-	h.fake.windowChanges = append(h.fake.windowChanges, platform.InputChange{Kind: platform.InputChangeWindowClosed, Window: window})
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeClosed, Window: window})
 	h.pump()
 	if got, want := h.takePublished(), []any{platform.WindowClosedEvent{Window: window}}; !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)
@@ -516,25 +505,129 @@ func TestWindowClosedByItselfIsClosed(t *testing.T) {
 	}
 }
 
-func TestInputNamingAnUnknownWindowPanics(t *testing.T) {
+func TestAWindowChangeNamingAnUnknownWindowPanics(t *testing.T) {
 	h := spawn(t, newFake())
 	window := h.open(platform.WindowEntry{Title: "main"})
 	h.pump()
 	h.takePublished()
 
-	h.fake.inputChanges = append(h.fake.inputChanges,
-		platform.InputChange{Kind: platform.InputChangeCloseRequested, Window: window},
-		platform.InputChange{Kind: platform.InputChangeCloseRequested},
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window},
+		platform.WindowChange{Kind: platform.WindowChangeCloseRequested},
 	)
 	h.pump()
 	h.mutex.Lock()
 	errors := slices.Clone(h.errors)
 	h.mutex.Unlock()
-	if len(errors) != 1 || !strings.Contains(errors[0].Error(), "platform: an input change names") {
+	if len(errors) != 1 || !strings.Contains(errors[0].Error(), "platform: a window change names") {
 		t.Fatalf("the pump logged %v, want its panic over the unknown window", errors)
 	}
 	if got := h.takePublished(); len(got) != 0 {
 		t.Fatalf("the pump published %v from a batch naming an unknown window", got)
+	}
+}
+
+func TestAFocusChangeReachesTheWindowState(t *testing.T) {
+	h := spawn(t, newFake())
+	window := openFocused(t, h)
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window})
+	h.pump()
+	if got, want := h.takePublished(), []any{platform.FocusEvent{Window: window}}; !slices.Equal(got, want) {
+		t.Fatalf("the focus loss published %v, want %v", got, want)
+	}
+	if h.manager.IsFocused(window) {
+		t.Error("the window is focused after focus loss")
+	}
+}
+
+func TestTheWindowStateAnswersEveryWindowItKnows(t *testing.T) {
+	h := spawn(t, newFake())
+	first := h.open(platform.WindowEntry{Title: "first"})
+	second := h.open(platform.WindowEntry{Title: "second"})
+	if got := h.manager.AppendWindows(nil); len(got) != 0 {
+		t.Errorf("the window state knows %v before any pump", got)
+	}
+	h.pump()
+	if got, want := h.manager.AppendWindows(nil), []platform.Window{first, second}; !slices.Equal(got, want) {
+		t.Errorf("the window state knows %v, want %v", got, want)
+	}
+
+	h.change(func(manager *platform.WindowManager) { manager.Close(first) })
+	h.pump()
+	if got, want := h.manager.AppendWindows(nil), []platform.Window{second}; !slices.Equal(got, want) {
+		t.Errorf("the window state knows %v after the close, want %v", got, want)
+	}
+}
+
+func TestAResizeReachesTheWindowStateInWindowSpace(t *testing.T) {
+	h := spawn(t, newFake())
+	window := openFocused(t, h)
+	if got := h.manager.Scale(window); got != 2 {
+		t.Fatalf("the fake opened a window at scale %v, want 2", got)
+	}
+
+	resize := platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 300, Height: 200}, FramebufferSize: platform.Size{Width: 900, Height: 600}, Scale: 3}
+	h.fake.windowChanges = append(h.fake.windowChanges, resize)
+	h.pump()
+	want := []any{platform.ResizeEvent{Window: window, Size: platform.Size{Width: 300, Height: 200}, FramebufferSize: platform.Size{Width: 900, Height: 600}, Scale: 3}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published\n%v\nwant\n%v", got, want)
+	}
+	if got := h.manager.Size(window); got != (platform.Size{Width: 300, Height: 200}) {
+		t.Errorf("the window state's size is %v", got)
+	}
+	if got := h.manager.FramebufferSize(window); got != (platform.Size{Width: 900, Height: 600}) {
+		t.Errorf("the window state's framebuffer size is %v", got)
+	}
+	if got := h.manager.Scale(window); got != 3 {
+		t.Errorf("the window state's scale is %v", got)
+	}
+}
+
+func TestTheZeroWindowReadsTheOnlyWindow(t *testing.T) {
+	h := spawn(t, newFake())
+	openFocused(t, h)
+	if got := h.manager.Scale(platform.Window{}); got != 2 {
+		t.Errorf("the zero window's scale is %v, want the only window's, 2", got)
+	}
+	if !h.manager.IsFocused(platform.Window{}) || !h.manager.IsOpen(platform.Window{}) {
+		t.Error("the zero window does not read the only window, open and focused")
+	}
+}
+
+func TestTheZeroWindowPanicsUnlessOneWindowIsKnown(t *testing.T) {
+	h := spawn(t, newFake())
+	expectZeroWindowPanics(t, h, "no window")
+
+	openFocused(t, h)
+	h.open(platform.WindowEntry{Title: "second"})
+	h.pump()
+	expectZeroWindowPanics(t, h, "two windows")
+}
+
+// expectZeroWindowPanics checks that every getter given the zero Window
+// panics, with the windows known as known says.
+func expectZeroWindowPanics(t *testing.T, h *harness, known string) {
+	t.Helper()
+	getters := map[string]func(){
+		"IsOpen":                func() { h.manager.IsOpen(platform.Window{}) },
+		"Size":                  func() { h.manager.Size(platform.Window{}) },
+		"FramebufferSize":       func() { h.manager.FramebufferSize(platform.Window{}) },
+		"Scale":                 func() { h.manager.Scale(platform.Window{}) },
+		"Native":                func() { h.manager.Native(platform.Window{}) },
+		"IsFocused":             func() { h.manager.IsFocused(platform.Window{}) },
+		"AppliedCursorPosition": func() { h.manager.AppliedCursorPosition(platform.Window{}) },
+	}
+	for name, getter := range getters {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s of the zero window with %s did not panic", name, known)
+				}
+			}()
+			getter()
+		}()
 	}
 }
 
@@ -549,11 +642,6 @@ func TestSpawnPanicsOnASeamBoundWrongly(t *testing.T) {
 				c.BindSocket[platform.WindowsSocket](newFake())
 			}}, platform.NewPlugin()}
 		}, "platform.WindowsSocket, declared by plugin \"platform\", has 2 bindings"},
-		{"two input sources", func() []kernel.Plugin {
-			return []kernel.Plugin{newFake(), &secondInstaller{func(c *kernel.Configurator) {
-				c.BindSocket[platform.InputSourceSocket](newFake())
-			}}, platform.NewPlugin()}
-		}, "platform.InputSourceSocket, declared by plugin \"platform\", has 2 bindings"},
 		{"two writable filesystems", func() []kernel.Plugin {
 			return []kernel.Plugin{newFake(), &secondInstaller{func(c *kernel.Configurator) {
 				c.BindSocket[platform.WriteFSSocket](&memoryFileSystem{MapFS: fstest.MapFS{}})
@@ -606,10 +694,9 @@ func TestWindowsBoundAfterPlatformOpen(t *testing.T) {
 	}
 }
 
-func TestAKernelWithoutWindowsOrInputPumpsNothingAndReadsValues(t *testing.T) {
+func TestAKernelWithoutWindowsPumpsNothingAndReadsValues(t *testing.T) {
 	f := newFake()
 	f.installWindows = false
-	f.installInputSource = false
 	f.writable.MapFS["config.json"] = &fstest.MapFile{Data: []byte(`{"width": 1280}`)}
 	h := spawn(t, f)
 	h.open(platform.WindowEntry{Title: "main"})

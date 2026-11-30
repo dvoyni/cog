@@ -12,8 +12,8 @@ import (
 
 // windowSystem is the plugin's platform.WindowsSocket: it opens, changes and
 // closes the HostLoop's windows, sets their cursors, pumps their events,
-// reports their sizes, and their focus and input through the input source.
-// platform calls it on the main thread alone.
+// reports their sizes and focus, and their focus and input through the input
+// source. platform calls it on the main thread alone.
 type windowSystem struct {
 	// plugin holds the HostLoop, the windows open and what the next Pump
 	// reports.
@@ -25,9 +25,10 @@ type windowSystem struct {
 // shows it unless entry hides it. It reports the window open from the next
 // Pump, at its sizes, and from later Pumps each resize, a scale change
 // included. The user's close of the window is reported, and keeps it open.
-// Its gains and losses of the focus, keys, text, pointer and scroll are
-// reported from the input source's next AppendChanges. It answers an error
-// before gfx's adapter request, which starts the HostLoop.
+// Its gains and losses of the focus are reported from the next Pump too, and,
+// with its keys, text, pointer and scroll, from the input source's next
+// AppendChanges. It answers an error before gfx's adapter request, which starts
+// the HostLoop.
 func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) error {
 	if w.plugin.loop == nil {
 		return errors.New("gogpu: a window opens only once gfx has requested the adapter")
@@ -44,7 +45,7 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 		return err
 	}
 	opened.SetOnClose(func() bool { return w.requestClose(window) })
-	opened.SetOnResize(func(int, int) { w.reportSizes(platform.InputChangeResize, window, opened) })
+	opened.SetOnResize(func(int, int) { w.reportSizes(platform.WindowChangeResize, window, opened) })
 	opened.SetOnFocus(func(focused bool) { inputSource(w).reportFocus(window, focused) })
 	opened.SetOnKeyPress(func(key gpucontext.Key, modifiers gpucontext.Modifiers) {
 		inputSource(w).reportKey(window, key, modifiers, true)
@@ -59,7 +60,7 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 		opened.Show()
 	}
 	w.plugin.windows[window] = opened
-	w.reportSizes(platform.InputChangeWindowOpened, window, opened)
+	w.reportSizes(platform.WindowChangeOpened, window, opened)
 	return nil
 }
 
@@ -137,27 +138,33 @@ func (w windowSystem) SetCursorPosition(window platform.Window, position platfor
 }
 
 // Close destroys window's gogpu window at once, with its surface, and drops
-// what the next Pump and AppendChanges would have reported of it. It reports
-// nothing, as platform.WindowsSocket says; a window not open is left alone.
+// what the next Pump would have reported of it; input drops what the next
+// AppendChanges still reports. It reports nothing, as platform.WindowsSocket
+// says; a window not open is left alone.
 func (w windowSystem) Close(window platform.Window) error {
 	closed, ok := w.plugin.windows[window]
 	if !ok {
 		return nil
 	}
 	delete(w.plugin.windows, window)
-	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.InputChange) bool { return change.Window == window })
-	w.plugin.inputChanges = slices.DeleteFunc(w.plugin.inputChanges, func(change platform.InputChange) bool { return change.Window == window })
+	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.WindowChange) bool { return change.Window == window })
 	closed.Destroy()
 	return nil
 }
 
 // Pump has the HostLoop pump the operating system's events, once it is
 // started, then appends to changes what happened to the windows since the
-// last Pump, and answers it.
-func (w windowSystem) Pump(changes []platform.InputChange) []platform.InputChange {
+// last Pump, and answers it. Until the input source's first AppendChanges it
+// drops what the Pump before it left uncollected there, so a kernel that never
+// runs input's ProcessInput keeps nothing of it.
+func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowChange {
+	if !w.plugin.inputCollected {
+		w.plugin.inputChanges = slices.Delete(w.plugin.inputChanges, 0, w.plugin.pumpedInputChangeCount)
+	}
 	if w.plugin.loop != nil {
 		w.plugin.loop.PumpEvents()
 	}
+	w.plugin.pumpedInputChangeCount = len(w.plugin.inputChanges)
 	changes = append(changes, w.plugin.changes...)
 	w.plugin.changes = w.plugin.changes[:0]
 	return changes
@@ -166,17 +173,17 @@ func (w windowSystem) Pump(changes []platform.InputChange) []platform.InputChang
 // requestClose reports the user's close of window from the next Pump, and
 // answers false, which keeps it open: closing it is the application's.
 func (w windowSystem) requestClose(window platform.Window) bool {
-	w.plugin.changes = append(w.plugin.changes, platform.InputChange{Kind: platform.InputChangeCloseRequested, Window: window})
+	w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window})
 	return false
 }
 
 // reportSizes reports from the next Pump a change of kind for window, at
 // opened's size, framebuffer size and scale, the system's own for the screen
 // it is on.
-func (w windowSystem) reportSizes(kind platform.InputChangeKind, window platform.Window, opened *host.Window) {
+func (w windowSystem) reportSizes(kind platform.WindowChangeKind, window platform.Window, opened *host.Window) {
 	width, height := opened.Size()
 	framebufferWidth, framebufferHeight := opened.PhysicalSize()
-	w.plugin.changes = append(w.plugin.changes, platform.InputChange{
+	w.plugin.changes = append(w.plugin.changes, platform.WindowChange{
 		Kind:            kind,
 		Window:          window,
 		Size:            platform.Size{Width: width, Height: height},
@@ -192,7 +199,7 @@ func (w windowSystem) reportClosed(closed host.WindowID) {
 	for window, opened := range w.plugin.windows {
 		if opened.ID() == closed {
 			delete(w.plugin.windows, window)
-			w.plugin.changes = append(w.plugin.changes, platform.InputChange{Kind: platform.InputChangeWindowClosed, Window: window})
+			w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeClosed, Window: window})
 			return
 		}
 	}

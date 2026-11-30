@@ -1,6 +1,6 @@
 # gogpu
 
-The gogpu plugin implements gfx and platform over our fork of gogpu, driven from the kernel's own main-thread tick. This glossary records its domain language.
+The gogpu plugin implements gfx, platform and input's keyboard and mouse over our fork of gogpu, driven from the kernel's own main-thread tick. This glossary records its domain language.
 
 ## Language
 

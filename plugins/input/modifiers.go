@@ -1,4 +1,4 @@
-package platform
+package input
 
 // Modifiers is the bitmask of the modifiers in force at a key change: the
 // modifier keys held, and the Caps Lock and Num Lock states.

@@ -10,11 +10,10 @@ import (
 // PluginName is platform's plugin name.
 const PluginName kernel.PluginName = "platform"
 
-// Plugin is platform: it declares the sockets the window and input
-// implementations, the writable filesystem and the read mounts are bound to,
-// installs the FS resource over the files, Values, the WindowManager, the
-// InputState and Tasks, registers ProcessEvents, and flushes the values when a window
-// closes.
+// Plugin is platform: it declares the sockets the window implementation, the
+// writable filesystem and the read mounts are bound to, installs the FS
+// resource over the files, Values, the WindowManager and Tasks, registers
+// ProcessEvents, and flushes the values when a window closes.
 type Plugin struct {
 	// fileSystem is the FS resource, kept for Start to check its read
 	// mounts.
@@ -40,10 +39,9 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 // the implementations it needs come through its sockets.
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
-// Init declares the optional exclusive sockets of the window and input
-// implementations and of the writable filesystem and the optional socket of
-// the read mounts, installs the FS resource, *Values, *WindowManager,
-// *InputState and Tasks, and subscribes to WindowClosedEvent to flush the
+// Init declares the optional exclusive sockets of the window implementation
+// and of the writable filesystem and the optional socket of the read mounts,
+// installs the FS resource, *Values, *WindowManager and Tasks, and subscribes to WindowClosedEvent to flush the
 // values, its Sub kept in the Handlers resource. ProcessEvents is registered
 // pinned to the main thread and scheduled nowhere. A config of another type
 // than *Config is a composition error, and panics; the kernel reports a
@@ -66,12 +64,10 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 	})
 	configurator.InitResource(&WindowManager{})
-	configurator.InitResource(&InputState{})
 	configurator.InitResource(&eventProcessor{
-		windows:     configurator.DeclareExclusiveSocket[WindowsSocket](true),
-		inputSource: configurator.DeclareExclusiveSocket[InputSourceSocket](true),
+		windows: configurator.DeclareExclusiveSocket[WindowsSocket](true),
 	})
-	tasks := Tasks{ProcessEvents: configurator.RegisterTask3(processEvents)}
+	tasks := Tasks{ProcessEvents: configurator.RegisterTask2(processEvents)}
 	configurator.PinToMainThread(tasks.ProcessEvents)
 	configurator.InitResource(tasks)
 	return nil
