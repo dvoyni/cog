@@ -18,7 +18,7 @@ What the application wants its windows to be: which exist, and each one's title,
 _Avoid_: Window config, window descriptor
 
 **Window state**:
-What a window currently is: open or not yet, its sizes, scale, focus and effective cursor mode.
+What a window currently is: open or not yet, its sizes, scale, focus, effective cursor mode and the cursor position last applied.
 _Avoid_: Window info, window status
 
 **Pump**:

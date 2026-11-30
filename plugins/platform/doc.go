@@ -1,14 +1,13 @@
 // Package platform is what the operating system provides to a kernel,
 // declared as sockets implementing plugins bind: the window implementation,
-// the input source, the writable filesystem and the read mounts.
+// the writable filesystem and the read mounts.
 // platform holds no platform code; it owns what is the same for every
 // implementation.
 //
 // The implementing plugins bind to platform's sockets in Init, wherever they
 // are listed in Spawn: the window implementation with
-// configurator.BindSocket[platform.WindowsSocket], the input source with
-// configurator.BindSocket[platform.InputSourceSocket], the writable
-// filesystem with configurator.BindSocket[platform.WriteFSSocket] and read
+// configurator.BindSocket[platform.WindowsSocket], the writable filesystem
+// with configurator.BindSocket[platform.WriteFSSocket] and read
 // mounts with configurator.BindSocket(platform.ReadMountSocket{...}). The
 // filesystems are adapters the application's own plugin binds: any fs.FS as
 // a read mount, and a writable filesystem from package filesystems. Every
@@ -20,33 +19,22 @@
 // and gets the window's Window at once. It changes the window with Change or
 // the setters of one field, and closes it with Close. Nothing reaches the
 // operating system until ProcessEvents runs: it applies what changed in the
-// request through the WindowsSocket, lets it pump, collects the input
-// changes, folds them into the manager's window state under the write lock,
-// then publishes WindowOpenedEvent, WindowClosedEvent and CloseRequestedEvent
-// in the order the changes arrived. A close request closes nothing: the
-// application calls Close. Beside the entry, SetCursorShape, SetCursorHidden
+// request through the WindowsSocket, lets it pump, folds the window changes
+// it reports into the manager's window state under the write lock, then
+// publishes WindowOpenedEvent, WindowClosedEvent, CloseRequestedEvent,
+// FocusEvent and ResizeEvent in the order the changes arrived. A close request
+// closes nothing: the application calls Close. Beside the entry, SetCursorShape, SetCursorHidden
 // and SetCursorMode request the cursor's shape, visibility and mode;
 // RequestedCursorShape answers the shape last set, the default shape before
 // any, and nothing else of the request is read back. The window state answers
 // the mode in force, EffectiveCursorMode, which ProcessEvents re-applies when
-// the focus returns. SetCursorPosition moves the cursor on the next run
-// without a pointer move. While the cursor is locked the pointer position
-// stays and PointerMoveEvent's Delta carries the motion.
+// the focus returns. SetCursorPosition moves the cursor on the next run, and
+// AppliedCursorPosition answers the last position applied. Positions are in
+// window space, a window's logical points.
 //
-// Input comes both as levels and as events. The *InputState resource holds
-// the keys held, which gameplay polls with IsHeld under the read lock, the
-// key labels of the current layout, Label, each window's pointer, PointerPosition and IsPointerInside, and the keys pressed
-// and released during the last pump run, JustPressed and JustReleased,
-// correct only in the update that ran the pump. KeyEvent, TextEvent,
-// FocusEvent, LayoutChangedEvent, PointerMoveEvent, ScrollEvent,
-// PointerEnterEvent, PointerLeaveEvent and ResizeEvent carry every change in the order it
-// happened, for UI and text; a run's pointer moves in one window coalesce
-// into one PointerMoveEvent. Positions are in window space, a window's
-// logical points. A Key names a position on a US
-// keyboard whatever the layout, or a mouse button, and prints as its name
-// ("KeyW"), which ParseKey reads back. Text is not keys: TextEvent carries
-// each character typed. Losing focus releases every held key and publishes
-// the releases.
+// What the user does in the windows with a keyboard and a mouse is package
+// input's, which reads the window state; its ProcessInput is scheduled after
+// ProcessEvents.
 //
 // ProcessEvents is pinned to the main thread and scheduled nowhere by
 // platform. The application schedules it, from the Tasks resource, in the

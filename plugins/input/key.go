@@ -1,4 +1,4 @@
-package platform
+package input
 
 import (
 	"fmt"
@@ -306,7 +306,7 @@ var keysByName = indexKeyNames()
 func ParseKey(name string) (Key, error) {
 	key, found := keysByName[name]
 	if !found {
-		return KeyUnknown, fmt.Errorf("platform: no key is named %q", name)
+		return KeyUnknown, fmt.Errorf("input: no key is named %q", name)
 	}
 	return key, nil
 }
@@ -322,12 +322,12 @@ func (k Key) String() string {
 
 // IsMouseButton answers whether k is a mouse button rather than a keyboard
 // key.
-func (k Key) IsMouseButton() bool { return k >= KeyMouseLeft && k < keyCount }
+func (k Key) IsMouseButton() bool { return k >= KeyMouseLeft && k <= KeyMouse5 }
 
 // MarshalText answers k's name, so a Key is its name in JSON and any text.
 func (k Key) MarshalText() ([]byte, error) {
 	if !k.isValid() {
-		return nil, fmt.Errorf("platform: %v is no key", k)
+		return nil, fmt.Errorf("input: %v is no key", k)
 	}
 	return []byte(keyNames[k]), nil
 }
@@ -341,6 +341,10 @@ func (k *Key) UnmarshalText(text []byte) error {
 	*k = key
 	return nil
 }
+
+// isKeyboardKey answers whether k is a keyboard key, one the input source could
+// not place included.
+func (k Key) isKeyboardKey() bool { return k < KeyMouseLeft }
 
 // isValid answers whether k is one of the Keys.
 func (k Key) isValid() bool { return k < keyCount }

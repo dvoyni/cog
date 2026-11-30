@@ -109,6 +109,7 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -290,8 +291,9 @@ func main() {
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows and input
+		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
 		render.NewPlugin(),
 		&game{supervisor: supervisor, files: assets},
 	); err != nil {
@@ -1536,8 +1538,8 @@ second; it allocates only while it runs.
 ```go
 func subscribeReloadKey(configurator *kernel.Configurator) {
 	reload := configurator.RegisterTask1(reloadChanged)
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.KeyEvent) (platform.KeyEvent, kernel.JobHandle) {
-		if event.Key != platform.KeyF5 || !event.Pressed {
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent) (input.KeyEvent, kernel.JobHandle) {
+		if event.Key != input.KeyF5 || !event.Pressed {
 			return event, in
 		}
 		return event, ex.Schedule(reload, kernel.NoArg{}, in).Handle()

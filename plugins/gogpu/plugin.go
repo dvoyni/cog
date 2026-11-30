@@ -7,8 +7,8 @@ import (
 	"runtime"
 
 	"github.com/dvoyni/cog/kernel"
-	"github.com/dvoyni/cog/kernel/container"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/gogpu/gogpu"
 )
@@ -17,7 +17,7 @@ import (
 const PluginName kernel.PluginName = "gogpu"
 
 // Plugin is the gogpu plugin. Its Init binds gfx.BackendSocket,
-// platform.WindowsSocket and platform.InputSourceSocket to an instance, a
+// platform.WindowsSocket and input.KeyboardMouseSocket to an instance, a
 // window system and an input source of its own, each over the plugin, which
 // holds what they share: the instance starts the fork's HostLoop at gfx's
 // adapter request and stops it at gfx's release of the instance, which Init
@@ -37,14 +37,15 @@ type Plugin struct {
 	windows map[platform.Window]*host.Window
 	// changes is what the window system's next Pump reports, in the order it
 	// happened.
-	changes []platform.InputChange
+	changes []platform.WindowChange
 	// inputChanges is what the input source's next AppendChanges reports, the
 	// focus changes among the keys, in the order it happened.
-	inputChanges []platform.InputChange
-	// heldKeys holds each Key the input source reported pressed and not since
-	// released, or forgotten at a focus loss, as platform holds and forgets
-	// it.
-	heldKeys container.Bits
+	inputChanges []input.Change
+	// pumpedInputChangeCount is how many of inputChanges the last Pump left
+	// for AppendChanges, and inputCollected whether AppendChanges was ever
+	// called.
+	pumpedInputChangeCount int
+	inputCollected         bool
 }
 
 // Config is the gogpu plugin's part of the kernel's config, under
@@ -67,16 +68,16 @@ func NewPlugin() *Plugin { return &Plugin{} }
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
 // Dependencies names gfx, whose Tasks Init pins, and platform, whose
-// WindowManager it opens the main window in.
+// WindowManager it opens the main window in. input is listed too, before it or
+// after: Spawn panics when no plugin declares the socket Init binds.
 func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{gfx.PluginName, platform.PluginName}
 }
 
 // Init binds an instance to gfx.BackendSocket, a window system to
-// platform.WindowsSocket and its input source to
-// platform.InputSourceSocket, and pins to the main thread gfx's tasks the
-// HostLoop or the OS requires there: acquire and present, which begin and end
-// frames through the HostLoop, the device's recovery and release, and on
+// platform.WindowsSocket and its input source to input.KeyboardMouseSocket,
+// and pins to the main thread gfx's tasks the HostLoop or the OS requires
+// there: acquire and present, which begin and end frames through the HostLoop, the device's recovery and release, and on
 // Windows the surfaces' configure, and on Vulkan their release. It then opens
 // Config.MainWindow in platform's WindowManager, which the first
 // ProcessEvents run applies. A config of another type than *Config is a
@@ -85,7 +86,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	gogpuConfig := kernel.PluginConfigOrDefault[Config](config)
 	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p, backend: gogpuConfig.Backend})
 	configurator.BindSocket[platform.WindowsSocket](windowSystem{plugin: p})
-	configurator.BindSocket[platform.InputSourceSocket](inputSource{plugin: p})
+	configurator.BindSocket[input.KeyboardMouseSocket](inputSource{plugin: p})
 	tasks, _ := configurator.Resource[gfx.Tasks]()
 	configurator.PinToMainThread(tasks.AcquireFramebuffers)
 	configurator.PinToMainThread(tasks.PresentFramebuffers)

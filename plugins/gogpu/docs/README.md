@@ -6,7 +6,7 @@ How an application runs on the gogpu plugin. The design behind it is in
 ## Spawning
 
 The application spawns its kernel from the main thread, with metronome,
-platform and gfx listed before gogpu:
+platform and gfx listed before gogpu, and input beside them:
 
 ```go
 func init() { runtime.LockOSThread() }
@@ -20,6 +20,7 @@ func main() {
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0), // on the main thread
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		input.NewPlugin(),
 		gfx.NewPlugin(),
 		gogpu.NewPlugin(),
 		game,
@@ -38,7 +39,8 @@ func main() {
   at the kernel's teardown. Spawning from another goroutine is not checked
   and fails on macOS.
 - **Order.** gogpu reads `gfx.Tasks` in its `Init` to pin them, so it comes
-  after gfx and platform.
+  after gfx and platform. It binds input's keyboard and mouse, so input is
+  listed too, anywhere before or after it.
 
 ## Configuring
 

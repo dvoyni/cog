@@ -1,0 +1,76 @@
+package input
+
+import "github.com/dvoyni/cog/plugins/platform"
+
+// KeyEvent is published when a Key is pressed, repeats or is released, while
+// Window has focus. Losing focus releases every held key, each with its own
+// KeyEvent, which follow platform's FocusEvent, and so does the focused
+// window going away.
+type KeyEvent struct {
+	Window platform.Window
+	Key    Key
+	// Pressed is false for a release.
+	Pressed bool
+	// Repeat is a press the operating system repeats while the key stays
+	// held.
+	Repeat    bool
+	Modifiers Modifiers
+	// Position is the pointer's, in Window's window space, for a mouse
+	// button, one hidden through HiddenPointers included: whoever hit-tests it
+	// asks State.IsPointerInside first.
+	Position platform.Point
+	// Label is the character the layout prints on Key, as State.Label
+	// answered it when the change was folded, so a handler needs no lock.
+	Label rune
+}
+
+// TextEvent is published for one character the user typed in Window, after
+// the layout, dead keys and the input method, in order with the KeyEvents.
+// Text is not keys: a text field reads TextEvents, gameplay and shortcuts
+// KeyEvents.
+type TextEvent struct {
+	Window platform.Window
+	Char   rune
+}
+
+// LayoutChangedEvent is published when the keyboard layout changes, once
+// State holds the new key labels. It names no window: the keyboard is
+// global.
+type LayoutChangedEvent struct{}
+
+// PointerMoveEvent is published once per ProcessInput run for each Window the
+// pointer moved in: the moves of the run coalesce into one, in the place of
+// the last. Window is the one under the pointer, or the one that captured it
+// during a drag, where Position may lie outside it.
+type PointerMoveEvent struct {
+	Window platform.Window
+	// Position is the pointer's last in the run, in Window's window space.
+	Position platform.Point
+	// Delta is the run's moves summed, in window space.
+	Delta platform.Point
+}
+
+// ScrollEvent is published when the user scrolls over Window, the one under
+// the pointer, one hidden through HiddenPointers included: whoever hit-tests
+// it asks State.IsPointerInside first.
+type ScrollEvent struct {
+	Window platform.Window
+	// Delta is the amount scrolled: positive X scrolls right, positive Y
+	// down.
+	Delta platform.Point
+	// Lines is true when Delta counts lines, as a wheel's notches do, and
+	// false when it counts window-space points, as a touchpad's do.
+	Lines bool
+}
+
+// PointerEnterEvent is published when the pointer comes over Window, or is
+// shown over it after HiddenPointers hid it.
+type PointerEnterEvent struct {
+	Window platform.Window
+}
+
+// PointerLeaveEvent is published when the pointer leaves Window, or
+// HiddenPointers hides it there.
+type PointerLeaveEvent struct {
+	Window platform.Window
+}

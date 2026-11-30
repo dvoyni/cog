@@ -19,8 +19,8 @@ func TestAWindowOpensFromTheNextPumpWithAZeroNativeHandle(t *testing.T) {
 		t.Fatal("the window is open before a pump")
 	}
 	h.pump()
-	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowOpenedEvent{Window: window}}) {
-		t.Fatalf("the pump published %v, want the window opened", published)
+	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowOpenedEvent{Window: window}, platform.FocusEvent{Window: window, Focused: true}}) {
+		t.Fatalf("the pump published %v, want the window opened with the focus", published)
 	}
 	h.change(func(manager *platform.WindowManager) {
 		if !manager.IsOpen(window) {
@@ -175,4 +175,86 @@ func TestAWindowOpenedHiddenIsHidden(t *testing.T) {
 	if !h.windows.IsHidden(window) {
 		t.Error("the window opened hidden is not hidden")
 	}
+}
+
+func TestAWindowTakesTheFocusAsItOpens(t *testing.T) {
+	h := spawn(t)
+	var first, second platform.Window
+	h.change(func(manager *platform.WindowManager) { first = manager.Open(platform.WindowEntry{}) })
+	h.pump()
+	h.expectFocused(first, true)
+	h.takePublished()
+
+	h.change(func(manager *platform.WindowManager) { second = manager.Open(platform.WindowEntry{}) })
+	h.pump()
+	want := []any{
+		platform.WindowOpenedEvent{Window: second},
+		platform.FocusEvent{Window: first},
+		platform.FocusEvent{Window: second, Focused: true},
+	}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("opening the second window published %v, want %v", published, want)
+	}
+	h.expectFocused(first, false)
+	h.expectFocused(second, true)
+}
+
+func TestTheFocusMovesAsTheTestSetsIt(t *testing.T) {
+	h := spawn(t)
+	var first, second platform.Window
+	h.change(func(manager *platform.WindowManager) {
+		first = manager.Open(platform.WindowEntry{})
+		second = manager.Open(platform.WindowEntry{})
+	})
+	h.pump()
+	h.takePublished()
+
+	h.windows.SetFocused(first, true)
+	h.windows.SetFocused(first, true)
+	h.windows.SetFocused(second, false)
+	h.pump()
+	want := []any{platform.FocusEvent{Window: second}, platform.FocusEvent{Window: first, Focused: true}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("giving the first window the focus published %v, want %v", published, want)
+	}
+
+	h.windows.SetFocused(first, false)
+	h.pump()
+	if published := h.takePublished(); !slices.Equal(published, []any{platform.FocusEvent{Window: first}}) {
+		t.Errorf("taking the focus away published %v, want the first window losing it", published)
+	}
+	h.expectFocused(first, false)
+	h.expectFocused(second, false)
+}
+
+func TestAFocusedWindowThatClosesLeavesNoneFocused(t *testing.T) {
+	h := spawn(t)
+	var first, second platform.Window
+	h.change(func(manager *platform.WindowManager) {
+		first = manager.Open(platform.WindowEntry{})
+		second = manager.Open(platform.WindowEntry{})
+	})
+	h.pump()
+	h.takePublished()
+
+	h.change(func(manager *platform.WindowManager) { manager.Close(second) })
+	h.pump()
+	h.windows.SetFocused(second, true)
+	h.windows.SetFocused(first, true)
+	h.pump()
+	want := []any{platform.WindowClosedEvent{Window: second}, platform.FocusEvent{Window: first, Focused: true}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("the close, and the focus given after it, published %v, want %v", published, want)
+	}
+	h.expectFocused(first, true)
+}
+
+// expectFocused checks whether window has the focus against focused.
+func (h *harness) expectFocused(window platform.Window, focused bool) {
+	h.t.Helper()
+	h.change(func(manager *platform.WindowManager) {
+		if got := manager.IsFocused(window); got != focused {
+			h.t.Errorf("%v has the focus %v, want %v", window, got, focused)
+		}
+	})
 }

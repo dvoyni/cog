@@ -1,8 +1,8 @@
 # gogpu
 
 `github.com/dvoyni/cog/plugins/gogpu` is the plugin that gives a Cog kernel a real
-GPU and real windows. It implements [gfx](../gfx) and [platform](../platform)
-over our gogpu fork in `submodules/gogpu`, driving it through `HostLoop` from
+GPU and real windows, with their keyboard and mouse. It implements [gfx](../gfx),
+[platform](../platform) and [input](../input)'s keyboard and mouse over our gogpu fork in `submodules/gogpu`, driving it through `HostLoop` from
 the kernel's main-thread tick. Its `shader` package is the WGSL preprocessor.
 
 Status: being built: gfx gets gogpu's adapter and device, windows open and
@@ -33,7 +33,7 @@ other device call or command answering an error naming it, and
 
 - **`gogpu.NewPlugin()`**, listed after gfx and platform. It binds
   `gfx.BackendSocket`, `platform.WindowsSocket` and
-  `platform.InputSourceSocket`, and pins the gfx tasks its OS needs on the
+  `input.KeyboardMouseSocket`, and pins the gfx tasks its OS needs on the
   main thread.
 - **`gogpu.Config`:** `Backend`, overriding gogpu's choice on each OS, and
   `MainWindow`, the window platform opens at start.
@@ -58,16 +58,19 @@ other device call or command answering an error naming it, and
   the `HostLoop`.
   `platform.WindowsSocket`, with its window system: its `Open` opens a gogpu
   window with its surface, its `Close` destroys it, and its `Pump` pumps the
-  `HostLoop` and reports a window opened, resized, closed by gogpu, or asked
-  to close by the user, which keeps it open. Its `Change`
+  `HostLoop` and reports a window opened, resized, focused or not, closed by
+  gogpu, or asked to close by the user, which keeps it open. Its `Change`
   applies a window's new title, size, fullscreen and visibility. Its cursor
   calls set a window's cursor shape, visibility and mode, answer the mode in
   force, and move the cursor, answering why not where the system refuses.
-  `platform.InputSourceSocket`, with its input source, which reports the
-  focus, keys, text, pointer and scroll of each window.
+  `input.KeyboardMouseSocket`, with its input source, which reports the
+  focus, keys, text, pointer and scroll of each window, the focus changes a
+  second time beside `Pump`'s, in order with the keys.
 
 The plugin is listed after gfx and platform, and checks them with
-`Dependencies`: it reads their resources in its `Init`.
+`Dependencies`: it reads their resources in its `Init`. input is listed too,
+anywhere, or `Spawn` panics over the socket it declares; a kernel that schedules
+no `ProcessInput` reads no input, and gogpu keeps none for it.
 
 ## Runs on
 

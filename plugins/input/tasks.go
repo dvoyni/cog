@@ -1,0 +1,57 @@
+package input
+
+import (
+	"fmt"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
+)
+
+// processInput is ProcessInput: it collects the keyboard and mouse changes
+// through the bound KeyboardMouseSocket, brings the state in step with
+// platform's window state and the pointers the game hides, folds the changes
+// into it, then publishes the events in order. Without a KeyboardMouseSocket
+// it collects nothing.
+func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers]) kernel.NoResult {
+	processor := processorHandle.Get()
+	state := stateHandle.Get()
+	manager := managerHandle.Get()
+	processor.changes = processor.changes[:0]
+	processor.events = processor.events[:0]
+	if keyboardMouse := processor.keyboardMouse.Get(); keyboardMouse != nil {
+		processor.changes = keyboardMouse.AppendChanges(processor.changes)
+		if !processor.labelled {
+			state.rebuildLabels(keyboardMouse)
+			processor.labelled = true
+		}
+	}
+	for _, change := range processor.changes {
+		if change.Kind == ChangeKey && !change.Key.isValid() {
+			panic(fmt.Sprintf("input: a change names %v, which is no key", change.Key))
+		}
+	}
+	state.clearEdges()
+	processor.followWindows(state, manager, hiddenPointersHandle.Get())
+	for _, change := range processor.changes {
+		processor.fold(state, manager, change)
+	}
+	for _, event := range processor.events {
+		switch event.Kind {
+		case ChangeKey:
+			k.Publish(KeyEvent{Window: event.Window, Key: event.Key, Pressed: event.Pressed, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, Label: event.label})
+		case ChangeText:
+			k.Publish(TextEvent{Window: event.Window, Char: event.Char})
+		case ChangePointerMove:
+			k.Publish(PointerMoveEvent{Window: event.Window, Position: event.Position, Delta: event.PointerDelta})
+		case ChangeScroll:
+			k.Publish(ScrollEvent{Window: event.Window, Delta: event.ScrollDelta, Lines: event.ScrollLines})
+		case ChangePointerEnter:
+			k.Publish(PointerEnterEvent{Window: event.Window})
+		case ChangePointerLeave:
+			k.Publish(PointerLeaveEvent{Window: event.Window})
+		case ChangeLayout:
+			k.Publish(LayoutChangedEvent{})
+		}
+	}
+	return kernel.NoResult{}
+}

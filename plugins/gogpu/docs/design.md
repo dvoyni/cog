@@ -1,10 +1,11 @@
 # gogpu: design
 
 `github.com/dvoyni/cog/plugins/gogpu` is the plugin that implements
-[gfx](../../gfx/docs/design.md) and [platform](../../platform/docs/design.md)
-over our gogpu fork in `submodules/gogpu`. It binds gfx's backend seam and
-platform's window and input seams, and drives gogpu through `HostLoop` from
-the kernel's own main-thread tick: gogpu's `App.Run`, its render thread and
+[gfx](../../gfx/docs/design.md), [platform](../../platform/docs/design.md) and
+[input](../../input/docs/design.md)'s keyboard and mouse over our gogpu fork in
+`submodules/gogpu`. It binds gfx's backend seam, platform's window seam and
+input's keyboard and mouse seam, and drives gogpu through `HostLoop` from the
+kernel's own main-thread tick: gogpu's `App.Run`, its render thread and
 its `OnDraw` never run. gfx keeps its handle tables, frame chain, surfaces,
 capture and recovery; the plugin passes each call through to gogpu's own
 windows, surfaces and device.
@@ -37,12 +38,14 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 ## Constraints
 
 - **One plugin, both halves.** It binds `gfx.BackendSocket`,
-  `platform.WindowsSocket` and `platform.InputSourceSocket`, because the
-  windows it opens are the ones whose surfaces gfx draws to.
+  `platform.WindowsSocket` and `input.KeyboardMouseSocket`, because the
+  windows it opens are the ones whose surfaces gfx draws to and whose keyboard
+  and mouse input reads. It binds all three always, so a kernel that lists it
+  lists gfx, platform and input.
 - **gfx is not reworked for it.** gfx stays a mirror of wgpu with its own
   frame chain. The plugin adapts gogpu to gfx's seam, not the other way
   round ([where the seam between gfx and gogpu sits](https://github.com/dvoyni/cog/issues/712)).
-- **Imports:** kernel, gfx, platform, our gogpu fork, and gogpu/wgpu and
+- **Imports:** kernel, gfx, platform, input, our gogpu fork, and gogpu/wgpu and
   gogpu/naga at the versions the fork pins (v0.34.13, naga v0.21.10). Its own files import the
   fork's `gogpu` package as `host`, for what hosts the windows and the
   device.
@@ -63,7 +66,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `Plugin` | plugin, `gogpu.NewPlugin()` | Listed after gfx and platform. Implements `kernel.Plugin` alone, and holds what its sockets share: the `HostLoop`, the windows open, and what the next `Pump` and `AppendChanges` report. Its `Init` binds the three sockets to the types below, each over the plugin, and pins gfx's surface tasks. |
 | `instance` | `gfx.BackendSocket` | Starts the `HostLoop` at gfx's adapter request and stops it at its release. |
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
-| `inputSource` | `platform.InputSourceSocket` | Reports the input the window system's windows report to it. |
+| `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 
@@ -199,19 +202,18 @@ what `HostLoop` or the OS requires:
 ([gogpu platform half: what the fork lacks](https://github.com/dvoyni/cog/issues/718),
 [which platform gaps are closed now](https://github.com/dvoyni/cog/issues/719))
 
-- **Every `InputChange` is built from the per-window callbacks** on gogpu's
+- **Every change is built from the per-window callbacks** on gogpu's
   `Window`: close, key press and release, text, pointer, scroll, resize, a
   scale change included, and the focus report the fork adds. gogpu's input
   queue names no window, so it is not used.
-- **Each gain and loss of the focus** is reported from `AppendChanges`, in
-  order with the keys, so platform releases at a loss the keys that went down
-  before it
+- **Each gain and loss of the focus** is reported twice: from `Pump`, for
+  platform's window state and `FocusEvent`, and from `AppendChanges`, in order
+  with the keys, so input releases at a loss the keys that went down before it
   ([platform: a key that goes down in the run that loses the focus stays held](https://github.com/dvoyni/cog/issues/993)).
 - **Keys** map from gogpu's physical keys by a table, dense on cog's side.
   Modifiers convert by cast, Caps and Num Lock included.
-- **Repeats** arrive as further key-downs on every OS. The plugin flags a press
-  of a key it already holds, and forgets the keys held at a focus loss, as
-  platform releases them
+- **Repeats** arrive as further key-downs on every OS, and are reported as the
+  presses they are: input tells a press of a key it holds for a repeat
   ([gogpu plugin: keys, modifiers and repeats](https://github.com/dvoyni/cog/issues/758)).
 - **Key labels** come from the fork's label call, and a layout change from its
   layout-change report, on all four systems. Linux learns the layout with
@@ -219,7 +221,7 @@ what `HostLoop` or the OS requires:
   published as a layout change
   ([gogpu plugin: key labels and layout changes](https://github.com/dvoyni/cog/issues/761)).
 - **Text** is what the layout, dead keys and Compose type, on every system,
-  from the window's text callback, one `InputChangeText` per character, in
+  from the window's text callback, one `ChangeText` per character, in
   order with the keys
   ([gogpu plugin: scroll and text](https://github.com/dvoyni/cog/issues/760)).
   Committed text from the IME, the emoji picker and dictation arrives on
@@ -228,6 +230,9 @@ what `HostLoop` or the OS requires:
   drag, and locked motion as `PointerDelta`, from `AppendChanges`. A cancel,
   and a button no `Key` names, the pen's eraser, report nothing
   ([gogpu plugin: pointer moves, enter and leave, buttons, and locked motion](https://github.com/dvoyni/cog/issues/759)).
+- **Until `AppendChanges` is first called,** each `Pump` drops what the one
+  before it left, so a kernel that never schedules input's `ProcessInput` keeps
+  nothing of what it does not read.
 - **Scroll** arrives over the window under the pointer, in lines where gogpu
   counts lines, as a wheel's notches on every system, Wayland's included, and
   in points otherwise, as a touchpad's. No system reports pages
@@ -543,9 +548,9 @@ Beside the gogpu fork:
 Three seams, no new one:
 
 - **The plugin, through gfx's and platform's public API.** A kernel spawned
-  with gfx, platform and gogpu on a real GPU and display. The tests assert
-  only through gfx's `Device` and events and platform's `WindowManager`,
-  `InputState` and events, and skip when no GPU or display is present.
+  with gfx, platform, input and gogpu on a real GPU and display. The tests assert
+  only through gfx's `Device` and events, platform's `WindowManager`,
+  input's `State` and their events, and skip when no GPU or display is present.
   - At first they run by hand on the Mac, the Lima VM (Xvfb and headless
     sway) and Windows.
   - On wgpu's software adapter, through `ForceFallbackAdapter`, they draw a

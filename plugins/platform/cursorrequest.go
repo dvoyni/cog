@@ -44,7 +44,7 @@ const (
 	// CursorModeConfined keeps the cursor visible, inside the window.
 	CursorModeConfined
 	// CursorModeLocked hides the cursor and holds it in place: the window's
-	// pointer position stays frozen, and PointerMoveEvent's Delta carries the
+	// pointer position in input stays frozen, and its pointer moves carry the
 	// mouse's motion.
 	CursorModeLocked
 )

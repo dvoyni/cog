@@ -95,4 +95,5 @@ func (i instance) Release() {
 	i.plugin.windows = nil
 	i.plugin.changes = nil
 	i.plugin.inputChanges = nil
+	i.plugin.pumpedInputChangeCount = 0
 }

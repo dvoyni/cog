@@ -1,21 +1,20 @@
 # platform
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
-Cog kernel: windows, input and filesystems. It is its own Go module
+Cog kernel: windows and filesystems. It is its own Go module
 (Go 1.27) and depends on nothing but the standard library and
 [kernel](../../kernel). It holds no platform code: it declares interfaces that
 implementing plugins fill, and owns the logic that is the same for every
 implementation. Its [`filesystems`](filesystems) package holds the writable
 filesystems an application binds and the memory mount, and its
 [`headless`](headless) package the windows a test binds, without an
-operating system.
+operating system, which take the focus as they open and as the test says.
 
 ## Shape
 
-- **`WindowsSocket`** and **`InputSourceSocket`** are the window and input
-  seams, which the implementing plugins bind, gogpu's among them. Each takes
-  at most one binding; a kernel without them applies no window request and
-  reports no input.
+- **`WindowsSocket`** is the window seam, which the implementing plugin binds,
+  gogpu's among them. It takes at most one binding; a kernel without it applies
+  no window request. **`WindowChange`** is what it reports.
 - **`Window`** is an opaque, pointer-free handle from a counter that is never
   reused. A handle kept past its window's close names nothing.
 - **`*WindowManager`** holds every window: what the application wants it to
@@ -24,32 +23,20 @@ operating system.
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
   currently is, the effective cursor mode, `EffectiveCursorMode`, among it.
   `RequestedCursorShape` answers the shape last set, the default shape before
-  any. `SetCursorPosition` moves the cursor on the next pump run.
+  any. `SetCursorPosition` moves the cursor on the next pump run, and
+  `AppliedCursorPosition` answers where it was last moved, with a count of the
+  moves. `AppendWindows` answers every window it knows.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
-  is hidden, and a **`CursorMode`**, Normal, Confined or Locked. While
-  locked, the pointer position stays and `PointerMoveEvent`'s delta carries
-  the motion.
+  is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main
   thread.
 - **`Handlers`** holds the `kernel.Sub` of every handler platform
   subscribes, `FlushValues`, so a plugin listed after platform orders its
   own around it.
-- **`*InputState`** holds the input levels as of the last pump: the keys
-  held, read with `IsHeld`, the current layout's key labels, `Label`, each
-  window's pointer, `PointerPosition` in window space and `IsPointerInside`,
-  and the last pump run's edges, `JustPressed` and `JustReleased`, correct
-  only in the update that ran the pump.
-- **`Key`** names a position on a US keyboard whatever the layout, or a
-  mouse button, in one space; it prints as its name (`"KeyW"`) and
-  `ParseKey` reads it back. **`Modifiers`** is the bitmask a key change
-  carries.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
-  **`CloseRequestedEvent`**, **`KeyEvent`**, **`TextEvent`**,
-  **`FocusEvent`**, **`LayoutChangedEvent`**, **`PointerMoveEvent`**,
-  **`ScrollEvent`**, **`PointerEnterEvent`**, **`PointerLeaveEvent`** and
-  **`ResizeEvent`** are what the pump publishes, in the order the changes
-  happened. A run's pointer moves in one window coalesce into one
-  `PointerMoveEvent`. Losing focus releases every held key.
+  **`CloseRequestedEvent`**, **`FocusEvent`** and **`ResizeEvent`** are what
+  the pump publishes, in the order the changes happened. Keys, text, the pointer
+  and scroll are [input](../input)'s.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
   `NewDiskWriteFS(directory)` on desktop or `NewLocalStorageWriteFS(key)` in
@@ -80,17 +67,13 @@ operating system.
     `ElevateFileAccess` under its write lock.
   - `*Values`: the key-value store kept in a file in `FS`.
   - `*WindowManager`: the window request and the window state.
-  - `*InputState`: the input levels and the last pump run's edges.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
-  `WindowClosedEvent`, `CloseRequestedEvent`, `KeyEvent`, `TextEvent`,
-  `FocusEvent`, `LayoutChangedEvent`, `PointerMoveEvent`, `ScrollEvent`,
-  `PointerEnterEvent`, `PointerLeaveEvent` and `ResizeEvent`.
+  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent` and `ResizeEvent`.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
   which flushes the values after the handlers before it.
-- **Sockets it declares:** `WindowsSocket` and `InputSourceSocket`, optional
-  and exclusive, for the window implementation and the input source;
-  `WriteFSSocket`, optional and exclusive, for the writable filesystem;
+- **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the
+  window implementation; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
   `ReadMountSocket`, optional, for the read mounts.
 - **Sockets it binds:** none.
 
@@ -106,8 +89,10 @@ platform:
 
 ```go
 supervisor.Spawn(config, workerCount,
-	gogpu.NewPlugin(),    // binds the window implementation and the input source
 	platform.NewPlugin(),
+	input.NewPlugin(),    // gogpu binds its keyboard and mouse too
+	gfx.NewPlugin(),
+	gogpu.NewPlugin(),    // binds the window implementation
 	game.NewPlugin(),     // the game's own: binds its filesystems, reads platform.Tasks
 )
 ```

@@ -1,40 +1,31 @@
 # platform: design
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
-kernel: **windows**, **input** and **filesystems**. It declares them as
+kernel: **windows** and **filesystems**. It declares them as
 interfaces, and implementing plugins fill them: the gogpu plugin implements
-windows and input, and the application's own plugin binds the filesystems,
+windows, and the application's own plugin binds the filesystems,
 through the adapters of `plugins/platform/filesystems`. platform itself holds no
 platform code. It owns the logic that is the same
-for every implementation: the window request and window state, folding input
-into state and events, the overlay of filesystems, and the values kept in it.
+for every implementation: the window request and window state, folding window
+changes into state and events, the overlay of filesystems, and the values kept
+in it.
 
-Status: windows, the pump, the filesystems, keys, text, focus, the pointer,
-scroll, resize, key labels, the cursor, the filesystem adapters, the memory
-mount and the headless windows adapter are built. The decisions come from the
+Status: windows, the pump, the filesystems, focus, resize, the cursor, the
+filesystem adapters, the memory mount and the headless windows adapter are
+built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
 
-## Input moves to its own plugin
+## Input is its own plugin
 
-Decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979), not
-built. Keys, text, the pointer and scroll, their events, `InputState`,
-`InputSourceSocket` and `InputChange` move to
-[`plugins/input`](../../input/docs/design.md), which gamepads join. Until they
-do, they are here as this document describes them.
-
-platform keeps windows, their focus and `FocusEvent`, the cursor and the
-filesystems. With the move:
-
-- `ProcessEvents` collects and folds no input.
-- `WindowsSocket.Pump` reports `WindowChange`, a type of platform's own, where
-  it shares `InputChange` today.
-- `Pump` reports the focus changes, which the input source reports in its place
-  today. input's keyboard and mouse socket reports them to input, among its
-  keys.
-- The window state gains the cursor position the pump last applied, which input
-  reads to move the window's pointer.
+Keys, text, the pointer and scroll, and their events, are
+[`plugins/input`](../../input/docs/design.md)'s, which gamepads join. They were
+built here first and moved, as decided in
+[platform: gamepads](https://github.com/dvoyni/cog/issues/979). platform keeps
+windows, their focus and `FocusEvent`, the cursor and the filesystems. input
+reads the window state, never the reverse: which windows it knows, which has the
+focus, the effective cursor mode, and the cursor position the pump last applied.
 
 ## Constraints
 
@@ -56,10 +47,8 @@ filesystems. With the move:
 | Type | Kind | What it is |
 |---|---|---|
 | `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by gogpu, or in a test by `headless.NewWindows`. |
-| `InputSourceSocket` | optional exclusive socket | The input seam: reports the input changes since the last pump run. Bound by gogpu, later a scripted plugin. |
 | `Window` | handle | An opaque, pointer-free handle naming one window, from a counter that is never reused. |
 | `WindowManager` | resource | Every window: its entry in the window request, what the application wants it to be, and its window state, what it currently is. |
-| `InputState` | resource | Input levels as of the last pump run. |
 | `Tasks` | resource | Every task platform offers others to schedule: `ProcessEvents`. |
 | `Handlers` | resource | Every handler platform subscribes, `FlushValues`, for others to order theirs around with `OrderSubscriptions`. |
 | `ProcessEvents` | pinned task | The pump. |
@@ -71,10 +60,10 @@ filesystems. With the move:
 
 **A seam bound wrongly panics** as a composition error, which the kernel
 reports at `Spawn`: two bindings of an exclusive seam. Every seam is
-optional: a kernel without the window and input seams, such as one spawned
-only to read the values, applies no window request and reports no input, and
-one without filesystems finds no file and writes none. An input source naming a window the window implementation
-does not know panics too
+optional: a kernel without the window seam, such as one spawned only to read
+the values, applies no window request, and one without filesystems finds no
+file and writes none. A window change naming a window the window implementation
+was not asked to open panics too
 ([Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/644)).
 
 Every seam is a socket, so implementing plugins are listed anywhere in
@@ -89,10 +78,10 @@ From [Several windows, and which window an event belongs to](https://github.com/
   handle kept past its window's close names nothing rather than a later
   window.
 - **The zero `Window` reads the only window.** The getters of the window
-  state and the input state, given the zero `Window`, answer for the one
+  state, and of input's `State`, given the zero `Window`, answer for the one
   window the window state knows, and panic unless it knows exactly one. A
-  game of one window reads them without a handle. Edits and input changes
-  still name their window.
+  game of one window reads them without a handle. Edits and changes still
+  name their window.
 - **The main window** is the one the implementing plugin opens at start, from
   its own `Config`.
 - **One resource, the `WindowManager`,** holds both the window request and
@@ -109,8 +98,9 @@ From [Several windows, and which window an event belongs to](https://github.com/
   The pump applies only what changed, so repeated writes in one frame cost
   one OS call. Titles live in the resource.
 - **The window state**, per window: open or not yet, window size, framebuffer
-  size, scale, focus, effective cursor mode, and the native handle gfx creates
-  its `Surface` from.
+  size, scale, focus, effective cursor mode, the cursor position last applied
+  with a count of those applied, and the native handle gfx creates its
+  `Surface` from. `AppendWindows` answers every window it knows.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
   native handle is valid, `WindowClosedEvent` once it is gone, including a
   window the OS closed by itself. gfx creates and releases surfaces on them.
@@ -134,145 +124,40 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
   Otherwise each beat queues another pump behind a blocked main thread.
 - **One run:**
   1. apply the window request's changes through the `WindowsSocket`;
-  2. let it pump the OS's pending events;
-  3. collect the batch of input changes from the `InputSourceSocket`;
-  4. fold them into the `WindowManager` and `InputState` under their write locks;
-  5. publish the events, in the order the changes arrived.
+  2. let it pump the OS's pending events, and collect the window changes they
+     made, the focus changes among them;
+  3. fold them into the `WindowManager` under its write lock;
+  4. publish the events, in the order the changes arrived.
 
-  Without a window implementation a run applies and pumps nothing, and
-  without an input source it collects no input.
+  Without a window implementation a run does nothing.
 
   Handlers only schedule jobs, and those jobs run after the locks are
   released, so they see the state as of the end of the run.
 - **A Windows modal drag holds the pump**, and so the beat whose out
   dependency includes it: the track owes steps and catches up after the drag.
   No special case.
-- **A beat that ran no pump** sees no new input: the state is unchanged.
+- **A beat that ran no pump** sees no change: the state is unchanged.
+- **input's `ProcessInput` follows it** in the same handler, where the
+  application wants input, and reads the window state it left.
 
-## Input
+## Events
 
-From [Input: events, a state resource, or both, and the event types](https://github.com/dvoyni/cog/issues/640)
-and [Key codes and text input: physical keys, the layout and the IME](https://github.com/dvoyni/cog/issues/641).
-
-### State and events
-
-- **Both.** `InputState` holds levels and the last run's edges; input events
-  carry every change in order. Gameplay polls; UI and text read events.
-- **Edges of the last run.** `JustPressed` and `JustReleased` say what went
-  down and up during the last pump run, so a tap pressed and released in one
-  run shows both. A repeat is no press; a release on focus loss is a
-  release. They are correct only for the jobs scheduled after
-  `ProcessEvents` in the same publication, the update that processed the
-  events: with several tracks and fixed-step catch-up, a job of another
-  track or of a beat that ran no pump sees the last run's edges again. Such
-  a reader folds `KeyEvent`s in its own handler instead.
-- **What is global and what is per window:** held keys and key labels are
-  global, since there is one keyboard; the pointer position and whether it is
-  inside are per window.
-
-### Keys
-
-- **A `Key` names a physical position,** with US-layout names, as web `code`
-  and SDL scancodes do: `KeyW` is above `KeyS` on every keyboard. Keyboard
-  keys and mouse buttons share the one `Key` space, so a binding is a single
-  lookup.
-- **A `Key` prints as its name and parses back** (`"KeyW"`), so bindings in
-  config files and values are readable.
-- **Key labels.** `InputState.Label(key) rune` gives the character the current
-  layout prints on a key, unshifted, or 0. The pump fills the table at start
-  and rebuilds it when the layout changes, since the OS layout APIs are bound
-  to a thread; any job reads it under the read lock. `KeyEvent.Label` carries
-  the same value, so a handler needs no lock.
-- **The input source labels one key at a time,** as every OS layout API
-  does: `InputSourceSocket.Label(key)`. The pump asks it for every keyboard
-  key on its first run and at each layout change, which the source reports
-  as an input change naming no window, since the keyboard is global. Mouse
-  buttons are never asked and label 0. A key event takes its label at its
-  place in the run: before a layout change the old one, after it the new.
-- **Modifiers:** Shift, Control, Alt, Super, and the Caps Lock and Num Lock
-  states, as a bitmask. Left and right modifier keys are separate `Key`s;
-  AltGr is `KeyRightAlt` with no Control.
-- **Focus loss releases every held key** and publishes the releases, so no
-  key stays stuck after Alt-Tab. They come before the `FocusEvent`, in `Key`
-  order, carrying only the lock states for modifiers. A release of a key not
-  held, such as the operating system's for one released that way, is
-  dropped, so every published release follows a published press. A mouse
-  button's release carries the window's pointer position.
-
-### Text
-
-- **Text is not keys.** `TextEvent{Window, Char}` carries one committed
-  character, after the layout, dead keys and the IME, in order with the key
-  events. Shift, AltGr, dead keys, IME commits, the emoji picker and
-  dictation all type text no key's label matches, or with no key at all. The
-  input state holds no text.
-- **Committed text only.** IME composition is out of scope (below).
-
-### Pointer
-
-- **Each window keeps its pointer:** its last position, and whether the
-  pointer is inside. Entering sets both, from the position the enter
-  carries; leaving keeps the position. A closed window's pointer is
-  forgotten.
-- **Moves coalesce.** A run's moves in one window become one
-  `PointerMoveEvent`, in the place of the last, with the final position and
-  the motions summed. platform takes each motion from the positions, from
-  the last one the window saw; the first move in a window the pointer did
-  not enter has none.
-- **The window named** is the one under the pointer, or the one that
-  captured it during a drag, which the source decides; a captured position
-  may lie outside the window.
-- **Scroll** carries its amounts and whether they count lines, as a wheel's
-  notches, or window-space points, as a touchpad's. Scrolls do not
-  coalesce.
-- **A resize** sets the window state's size, framebuffer size and scale
-  before its `ResizeEvent` is published.
-
-### Events
-
-Every event names its `Window`, but `LayoutChangedEvent`, since the keyboard
-is global. Key and text events name the focused window;
-pointer events name the window under the pointer, or the captured one during
-a drag.
+Every event names its `Window`.
 
 | Event | Carries |
 |---|---|
-| `KeyEvent` | key, pressed, repeat, modifiers, label; the pointer position for mouse buttons |
-| `TextEvent` | one committed character |
-| `PointerMoveEvent` | final position and summed delta; at most one per pump run per window |
-| `ScrollEvent` | dx, dy, and whether in lines or pixels |
-| `PointerEnterEvent`, `PointerLeaveEvent` | |
-| `FocusEvent` | gained or lost |
-| `ResizeEvent` | window size, framebuffer size, scale |
-| `LayoutChangedEvent` | the keyboard layout changed; key labels were rebuilt |
-| `CloseRequestedEvent` | the user asked to close the window |
 | `WindowOpenedEvent`, `WindowClosedEvent` | see Windows |
+| `CloseRequestedEvent` | the user asked to close the window |
+| `FocusEvent` | gained or lost |
+| `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published |
 
-### Coordinates
+## Coordinates
 
 - **Window space.** Every pointer position is in a window's logical points,
   as `float32`, matching gogpu's pointer events on every platform.
 - **Framebuffer space** is window space times the window's scale; the window
   state holds both sizes and the scale. Picking against a render target
   converts at that one point.
-
-### Folding
-
-From [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/644).
-
-- **platform folds; sources only report.** An input source hands platform a
-  batch of pointer-free **input changes** per pump run. platform applies the
-  rules above once, for every source: coalescing pointer moves, releasing keys
-  on focus loss, state before events, deltas while locked, key labels.
-- **The input source reports focus changes,** among its keys and in the order
-  they happened, so a loss releases the keys that went down before it. Every
-  change of the `WindowsSocket` is folded before the first input change, so a
-  loss from there would leave such a key held: a focus change from `Pump`
-  panics while an input source is bound
-  ([platform: a key that goes down in the run that loses the focus stays held](https://github.com/dvoyni/cog/issues/993)).
-- **A later scripted input source** binds only `InputSourceSocket`, beside
-  gogpu's windows (an agent driving a running game) or the headless windows
-  adapter.
 
 ## Cursor
 
@@ -294,8 +179,8 @@ From [Cursor control: show, hide, lock and shape](https://github.com/dvoyni/cog/
 - **Shapes:** default, pointer, text, crosshair, move, the four resizes,
   not-allowed, wait.
 - **Modes:** Normal; Confined (visible, kept in the window); Locked (hidden
-  and confined). While locked, `PointerMoveEvent`'s position stays frozen and
-  its delta carries the relative motion.
+  and confined). While locked, input's pointer position stays frozen and its
+  pointer moves carry the relative motion.
 - **Focus.** The OS drops a lock or confine on focus loss; the pump re-applies
   the requested mode when focus returns. The window state holds the
   **effective mode**, so a game sees when the lock is not in force, on focus
@@ -303,9 +188,11 @@ From [Cursor control: show, hide, lock and shape](https://github.com/dvoyni/cog/
 - **Cursor position.** `SetCursorPosition(position)` sets a pending cursor
   position in window space; the pump moves the OS cursor there on its next
   run and clears it, and several set before one run collapse to the last.
-  Setting it produces no `PointerMoveEvent`, and the input state's pointer
-  position becomes it. Setting it while locked is ignored: the run drops it
-  when the requested mode is Locked as it applies the request.
+  Setting it produces no pointer move in input, whose pointer position becomes
+  it: the window state keeps the position last applied and counts those
+  applied, `AppliedCursorPosition`, so input sees each one, even to the same
+  position. Setting it while locked is ignored: the run drops it when the
+  requested mode is Locked as it applies the request.
 - **The seam.** The `WindowsSocket` applies the cursor request with
   `SetCursor(window, CursorRequest)`, apart from `Open` and `Change`: after
   `Open` when it is not the zero request, when it changes, and on focus
@@ -313,8 +200,7 @@ From [Cursor control: show, hide, lock and shape](https://github.com/dvoyni/cog/
   `EffectiveCursorMode(window)` of every window after each `Pump`, and
   re-applies the cursor on focus return only when the effective mode is not
   the requested one. `SetCursorPosition(window, position)` moves the cursor;
-  an error is logged and leaves the pointer position as it was. While locked,
-  the source reports the mouse's motion as a pointer move's `PointerDelta`.
+  an error is logged and counts no position applied.
 
 ## Filesystems
 
@@ -400,8 +286,8 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
   cannot change it, so config kept in the values file is read first: `main`
   spawns a throwaway kernel of platform and a plugin binding the filesystems,
   starts it, reads the values with `Values.Get`, and destroys it, then spawns
-  the real kernel with that config. platform spawns without a window or
-  input implementation for this.
+  the real kernel with that config. platform spawns without a window
+  implementation for this.
 
 ## The filesystem adapters
 
@@ -460,9 +346,12 @@ gfx's gogpu backend makes a headless surface; closing it reports it gone.
 the window resized from the next pump, so platform publishes `ResizeEvent`; a
 window closed before that pump takes no resize. The rest of the request, the
 size included, is kept as applied and changes nothing:
-**`IsHidden(window)`** answers whether the pump applied `Hidden`. platform
-calls it on the main thread and a test from any goroutine, so it holds a
-mutex. It has no focus, cursor or input.
+**`IsHidden(window)`** answers whether the pump applied `Hidden`. A window takes
+the focus as it opens, from the one that had it, hidden or not, and
+**`SetFocused(window, focused)`**, the test's call, gives it to a window or takes
+it away, reported from the next pump; when the one that has it closes, none has.
+platform calls the adapter on the main thread and a test from any goroutine, so
+it holds a mutex. It has no cursor.
 
 ## The gogpu fork
 
@@ -482,20 +371,18 @@ Three fork changes, each its own build ticket proposed upstream as a PR:
   Wayland supports it only while locked, through the locked pointer's position
   hint; elsewhere it reports unsupported.
 
-gogpu's implementation of `WindowsSocket` and `InputSourceSocket` is built on the
+gogpu's implementation of `WindowsSocket` is built on the
 [gogpu](https://github.com/dvoyni/cog/issues/611) map.
 
 ## Testing
 
 Two seams, both through the interfaces an implementation installs:
 
-- **Windows and input.** A kernel spawned with platform and a fake that
-  binds `WindowsSocket` and `InputSourceSocket` and feeds input changes per
-  pump run.
-  Tests assert only through `InputState`, the `WindowManager` and the
-  published events: window open and close, coalescing, focus loss, locked deltas, key
-  labels and layout changes, cursor positions, window-space coordinates. gogpu's
-  implementation reuses the same seam.
+- **Windows.** A kernel spawned with platform and a fake that binds
+  `WindowsSocket` and feeds window changes per pump run. Tests assert only
+  through the `WindowManager` and the published events: window open and close,
+  focus, resizes, the cursor and its positions. gogpu's implementation reuses
+  the same seam.
 - **Filesystems.** The overlay over in-memory read mounts and an in-memory
   writable filesystem, checked with `fstest.TestFS` and with tests of merged
   listings, priority and writes; values read once through the overlay,
@@ -507,12 +394,9 @@ Two seams, both through the interfaces an implementation installs:
 
 ## Out of scope
 
-- **IME composition:** preedit text, its cursor and the candidate window's
-  position. Committed text works; composition returns as its own effort once
-  the fork implements it, beside `TextEvent`, which does not change.
-- **Scripted input:** a later plugin on the input seam, an MCP-driven input
-  source among them.
+- **Input:** [its own plugin](../../input/docs/design.md), IME composition and
+  scripted input among what it leaves for later.
 - **Custom image cursors:** a game hides the OS cursor and draws its own.
-- **The clipboard:** later. Gamepads are [input's](../../input/docs/design.md).
+- **The clipboard:** later.
 - **Audio, and v1's platform slot** (Steam, achievements). If the storefront
   returns, it needs a name other than platform.

@@ -41,6 +41,15 @@ func expectRequestedCursorShape(t *testing.T, h *harness, window platform.Window
 	}
 }
 
+// expectAppliedCursorPosition checks the position window's cursor was last
+// moved to, and how many times it was, against position and moveCount.
+func expectAppliedCursorPosition(t *testing.T, h *harness, window platform.Window, position platform.Point, moveCount uint64) {
+	t.Helper()
+	if got, gotCount := h.manager.AppliedCursorPosition(window); got != position || gotCount != moveCount {
+		t.Errorf("the cursor of %v was last moved to %v, %d times, want %v, %d times", window, got, gotCount, position, moveCount)
+	}
+}
+
 // setCursorMode requests mode for window's cursor and pumps.
 func setCursorMode(t *testing.T, h *harness, window platform.Window, mode platform.CursorMode) {
 	t.Helper()
@@ -146,38 +155,6 @@ func TestEveryCursorShapeAndModeIsDistinct(t *testing.T) {
 	}
 }
 
-func TestALockedPointerStaysAndItsDeltaCarriesTheMotion(t *testing.T) {
-	h := spawn(t, newFake())
-	window := openFocused(t, h)
-	h.fake.inputChanges = append(h.fake.inputChanges, pointerChange(platform.InputChangePointerEnter, window, platform.Point{X: 10, Y: 10}))
-	h.pump()
-	h.takePublished()
-	expectEffectiveCursorMode(t, h, window, platform.CursorModeNormal)
-
-	setCursorMode(t, h, window, platform.CursorModeLocked)
-	expectEffectiveCursorMode(t, h, window, platform.CursorModeLocked)
-	h.fake.inputChanges = append(h.fake.inputChanges,
-		platform.InputChange{Kind: platform.InputChangePointerMove, Window: window, Position: platform.Point{X: 300, Y: 300}, PointerDelta: platform.Point{X: 3, Y: 1}},
-		platform.InputChange{Kind: platform.InputChangePointerMove, Window: window, Position: platform.Point{X: 301, Y: 300}, PointerDelta: platform.Point{X: 2, Y: -4}},
-	)
-	h.pump()
-	want := []any{platform.PointerMoveEvent{Window: window, Position: platform.Point{X: 10, Y: 10}, Delta: platform.Point{X: 5, Y: -3}}}
-	if got := h.takePublished(); !slices.Equal(got, want) {
-		t.Fatalf("moving while locked published %v, want %v", got, want)
-	}
-	expectPointer(t, h, window, platform.Point{X: 10, Y: 10}, true)
-
-	setCursorMode(t, h, window, platform.CursorModeNormal)
-	h.fake.inputChanges = append(h.fake.inputChanges,
-		platform.InputChange{Kind: platform.InputChangePointerMove, Window: window, Position: platform.Point{X: 12, Y: 10}, PointerDelta: platform.Point{X: 40, Y: 40}},
-	)
-	h.pump()
-	want = []any{platform.PointerMoveEvent{Window: window, Position: platform.Point{X: 12, Y: 10}, Delta: platform.Point{X: 2}}}
-	if got := h.takePublished(); !slices.Equal(got, want) {
-		t.Fatalf("moving once unlocked published %v, want %v", got, want)
-	}
-}
-
 func TestFocusReturningReappliesTheRequestedMode(t *testing.T) {
 	h := spawn(t, newFake())
 	window := openFocused(t, h)
@@ -187,17 +164,17 @@ func TestFocusReturningReappliesTheRequestedMode(t *testing.T) {
 	expectCalls(t, h, fmt.Sprintf("cursor %v", locked))
 
 	h.fake.cursorModes[window] = platform.CursorModeNormal
-	h.fake.inputChanges = append(h.fake.inputChanges, platform.InputChange{Kind: platform.InputChangeFocus, Window: window})
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window})
 	h.pump()
 	expectCalls(t, h)
 	expectEffectiveCursorMode(t, h, window, platform.CursorModeNormal)
 
-	h.fake.inputChanges = append(h.fake.inputChanges, platform.InputChange{Kind: platform.InputChangeFocus, Window: window, Focused: true})
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true})
 	h.pump()
 	expectCalls(t, h, fmt.Sprintf("cursor %v", locked))
 	expectEffectiveCursorMode(t, h, window, platform.CursorModeLocked)
 
-	h.fake.inputChanges = append(h.fake.inputChanges, platform.InputChange{Kind: platform.InputChangeFocus, Window: window, Focused: true})
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true})
 	h.pump()
 	expectCalls(t, h)
 }
@@ -213,41 +190,41 @@ func TestAPlatformLackingTheModeLeavesItNotInForce(t *testing.T) {
 	expectCalls(t, h, fmt.Sprintf("cursor %v", confined))
 	expectEffectiveCursorMode(t, h, window, platform.CursorModeNormal)
 
-	h.fake.inputChanges = append(h.fake.inputChanges,
-		platform.InputChange{Kind: platform.InputChangeFocus, Window: window},
-		platform.InputChange{Kind: platform.InputChangeFocus, Window: window, Focused: true},
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window},
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true},
 	)
 	h.pump()
 	expectCalls(t, h, fmt.Sprintf("cursor %v", confined))
 	expectEffectiveCursorMode(t, h, window, platform.CursorModeNormal)
 }
 
-func TestTheCursorPositionMovesThePointerWithoutAMove(t *testing.T) {
+func TestTheWindowStateHoldsTheCursorPositionLastApplied(t *testing.T) {
 	h := spawn(t, newFake())
 	window := openFocused(t, h)
-	h.fake.inputChanges = append(h.fake.inputChanges, pointerChange(platform.InputChangePointerEnter, window, platform.Point{X: 1, Y: 2}))
-	h.pump()
-	h.takePublished()
 	h.fake.calls = nil
+	expectAppliedCursorPosition(t, h, window, platform.Point{}, 0)
 
 	h.change(func(manager *platform.WindowManager) {
 		manager.SetCursorPosition(window, platform.Point{X: 5, Y: 5})
 		manager.SetCursorPosition(window, platform.Point{X: 7, Y: 8})
 	})
+	expectAppliedCursorPosition(t, h, window, platform.Point{}, 0)
 	h.pump()
 	expectCalls(t, h, fmt.Sprintf("cursor position %v", platform.Point{X: 7, Y: 8}))
 	if got := h.takePublished(); len(got) != 0 {
 		t.Errorf("setting the cursor position published %v, want nothing", got)
 	}
-	expectPointer(t, h, window, platform.Point{X: 7, Y: 8}, true)
+	expectAppliedCursorPosition(t, h, window, platform.Point{X: 7, Y: 8}, 1)
 
-	h.fake.inputChanges = append(h.fake.inputChanges, pointerChange(platform.InputChangePointerMove, window, platform.Point{X: 10, Y: 8}))
 	h.pump()
 	expectCalls(t, h)
-	want := []any{platform.PointerMoveEvent{Window: window, Position: platform.Point{X: 10, Y: 8}, Delta: platform.Point{X: 3}}}
-	if got := h.takePublished(); !slices.Equal(got, want) {
-		t.Fatalf("the move after the cursor position published %v, want %v", got, want)
-	}
+	expectAppliedCursorPosition(t, h, window, platform.Point{X: 7, Y: 8}, 1)
+
+	h.change(func(manager *platform.WindowManager) { manager.SetCursorPosition(window, platform.Point{X: 7, Y: 8}) })
+	h.pump()
+	expectCalls(t, h, fmt.Sprintf("cursor position %v", platform.Point{X: 7, Y: 8}))
+	expectAppliedCursorPosition(t, h, window, platform.Point{X: 7, Y: 8}, 2)
 
 	locked := platform.CursorRequest{Mode: platform.CursorModeLocked}
 	h.change(func(manager *platform.WindowManager) {
@@ -257,7 +234,7 @@ func TestTheCursorPositionMovesThePointerWithoutAMove(t *testing.T) {
 	h.pump()
 	setCursorMode(t, h, window, platform.CursorModeNormal)
 	expectCalls(t, h, fmt.Sprintf("cursor %v", locked), fmt.Sprintf("cursor %v", platform.CursorRequest{}))
-	expectPointer(t, h, window, platform.Point{X: 10, Y: 8}, true)
+	expectAppliedCursorPosition(t, h, window, platform.Point{X: 7, Y: 8}, 2)
 }
 
 func TestACursorPositionTheWindowsCannotSetIsLogged(t *testing.T) {
@@ -273,5 +250,5 @@ func TestACursorPositionTheWindowsCannotSetIsLogged(t *testing.T) {
 	if len(logged) != 1 || !strings.Contains(logged[0].Error(), "unsupported") {
 		t.Fatalf("the pump logged %v, want the cursor position's error", logged)
 	}
-	expectPointer(t, h, window, platform.Point{}, false)
+	expectAppliedCursorPosition(t, h, window, platform.Point{}, 0)
 }

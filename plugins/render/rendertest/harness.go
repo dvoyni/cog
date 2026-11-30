@@ -14,6 +14,7 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gfx/recording"
 	"github.com/dvoyni/cog/plugins/gogpu"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/headless"
@@ -161,7 +162,7 @@ func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 			// harness ticks, each on this goroutine without RunMain.
 			runtime.LockOSThread()
 		}
-		renderStack = append(renderStack, gogpu.NewPlugin())
+		renderStack = append(renderStack, input.NewPlugin(), gogpu.NewPlugin())
 	}
 	renderStack = append(renderStack, render.NewPlugin(), harnessPlugin{harness: h})
 	var id kernel.KernelID
@@ -247,7 +248,7 @@ func (h *Harness) EnableTimestamps() {
 
 // UseSoftwareAdapter has Spawn run render on wgpu's software adapter, real
 // rendering on the CPU, in place of gfx's recording adapter, for pixel
-// tests: it lists gogpu's plugin after gfx, with gfx's
+// tests: it lists input and gogpu's plugin after gfx, with gfx's
 // ForceFallbackAdapter, and binds neither the recording instance nor the
 // headless windows, which gogpu's instance and window system replace. A
 // test draws into textures and reads them back through render's readback;

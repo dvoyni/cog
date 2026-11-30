@@ -154,11 +154,11 @@ type numberedWindows struct {
 
 // Pump answers the headless windows' changes, each opened window's with its
 // native handle numbered.
-func (w *numberedWindows) Pump(changes []platform.InputChange) []platform.InputChange {
+func (w *numberedWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	start := len(changes)
 	changes = w.Windows.Pump(changes)
 	for index := start; index < len(changes); index++ {
-		if changes[index].Kind == platform.InputChangeWindowOpened {
+		if changes[index].Kind == platform.WindowChangeOpened {
 			w.openedCount++
 			changes[index].Native = platform.NativeHandle{Display: 1, Window: w.openedCount}
 		}

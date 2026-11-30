@@ -20,6 +20,7 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/gogpu/gogpu"
@@ -64,12 +65,12 @@ type readEvent struct{}
 // then ProcessEvents.
 type pumpEvent struct{}
 
-// readInputEvent runs the harness's readInput under the InputState's read
+// readStateEvent runs the harness's readState under input's State's read
 // lock.
-type readInputEvent struct{}
+type readStateEvent struct{}
 
 // harness spawns a kernel of metronome, platform, gfx, gogpu and itself from
-// the main thread, reads its Device and InputState, edits its WindowManager
+// the main thread, reads its Device and input's State, edits its WindowManager
 // and pumps, draws, records the window, pointer, key and layout events
 // platform publishes, gfx's BufferMappedEvent and each capture's picture,
 // and quits it, failing the test on every error logged.
@@ -79,13 +80,15 @@ type harness struct {
 	kernel     *kernel.Kernel
 	plugin     *gogpu.Plugin
 	read       func(device gfx.Device)
-	readInput  func(input *platform.InputState)
+	readState  func(state *input.State)
 	edit       func(manager *platform.WindowManager)
-	readFrame  func(event gfx.DrawEvent, device gfx.Device)
-	mutex      sync.Mutex
-	logged     []error
-	published  []any
-	quitted    bool
+	// inputSkipped has pump run no ProcessInput.
+	inputSkipped bool
+	readFrame    func(event gfx.DrawEvent, device gfx.Device)
+	mutex        sync.Mutex
+	logged       []error
+	published    []any
+	quitted      bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -118,7 +121,7 @@ func (h *harness) spawn(gfxConfig *gfx.Config, config *gogpu.Config) error {
 		configs := map[kernel.PluginName]any{gfx.PluginName: gfxConfig, gogpu.PluginName: config}
 		var id kernel.KernelID
 		h.plugin = gogpu.NewPlugin()
-		id, err = h.supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), gfx.NewPlugin(), h.plugin, h)
+		id, err = h.supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), gfx.NewPlugin(), input.NewPlugin(), h.plugin, h)
 		h.kernel = h.supervisor.GetKernel(id)
 	})
 	if err != nil && strings.Contains(err.Error(), "failed to request adapter") {
@@ -143,24 +146,25 @@ func (h *harness) readDevice(read func(device gfx.Device)) {
 	publishAndWait(h, readEvent{})
 }
 
-// readInputState runs read over the InputState under its read lock, ticking
+// readInputState runs read over input's State under its read lock, ticking
 // the main thread until it has run.
-func (h *harness) readInputState(read func(input *platform.InputState)) {
+func (h *harness) readInputState(read func(state *input.State)) {
 	h.t.Helper()
-	h.readInput = read
-	publishAndWait(h, readInputEvent{})
+	h.readState = read
+	publishAndWait(h, readStateEvent{})
 }
 
-// label answers the InputState's label of key, read under its read lock.
-func (h *harness) label(key platform.Key) rune {
+// label answers input's State's label of key, read under its read lock.
+func (h *harness) label(key input.Key) rune {
 	h.t.Helper()
 	var label rune
-	h.readInputState(func(input *platform.InputState) { label = input.Label(key) })
+	h.readInputState(func(state *input.State) { label = state.Label(key) })
 	return label
 }
 
 // pump runs edit, unless nil, over the WindowManager under its write lock,
-// then ProcessEvents, ticking the main thread until both have run. It skips
+// then ProcessEvents and ProcessInput, unless inputSkipped, ticking the main
+// thread until they have run. It skips
 // the test where the system refused a window because it opens one, as
 // Wayland does, dropping that error.
 func (h *harness) pump(edit func(manager *platform.WindowManager)) {
@@ -308,7 +312,7 @@ func (h *harness) awaitCursorLock(window platform.Window) {
 	h.t.Helper()
 	if runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != "" {
 		pointerInside := false
-		h.readInputState(func(input *platform.InputState) { pointerInside = input.IsPointerInside(window) })
+		h.readInputState(func(state *input.State) { pointerInside = state.IsPointerInside(window) })
 		if !pointerInside {
 			h.t.Skip("Wayland puts a lock in force only while the pointer is over the window, and it is not")
 		}
@@ -401,7 +405,7 @@ func (h *harness) tickUntil(done <-chan struct{}) bool {
 func (*harness) Name() kernel.PluginName { return "harness" }
 
 func (*harness) Dependencies() []kernel.PluginName {
-	return []kernel.PluginName{gfx.PluginName, platform.PluginName}
+	return []kernel.PluginName{gfx.PluginName, platform.PluginName, input.PluginName}
 }
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
@@ -412,14 +416,15 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readEvent) (readEvent, kernel.JobHandle) {
 		return event, ex.Schedule(read, kernel.NoArg{}, in).Handle()
 	})
-	readInput := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, input kernel.Read[*platform.InputState]) kernel.NoResult {
-		h.readInput(input.Get())
+	readState := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*input.State]) kernel.NoResult {
+		h.readState(state.Get())
 		return kernel.NoResult{}
 	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readInputEvent) (readInputEvent, kernel.JobHandle) {
-		return event, ex.Schedule(readInput, kernel.NoArg{}, in).Handle()
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
 	})
-	tasks, _ := c.Resource[platform.Tasks]()
+	platformTasks, _ := c.Resource[platform.Tasks]()
+	inputTasks, _ := c.Resource[input.Tasks]()
 	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
 		if h.edit != nil {
 			h.edit(manager.Get())
@@ -428,7 +433,11 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
-		return event, ex.Schedule(tasks.ProcessEvents, kernel.NoArg{}, edited.Handle()).Handle()
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle())
+		if h.inputSkipped {
+			return event, pump.Handle()
+		}
+		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
 	})
 	readFrame := c.RegisterTask1(func(k *kernel.Kernel, event gfx.DrawEvent, device kernel.Read[gfx.Device]) kernel.NoResult {
 		if h.readFrame != nil {
@@ -442,13 +451,13 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
-	subscribeRecord[platform.PointerEnterEvent](c, h)
-	subscribeRecord[platform.PointerMoveEvent](c, h)
-	subscribeRecord[platform.PointerLeaveEvent](c, h)
-	subscribeRecord[platform.KeyEvent](c, h)
-	subscribeRecord[platform.TextEvent](c, h)
-	subscribeRecord[platform.LayoutChangedEvent](c, h)
-	subscribeRecord[platform.ScrollEvent](c, h)
+	subscribeRecord[input.PointerEnterEvent](c, h)
+	subscribeRecord[input.PointerMoveEvent](c, h)
+	subscribeRecord[input.PointerLeaveEvent](c, h)
+	subscribeRecord[input.KeyEvent](c, h)
+	subscribeRecord[input.TextEvent](c, h)
+	subscribeRecord[input.LayoutChangedEvent](c, h)
+	subscribeRecord[input.ScrollEvent](c, h)
 	subscribeRecord[gfx.BufferMappedEvent](c, h)
 	readCapture := c.RegisterTask1(func(k *kernel.Kernel, event gfx.CapturedEvent, device kernel.Read[gfx.Device]) kernel.NoResult {
 		picture, err := gfx.ReadCapture(device.Get(), event)
@@ -602,7 +611,7 @@ func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
 	// Linux learns the keyboard layout with its first window, as a layout
 	// change.
-	published := slices.DeleteFunc(h.takePublished(), func(event any) bool { return event == platform.LayoutChangedEvent{} })
+	published := slices.DeleteFunc(h.takePublished(), func(event any) bool { return event == input.LayoutChangedEvent{} })
 	if !slices.Equal(published, []any{platform.WindowOpenedEvent{Window: window}}) {
 		t.Errorf("opening published %v, want the window opened", published)
 	}
@@ -633,6 +642,82 @@ func TestWhatAWindowHadYetToReportGoesWithItsClose(t *testing.T) {
 	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowClosedEvent{Window: window}}) {
 		t.Errorf("closing published %v, want the window closed alone", published)
 	}
+}
+
+func TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		// goAway has window go away in the pump it runs.
+		goAway func(h *harness, window platform.Window)
+	}{
+		{"closed by the application", func(h *harness, window platform.Window) {
+			h.pump(func(manager *platform.WindowManager) { manager.Close(window) })
+		}},
+		{"closed by itself", func(h *harness, window platform.Window) {
+			onMainThread(func() { gogpu.ReportClosed(h.plugin, window) })
+			h.pump(nil)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawn(nil, nil)
+			var window, next platform.Window
+			h.pump(func(manager *platform.WindowManager) {
+				window = manager.Open(testWindow)
+				next = manager.Open(testWindow)
+			})
+			onMainThread(func() {
+				gogpu.ReportFocus(h.plugin, window, true)
+				gogpu.ReportKey(h.plugin, window, gpucontext.KeyW, 0, true)
+			})
+			h.pump(nil)
+			h.takePublished()
+			label := h.label(input.KeyW)
+
+			test.goAway(h, window)
+			want := []any{
+				platform.WindowClosedEvent{Window: window},
+				input.KeyEvent{Window: window, Key: input.KeyW, Label: label},
+			}
+			if published := h.takePublished(); !slices.Equal(published, want) {
+				t.Errorf("the window going away published %v, want %v", published, want)
+			}
+
+			onMainThread(func() { gogpu.ReportKey(h.plugin, next, gpucontext.KeyW, 0, true) })
+			h.pump(nil)
+			want = []any{input.KeyEvent{Window: next, Key: input.KeyW, Pressed: true, Label: label}}
+			if published := h.takePublished(); !slices.Equal(published, want) {
+				t.Errorf("the press after it published %v, want %v", published, want)
+			}
+		})
+	}
+}
+
+func TestInputIsNotKeptUntilProcessInputFirstRuns(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	h.inputSkipped = true
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	for _, key := range []gpucontext.Key{gpucontext.KeyA, gpucontext.KeyD, gpucontext.KeyW} {
+		onMainThread(func() { gogpu.ReportKey(h.plugin, window, key, 0, true) })
+		h.pump(nil)
+	}
+	h.takePublished()
+
+	h.inputSkipped = false
+	h.pump(nil)
+
+	for _, event := range h.takePublished() {
+		if event, isKey := event.(input.KeyEvent); isKey {
+			t.Errorf("the first run published %v, which was reported pumps before it", event)
+		}
+	}
+	h.readInputState(func(state *input.State) {
+		if state.IsHeld(input.KeyA) || state.IsHeld(input.KeyD) {
+			t.Error("the first run holds a key pressed pumps before it")
+		}
+	})
 }
 
 func TestTheUsersCloseIsReportedAndKeepsTheWindow(t *testing.T) {
@@ -679,21 +764,21 @@ func TestThePointerIsFollowedAcrossTwoWindows(t *testing.T) {
 	h.pump(nil)
 
 	want := []any{
-		platform.PointerEnterEvent{Window: first},
-		platform.PointerMoveEvent{Window: first, Position: platform.Point{X: 30, Y: 40}, Delta: platform.Point{X: 20, Y: 20}},
-		platform.PointerLeaveEvent{Window: first},
-		platform.PointerEnterEvent{Window: second},
-		platform.PointerMoveEvent{Window: second, Position: platform.Point{X: 7, Y: 8}, Delta: platform.Point{X: 2, Y: 2}},
+		input.PointerEnterEvent{Window: first},
+		input.PointerMoveEvent{Window: first, Position: platform.Point{X: 30, Y: 40}, Delta: platform.Point{X: 20, Y: 20}},
+		input.PointerLeaveEvent{Window: first},
+		input.PointerEnterEvent{Window: second},
+		input.PointerMoveEvent{Window: second, Position: platform.Point{X: 7, Y: 8}, Delta: platform.Point{X: 2, Y: 2}},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("the pointer's crossing published %v, want %v", published, want)
 	}
-	h.readInputState(func(input *platform.InputState) {
-		if input.IsPointerInside(first) || input.PointerPosition(first) != (platform.Point{X: 30, Y: 40}) {
-			t.Errorf("the first window's pointer is inside %v at %v, want outside at its last move", input.IsPointerInside(first), input.PointerPosition(first))
+	h.readInputState(func(state *input.State) {
+		if state.IsPointerInside(first) || state.PointerPosition(first) != (platform.Point{X: 30, Y: 40}) {
+			t.Errorf("the first window's pointer is inside %v at %v, want outside at its last move", state.IsPointerInside(first), state.PointerPosition(first))
 		}
-		if !input.IsPointerInside(second) || input.PointerPosition(second) != (platform.Point{X: 7, Y: 8}) {
-			t.Errorf("the second window's pointer is inside %v at %v, want inside at its last move", input.IsPointerInside(second), input.PointerPosition(second))
+		if !state.IsPointerInside(second) || state.PointerPosition(second) != (platform.Point{X: 7, Y: 8}) {
+			t.Errorf("the second window's pointer is inside %v at %v, want inside at its last move", state.IsPointerInside(second), state.PointerPosition(second))
 		}
 	})
 }
@@ -717,9 +802,9 @@ func TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta(t *testing.T) 
 	})
 	h.pump(nil)
 
-	want := []any{platform.PointerMoveEvent{Window: window, Position: platform.Point{X: 50, Y: 60}, Delta: platform.Point{X: 3, Y: -4}}}
+	want := []any{input.PointerMoveEvent{Window: window, Position: platform.Point{X: 50, Y: 60}, Delta: platform.Point{X: 3, Y: -4}}}
 	moves := slices.DeleteFunc(h.takePublished(), func(event any) bool {
-		_, isMove := event.(platform.PointerMoveEvent)
+		_, isMove := event.(input.PointerMoveEvent)
 		return !isMove
 	})
 	if !slices.Equal(moves, want) {
@@ -743,8 +828,8 @@ func TestAButtonIsPressedAndReleasedWhereThePointerIs(t *testing.T) {
 	h.pump(nil)
 
 	want := []any{
-		platform.KeyEvent{Window: window, Key: platform.KeyMouseRight, Pressed: true, Modifiers: platform.ModifierShift, Position: platform.Point{X: 10, Y: 20}},
-		platform.KeyEvent{Window: window, Key: platform.KeyMouseRight, Position: platform.Point{X: 30, Y: 40}},
+		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Pressed: true, Modifiers: input.ModifierShift, Position: platform.Point{X: 10, Y: 20}},
+		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Position: platform.Point{X: 30, Y: 40}},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("the click published %v, want %v", published, want)
@@ -772,11 +857,11 @@ func TestEachKeyIsReportedAsCogsKeyOfTheSameName(t *testing.T) {
 	h.pump(nil)
 
 	var want []any
-	h.readInputState(func(input *platform.InputState) {
+	h.readInputState(func(state *input.State) {
 		for key := range gpucontext.Key(reportedCount) {
-			wantKey, _ := platform.ParseKey("Key" + key.String())
-			label := input.Label(wantKey)
-			want = append(want, platform.KeyEvent{Window: window, Key: wantKey, Pressed: true, Label: label}, platform.KeyEvent{Window: window, Key: wantKey, Label: label})
+			wantKey, _ := input.ParseKey("Key" + key.String())
+			label := state.Label(wantKey)
+			want = append(want, input.KeyEvent{Window: window, Key: wantKey, Pressed: true, Label: label}, input.KeyEvent{Window: window, Key: wantKey, Label: label})
 		}
 	})
 	published := h.takePublished()
@@ -797,7 +882,7 @@ func TestAKeyPressedAgainWhileHeldIsARepeat(t *testing.T) {
 	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
 	h.takePublished()
 	modifiers := gpucontext.ModShift | gpucontext.ModCapsLock
-	pressed := platform.KeyEvent{Window: window, Key: platform.KeyW, Pressed: true, Modifiers: platform.ModifierShift | platform.ModifierCapsLock, Label: h.label(platform.KeyW)}
+	pressed := input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Modifiers: input.ModifierShift | input.ModifierCapsLock, Label: h.label(input.KeyW)}
 	repeated := pressed
 	repeated.Repeat = true
 	released := pressed
@@ -813,9 +898,9 @@ func TestAKeyPressedAgainWhileHeldIsARepeat(t *testing.T) {
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("a press and a repeat published %v, want %v", published, want)
 	}
-	h.readInputState(func(input *platform.InputState) {
-		if !input.IsHeld(platform.KeyW) || !input.JustPressed(platform.KeyW) {
-			t.Errorf("KeyW is held %v and just pressed %v, want both", input.IsHeld(platform.KeyW), input.JustPressed(platform.KeyW))
+	h.readInputState(func(state *input.State) {
+		if !state.IsHeld(input.KeyW) || !state.JustPressed(input.KeyW) {
+			t.Errorf("KeyW is held %v and just pressed %v, want both", state.IsHeld(input.KeyW), state.JustPressed(input.KeyW))
 		}
 	})
 
@@ -846,7 +931,7 @@ func TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T) {
 	onMainThread(func() { gogpu.ReportKey(h.plugin, window, gpucontext.KeyW, 0, true) })
 	h.pump(nil)
 
-	want := []any{platform.KeyEvent{Window: window, Key: platform.KeyW, Pressed: true, Label: h.label(platform.KeyW)}}
+	want := []any{input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Label: h.label(input.KeyW)}}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("the press after the focus loss published %v, want %v", published, want)
 	}
@@ -858,7 +943,7 @@ func TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased(t *testing.T) {
 	var window platform.Window
 	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
 	h.takePublished()
-	pressed := platform.KeyEvent{Window: window, Key: platform.KeyW, Pressed: true, Label: h.label(platform.KeyW)}
+	pressed := input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Label: h.label(input.KeyW)}
 	released := pressed
 	released.Pressed = false
 
@@ -872,8 +957,8 @@ func TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased(t *testing.T) {
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("a press and a focus loss in one run published %v, want %v", published, want)
 	}
-	h.readInputState(func(input *platform.InputState) {
-		if input.IsHeld(platform.KeyW) {
+	h.readInputState(func(state *input.State) {
+		if state.IsHeld(input.KeyW) {
 			t.Error("KeyW is held after the focus loss")
 		}
 	})
@@ -884,14 +969,14 @@ func TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot(t *testing
 	h.mustSpawn(nil, nil)
 	h.pump(func(manager *platform.WindowManager) { manager.Open(testWindow) })
 
-	h.readInputState(func(input *platform.InputState) {
-		for key := platform.KeyA; key <= platform.KeyZ; key++ {
-			if input.Label(key) == 0 {
+	h.readInputState(func(state *input.State) {
+		for key := input.KeyA; key <= input.KeyZ; key++ {
+			if state.Label(key) == 0 {
 				t.Errorf("%v has no label, want the character the layout prints on it", key)
 			}
 		}
-		for _, key := range []platform.Key{platform.KeyEnter, platform.KeyF1, platform.KeyLeftShift, platform.KeyMouseLeft} {
-			if label := input.Label(key); label != 0 {
+		for _, key := range []input.Key{input.KeyEnter, input.KeyF1, input.KeyLeftShift, input.KeyMouseLeft} {
+			if label := state.Label(key); label != 0 {
 				t.Errorf("%v is labelled %q, want none", key, label)
 			}
 		}
@@ -904,7 +989,7 @@ func TestALayoutChangeIsPublishedInOrderWithTheKeys(t *testing.T) {
 	var window platform.Window
 	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
 	h.takePublished()
-	label := h.label(platform.KeyQ)
+	label := h.label(input.KeyQ)
 
 	onMainThread(func() {
 		gogpu.ReportKey(h.plugin, window, gpucontext.KeyQ, 0, true)
@@ -914,9 +999,9 @@ func TestALayoutChangeIsPublishedInOrderWithTheKeys(t *testing.T) {
 	h.pump(nil)
 
 	want := []any{
-		platform.KeyEvent{Window: window, Key: platform.KeyQ, Pressed: true, Label: label},
-		platform.LayoutChangedEvent{},
-		platform.KeyEvent{Window: window, Key: platform.KeyQ, Label: label},
+		input.KeyEvent{Window: window, Key: input.KeyQ, Pressed: true, Label: label},
+		input.LayoutChangedEvent{},
+		input.KeyEvent{Window: window, Key: input.KeyQ, Label: label},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("a press, a layout change and a release published %v, want %v", published, want)
@@ -929,7 +1014,7 @@ func TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys(t *testing.T) {
 	var window platform.Window
 	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
 	h.takePublished()
-	label := h.label(platform.KeyE)
+	label := h.label(input.KeyE)
 
 	onMainThread(func() {
 		gogpu.ReportKey(h.plugin, window, gpucontext.KeyE, 0, true)
@@ -940,11 +1025,11 @@ func TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys(t *testing.T) {
 	h.pump(nil)
 
 	want := []any{
-		platform.KeyEvent{Window: window, Key: platform.KeyE, Pressed: true, Label: label},
-		platform.TextEvent{Window: window, Char: 'é'},
-		platform.KeyEvent{Window: window, Key: platform.KeyE, Label: label},
-		platform.TextEvent{Window: window, Char: 'a'},
-		platform.TextEvent{Window: window, Char: '😀'},
+		input.KeyEvent{Window: window, Key: input.KeyE, Pressed: true, Label: label},
+		input.TextEvent{Window: window, Char: 'é'},
+		input.KeyEvent{Window: window, Key: input.KeyE, Label: label},
+		input.TextEvent{Window: window, Char: 'a'},
+		input.TextEvent{Window: window, Char: '😀'},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("the typing published %v, want %v", published, want)
@@ -965,8 +1050,8 @@ func TestAWheelScrollsInLinesAndATouchpadInPoints(t *testing.T) {
 	h.pump(nil)
 
 	want := []any{
-		platform.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true},
-		platform.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -4}},
+		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true},
+		input.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -4}},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("the scrolls published %v, want %v", published, want)
@@ -981,7 +1066,7 @@ func TestConfigMainWindowOpensAtStart(t *testing.T) {
 
 	// Linux learns the keyboard layout with its first window, as a layout
 	// change.
-	published := slices.DeleteFunc(h.takePublished(), func(event any) bool { return event == platform.LayoutChangedEvent{} })
+	published := slices.DeleteFunc(h.takePublished(), func(event any) bool { return event == input.LayoutChangedEvent{} })
 	if len(published) != 1 {
 		t.Fatalf("the first pump published %v, want the main window opened", published)
 	}
@@ -1144,17 +1229,17 @@ func TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T) {
 	entered := false
 	for deadline := time.Now().Add(2 * time.Second); !entered && time.Now().Before(deadline); {
 		h.pump(nil)
-		h.readInputState(func(input *platform.InputState) { entered = input.IsPointerInside(window) })
+		h.readInputState(func(state *input.State) { entered = state.IsPointerInside(window) })
 	}
 	h.takePublished()
 
 	h.pump(func(manager *platform.WindowManager) { manager.SetCursorPosition(window, position) })
 
 	logged := h.takeLogged()
-	h.readInputState(func(input *platform.InputState) {
-		placed := input.PointerPosition(window) == position
+	h.readInputState(func(state *input.State) {
+		placed := state.PointerPosition(window) == position
 		if len(logged) == 0 && !placed {
-			t.Errorf("the pointer is at %v after the cursor moved to %v, want there", input.PointerPosition(window), position)
+			t.Errorf("the pointer is at %v after the cursor moved to %v, want there", state.PointerPosition(window), position)
 		}
 		if len(logged) > 0 && placed {
 			t.Errorf("the pointer was placed at %v although moving the cursor logged %v", position, logged)

@@ -102,6 +102,7 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 )
@@ -286,8 +287,9 @@ func main() {
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows and input
+		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
 		&game{supervisor: s},
 	); err != nil {
 		panic(err)

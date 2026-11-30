@@ -139,8 +139,9 @@ supervisor.Spawn(map[kernel.PluginName]any{
 }, workerCount,
 	platform.NewPlugin(),
 	metronome.NewPlugin(),
+	input.NewPlugin(),
 	gfx.NewPlugin(),
-	gogpu.NewPlugin(), // binds gfx.BackendSocket and platform's seams, pins gfx.Tasks
+	gogpu.NewPlugin(), // binds gfx.BackendSocket and platform's and input's seams, pins gfx.Tasks
 	game.NewPlugin(), // subscribes to gfx.DrawEvent
 )
 ```

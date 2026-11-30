@@ -7,14 +7,17 @@ gogpu plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
-Status: decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979),
-with the keyboard gamepad and OK and cancel added in
+Status: the keyboard, the mouse and hidden pointers are built, with
+`headless.NewKeyboardMouse`; gamepads, their keys and sockets, and the keyboard
+gamepad are not. Decided in
+[platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
+gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
-the pointer after it, and not built. Keys, text, the pointer and scroll are
-built inside platform today and move here as
-[platform's design](../../platform/docs/design.md) describes them under *Input*
-and *Folding*. This document says what input is and what changes with the move.
-The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
+the pointer after it. Keys, text, the pointer and scroll were built inside
+platform, by the decisions each section links, and moved here as they were, but
+for what [Names that moved](#names-that-moved) and
+[What input learns of windows](#what-input-learns-of-windows) say. The vocabulary
+is in [`CONTEXT.md`](../CONTEXT.md).
 
 ## Constraints
 
@@ -46,10 +49,22 @@ The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 - **The application schedules `ProcessInput`** right after
   `platform.Tasks.ProcessEvents`, in the same handler, and returns it in the out
   dependency with the pump. input schedules nothing itself, and a kernel that
-  wants no input leaves it out.
-- **One run:** collect the keyboard and mouse changes, then the gamepads'; read
-  platform's window state; fold into `State` under its write lock; publish the
-  events in the order the changes arrived.
+  wants no input leaves it out. gogpu binds the keyboard and mouse always, so a
+  kernel that lists gogpu lists input all the same.
+- **One run:**
+  1. collect the keyboard and mouse changes, then the gamepads';
+  2. bring `State` in step with platform's window state and with
+     `HiddenPointers`, under its write lock: release the keys held when the
+     focused window is gone, forget and track the pointers of windows gone and
+     new, put each pointer where the pump moved its cursor, hide and show;
+  3. fold the changes in the order they arrived;
+  4. publish the events of both, in that order.
+
+  So everything read from the window state comes before the run's changes, and
+  what they do counts from it.
+- **A plain task function over a private resource,** as platform's pump is: the
+  batch's buffers and the window that had the focus are kept in a resource of an
+  unexported type.
 - **Edges** are of the last run: `JustPressed` and `JustReleased` hold only for
   jobs scheduled after `ProcessInput` in the same publication.
 
@@ -57,22 +72,113 @@ The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
 - **Focus changes come from the keyboard and mouse socket,** among its changes
   and in the order they happened, so held keys are released at the right place
-  among the presses, as platform folds its input source's today. Folding them
+  among the presses; `Pump` reports them too, for platform. Folding them
   with the window changes, ahead of every key, would leave a key held when it
   went down in the run that lost the focus.
 - **The rest is read from platform's window state:** which windows exist, which
   has the focus, the effective cursor mode, and the cursor position the pump
   last applied, which moves that window's pointer without a motion.
-- **A change naming a window platform no longer knows is dropped,** where
-  platform panics today: the window may have closed between the two tasks. A
-  focus loss is the exception: it still releases the keys held.
+- **Every move of the cursor is seen,** one to the same position included:
+  platform answers the position with a count of the moves it has applied to the
+  window, and input follows the pointer there when the count is not the one it
+  last saw, before the run's changes. A game that moves the cursor to one point
+  in every frame reads each frame's motion from that point.
+- **A change naming a window platform no longer knows is dropped:** the window
+  may have closed between the two tasks. A focus loss is the exception: it still
+  releases the keys held.
 - **A focused window that goes away releases the keys held,** each with its
-  `KeyEvent`, as a focus loss does: the application may close it while a key is
-  down, and no focus loss follows.
-- **Releases on focus loss now follow `FocusEvent`,** which platform publishes
-  from its own task, where they came before it.
+  `KeyEvent` naming that window, as a focus loss does: the application may close
+  it while a key is down, and no focus loss follows.
+  - It is the window that had the focus at the run before, and the releases come
+    before any change of the run is folded. So when the window closes, the next
+    takes the focus and a key goes down there all in one run, that key stays
+    held. A window that closes by itself is no different.
+  - The next press of one is no repeat, since a repeat is a press of a key input
+    holds.
+- **What a focus loss or a window gone releases is the keyboard's and the
+  mouse's keys.** A gamepad's are released when no window has the focus, as
+  [Gamepads](#gamepads) says. (Every key is one of the former until gamepads are
+  built.)
+- **Releases on focus loss follow `FocusEvent`,** which platform publishes from
+  its own task, ahead of input's.
+
+## State and events
+
+From [Input: events, a state resource, or both, and the event types](https://github.com/dvoyni/cog/issues/640)
+and [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/644).
+
+- **Both.** `State` holds levels and the last run's edges; input events carry
+  every change in order. Gameplay polls; UI and text read events.
+- **Edges of the last run.** `JustPressed` and `JustReleased` say what went down
+  and up during the last `ProcessInput` run, so a tap pressed and released in
+  one run shows both. A repeat is no press; a release on focus loss is a
+  release. They are correct only for the jobs scheduled after `ProcessInput` in
+  the same publication: with several tracks and fixed-step catch-up, a job of
+  another track or of a beat that ran none sees the last run's edges again. Such
+  a reader folds `KeyEvent`s in its own handler instead.
+- **What is global and what is per window:** held keys and key labels are
+  global, since there is one keyboard; the pointer position and whether it is
+  inside are per window.
+- **The zero `Window` reads the only window** in the pointer getters, as it does
+  in platform's window state, and panics unless exactly one was known at the
+  last run.
+- **input folds; sources only report.** A `KeyboardMouseSocket` hands input a
+  batch of pointer-free changes each run, and input applies the rules once, for
+  every source. A change naming no `Key` panics.
+- **A kernel without the socket bound** reads no input.
+
+| Event | Carries |
+|---|---|
+| `KeyEvent` | the focused window, or the one under the pointer for a mouse button; key, pressed, repeat, modifiers, label; the pointer position for mouse buttons |
+| `TextEvent` | the focused window; one committed character |
+| `PointerMoveEvent` | the window under the pointer, or the one that captured it during a drag; final position and summed delta; at most one per run per window |
+| `ScrollEvent` | the window under the pointer; the amounts, and whether in lines or points |
+| `PointerEnterEvent`, `PointerLeaveEvent` | the window |
+| `LayoutChangedEvent` | no window: key labels were rebuilt |
 
 ## Keys
+
+From [Key codes and text input: physical keys, the layout and the IME](https://github.com/dvoyni/cog/issues/641).
+
+- **A `Key` names a physical position,** with US-layout names, as web `code`
+  and SDL scancodes do: `KeyW` is above `KeyS` on every keyboard. Keyboard
+  keys and mouse buttons share the one `Key` space, so a binding is a single
+  lookup. A `Key` prints as its name and parses back (`"KeyW"`).
+- **Key labels.** `State.Label(key) rune` gives the character the current layout
+  prints on a key, unshifted, or 0, and `KeyEvent.Label` the same value, so a
+  handler needs no lock. `ProcessInput` asks the socket for every keyboard key's
+  on its first run and at each layout change, which the socket reports as a
+  change naming no window; the OS layout APIs are bound to a thread. Mouse
+  buttons label 0. A key event takes its label at its place in the run.
+- **A repeat is a press of a keyboard key already held,** which input tells from
+  the keys it holds, the same for every source: a source reports the operating
+  system's repeats as presses. A mouse button does not repeat.
+- **Modifiers:** Shift, Control, Alt, Super, and the Caps Lock and Num Lock
+  states, as a bitmask. Left and right modifier keys are separate `Key`s;
+  AltGr is `KeyRightAlt` with no Control.
+- **Focus loss releases every held key** of the keyboard and mouse, so none
+  stays stuck after Alt-Tab: in `Key` order, carrying only the lock states for
+  modifiers, a mouse button's with the window's pointer position. A release of a
+  key not held is dropped, so every published release follows a published press.
+- **Text is not keys.** `TextEvent` carries one committed character, after the
+  layout, dead keys and the IME, in order with the key events, which no key's
+  label need match. The state holds no text. IME composition is out of scope.
+
+## The pointer
+
+- **Each window keeps its pointer:** its last position, in window space, and
+  whether it is inside. Entering sets both, from the position the enter carries;
+  leaving keeps the position. A window gone takes its pointer with it.
+- **Moves coalesce.** A run's moves in one window become one `PointerMoveEvent`,
+  in the place of the last, with the final position and the motions summed.
+  input takes each motion from the positions, from the last one the window saw;
+  the first move in a window the pointer did not enter has none.
+- **While platform's cursor is locked** in the window, the position stays and
+  the motion is the one the mouse reports.
+- **Scrolls** say whether they count lines or window-space points, and do not
+  coalesce.
+
+## Gamepad keys
 
 - **Gamepad buttons are `Key`s,** beside keyboard keys and mouse buttons, so a
   binding stays one lookup: `KeyGamepadSouth`, `East`, `West`, `North`,
@@ -125,7 +231,9 @@ A game takes the pointer out of play, as it does while a gamepad is played, so
 that nothing stays hovered under a pointer the player cannot see, and still
 learns that the mouse moved, to bring it back. v1 had this.
 
-- **The game writes `HiddenPointers`,** the windows whose pointer is hidden.
+- **The game writes `HiddenPointers`,** the windows whose pointer is hidden,
+  with `SetHidden(window, hidden)`; the next run applies it, and takes out the
+  windows that have closed.
 - **A hidden pointer is outside its window.** `IsPointerInside` answers false,
   hiding it publishes `PointerLeaveEvent`, and no pointer event follows while it
   is hidden. Shown again inside its window, it enters it with a
@@ -168,17 +276,17 @@ learns that the mouse moved, to bring it back. v1 had this.
   show their positions at once, and a button still held stays released until it
   is pressed again.
 
-## Names that move
+## Names that moved
 
-| In platform today | In input |
+| In platform before | In input |
 |---|---|
 | `InputSourceSocket` | `KeyboardMouseSocket` |
 | `InputState` | `State` |
 | `InputChange` | `Change`; platform's window seam gets `platform.WindowChange` |
 
 `Key`, `Modifiers`, `KeyEvent`, `TextEvent`, `PointerMoveEvent`, `ScrollEvent`,
-`PointerEnterEvent`, `PointerLeaveEvent` and `LayoutChangedEvent` move as they
-are. Windows, `FocusEvent`, `ResizeEvent` and the cursor stay in platform.
+`PointerEnterEvent`, `PointerLeaveEvent` and `LayoutChangedEvent` moved as they
+were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 
 ## Testing
 
@@ -187,11 +295,24 @@ are. Windows, `FocusEvent`, `ResizeEvent` and the cursor stay in platform.
   presses buttons and moves sticks.
 - **`plugins/input/headless.NewKeyboardMouse()`** answers a
   `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
-  types and scrolls. ui's test harness uses both
+  types, scrolls, and reports a window's gain or loss of the focus among its
+  keys with `SetFocused`. ui's test harness uses both
   ([ui: testing](https://github.com/dvoyni/cog/issues/990)).
+- **The focus of a test's windows** is `platform/headless`'s: a window takes it
+  as it opens, and `Windows.SetFocused` moves it. A test that changes the focus
+  under a key held tells both, as the operating system's implementation reports
+  each change twice.
+- **input's own tests** assert through `State` and the events alone, over a fake
+  of platform's and input's sockets, which reports the raw changes of each run,
+  and over the headless windows, keyboard and mouse.
 
 ## Out of scope
 
 - **Rumble:** later.
-- **IME composition** and **scripted input**, as platform's design has them.
+- **IME composition:** preedit text, its cursor and the candidate window's
+  position. Committed text works; composition returns as its own effort once
+  the gogpu fork implements it, beside `TextEvent`, which does not change.
+- **Scripted input:** a later plugin on the keyboard and mouse seam, an
+  MCP-driven one among them, beside gogpu's windows or the headless ones. It
+  binds `KeyboardMouseSocket` in gogpu's place.
 - **The clipboard:** later.

@@ -50,6 +50,10 @@ type windowStateEntry struct {
 	focused         bool
 	// cursorMode is the effective cursor mode.
 	cursorMode CursorMode
+	// cursorPosition is where the cursor was last moved, and cursorMoveCount
+	// how many times it was.
+	cursorPosition  Point
+	cursorMoveCount uint64
 }
 
 // Open adds entry to the request and answers its Window at once. The window
@@ -139,9 +143,10 @@ func (m *WindowManager) SetCursorMode(window Window, mode CursorMode) bool {
 
 // SetCursorPosition moves window's cursor to position, in window space, on the
 // next ProcessEvents run, and answers false if window names no entry. Several
-// set before one run collapse to the last. The move produces no
-// PointerMoveEvent; the input state's pointer position becomes position. The
-// run drops it while the requested cursor mode is CursorModeLocked.
+// set before one run collapse to the last. The user did not make the move, so
+// input publishes no pointer move for it; its pointer position becomes
+// position. The run drops it while the requested cursor mode is
+// CursorModeLocked.
 func (m *WindowManager) SetCursorPosition(window Window, position Point) bool {
 	index := m.findEntry(window)
 	if index < 0 {
@@ -191,6 +196,24 @@ func (m *WindowManager) IsFocused(window Window) bool { return m.state(window).f
 // re-applies the requested mode when the focus returns.
 func (m *WindowManager) EffectiveCursorMode(window Window) CursorMode {
 	return m.state(window).cursorMode
+}
+
+// AppliedCursorPosition answers the position in window space ProcessEvents
+// last moved window's cursor to, as SetCursorPosition asked, and how many
+// times it has moved it, zero before the first. The count tells a reader of a
+// move since it last looked, even one to the same position.
+func (m *WindowManager) AppliedCursorPosition(window Window) (position Point, moveCount uint64) {
+	state := m.state(window)
+	return state.cursorPosition, state.cursorMoveCount
+}
+
+// AppendWindows appends every window the window state knows to windows, in
+// the order they were opened, and answers it.
+func (m *WindowManager) AppendWindows(windows []Window) []Window {
+	for _, state := range m.states {
+		windows = append(windows, state.window)
+	}
+	return windows
 }
 
 // edit changes window's entry through change, and answers false, changing
@@ -249,6 +272,15 @@ func (m *WindowManager) findState(window Window) int {
 // addState makes window known to the state, not open yet.
 func (m *WindowManager) addState(window Window) {
 	m.states = append(m.states, windowStateEntry{window: window})
+}
+
+// noteCursorMove notes in the state that window's cursor was moved to
+// position.
+func (m *WindowManager) noteCursorMove(window Window, position Point) {
+	if index := m.findState(window); index >= 0 {
+		m.states[index].cursorPosition = position
+		m.states[index].cursorMoveCount++
+	}
 }
 
 // removeState forgets window in the state.
