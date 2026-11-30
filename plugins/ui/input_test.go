@@ -19,9 +19,14 @@ type interaction = ui.Interaction[gameID]
 
 // clickAt has the player click at (x, y) of window, by the left button.
 func clickAt(h *uitest.Harness[gameID], window platform.Window, x, y float32) {
+	pressAt(h, window, x, y)
+	h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+}
+
+// pressAt has the player press the left button at (x, y) of window.
+func pressAt(h *uitest.Harness[gameID], window platform.Window, x, y float32) {
 	h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: y})
 	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
-	h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
 }
 
 // findClicked answers the IDs the last update told clicks of, in their order.
@@ -410,17 +415,23 @@ func (w lockableWindows) EffectiveCursorMode(window platform.Window) platform.Cu
 	return w.WindowsSocket.EffectiveCursorMode(window)
 }
 
+// makeLockingPlugin answers a plugin that locks the cursors of the windows while isLocked is
+// set.
+func makeLockingPlugin(isLocked *bool) kernel.Plugin {
+	return testPlugin{name: "locking", init: func(configurator *kernel.Configurator) {
+		configurator.WrapSocket(func(windows platform.WindowsSocket) platform.WindowsSocket {
+			return lockableWindows{WindowsSocket: windows, isLocked: isLocked}
+		})
+	}}
+}
+
 func TestAWindowWithALockedCursorGivesUINoPointer(t *testing.T) {
 	var window platform.Window
 	isLocked := false
 	isTaken := false
 	h := uitest.NewHarness[gameID](t)
 	h.Spawn(nil, nil, nil,
-		testPlugin{name: "locking", init: func(configurator *kernel.Configurator) {
-			configurator.WrapSocket(func(windows platform.WindowsSocket) platform.WindowsSocket {
-				return lockableWindows{WindowsSocket: windows, isLocked: &isLocked}
-			})
-		}},
+		makeLockingPlugin(&isLocked),
 		makeReadingPlugin(func(interactions interactions) { isTaken = interactions.IsPointerTaken(window) }),
 	)
 	window = h.OpenWindow(windowSize)
@@ -444,17 +455,13 @@ func TestAWindowWithALockedCursorGivesUINoPointer(t *testing.T) {
 	expectClicked(t, h, window, 5, 5, 1)
 }
 
-// A window that closes takes with it the button held in it, which the system then
+// A window that closes cancels the hold of the button held in it, which the system then
 // releases.
 func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 	var window platform.Window
 	isClosing := false
 	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil, makeManagerPlugin(func(manager *platform.WindowManager) {
-		if isClosing {
-			manager.Close(window)
-		}
-	}))
+	h.Spawn(nil, nil, nil, makeClosingPlugin(&window, &isClosing))
 	h.OpenWindow(windowSize)
 	// The one opened last has the focus, which its end loses.
 	window = h.OpenWindow(windowSize)
@@ -463,8 +470,7 @@ func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 		tree.Add(0, declarePanel(tree, red, 20, 20).ID(1))
 	})
 	h.Step()
-	h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
-	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+	pressAt(h, window, 5, 5)
 	h.Step()
 	if told := lastInteractions(h); len(told) != 1 {
 		t.Fatalf("told of %+v, want the press", told)
@@ -472,9 +478,13 @@ func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 
 	isClosing = true
 	h.Step()
-	for range 3 {
-		// The window is gone by the update after.
-		isClosing = false
+	isClosing = false
+	// The window is gone by the update after.
+	h.Step()
+	if told := lastInteractions(h); len(told) != 1 || told[0].Kind != ui.InteractionCancel {
+		t.Errorf("told of %+v, want a cancel", told)
+	}
+	for range 2 {
 		h.Step()
 		if told := lastInteractions(h); len(told) != 0 {
 			t.Errorf("told of %+v, want nothing", told)

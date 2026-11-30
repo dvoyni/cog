@@ -81,7 +81,9 @@ type randomElement struct {
 	removedStates ui.VisualStateFlags
 	// ignoresHitTest is whether it lets the pointer through.
 	ignoresHitTest bool
-	wraps          bool
+	// cursor is the pointer's shape over it, where it was given one.
+	cursor m.Maybe[ui.CursorShape]
+	wraps  bool
 	// mayNotShrink is whether a visual, a minimum or its weight may keep it, along
 	// each axis, from shrinking to its padding.
 	mayNotShrink [2]bool
@@ -356,6 +358,14 @@ func (random *randomTree) declareElement(depth int) element {
 	if random.drawChance(6) {
 		random.elements[index].ignoresHitTest = true
 		declared.IgnoreHitTest()
+	}
+	if random.drawChance(6) {
+		declared.Draggable()
+	}
+	if random.drawChance(4) {
+		shape := ui.CursorShape(random.random.IntN(int(ui.CursorShapeWait) + 1))
+		random.elements[index].cursor = m.Some(shape)
+		declared.Cursor(shape)
 	}
 	if !random.isLoose {
 		random.setSizes(declared, index)

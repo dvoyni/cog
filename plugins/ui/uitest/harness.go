@@ -48,6 +48,8 @@ type Harness[ID comparable] struct {
 	// next Step.
 	keyboardMouse *headless.KeyboardMouse
 	gamepads      *headless.Gamepads
+	// dragWindow is the window a drag begun by Drag or DragOnto is on in, zero for none.
+	dragWindow platform.Window
 	// keepingNothing is set by RecordNothing, when no update's interactions are kept.
 	keepingNothing bool
 	// mutex guards declare, the function Declare gave last, which the declaring
@@ -55,7 +57,7 @@ type Harness[ID comparable] struct {
 	// interactions, each update's, which the keeping task adds to.
 	mutex        sync.Mutex
 	declare      func(tree ui.Tree[ID])
-	read         func(interactions ui.Interactions[ID])
+	read         func(interactions ui.Interactions[ID], manager *platform.WindowManager)
 	interactions [][]ui.Interaction[ID]
 	// expectedReports are the kinds ExpectReport named, and reports every
 	// ui.Report the harness checked; only the test's goroutine, which checks what
@@ -118,6 +120,58 @@ func (h *Harness[ID]) Click(id ID) {
 	h.keyboardMouse.ReleaseKey(window, input.KeyMouseLeft)
 }
 
+// Drag has the player move the pointer to the middle of the element with id, press the left
+// button there and, holding it, move the pointer by movement, in the window's points, all in
+// the update of the next Step. The drag is on until Drop, the pointer moving by
+// KeyboardMouse meanwhile. It fails the test at once where Click would.
+func (h *Harness[ID]) Drag(id ID, movement platform.Point) {
+	h.t.Helper()
+	window, position := h.requirePointerPlace(id)
+	h.startDrag(window, position, platform.Point{X: position.X + movement.X, Y: position.Y + movement.Y})
+}
+
+// DragOnto does what Drag does, moving the pointer to the middle of the element with
+// targetID, in the same window, and fails the test where Click of either would.
+func (h *Harness[ID]) DragOnto(id, targetID ID) {
+	h.t.Helper()
+	window, position := h.requirePointerPlace(id)
+	targetWindow, targetPosition := h.requirePointerPlace(targetID)
+	if targetWindow != window {
+		h.t.Fatalf("uitest: the elements with ID %v and %v are in different windows", id, targetID)
+	}
+	h.startDrag(window, position, targetPosition)
+}
+
+// Drop has the player release the left button where the pointer is, in the update of the
+// next Step. It fails the test where no Drag or DragOnto came before it.
+func (h *Harness[ID]) Drop() {
+	h.t.Helper()
+	if h.dragWindow == (platform.Window{}) {
+		h.t.Fatal("uitest: a drop with nothing dragged")
+	}
+	h.keyboardMouse.ReleaseKey(h.dragWindow, input.KeyMouseLeft)
+	h.dragWindow = platform.Window{}
+}
+
+// SetFocused gives window the focus, or takes it away, leaving none focused, in the update
+// of the next Step: for its keyboard and mouse, whose held keys a loss releases, as for
+// platform.
+func (h *Harness[ID]) SetFocused(window platform.Window, focused bool) {
+	h.t.Helper()
+	h.Harness.SetFocused(window, focused)
+	h.keyboardMouse.SetFocused(window, focused)
+}
+
+// CursorShape answers the shape asked for window's cursor, by ui or by the game, as the last
+// Step left it.
+func (h *Harness[ID]) CursorShape(window platform.Window) (shape platform.CursorShape) {
+	h.t.Helper()
+	h.readInteractions(func(_ ui.Interactions[ID], manager *platform.WindowManager) {
+		shape, _ = manager.RequestedCursorShape(window)
+	})
+	return shape
+}
+
 // Interactions answers the interactions of every update so far, as the game reacting in
 // it read them. After RecordNothing, it answers none.
 func (h *Harness[ID]) Interactions() [][]ui.Interaction[ID] {
@@ -139,7 +193,7 @@ func (h *Harness[ID]) RecordNothing() {
 // its screen's units, and whether there is one, as ui.Interactions.Rect does.
 func (h *Harness[ID]) Rect(id ID) (rect m.Rect, found bool) {
 	h.t.Helper()
-	h.readInteractions(func(interactions ui.Interactions[ID]) {
+	h.readInteractions(func(interactions ui.Interactions[ID], _ *platform.WindowManager) {
 		rect, found = interactions.Rect(id)
 	})
 	return rect, found
@@ -157,6 +211,14 @@ func (h *Harness[ID]) Reports() []ui.Report {
 	return slices.Clone(h.reports)
 }
 
+// startDrag has the player press the left button at position of window and move to end.
+func (h *Harness[ID]) startDrag(window platform.Window, position, end platform.Point) {
+	h.keyboardMouse.MovePointer(window, position)
+	h.keyboardMouse.PressKey(window, input.KeyMouseLeft)
+	h.keyboardMouse.MovePointer(window, end)
+	h.dragWindow = window
+}
+
 // requirePointerPlace answers the window and the point of it a pointer is at in the
 // middle of the element with id, failing the test where it would not be on that.
 func (h *Harness[ID]) requirePointerPlace(id ID) (platform.Window, platform.Point) {
@@ -172,7 +234,7 @@ func (h *Harness[ID]) requirePointerPlace(id ID) (platform.Window, platform.Poin
 // there would not be on the element with id.
 func (h *Harness[ID]) findPointerPlace(id ID) (window platform.Window, position platform.Point, err error) {
 	h.t.Helper()
-	h.readInteractions(func(interactions ui.Interactions[ID]) {
+	h.readInteractions(func(interactions ui.Interactions[ID], _ *platform.WindowManager) {
 		if _, found := interactions.Rect(id); !found {
 			err = fmt.Errorf("no element with ID %v has been laid out", id)
 			return
@@ -198,9 +260,9 @@ func (h *Harness[ID]) findPointerPlace(id ID) (window platform.Window, position 
 	return window, position, err
 }
 
-// readInteractions has the harness's reading task call read with Interactions
-// between two beats, and returns once it has.
-func (h *Harness[ID]) readInteractions(read func(interactions ui.Interactions[ID])) {
+// readInteractions has the harness's reading task call read with Interactions and the
+// windows between two beats, and returns once it has.
+func (h *Harness[ID]) readInteractions(read func(interactions ui.Interactions[ID], manager *platform.WindowManager)) {
 	h.t.Helper()
 	h.mutex.Lock()
 	h.read = read

@@ -17,7 +17,7 @@
 // frame beside it.
 //
 // The harness is rendertest's, whose calls it keeps: its Frames reads back what
-// reached render, and AddTrack, OpenWindow, RecordNothing and
+// reached render, and AddTrack, OpenWindow, SetFocused, RecordNothing and
 // UseSoftwareAdapter work as they do there. A test package with pixel tests
 // runs its tests through RunMain, as rendertest's do. LoseDevice loses the
 // device and recovers it as it does there, stepping its beats as the embedded

@@ -20,6 +20,8 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Materials](#materials)
 - [States](#states)
 - [Pressing and clicking](#pressing-and-clicking)
+- [Dragging](#dragging)
+- [The cursor](#the-cursor)
 - [Where an element is](#where-an-element-is)
 - [Reports](#reports)
 - [Testing with uitest](#testing-with-uitest)
@@ -147,6 +149,10 @@ var uiConfig = map[kernel.PluginName]any{
 		TreeElements: 4096,
 		// Places and sizes are not made whole framebuffer pixels.
 		FloatingPointPosition: true,
+		// A drag starts 8 window points from its press; zero means 4.
+		DragThreshold: 8,
+		// Two clicks within 300 ms are a double click; zero means 500 ms.
+		DoubleClickTime: 300 * time.Millisecond,
 	},
 }
 ```
@@ -165,7 +171,7 @@ asks about it.
         │      everything joined to it ends
         ├─ DeclareEvent ── tasks declare into trees of their own, beside each other
         │      everything joined to it ends
-        └─ layout
+        └─ layout, and the cursor's shape
 
  canvas.FrameEvent ── the trees last laid out are drawn, however often it comes
 ```
@@ -553,6 +559,74 @@ tree on a texture takes none. One outside its window, hidden through
 `ProcessInput` is the application's to run. The track that runs ui's update runs it first, as
 [input's guide](../../input/README.md) says, or a click shows an update later.
 
+## Dragging
+
+`Draggable` has a held element dragged, by any button, once the pointer is more than
+`Config.DragThreshold` from where it was pressed, 4 points unless it is set. A game that
+moves something by its drag adds the movement up:
+
+```go
+const mapID GameID = 4
+
+// Map is the game's own.
+type Map struct {
+	Offset m.Vec2
+}
+
+func reactToMap(interactions ui.Interactions[GameID], state *Map) {
+	for _, interaction := range interactions.All() {
+		if interaction.ID != mapID || interaction.Button != ui.ButtonLeft {
+			continue
+		}
+		switch interaction.Kind {
+		case ui.InteractionDrag, ui.InteractionDragEnd:
+			state.Offset = state.Offset.Add(interaction.Movement)
+		}
+	}
+}
+
+func declareMap(tree ui.Tree[GameID], state *Map, picture canvas.Image) {
+	tree.Add(layerMenu, tree.Image(ui.SpriteParams{Image: picture}).ID(mapID).Draggable().
+		Left(state.Offset.X).Top(state.Offset.Y))
+}
+```
+
+| Kind | When |
+|---|---|
+| `InteractionDragStart` | the drag begins; its movement is zero |
+| `InteractionDrag` | every update that ends with the drag on, the first with all since the press |
+| `InteractionDragEnd` | the release, with the movement since the last of these |
+| `InteractionUp` | after it, and no click |
+| `InteractionCancel` | in place of the two: the hold was lost |
+
+- Each of the first three carries `PressPosition`, `Movement` and `DropTarget`, the ID of
+  the target under the pointer, in the units of the screen. A press on something inside with
+  an ID of its own drags nothing.
+- What is dragged and declared under the pointer is the target there itself, unless it
+  ignores hit tests. A disabled element is a drop target too, so a game that minds checks.
+- A drag goes on though its element is not declared again, with the last rectangle it had.
+- **A hold may end with no release,** and then ends with `InteractionCancel`: a window lost
+  the focus or closed, its cursor was locked, or the element was disabled. A game that began
+  something on `InteractionDown` or `InteractionDragStart` ends it there too.
+- `InteractionDoubleClick` comes after the second `InteractionClick` of two, pressed within
+  `Config.DoubleClickTime`, half a second unless it is set.
+
+## The cursor
+
+`Cursor` gives the cursor a shape over an element and over what is inside it, whether it has
+an ID or not:
+
+```go
+func declareEdge(tree ui.Tree[GameID], edgeID GameID) ui.Element[GameID] {
+	return tree.NewElement().ID(edgeID).Width(6).Draggable().Cursor(ui.CursorShapeResizeEastWest)
+}
+```
+
+While an element holds a button, the shape is its own, wherever the pointer is. Once no
+element gives one, ui puts back the shape the game last asked for with platform's
+`SetCursorShape`. What the game asks for meanwhile shows then, unless it is the very shape
+ui shows, which ui cannot tell from its own.
+
 ## Where an element is
 
 `ui.Interactions` is a resource of reads, and answers where an element was laid out last,
@@ -604,7 +678,9 @@ func TestTheMenuIsCentred(t *testing.T) {
 What the player does waits for the next `Step`. `Click` clicks an element by its ID, and
 fails the test where something else would get the click: a panel over it, or nothing, where
 its middle is cut away. `KeyboardMouse` is the rest of what a keyboard and mouse do, and
-`Interactions` what each update's game was told:
+`Interactions` what each update's game was told. `Drag` and `DragOnto` press an element and
+move the pointer, and the drag is on until `Drop`; `SetFocused` takes the window's focus
+away; and `CursorShape` answers the cursor's shape:
 
 ```go
 func TestStartIsClicked(t *testing.T) {
@@ -619,6 +695,28 @@ func TestStartIsClicked(t *testing.T) {
 
 	if told := h.Interactions()[1]; len(told) != 3 || told[2].Kind != ui.InteractionClick {
 		t.Errorf("the click was told of as %+v", told)
+	}
+}
+```
+
+```go
+func TestTheMapIsDragged(t *testing.T) {
+	var state Map
+	h := uitest.NewHarness[GameID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 400, Height: 300})
+	h.Declare(func(tree ui.Tree[GameID]) {
+		tree.Add(0, tree.NewElement().ID(mapID).Width(100).Height(100).Draggable().Left(state.Offset.X))
+	})
+	h.Step()
+	h.Drag(mapID, platform.Point{X: 30})
+	h.Step()
+	h.Drop()
+
+	h.Step()
+
+	if told := h.Interactions()[2]; len(told) != 2 || told[0].Kind != ui.InteractionDragEnd {
+		t.Errorf("the drop was told of as %+v", told)
 	}
 }
 ```

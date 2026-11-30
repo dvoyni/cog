@@ -27,9 +27,11 @@ func reactOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent,
 	return event, ex.Join(in, ex.Schedule(reactTask, kernel.NoArg{}, event.Ready).Handle())
 }
 
-// react notes what the player did on the buttons screen.
-func react(_ *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ElementID]], state kernel.Write[*demoState]) kernel.NoResult {
-	state.Get().buttons.react(interactions.Get())
+// react notes what the player did on the screen shown.
+func react(_ *kernel.Kernel, _ kernel.NoArg, shown kernel.Read[*screen], interactions kernel.Read[ui.Interactions[ElementID]], state kernel.Write[*demoState]) kernel.NoResult {
+	if react := shown.Get().react; react != nil {
+		react(state.Get(), interactions.Get())
+	}
 	return kernel.NoResult{}
 }
 

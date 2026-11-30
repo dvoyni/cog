@@ -24,12 +24,14 @@ type Handlers struct {
 	// RecordFrame handles canvas.FrameEvent: it draws the trees last laid out.
 	RecordFrame kernel.Sub[canvas.FrameEvent]
 	// CollectKey, CollectPointerEnter and CollectPointerLeave handle input's KeyEvent,
-	// PointerEnterEvent and PointerLeaveEvent, and CollectWindowClose handles
-	// platform.WindowClosedEvent: they keep what each tells for the next update.
+	// PointerEnterEvent and PointerLeaveEvent, and CollectWindowClose and CollectFocus
+	// handle platform's WindowClosedEvent and FocusEvent: they keep what each tells for
+	// the next update.
 	CollectKey          kernel.Sub[input.KeyEvent]
 	CollectPointerEnter kernel.Sub[input.PointerEnterEvent]
 	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
 	CollectWindowClose  kernel.Sub[platform.WindowClosedEvent]
+	CollectFocus        kernel.Sub[platform.FocusEvent]
 }
 
 // Interactions is the resource of what the player did to the interface and of where it

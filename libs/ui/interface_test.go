@@ -3,6 +3,7 @@ package ui_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -17,7 +18,9 @@ type player struct {
 	window        windowID
 	events        []ui.InputEvent[windowID]
 	lockedWindows []windowID
-	interactions  []interaction
+	// timePassed is what every update takes.
+	timePassed   time.Duration
+	interactions []interaction
 }
 
 // newPlayer answers a player whose pointer is in the main window.
@@ -54,7 +57,7 @@ func (p *player) closeWindow() {
 // update applies what the player did since the last update to trees, and answers the
 // interactions, which the next update overwrites.
 func (p *player) update(trees ...placedTree) []interaction {
-	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows}
+	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows, TimePassed: p.timePassed}
 	p.interactions = p.state.ApplyInput(trees, input, p.interactions[:0])
 	p.events = p.events[:0]
 	return p.interactions
@@ -88,6 +91,15 @@ func placeBoxes(count int) placedTree {
 	return placeTreeOf(func(tree *tree) []element {
 		return []element{tree.Horizontal(declareBoxes(tree, count, 10, 10)...)}
 	})
+}
+
+// placeBoxesElsewhere answers what placeBoxes does in the other window, on a screen of its
+// own.
+func placeBoxesElsewhere(count int) placedTree {
+	placed := placeBoxes(count)
+	placed.Window = otherWindow
+	placed.Screen = 1
+	return placed
 }
 
 // makeInteraction answers the interaction of the left button on the box of placeBoxes
@@ -190,13 +202,17 @@ func TestTheButtonsAreNumberedAsV1s(t *testing.T) {
 	}
 }
 
-// A press whose release never came leaves its hold to the next press of the button.
+// A press whose release never came loses its hold to the next press of the button.
 func TestAButtonPressedAgainIsHeldWhereItWasPressedLast(t *testing.T) {
 	trees := placeBoxes(2)
 	player := newPlayer(t)
 	player.press(ui.ButtonLeft, 5, 5)
 	player.press(ui.ButtonLeft, 15, 5)
-	player.update(trees)
+	player.expect(player.update(trees),
+		makeInteraction(1, ui.InteractionDown, 5, 5),
+		makeInteraction(1, ui.InteractionCancel, 15, 5),
+		makeInteraction(2, ui.InteractionDown, 15, 5),
+	)
 
 	player.release(ui.ButtonLeft, 15, 5)
 
@@ -237,7 +253,8 @@ func TestAnElementIsDisabledAsItsVisualStatesSay(t *testing.T) {
 	player.expect(player.update(trees), makeInteraction(2, ui.InteractionDown, 15, 5))
 }
 
-// v1's TestCaptureReleasedAfterElementBecomesDisabled.
+// v1's TestCaptureReleasedAfterElementBecomesDisabled, whose hold is now lost before the
+// release.
 func TestAReleaseOverAHolderDisabledSinceIsNoClick(t *testing.T) {
 	player := newPlayer(t)
 	player.press(ui.ButtonLeft, 5, 5)
@@ -247,7 +264,7 @@ func TestAReleaseOverAHolderDisabledSinceIsNoClick(t *testing.T) {
 
 	player.expect(player.update(placeTreeOf(func(tree *tree) []element {
 		return []element{declareBox(tree, 1, 10, 10).State(ui.VisualStateFlagDisabled, 0)}
-	})), makeInteraction(1, ui.InteractionUp, 5, 5))
+	})), makeInteraction(1, ui.InteractionCancel, 5, 5))
 }
 
 func TestAHolderThatMovedIsToldOfWhereItIsNow(t *testing.T) {
@@ -368,9 +385,7 @@ func TestAWindowWhosePointerIsLockedGivesTheInterfaceNone(t *testing.T) {
 
 func TestEachWindowsPointerIsItsOwn(t *testing.T) {
 	onMain := placeBoxes(1)
-	onOther := placeBoxes(2)
-	onOther.Window = otherWindow
-	onOther.Screen = 1
+	onOther := placeBoxesElsewhere(2)
 	player := newPlayer(t)
 
 	player.moveTo(5, 5)
@@ -400,7 +415,7 @@ func TestAClosedWindowsPointerAndHoldsAreLetGoOf(t *testing.T) {
 	player.update(trees)
 
 	player.closeWindow()
-	player.expect(player.update(trees))
+	player.expect(player.update(trees), makeInteraction(1, ui.InteractionCancel, 5, 5))
 	player.expectTaken()
 
 	player.release(ui.ButtonLeft, 5, 5)

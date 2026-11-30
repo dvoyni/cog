@@ -70,6 +70,7 @@ func (s *declaringState[ID]) layOut(state *interfaceState[ID], manager *platform
 	s.laidOut.settleLayers(s.reporter)
 	s.laidOut.placeTrees()
 	state.SettleVisualStates(s.laidOut.placed)
+	s.laidOut.findCursorShapes(state, manager)
 	s.isLaidOut = true
 }
 

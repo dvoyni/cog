@@ -51,7 +51,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return fmt.Errorf("uidemo: no screen is named %q: there are %v", demoConfig.Screen, listScreenNames())
 	}
 	configurator.InitResource(&shown)
-	configurator.InitResource(&demoState{})
+	configurator.InitResource(&demoState{drags: makeDragsState()})
 	shaders, err := makeShaderFS()
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
-	reactTask := configurator.RegisterTask2(react)
+	reactTask := configurator.RegisterTask3(react)
 	declareTask := configurator.RegisterTask4(declare)
 	closeWindowTask := configurator.RegisterTask1(closeWindow)
 	supervisor := demoConfig.Supervisor

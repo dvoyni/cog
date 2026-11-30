@@ -16,7 +16,7 @@ type readEvent struct{}
 // harnessPlugin is the harness's own plugin, listed right after ui: it binds the
 // fake devices, pumps and processes input on each update before ui's handler of it,
 // and its tasks call the function Harness.Declare gave with their tree and the one
-// Harness.readInteractions gave with Interactions, and keep each update's interactions.
+// Harness.readInteractions gave with Interactions and the windows, and keep each update's interactions.
 type harnessPlugin[ID comparable] struct {
 	harness *Harness[ID]
 }
@@ -57,11 +57,11 @@ func (p harnessPlugin[ID]) Init(configurator *kernel.Configurator, _ any) error 
 		}
 		return kernel.NoResult{}
 	})
-	read := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ID]]) kernel.NoResult {
+	read := configurator.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ID]], manager kernel.Read[*platform.WindowManager]) kernel.NoResult {
 		p.harness.mutex.Lock()
 		read := p.harness.read
 		p.harness.mutex.Unlock()
-		read(interactions.Get())
+		read(interactions.Get(), manager.Get())
 		return kernel.NoResult{}
 	})
 	keep := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ID]]) kernel.NoResult {

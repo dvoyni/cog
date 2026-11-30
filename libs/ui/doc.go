@@ -126,6 +126,11 @@
 // around it that has an ID. A container that covers the screen takes it from everything
 // beneath, unless it ignores hit tests.
 //
+// A Draggable element held is dragged once the pointer has moved far enough, and told of in
+// every update until it is released. A hold that ends with no release, as where its window
+// loses the focus, ends with InteractionCancel. Cursor gives the pointer a shape over an
+// element and what is inside it, which FindCursorShape answers of trees just laid out.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Applying input to, declaring, laying out and drawing an unchanged screen allocates
@@ -136,5 +141,5 @@
 //
 //	log.Print(tree.Inspect(nil))
 //
-// So far the pointer is pressed and released alone: the rest of the design is not built.
+// So far the pointer presses, clicks and drags alone: the rest of the design is not built.
 package ui
