@@ -244,24 +244,24 @@ func newInspectionUser() *inspectionUser {
 
 // subscribe is the init of the plugin that does what it is told.
 func (u *inspectionUser) subscribe(configurator *kernel.Configurator) {
-	ask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[*inspector]) kernel.NoResult {
-		handle.Get().RequestInspection()
+	ask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, inspector inspector) kernel.NoResult {
+		inspector.RequestInspection()
 		return kernel.NoResult{}
 	})
 	askCanvas := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, assets canvas.Assets) kernel.NoResult {
 		assets.RequestInspection()
 		return kernel.NoResult{}
 	})
-	read := configurator.RegisterTask1(func(k *kernel.Kernel, event ui.InspectedEvent, handle kernel.Read[*inspector]) kernel.NoResult {
-		written, err := handle.Get().ReadInspection(event)
+	read := configurator.RegisterTask1(func(k *kernel.Kernel, event ui.InspectedEvent, inspector inspector) kernel.NoResult {
+		written, err := inspector.ReadInspection(event)
 		if err != nil {
 			k.Logger().LogErr(err)
 		}
 		u.delivered <- written
 		return kernel.NoResult{}
 	})
-	readLate := configurator.RegisterTask1(func(_ *kernel.Kernel, event ui.InspectedEvent, handle kernel.Read[*inspector]) kernel.NoResult {
-		_, err := handle.Get().ReadInspection(event)
+	readLate := configurator.RegisterTask1(func(_ *kernel.Kernel, event ui.InspectedEvent, inspector inspector) kernel.NoResult {
+		_, err := inspector.ReadInspection(event)
 		u.late <- err
 		return kernel.NoResult{}
 	})
@@ -303,7 +303,7 @@ func (u *inspectionUser) receive(t *testing.T) inspection {
 	}
 }
 
-// Updates are three frames apart here, so ui asks canvas as it draws.
+// Updates are three frames apart here, so no layout comes between the request and the frame.
 func TestAFrameIsInspectedWithNoUpdateBeforeIt(t *testing.T) {
 	user := newInspectionUser()
 	user.askInFrame = 4
@@ -317,9 +317,9 @@ func TestAFrameIsInspectedWithNoUpdateBeforeIt(t *testing.T) {
 		h.Step()
 	}
 
-	// ui had drawn frame 4 when it was asked, so it asks canvas in frame 5.
-	if written := user.receive(t); written.Beat.Tick != 6 || written.Canvas.Beat != written.Beat {
-		t.Errorf("ui inspected frame %d and canvas %d, want 6", written.Beat.Tick, written.Canvas.Beat.Tick)
+	// ui had drawn frame 4 when it was asked, and canvas is asked with it.
+	if written := user.receive(t); written.Beat.Tick != 5 || written.Canvas.Beat != written.Beat {
+		t.Errorf("ui inspected frame %d and canvas %d, want 5", written.Beat.Tick, written.Canvas.Beat.Tick)
 	}
 }
 
@@ -480,15 +480,60 @@ func TestAnInspectionShowsWhatIsDraggedAsItIsDragged(t *testing.T) {
 	}
 }
 
+// Every lock of an inspector's is a read that neither the update nor the frame writes.
+func TestAnInspectorHeldHoldsUpNeitherTheUpdateNorTheFrame(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	proceed := make(chan struct{})
+	gaveUp := make(chan struct{}, 1)
+	h := newHarness(t, testPlugin{name: "holder", init: func(configurator *kernel.Configurator) {
+		hold := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, inspector inspector) kernel.NoResult {
+			inspector.RequestInspection()
+			asked <- struct{}{}
+			select {
+			case <-proceed:
+			case <-time.After(rendertest.Timeout / 4):
+				gaveUp <- struct{}{}
+			}
+			return kernel.NoResult{}
+		})
+		// Not joined, so the update does not wait for it.
+		configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent) (ui.ReactEvent, kernel.JobHandle) {
+			if event.Tick == 2 {
+				ex.Schedule(hold, kernel.NoArg{})
+			}
+			return event, in
+		})
+	}})
+	width := float32(0)
+	h.Declare(func(tree tree) {
+		width++
+		tree.Add(0, declarePanel(tree, red, width, 10).ID(1))
+	})
+	h.Step()
+	h.Step()
+	<-asked
+
+	h.Step()
+
+	if len(gaveUp) > 0 {
+		t.Fatal("a step waited for a job holding an inspector")
+	}
+	close(proceed)
+	written := lastInspection(t, h)
+	if entries := findEntries(written, requireInspected(t, written, 1)); len(entries) != 1 || entries[0].Shape.Rect.Width != 3 {
+		t.Errorf("the third step drew %+v, want its own panel", entries)
+	}
+}
+
 func TestInspectionsAreAskedForAndReadWhileTheUpdateAndTheFrameRun(t *testing.T) {
 	var readCount, declareCount atomic.Int64
 	asker := testPlugin{name: "asker", init: func(configurator *kernel.Configurator) {
-		ask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[*inspector]) kernel.NoResult {
-			handle.Get().RequestInspection()
+		ask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, inspector inspector) kernel.NoResult {
+			inspector.RequestInspection()
 			return kernel.NoResult{}
 		})
-		read := configurator.RegisterTask1(func(k *kernel.Kernel, event ui.InspectedEvent, handle kernel.Read[*inspector]) kernel.NoResult {
-			written, err := handle.Get().ReadInspection(event)
+		read := configurator.RegisterTask1(func(k *kernel.Kernel, event ui.InspectedEvent, inspector inspector) kernel.NoResult {
+			written, err := inspector.ReadInspection(event)
 			switch {
 			case err != nil:
 				k.Logger().LogErr(err)

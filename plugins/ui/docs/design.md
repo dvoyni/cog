@@ -230,7 +230,7 @@ One handler on metronome's `UpdateEvent`, in turn:
 | `ui.Tree[ID]` | task parameter | One task's declared elements and its calls on ui's state. |
 | `ui.Interactions[ID]` | resource of reads | What happened, replaced each update, and where elements are. |
 | `ui.FocusKeys` | resource | Which keys and buttons navigate. |
-| `ui.Inspector[ID]` | resource | `RequestInspection` and `ReadInspection`. |
+| `ui.Inspector[ID]` | task parameter | `RequestInspection` and `ReadInspection`. |
 | `ui.ReactEvent`, `ui.DeclareEvent` | events | The two steps a game takes part in. |
 | `ui.InspectedEvent` | event | An inspection is ready. |
 
@@ -588,7 +588,7 @@ far to scroll and the time passed; the plugin makes them from input.
 
 [inspection](https://github.com/dvoyni/cog/issues/989)
 
-- `RequestInspection` asks. ui writes down the trees drawn in the next frame, asks canvas to inspect that same frame, and publishes `ui.InspectedEvent`, during whose jobs `ReadInspection` answers a `ui.Inspection[ID]` with canvas's beside it, which holds render's.
+- `Inspector.RequestInspection` asks. ui writes down the trees drawn in the next frame, asks canvas to inspect that same frame, and publishes `ui.InspectedEvent`, during whose jobs `ReadInspection` answers a `ui.Inspection[ID]` with canvas's beside it, which holds render's.
 - Each tree: camera, screen, window, pixels per unit, the update it was laid out in. Each element: rectangle, content box, clip, layer, draw order, active, visual state and type, ID, every declared property, the sizes the passes found, its rectangle in window points, its canvas entries, and a scroll area's position and content size. And ui's reports.
 - A Go value whose `String` writes an indented tree. `libs/ui` writes the tree's part; the plugin adds camera, window and canvas.
 - **The library's part** is `tree.Inspect(reports)`, which answers an `InspectedTree[ID, Material]`: the screen and its pixels per unit, the reports its caller hands it, and the elements in the tree's order in one flat list, each with its parent's index and its depth. The plugin adds to it by its own element type beside each, and writes each with the element's own `String`.
@@ -598,7 +598,8 @@ far to scroll and the time passed; the plugin makes them from input.
 - **An element neither a root nor inside one** is not written down.
 - The library writes a tree down only when asked to. All one not inspected costs is what a layout would otherwise let go of: the size the content asks for, the height a visual has at its width, and whether a weight was set.
 - A frame not inspected pays one check.
-- **`Inspector[ID]` is a resource locked for read alone,** guarded within, so asking holds up neither the update nor a frame, as canvas's and render's requests do not. A resource cannot ask canvas itself, so ui's own jobs do while a request is pending: the next layout, and each frame's drawing. The frame inspected is the first to begin after that. A request in an update so reaches that update's frame; one made while a frame is recorded reaches a later one, since render chooses the frame it inspects as it begins.
+- **`Inspector[ID]` is a task parameter,** as `canvas.Assets` and `render.Frame`, which canvas's and render's inspections are asked through, are. It holds a `canvas.Assets` and the read lock of a private state, guarded within, so every lock of it is a read, and asking holds up neither the update nor a frame, as canvas's and render's requests do not.
+- **`RequestInspection` asks canvas, which asks render, in the same call,** so the frame inspected is the first to begin after it. One asked for in an update may begin before that update is laid out and show the update before, which the tree's `Update` tells. A request may join one canvas answers with a frame ui had drawn before it was asked: ui, which did not write that frame down, then asks canvas again.
 - **One frame, three accounts:** while a request is pending ui writes down every frame it draws, and delivers the one canvas's `InspectedEvent` names, as canvas matches its own to render's. Choosing the frame at the request was weighed: canvas joins one already pending, of a frame ui may have drawn before it was asked.
 - **A tree not drawn is written down too,** with `IsVisible` false, and so is one whose elements lie on layers its camera does not take, since why nothing is on screen is what is asked first.
 - **An element's canvas entries** are one range of ui's command list, `InspectedEntryRange`: what `CommandList.NextEntry` answers as the element is placed and as the next one is. The library numbers what it draws, in `DrawnElement`'s `DrawOrder`, as it numbers what it writes down.

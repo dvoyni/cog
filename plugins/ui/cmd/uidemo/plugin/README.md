@@ -25,8 +25,8 @@ beside it made with `go generate`.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks` and
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;
   `input.KeyboardGamepad` and `ui.FocusKeys`, for write, to bind keys;
-  ui's, through `ui.Tree`, and `ui.Interactions`, for read; `ui.Inspector`, for read, to ask
-  for inspections and read them; and canvas's, through `canvas.Assets`, to make its
+  ui's, through `ui.Tree`, and through `ui.Inspector`, to ask for inspections and read them;
+  `ui.Interactions`, for read; and canvas's, through `canvas.Assets`, to make its
   materials.
 - **Events it publishes:** none.
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`),
