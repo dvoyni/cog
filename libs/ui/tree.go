@@ -453,6 +453,33 @@ func (tree *Tree[I, M, D, T]) DrawOrder(id I) (int, bool) {
 	return 0, false
 }
 
+// Inspect writes the tree down as it is: what each of its elements was declared as
+// and what the last LayOut made of it. reports are those its caller was handed, or
+// found itself, about the tree, which are written down with it as given.
+//
+// It allocates, and changes nothing of the tree, so a tree can be inspected as it is
+// drawn, after EndDeclaration too. What is set on an element after LayOut is written
+// down beside what that LayOut found without it.
+func (tree *Tree[I, M, D, T]) Inspect(reports []error) InspectedTree[I, T] {
+	inspected := InspectedTree[I, T]{
+		PixelsPerUnit:         tree.scale.pixelsPerUnit,
+		FloatingPointPosition: tree.scale.floatingPoint,
+		Elements:              make([]InspectedElement[I, T], 0, tree.declaredCount),
+		Reports:               slices.Clone(reports),
+	}
+	if tree.scale.pixelsPerUnit != 0 {
+		inspected.Screen = tree.scaleToUnits(m.Rect{Width: tree.screenSize[axisX], Height: tree.screenSize[axisY]})
+	}
+	drawOrders := make(map[*declaredElement[I, M, D, T]]int, len(tree.drawnElements))
+	for drawOrder, declared := range tree.drawnElements {
+		drawOrders[declared] = drawOrder
+	}
+	for _, root := range tree.roots {
+		inspected.addElement(root, -1, drawOrders)
+	}
+	return inspected
+}
+
 // find answers the first element in the tree that has id and was laid out, or
 // nil.
 func (tree *Tree[I, M, D, T]) find(id I) *declaredElement[I, M, D, T] {
