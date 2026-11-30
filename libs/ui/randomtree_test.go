@@ -417,6 +417,12 @@ func (random *randomTree) declareElement(depth int) element {
 		declared.Focusable()
 	}
 	if random.drawChance(6) {
+		declared.AdjustableX()
+	}
+	if random.drawChance(6) {
+		declared.AdjustableY()
+	}
+	if random.drawChance(6) {
 		declared.KeepFocusInside()
 	}
 	if random.drawChance(6) {

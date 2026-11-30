@@ -49,8 +49,10 @@ moves focus by gamepad, from
 [ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029), tells what
 to show a tooltip of, from
 [ui: the hover tracker and tooltips](https://github.com/dvoyni/cog/issues/1024),
-and presses, dismisses and keeps focus inside dialogs by gamepad, from
-[ui: pressing, dismissing and dialogs by gamepad](https://github.com/dvoyni/cog/issues/1030):
+presses, dismisses and keeps focus inside dialogs by gamepad, from
+[ui: pressing, dismissing and dialogs by gamepad](https://github.com/dvoyni/cog/issues/1030),
+and adjusts elements, scrolls around focus and shows tooltips on it, from
+[ui: adjustable elements, scrolling by stick, and tooltips on focus](https://github.com/dvoyni/cog/issues/1031):
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -255,7 +257,7 @@ Each `Config` field's zero value is its default.
 | `AlwaysShowFocus` | the focused look hides while the pointer is in use |
 | `FocusRepeatDelay` | 400 ms |
 | `FocusRepeatInterval` | 100 ms |
-| `StickThreshold` | 0.5 |
+| `StickThreshold` | 0.5, for a direction and for scrolling |
 | `StickScrollSpeed` | 800 points a second |
 | `CaretBlinkTime` | 530 ms |
 | `SteadyCaret` | the caret blinks |
@@ -480,7 +482,7 @@ Settled after a review of the design, before
 | `DragEnd` | a drag's release, followed by `Up` |
 | `Cancel` | a hold lost, in place of `Up` and `DragEnd` |
 | `FocusIn`, `FocusOut` | focus arriving and leaving |
-| `Adjust` | a direction an adjustable element took, with the direction |
+| `Adjust` | a direction an adjustable element took, with the direction, at its press and at each repeat |
 | `Dismiss` | cancel pressed inside an element that keeps focus |
 | `EditStart`, `Edit`, `Submit`, `EditEnd` | a text field's editing, `Edit` with the new text |
 
@@ -488,7 +490,7 @@ Settled after a review of the design, before
 - A kind of focus carries the pointer's position too, wherever that is. Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID; the first `Drag`, or the `DragEnd` where there was none, has all the movement since the press. A `Cancel` carries none of these. A kind no button caused carries `ButtonNone`.
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
-- `ui.Interactions[ID]` changes nothing when read: `All`, which answers a list, as ranging over a sequence an interface answers allocates, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
+- `ui.Interactions[ID]` changes nothing when read: `All`, which answers a list, as ranging over a sequence an interface answers allocates, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `FocusInUse()`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
 - **Where an element is.** `Rect(id)` answers the rectangle, in its screen's units, of the element with that ID in the last tree laid out, and whether there is one: the whole rectangle, even where clipped or scrolled away, and the first declared's where several share the ID: first in the order of the tree, as v1's declaration order was, a parent before its children, whatever order the calls that make them run in. In `ui.ReactEvent` and `ui.DeclareEvent` that tree is the last update's, so an element declared for the first time is found an update later. A game draws beside an element or flies something to it this way, never from a visual's `Draw`; an ID given for that alone goes with `IgnoreHitTest`.
 
 ### Scrolling
@@ -542,12 +544,17 @@ Settled after a review of the design, before
 - **`KeepFocusInside`:** navigation stays inside, focus moves to the first focusable element or the one marked `FocusFirst`, returns when it goes, and nested ones stack. It does not block the pointer. With nothing focusable inside, the element itself counts as focused, so cancel dismisses it. While it is declared a click outside takes no focus. Of two that appear at once the later declared is the innermost, and one with no ID is reported.
 - **Focus keepers,** as these are called, are told apart by ID, window by window, and one appears where the layout before had none of its ID there. The innermost is the one that appeared last; one inside another is further in, whenever the outer one appeared. Inside is inside: a keeper is not inside itself, focusable or not. While one is declared focus is always inside the innermost: an element inside that goes, or is declared outside, passes it to the nearest inside, and a keeper that counts as focused to the first inside as soon as there is one. It is given back to the nearest where what had it is gone, and one that goes from under another leaves focus there, which then gives it back to what had it before both. The game's `Focus` of an element outside, and its `ClearFocus`, say what has focus once the keeper goes, so a menu that asks for focus under a dialog takes none from it. A disabled keeper keeps focus and is not dismissed.
 - **Direction** goes by the laid-out rectangles, the nearest that way and preferably in line, with no wrapping; `FocusUp(id)`, `FocusDown`, `FocusLeft` and `FocusRight` name a neighbour. One is in line where its side faces the focused one's: it then starts and ends further that way, and the gap between them counts, or of two as near how far apart the middles are. Only where none is in line does one that lies wholly that way get focus, by the straight distance. A named neighbour that cannot be moved onto is as none, and an element that names itself keeps focus. **Next and previous** go in tree order, wrapping, through the trees in the order they are drawn.
-- **`AdjustableX`, `AdjustableY`:** while focused, directions on that axis report `Adjust`.
+- **`AdjustableX`, `AdjustableY`:** while focused, directions on that axis report `Adjust`, before any neighbour named for them. They do not make an element focusable. A disabled one takes none, and they move focus. A dialog that counts as focused takes them too.
 - **OK** acts as a left press and release on the focused element, and clicks only if it is released while the element still has focus. It is a hold of its own beside the pointer's left button: it never drags, gives the cursor no shape, takes no pointer, and is not lost as the cursor locks. Its interactions carry the pointer's position, and two soon after each other are a double click, wherever the pointer is. What a minimized window shows nothing of is not pressed. **Cancel** reports `Dismiss` to the innermost element keeping focus inside; outside any, it is the game's. Both act once for each press, and not for a keyboard key's repeats.
-- A click, by any button, moves focus only if something already has it, or onto a text field, and only onto the target itself. It is told of after the click. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`: in each window its own, hidden until they are first used there, and hidden again by a pointer button pressed or the pointer moving in the window. `HoverTracker` counts dwell on the focused element while it shows, and on the pointer's otherwise; under `AlwaysShowFocus`, on whichever was used last.
+- A click, by any button, moves focus only if something already has it, or onto a text field, and only onto the target itself. It is told of after the click. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`: in each window its own, hidden until they are first used there, and hidden again by a pointer button pressed or the pointer moving in the window. `HoverTracker` counts dwell on the focused element while it shows, and on the pointer's otherwise; under `AlwaysShowFocus`, on whichever was used last. A fallback is the pointer's, so the focused element goes before it too.
+- **Which was used last** is `Interactions.FocusInUse()`: the element with focus in the window navigation was used in last, and none once a pointer is moved or pressed, in any window. With one window that is while the focused look shows.
 - **Focus a click gave a text field goes back,** when its editing ends, to what had it before, nothing included, unless it has moved since or that element is gone. A field navigation reached keeps it.
 - **While the focused look is hidden,** the first direction, next, previous or OK only shows it, so the player moves and presses nothing unseen. Cancel and scrolling, by stick or by page, act at once.
 - Moving brings the new element into view. The right stick scrolls the area around the focus; page up and down move it by a box; a focusable scroll area with nothing focusable inside is scrolled by the directions until its end.
+- **Into view** is as `ScrollIntoView` brings it, for the player: a disabled area is not moved, nor does a glide of it go on. It is by the trees the input is applied to, and by where a glide or a coast that is on would end. A click and the game's `Focus` move nothing; a game that focuses what may be out of sight calls `ScrollIntoView` beside it.
+- **The area around the focus** is the innermost that can scroll along the axis, each axis on its own: the focused element or what it is in, with an ID, not disabled, and more content than shows. At its end it passes nothing on. The stick moves it at once, ending a glide and a coast of it along that axis, by how far it is pushed past `StickThreshold`, at its end `StickScrollSpeed`. What is pushed as the keyboard focus comes to a window scrolls nothing in it until it is pushed anew.
+- **A page** is the visible box's length, glided as a notch is, along Y, or along X where nothing around the focus scrolls along Y. Held, it repeats as a direction does.
+- **The directions** scroll a focused area by `ScrollStep`, as a notch does, where focus could move onto nothing inside it and it has somewhere to go from where it is headed. A dialog that counts as focused is scrolled so too.
 
 **Bindings** are in `ui.FocusKeys`, which the game may write at any time.
 
@@ -559,9 +566,10 @@ Settled after a review of the design, before
 | Scroll | right stick |
 | Next, previous, page up, page down | nothing |
 
-`FocusKeys` is an interface of reads, `Keys(action)`, `MoveStick()` and `Gamepad()`, and
-`ElevateFocusKeys` answers its writing side from a write handle: `SetKeys(action, keys...)`,
-`SetMoveStick(stick)` and `SetGamepad(gamepad)`. A stick is bound whole.
+`FocusKeys` is an interface of reads, `Keys(action)`, `MoveStick()`, `ScrollStick()` and
+`Gamepad()`, and `ElevateFocusKeys` answers its writing side from a write handle:
+`SetKeys(action, keys...)`, `SetMoveStick(stick)`, `SetScrollStick(stick)` and
+`SetGamepad(gamepad)`. A stick is bound whole.
 
 Any gamepad drives ui unless `FocusKeys` names one; a keyboard key bound directly does
 all the same. The lists hold single keys, no chords, and no mouse buttons. A held gamepad

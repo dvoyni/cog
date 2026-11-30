@@ -24,4 +24,5 @@ const (
 	InteractionFocusIn     = engine.InteractionFocusIn
 	InteractionFocusOut    = engine.InteractionFocusOut
 	InteractionDismiss     = engine.InteractionDismiss
+	InteractionAdjust      = engine.InteractionAdjust
 )

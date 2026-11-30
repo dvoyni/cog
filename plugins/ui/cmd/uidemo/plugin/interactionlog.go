@@ -23,6 +23,15 @@ var interactionNames = map[ui.InteractionKind]string{
 	ui.InteractionFocusIn:     "focus in",
 	ui.InteractionFocusOut:    "focus out",
 	ui.InteractionDismiss:     "dismiss",
+	ui.InteractionAdjust:      "adjust",
+}
+
+// directionNames are the names of the directions.
+var directionNames = map[ui.NavigationAction]string{
+	ui.NavigationUp:    "up",
+	ui.NavigationDown:  "down",
+	ui.NavigationLeft:  "left",
+	ui.NavigationRight: "right",
 }
 
 // maximumLoggedCount is how many interactions a log keeps.
@@ -66,6 +75,9 @@ func (l *interactionLog) declare(tree ui.Tree[ElementID], names map[ElementID]st
 			interactionNames[interaction.Kind], interaction.Button, interaction.Position.X, interaction.Position.Y)
 		if dropTarget, ok := interaction.DropTarget.Get(); ok {
 			text += ", over " + names[dropTarget]
+		}
+		if interaction.Kind == ui.InteractionAdjust {
+			text += ", " + directionNames[interaction.Direction]
 		}
 		told.Children(tree.Label(ui.TextParams{Text: text}))
 	}

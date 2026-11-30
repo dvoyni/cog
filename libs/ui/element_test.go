@@ -132,6 +132,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"FocusDown":       func(given element) { given.FocusDown(1) },
 		"FocusLeft":       func(given element) { given.FocusLeft(1) },
 		"FocusRight":      func(given element) { given.FocusRight(1) },
+		"AdjustableX":     func(given element) { given.AdjustableX() },
+		"AdjustableY":     func(given element) { given.AdjustableY() },
 		"KeepFocusInside": func(given element) { given.KeepFocusInside() },
 		"FocusFirst":      func(given element) { given.FocusFirst() },
 		"Columns":         func(given element) { given.Columns(1) },

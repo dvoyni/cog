@@ -38,7 +38,7 @@ func stepGlide(h *uitest.Harness[gameID]) {
 // expectScrolledTo fails t unless the last Step drew the area with id scrolled to want.
 func expectScrolledTo(t *testing.T, h *uitest.Harness[gameID], id gameID, want m.Vec2) {
 	t.Helper()
-	if position := findScrollPosition(t, h, id); position.Distance(want) > 0.001 {
+	if position := findScrollPosition(t, h, id); !(position.Distance(want) <= 0.001) {
 		t.Errorf("the area %d is at %v, want %v", id, position, want)
 	}
 }

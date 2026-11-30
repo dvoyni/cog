@@ -92,6 +92,9 @@ type InspectedDeclaration[I comparable, T any] struct {
 	FocusLeft  m.Maybe[I]
 	FocusRight m.Maybe[I]
 
+	AdjustableX bool
+	AdjustableY bool
+
 	KeepFocusInside bool
 	FocusFirst      bool
 }
@@ -161,6 +164,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		Draggable:           declared.isDraggable,
 
 		Focusable:       declared.isFocusable,
+		AdjustableX:     declared.isAdjustableAlong(axisX),
+		AdjustableY:     declared.isAdjustableAlong(axisY),
 		KeepFocusInside: declared.keepsFocusInside,
 		FocusFirst:      declared.isFocusedFirst,
 	}
@@ -254,6 +259,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addID("FocusDown", declaration.FocusDown)
 	calls.addID("FocusLeft", declaration.FocusLeft)
 	calls.addID("FocusRight", declaration.FocusRight)
+	calls.addFlag("AdjustableX", declaration.AdjustableX)
+	calls.addFlag("AdjustableY", declaration.AdjustableY)
 	calls.addFlag("KeepFocusInside", declaration.KeepFocusInside)
 	calls.addFlag("FocusFirst", declaration.FocusFirst)
 	return strings.Join(calls.texts, " ")

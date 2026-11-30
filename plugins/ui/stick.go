@@ -16,10 +16,14 @@ const (
 // isValid is whether the stick is one of the Sticks.
 func (stick Stick) isValid() bool { return stick <= StickRight }
 
-// axes answers the axes of the stick, which is not StickNone.
-func (stick Stick) axes() (x, y input.GamepadAxis) {
-	if stick == StickRight {
-		return input.GamepadAxisRightX, input.GamepadAxisRightY
+// read answers where state has the stick of gamepad, or of any for the zero one, along each axis,
+// at rest for StickNone.
+func (stick Stick) read(state *input.State, gamepad input.Gamepad) (x, y float32) {
+	switch stick {
+	case StickLeft:
+		return state.GamepadAxis(gamepad, input.GamepadAxisLeftX), state.GamepadAxis(gamepad, input.GamepadAxisLeftY)
+	case StickRight:
+		return state.GamepadAxis(gamepad, input.GamepadAxisRightX), state.GamepadAxis(gamepad, input.GamepadAxisRightY)
 	}
-	return input.GamepadAxisLeftX, input.GamepadAxisLeftY
+	return 0, 0
 }

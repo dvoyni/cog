@@ -109,8 +109,7 @@ func collectInput(_ *kernel.Kernel, event collectedEvent, queueHandle kernel.Wri
 // it laid out, and puts what that did into Interactions in place of what the last one's did.
 func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager], focusKeysHandle kernel.Read[FocusKeys]) kernel.NoResult {
 	manager := managerHandle.Get()
-	input := queueHandle.Get().takeInput(inputHandle.Get(), manager, focusKeysHandle.Get().(*focusKeys))
-	input.TimePassed = timePassed
+	input := queueHandle.Get().takeInput(inputHandle.Get(), manager, focusKeysHandle.Get().(*focusKeys), timePassed)
 	interactionsHandle.Get().(*interactions[ID]).applyInput(input, findWindow(platform.Window{}, manager))
 	return kernel.NoResult{}
 }

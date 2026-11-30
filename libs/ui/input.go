@@ -47,6 +47,9 @@ const (
 	// InputEventScroll is a wheel's or a touchpad's scroll by ScrollDelta, the pointer at
 	// Position.
 	InputEventScroll
+	// InputEventNavigationScroll is a scroll of what is around the window's focus by
+	// ScrollDelta, in the window's points, as a stick's is.
+	InputEventNavigationScroll
 )
 
 // InputEvent is one thing that happened in a window.

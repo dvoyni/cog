@@ -61,6 +61,9 @@ func (i *interactions[ID]) Focused(window platform.Window) (ID, bool) {
 	return i.state.Focused(window)
 }
 
+// FocusInUse answers the ID of the element that has focus, where navigation was used last.
+func (i *interactions[ID]) FocusInUse() (ID, bool) { return i.state.FocusInUse() }
+
 // Rect answers the rectangle of the first element with id in the trees last laid
 // out, and whether there is one.
 func (i *interactions[ID]) Rect(id ID) (m.Rect, bool) {

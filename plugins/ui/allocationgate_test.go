@@ -36,11 +36,12 @@ const gateGlidedListID gameID = 301
 // gateDraggedListID is the ID of a scroll area the gate drags the content of, above it.
 const gateDraggedListID gameID = 303
 
-// gateFocusedID is the ID of what focus moves to from the gate's button, and gateDialogID of
-// what keeps it inside, around both.
+// gateFocusedID is the ID of what focus moves to from the gate's button, gateFocusListID of the
+// scroll area that is in, and gateDialogID of what keeps focus inside, around both.
 const (
-	gateFocusedID gameID = 4
-	gateDialogID  gameID = 5
+	gateFocusedID   gameID = 4
+	gateDialogID    gameID = 5
+	gateFocusListID gameID = 6
 )
 
 // gateSpans are a label's, kept so that declaring it allocates nothing.
@@ -64,8 +65,8 @@ func declareGateLabels(tree tree) element {
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
 // game's own visual, panels and labels in states, a button that is asked to be focused and
-// what is dragged, each with a cursor, a panel focus moves to, scroll areas moved, glided and dragged,
-// and an element measured before it is added.
+// what is dragged, each with a cursor, an adjustable panel focus moves to in a scroll area,
+// scroll areas moved, glided and dragged, and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -109,7 +110,10 @@ func declareGateScreen(tree tree) {
 		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
 			FocusUp(gateFocusedID),
 		declarePanel(tree, red, 40, 20).ID(gateDraggedID).Right(0).Bottom(20).Draggable().Cursor(ui.CursorShapeMove),
-		declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0),
+		tree.Vertical(
+			tree.NewElement().Height(100),
+			declareStatePanel(tree).ID(gateFocusedID).Focusable().AdjustableX().Width(10).Height(10),
+		).ID(gateFocusListID).ScrollY().Height(20).Right(0).Top(0),
 		// With no ID it keeps nothing.
 		tree.NewElement().KeepFocusInside(),
 	).ID(gateDialogID).Fill().IgnoreHitTest().KeepFocusInside())
@@ -131,13 +135,15 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindFocusKeeperWithoutID)
 	var rect m.Rect
 	var tracker ui.HoverTracker[gameID]
-	var tooltipCount, fallbackCount int
-	var clickCount, dragCount, arrivalCount, interactionCount, focusCount, dismissCount int
+	var tooltipCount, fallbackCount, focusTooltipCount int
+	var clickCount, dragCount, arrivalCount, interactionCount, focusCount, dismissCount, adjustCount int
 	var isTaken bool
-	var scrollPosition, glidedPosition, draggedPosition m.Vec2
+	var scrollPosition, glidedPosition, draggedPosition, focusListPosition m.Vec2
 	var coastCount int
+	bind := func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationPageDown, input.KeyGamepadRightShoulder) }
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute, ScrollCoast: time.Minute},
 		makePicturePlugin(t),
+		makeFocusKeysPlugin(&bind),
 		makeDeclaringPlugin(
 			declareGateScreen,
 			func(tree tree) {
@@ -155,6 +161,10 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				if tracker.Hovered(gateButtonID) {
 					tooltipCount++
 					ui.WithFloating(anchor, declareGateTooltip(tree, sentence).TopRel(1).AlignX(ui.AlignCenter))
+				}
+				if tracker.Hovered(gateFocusedID) {
+					focusTooltipCount++
+					ui.WithFloating(anchor, declareGateTooltip(tree, sentence))
 				}
 				tree.Add(0, anchor)
 				if text, position := tracker.FallbackTooltip(); text != "" {
@@ -190,6 +200,10 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			if interactions.Clicked(gateFocusedID) && isDismissed {
 				dismissCount++
 			}
+			if adjust, isAdjusted := interactions.Has(gateFocusedID, ui.InteractionAdjust, ui.ButtonNone); isAdjusted && adjust.Direction == ui.NavigationRight {
+				adjustCount++
+			}
+			focusListPosition, _, _ = interactions.ScrollPosition(gateFocusListID)
 			glidedPosition, _, _ = interactions.ScrollPosition(gateGlidedListID)
 			earlierDraggedPosition := draggedPosition
 			draggedPosition, _, _ = interactions.ScrollPosition(gateDraggedListID)
@@ -204,7 +218,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	)
 	window := h.OpenWindow(windowSize)
 	slot := h.Gamepads().Connect(input.GamepadTypeXbox, "gamepad")
-	push := float32(0)
+	updateCount := 0
 	h.Step()
 	button, _ := h.Rect(gateButtonID)
 	dragged, _ := h.Rect(gateDraggedID)
@@ -213,20 +227,23 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	end := platform.Point(glided.Center())
 	nextEnd := platform.Point(button.Center())
 	update := func() {
-		// Focus moves up, to the panel, which is pressed and what is around it dismissed, with
-		// the stick pushed or let go of. Both holds are
+		// Focus moves up, to the panel, which is brought into view, adjusted, pressed, scrolled
+		// around by a page and dismissed from, with both sticks pushed, every other two updates,
+		// or let go of, so that focus is in use or the pointer. Both holds are
 		// lost with the focus. Then the button is clicked, pressed again and held, and what is
 		// dragged is dragged, every other time onto the button. The other times it is over the
 		// list that glides, which is scrolled by a notch and by points. Before the click, the
 		// press of a drag of content stops its coast, and its release sets off another.
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
-		for _, key := range [...]input.Key{input.KeyGamepadSouth, input.KeyGamepadEast} {
+		for _, key := range [...]input.Key{input.KeyGamepadDpadRight, input.KeyGamepadSouth, input.KeyGamepadRightShoulder, input.KeyGamepadEast} {
 			h.Gamepads().PressButton(slot, key)
 			h.Gamepads().ReleaseButton(slot, key)
 		}
-		push = 1 - push
+		push := float32(updateCount / 2 % 2)
+		updateCount++
 		h.Gamepads().MoveAxis(slot, input.GamepadAxisLeftX, push)
+		h.Gamepads().MoveAxis(slot, input.GamepadAxisRightY, -push)
 		h.SetFocused(window, false)
 		h.SetFocused(window, true)
 		pressAt(h, window, draggedList.Center().X, draggedList.Center().Y)
@@ -250,8 +267,10 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	arrivalCount = 0
 	focusCount = 0
 	dismissCount = 0
+	adjustCount = 0
 	tooltipCount = 0
 	fallbackCount = 0
+	focusTooltipCount = 0
 	coastCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
@@ -262,8 +281,12 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	if dismissCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates told of the panel clicked and what is around it dismissed, want each of %d", dismissCount, gateMeasuredStepCount+1)
 	}
-	if tooltipCount < gateMeasuredStepCount/2 || fallbackCount < gateMeasuredStepCount/2 {
-		t.Errorf("%d updates declared %d tooltips and %d of a fallback", gateMeasuredStepCount+1, tooltipCount, fallbackCount)
+	if adjustCount != gateMeasuredStepCount+1 || focusListPosition.Y == 0 {
+		t.Errorf("%d updates told of the panel adjusted, want each of %d, and the list it is in is at %v", adjustCount, gateMeasuredStepCount+1, focusListPosition)
+	}
+	const least = gateMeasuredStepCount / 5
+	if tooltipCount < least || fallbackCount < least || focusTooltipCount < least {
+		t.Errorf("%d updates declared %d tooltips, %d of a fallback and %d of what has focus", gateMeasuredStepCount+1, tooltipCount, fallbackCount, focusTooltipCount)
 	}
 	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || arrivalCount < gateMeasuredStepCount/2 || interactionCount == 0 || !isTaken {
 		t.Errorf("%d updates told of %d clicks, %d drags and %d arrivals, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, arrivalCount, isTaken)

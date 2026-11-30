@@ -12,9 +12,9 @@ through [canvas](../canvas). The layout engine under it is
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
-the wheel, by a drag and by the game, focus moves and is pressed by gamepad, dialogs keep it
-inside, and a drawn frame is inspected. Scrollbars, scrolling by a stick, adjustable elements
-and text fields are [designed](docs/design.md), not yet built.
+the wheel, by a drag, by a stick and by the game, focus moves and is pressed and adjusted by
+gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and text fields are
+[designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -39,8 +39,9 @@ and text fields are [designed](docs/design.md), not yet built.
   same update, and no tap between two updates is lost.
 - **Hovered by ID,** told of as the pointer arrives, stays and leaves, and looking so in the
   frame that shows it under the pointer, moved there or laid out there.
-- **Tooltips after a dwell,** one shown at once after another, for elements and for what the
-  game draws itself, none ever resizing what it hangs on.
+- **Tooltips after a dwell,** one shown at once after another, for elements under the pointer
+  or with focus, whichever was used last, and for what the game draws itself, none ever
+  resizing what it hangs on.
 - **Scroll areas.** Any element with an ID shows more than fits it, along either axis: it
   grows with its content up to a maximum and then scrolls, and the game moves it, brings what
   is in it into view and reads where it is.
@@ -56,6 +57,8 @@ and text fields are [designed](docs/design.md), not yet built.
   While nothing has focus the buttons are the game's. A keyboard plays as a gamepad.
 - **Pressed and dismissed by gamepad.** A gamepad's own OK clicks what has focus, told as the
   left button's click, and its cancel tells the innermost dialog.
+- **Adjusted and scrolled by gamepad.** A slider is told of the directions it takes for itself,
+  what focus moves onto is brought into view, and the right stick scrolls what is around it.
 - **Dialogs.** An element that keeps focus inside takes it as it appears, keeps navigation from
   wandering behind it, gives it back once it goes, and stacks.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
@@ -73,8 +76,8 @@ and text fields are [designed](docs/design.md), not yet built.
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
   **`Config`** is its part of the kernel's config: `TreeElements`,
   `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
-  `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval` and
-  `StickThreshold`.
+  `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval`,
+  `StickThreshold` and `StickScrollSpeed`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
@@ -96,16 +99,18 @@ and text fields are [designed](docs/design.md), not yet built.
   **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
-  `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused`, of where an element is,
-  `Rect`, and of where a scroll area is, `ScrollPosition`. An
+  `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused` and `FocusInUse`, of
+  where an element is, `Rect`, and of where a scroll area is, `ScrollPosition`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
 - **`HoverTracker[ID]`** is the game's own, fed `Interactions` and the time passed by
-  `Update`. It answers what the pointer has rested on for its `Dwell`, `Hovered`, or, of what
-  the game says it is on that is no element, by `SetFallbackTooltip`, `FallbackTooltip`.
-- **`FocusKeys`** is the resource of which keys and buttons move focus, press and dismiss, read by
-  `Keys`, `MoveStick` and `Gamepad`. **`ElevateFocusKeys`** answers its
-  **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick` and `SetGamepad`.
-  **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick moves focus.
+  `Update`. It answers what the pointer or focus has rested on for its `Dwell`, `Hovered`, or,
+  of what the game says the pointer is on that is no element, by `SetFallbackTooltip`,
+  `FallbackTooltip`.
+- **`FocusKeys`** is the resource of which keys, buttons and sticks move focus, press, scroll and
+  dismiss, read by `Keys`, `MoveStick`, `ScrollStick` and `Gamepad`. **`ElevateFocusKeys`**
+  answers its **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick`, `SetScrollStick` and
+  `SetGamepad`. **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick
+  moves focus or scrolls.
 - **`Inspector[ID]`** is the task parameter through which a frame is inspected:
   `RequestInspection` asks, and while the jobs of **`InspectedEvent`** run,
   `ReadInspection` answers the **`Inspection[ID]`**, of **`InspectedTree[ID]`** and

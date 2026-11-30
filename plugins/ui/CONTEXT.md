@@ -125,7 +125,7 @@ The pointer's being over a target that is not disabled, from its arriving until 
 _Avoid_: Mouse over, rollover
 
 **Dwell**:
-How long the pointer rests on something until its tooltip shows.
+How long the pointer, or focus, rests on something until its tooltip shows.
 _Avoid_: Delay, hover time
 
 **Fallback tooltip**:
@@ -167,6 +167,10 @@ _Avoid_: Abort, release
 **Focus**:
 The one element in a window that keys and gamepad buttons act on. It is not the window focus, which says which window the keys arrive in.
 _Avoid_: Selection, highlight
+
+**Focus in use**:
+Focus that the player used last, rather than a pointer.
+_Avoid_: Active focus, visible focus
 
 **Navigation**:
 Moving focus from one element to another with keys or a gamepad.

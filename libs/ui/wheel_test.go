@@ -35,14 +35,16 @@ func newWheelPlayer(t *testing.T, declare func(tree *tree)) *wheelPlayer {
 	return p
 }
 
-// update applies what the player did, timePassed after the last update, and declares and lays
-// out the screen anew. It answers the interactions but for those of hovering.
+// update applies what the player did, timePassed after the last update, declares and lays out
+// the screen anew, and settles focus in it. It answers the interactions but for those of
+// hovering.
 func (p *wheelPlayer) update(timePassed time.Duration) []interaction {
 	p.timePassed = timePassed
 	told := p.player.update(p.trees...)
 	p.tree.Reset()
 	p.declare(p.tree)
 	p.trees = updateBy(&p.positions, &p.state, p.tree)
+	p.settleFocus(nil, p.trees...)
 	return told
 }
 

@@ -37,13 +37,18 @@ func (state *scrollState[I]) setPosition(id I, position [2]float32) {
 	state.positions[id] = position
 }
 
-// moveBy ends the glide of the area with id along an axis where it is, and moves it on from
+// moveBy ends the glide or coast of the area with id along an axis where it is, and moves it on from
 // there by distance, within its start and furthest.
 func (state *scrollState[I]) moveBy(id I, axis axis, distance, furthest float32) {
+	state.moveTo(id, axis, m.Clamp(state.positions[id][axis]+distance, 0, furthest))
+}
+
+// moveTo ends the glide or coast of the area with id along an axis, and has it be at position there.
+func (state *scrollState[I]) moveTo(id I, axis axis, position float32) {
 	state.glides.stop(id, 1<<axis)
-	position := state.positions[id]
-	position[axis] = m.Clamp(position[axis]+distance, 0, furthest)
-	state.setPosition(id, position)
+	moved := state.positions[id]
+	moved[axis] = position
+	state.setPosition(id, moved)
 }
 
 // step has what glides and coasts do so for timePassed.

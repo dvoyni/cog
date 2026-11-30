@@ -2,7 +2,9 @@ package ui
 
 import (
 	"slices"
+	"time"
 
+	"github.com/dvoyni/cog/libs/m"
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -11,12 +13,17 @@ import (
 // navigationInput makes libs/ui's presses and releases of navigation actions from keys and
 // sticks, as FocusKeys binds them.
 type navigationInput struct {
-	// stickThreshold is how far a stick is pushed to count as a direction, and wasPushed
-	// whether it was that far at the last update, indexed by the direction.
+	// stickThreshold is how far a stick is pushed to count as a direction, and to scroll, and
+	// wasPushed whether it was that far at the last update, indexed by the direction.
 	stickThreshold float32
 	wasPushed      [NavigationRight + 1]bool
 	// presses are the keys and stick directions pressing an action now.
 	presses []navigationPress
+	// scrollSpeed is how far a stick at its end scrolls in a second, in the window's points,
+	// and scrolledWindow the window a stick pushed from here on scrolls in: the one that had
+	// the keyboard focus as it was last at rest, zero for none.
+	scrollSpeed    float32
+	scrolledWindow platform.Window
 }
 
 // appendKey appends to events what key's press or release is of the actions keys binds it
@@ -53,17 +60,13 @@ func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, key
 // appendLevels appends to events, behind the update's keys, what no event tells of: the
 // releases of what was pressed in a window that focused, the one with the keyboard focus,
 // zero for none, is not any more, and which presses nothing in that until it is pressed
-// anew; and the presses and releases of the directions of the stick keys binds, where state
-// has it. It answers it.
-func (n *navigationInput) appendLevels(events []inputEvent, state *input.State, keys *focusKeys, focused platform.Window) []inputEvent {
+// anew; and the presses and releases of the directions of the stick that moves focus, and
+// what the one that scrolls does in timePassed, as keys binds them and state has them. It
+// answers it.
+func (n *navigationInput) appendLevels(events []inputEvent, state *input.State, keys *focusKeys, focused platform.Window, timePassed time.Duration) []inputEvent {
 	events = n.appendReleases(events, func(press navigationPress) bool { return press.window != focused })
-	var pushes [NavigationRight + 1]float32
-	if keys.moveStick != StickNone {
-		axisX, axisY := keys.moveStick.axes()
-		x := state.GamepadAxis(keys.gamepad, axisX)
-		y := state.GamepadAxis(keys.gamepad, axisY)
-		pushes = [...]float32{NavigationUp: -y, NavigationDown: y, NavigationLeft: -x, NavigationRight: x}
-	}
+	x, y := keys.moveStick.read(state, keys.gamepad)
+	pushes := [...]float32{NavigationUp: -y, NavigationDown: y, NavigationLeft: -x, NavigationRight: x}
 	for action := NavigationUp; action <= NavigationRight; action++ {
 		isPushed := pushes[action] > n.stickThreshold
 		switch {
@@ -75,7 +78,40 @@ func (n *navigationInput) appendLevels(events []inputEvent, state *input.State, 
 		}
 		n.wasPushed[action] = isPushed
 	}
-	return events
+	return n.appendScroll(events, state, keys, focused, timePassed)
+}
+
+// appendScroll appends to events what the stick that scrolls does in focused in timePassed, and
+// answers it. One that was pushed as another window had the keyboard focus, or none, scrolls
+// nothing until it is pushed anew.
+func (n *navigationInput) appendScroll(events []inputEvent, state *input.State, keys *focusKeys, focused platform.Window, timePassed time.Duration) []inputEvent {
+	x, y := keys.scrollStick.read(state, keys.gamepad)
+	push := m.Vec2{X: n.findScrollPush(x), Y: n.findScrollPush(y)}
+	if push == (m.Vec2{}) {
+		n.scrolledWindow = focused
+		return events
+	}
+	if focused == (platform.Window{}) || n.scrolledWindow != focused {
+		n.scrolledWindow = platform.Window{}
+		return events
+	}
+	return append(events, inputEvent{
+		Kind:        engine.InputEventNavigationScroll,
+		Window:      focused,
+		ScrollDelta: push.MulS(n.scrollSpeed * float32(timePassed.Seconds())),
+	})
+}
+
+// findScrollPush answers how far a stick at value along an axis, 1 being its end, is pushed past
+// the threshold, as a share of the way from that to the end: zero at the threshold and below it.
+func (n *navigationInput) findScrollPush(value float32) float32 {
+	switch {
+	case value > n.stickThreshold:
+		return (value - n.stickThreshold) / (1 - n.stickThreshold)
+	case value < -n.stickThreshold:
+		return (value + n.stickThreshold) / (1 - n.stickThreshold)
+	}
+	return 0
 }
 
 // appendReleases appends to events the releases of the presses that isReleased is true of,

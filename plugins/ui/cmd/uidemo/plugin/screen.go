@@ -30,6 +30,7 @@ type demoState struct {
 	inspectedText string
 	focus         focusState
 	dialogs       dialogsState
+	settings      settingsState
 	// timePassed is the time from the update before to this one.
 	timePassed time.Duration
 }
@@ -65,6 +66,9 @@ var screens = []screen{
 	}},
 	{name: "dialogs", declare: declareDialogs, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.dialogs.react(interactions)
+	}},
+	{name: "settings", declare: declareSettings, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.settings.react(interactions, state.timePassed)
 	}},
 }
 

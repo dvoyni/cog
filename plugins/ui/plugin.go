@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
@@ -17,8 +18,11 @@ import (
 // PluginName is ui's plugin name.
 const PluginName kernel.PluginName = "ui"
 
-// defaultStickThreshold is what a Config.StickThreshold of zero stands for.
-const defaultStickThreshold = 0.5
+// The defaults are what a Config's StickThreshold and StickScrollSpeed of zero stand for.
+const (
+	defaultStickThreshold   = 0.5
+	defaultStickScrollSpeed = 800
+)
 
 // Config is ui's part of the kernel's config, under PluginName.
 type Config struct {
@@ -58,8 +62,12 @@ type Config struct {
 	FocusRepeatDelay    time.Duration
 	FocusRepeatInterval time.Duration
 	// StickThreshold is how far a stick is pushed, 1 being its end, to count as held in a
-	// direction, zero meaning 0.5. Below zero, above 1 and NaN it panics.
+	// direction, and to begin to scroll, zero meaning 0.5. Below zero, above 1 and NaN it
+	// panics.
 	StickThreshold float32
+	// StickScrollSpeed is how far the stick that scrolls does so in a second, pushed to its
+	// end, in the window's points, zero meaning 800. Below zero, infinite and NaN it panics.
+	StickScrollSpeed float32
 }
 
 // Plugin is ui: on each metronome.UpdateEvent it applies what the player did to the
@@ -91,6 +99,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	if !(uiConfig.StickThreshold >= 0 && uiConfig.StickThreshold <= 1) {
 		panic(fmt.Sprintf("ui: Config's StickThreshold is %v, not from 0 to 1", uiConfig.StickThreshold))
 	}
+	if !(uiConfig.StickScrollSpeed >= 0 && uiConfig.StickScrollSpeed <= math.MaxFloat32) {
+		panic(fmt.Sprintf("ui: Config's StickScrollSpeed is %v, not a finite number from 0 up", uiConfig.StickScrollSpeed))
+	}
 	installed := &interactions[ID]{}
 	installed.state.SetDragThreshold(uiConfig.DragThreshold)
 	installed.state.SetDoubleClickTime(uiConfig.DoubleClickTime)
@@ -110,7 +121,10 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource[Interactions[ID]](installed)
 	configurator.InitResource(&inspectionState[ID]{request: request})
 	configurator.InitResource[FocusKeys](newFocusKeys())
-	configurator.InitResource(&inputQueue{navigation: navigationInput{stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold)}})
+	configurator.InitResource(&inputQueue{navigation: navigationInput{
+		stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold),
+		scrollSpeed:    cmp.Or(uiConfig.StickScrollSpeed, defaultStickScrollSpeed),
+	}})
 	configurator.InitResource(&cursorShower{})
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask5(applyInput[ID])

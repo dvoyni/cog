@@ -206,6 +206,38 @@ Circle on a PlayStation one.
     there and return. The box lists a `cancel` and no `click`.
 16. Close the window. The command ends by itself within a second.
 
+## Settings
+
+The arrows are the d-pad here, I, J, K and L the right stick, and Page Up and Page Down the
+triggers. A gamepad, where there is one, does the same with its own.
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen settings`. At the left a
+   lighter box shows four blue settings whole, from `music: 8` to `brightness: 5`, each over a
+   bar, and most of a fifth. Under it another box shows the start of a text, and at the right a
+   box lists what happens.
+2. Press Right. `music` turns violet and stays at 8, and after just over half a second a tooltip
+   shows at its right.
+3. Press Right again: `music: 9`, its bar longer, and the box lists a `music: adjust` that ends
+   with `right`. Hold it: the value stays at 10 while the lines go on, ten a second. Press Left:
+   `music: 9`.
+4. Press Down. `effects` is violet, and its tooltip shows at once. Press Down until `speed` is
+   violet: each time the list glides just far enough to show the violet one whole.
+5. Press Down again, and again. `dead zone` is violet and whole, and then the text's box is
+   violet: the grey `rumble` is passed over.
+6. Press Down again and again. The text glides up a little each time, until its last line shows,
+   and then nothing happens, as nothing is below. Press Up until its first line is back, and once
+   more: `dead zone` is violet.
+7. Hold I. The list moves smoothly to its start, and `dead zone` goes out of sight. Hold K: it
+   moves back to its end. Press Page Up: it glides to its start. Press Up: `speed` is violet, and
+   whole.
+8. On a gamepad, push the right stick down a little past half of its way, and then to its end.
+   The list moves slowly, and then fast. Let it go: it stops. Without one, skip this.
+9. Press Up. `contrast` is violet and whole, with its tooltip. Move the pointer onto another
+   setting and leave it there. The violet goes, with that tooltip, and the other's shows. Press
+   Right: `contrast` is violet, with its tooltip, and the other's is gone, though the pointer is
+   on it still. Move the pointer a little there: it is back, and the violet gone.
+10. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Drags
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a
