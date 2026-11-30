@@ -100,7 +100,7 @@ scrolling by a drag or a stick, pressing what has focus and text fields are
   `Keys`, `MoveStick` and `Gamepad`. **`ElevateFocusKeys`** answers its
   **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick` and `SetGamepad`.
   **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick moves focus.
-- **`Inspector[ID]`** is the resource through which a frame is inspected:
+- **`Inspector[ID]`** is the task parameter through which a frame is inspected:
   `RequestInspection` asks, and while the jobs of **`InspectedEvent`** run,
   `ReadInspection` answers the **`Inspection[ID]`**, of **`InspectedTree[ID]`** and
   **`InspectedElement[ID]`**, which names its canvas entries by an
@@ -118,17 +118,19 @@ scrolling by a drag or a stick, pressing what has focus and text fields are
   `CollectFocus`, `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
   it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
-  input; `Inspector[ID]`, locked for read alone; a private state of
+  input; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
-  the player did since the last update; and one of the cursor shapes it shows.
+  the player did since the last update; one of the cursor shapes it shows; and one of the
+  inspection asked for, locked for read alone, by every task with an `Inspector` and by
+  drawing.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
   pointer and a gamepad's sticks are and whether Shift is held; `platform.WindowManager`,
   for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
-  locks these too, for read.
-- **Task parameters it offers:** `Tree[ID]`.
+  locks these too, for read, and one with an `Inspector` what `canvas.Assets` locks.
+- **Task parameters it offers:** `Tree[ID]` and `Inspector[ID]`.
 - **Tasks it offers:** none, so it has no `Tasks` resource.
 - **Events it publishes:** `ReactEvent` and then `DeclareEvent`, inside its handler of
   `metronome.UpdateEvent`; and `InspectedEvent`, once canvas has delivered its inspection of

@@ -130,9 +130,3 @@ type Interactions[ID comparable] interface {
 	// Rect, that scrolls.
 	ScrollPosition(id ID) (position, furthest m.Vec2, isDeclared bool)
 }
-
-// Inspector is the resource through which a frame is inspected, for an agent's tool or a
-// test: RequestInspection asks, and ReadInspection answers what InspectedEvent delivers.
-// Both work under its read lock, kernel.Read[*ui.Inspector[ID]], so tasks holding it run
-// together, and with ui's own drawing. ID is the game's, as NewPlugin was given it.
-type Inspector[ID comparable] = inspector[ID]

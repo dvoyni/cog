@@ -88,16 +88,16 @@ func (p harnessPlugin[ID]) Init(configurator *kernel.Configurator, _ any) error 
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readEvent) (readEvent, kernel.JobHandle) {
 		return event, ex.Schedule(read, kernel.NoArg{}, in).Handle()
 	})
-	requestInspection := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, inspector kernel.Read[*ui.Inspector[ID]]) kernel.NoResult {
-		inspector.Get().RequestInspection()
+	requestInspection := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, inspector ui.Inspector[ID]) kernel.NoResult {
+		inspector.RequestInspection()
 		return kernel.NoResult{}
 	})
-	readInspection := configurator.RegisterTask1(func(k *kernel.Kernel, event ui.InspectedEvent, inspector kernel.Read[*ui.Inspector[ID]]) kernel.NoResult {
+	readInspection := configurator.RegisterTask1(func(k *kernel.Kernel, event ui.InspectedEvent, inspector ui.Inspector[ID]) kernel.NoResult {
 		if p.harness.keepingNothing {
 			// A test's own plugin asked for it, and reads it.
 			return kernel.NoResult{}
 		}
-		inspection, err := inspector.Get().ReadInspection(event)
+		inspection, err := inspector.ReadInspection(event)
 		if err != nil {
 			p.harness.t.Errorf("uitest: %v", err)
 			return kernel.NoResult{}
