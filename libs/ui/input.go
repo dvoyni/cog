@@ -40,6 +40,10 @@ const (
 	// InputEventFocusLoss is the window's loss of the keys, with which everything held
 	// is lost, in other windows too: the buttons are released for all of them at once.
 	InputEventFocusLoss
+	// InputEventNavigationPress is a press of Action, and InputEventNavigationRelease its
+	// release. A press of one held presses it anew.
+	InputEventNavigationPress
+	InputEventNavigationRelease
 )
 
 // InputEvent is one thing that happened in a window.
@@ -51,4 +55,9 @@ type InputEvent[W comparable] struct {
 	Position m.Vec2
 	// Button is the one pressed or released.
 	Button PointerButton
+	// Action is the one pressed or released, and RepeatsItself whether a press of it comes
+	// again by itself while it is held, as the system's do of a key of the keyboard, so
+	// that the interface repeats none.
+	Action        NavigationAction
+	RepeatsItself bool
 }

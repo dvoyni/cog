@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"cmp"
+	"fmt"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
@@ -14,6 +16,9 @@ import (
 
 // PluginName is ui's plugin name.
 const PluginName kernel.PluginName = "ui"
+
+// defaultStickThreshold is what a Config.StickThreshold of zero stands for.
+const defaultStickThreshold = 0.5
 
 // Config is ui's part of the kernel's config, under PluginName.
 type Config struct {
@@ -31,6 +36,18 @@ type Config struct {
 	// DoubleClickTime is how long after the press of a click the press of another makes
 	// that one a double click, zero meaning 500 ms. Below zero it panics.
 	DoubleClickTime time.Duration
+	// AlwaysShowFocus keeps the focused look showing, which otherwise hides while the
+	// pointer is in use.
+	AlwaysShowFocus bool
+	// FocusRepeatDelay is how long a gamepad direction, or another button FocusKeys binds,
+	// is held until it moves focus again, and FocusRepeatInterval how long from then until
+	// each time after, once an update at most, zero meaning 400 ms and 100 ms. A key of
+	// the keyboard bound directly repeats as the system has it. Below zero they panic.
+	FocusRepeatDelay    time.Duration
+	FocusRepeatInterval time.Duration
+	// StickThreshold is how far a stick is pushed, 1 being its end, to count as held in a
+	// direction, zero meaning 0.5. Below zero, above 1 and NaN it panics.
+	StickThreshold float32
 }
 
 // Plugin is ui: on each metronome.UpdateEvent it applies what the player did to the
@@ -45,13 +62,13 @@ func NewPlugin[ID comparable]() *Plugin[ID] { return &Plugin[ID]{} }
 func (*Plugin[ID]) Name() kernel.PluginName { return PluginName }
 
 // Dependencies names canvas, which ui draws through, platform and render, whose windows
-// and textures its cameras show it on, and input, whose pointer it follows; ui is listed
+// and textures its cameras show it on, and input, whose pointer it follows and whose keys navigate it; ui is listed
 // after them, and a plugin that takes a Tree after ui.
 func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, render.PluginName, canvas.PluginName}
 }
 
-// Init installs Interactions, Inspector and Handlers, with the private state of what is
+// Init installs Interactions, Inspector, FocusKeys and Handlers, with the private state of what is
 // being declared, of what the player did since the last update and of the cursor shapes
 // shown, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
 // input's KeyEvent, PointerEnterEvent and PointerLeaveEvent, platform's WindowClosedEvent and
@@ -59,21 +76,28 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
+	if !(uiConfig.StickThreshold >= 0 && uiConfig.StickThreshold <= 1) {
+		panic(fmt.Sprintf("ui: Config's StickThreshold is %v, not from 0 to 1", uiConfig.StickThreshold))
+	}
+	installed := &interactions[ID]{}
+	installed.state.SetDragThreshold(uiConfig.DragThreshold)
+	installed.state.SetDoubleClickTime(uiConfig.DoubleClickTime)
+	installed.state.SetAlwaysShowFocus(uiConfig.AlwaysShowFocus)
+	installed.state.SetFocusRepeatDelay(uiConfig.FocusRepeatDelay)
+	installed.state.SetFocusRepeatInterval(uiConfig.FocusRepeatInterval)
 	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},
 		treeElementCount:      uiConfig.TreeElements,
 		floatingPointPosition: uiConfig.FloatingPointPosition,
 	})
-	installed := &interactions[ID]{}
-	installed.state.SetDragThreshold(uiConfig.DragThreshold)
-	installed.state.SetDoubleClickTime(uiConfig.DoubleClickTime)
 	configurator.InitResource[Interactions[ID]](installed)
 	configurator.InitResource(&Inspector[ID]{request: request})
-	configurator.InitResource(&inputQueue{})
+	configurator.InitResource[FocusKeys](newFocusKeys())
+	configurator.InitResource(&inputQueue{navigation: navigationInput{stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold)}})
 	configurator.InitResource(&cursorShower{})
 	collectTask := configurator.RegisterTask1(collectInput)
-	applyInputTask := configurator.RegisterTask4(applyInput[ID])
+	applyInputTask := configurator.RegisterTask5(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
 	layOutTask := configurator.RegisterTask7(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])

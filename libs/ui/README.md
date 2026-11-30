@@ -66,6 +66,11 @@ and [libs/m](../m).
   one, as with its window's focus, ends with one cancel.
 - **The cursor's shape** over an element and what is inside it, the holder's while a button
   is held, answered for the caller to show.
+- **Focus by window.** An element made focusable takes its window's focus when the caller
+  asks, and navigation moves it: by direction to the nearest in line, by named neighbours,
+  and to the next and the previous in the tree. An action held repeats. A focused element
+  that goes passes focus to the nearest, and the focused look hides while the pointer is in
+  use.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -95,7 +100,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
-  `ScrollX` and `ScrollY`.
+  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `ScrollX` and `ScrollY`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -122,6 +127,10 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   input, `FindCursorShape` answers the **`CursorShape`** they give a window's pointer, and
   `IsPointerTaken` whether the interface has it. `SetDragThreshold` and
   `SetDoubleClickTime` say what makes a drag and a double click.
+  `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
+  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
+  **`NavigationAction`** is what moves it. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
+  `SetFocusRepeatInterval` say when its look shows and how what is held repeats.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are while trees are laid out, between
   `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a

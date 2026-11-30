@@ -21,7 +21,7 @@ type InspectedTree[ID comparable] struct {
 	// hold, nor where the default camera has no layer to take.
 	IsVisible bool
 	// Window is the window the camera shows it in, the main one for a camera that names
-	// none, and the zero one for a texture's and for one that showed nothing.
+	// none, and the zero one for a texture's and where it was not open.
 	Window platform.Window
 	// Update is the beat of the update it was laid out in.
 	Update metronome.Beat

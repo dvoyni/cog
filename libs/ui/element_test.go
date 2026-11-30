@@ -127,10 +127,15 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"WithFloating's floating": func(given element) {
 			ui.WithFloating(newTree().NewElement(), given)
 		},
-		"Columns": func(given element) { given.Columns(1) },
-		"Rows":    func(given element) { given.Rows(1) },
-		"ScrollX": func(given element) { given.ScrollX() },
-		"ScrollY": func(given element) { given.ScrollY() },
+		"Focusable":  func(given element) { given.Focusable() },
+		"FocusUp":    func(given element) { given.FocusUp(1) },
+		"FocusDown":  func(given element) { given.FocusDown(1) },
+		"FocusLeft":  func(given element) { given.FocusLeft(1) },
+		"FocusRight": func(given element) { given.FocusRight(1) },
+		"Columns":    func(given element) { given.Columns(1) },
+		"Rows":       func(given element) { given.Rows(1) },
+		"ScrollX":    func(given element) { given.ScrollX() },
+		"ScrollY":    func(given element) { given.ScrollY() },
 	}
 	for _, numberSetters := range []map[string]func(element, float32) element{finiteNumberSetters, maximumSetters} {
 		for name, set := range numberSetters {

@@ -51,7 +51,7 @@ type InspectedEntryRange struct {
 }
 
 // InspectedDeclaration is what an InspectedElement was declared as, as libs/ui's says.
-type InspectedDeclaration = engine.InspectedDeclaration[canvas.Material]
+type InspectedDeclaration[ID comparable] = engine.InspectedDeclaration[ID, canvas.Material]
 
 // InspectedLength is a length of an InspectedDeclaration, as libs/ui's says.
 type InspectedLength = engine.InspectedLength

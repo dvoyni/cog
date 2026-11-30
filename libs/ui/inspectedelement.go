@@ -18,7 +18,7 @@ type InspectedElement[I comparable, T any] struct {
 	// ID is the game's, where it has one.
 	ID m.Maybe[I]
 	// Declaration is what it was declared as.
-	Declaration InspectedDeclaration[T]
+	Declaration InspectedDeclaration[I, T]
 	// Active is whether the last LayOut reached it. One that did not, as a child its
 	// grid has no cell for and what is inside that child, has nothing of what follows,
 	// even where an earlier LayOut did: all of it is zero.
@@ -56,11 +56,7 @@ func (element InspectedElement[I, T]) String() string {
 	var text strings.Builder
 	text.WriteString(element.Declaration.Layout.describe())
 	if id, ok := element.ID.Get(); ok {
-		description := fmt.Sprintf("%+v", id)
-		if reflect.ValueOf(id).Kind() == reflect.String {
-			description = strconv.Quote(description)
-		}
-		fmt.Fprintf(&text, " id %s", description)
+		fmt.Fprintf(&text, " id %s", describeID(id))
 	}
 	if element.Active {
 		fmt.Fprintf(&text, " at %s", describeRect(element.Box))
@@ -108,4 +104,13 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 			ContentSize: tree.scaleToUnits(declared.scrolledContentBox()).Size(),
 		})
 	}
+}
+
+// describeID answers an ID of the game's, quoted where it is a string.
+func describeID[I comparable](id I) string {
+	description := fmt.Sprintf("%+v", id)
+	if reflect.ValueOf(id).Kind() == reflect.String {
+		return strconv.Quote(description)
+	}
+	return description
 }

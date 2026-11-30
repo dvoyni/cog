@@ -13,11 +13,14 @@ type inputEvent = engine.InputEvent[platform.Window]
 // inputQueue is ui's private state of what happened since the last update, as input's
 // and platform's events told it, in the order they came.
 type inputQueue struct {
-	events []inputEvent
+	events []collectedEvent
+	// navigation makes navigation actions of the keys among them, and of the sticks.
+	navigation navigationInput
 	// focusedWindow is the window that had the focus as the input was last taken, zero for
 	// none.
 	focusedWindow platform.Window
-	// lockedWindows and windows are takeInput's, kept for their capacity.
+	// taken, lockedWindows and windows are takeInput's, kept for their capacity.
+	taken         []inputEvent
 	lockedWindows []platform.Window
 	windows       []platform.Window
 }
@@ -25,18 +28,28 @@ type inputQueue struct {
 // collect puts event behind those collected since the last update. The end of the focused
 // window is a loss of the focus too, which platform tells of in no event of its own: input
 // releases every button then.
-func (q *inputQueue) collect(event inputEvent) {
+func (q *inputQueue) collect(event collectedEvent) {
 	q.events = append(q.events, event)
 	if event.Kind == engine.InputEventWindowClose && event.Window == q.focusedWindow {
-		q.events = append(q.events, inputEvent{Kind: engine.InputEventFocusLoss, Window: event.Window})
+		q.events = append(q.events, collectedEvent{inputEvent: inputEvent{Kind: engine.InputEventFocusLoss, Window: event.Window}})
 	}
 }
 
 // takeInput answers what happened, which is valid until the queue's lock is let go of,
-// and empties the queue. Last in it is where the pointer is now, as state has it, in each
-// window open in manager: movement is handled once an update, and neither a cursor the
+// and empties the queue, keys saying which keys navigate. Last in it, but for what is held
+// to navigate, is where the pointer is now, as state has it, in each window open in manager:
+// movement is handled once an update, and neither a cursor the
 // game moves nor a pointer that enters a window tells of a move.
-func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager) engine.Input[platform.Window] {
+func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager, keys *focusKeys) engine.Input[platform.Window] {
+	q.taken = q.taken[:0]
+	for _, event := range q.events {
+		if event.key.Key == input.KeyUnknown {
+			q.taken = append(q.taken, event.inputEvent)
+		} else {
+			q.taken = q.navigation.appendKey(q.taken, event.key, keys)
+		}
+	}
+	q.events = q.events[:0]
 	q.focusedWindow = platform.Window{}
 	q.lockedWindows = q.lockedWindows[:0]
 	q.windows = manager.AppendWindows(q.windows[:0])
@@ -44,7 +57,7 @@ func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManag
 		if !manager.IsOpen(window) {
 			continue
 		}
-		q.events = append(q.events, inputEvent{
+		q.taken = append(q.taken, inputEvent{
 			Kind:     engine.InputEventPointerMove,
 			Window:   window,
 			Position: m.Vec2(state.PointerPosition(window)),
@@ -56,7 +69,13 @@ func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManag
 			q.lockedWindows = append(q.lockedWindows, window)
 		}
 	}
-	taken := q.events
-	q.events = q.events[:0]
-	return engine.Input[platform.Window]{Events: taken, LockedWindows: q.lockedWindows}
+	q.taken = q.navigation.appendLevels(q.taken, state, keys, q.focusedWindow)
+	return engine.Input[platform.Window]{Events: q.taken, LockedWindows: q.lockedWindows}
+}
+
+// collectedEvent is one event as it was collected: libs/ui's or, where key has a key, that
+// key's, which FocusKeys says the meaning of as the input is taken.
+type collectedEvent struct {
+	inputEvent
+	key input.KeyEvent
 }

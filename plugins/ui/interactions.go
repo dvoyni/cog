@@ -53,6 +53,14 @@ func (i *interactions[ID]) IsPointerTaken(window platform.Window) bool {
 	return i.state.IsPointerTaken(window)
 }
 
+// Focused answers the ID of the element that has window's focus, and whether one does.
+func (i *interactions[ID]) Focused(window platform.Window) (ID, bool) {
+	if window == (platform.Window{}) {
+		window = i.mainWindow
+	}
+	return i.state.Focused(window)
+}
+
 // Rect answers the rectangle of the first element with id in the trees last laid
 // out, and whether there is one.
 func (i *interactions[ID]) Rect(id ID) (m.Rect, bool) {
@@ -91,7 +99,7 @@ func (i *interactions[ID]) FindPointerPlace(id ID) (platform.Window, platform.Po
 		if rect, ok := tree.elements.Rect(id); ok {
 			view := &i.drawing.cameras[tree.cameraIndex].view
 			unitsToPoints, _ := view.pointsToUnits.Inverse()
-			return view.window, platform.Point(unitsToPoints.TransformPoint(rect.Center())), view.window != (platform.Window{})
+			return view.window, platform.Point(unitsToPoints.TransformPoint(rect.Center())), view.takesPointer()
 		}
 	}
 	return platform.Window{}, platform.Point{}, false

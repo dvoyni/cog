@@ -156,6 +156,14 @@ _Avoid_: Selection, highlight
 Moving focus from one element to another with keys or a gamepad.
 _Avoid_: Traversal
 
+**Focus neighbour**:
+The element an author names for focus to move to from another in a direction, in place of the nearest that way.
+_Avoid_: Link, next element, which is the one that comes next in the tree
+
+**In line**:
+Where focus moves in a direction, an element whose side faces the focused one's, before those beside or below it.
+_Avoid_: Aligned
+
 **Dismiss**:
 The player asking to close or leave the part of the interface that holds focus inside it.
 _Avoid_: Back, cancel

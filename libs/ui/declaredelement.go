@@ -109,6 +109,8 @@ type declaredElement[I comparable, M, D, T any] struct {
 	isFloating bool
 	// ignoresHitTest is whether the element lets the pointer through.
 	ignoresHitTest bool
+	// isFocusable is whether the element can have focus, where it has an ID.
+	isFocusable bool
 	// setsMaterial and setsTextMaterial are whether Material and TextMaterial were
 	// called, so that the element takes none of its parent's.
 	setsMaterial     bool
@@ -123,8 +125,6 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// laidOut is whether a layout has reached the element since it was declared,
 	// which an earlier one than the last may have, when its grid had a cell for it.
 	laidOut bool
-	// baselineFound is whether a horizontal has asked for baseline, below.
-	baselineFound bool
 	// scrolledAxes are those the element scrolls its content along.
 	scrolledAxes axisFlags
 
@@ -132,9 +132,12 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// nextSharingID leads to another element the last LayOut reached that has the
 	// same ID, all of them from the one the tree's elementsByID holds.
 	nextSharingID *declaredElement[I, M, D, T]
-	authorSize    [2]authoredLength
-	authorMinimum [2]authoredLength
-	authorMaximum [2]authoredLength
+	// focusNeighbors are the elements the author named for focus to move to, nil where
+	// none was.
+	focusNeighbors *focusNeighbors[I]
+	authorSize     [2]authoredLength
+	authorMinimum  [2]authoredLength
+	authorMaximum  [2]authoredLength
 	// padding is indexed by axis, then by the start or the end of it.
 	padding       [2][2]authoredLength
 	gap           [2]authoredLength
@@ -176,7 +179,8 @@ type declaredElement[I comparable, M, D, T any] struct {
 	heightBeforeWidths m.Maybe[float32]
 	// baseline is how far below the element's top its first baseline lies, once
 	// a horizontal has asked, which baselineFound says.
-	baseline m.Maybe[float32]
+	baseline      m.Maybe[float32]
+	baselineFound bool
 	// isDraggable is whether a button held on the element drags it, and cursor the
 	// pointer's shape over it, where Cursor set one. They lie where the fields around them
 	// leave room, so that the element stays small.
@@ -412,17 +416,22 @@ func (declared *declaredElement[I, M, D, T]) settleClip(ancestorClip m.Maybe[m.R
 }
 
 // settleVisualStates settles the states declared is in: its parent's, of which a
-// floating element takes none, and, unless it is disabled, those found for its own ID,
-// as State changes them all.
+// floating element takes none, and those found for its own ID, as State changes them all.
+// One that is disabled takes none of its own but focus, which it keeps.
 func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
 	var inherited VisualStateFlags
 	if declared.parent != nil && !declared.isFloating {
 		inherited = declared.parent.visualStates
 	}
 	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
-	if declared.interactionStates != 0 && !declared.isDisabled() {
-		declared.visualStates |= declared.interactionStates &^ declared.removedStates
+	if declared.interactionStates == 0 {
+		return
 	}
+	found := declared.interactionStates
+	if declared.isDisabled() {
+		found &= VisualStateFlagFocused
+	}
+	declared.visualStates |= found &^ declared.removedStates
 }
 
 // settleVisualStatesAnew settles the states of declared, laid out since its own were last

@@ -6,13 +6,14 @@ through [canvas](../canvas). The layout engine under it is
 [libs/ui](../../libs/ui). It is its own Go module (Go 1.27), importing
 [kernel](../../kernel), [libs/m](../../libs/m), libs/ui, canvas,
 [input](../input), [metronome](../metronome), [platform](../platform) and
-[render](../render); its demo also imports [gfx](../gfx) and [gogpu](../gogpu).
+[render](../render); its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
+[gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is pressed,
-clicked and dragged, gives the cursor a shape and is scrolled by the game, and a drawn frame is
-inspected. Hover, scrolling by the player, focus and text fields are
-[designed](docs/design.md), not yet built.
+clicked and dragged, gives the cursor a shape and is scrolled by the game, focus moves by
+gamepad, and a drawn frame is inspected. Hover, scrolling by the player, pressing what has focus
+and text fields are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -41,6 +42,9 @@ inspected. Hover, scrolling by the player, focus and text fields are
 - **Dragged and double-clicked by ID,** with the movement and what it is over told in every
   update of the drag, and an end told of every hold, its window's focus lost included.
 - **The cursor's shape** over any element, the game's own put back after.
+- **Focus moved by gamepad.** The d-pad and stick move each window's focus over the
+  laid-out rectangles, and repeat while held, with bindings the game may write at any time.
+  While nothing has focus the buttons are the game's. A keyboard plays as a gamepad.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -55,14 +59,15 @@ inspected. Hover, scrolling by the player, focus and text fields are
 
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
   **`Config`** is its part of the kernel's config: `TreeElements`,
-  `FloatingPointPosition`, `DragThreshold` and `DoubleClickTime`.
+  `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `AlwaysShowFocus`,
+  `FocusRepeatDelay`, `FocusRepeatInterval` and `StickThreshold`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
   `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Button`, `Visual`,
   `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
-  `SetCamera` and `Measure`; `ScrollTo` and `ScrollIntoView`.
+  `SetCamera`, `Focus`, `ClearFocus`, `ScrollTo`, `ScrollIntoView` and `Measure`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
   **`Alignment`**, **`Layout`** and **`CursorShape`** what those of the names take, and
   **`WithFloating`** what hangs one element on another.
@@ -77,14 +82,18 @@ inspected. Hover, scrolling by the player, focus and text fields are
   **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
-  `Has`, `Clicked` and `IsPointerTaken`, of where an element is, `Rect`, and of where a scroll
-  area is, `ScrollPosition`. An
+  `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused`, of where an element is,
+  `Rect`, and of where a scroll area is, `ScrollPosition`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
+- **`FocusKeys`** is the resource of which keys and buttons move focus, read by
+  `Keys`, `MoveStick` and `Gamepad`. **`ElevateFocusKeys`** answers its
+  **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick` and `SetGamepad`.
+  **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick moves focus.
 - **`Inspector[ID]`** is the resource through which a frame is inspected:
   `RequestInspection` asks, and while the jobs of **`InspectedEvent`** run,
   `ReadInspection` answers the **`Inspection[ID]`**, of **`InspectedTree[ID]`** and
   **`InspectedElement[ID]`**, which names its canvas entries by an
-  **`InspectedEntryRange`**. **`InspectedDeclaration`**, **`InspectedLength`**,
+  **`InspectedEntryRange`**. **`InspectedDeclaration[ID]`**, **`InspectedLength`**,
   **`InspectedSizes`** and **`InspectedScrollArea`** are libs/ui's.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
   **`ReportKind`** naming it for tests.
@@ -97,13 +106,14 @@ inspected. Hover, scrolling by the player, focus and text fields are
   `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`, `CollectFocus`,
   `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
-  it lays out; `Inspector[ID]`, locked for read alone; a private state of
+  it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
+  input; `Inspector[ID]`, locked for read alone; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
   the player did since the last update; and one of the cursor shapes it shows.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
-  pointer is; `platform.WindowManager`, for read, for a window's size and scale, and
-  whether it has the focus and its cursor is locked, and for write, as an update ends, to set
-  a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
+  pointer and a gamepad's sticks are; `platform.WindowManager`, for read, for a window's size
+  and scale, and whether it has the focus and its cursor is locked, and for write, as an
+  update ends, to set a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
   locks these too, for read.

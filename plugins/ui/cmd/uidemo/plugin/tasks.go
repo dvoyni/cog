@@ -3,6 +3,7 @@ package plugin
 import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -33,6 +34,31 @@ func react(_ *kernel.Kernel, _ kernel.NoArg, shown kernel.Read[*screen], interac
 	if react := shown.Get().react; react != nil {
 		react(state.Get(), interactions.Get())
 	}
+	return kernel.NoResult{}
+}
+
+// bindKeysOnOpen is Handlers.BindKeys: after in, it schedules bindKeysTask, and returns its
+// job.
+func bindKeysOnOpen(ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent, bindKeysTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (platform.WindowOpenedEvent, kernel.JobHandle) {
+	return event, ex.Schedule(bindKeysTask, kernel.NoArg{}, in).Handle()
+}
+
+// bindKeys has the keyboard play as a gamepad, its arrows as the d-pad and W, A, S and D as
+// the left stick, and has Tab and Backspace, and the shoulder buttons, move focus to the
+// next element and the previous.
+func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
+	keyboard := input.ElevateKeyboardGamepad(keyboardGamepad)
+	keyboard.MapButton(input.KeyUp, input.KeyGamepadDpadUp)
+	keyboard.MapButton(input.KeyDown, input.KeyGamepadDpadDown)
+	keyboard.MapButton(input.KeyLeft, input.KeyGamepadDpadLeft)
+	keyboard.MapButton(input.KeyRight, input.KeyGamepadDpadRight)
+	keyboard.MapStick(input.KeyW, input.LeftStickUp)
+	keyboard.MapStick(input.KeyS, input.LeftStickDown)
+	keyboard.MapStick(input.KeyA, input.LeftStickLeft)
+	keyboard.MapStick(input.KeyD, input.LeftStickRight)
+	keys := ui.ElevateFocusKeys(focusKeys)
+	keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)
+	keys.SetKeys(ui.NavigationPrevious, input.KeyBackspace, input.KeyGamepadLeftShoulder)
 	return kernel.NoResult{}
 }
 

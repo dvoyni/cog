@@ -846,6 +846,37 @@ func (element Element[I, M, D, T]) Cursor(shape CursorShape) Element[I, M, D, T]
 	return element
 }
 
+// Focusable lets the element have its window's focus, where it has an ID: navigation moves
+// onto it, unless it is disabled, and FocusRequest puts it there. Without an ID it does
+// nothing.
+func (element Element[I, M, D, T]) Focusable() Element[I, M, D, T] {
+	element.requireCurrent().isFocusable = true
+	return element
+}
+
+// FocusUp names the element focus moves to from this one, when the player moves it up, in
+// place of the nearest that way, as the three after it do for the other directions. Where
+// no element with id can be moved to in the window, as a disabled one, the nearest is after
+// all, and the element's own ID keeps focus where it is.
+func (element Element[I, M, D, T]) FocusUp(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationUp, id)
+}
+
+// FocusDown is FocusUp for down.
+func (element Element[I, M, D, T]) FocusDown(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationDown, id)
+}
+
+// FocusLeft is FocusUp for left.
+func (element Element[I, M, D, T]) FocusLeft(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationLeft, id)
+}
+
+// FocusRight is FocusUp for right.
+func (element Element[I, M, D, T]) FocusRight(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationRight, id)
+}
+
 // WithFloating hangs floating on anchor, as a tooltip, a dropdown or a badge
 // hangs, and answers anchor, so the anchor stays where it was declared, as it
 // was. floating becomes the anchor's next child, with IgnoreLayout and
@@ -1040,5 +1071,15 @@ func (element Element[I, M, D, T]) scroll(axes axisFlags) Element[I, M, D, T] {
 		tree.scrollAreas = append(tree.scrollAreas, scrollArea{})
 	}
 	declared.scrolledAxes |= axes
+	return element
+}
+
+// setFocusNeighbor names the element focus moves to from this one in direction.
+func (element Element[I, M, D, T]) setFocusNeighbor(direction NavigationAction, id I) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	if declared.focusNeighbors == nil {
+		declared.focusNeighbors = declared.tree.focusNeighbors.take()
+	}
+	declared.focusNeighbors[direction] = m.Some(id)
 	return element
 }
