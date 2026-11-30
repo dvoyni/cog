@@ -12,8 +12,11 @@ Status: built, every section, ticket by ticket on the
 [map](https://github.com/dvoyni/cog/issues/1044), from
 [storefrontsteam: Steam's library and its bound functions](https://github.com/dvoyni/cog/issues/1065)
 to [storefrontsteam: README and AGENTS.md](https://github.com/dvoyni/cog/issues/1069).
-steamcheck's steps, *By hand*, are written; their run on Windows, Linux and
-macOS is still to come.
+steamcheck's steps, *By hand*, are written. On macOS, Steam's overlay
+appeared only preloaded, by step 6, and then its notice, Shift+Tab, the
+achievement's popup and the stat's uploads all worked; the keyboard, the last
+upload and the relaunch were not run there. The run on Windows and Linux is
+still to come.
 
 ## Problem Statement
 

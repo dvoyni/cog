@@ -27,7 +27,9 @@ cgo shim, and without the tag the link fails with a duplicate `_cgo_init`.
 
 Run them on Windows, Linux and macOS, in a terminal, from the repository's root,
 with Go installed. Steam's own lines, starting `[S_API`, may come first in what
-it prints, and are not the command's.
+it prints, and are not the command's. Each key pressed on the keyboard also
+prints `typed` with its letter, such as `typed 'u'`, beside the line a step
+names: that is the window's text input, not more than the step says.
 
 ### Building
 
