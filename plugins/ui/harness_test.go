@@ -1,7 +1,12 @@
 package ui_test
 
 import (
+	"bytes"
+	"image"
+	"image/png"
+	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
@@ -164,5 +169,56 @@ func expectRect(t testing.TB, h *uitest.Harness[gameID], id gameID, want m.Rect)
 	t.Helper()
 	if got, found := h.Rect(id); !found || got != want {
 		t.Errorf("element %d lies at %+v, found %v, want %+v", id, got, found, want)
+	}
+}
+
+// newPictureHarness answers a harness with the tests' pictures, its window open.
+func newPictureHarness(t testing.TB) *uitest.Harness[gameID] {
+	t.Helper()
+	return newHarness(t, makePicturePlugin(t))
+}
+
+// makePicturePlugin answers a plugin that mounts the tests' pictures.
+func makePicturePlugin(t testing.TB) kernel.Plugin {
+	t.Helper()
+	files := fstest.MapFS{}
+	for path, size := range map[string]m.Vec2i{
+		"wide.png":        {X: 20, Y: 10},
+		"panel.png":       {X: 12, Y: 12},
+		"topleft.png":     {X: 5, Y: 7},
+		"bottomright.png": {X: 3, Y: 4},
+	} {
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, size.X, size.Y))); err != nil {
+			t.Fatalf("encoding %s: %v", path, err)
+		}
+		files[path] = &fstest.MapFile{Data: encoded.Bytes()}
+	}
+	return testPlugin{name: "pictures", init: func(configurator *kernel.Configurator) {
+		configurator.BindSocket(platform.ReadMountSocket{FS: files})
+	}}
+}
+
+// drawnSprites answers the sprites drawn in the last frame, in the order they were drawn.
+func drawnSprites(t testing.TB, h *uitest.Harness[gameID]) []canvas.Sprite {
+	t.Helper()
+	var sprites []canvas.Sprite
+	for _, camera := range lastFrame(t, h).Cameras {
+		for _, batch := range camera.Batches {
+			for _, entry := range batch.Entries {
+				if entry.Kind == canvas.EntryKindSprite {
+					sprites = append(sprites, entry.Sprite)
+				}
+			}
+		}
+	}
+	return sprites
+}
+
+// expectSprites fails t unless the sprites drawn in the last frame are want.
+func expectSprites(t testing.TB, h *uitest.Harness[gameID], want ...canvas.Sprite) {
+	t.Helper()
+	if got := drawnSprites(t, h); !slices.Equal(got, want) {
+		t.Errorf("drew %+v, want %+v", got, want)
 	}
 }

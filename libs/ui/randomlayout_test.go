@@ -3,6 +3,7 @@ package ui_test
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -37,8 +38,12 @@ func forEachRandomTree(
 
 func TestARandomTreeLaidOutTwiceLandsTheSame(t *testing.T) {
 	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
+		drawn := draw(random.tree)
 		random.layOut()
 		expectLandings(t, "laid out again", random.findLandings(), landings)
+		if !reflect.DeepEqual(draw(random.tree), drawn) {
+			t.Error("laid out again, the tree is drawn otherwise")
+		}
 
 		// Nothing is left of another screen, wherever it made the tree land.
 		same := newRandomTree(random.number, false)

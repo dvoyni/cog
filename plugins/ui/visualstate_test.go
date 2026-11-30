@@ -45,10 +45,10 @@ func (stateBarsVisual) DefaultSize(ui.Measurer, barParams) m.Vec2 { return m.Vec
 
 func (stateBarsVisual) Draw(list canvas.CommandList, element ui.DrawnElement, params barParams) {
 	if element.VisualStates&stateFlagSelected != 0 {
-		list.DrawShape(canvas.Shape{Rect: element.Box, Tint: params.left})
+		list.DrawShape(canvas.Shape{Rect: element.Box, Tint: params.left, Material: element.Material})
 	}
 	if element.VisualStates&ui.VisualStateFlagHovered != 0 {
-		list.DrawShape(canvas.Shape{Rect: element.Box, Tint: params.right})
+		list.DrawShape(canvas.Shape{Rect: element.Box, Tint: params.right, Material: element.Material})
 	}
 }
 

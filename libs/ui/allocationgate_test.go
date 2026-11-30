@@ -97,7 +97,10 @@ func declareGateScreen(tree *tree) {
 	tree.Add(1006, tree.Overlay(
 		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20),
 	).Fill().IgnoreHitTest())
-	tree.Add(1003, declareGateVisuals(tree), declareGateStates(tree))
+	tree.Add(1003,
+		declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}),
+		declareGateStates(tree),
+	)
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
 }
@@ -360,7 +363,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				})
 				state.SettleVisualStates(trees)
 				drawnCount := 0
-				tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) {
+				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
 					drawnCount++
 					return drawer{}, true
 				})

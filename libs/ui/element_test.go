@@ -117,6 +117,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"IgnoreHitTest":       func(given element) { given.IgnoreHitTest() },
 		"StayOnScreen":        func(given element) { given.StayOnScreen() },
 		"Layer":               func(given element) { given.Layer(1) },
+		"Material":            func(given element) { given.Material(material{}) },
+		"TextMaterial":        func(given element) { given.TextMaterial(material{}) },
 		"WithFloating's anchor": func(given element) {
 			ui.WithFloating(given, newTree().NewElement())
 		},
@@ -311,7 +313,7 @@ type heldValue struct{ text [16]string }
 
 func (*heldValue) DefaultSize(measurer, *heldValue) m.Vec2 { return m.Vec2{X: 1, Y: 1} }
 
-func (*heldValue) Draw(drawer, ui.DrawnElement[material], *heldValue) {}
+func (*heldValue) Draw(drawer, ui.DrawnElement[measurer, material], *heldValue) {}
 
 // heldReferences are what a tree was handed with one element.
 type heldReferences struct {

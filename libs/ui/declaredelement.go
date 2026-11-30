@@ -101,6 +101,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	isFloating bool
 	// ignoresHitTest is whether the element lets the pointer through.
 	ignoresHitTest bool
+	// setsMaterial and setsTextMaterial are whether Material and TextMaterial were
+	// called, so that the element takes none of its parent's.
+	setsMaterial     bool
+	setsTextMaterial bool
 	// attached is whether it is a child or a root, which it may be only once.
 	attached bool
 	// laidOut is whether a layout has reached the element since it was declared,
@@ -180,6 +184,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
+	// material and textMaterial are what the element is painted by: those Material and
+	// TextMaterial set, or else the parent's, which LayOut copies down.
+	material     T
+	textMaterial T
 	// authorStripCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
 	// them for a grid, or the second where the grid chooses its shape again.
@@ -302,6 +310,7 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 		ancestorClip = m.Maybe[m.Rect]{}
 	}
 	declared.settleLayerAndClip(ancestorClip)
+	declared.settleMaterials()
 	declared.interactionStates = 0
 	declared.settleVisualStates()
 	if declared.firstChild == nil {
@@ -315,6 +324,21 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 		if !child.hasNoCell {
 			child.layOutHeights(childrenClip)
 		}
+	}
+}
+
+// settleMaterials settles what declared is painted by: what was set on it, or else what
+// its parent is, the zero T with none.
+func (declared *declaredElement[I, M, D, T]) settleMaterials() {
+	parent := declared.parent
+	if parent == nil {
+		return
+	}
+	if !declared.setsMaterial {
+		declared.material = parent.material
+	}
+	if !declared.setsTextMaterial {
+		declared.textMaterial = parent.textMaterial
 	}
 }
 
@@ -562,11 +586,9 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
 	if declared.visual != nil {
-		_, contentWidth := declared.contentRange(axisX)
 		scale := declared.tree.scale
-		width := scale.scaleLengthToUnits(contentWidth)
 		contentHeight := scale.scaleLengthToUnits(max(height-top-bottom, 0))
-		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, contentHeight); ok {
+		if baseline, ok := declared.visual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
 	}
@@ -666,6 +688,13 @@ func (declared *declaredElement[I, M, D, T]) contentBox() m.Rect {
 func (declared *declaredElement[I, M, D, T]) contentRange(axis axis) (start, length float32) {
 	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
 	return declared.position[axis] + paddingStart, max(declared.size[axis]-paddingStart-paddingEnd, 0)
+}
+
+// measuredWidth answers the width of the content box in units, as declared's visual is
+// told it, its width being final.
+func (declared *declaredElement[I, M, D, T]) measuredWidth() float32 {
+	_, contentWidth := declared.contentRange(axisX)
+	return declared.tree.scale.scaleLengthToUnits(contentWidth)
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
@@ -980,9 +1009,7 @@ func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, m
 	size = declared.visualSize[axis]
 	minimumSize = declared.visualMinimumSize[axis]
 	if axis == axisY && !declared.tree.isMeasuringUnwrapped {
-		_, contentWidth := declared.contentRange(axisX)
-		width := scale.scaleLengthToUnits(contentWidth)
-		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
+		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, declared.measuredWidth()); ok {
 			size = height
 			minimumSize = height
 		}

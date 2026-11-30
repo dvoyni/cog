@@ -19,7 +19,9 @@ and [libs/m](../m).
 - **Measured visuals.** A stateless visual with typed params and no
   registration says what size its look asks for, and may say how small it can
   be, how tall it is at a width, as wrapped text, and where its baseline lies. It
-  draws itself, told its element's box and content box.
+  draws itself, told its element's box and content box, and what to measure with.
+- **Materials** for pictures and fills, and for text, set on an element and covering what
+  is inside it.
 - **Visual states.** An element is in its parent's states, as `State` changes them, and
   `StateParams` gives its visual other params for one. A floating element takes none of
   its anchor's, and no state changes a size.
@@ -77,7 +79,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
-  `PreserveAspectRatio`, `AspectRatio`, `Layout` and `Wrap`.
+  `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material` and `TextMaterial`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.

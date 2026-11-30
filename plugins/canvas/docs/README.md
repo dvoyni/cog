@@ -581,6 +581,23 @@ func measureTile(assets canvas.Assets) (m.Vec2, bool) {
 }
 ```
 
+A caller placing any image by a rectangle, whatever the image's pivot, reads
+the pivot with `ImagePivot`, which reads no file:
+
+```go
+// drawInBox draws image over box, whatever its pivot.
+func drawInBox(list canvas.CommandList, assets canvas.Assets, image canvas.Image, box m.Rect) {
+	imageSize, read := assets.ImageSize(image)
+	if !read {
+		return
+	}
+	pivot := assets.ImagePivot(image)
+	size := box.Size()
+	fromTopLeft := pivot.Fraction.AddS(0.5).Mul(size).Add(pivot.Texels.Mul(size.Div(imageSize)))
+	list.DrawSprite(canvas.Sprite{Image: image, Size: size, Transform: m.Translation2x3(box.X+fromTopLeft.X, box.Y+fromTopLeft.Y), Layer: layerUI})
+}
+```
+
 `Preload` acquires the file now, so the frame drawing it first decodes
 nothing. An unloaded path's regions are freed as canvas next draws, and a
 later draw loads it again.

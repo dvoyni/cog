@@ -47,11 +47,11 @@ func (s *declaringState[ID]) open(manager *platform.WindowManager) {
 	}
 }
 
-// layOut closes the trees to declaring, lays each out on the screen its camera shows, in
-// the visual states of state's input, and leaves them in laidOut for exchange. Until then
-// what declares between updates, to measure, does so in the same trees, so their
-// declaration has not ended.
-func (s *declaringState[ID]) layOut(state *interfaceState[ID], manager *platform.WindowManager, inventory render.Inventory) {
+// layOut closes the trees to declaring, lays each out on the screen its camera shows,
+// measured with measurer and in the visual states of state's input, and leaves them in
+// laidOut for exchange. Until then what declares between updates, to measure, does so in
+// the same trees, so their declaration has not ended.
+func (s *declaringState[ID]) layOut(state *interfaceState[ID], manager *platform.WindowManager, inventory render.Inventory, measurer Measurer) {
 	s.isDeclaring = false
 	s.isLaidOut = false
 	s.laidOut.cameras = append(s.laidOut.cameras[:0], drawnCamera{camera: defaultCamera, view: findScreenView(defaultCamera, manager, inventory)})
@@ -64,7 +64,7 @@ func (s *declaringState[ID]) layOut(state *interfaceState[ID], manager *platform
 		tree.cameraIndex = s.findCamera(declarer, manager, inventory)
 		view := s.laidOut.cameras[tree.cameraIndex].view
 		declarer.setPixels(view)
-		tree.elements.LayOut(view.screen, Measurer{})
+		tree.elements.LayOut(view.screen, measurer)
 		tree.layers = tree.elements.AppendVisualLayers(tree.layers[:0])
 	}
 	s.laidOut.settleLayers(s.reporter)

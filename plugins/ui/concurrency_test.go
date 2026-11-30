@@ -11,18 +11,27 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
 // makeOverlappingPlugin answers a plugin that, off each frame and joined to nothing,
-// measures in a tree of its own and reads where the elements are, so both run while
-// the next update declares and lays out.
+// measures in a tree of its own, reads where the elements are and changes canvas's
+// language, so all of them run while the next update declares and lays out.
 func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 	return testPlugin{name: "overlapping", init: func(configurator *kernel.Configurator) {
 		measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, tree tree) kernel.NoResult {
+			for range 200 {
+				tree.Measure(tree.Horizontal(declarePanel(tree, red, 10, 10), tree.Image(ui.SpriteParams{Image: wideImage}), tree.Label(ui.TextParams{Text: sentence, WordWrapping: true})), m.Vec2{X: 100, Y: 100})
+			}
+			return kernel.NoResult{}
+		})
+		changeLanguage := configurator.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, fonts kernel.Write[canvas.FontLibrary], files kernel.Read[platform.FS]) kernel.NoResult {
+			library := canvas.ElevateFontLibrary(fonts, files)
 			for range 20 {
-				tree.Measure(tree.Horizontal(declarePanel(tree, red, 10, 10), tree.Visual(barsVisual{}, barParams{})), m.Vec2{X: 100, Y: 100})
+				library.SetLanguage("en")
+				library.SetLanguage("de")
 			}
 			return kernel.NoResult{}
 		})
@@ -33,6 +42,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 		configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
 			ex.Schedule(measure, kernel.NoArg{}, event.Ready)
 			ex.Schedule(readTask, kernel.NoArg{}, event.Ready)
+			ex.Schedule(changeLanguage, kernel.NoArg{}, event.Ready)
 			return event, in
 		})
 	}}
@@ -41,6 +51,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 // The update runs on a track of no order with the frame, so declarers, the layout,
 // the drawing of the layout before it and what reads both overlap.
 func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
+	var foundCount, updateCount atomic.Int64
 	var declares []func(tree tree)
 	for declarer := range gameID(4) {
 		declares = append(declares, func(tree tree) {
@@ -48,10 +59,12 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			for row := range gameID(60) {
 				list.Children(declarePanel(tree, red, 10, 1).ID(declarer*100 + row))
 			}
-			tree.Add(int32(declarer), list)
+			// Its width changes, so it is laid out anew while the last is drawn.
+			width := 60 + float32(updateCount.Add(1)%40)
+			list.Children(tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(width))
+			tree.Add(int32(declarer), list, tree.Image(ui.SpriteParams{Image: wideImage, Fit: ui.SpriteContain}))
 		})
 	}
-	var foundCount atomic.Int64
 	read := func(interactions interactions) {
 		for id := range gameID(400) {
 			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {
@@ -61,7 +74,7 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 	h := canvastest.NewHarness(t)
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
-	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
+	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), makePicturePlugin(t), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
 	h.OpenWindow(windowSize)
 
 	for range 60 {
@@ -77,8 +90,8 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			drawnCount += len(shapesOf(camera))
 		}
 	}
-	if drawnCount == 0 || drawnCount%240 != 0 {
-		t.Errorf("the frames drew %d panels, want all 240 of a layout or none", drawnCount)
+	if drawnCount == 0 || drawnCount%248 != 0 {
+		t.Errorf("the frames drew %d panels, labels and pictures, want all 248 of a layout or none", drawnCount)
 	}
 }
 

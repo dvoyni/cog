@@ -1,6 +1,8 @@
 package ui_test
 
 import (
+	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -11,7 +13,7 @@ import (
 // draw answers what drawing tree draws, in its order.
 func draw(tree *tree) []drawingNote {
 	var notes []drawingNote
-	tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) { return drawer{notes: &notes}, true })
+	tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) { return drawer{notes: &notes}, true })
 	return notes
 }
 
@@ -42,21 +44,30 @@ func declareNamed(tree *tree, name string) element {
 func TestDrawTellsAVisualItsParamsAndTheElementsBoxes(t *testing.T) {
 	tree := newTree()
 	params := pictureParams{name: "picture", width: 40, height: 20}
-	tree.Add(7, tree.Visual(pictureVisual{}, params).Left(5).Padding(1, 2, 3, 4))
+	tree.Add(7, tree.Visual(pictureVisual{}, params).Left(5).Padding(1, 2, 3, 4).
+		Material(material{name: "picture"}).TextMaterial(material{name: "text"}))
 	tree.SetPixelsPerUnit(2)
 	tree.LayOut(m.Rect{X: 100, Y: 200, Width: 800, Height: 600}, measurer{})
 
-	notes := draw(tree)
+	var notes []drawingNote
+	tree.Draw(measurer{name: "drawing"}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
+		return drawer{notes: &notes}, true
+	})
 
 	if len(notes) != 1 || notes[0].params != params {
 		t.Fatalf("drew %+v, want the one picture", notes)
 	}
-	want := ui.DrawnElement[material]{
-		Box:        m.Rect{X: 105, Y: 200, Width: 46, Height: 24},
-		ContentBox: m.Rect{X: 109, Y: 201, Width: 40, Height: 20},
-		Layer:      7,
+	want := ui.DrawnElement[measurer, material]{
+		Box:          m.Rect{X: 105, Y: 200, Width: 46, Height: 24},
+		ContentBox:   m.Rect{X: 109, Y: 201, Width: 40, Height: 20},
+		Layer:        7,
+		Measurer:     measurer{name: "drawing"},
+		Material:     material{name: "picture"},
+		TextMaterial: material{name: "text"},
+		// A thousandth of a pixel over the content box, of two to a unit.
+		MeasuredWidth: 40.0005,
 	}
-	if got := notes[0].element; got != want {
+	if got := notes[0].element; !reflect.DeepEqual(got, want) {
 		t.Errorf("drew %+v, want %+v", got, want)
 	}
 }
@@ -76,6 +87,56 @@ func TestAContentBoxIsInsideTheFinalPaddingAndNeverBelowZero(t *testing.T) {
 	}
 	if got, want := notes[1].element.ContentBox, (m.Rect{X: 4, Width: 0, Height: 10}); got != want {
 		t.Errorf("the content box of an element narrower than its padding is %+v, want %+v", got, want)
+	}
+}
+
+func TestAMaterialCoversWhatIsInsideTheElementItIsSetOn(t *testing.T) {
+	red := material{name: "red"}
+	blue := material{name: "blue"}
+	tree := newTree()
+	parent := tree.Overlay()
+	tree.Add(0,
+		declareNamed(tree, "outside"),
+		parent.Material(red).TextMaterial(blue).Children(
+			tree.Horizontal(tree.Vertical(declareNamed(tree, "deep"))),
+			ui.WithFloating(declareNamed(tree, "anchor").Material(blue), declareNamed(tree, "floating").Layer(1)),
+			// The zero one is set as any other is.
+			declareNamed(tree, "freed").Material(material{}).TextMaterial(red),
+		),
+	)
+	tree.LayOut(screen, measurer{})
+
+	expectMaterials(t, tree, map[string][2]material{
+		"outside":  {},
+		"deep":     {red, blue},
+		"anchor":   {blue, blue},
+		"floating": {blue, blue},
+		"freed":    {{}, red},
+	})
+
+	// What an earlier layout found is not taken for what was set.
+	parent.Material(blue)
+	tree.LayOut(screen, measurer{})
+
+	expectMaterials(t, tree, map[string][2]material{
+		"outside":  {},
+		"deep":     {blue, blue},
+		"anchor":   {blue, blue},
+		"floating": {blue, blue},
+		"freed":    {{}, red},
+	})
+}
+
+// expectMaterials fails t unless drawing tree paints the picture of each name by the
+// material and the text material want gives it.
+func expectMaterials(t *testing.T, tree *tree, want map[string][2]material) {
+	t.Helper()
+	got := map[string][2]material{}
+	for _, note := range draw(tree) {
+		got[note.params.(pictureParams).name] = [2]material{note.element.Material, note.element.TextMaterial}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the pictures are painted by %v, want %v", got, want)
 	}
 }
 
@@ -119,7 +180,7 @@ func TestDrawLeavesOutWhatPlaceRefuses(t *testing.T) {
 	tree.LayOut(screen, measurer{})
 
 	var notes []drawingNote
-	tree.Draw(func(element ui.DrawnElement[material]) (drawer, bool) {
+	tree.Draw(measurer{}, func(element ui.DrawnElement[measurer, material]) (drawer, bool) {
 		return drawer{notes: &notes}, element.Layer == 0
 	})
 

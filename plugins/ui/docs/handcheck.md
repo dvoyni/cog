@@ -32,6 +32,31 @@ first.
 12. Run the command with `-screen nosuch`. It opens no window, prints that no screen is
     named `nosuch`, with the names there are, and ends.
 
+## Images
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen images`. A window
+   opens with five rows of pictures from its upper left corner.
+2. Look at the first row. It shows a yellow arrow to the right on a blue sky with a black
+   outline, eight times, each over a grey panel that shows evenly around it: small; twice
+   as large; squeezed into a square; whole inside a square, with grey above and below it;
+   filling a square with its left and right sides cut off; pointing left; turned a little
+   clockwise, its corners past the panel; and dark red.
+3. Look at the second row. Four dice show one pip to four, with sharp texels. A fifth
+   shows four pips with blurred edges.
+4. Look at the third row. It shows panels with rounded corners: one that is corners alone;
+   a wide one; one as wide whose corners are twice as large; an olive one around a green
+   box, the same distance from it on every side; and one with nothing in its middle, which
+   shows a blue box.
+5. Look at the fourth row. It shows frames with a yellow stud in each corner, slanted
+   stripes along each side and blue dots on paper in the middle: one that is four studs
+   alone; a wide one; one whose studs, stripes and dots are twice as large; and one with
+   nothing in its middle. The stripes run on along each side with no seam between tiles.
+6. Look at the fifth row. An arrow, a panel, a frame and a square are all shades of grey,
+   and a second arrow after them is in colour.
+7. Make the window half as wide. The pictures keep their sizes, and those that stick out
+   of the window are cut off at its edge.
+8. Close the window. The command ends by itself within a second, having logged no error.
+
 ## States
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen states`. The window
@@ -53,3 +78,31 @@ first.
 6. Look at the third row's last card. It is turquoise with two bars, and from the middle
    of its bottom edge another card hangs, sticking out of the row, that is grey-blue with
    no bar: what floats takes no state of its anchor's.
+
+## Labels
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen labels`. A window titled
+   `uidemo` opens, 960 by 640 points, with white and yellow text on dark boxes.
+2. Look at the box at the top left. It is 300 points wide and holds three rows as wide as
+   each other: `Sword` and `Healing potion` on one line each, and `A map of the northern
+   marshes, torn along one edge` on several, its row taller by as much. No word is split, and
+   nothing sticks out of the box.
+3. Look at the box under it. The first line reads `Markup: yellow red yellow`, with `red` in
+   red and the two others in yellow. The second has a red and a blue word.
+4. Look at `Outlined`. Its letters are white with an even red edge around each. `Shadowed`,
+   under it, has a black shadow to its lower right.
+5. Look at the two last lines of that box. The letters of `Letters apart` stand clearly apart,
+   and the two green lines `Lines` and `apart` are twice as far from each other as the lines
+   of the map's row.
+6. Look at the yellow paragraph at the top right. It fills the width of its column and breaks
+   between words.
+7. Look at the boxes under it. `start` lies at the left of its box, `centre` in the middle,
+   `end` at the right, and `the start, right to left` at the right. Each is halfway down its
+   box. In the last box, 100 points wide, `a line cut by its box` starts at the left and is cut
+   at the box's right edge.
+8. Look at the last box. `Large`, `middling` and `small` stand on one line, whatever their
+   sizes.
+9. Drag the window's right edge slowly to the left and back. The paragraph takes more lines
+   and fewer, what lies under it moves down and up, no word of it is split or shows past the
+   window's edge, and no line flickers between two places.
+10. Close the window. The command ends by itself within a second.

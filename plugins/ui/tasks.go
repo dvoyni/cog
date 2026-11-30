@@ -98,8 +98,8 @@ func openDeclaring[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHan
 
 // layOut closes the trees to the update's declaring and lays them out. It leaves
 // Interactions alone, so a frame is drawn, and the game reads, while it runs.
-func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], stateHandle kernel.Write[*interfaceState[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory) kernel.NoResult {
-	declaringHandle.Get().layOut(stateHandle.Get(), managerHandle.Get(), inventory)
+func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], stateHandle kernel.Write[*interfaceState[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
+	declaringHandle.Get().layOut(stateHandle.Get(), managerHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get(), assets: assets})
 	return kernel.NoResult{}
 }
 
@@ -111,7 +111,7 @@ func exchange[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle k
 }
 
 // draw sets the cameras of the trees last laid out and records what they show.
-func draw[ID comparable](k *kernel.Kernel, _ kernel.NoArg, list canvas.CommandList, interactionsHandle kernel.Read[Interactions[ID]]) kernel.NoResult {
-	interactionsHandle.Get().(*interactions[ID]).drawing.draw(list)
+func draw[ID comparable](k *kernel.Kernel, _ kernel.NoArg, list canvas.CommandList, interactionsHandle kernel.Read[Interactions[ID]], fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
+	interactionsHandle.Get().(*interactions[ID]).drawing.draw(list, Measurer{fonts: fontsHandle.Get(), assets: assets})
 	return kernel.NoResult{}
 }

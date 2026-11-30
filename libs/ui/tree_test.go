@@ -16,6 +16,8 @@ type gameID int
 // measurer, drawer and material stand in for what a game's visuals measure,
 // draw with and are painted by.
 type measurer struct {
+	// name tells one from another.
+	name string
 	// callCounts, where set, counts what the stand-in visuals are asked.
 	callCounts map[sizeCall]int
 }
@@ -39,11 +41,12 @@ type drawer struct {
 
 // drawingNote is what a stand-in visual was asked to draw.
 type drawingNote struct {
-	element ui.DrawnElement[material]
+	element ui.DrawnElement[measurer, material]
 	params  any
 }
 
-type material struct{}
+// material is told apart from others by its name, the zero one having none.
+type material struct{ name string }
 
 type tree = ui.Tree[gameID, measurer, drawer, material]
 
@@ -264,6 +267,9 @@ func TestLayOutAndMeasureLetGoOfTheMeasurer(t *testing.T) {
 	cases := map[string]func(*heldValue){
 		"LayOut":  func(measurer *heldValue) { tree.LayOut(screen, measurer) },
 		"Measure": func(measurer *heldValue) { tree.Measure(tree.NewElement(), screen.Size(), measurer) },
+		"Draw": func(measurer *heldValue) {
+			tree.Draw(measurer, func(ui.DrawnElement[*heldValue, material]) (drawer, bool) { return drawer{}, true })
+		},
 	}
 	for name, take := range cases {
 		reference := handHeld(take)

@@ -232,6 +232,7 @@
 //	assets.Unload("level1/")
 //	size, ok := assets.ImageSize(hero)
 //	insets := assets.ImageSlice(panel)
+//	pivot := assets.ImagePivot(hero)
 //	assets.ReloadChanged()
 //
 // Text names a font set and a size, never a font. A task makes a set on

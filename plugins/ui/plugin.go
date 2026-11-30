@@ -59,9 +59,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask5(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
-	layOutTask := configurator.RegisterTask4(layOut[ID])
+	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
-	drawTask := configurator.RegisterTask2(draw[ID])
+	drawTask := configurator.RegisterTask4(draw[ID])
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, applyInputTask, openTask, layOutTask, exchangeTask)

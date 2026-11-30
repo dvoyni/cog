@@ -25,6 +25,11 @@
 //		return kernel.NoResult{}
 //	}
 //
+// Tree.Label shows text, with all of canvas's, wrapped at the width it gets where it is
+// asked to:
+//
+//	tree.Label(ui.TextParams{Text: description, WordWrapping: true}).MaxWidth(300)
+//
 // Each canvas.FrameEvent draws the trees last laid out, with no camera of the game's:
 // ui's default one shows the main window, one unit to a point from its top left, and
 // takes the canvas layers from the lowest the interface draws on upward.
@@ -33,6 +38,14 @@
 // The layer a root is added on is a canvas layer, as the game's own entries' are.
 // ui's layers must not be in canvas.Config.RegroupedLayers, which would draw elements
 // out of their order.
+//
+// Image, Image9Sliced, Image9SliceTiled, ColorPanel and Label declare elements that show
+// something, and Element.Material and TextMaterial say what everything inside an element
+// is painted by:
+//
+//	tree.Vertical(
+//		tree.Image(ui.SpriteParams{Image: portrait, Fit: ui.SpriteCover}).Width(64).Height(64),
+//	).Padding(12).Visual(ui.Sprite9Sliced(ui.Sprite9SlicedParams{Image: panel})).Material(faded)
 //
 // Interactions answers where an element with an ID is. A mistake the caller can check
 // panics, and one found while running is a Report, logged once.

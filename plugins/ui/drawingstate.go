@@ -82,8 +82,8 @@ func (s *drawingState[ID]) placeTrees() {
 }
 
 // draw sets the trees' cameras on list, and records into it what each tree shows,
-// the trees in their order.
-func (s *drawingState[ID]) draw(list canvas.CommandList) {
+// the trees in their order, the visuals measuring with measurer.
+func (s *drawingState[ID]) draw(list canvas.CommandList, measurer Measurer) {
 	for index := range s.cameras {
 		if drawn := &s.cameras[index]; !drawn.isUnused {
 			list.SetCamera(drawn.camera)
@@ -94,7 +94,7 @@ func (s *drawingState[ID]) draw(list canvas.CommandList) {
 		if !s.cameras[tree.cameraIndex].view.isVisible {
 			continue
 		}
-		tree.elements.Draw(func(element DrawnElement) (canvas.CommandList, bool) {
+		tree.elements.Draw(measurer, func(element DrawnElement) (canvas.CommandList, bool) {
 			if _, isTaken := slices.BinarySearch(tree.layers, element.Layer); !isTaken {
 				return canvas.CommandList{}, false
 			}

@@ -14,7 +14,10 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Declaring](#declaring)
 - [Layers](#layers)
 - [Cameras](#cameras)
+- [Labels](#labels)
+- [Pictures](#pictures)
 - [Visuals](#visuals)
+- [Materials](#materials)
 - [States](#states)
 - [Where an element is](#where-an-element-is)
 - [Reports](#reports)
@@ -273,6 +276,76 @@ func declarePlayerHUD(tree ui.Tree[GameID], player int32, health float32) {
 A game that draws its own things over the interface, in units of its own, gives ui a
 camera of the game's and orders the two.
 
+## Labels
+
+`tree.Label` shows text, in canvas's default font set and size unless its params name
+others. It is as large as its text, and one that wraps grows taller as it gets narrower,
+with what holds it:
+
+```go
+// declareTooltip declares a tooltip as wide as its text, up to 300.
+func declareTooltip(tree ui.Tree[GameID], title, description string) ui.Element[GameID] {
+	return tree.Vertical(
+		tree.Label(ui.TextParams{Text: title, Size: 24, Profile: canvas.Outline(2, m.Black)}),
+		tree.Label(ui.TextParams{Text: description, WordWrapping: true}),
+	).MaxWidth(300).Padding(8).Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(40, 44, 52, 255)}))
+}
+```
+
+- There is no width to wrap at: `MaxWidth`, on the label or on what holds it, or any other
+  size of theirs, says how wide it is. It can be shrunk to its longest word, and one that
+  does not wrap to its line.
+- With `Markup`, `Text` is read as canvas's markup, so `\c:gold{ten coins}` is in the
+  colour registered as `gold`, `\i:coin` is the icon registered as `coin`, and
+  `\l:ja{今}` is in Japanese. Without it text is drawn as written, as a name a player typed
+  is to be. `Spans` give the same as values: keep the slice and what it holds as they are
+  while the label is drawn.
+- `Alignment` places the lines across the label's content box. Start and end follow each
+  paragraph's direction, so Arabic starts at the right. The lines are centred down the box.
+- `Profile` draws an outline, halo, glow or shadow under the text.
+- `ui.Text` gives the same visual to an element declared otherwise.
+
+A label whose text stays as it was is shaped once. Text formatted each
+update is shaped each update, and is the game's own cost.
+
+## Pictures
+
+A picture is a `canvas.Image`, made once. Its element asks for its size in texels, one to
+a unit, times `Scale`. `tree.Image` makes an element that is one and keeps its shape, and
+draws it inside the element's padding:
+
+```go
+var (
+	portrait = canvas.ImageFromFile("ui/portrait.png")
+	dice     = canvas.ImageFromFile("ui/dice.png", canvas.ImageOptions{Sheet: canvas.Grid{Columns: 6}})
+	panel    = canvas.ImageFromFile("ui/panel.png", canvas.ImageOptions{Slice: canvas.Insets{Left: 12, Top: 12, Right: 12, Bottom: 12}})
+)
+
+func declareHero(tree ui.Tree[GameID], roll uint32, isDead bool) ui.Element[GameID] {
+	params := ui.SpriteParams{Image: portrait, Fit: ui.SpriteCover}
+	if isDead {
+		params.Tint = m.Color{R: 0.3, G: 0.3, B: 0.3, A: 1}
+	}
+	return tree.Horizontal(
+		tree.Image(params).Width(64).Height(64),
+		// A frame of a sheet, its texels sharp.
+		tree.Image(ui.SpriteParams{Image: dice, Frame: roll, Scale: 2, Filter: canvas.FilterNearest}),
+	).Padding(16).GapX(8).Visual(ui.Sprite9Sliced(ui.Sprite9SlicedParams{Image: panel}))
+}
+```
+
+- `Fit` says how a picture lies in a box of another shape: stretched over it, all of it
+  shown, or the box covered and the rest cut off. `Rotation` and `FlipX` turn and mirror
+  it there, changing no size. The image's own pivot moves nothing.
+- The tint multiplies, and no tint leaves the picture as painted.
+- A nine-slice is cut by its image's `Slice`, and `SliceHollow` leaves its centre empty.
+  It covers the whole box, as a colour panel does, asks for the size of its corners, and
+  is not shrunk below it.
+- `tree.Image9SliceTiled` is made of nine pictures, each side's repeated along it. A
+  side's image wraps along that axis, or its tiles show seams. Its insets are its corner
+  pictures' sizes where `Insets` says nothing.
+- A missing file measures zero, and canvas reports it once.
+
 ## Visuals
 
 A colour panel covers its element's whole box. `tree.ColorPanel` makes an element that is
@@ -301,7 +374,7 @@ func (healthVisual) DefaultSize(ui.Measurer, healthParams) m.Vec2 { return m.Vec
 func (healthVisual) Draw(list canvas.CommandList, element ui.DrawnElement, params healthParams) {
 	filled := element.ContentBox
 	filled.Width *= params.share
-	list.DrawShape(canvas.Shape{Rect: filled, Tint: params.color})
+	list.DrawShape(canvas.Shape{Rect: filled, Tint: params.color, Material: element.Material})
 }
 
 func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
@@ -311,7 +384,35 @@ func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
 
 The command list is narrowed to the element: what is drawn takes the element's layer and
 clip, in the order of the calls, whatever layer and order an entry gives. An entry's own
-clip cuts it further. libs/ui's `Visual` says which methods one may have beside these.
+clip cuts it further. A visual asks the `Measurer` it is given, and its
+`DrawnElement`'s as it draws, for an image's size, slice insets and pivot. libs/ui's
+`Visual` says which methods one may have beside these.
+
+A visual that shows text measures it with `Measurer.LayOutText`, which answers canvas's
+`TextLayout`; as it draws, the measurer is `element.Measurer`. One whose text wraps draws it
+at `element.MeasuredWidth`, the width its `HeightForWidth` was asked about, so that the lines
+drawn are those measured and the text is laid out once. A width of zero is told as zero,
+which canvas takes for no wrapping.
+
+## Materials
+
+`Material` on an element sets the canvas 2D material that pictures and fills are drawn
+with, in it and in everything inside it, and `TextMaterial` what text is:
+
+```go
+func declareFaded(tree ui.Tree[GameID], faded canvas.Material, content ui.Element[GameID]) ui.Element[GameID] {
+	return tree.Overlay(content).Material(faded)
+}
+```
+
+An element inside with one of its own draws with that, and the zero `canvas.Material` is
+canvas's default again. A floating element takes its anchor's. What a material takes as
+parameters is set on the material, through canvas: a material argument is not inherited,
+so one that takes an argument is given its zero value. A label is the exception: it gives
+its `TextMaterial` its `Profile`, as canvas's own takes it. With one that takes another
+argument, or none, the label is not drawn and canvas reports it.
+
+A game's own visual puts them on its entries, from its `DrawnElement`.
 
 ## States
 
@@ -356,7 +457,8 @@ func declareParty(tree ui.Tree[GameID], shares []float32, isPoisoned bool) ui.El
   disabled, active, focused, hovered, pressed, editing and then the game's own, from
   `VisualStateFlagUserDefinedBase` up. Params given for several states, joined with `|`,
   are for each of them.
-- A state changes no size: the visual is measured with its own params.
+- A state changes no size: the visual is measured with its own params, and a label's text
+  for a state is wrapped and placed in the box its own gave.
 - `StateParams` comes after the visual. Params of another type than the visual's panic.
 - A game's visual is told the states in `DrawnElement.VisualStates`.
 

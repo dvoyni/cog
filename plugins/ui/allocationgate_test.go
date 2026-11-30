@@ -23,9 +23,28 @@ const gateMeasuredStepCount = 10
 // gateButtonID is the gate's button's ID.
 const gateButtonID gameID = 2
 
+// gateSpans are a label's, kept so that declaring it allocates nothing.
+var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
+
+// declareGateLabels declares labels of every kind: wrapped, marked up, of spans, of
+// several lines, aligned, outlined and in a state, measured before they are added.
+func declareGateLabels(tree tree) element {
+	labels := tree.Vertical(
+		tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(80),
+		tree.Label(ui.TextParams{Text: `\c:#f00{red} and white`, Markup: true, WordWrapping: true}),
+		tree.Label(ui.TextParams{Spans: gateSpans, Profile: canvas.Outline(2, blue)}),
+		tree.Label(ui.TextParams{Text: "in a state"}).State(ui.VisualStateFlagHovered, 0).
+			StateParams(ui.VisualStateFlagHovered, ui.TextParams{Spans: gateSpans, Size: 20}),
+		tree.Label(ui.TextParams{Text: "one line\n" + rightToLeftMark + "and another", Alignment: canvas.TextAlignEnd}),
+	).ChildrenAlignmentX(ui.AlignStretch)
+	labels.MinWidth(tree.Measure(labels, m.Vec2{X: 100, Y: 100}).X)
+	return tree.Horizontal(labels, tree.Label(ui.TextParams{Text: "beside"})).ChildrenAlignmentY(ui.AlignBaseline)
+}
+
 // declareGateScreen declares a screen of everything ui declares: panels in every
-// layout, on layers, floating and cut, a game's own visual, panels in states, a button,
-// and an element measured before it is added.
+// layout, on layers, floating and cut, pictures of every kind under a material, labels, a
+// game's own visual, panels and labels in states, a button, and an element measured before
+// it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -39,12 +58,22 @@ func declareGateScreen(tree tree) {
 	}
 	header := tree.Overlay(tree.NewElement().Width(20).Height(20))
 	header.Width(tree.Measure(header, m.Vec2{X: 100, Y: 100}).X)
+	tree.Add(1, declareGateLabels(tree))
 	tree.Add(0, tree.Vertical(
 		ui.WithFloating(header, declarePanel(tree, blue, 30, 10).Layer(3)),
 		list,
-		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20),
+		tree.Horizontal(
+			tree.Image(ui.SpriteParams{Image: wideSheet, Frame: 1, Fit: ui.SpriteContain, Rotation: 1}),
+			tree.Image(ui.SpriteParams{Image: wideImage, Fit: ui.SpriteCover, FlipX: true}).Width(10).Height(10),
+			tree.Image9Sliced(ui.Sprite9SlicedParams{Image: panelImage}),
+			tree.Image9SliceTiled(ui.Sprite9SliceTiledParams{Images: frameImages}),
+			tree.Image(ui.SpriteParams{Image: wideImage}).State(ui.VisualStateFlagHovered, 0).
+				StateParams(ui.VisualStateFlagHovered, ui.SpriteParams{Image: wideSheet, Fit: ui.SpriteContain}),
+			tree.Label(ui.TextParams{Text: "painted"}),
+		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
+	tree.Add(100, tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0))
 }
 
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
@@ -56,6 +85,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	var clickCount, interactionCount int
 	var isTaken bool
 	h.Spawn(nil, nil, nil,
+		makePicturePlugin(t),
 		makeDeclaringPlugin(
 			declareGateScreen,
 			func(tree tree) {
