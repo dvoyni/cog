@@ -1,0 +1,497 @@
+package ui_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
+)
+
+type interaction = ui.Interaction[gameID]
+
+// player is a player's input to an interface: it applies an update's at a time.
+type player struct {
+	t             *testing.T
+	state         ui.Interface[gameID, windowID, measurer, drawer, material]
+	window        windowID
+	events        []ui.InputEvent[windowID]
+	lockedWindows []windowID
+	interactions  []interaction
+	takenWindows  []windowID
+}
+
+// newPlayer answers a player whose pointer is in the main window.
+func newPlayer(t *testing.T) *player {
+	player := &player{t: t, window: mainWindow}
+	player.enter()
+	return player
+}
+
+func (p *player) enter() {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventPointerEnter, Window: p.window})
+}
+
+func (p *player) leave() {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventPointerLeave, Window: p.window})
+}
+
+func (p *player) moveTo(x, y float32) {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventPointerMove, Window: p.window, Position: m.Vec2{X: x, Y: y}})
+}
+
+func (p *player) press(button ui.PointerButton, x, y float32) {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventPress, Window: p.window, Position: m.Vec2{X: x, Y: y}, Button: button})
+}
+
+func (p *player) release(button ui.PointerButton, x, y float32) {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventRelease, Window: p.window, Position: m.Vec2{X: x, Y: y}, Button: button})
+}
+
+func (p *player) closeWindow() {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventWindowClose, Window: p.window})
+}
+
+// update applies what the player did since the last update to trees, and answers the
+// interactions, which the next update overwrites.
+func (p *player) update(trees ...placedTree) []interaction {
+	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows}
+	p.interactions = p.state.ApplyInput(trees, input, p.interactions[:0])
+	p.events = p.events[:0]
+	p.takenWindows = p.state.AppendTakenWindows(p.takenWindows[:0])
+	return p.interactions
+}
+
+// expect fails the test unless the interactions, of one update, are want.
+func (p *player) expect(interactions []interaction, want ...interaction) {
+	p.t.Helper()
+	if !slices.Equal(interactions, want) {
+		p.t.Errorf("the interactions are %+v, want %+v", interactions, want)
+	}
+}
+
+// expectTaken fails the test unless the interface had the main window's pointer as the
+// last update ended, or not, as isTaken says.
+func (p *player) expectTaken(isTaken bool) {
+	p.t.Helper()
+	if got := slices.Contains(p.takenWindows, mainWindow); got != isTaken {
+		p.t.Errorf("the pointer is the interface's: %v, want %v", got, isTaken)
+	}
+}
+
+// placeBoxes answers a tree of boxes of 10 by 10 side by side with IDs from 1 up.
+func placeBoxes(count int) placedTree {
+	return placeTreeOf(func(tree *tree) []element {
+		return []element{tree.Horizontal(declareBoxes(tree, count, 10, 10)...)}
+	})
+}
+
+// makeInteraction answers the interaction of the left button on the box of placeBoxes
+// with id, the pointer at (x, y).
+func makeInteraction(id gameID, kind ui.InteractionKind, x, y float32) interaction {
+	rect := m.Rect{X: float32(id-1) * 10, Width: 10, Height: 10}
+	return interaction{ID: id, Kind: kind, Position: m.Vec2{X: x, Y: y}, Rect: rect}
+}
+
+func TestAPressAndAReleaseOverTheSameElementAreAClickInOneUpdateOrTwo(t *testing.T) {
+	trees := placeBoxes(2)
+
+	inOne := newPlayer(t)
+	inOne.press(ui.ButtonLeft, 15, 5)
+	inOne.release(ui.ButtonLeft, 16, 6)
+	inOne.expect(inOne.update(trees),
+		makeInteraction(2, ui.InteractionDown, 15, 5),
+		makeInteraction(2, ui.InteractionUp, 16, 6),
+		makeInteraction(2, ui.InteractionClick, 16, 6),
+	)
+
+	inTwo := newPlayer(t)
+	inTwo.press(ui.ButtonLeft, 15, 5)
+	inTwo.expect(inTwo.update(trees), makeInteraction(2, ui.InteractionDown, 15, 5))
+	inTwo.expect(inTwo.update(trees))
+	inTwo.release(ui.ButtonLeft, 16, 6)
+	inTwo.expect(inTwo.update(trees),
+		makeInteraction(2, ui.InteractionUp, 16, 6),
+		makeInteraction(2, ui.InteractionClick, 16, 6),
+	)
+}
+
+// v1's TestPluginSeesAScriptedDragAsADrag.
+func TestAReleaseOverSomethingElseIsNoClickAndIsTheHoldersUp(t *testing.T) {
+	trees := placeBoxes(2)
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(trees)
+
+	player.release(ui.ButtonLeft, 15, 5)
+	player.expect(player.update(trees), makeInteraction(1, ui.InteractionUp, 15, 5))
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.release(ui.ButtonLeft, 500, 400)
+	player.expect(player.update(trees),
+		makeInteraction(1, ui.InteractionDown, 5, 5),
+		makeInteraction(1, ui.InteractionUp, 500, 400),
+	)
+}
+
+// v1's TestProcessGivesOverlappingInteractionsToTopmostOnly.
+func TestAPressIsTheTopmostElementsAlone(t *testing.T) {
+	tree := newTree()
+	tree.Add(3, declareBox(tree, 1, 20, 20))
+	tree.Add(7, declareBox(tree, 2, 10, 10))
+	trees := placeTree(tree)
+	player := newPlayer(t)
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.expect(player.update(trees), interaction{ID: 2, Kind: ui.InteractionDown, Position: m.Vec2{X: 5, Y: 5}, Rect: m.Rect{Width: 10, Height: 10}})
+}
+
+func TestAPressOverNothingOrOverWhatHasNoIDHoldsNothing(t *testing.T) {
+	trees := placeTreeOf(func(tree *tree) []element {
+		return []element{declareBox(tree, 1, 10, 10), tree.NewElement().Left(20).Width(10).Height(10)}
+	})
+	player := newPlayer(t)
+
+	player.press(ui.ButtonLeft, 25, 5)
+	player.release(ui.ButtonLeft, 5, 5)
+	player.press(ui.ButtonLeft, 100, 100)
+	player.release(ui.ButtonLeft, 5, 5)
+	player.release(ui.ButtonLeft, 5, 5)
+
+	player.expect(player.update(trees))
+}
+
+func TestEachButtonIsHeldOnItsOwn(t *testing.T) {
+	trees := placeBoxes(2)
+	makeRight := func(id gameID, kind ui.InteractionKind, x, y float32) interaction {
+		made := makeInteraction(id, kind, x, y)
+		made.Button = ui.ButtonRight
+		return made
+	}
+	player := newPlayer(t)
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.press(ui.ButtonRight, 15, 5)
+	player.release(ui.ButtonLeft, 6, 5)
+	player.update(trees)
+	player.release(ui.ButtonRight, 16, 5)
+
+	player.expect(player.update(trees), makeRight(2, ui.InteractionUp, 16, 5), makeRight(2, ui.InteractionClick, 16, 5))
+}
+
+func TestTheButtonsAreNumberedAsV1s(t *testing.T) {
+	numbers := []ui.PointerButton{ui.ButtonNone, ui.ButtonLeft, ui.ButtonRight, ui.ButtonMiddle, ui.Button4, ui.Button5}
+	if !slices.Equal(numbers, []ui.PointerButton{-1, 0, 1, 2, 3, 4}) {
+		t.Errorf("the buttons are %v", numbers)
+	}
+}
+
+// A press whose release never came leaves its hold to the next press of the button.
+func TestAButtonPressedAgainIsHeldWhereItWasPressedLast(t *testing.T) {
+	trees := placeBoxes(2)
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.press(ui.ButtonLeft, 15, 5)
+	player.update(trees)
+
+	player.release(ui.ButtonLeft, 15, 5)
+
+	player.expect(player.update(trees), makeInteraction(2, ui.InteractionUp, 15, 5), makeInteraction(2, ui.InteractionClick, 15, 5))
+}
+
+// v1's TestDisabledElementSuppressesHoverDownAndClick.
+func TestADisabledTargetTakesThePressAndReportsNothing(t *testing.T) {
+	trees := placeTreeOf(func(tree *tree) []element {
+		return []element{
+			declareBox(tree, 1, 20, 20),
+			tree.Button(2).Width(10).Height(10).State(ui.VisualStateFlagDisabled, 0),
+		}
+	})
+	player := newPlayer(t)
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.release(ui.ButtonLeft, 5, 5)
+
+	player.expect(player.update(trees))
+	player.expectTaken(true)
+}
+
+// A disabled container's child that is not disabled is pressed, and one that inherits it
+// is not.
+func TestAnElementIsDisabledAsItsVisualStatesSay(t *testing.T) {
+	trees := placeTreeOf(func(tree *tree) []element {
+		return []element{tree.Horizontal(
+			declareBox(tree, 1, 10, 10),
+			declareBox(tree, 2, 10, 10).State(0, ui.VisualStateFlagDisabled),
+		).State(ui.VisualStateFlagDisabled, 0)}
+	})
+	player := newPlayer(t)
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.press(ui.ButtonLeft, 15, 5)
+
+	player.expect(player.update(trees), makeInteraction(2, ui.InteractionDown, 15, 5))
+}
+
+// v1's TestCaptureReleasedAfterElementBecomesDisabled.
+func TestAReleaseOverAHolderDisabledSinceIsNoClick(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+
+	player.release(ui.ButtonLeft, 5, 5)
+
+	player.expect(player.update(placeTreeOf(func(tree *tree) []element {
+		return []element{declareBox(tree, 1, 10, 10).State(ui.VisualStateFlagDisabled, 0)}
+	})), makeInteraction(1, ui.InteractionUp, 5, 5))
+}
+
+func TestAHolderThatMovedIsToldOfWhereItIsNow(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+
+	player.release(ui.ButtonLeft, 5, 5)
+
+	player.expect(player.update(placeTreeOf(func(tree *tree) []element {
+		return []element{declareBox(tree, 1, 20, 20).Left(100)}
+	})), interaction{ID: 1, Kind: ui.InteractionUp, Position: m.Vec2{X: 5, Y: 5}, Rect: m.Rect{X: 100, Width: 20, Height: 20}})
+}
+
+func TestAHoldStaysWithAnElementNoLongerDeclaredWithTheLastRectangleItHad(t *testing.T) {
+	moved := placeTreeOf(func(tree *tree) []element { return []element{declareBox(tree, 1, 20, 20).Left(2)} })
+	gone := placeTreeOf(func(tree *tree) []element { return nil })
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+	player.update(moved)
+	player.update(gone)
+	player.expectTaken(true)
+
+	player.release(ui.ButtonLeft, 5, 5)
+	player.expect(player.update(gone), interaction{ID: 1, Kind: ui.InteractionUp, Position: m.Vec2{X: 5, Y: 5}, Rect: m.Rect{X: 2, Width: 20, Height: 20}})
+	player.expectTaken(false)
+
+	// Declared again in time, it is clicked.
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+	player.update(gone)
+	player.release(ui.ButtonLeft, 5, 5)
+	player.expect(player.update(placeBoxes(1)), makeInteraction(1, ui.InteractionUp, 5, 5), makeInteraction(1, ui.InteractionClick, 5, 5))
+}
+
+func TestElementsWithOneIDAreOneTarget(t *testing.T) {
+	trees := placeTreeOf(func(tree *tree) []element {
+		return []element{tree.Horizontal(declareBox(tree, 1, 10, 10), declareBox(tree, 1, 10, 10))}
+	})
+	player := newPlayer(t)
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.release(ui.ButtonLeft, 15, 5)
+
+	// Each is told of with the rectangle of the one the pointer was on.
+	second := interaction{ID: 1, Position: m.Vec2{X: 15, Y: 5}, Rect: m.Rect{X: 10, Width: 10, Height: 10}}
+	up := second
+	up.Kind = ui.InteractionUp
+	click := second
+	click.Kind = ui.InteractionClick
+	player.expect(player.update(trees), makeInteraction(1, ui.InteractionDown, 5, 5), up, click)
+}
+
+// The position an event carries is inside the window all the same.
+func TestAPressOrAReleaseWhileThePointerIsOutsideItsWindowIsOverNothing(t *testing.T) {
+	trees := placeBoxes(1)
+	player := newPlayer(t)
+
+	player.leave()
+	player.press(ui.ButtonLeft, 5, 5)
+	player.enter()
+	player.release(ui.ButtonLeft, 5, 5)
+	player.expect(player.update(trees))
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.leave()
+	player.release(ui.ButtonLeft, 6, 6)
+	player.expect(player.update(trees),
+		makeInteraction(1, ui.InteractionDown, 5, 5),
+		makeInteraction(1, ui.InteractionUp, 6, 6),
+	)
+	player.expectTaken(false)
+}
+
+func TestAWindowWhosePointerIsLockedGivesTheInterfaceNone(t *testing.T) {
+	trees := placeBoxes(1)
+	player := newPlayer(t)
+	player.lockedWindows = []windowID{mainWindow}
+
+	player.press(ui.ButtonLeft, 5, 5)
+	player.release(ui.ButtonLeft, 5, 5)
+
+	player.expect(player.update(trees))
+	player.expectTaken(false)
+}
+
+func TestEachWindowsPointerIsItsOwn(t *testing.T) {
+	onMain := placeBoxes(1)
+	onOther := placeBoxes(2)
+	onOther.Window = otherWindow
+	onOther.Screen = 1
+	player := newPlayer(t)
+
+	player.moveTo(5, 5)
+	player.window = otherWindow
+	// The pointer is in the main window alone until it enters.
+	player.press(ui.ButtonLeft, 15, 5)
+	player.expect(player.update(onMain, onOther))
+	if !slices.Equal(player.takenWindows, []windowID{mainWindow}) {
+		t.Errorf("the pointers of windows %v are taken, want the main one's", player.takenWindows)
+	}
+	player.enter()
+	player.press(ui.ButtonLeft, 15, 5)
+	player.expect(player.update(onMain, onOther), makeInteraction(2, ui.InteractionDown, 15, 5))
+
+	// A release the system makes up names whichever window it does.
+	player.window = mainWindow
+	player.release(ui.ButtonLeft, 5, 5)
+	player.expect(player.update(onMain, onOther), makeInteraction(2, ui.InteractionUp, 15, 5))
+}
+
+func TestAClosedWindowsPointerAndHoldsAreLetGoOf(t *testing.T) {
+	trees := placeBoxes(1)
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(trees)
+
+	player.closeWindow()
+	player.expect(player.update(trees))
+	if len(player.takenWindows) != 0 {
+		t.Errorf("the pointers of windows %v are taken, want none", player.takenWindows)
+	}
+
+	player.release(ui.ButtonLeft, 5, 5)
+	player.expect(player.update(trees))
+}
+
+func TestThePointerIsTakenWhileItIsOverAnElementOrHoldsAButtonForOne(t *testing.T) {
+	trees := placeTreeOf(func(tree *tree) []element {
+		return []element{declareBox(tree, 1, 10, 10), tree.NewElement().Left(20).Width(10).Height(10)}
+	})
+	player := newPlayer(t)
+	steps := []struct {
+		name  string
+		do    func()
+		taken bool
+	}{
+		{"over nothing", func() { player.moveTo(100, 100) }, false},
+		{"over an element", func() { player.moveTo(5, 5) }, true},
+		{"over one with no ID", func() { player.moveTo(25, 5) }, true},
+		{"pressed over nothing", func() { player.press(ui.ButtonLeft, 100, 100) }, false},
+		{"pressed over an element", func() { player.press(ui.ButtonRight, 5, 5) }, true},
+		{"held and moved off", func() { player.moveTo(100, 100) }, true},
+		{"held outside the window", func() { player.leave() }, true},
+		{"released there", func() { player.release(ui.ButtonRight, -5, -5) }, false},
+		{"back over an element", func() { player.enter(); player.moveTo(5, 5) }, true},
+		{"the tree gone", nil, false},
+	}
+	for _, step := range steps {
+		trees := []placedTree{trees}
+		if step.do == nil {
+			trees = nil
+		} else {
+			step.do()
+		}
+		player.update(trees...)
+		if got := slices.Contains(player.takenWindows, mainWindow); got != step.taken {
+			t.Errorf("%s, the pointer is taken: %v, want %v", step.name, got, step.taken)
+		}
+	}
+}
+
+func TestWhatWasAppliedIsAppendedToTheInteractionsGiven(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	kept := interaction{ID: 9, Kind: ui.InteractionClick}
+
+	got := player.state.ApplyInput(placedTrees{placeBoxes(1)}, ui.Input[windowID]{Events: player.events}, []interaction{kept})
+
+	player.expect(got, kept, makeInteraction(1, ui.InteractionDown, 5, 5))
+}
+
+// settleAndDraw answers what drawing placed, laid out anew, draws in the visual states the
+// player gives it.
+func (p *player) settleAndDraw(placed placedTree) []drawingNote {
+	p.state.SettleVisualStates(placedTrees{placed})
+	return draw(placed.Tree)
+}
+
+// v1's TestAnonymousChildrenInheritInteractiveContainerState.
+func TestWhatHoldsAButtonLooksPressedWithWhatIsInsideItButWhatFloats(t *testing.T) {
+	declare := func(tree *tree) []element {
+		return []element{tree.Horizontal(
+			declareNamed(tree, "pressed").ID(1).Children(tree.Vertical(
+				declareNamed(tree, "inside"),
+				ui.WithFloating(declareNamed(tree, "anchor"), declareNamed(tree, "floating")),
+				declareNamed(tree, "never pressed").State(0, ui.VisualStateFlagPressed),
+			)),
+			declareNamed(tree, "another").ID(2),
+			declareNamed(tree, "of the same ID").ID(1),
+		)}
+	}
+	const pressed = ui.VisualStateFlagPressed
+	player := newPlayer(t)
+	player.press(ui.ButtonMiddle, 5, 5)
+	player.update(placeTreeOf(declare))
+
+	expectStates(t, player.settleAndDraw(placeTreeOf(declare)), pressed, pressed, pressed, 0, 0, 0, pressed)
+
+	// After the pointer has left it too.
+	player.leave()
+	player.update(placeTreeOf(declare))
+	expectStates(t, player.settleAndDraw(placeTreeOf(declare)), pressed, pressed, pressed, 0, 0, 0, pressed)
+
+	player.release(ui.ButtonMiddle, 500, 500)
+	player.update(placeTreeOf(declare))
+	expectStates(t, player.settleAndDraw(placeTreeOf(declare)), 0, 0, 0, 0, 0, 0, 0)
+}
+
+func TestADisabledElementDoesNotLookPressedAndWhatItHoldsMay(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+
+	notes := player.settleAndDraw(placeTreeOf(func(tree *tree) []element {
+		return []element{
+			declareNamed(tree, "disabled").ID(1).State(ui.VisualStateFlagDisabled, 0).Children(
+				declareNamed(tree, "inside"),
+				declareNamed(tree, "held too").ID(1).State(0, ui.VisualStateFlagDisabled),
+			),
+		}
+	}))
+
+	expectStates(t, notes, ui.VisualStateFlagDisabled, ui.VisualStateFlagDisabled, ui.VisualStateFlagPressed)
+}
+
+// Nothing is left of a press in a tree laid out again without it.
+func TestLayingOutAgainLeavesNothingPressed(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	placed := placeTreeOf(func(tree *tree) []element {
+		return []element{declareNamed(tree, "pressed").ID(1).Children(declareNamed(tree, "inside"))}
+	})
+	player.update(placed)
+	expectStates(t, player.settleAndDraw(placed), ui.VisualStateFlagPressed, ui.VisualStateFlagPressed)
+
+	expectStates(t, layOutAndDraw(placed.Tree), 0, 0)
+}
+
+func TestTheParamsForPressedAreDrawnWhileAButtonIsHeld(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	declare := func(tree *tree) []element {
+		return []element{declareNamed(tree, "up").ID(1).
+			StateParams(ui.VisualStateFlagPressed, pictureParams{name: "down"})}
+	}
+	player.update(placeTreeOf(declare))
+
+	expectPicturesDrawn(t, player.settleAndDraw(placeTreeOf(declare)), "down")
+}

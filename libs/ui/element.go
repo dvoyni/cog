@@ -33,8 +33,12 @@ type Element[I comparable, M, D, T any] struct {
 }
 
 // ID gives the element the game's ID, by which its tree's Rect, Layer, Clip and
-// DrawOrder find it. Every value of I is an ID, its zero value too, and an
-// element given none has none. Several elements may share one.
+// DrawOrder find it and an Interface tells of it. Every value of I is an ID, its zero
+// value too, and an element given none has none. Several elements may share one, and
+// are then one target.
+//
+// What the pointer does on an element with an ID, and on what is inside it that has
+// none, is the element's.
 func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
 	element.requireCurrent().id = m.Some(id)
 	return element
@@ -768,6 +772,19 @@ func (element Element[I, M, D, T]) Layer(offset int32) Element[I, M, D, T] {
 // cut to it again.
 func (element Element[I, M, D, T]) IgnoreClip() Element[I, M, D, T] {
 	element.requireCurrent().ignoresClip = true
+	return element
+}
+
+// IgnoreHitTest lets the pointer through the element to what lies beneath, whether it
+// has an ID or not, and through what is inside it that has no ID, up to it, as a
+// tooltip's. One inside it with an ID still takes the pointer, with what it holds.
+//
+// Every other element takes the pointer, drawn or not: a container that covers the
+// screen to lay out what is in it, as a HUD's does, keeps it from everything beneath,
+// the game's own world included, unless it ignores hit tests. Then so do the panels
+// inside it that have no ID, and one that must keep the pointer takes an ID.
+func (element Element[I, M, D, T]) IgnoreHitTest() Element[I, M, D, T] {
+	element.requireCurrent().ignoresHitTest = true
 	return element
 }
 

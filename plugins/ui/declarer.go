@@ -14,12 +14,10 @@ type elementTree[ID comparable] = engine.Tree[ID, Measurer, canvas.CommandList, 
 // declarer is what one task's Tree declares into.
 type declarer[ID comparable] struct {
 	// elements is the tree being declared, which is exchanged with the one drawn
-	// each time it is laid out.
+	// once it is laid out.
 	elements *elementTree[ID]
-	// camera is the one SetCamera gave this update, absent for the default one, and
-	// cameraIndex where layout found it among the cameras.
-	camera      m.Maybe[canvas.Camera]
-	cameraIndex int
+	// camera is the one SetCamera gave this update, absent for the default one.
+	camera m.Maybe[canvas.Camera]
 	// floatingPointPosition is Config's.
 	floatingPointPosition bool
 	// outsideEvent is its report of what it declares outside DeclareEvent, and

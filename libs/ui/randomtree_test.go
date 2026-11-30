@@ -79,7 +79,9 @@ type randomElement struct {
 	isFloating    bool
 	addedStates   ui.VisualStateFlags
 	removedStates ui.VisualStateFlags
-	wraps         bool
+	// ignoresHitTest is whether it lets the pointer through.
+	ignoresHitTest bool
+	wraps          bool
 	// mayNotShrink is whether a visual, a minimum or its weight may keep it, along
 	// each axis, from shrinking to its padding.
 	mayNotShrink [2]bool
@@ -350,6 +352,10 @@ func (random *randomTree) declareElement(depth int) element {
 	random.setAlignments(declared, index)
 	random.setWeights(declared, index)
 	random.setStates(declared, index)
+	if random.drawChance(6) {
+		random.elements[index].ignoresHitTest = true
+		declared.IgnoreHitTest()
+	}
 	if !random.isLoose {
 		random.setSizes(declared, index)
 		random.setPlacement(declared, index)

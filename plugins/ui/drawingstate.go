@@ -1,18 +1,26 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
 
 	"github.com/dvoyni/cog/libs/m"
+	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// drawingState is what is drawn: each task's tree as it was last laid out, in
-// registration order, and the cameras that show them.
+// placedTree is libs/ui's, as ui uses it.
+type placedTree[ID comparable] = engine.PlacedTree[ID, platform.Window, Measurer, canvas.CommandList, canvas.Material]
+
+// drawingState is what a layout makes: each task's tree, in registration order, and the
+// cameras that show them.
 type drawingState[ID comparable] struct {
 	trees []drawnTree[ID]
+	// placed are the trees as they lie in their windows, in the order they are drawn.
+	placed engine.PlacedTrees[ID, platform.Window, Measurer, canvas.CommandList, canvas.Material]
 	// cameras are those the trees are seen through: the default one first, and
 	// then those they were given, each once, in the order of the trees.
 	cameras []drawnCamera
@@ -45,6 +53,32 @@ func (s *drawingState[ID]) settleLayers(reporter reporter) {
 			return true
 		})
 	}
+}
+
+// placeTrees finds how the trees, whose layers are settled, lie in their windows, camera
+// by camera in the order they are drawn: by their order, and of one order as they are set.
+func (s *drawingState[ID]) placeTrees() {
+	s.placed = s.placed[:0]
+	for index := range s.trees {
+		tree := &s.trees[index]
+		view := &s.cameras[tree.cameraIndex].view
+		s.placed = append(s.placed, placedTree[ID]{
+			Tree:          tree.elements,
+			Screen:        tree.cameraIndex,
+			Layers:        tree.layers,
+			Window:        view.window,
+			Area:          view.area,
+			PointsToUnits: view.pointsToUnits,
+			// A texture's screen is seen in no window.
+			TakesPointer: view.isVisible && view.window != (platform.Window{}),
+		})
+	}
+	slices.SortStableFunc(s.placed, func(lower, upper placedTree[ID]) int {
+		return cmp.Or(
+			cmp.Compare(s.cameras[lower.Screen].camera.Order, s.cameras[upper.Screen].camera.Order),
+			cmp.Compare(lower.Screen, upper.Screen),
+		)
+	})
 }
 
 // draw sets the trees' cameras on list, and records into it what each tree shows,
@@ -96,7 +130,7 @@ func (s *drawingState[ID]) takesLayer(drawn *drawnCamera, layer int32) bool {
 	return true
 }
 
-// drawnTree is one tree as it was last laid out.
+// drawnTree is one tree as it was laid out.
 type drawnTree[ID comparable] struct {
 	elements *elementTree[ID]
 	// cameraIndex is where its camera lies among the cameras.

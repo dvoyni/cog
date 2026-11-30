@@ -114,6 +114,7 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"Layout":              func(given element) { given.Layout(ui.LayoutNone) },
 		"Wrap":                func(given element) { given.Wrap() },
 		"IgnoreClip":          func(given element) { given.IgnoreClip() },
+		"IgnoreHitTest":       func(given element) { given.IgnoreHitTest() },
 		"StayOnScreen":        func(given element) { given.StayOnScreen() },
 		"Layer":               func(given element) { given.Layer(1) },
 		"WithFloating's anchor": func(given element) {

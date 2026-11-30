@@ -5,6 +5,8 @@ import (
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
 )
@@ -18,9 +20,12 @@ const gateWarmStepCount = 8
 // over them all, made by the runtime or the test framework meanwhile, count none.
 const gateMeasuredStepCount = 10
 
+// gateButtonID is the gate's button's ID.
+const gateButtonID gameID = 2
+
 // declareGateScreen declares a screen of everything ui declares: panels in every
-// layout, on layers, floating and cut, a game's own visual, panels in states, and an
-// element measured before it is added.
+// layout, on layers, floating and cut, a game's own visual, panels in states, a button,
+// and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -37,6 +42,7 @@ func declareGateScreen(tree tree) {
 	tree.Add(0, tree.Vertical(
 		ui.WithFloating(header, declarePanel(tree, blue, 30, 10).Layer(3)),
 		list,
+		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
 }
@@ -47,6 +53,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	var rect m.Rect
+	var clickCount, interactionCount int
+	var isTaken bool
 	h.Spawn(nil, nil, nil,
 		makeDeclaringPlugin(
 			declareGateScreen,
@@ -60,15 +68,36 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				tree.Add(9, declarePanel(tree, green, 10, 10))
 			},
 		),
-		makeReadingPlugin(func(interactions interactions) { rect, _ = interactions.Rect(139) }),
+		makeReadingPlugin(func(interactions interactions) {
+			rect, _ = interactions.Rect(139)
+			for _, interaction := range interactions.All() {
+				interactionCount += int(interaction.Kind)
+			}
+			if interactions.Clicked(gateButtonID) {
+				clickCount++
+			}
+			isTaken = interactions.IsPointerTaken(platform.Window{})
+		}),
 	)
-	h.OpenWindow(windowSize)
-	for range gateWarmStepCount {
+	window := h.OpenWindow(windowSize)
+	h.Step()
+	button, _ := h.Rect(gateButtonID)
+	update := func() {
+		// The button is clicked, and then pressed again and held.
+		clickAt(h, window, button.Center().X, button.Center().Y)
+		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 		h.Step()
 	}
+	for range gateWarmStepCount {
+		update()
+	}
+	clickCount = 0
 
-	allocations := testing.AllocsPerRun(gateMeasuredStepCount, h.Step)
+	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
+	if clickCount != gateMeasuredStepCount+1 || interactionCount == 0 || !isTaken {
+		t.Errorf("%d updates told of %d clicks, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, isTaken)
+	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a steady screen allocated %v times, want none", allocations)
 	}

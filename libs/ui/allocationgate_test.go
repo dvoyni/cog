@@ -24,8 +24,9 @@ const gateMeasuredRunCount = 10
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
-// are minimums, a grid changed to a horizontal, and what declareGateVisuals,
-// declareGateStates, declareGateGrids and declareGateWrapping declare.
+// are minimums, a grid changed to a horizontal, a button in an overlay that lets the
+// pointer through, and what declareGateVisuals, declareGateStates, declareGateGrids and
+// declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -93,10 +94,16 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(32).Width(10).Height(10),
 		tree.NewElement().ID(33).Width(10).Height(10),
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
+	tree.Add(1006, tree.Overlay(
+		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20),
+	).Fill().IgnoreHitTest())
 	tree.Add(1003, declareGateVisuals(tree), declareGateStates(tree))
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
 }
+
+// gateButtonID is the ID of the gate's button, at the screen's top right.
+const gateButtonID gameID = 34
 
 // declareGateStates declares visuals in states, some inherited and some their own,
 // with params for them, more than the tree makes places for at once, and one that
@@ -269,7 +276,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
 	var ids []gameID
-	for id := range gameID(33) {
+	for id := range gateButtonID {
 		ids = append(ids, 1+id)
 	}
 	for row := range gameID(gateRowCount) {
@@ -290,7 +297,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	}
 }
 
-func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testing.T) {
+func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 	cases := []struct {
 		name          string
 		pixelsPerUnit float32
@@ -304,7 +311,25 @@ func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testin
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
 			var layers []int32
+			var state ui.Interface[gameID, windowID, measurer, drawer, material]
+			var trees placedTrees
+			var interactions []interaction
+			var takenWindows []windowID
+			// The button is clicked, and then pressed again and held.
+			const buttonX, buttonY = 790, 5
+			events := []ui.InputEvent[windowID]{
+				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
+				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+			}
 			update := func() {
+				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events}, interactions[:0])
+				takenWindows = state.AppendTakenWindows(takenWindows[:0])
+				if len(trees) > 0 && (len(interactions) != 4 || len(takenWindows) != 1) {
+					t.Fatalf("the interactions are %+v, the windows taken %v", interactions, takenWindows)
+				}
 				tree.Reset()
 				tree.SetPixelsPerUnit(test.pixelsPerUnit)
 				tree.SetFloatingPointPosition(test.floating)
@@ -325,6 +350,15 @@ func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testin
 				}
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
+				trees = append(trees[:0], placedTree{
+					Tree:          tree,
+					Layers:        layers,
+					Window:        mainWindow,
+					Area:          screen,
+					PointsToUnits: m.Translation2x3(0, 0),
+					TakesPointer:  true,
+				})
+				state.SettleVisualStates(trees)
 				drawnCount := 0
 				tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) {
 					drawnCount++
@@ -335,10 +369,11 @@ func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testin
 				}
 			}
 			update()
+			update()
 
 			allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
 			if allocations != 0 && !raceEnabled {
-				t.Errorf("declaring, laying out and drawing an unchanged screen allocated %v times, want none", allocations)
+				t.Errorf("applying input to, declaring, laying out and drawing an unchanged screen allocated %v times, want none", allocations)
 			}
 		})
 	}
