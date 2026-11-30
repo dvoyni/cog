@@ -70,18 +70,19 @@ func (alignment Alignment) requireKnown() {
 // freeRoom below zero where it ignores layout and is larger than its room.
 func (alignment Alignment) spreadRoom(
 	freeRoom float32, childCount int,
-) (leadingRoom, roomBetween float32) {
+) (leadingRoom, roomBetween float64) {
+	room := float64(freeRoom)
 	switch alignment {
 	case AlignCenter, AlignBaseline:
-		return freeRoom / 2, 0
+		return room / 2, 0
 	case AlignEnd:
-		return freeRoom, 0
+		return room, 0
 	case AlignSpaceBetween:
 		if childCount > 1 {
-			return 0, freeRoom / float32(childCount-1)
+			return 0, room / float64(childCount-1)
 		}
 	case AlignSpaceAround:
-		roomBetween = freeRoom / float32(childCount)
+		roomBetween = room / float64(childCount)
 		return roomBetween / 2, roomBetween
 	}
 	return 0, 0

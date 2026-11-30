@@ -195,6 +195,37 @@ func TestSharesThatFillALineDoNotWrap(t *testing.T) {
 	expectRect(t, tree, 3, m.Rect{X: 67, Width: 33, Height: 10})
 }
 
+func TestSharesThatFillALongLineDoNotWrap(t *testing.T) {
+	const childCount = 30
+	tree := newTree()
+	row := tree.Horizontal().Wrap().Width(24187).ShrinkX(0)
+	for index := range gameID(childCount) {
+		row.Children(tree.NewElement().ID(index).WidthRel(1.0 / childCount).Height(10))
+	}
+	tree.Add(0, row)
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, childCount-1, m.Rect{X: 23381, Width: 806, Height: 10})
+}
+
+// It breaks by the sum its own width came from, of lengths that are no whole
+// pixels too.
+func TestAWrappingHorizontalAsLongAsItsChildrenDoesNotWrap(t *testing.T) {
+	const childCount = 200
+	tree := newTree()
+	tree.SetFloatingPointPosition(true)
+	row := tree.Horizontal().Wrap().ShrinkX(0)
+	for index := range gameID(childCount) {
+		row.Children(declareBox(tree, index, 113.0/3, 10))
+	}
+	tree.Add(0, row)
+	tree.LayOut(screen, measurer{})
+
+	if last, _ := tree.Rect(childCount - 1); last.Y != 0 {
+		t.Errorf("the last child lies at %+v, want it in the first line", last)
+	}
+}
+
 // An empty child has its place and its gap, and one that ignores layout is in
 // no line.
 func TestWhatTakesAPlaceInALineOfAWrappingHorizontal(t *testing.T) {

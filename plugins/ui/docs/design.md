@@ -24,7 +24,9 @@ and floats, layers and clips them and puts them on whole pixels, from
 and wraps horizontals and verticals, from
 [ui: wrapping horizontals and verticals](https://github.com/dvoyni/cog/issues/1013),
 and lets a grid with neither choose its shape, from
-[ui: a grid choosing its own shape](https://github.com/dvoyni/cog/issues/1015);
+[ui: a grid choosing its own shape](https://github.com/dvoyni/cog/issues/1015),
+all of it checked over random trees and benchmarked, from
+[ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016);
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes

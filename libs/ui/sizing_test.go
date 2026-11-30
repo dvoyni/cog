@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
 )
 
 // declareBox declares an element of a set size, which stands in for content of
@@ -397,6 +398,46 @@ func TestTheSizesAlongALineAreRoundedTogether(t *testing.T) {
 			return []element{declareSized(tree, 1), declareSized(tree, 0).StretchX(1), declareSized(tree, 0).StretchX(1)}
 		}, []float32{1, 50, 49}},
 	})
+}
+
+// Rooms of tens of thousands of pixels, as a long list has, are split as small
+// ones are: float32 cannot sum their fractions to within a pixel.
+func TestWhatSharesALongLineAddsUpToIt(t *testing.T) {
+	cases := []struct {
+		name         string
+		length       float32
+		childCount   int
+		declareLine  func(tree *tree) element
+		declareChild func(tree *tree, index int) element
+	}{
+		{"stretching", 18685, 13, func(tree *tree) element { return tree.Horizontal() },
+			func(tree *tree, index int) element { return tree.NewElement().StretchX(float32(1 + index%3)) }},
+		{"shrinking", 16720, 30, func(tree *tree) element { return tree.Horizontal() },
+			func(tree *tree, index int) element { return tree.NewElement().Width(float32(1000 + index*7%100)) }},
+		{"a grid's columns", 16720, 30, func(tree *tree) element { return tree.Grid().Rows(1) },
+			func(tree *tree, index int) element {
+				return tree.Overlay(tree.NewElement().Width(float32(1 + index%7))).StretchX(1)
+			}},
+		{"space between", 29820, 30, func(tree *tree) element {
+			return tree.Horizontal().ChildrenAlignmentX(ui.AlignSpaceBetween)
+		}, func(tree *tree, _ int) element { return tree.NewElement().Width(1) }},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := newTree()
+			line := test.declareLine(tree).Width(test.length).ShrinkX(0)
+			for index := range test.childCount {
+				line.Children(test.declareChild(tree, index).ID(gameID(index)))
+			}
+			tree.Add(0, line)
+			tree.LayOut(screen, measurer{})
+
+			last, _ := tree.Rect(gameID(test.childCount - 1))
+			if last.Max().X != test.length {
+				t.Errorf("the last child ends at %v, want %v", last.Max().X, test.length)
+			}
+		})
+	}
 }
 
 func TestWhatTheAuthorSetsIsRoundedUp(t *testing.T) {
