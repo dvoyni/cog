@@ -31,6 +31,11 @@ const (
 	layoutGrid
 )
 
+// paddingRoundingStepCount is how many times a length around relative padding is
+// grown to make up for the padding rounding up: as many as shares of up to nine
+// tenths of the length take.
+const paddingRoundingStepCount = 8
+
 // declaredElement is one element as declared, with what layout found of it. It
 // lies in one of its tree's chunks, which never move, until a Reset clears it for
 // the tree to hand out again.
@@ -573,19 +578,25 @@ func (declared *declaredElement[I, M, D, T]) box() m.Rect {
 // is the ratio's, where one fills the axis, and otherwise the larger of what the
 // visual and the children give, with the padding.
 func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
+	lengthFromRatio, mostFromRatio := declared.findLengthFromRatio(axis)
+	length := declared.findLengthWhileMeasured(axis, lengthFromRatio)
+	start, end := declared.paddingAlong(axis, length)
+	var contentLength m.Maybe[float32]
+	if known, ok := length.Get(); ok {
+		contentLength = m.Some(max(known-start-end, 0))
+	}
 	var contentSize, contentMinimumSize float32
 	if !declared.ignoresChildrenSize {
-		contentSize, contentMinimumSize = declared.measureLines(axis)
+		contentSize, contentMinimumSize = declared.measureLines(axis, declared.gapAt(axis, contentLength))
 	}
 	visualSize, visualMinimumSize := declared.findVisualSizes(axis)
 	contentSize = max(contentSize, visualSize)
 	contentMinimumSize = max(contentMinimumSize, visualMinimumSize)
-	start, end := declared.paddingWhileMeasured(axis)
 	contentSize = max(contentSize, 0) + start + end
 	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
 
 	authored := declared.authoredSize(axis, declared.containingSize[axis])
-	declared.unlimitedSize[axis] = authored.Or(declared.sizeFromRatio(axis, contentSize))
+	declared.unlimitedSize[axis] = authored.Or(lengthFromRatio.Or(min(contentSize, mostFromRatio)))
 	minimumSize, maximumSize := declared.limits(axis, declared.containingSize[axis], authored)
 	declared.minimumSize[axis] = minimumSize
 	declared.exactSize[axis] = m.Clamp(declared.unlimitedSize[axis], minimumSize, maximumSize)
@@ -594,17 +605,17 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 // measureLines answers what declared's children give its size along an axis,
 // and the least they let it be: along the main axis what the longest line
 // gives, and across it the lines one after another with their gaps. A grid has
-// no lines: its columns or rows give both.
-func (declared *declaredElement[I, M, D, T]) measureLines(axis axis) (size, minimumSize float32) {
+// no lines: its columns or rows give both. gap is the one along the axis.
+func (declared *declaredElement[I, M, D, T]) measureLines(axis axis, gap float32) (size, minimumSize float32) {
 	if declared.layout == layoutGrid {
-		return declared.sumLanes(axis)
+		return declared.sumLanes(axis, gap)
 	}
 	isMainAxis := declared.isMainAxis(axis)
 	lineCount := 0
 	var lineEnd *declaredElement[I, M, D, T]
 	for firstInLine := declared.firstChild.skipOutOfLayout(); firstInLine != nil; firstInLine = lineEnd {
 		lineEnd = firstInLine.findNextLine()
-		lineSize, lineMinimumSize := declared.measureLine(axis, firstInLine, lineEnd)
+		lineSize, lineMinimumSize := declared.measureLine(axis, gap, firstInLine, lineEnd)
 		if isMainAxis {
 			size = max(size, lineSize)
 			minimumSize = max(minimumSize, lineMinimumSize)
@@ -615,7 +626,7 @@ func (declared *declaredElement[I, M, D, T]) measureLines(axis axis) (size, mini
 		lineCount++
 	}
 	if !isMainAxis && lineCount > 1 {
-		gaps := declared.gapAt(axis, m.Maybe[float32]{}) * float32(lineCount-1)
+		gaps := gap * float32(lineCount-1)
 		size += gaps
 		minimumSize += gaps
 	}
@@ -626,12 +637,13 @@ func (declared *declaredElement[I, M, D, T]) measureLines(axis axis) (size, mini
 // before lineEnd gives along an axis, and the least it lets declared be: along
 // the main axis its children one after another with their gaps, and across it
 // the longest of them, or what a horizontal's need to sit on their baseline.
+// gap, the one along the axis, counts along the main axis alone.
 //
 // A wrapping horizontal is one line along its main axis until it is broken, and
 // lets itself be as narrow as its widest child, since a narrower one only breaks
 // into more lines. Across, its lines never get shorter than they are.
 func (declared *declaredElement[I, M, D, T]) measureLine(
-	axis axis, firstInLine, lineEnd *declaredElement[I, M, D, T],
+	axis axis, gap float32, firstInLine, lineEnd *declaredElement[I, M, D, T],
 ) (size, minimumSize float32) {
 	isMainAxis := declared.isMainAxis(axis)
 	childCount := 0
@@ -651,7 +663,7 @@ func (declared *declaredElement[I, M, D, T]) measureLine(
 		childCount++
 	}
 	if isMainAxis {
-		gaps := float64(declared.gapAt(axis, m.Maybe[float32]{})) * float64(max(childCount-1, 0))
+		gaps := float64(gap) * float64(max(childCount-1, 0))
 		size = float32(sizeSum + gaps)
 		minimumSize = float32(minimumSum + gaps)
 		if declared.isWrappingHorizontal() {
@@ -674,21 +686,7 @@ func (declared *declaredElement[I, M, D, T]) measureLine(
 // between two opposite edges or by stretching it across, where that room's
 // height is itself known.
 func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[float32] {
-	// room is the height of what declared is sized in: its parent's content box,
-	// the parent's whole box where it ignores layout, or the screen.
-	room := declared.containingSize[axisY]
-	if parent := declared.parent; parent != nil {
-		room = parent.heightBeforeWidths
-		// A grid's child is sized in its cell, whose height is not known before
-		// widths.
-		if parent.layout == layoutGrid && !declared.ignoresLayout {
-			room = m.Maybe[float32]{}
-		}
-		if height, ok := room.Get(); ok && !declared.ignoresLayout {
-			start, end := parent.paddingAlong(axisY, room)
-			room = m.Some(max(height-start-end, 0))
-		}
-	}
+	room := declared.findRoomBeforeWidths()
 	// A wrapping horizontal's child is in a line as tall as what is in it, which
 	// is not known before widths, so it is stretched or shrunk to no height.
 	isInWrappedLine := !declared.ignoresLayout && declared.parent != nil && declared.parent.isWrappingHorizontal()
@@ -725,6 +723,29 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 	return m.Some(m.Clamp(height, minimumSize.Or(0), maximumSize))
 }
 
+// findRoomBeforeWidths answers the height of what declared is sized in, its
+// parent's content box, the parent's whole box where it ignores layout, or the
+// screen, where that height is known before any width is.
+func (declared *declaredElement[I, M, D, T]) findRoomBeforeWidths() m.Maybe[float32] {
+	parent := declared.parent
+	switch {
+	case parent == nil:
+		return declared.containingSize[axisY]
+	case declared.ignoresLayout:
+		return parent.heightBeforeWidths
+	case parent.layout == layoutGrid:
+		// A grid's child is sized in its cell, whose height is not known before
+		// widths.
+		return m.Maybe[float32]{}
+	}
+	height, ok := parent.heightBeforeWidths.Get()
+	if !ok {
+		return m.Maybe[float32]{}
+	}
+	start, end := parent.paddingAlong(axisY, m.Some(height))
+	return m.Some(max(height-start-end, 0))
+}
+
 // askVisualSizes asks the visual for the sizes it needs no width for.
 func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
 	declared.visualSize = [2]float32{}
@@ -743,46 +764,94 @@ func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
 	}
 }
 
-// sizeFromRatio answers the length declared has along an axis its author set no
-// size on: the one the ratio it keeps gives, where that fills the axis, and
-// otherwise contentSize, the one its content gives. A length two opposite edges
-// set, or a height still to come as a share, no ratio gives.
-//
-// A width comes from the height known before any width. Where none is known it is
-// the content's, but no more than the ratio gives from the most its author lets
-// declared be tall. A height comes from the one known before any width, or else
+// findLengthFromRatio answers the length the ratio declared keeps gives it along
+// an axis, where that fills the axis: not one two opposite edges set, nor a height
+// still to come as a share. What its author set beats it. A width comes from the
+// height known before any width, where one is. A height is that one, or else comes
 // from the final width.
-func (declared *declaredElement[I, M, D, T]) sizeFromRatio(axis axis, contentSize float32) float32 {
+//
+// Where no height is known before widths it answers the most the content may make
+// the width, which is infinite otherwise: the one the ratio gives from the most
+// the author lets declared be tall, as far as that is known by then.
+func (declared *declaredElement[I, M, D, T]) findLengthFromRatio(
+	axis axis,
+) (length m.Maybe[float32], most float32) {
+	most = float32(math.Inf(1))
 	ratio, isOfContentBox := declared.findRatio()
+	if ratio == 0 || axis == axisY && declared.authorSize[axisY].share.Present() {
+		return length, most
+	}
 	placement := declared.placementAlong(axis)
-	hasTwoEdges := placement.edge[0].isSet() && placement.edge[1].isSet()
-	if ratio == 0 || hasTwoEdges || axis == axisY && declared.authorSize[axisY].share.Present() {
-		return contentSize
+	if placement.edge[0].isSet() && placement.edge[1].isSet() {
+		return length, most
 	}
 	height, isHeightKnown := declared.heightBeforeWidths.Get()
-	if axis == axisY && isHeightKnown {
-		return height
-	}
-
-	var left, right, top, bottom float32
-	if isOfContentBox {
+	switch {
+	case isHeightKnown && axis == axisY:
+		length = m.Some(height)
+	case isHeightKnown:
+		length = m.Some(declared.applyRatio(axisX, height, ratio, isOfContentBox))
+	case axis == axisY:
 		// The width is final by the time a height is asked for.
-		var finalWidth m.Maybe[float32]
-		if axis == axisY {
-			finalWidth = m.Some(declared.size[axisX])
+		length = m.Some(declared.applyRatio(axisY, declared.size[axisX], ratio, isOfContentBox))
+	case declared.authorMaximum[axisY].isSet():
+		_, maximumHeight := declared.authoredLimits(axisY, declared.findRoomBeforeWidths())
+		// A relative one that is not known yet is none.
+		if maximumHeight < most {
+			most = declared.applyRatio(axisX, maximumHeight, ratio, isOfContentBox)
 		}
-		left, right = declared.paddingAlong(axisX, finalWidth)
-		top, bottom = declared.paddingAlong(axisY, declared.heightBeforeWidths)
 	}
-	scale := declared.tree.scale
+	return length, most
+}
+
+// applyRatio answers the length along an axis that ratio, of width to height,
+// gives declared from otherLength, the one along the other axis. Both are of the
+// whole box, and isOfContentBox is whether the ratio is of the content box.
+func (declared *declaredElement[I, M, D, T]) applyRatio(
+	axis axis, otherLength, ratio float32, isOfContentBox bool,
+) float32 {
+	if isOfContentBox {
+		start, end := declared.paddingAlong(axisX+axisY-axis, m.Some(otherLength))
+		otherLength = max(otherLength-start-end, 0)
+	}
+	length := otherLength * ratio
 	if axis == axisY {
-		return scale.roundUp(max(declared.size[axisX]-left-right, 0)/ratio) + top + bottom
+		length = otherLength / ratio
 	}
-	if isHeightKnown {
-		return scale.roundUp(max(height-top-bottom, 0)*ratio) + left + right
+	length = declared.tree.scale.roundUp(length)
+	if isOfContentBox {
+		return declared.findLengthAround(axis, length)
 	}
-	_, maximumHeight := declared.authoredLimits(axisY, m.Maybe[float32]{})
-	return min(scale.roundUp(max(maximumHeight-top-bottom, 0)*ratio)+left+right, contentSize)
+	return length
+}
+
+// findLengthAround answers the length declared has along an axis for its content
+// box to have contentLength there, relative padding being shares of the length
+// answered. Where the two shares add up to 1 or more no length holds them and any
+// content, and the exact padding counts.
+func (declared *declaredElement[I, M, D, T]) findLengthAround(axis axis, contentLength float32) float32 {
+	shareSum := declared.sumPaddingShares(axis)
+	if shareSum >= 1 {
+		start, end := declared.paddingAlong(axis, m.Maybe[float32]{})
+		return contentLength + start + end
+	}
+	// The shares of no length are nothing, so what is left is the padding that has
+	// none.
+	start, end := declared.paddingAlong(axis, m.Some[float32](0))
+	if shareSum == 0 {
+		return contentLength + start + end
+	}
+	length := declared.tree.scale.roundUp(float32(float64(contentLength+start+end) / (1 - shareSum)))
+	// Each share is rounded up, which takes a pixel or so of the content box, and
+	// the shares of the length that gives it back may round up to more.
+	for range paddingRoundingStepCount {
+		start, end = declared.paddingAlong(axis, m.Some(length))
+		if contentLength+start+end <= length {
+			break
+		}
+		length = contentLength + start + end
+	}
+	return length
 }
 
 // findRatio answers the ratio of width to height declared keeps, zero where it
@@ -1126,7 +1195,7 @@ func (declared *declaredElement[I, M, D, T]) measureLineAcross(
 	if !declared.isWrappingHorizontal() && !declared.findColumnBreakHeight().Present() {
 		return lineItem{size: float64(room)}
 	}
-	size, minimumSize := declared.measureLine(axis, firstInLine, lineEnd)
+	size, minimumSize := declared.measureLine(axis, 0, firstInLine, lineEnd)
 	return lineItem{size: float64(size), minimum: float64(minimumSize)}
 }
 
@@ -1257,20 +1326,43 @@ func (declared *declaredElement[I, M, D, T]) paddingAlong(
 	return start, end
 }
 
-// paddingWhileMeasured is paddingAlong while declared is measured, a share being
-// of a width its setters give it or of a height known before any width.
-func (declared *declaredElement[I, M, D, T]) paddingWhileMeasured(axis axis) (start, end float32) {
-	// Few elements have such padding, and only those need the width found.
+// sumPaddingShares answers what share of declared's length along an axis its
+// relative padding is, both sides of it.
+func (declared *declaredElement[I, M, D, T]) sumPaddingShares(axis axis) float64 {
+	var shareSum float64
+	for _, padding := range &declared.padding[axis] {
+		shareSum += max(float64(padding.share.Or(0)), 0)
+	}
+	return shareSum
+}
+
+// findLengthWhileMeasured answers the length of declared's whole box its relative
+// padding and gap along an axis are shares of while it is measured: a width its
+// setters give it or a height known before any width, or else the one its ratio
+// gives, lengthFromRatio, within its author's limits, unless shares of 1 or more
+// leave nothing of that. There is none where it has no such padding or gap.
+func (declared *declaredElement[I, M, D, T]) findLengthWhileMeasured(
+	axis axis, lengthFromRatio m.Maybe[float32],
+) m.Maybe[float32] {
+	// Few elements have them, and only those need the length found.
+	padding := &declared.padding[axis]
+	if !padding[0].share.Present() && !padding[1].share.Present() && !declared.gap[axis].share.Present() {
+		return m.Maybe[float32]{}
+	}
 	length := declared.heightBeforeWidths
-	if axis == axisX && (declared.padding[axis][0].share.Present() || declared.padding[axis][1].share.Present()) {
+	if axis == axisX {
 		length = declared.sizeBeforeLayout(axis)
 	}
-	return declared.paddingAlong(axis, length)
+	if fromRatio, ok := lengthFromRatio.Get(); ok && !length.Present() && declared.sumPaddingShares(axis) < 1 {
+		minimumSize, maximumSize := declared.authoredLimits(axis, declared.containingSize[axis])
+		length = m.Some(m.Clamp(fromRatio, minimumSize.Or(0), maximumSize))
+	}
+	return length
 }
 
 // gapAt is the room between one child and the next along an axis, a share being
-// of contentLength, the length of the element's content box there. While the
-// element's parent is sized that length is not final, and the exact gap counts.
+// of contentLength, the length of the element's content box there. Where that is
+// not known the exact gap counts.
 func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Maybe[float32]) float32 {
 	scale := declared.tree.scale
 	return scale.roundUp(declared.gap[axis].resolve(contentLength, scale).Or(0))
@@ -1372,12 +1464,12 @@ func (declared *declaredElement[I, M, D, T]) fillLanes(axis axis) *line {
 }
 
 // sumLanes answers what a grid's columns along X, or its rows along Y, give its
-// size and that size's minimum: theirs side by side, with the exact gaps between
-// them. A grid that chooses its shape can be left with one column, so its
-// minimum width is the largest of its children's.
-func (declared *declaredElement[I, M, D, T]) sumLanes(axis axis) (size, minimumSize float32) {
+// size and that size's minimum: theirs side by side, with the gaps between them.
+// A grid that chooses its shape can be left with one column, so its minimum width
+// is the largest of its children's. gap is as measureLines takes it.
+func (declared *declaredElement[I, M, D, T]) sumLanes(axis axis, gap float32) (size, minimumSize float32) {
 	line := declared.fillLanes(axis)
-	sizeSum := float64(declared.gapAt(axis, m.Maybe[float32]{})) * float64(len(line.items)-1)
+	sizeSum := float64(gap) * float64(len(line.items)-1)
 	minimumSum := sizeSum
 	var widestMinimum float64
 	for _, lane := range line.items {

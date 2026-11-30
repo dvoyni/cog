@@ -189,6 +189,42 @@ func checkLine(
 	}
 }
 
+// A picture keeps its ratio in its content box, whichever length the ratio gave,
+// whatever share of it its padding is, and within a relative maximum height.
+func TestAPictureOfARandomTreeKeepsItsRatioInsideItsPadding(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
+		boxes := landings[random.ratioPicture].boxes
+		width := random.findContentSpan(random.ratioPicture, boxes[alongX], alongX).length()
+		height := random.findContentSpan(random.ratioPicture, boxes[alongY], alongY).length()
+		tolerance := findTolerance(max(boxes[alongX].length(), boxes[alongY].length()))
+		if boxes[alongY].length() > random.mostPictureHeight+tolerance {
+			t.Errorf("the picture lies at %v, want it no taller than %v", boxes, random.mostPictureHeight)
+		}
+		// Either length is the other's, which rounds a pixel up.
+		if !random.floatingPoint {
+			tolerance++
+		}
+		widthError := math.Abs(width - height*random.pictureRatio)
+		heightError := math.Abs(height - width/random.pictureRatio)
+		if widthError > tolerance && heightError > tolerance {
+			t.Errorf("the picture's content box is %v by %v, want the ratio %v", width, height, random.pictureRatio)
+		}
+	})
+}
+
+// The lines of a wrapping horizontal with a relative gap, of a set height that
+// holds them, lie inside it however short what holds it is.
+func TestTheLinesOfASqueezedWrappingHorizontalOfARandomTreeLieInsideIt(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
+		lines := landings[random.squeezedLines].boxes[alongY]
+		for _, child := range random.elements[random.squeezedLines].children {
+			if box := landings[child].boxes[alongY]; !lines.holds(box) {
+				t.Errorf("child %d lies at %v, want inside %v", child, box, lines)
+			}
+		}
+	})
+}
+
 // In a tree that sets no maximum, share, edge or size on what holds children, on
 // a screen with room to spare, every line fits, and every grid and overlay holds
 // its children. Where the screen is too narrow, heights still follow the widths.

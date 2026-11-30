@@ -353,10 +353,6 @@ func TestARatioTakesItsWidthInsideRelativePaddingOfAKnownHeight(t *testing.T) {
 		{"the image's own, stretched", func(tree *tree) element {
 			return tree.Horizontal(declareImage(tree, 1, 10, 10).StretchY(1).PaddingTopRel(0.2)).Height(100)
 		}, m.Rect{Width: 80, Height: 100}},
-		// The height is what is found, so the exact padding, here none, counts.
-		{"the image's own, its width set", func(tree *tree) element {
-			return declareImage(tree, 1, 10, 10).Width(100).PaddingTopRel(0.1).PaddingBottomRel(0.1)
-		}, m.Rect{Width: 100, Height: 100}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -380,9 +376,9 @@ func TestARatioTakesItsWidthFromAHeightRoundedUp(t *testing.T) {
 	expectRect(t, tree, 1, m.Rect{Width: 102, Height: 34})
 }
 
-// A width taken from a height is no more than the exact maximum height gives it,
-// so the picture keeps its shape.
-func TestAnExactMaximumHeightCapsTheWidthARatioGives(t *testing.T) {
+// A width taken from a height is no more than the maximum height gives it, so the
+// picture keeps its shape.
+func TestAMaximumHeightCapsTheWidthARatioGives(t *testing.T) {
 	cases := []struct {
 		name string
 		set  func(image element) element
@@ -405,9 +401,23 @@ func TestAnExactMaximumHeightCapsTheWidthARatioGives(t *testing.T) {
 			m.Rect{Width: 200, Height: 50}},
 		{"a set height", func(image element) element { return image.Height(80).MaxHeight(50) },
 			m.Rect{Width: 100, Height: 50}},
-		// A relative maximum is not known while the widths are found.
 		{"a relative maximum height", func(image element) element { return image.MaxHeightRel(0.1) },
-			m.Rect{Width: 200, Height: 60}},
+			m.Rect{Width: 120, Height: 60}},
+		{"the tighter of two maximums", func(image element) element { return image.MaxHeight(50).MaxHeightRel(0.1) },
+			m.Rect{Width: 100, Height: 50}},
+		{"a relative minimum height beats it", func(image element) element {
+			return image.MinHeightRel(0.15).MaxHeightRel(0.1)
+		}, m.Rect{Width: 180, Height: 90}},
+		{"a relative one of the author's ratio", func(image element) element {
+			return image.AspectRatio(1).MaxHeightRel(0.1)
+		}, m.Rect{Width: 60, Height: 60}},
+		{"a set width wins over a relative one", func(image element) element {
+			return image.Width(200).MaxHeightRel(0.1)
+		}, m.Rect{Width: 200, Height: 60}},
+		{"inside relative padding", func(image element) element { return image.MaxHeight(50).PaddingRel(0.1, 0.1) },
+			m.Rect{Width: 100, Height: 50}},
+		{"a relative maximum width", func(image element) element { return image.MaxWidthRel(0.1) },
+			m.Rect{Width: 80, Height: 40}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -418,4 +428,152 @@ func TestAnExactMaximumHeightCapsTheWidthARatioGives(t *testing.T) {
 			expectRect(t, tree, 1, test.want)
 		})
 	}
+}
+
+// A relative maximum caps what a ratio gives where the length it is a share of is
+// known, and where it is not, it only cuts the length it is set on.
+func TestARelativeMaximumCapsWhatARatioGivesWhereItIsKnown(t *testing.T) {
+	cases := []struct {
+		name    string
+		declare func(tree *tree) element
+		want    m.Rect
+	}{
+		{"in a set height", func(tree *tree) element {
+			return tree.Overlay(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5)).Height(100)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"along a column of a set height", func(tree *tree) element {
+			return tree.Vertical(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5)).Height(100)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"in a share of a set height, inside its padding", func(tree *tree) element {
+			return tree.Overlay(
+				tree.Overlay(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5)).HeightRel(0.5).Padding(20, 0),
+			).Height(200)
+		}, m.Rect{Y: 20, Width: 60, Height: 30}},
+		{"in a height a row is stretched to", func(tree *tree) element {
+			return tree.Horizontal(
+				tree.Horizontal(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5)),
+			).Height(100).ChildrenAlignmentY(ui.AlignStretch)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"of the whole box, out of the layout", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5).IgnoreLayout()).
+				Height(100).Padding(10)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"in a height its content gives", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5))
+		}, m.Rect{Width: 200, Height: 50}},
+		{"in one it gives around relative padding", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5).PaddingRel(0.1, 0))
+		}, m.Rect{Width: 200, Height: 63}},
+		{"in a cell", func(tree *tree) element {
+			return tree.Grid(declareImage(tree, 1, 200, 100).MaxHeightRel(0.5)).Height(100)
+		}, m.Rect{Width: 200, Height: 50}},
+		{"a width in a set width", func(tree *tree) element {
+			return tree.Overlay(declareImage(tree, 1, 200, 100).MaxWidthRel(0.5)).Width(100)
+		}, m.Rect{Width: 50, Height: 25}},
+		{"a width along a row of a set width", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 200, 100).MaxWidthRel(0.5)).Width(100)
+		}, m.Rect{Width: 50, Height: 25}},
+		{"a width taken from a known height", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 40, 20).StretchY(1).MaxWidthRel(0.5)).Width(100).Height(100)
+		}, m.Rect{Width: 50, Height: 100}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := newTree()
+			tree.Add(0, test.declare(tree))
+			tree.LayOut(screen, measurer{})
+
+			expectRect(t, tree, 1, test.want)
+		})
+	}
+}
+
+// A length a ratio finds holds the relative padding that is a share of it, so the
+// content box keeps the ratio, the padding rounded up as it is.
+func TestALengthARatioFindsHoldsItsRelativePadding(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(image element) element
+		want m.Rect
+	}{
+		// 125, whose padding of 13 and 13 would leave 99.
+		{"a height", func(image element) element { return image.Width(100).PaddingTopRel(0.1).PaddingBottomRel(0.1) },
+			m.Rect{Width: 100, Height: 126}},
+		{"a width", func(image element) element { return image.Height(100).PaddingLeftRel(0.1).PaddingRightRel(0.1) },
+			m.Rect{Width: 126, Height: 100}},
+		{"a height from a width stretched", func(image element) element {
+			return image.StretchX(1).PaddingTopRel(0.2)
+		}, m.Rect{Width: 800, Height: 1000}},
+		{"beside an exact side", func(image element) element {
+			return image.Width(100).PaddingTopRel(0.75).PaddingBottom(60)
+		}, m.Rect{Width: 100, Height: 640}},
+		{"in place of the exact one", func(image element) element {
+			return image.Width(100).Padding(10, 0).PaddingTopRel(0.5).PaddingBottomRel(0)
+		}, m.Rect{Width: 100, Height: 200}},
+		{"on every side", func(image element) element { return image.Width(100).PaddingRel(0.25) },
+			m.Rect{Width: 100, Height: 100}},
+		{"below zero is zero", func(image element) element {
+			return image.Width(100).PaddingTopRel(-1).PaddingBottomRel(0.75)
+		}, m.Rect{Width: 100, Height: 400}},
+		{"of most of it", func(image element) element { return image.Width(100).PaddingRel(0.45, 0) },
+			m.Rect{Width: 100, Height: 1000}},
+		// No height holds shares of all of it and the picture.
+		{"of all of it", func(image element) element { return image.Width(100).PaddingRel(0.5, 0) },
+			m.Rect{Width: 100, Height: 100}},
+		{"of more than it", func(image element) element { return image.Width(100).Padding(7, 0).PaddingRel(2, 0) },
+			m.Rect{Width: 100, Height: 114}},
+		{"a width of more than it", func(image element) element { return image.Height(100).PaddingRel(0, 2) },
+			m.Rect{Width: 100, Height: 100}},
+		{"around no content", func(image element) element { return image.Width(0).PaddingRel(0.1, 0) }, m.Rect{}},
+		// The author's ratio is of the whole box.
+		{"of the author's ratio", func(image element) element {
+			return image.AspectRatio(2).Width(100).PaddingRel(0.1, 0)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"of all of the author's ratio", func(image element) element {
+			return image.AspectRatio(2).Width(100).PaddingRel(0.6, 0)
+		}, m.Rect{Width: 100, Height: 50}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := newTree()
+			tree.Add(0, test.set(declareImage(tree, 1, 10, 10).ShrinkX(0).ShrinkY(0)))
+			tree.LayOut(screen, measurer{})
+
+			expectRect(t, tree, 1, test.want)
+		})
+	}
+}
+
+// With floating point positions nothing rounds, and the padding is the shares'.
+func TestALengthARatioFindsHoldsItsRelativePaddingUnrounded(t *testing.T) {
+	tree := newTree()
+	tree.SetFloatingPointPosition(true)
+	tree.Add(0, declareImage(tree, 1, 10, 10).Width(100).PaddingRel(0.1, 0))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 125})
+}
+
+// A length a ratio finds is known, so the relative padding and gap that are shares
+// of it count towards the least the element can be.
+func TestARelativePaddingAndGapOfALengthARatioFindsCountTowardsTheMinimum(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		declareWithMinimum(tree, 0, 10, 40),
+		declareWithMinimum(tree, 0, 10, 40),
+	).ID(1).AspectRatio(1).Width(100).GapYRel(0.3))
+	tree.Add(0, tree.Overlay(declareWithMinimum(tree, 0, 10, 90)).
+		ID(2).AspectRatio(1).Width(100).PaddingRel(0.1, 0))
+	// The gap is a share of what the maximum leaves of it.
+	tree.Add(0, tree.Vertical(
+		tree.Vertical(declareWithMinimum(tree, 0, 10, 20), declareWithMinimum(tree, 0, 10, 20)).
+			ID(3).AspectRatio(1).Width(100).MaxHeight(60).GapYRel(0.1),
+		declareBox(tree, 4, 10, 60),
+	).Height(50))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 110})
+	expectRect(t, tree, 2, m.Rect{Width: 100, Height: 110})
+	expectRect(t, tree, 3, m.Rect{Width: 100, Height: 46})
+	expectRect(t, tree, 4, m.Rect{Y: 46, Width: 10, Height: 4})
 }
