@@ -32,6 +32,11 @@ type hold[I, W comparable] struct {
 	cursor m.Maybe[CursorShape]
 }
 
+// isOfButton is whether it is the pointer's hold of button.
+func (held *hold[I, W]) isOfButton(button PointerButton) bool {
+	return held.down.Button == button && !held.isByNavigation
+}
+
 // follow takes what trees, just laid out, make of the target, which stays as it was where
 // they have none.
 func (held *hold[I, W]) follow[M, D, T any](trees PlacedTrees[I, W, M, D, T]) {

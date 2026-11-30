@@ -60,6 +60,10 @@ and [libs/m](../m).
 - **Scrolled by the wheel and a touchpad,** from the topmost element under the pointer upwards
   to the first area that has somewhere to go that way. Notches glide, and so does what
   `ScrollIntoView` shows.
+- **Content dragged and coasting,** where `DragScroll` asks for it, as on a touch screen: the left
+  button drags the innermost area that can still move that way, from a button in it too, and the
+  content released as it moves slows down to a stop, or is stopped by a press that does nothing
+  else.
 - **Pressed and clicked by your IDs.** An `Interface` takes what the player did, as plain
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
@@ -110,7 +114,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `KeepFocusInside`,
-  `FocusFirst`, `ScrollX` and `ScrollY`.
+  `FocusFirst`, `ScrollX`, `ScrollY` and `DragScroll`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -142,8 +146,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   **`NavigationAction`** is what moves it, presses what has it and dismisses what keeps it
   inside. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
   `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
-  `SetScrollStep`, `SetScrollGlide` and `SetInstantScroll` how far a notch scrolls and how long
-  it glides.
+  `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
+  scrolls, and how long it glides and content that was dragged coasts.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
   between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a

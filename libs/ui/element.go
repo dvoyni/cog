@@ -1013,8 +1013,8 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 // The content reaches as far as its children do, and as what its visual asks for, unless
 // IgnoreVisualSize drops that.
 //
-// The player moves it by the wheel, as Interface.ApplyInput says, unless it is disabled, when
-// only the game does.
+// The player moves it by the wheel, and by a drag where DragScroll has it, as
+// Interface.ApplyInput says, unless it is disabled, when only the game does.
 func (element Element[I, M, D, T]) ScrollX() Element[I, M, D, T] {
 	return element.scroll(axisFlagX)
 }
@@ -1023,6 +1023,24 @@ func (element Element[I, M, D, T]) ScrollX() Element[I, M, D, T] {
 // a list of ScrollY and MaxHeight is as tall as what is in it up to that, and then scrolls.
 func (element Element[I, M, D, T]) ScrollY() Element[I, M, D, T] {
 	return element.scroll(axisFlagY)
+}
+
+// DragScroll has the left button drag what the element scrolls, pressed anywhere on it, along
+// the axes ScrollX and ScrollY scroll it, as on a touch screen. Without them it does nothing.
+//
+// The drag begins once the pointer is further along one of them from where the button was
+// pressed than Interface.SetDragThreshold says. What holds the button then, the element itself
+// included, ends with InteractionCancel, and nothing else tells of the drag. What is Draggable
+// keeps the button it holds, and alone is dragged. Of elements of DragScroll inside each other,
+// the innermost whose content can still move that way is dragged, and no other till the
+// release: the axis the pointer moved further along is tried before the other.
+//
+// Released as it moves, the content coasts: it slows down to a stop over the time
+// Interface.SetScrollCoast says, and stops at once at an end. Any button pressed on it meanwhile
+// stops it, and tells of nothing.
+func (element Element[I, M, D, T]) DragScroll() Element[I, M, D, T] {
+	element.requireCurrent().scrollsByDrag = true
+	return element
 }
 
 // requireStripCount answers the columns or rows a grid has where call was given

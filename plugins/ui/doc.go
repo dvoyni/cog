@@ -55,7 +55,8 @@
 // InteractionOut, and looks hovered. A HoverTracker tells once the pointer has rested on one
 // for a while, for a tooltip that WithFloating hangs on it. Element.Draggable has one dragged, told of from
 // InteractionDragStart to InteractionDragEnd, or to InteractionCancel where the hold is
-// lost. Element.Cursor gives the cursor a shape over one.
+// lost. Element.Cursor gives the cursor a shape over one. Element.DragScroll has what one scrolls
+// dragged, which cancels the press of what it began on, and coast on as it is released.
 //
 // The topmost element under the pointer takes it, a layout container too. A container that
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's

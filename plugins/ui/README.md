@@ -12,9 +12,9 @@ through [canvas](../canvas). The layout engine under it is
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
-the wheel and by the game, focus moves and is pressed by gamepad, dialogs keep it inside, and
-a drawn frame is inspected. Scrollbars, scrolling by a drag or a stick, adjustable elements and
-text fields are [designed](docs/design.md), not yet built.
+the wheel, by a drag and by the game, focus moves and is pressed by gamepad, dialogs keep it
+inside, and a drawn frame is inspected. Scrollbars, scrolling by a stick, adjustable elements
+and text fields are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -46,6 +46,8 @@ text fields are [designed](docs/design.md), not yet built.
   is in it into view and reads where it is.
 - **Scrolled by the wheel and a touchpad,** the area under the pointer first and what is around
   it at its end. Notches glide, and what is brought into view does.
+- **Content dragged and coasting,** where the game asks for it, as on a touch screen, from a
+  button in it too, which is then not clicked.
 - **Dragged and double-clicked by ID,** with the movement and what it is over told in every
   update of the drag, and an end told of every hold, its window's focus lost included.
 - **The cursor's shape** over any element, the game's own put back after.
@@ -71,7 +73,7 @@ text fields are [designed](docs/design.md), not yet built.
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
   **`Config`** is its part of the kernel's config: `TreeElements`,
   `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
-  `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval` and
+  `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval` and
   `StickThreshold`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the

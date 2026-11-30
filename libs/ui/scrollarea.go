@@ -33,6 +33,12 @@ func (area *scrollArea) settlePosition(axis axis, kept, visibleLength float32, s
 	area.drawnPosition[axis] = scale.roundToNearestPixel(area.position[axis])
 }
 
+// canMove is whether the content, at position along an axis, can be moved on in the direction of
+// distance's sign.
+func (area *scrollArea) canMove(axis axis, position, distance float32) bool {
+	return distance < 0 && position > 0 || distance > 0 && position < area.furthest[axis]
+}
+
 // describePosition answers the position, in units.
 func (area *scrollArea) describePosition() m.Vec2 {
 	return m.Vec2{X: area.position[axisX], Y: area.position[axisY]}
