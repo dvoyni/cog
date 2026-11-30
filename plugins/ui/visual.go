@@ -1,0 +1,19 @@
+package ui
+
+import (
+	engine "github.com/dvoyni/cog/libs/ui"
+	"github.com/dvoyni/cog/plugins/canvas"
+)
+
+// Visual gives an element its own look and the size that look asks for, with
+// params of type P. It is stateless and needs no registration, so a game's own is
+// as ui's are: libs/ui's Visual, which says what each method is told, and which
+// optional methods one may have beside them.
+//
+// Draw's command list is narrowed to the element: what is drawn into it takes the
+// element's layer and clip in place of its own layer and order, and lies in the
+// order of the calls. A clip of an entry's own cuts it further.
+type Visual[P any] = engine.Visual[Measurer, canvas.CommandList, canvas.Material, P]
+
+// DrawnElement is what a Visual's Draw is told of the element it draws.
+type DrawnElement = engine.DrawnElement[canvas.Material]

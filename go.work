@@ -17,6 +17,7 @@ use (
 	./plugins/platform
 	./plugins/render
 	./plugins/sfx
+	./plugins/ui
 	./submodules/gogpu
 	./submodules/wgpu
 )
@@ -29,6 +30,8 @@ replace (
 	github.com/dvoyni/cog/kernel v0.0.0 => ./kernel
 	github.com/dvoyni/cog/libs/m v0.0.0 => ./libs/m
 	github.com/dvoyni/cog/libs/meshfile v0.0.0 => ./libs/meshfile
+	github.com/dvoyni/cog/libs/ui v0.0.0 => ./libs/ui
+	github.com/dvoyni/cog/plugins/canvas v0.0.0 => ./plugins/canvas
 	github.com/dvoyni/cog/plugins/gfx v0.0.0 => ./plugins/gfx
 	github.com/dvoyni/cog/plugins/gogpu v0.0.0 => ./plugins/gogpu
 	github.com/dvoyni/cog/plugins/input v0.0.0 => ./plugins/input

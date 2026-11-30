@@ -32,7 +32,16 @@ type sizeCall struct {
 	name, call string
 }
 
-type drawer struct{}
+type drawer struct {
+	// notes, where set, takes what the stand-in visuals draw.
+	notes *[]drawingNote
+}
+
+// drawingNote is what a stand-in visual was asked to draw.
+type drawingNote struct {
+	element ui.DrawnElement[material]
+	params  any
+}
 
 type material struct{}
 

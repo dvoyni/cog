@@ -18,8 +18,8 @@ and [libs/m](../m).
   minimum and a maximum.
 - **Measured visuals.** A stateless visual with typed params and no
   registration says what size its look asks for, and may say how small it can
-  be, how tall it is at a width, as wrapped text, and where its baseline lies.
-  Visuals are not drawn yet.
+  be, how tall it is at a width, as wrapped text, and where its baseline lies. It
+  draws itself, told its element's box and content box.
 - **Aspect ratios.** The visual's or the author's ratio of width to height fills
   the axis nothing else sizes.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
@@ -49,13 +49,16 @@ and [libs/m](../m).
   scale, with a switch to turn that off.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, layer,
   clip and place in the order of drawing, read back by an ID of your own type.
-- **Checked calls.** An element given a second parent, or used after its tree's
-  reset, panics, as does a setter given NaN or an infinite length.
-- **Zero allocations** to declare and lay out an unchanged screen, which the
+- **Drawn while the next is declared.** A tree laid out is drawn any number of
+  times while the next screen is declared in another, its own elements refusing to
+  be changed.
+- **Checked calls.** An element given a second parent, or used once its
+  declaration has ended or its tree was reset, panics, as does a setter given NaN
+  or an infinite length.
+- **Zero allocations** to declare, lay out and draw an unchanged screen, which the
   tests assert.
 
-Drawing and the rest of [the design](../../plugins/ui/docs/design.md) are not
-built.
+The rest of [the design](../../plugins/ui/docs/design.md) is not built.
 
 ## Shape
 
@@ -77,13 +80,16 @@ built.
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
-- **`Visual[M, P]`** is a visual with params of type `P`, measured with the
-  tree's `M`: `DefaultSize`. **`MinimumSizeVisual`**, **`HeightForWidthVisual`**
-  and **`BaselineVisual`** are what one may implement beside it.
+- **`Visual[M, D, T, P]`** is a visual with params of type `P`, measured with the
+  tree's `M` by `DefaultSize` and drawn with its `D` by `Draw`, which is told the
+  **`DrawnElement`**. **`MinimumSizeVisual`**, **`HeightForWidthVisual`** and
+  **`BaselineVisual`** are what one may implement beside it.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Grid`,
   `Spacer`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
   them, `Measure` answers an element's size on its own, `Rect` answers where an
-  element landed and `Reset` takes the elements back.
+  element landed, `Draw` draws them, on the layers `AppendVisualLayers` answers,
+  `EndDeclaration` keeps a tree as it was laid out and `Reset` takes the elements
+  back.
 - `SetPixelsPerUnit` and `SetFloatingPointPosition` say what pixels `LayOut`
   and `Measure` put things on; `Layer`, `Clip` and `DrawOrder` answer how an
   element is drawn.

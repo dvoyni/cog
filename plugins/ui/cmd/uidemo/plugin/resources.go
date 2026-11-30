@@ -1,0 +1,23 @@
+package plugin
+
+import (
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/ui"
+)
+
+// Handlers is the resource holding the event handlers the plugin subscribes, so a
+// plugin listed after it orders its own around them with
+// configurator.OrderSubscriptions.
+type Handlers struct {
+	// Update handles metronome.UpdateEvent, before ui does: it runs platform's pump
+	// and ProcessInput.
+	Update kernel.Sub[metronome.UpdateEvent]
+	// Declare handles ui.DeclareEvent: it declares the screen shown.
+	Declare kernel.Sub[ui.DeclareEvent]
+	// CloseWindow handles platform.CloseRequestedEvent: it closes the window.
+	CloseWindow kernel.Sub[platform.CloseRequestedEvent]
+	// Quit handles platform.WindowClosedEvent: it quits Config.Supervisor.
+	Quit kernel.Sub[platform.WindowClosedEvent]
+}

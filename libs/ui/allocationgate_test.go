@@ -273,7 +273,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	}
 }
 
-func TestDeclaringAndLayingOutAnUnchangedScreenAllocatesNothing(t *testing.T) {
+func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testing.T) {
 	cases := []struct {
 		name          string
 		pixelsPerUnit float32
@@ -286,6 +286,7 @@ func TestDeclaringAndLayingOutAnUnchangedScreenAllocatesNothing(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
+			var layers []int32
 			update := func() {
 				tree.Reset()
 				tree.SetPixelsPerUnit(test.pixelsPerUnit)
@@ -305,12 +306,22 @@ func TestDeclaringAndLayingOutAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				if !onALayer || !cut || !drawn {
 					t.Fatal("what floats and is clipped was not laid out as it should be")
 				}
+				tree.EndDeclaration()
+				layers = tree.AppendVisualLayers(layers[:0])
+				drawnCount := 0
+				tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) {
+					drawnCount++
+					return drawer{}, true
+				})
+				if len(layers) == 0 || drawnCount == 0 {
+					t.Fatal("the screen's visuals were not drawn")
+				}
 			}
 			update()
 
 			allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
 			if allocations != 0 && !raceEnabled {
-				t.Errorf("declaring and laying out an unchanged screen allocated %v times, want none", allocations)
+				t.Errorf("declaring, laying out and drawing an unchanged screen allocated %v times, want none", allocations)
 			}
 		})
 	}

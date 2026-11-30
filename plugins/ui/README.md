@@ -1,0 +1,82 @@
+# ui
+
+`github.com/dvoyni/cog/plugins/ui` is the plugin that shows a game's interface:
+trees of elements the game declares each update, which it sizes, places and draws
+through [canvas](../canvas). The layout engine under it is
+[libs/ui](../../libs/ui). It is its own Go module (Go 1.27), importing
+[kernel](../../kernel), [libs/m](../../libs/m), libs/ui, canvas,
+[metronome](../metronome), [platform](../platform) and [render](../render); its test
+harness also imports [input](../input), and its demo [gfx](../gfx) and
+[gogpu](../gogpu).
+
+Status: being built. Colour panels, and a game's own visuals, are declared, laid out
+and drawn. Images, labels, states, input, scrolling, focus, text fields and
+inspections are [designed](docs/design.md), not yet built.
+
+## Features
+
+- **Declared each update,** by calls on a tree, so what is on screen follows the
+  game's state with nothing to keep in step. Layout is all of libs/ui's.
+- **Declarers run together.** Each task has a tree of its own, and the trees are one
+  screen, a later task's over an earlier one's.
+- **React, then declare.** Two events an update: what reacting changes is declared in
+  the same update, with no ordering line of the game's.
+- **No camera to set up.** ui's default camera shows the main window, keeps canvas's
+  default camera for the game's own layers, and is drawn after every other. A tree
+  can be given another camera, into part of a window or a texture.
+- **Your own IDs,** of any comparable type, and your own visuals, with typed params
+  and no registration.
+- **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
+  declared into another set of elements.
+- **Tested in a real kernel,** with a screen in a function, through `uitest`.
+- **Zero allocations** for a steady screen, which the tests assert.
+
+## Shape
+
+- **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
+  **`Config`** is its part of the kernel's config: `TreeElements` and
+  `FloatingPointPosition`.
+- **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
+  part in. A handler schedules its tasks after their `Ready` and joins them into the
+  out dependency it returns.
+- **`Tree[ID]`** is the task parameter a task declares through: the constructors
+  `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Visual` and
+  `ColorPanel`; `Add`, `SetCamera` and `Measure`.
+- **`Element[ID]`** is libs/ui's reference to an element, with its setters,
+  **`Alignment`** and **`Layout`** what those of the names take, and
+  **`WithFloating`** what hangs one element on another.
+- **`Visual[P]`** is a visual of params of type `P`, measured with **`Measurer`** and
+  drawn into a `canvas.CommandList` narrowed to the element, told the
+  **`DrawnElement`**. **`Color`** answers the colour panel's, with its
+  **`ColorParams`**.
+- **`Interactions[ID]`** is the resource of what there is to know of the interface last
+  laid out: `Rect`.
+- **`Report`** is a mistake ui finds while running, logged once and carried past, its
+  **`ReportKind`** naming it for tests.
+- **`uitest.Harness[ID]`**, in the `uitest` subpackage, runs ui in a test.
+- **`cmd/uidemo`** shows ui by hand, for the [hand check](docs/handcheck.md).
+
+## Kernel surface
+
+- **Resources it installs:** `Handlers` (`Update`, `RecordFrame`), to order handlers
+  around; `Interactions[ID]`, written only by ui's own layout; and a private state of
+  what is being declared, which every task with a `Tree` locks for read.
+- **Resources it reads from other plugins:** `platform.WindowManager`, for read, for
+  a window's size and scale; and render's, for read through `render.Inventory`, for
+  the size of a texture a camera draws into. A task with a `Tree` locks these too, for
+  read.
+- **Task parameters it offers:** `Tree[ID]`.
+- **Tasks it offers:** none, so it has no `Tasks` resource.
+- **Events it publishes:** `ReactEvent` and then `DeclareEvent`, inside its handler of
+  `metronome.UpdateEvent`.
+- **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`), whose track
+  the application declares, and `canvas.FrameEvent` (`Handlers.RecordFrame`).
+- **Sockets it declares:** none.
+- **Sockets it binds:** none.
+
+ui is listed after platform, render and canvas, and a plugin that takes a `Tree` after
+ui.
+
+See [docs/README.md](docs/README.md) for the guide with examples,
+[docs/design.md](docs/design.md) for the design and why it is this way, and
+[CONTEXT.md](CONTEXT.md) for its words.

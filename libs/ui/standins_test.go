@@ -4,7 +4,18 @@ import (
 	"strings"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
 )
+
+// notedDrawing is the Draw of the stand-in visuals, of params of type P: it notes
+// what it is asked to draw.
+type notedDrawing[P any] struct{}
+
+func (notedDrawing[P]) Draw(drawing drawer, element ui.DrawnElement[material], params P) {
+	if drawing.notes != nil {
+		*drawing.notes = append(*drawing.notes, drawingNote{element, params})
+	}
+}
 
 // pictureParams are a stand-in image's: a size of its own and no minimum.
 type pictureParams struct {
@@ -13,7 +24,7 @@ type pictureParams struct {
 }
 
 // pictureVisual stands in for an image.
-type pictureVisual struct{}
+type pictureVisual struct{ notedDrawing[pictureParams] }
 
 func (pictureVisual) DefaultSize(measuring measurer, params pictureParams) m.Vec2 {
 	measuring.count(params.name, "DefaultSize")
@@ -26,7 +37,7 @@ type nineSliceParams struct {
 }
 
 // nineSliceVisual stands in for a nine-slice, whose corners are its minimum.
-type nineSliceVisual struct{}
+type nineSliceVisual struct{ notedDrawing[nineSliceParams] }
 
 func (nineSliceVisual) DefaultSize(_ measurer, params nineSliceParams) m.Vec2 { return params.size }
 
@@ -47,7 +58,7 @@ type textParams struct {
 
 // textVisual stands in for a label: one line unless it wraps, which it does
 // between words, its text block centred in its content box.
-type textVisual struct{}
+type textVisual struct{ notedDrawing[textParams] }
 
 func (textVisual) DefaultSize(measuring measurer, params textParams) m.Vec2 {
 	measuring.count(params.name, "DefaultSize")
@@ -110,7 +121,7 @@ type glyphParams struct {
 }
 
 // glyphVisual stands in for text of a font.
-type glyphVisual struct{}
+type glyphVisual struct{ notedDrawing[glyphParams] }
 
 func (glyphVisual) DefaultSize(_ measurer, params glyphParams) m.Vec2 {
 	return m.Vec2{X: params.width, Y: params.height}

@@ -1,0 +1,80 @@
+package ui_test
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/canvas/canvastest"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/ui"
+)
+
+// makeOverlappingPlugin answers a plugin that, off each frame and joined to nothing,
+// measures in a tree of its own and reads where the elements are, so both run while
+// the next update declares and lays out.
+func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
+	return testPlugin{name: "overlapping", init: func(configurator *kernel.Configurator) {
+		measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, tree tree) kernel.NoResult {
+			for range 20 {
+				tree.Measure(tree.Horizontal(declarePanel(tree, red, 10, 10), tree.Visual(barsVisual{}, barParams{})), m.Vec2{X: 100, Y: 100})
+			}
+			return kernel.NoResult{}
+		})
+		readTask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
+			read(handle.Get())
+			return kernel.NoResult{}
+		})
+		configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
+			ex.Schedule(measure, kernel.NoArg{}, event.Ready)
+			ex.Schedule(readTask, kernel.NoArg{}, event.Ready)
+			return event, in
+		})
+	}}
+}
+
+// The update runs on a track of no order with the frame, so declarers, the layout,
+// the drawing of the layout before it and what reads both overlap.
+func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
+	var declares []func(tree tree)
+	for declarer := range gameID(4) {
+		declares = append(declares, func(tree tree) {
+			list := tree.Vertical().ID(1000 + declarer)
+			for row := range gameID(60) {
+				list.Children(declarePanel(tree, red, 10, 1).ID(declarer*100 + row))
+			}
+			tree.Add(int32(declarer), list)
+		})
+	}
+	var foundCount atomic.Int64
+	read := func(interactions interactions) {
+		for id := range gameID(400) {
+			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {
+				foundCount.Add(1)
+			}
+		}
+	}
+	h := canvastest.NewHarness(t)
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
+	h.Spawn(nil, nil, ui.NewPlugin[gameID](), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
+	h.OpenWindow(windowSize)
+
+	for range 60 {
+		h.Step()
+	}
+
+	if foundCount.Load() == 0 {
+		t.Error("no element was found while the frames were drawn")
+	}
+	drawnCount := 0
+	for _, frame := range h.Frames() {
+		for _, camera := range frame.Cameras {
+			drawnCount += len(shapesOf(camera))
+		}
+	}
+	if drawnCount == 0 || drawnCount%240 != 0 {
+		t.Errorf("the frames drew %d panels, want all 240 of a layout or none", drawnCount)
+	}
+}

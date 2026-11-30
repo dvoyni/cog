@@ -22,7 +22,7 @@ type recordingParams struct {
 }
 
 // recordingVisual records the widths and heights it is told.
-type recordingVisual struct{}
+type recordingVisual struct{ notedDrawing[recordingParams] }
 
 func (recordingVisual) DefaultSize(_ measurer, params recordingParams) m.Vec2 { return params.size }
 
@@ -39,7 +39,7 @@ func (recordingVisual) Baseline(_ measurer, params recordingParams, width, heigh
 
 // exactWidthVisual stands in for text that takes a second line in any width
 // short of its own.
-type exactWidthVisual struct{}
+type exactWidthVisual struct{ notedDrawing[float32] }
 
 func (exactWidthVisual) DefaultSize(_ measurer, width float32) m.Vec2 { return m.Vec2{X: width, Y: 20} }
 
