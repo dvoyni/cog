@@ -25,9 +25,10 @@ type screenView struct {
 	// isVisible is whether the camera shows anything: not into no window, one of
 	// no size, or a texture render does not hold.
 	isVisible bool
-	// window is the one the screen is seen in, the zero one for a texture's and where the
-	// camera shows nothing, area the part of it that shows the screen, in its
-	// points, and pointsToUnits what takes such a point to the screen's units.
+	// window is the open one the screen is seen in, the zero one for a texture's and where
+	// there is none, area the part of it that shows the screen, in its points, and
+	// pointsToUnits what takes such a point to the screen's units, both zero where the
+	// camera shows nothing.
 	window        platform.Window
 	area          m.Rect
 	pointsToUnits m.Mat2x3
@@ -52,7 +53,7 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 	pixelsPerUnit := float32(math.Abs(float64(scale.X)))
 	// A camera of infinite or undefined numbers shows nothing either.
 	if !isVisible || !(pixelsPerUnit > 0 && pixelsPerUnit <= math.MaxFloat32) {
-		return screenView{pixelsPerUnit: 1}
+		return screenView{pixelsPerUnit: 1, window: window}
 	}
 	isEven := math.Abs(float64(scale.X-scale.Y)) <= evenScaleTolerance*float64(pixelsPerUnit)
 	return screenView{
@@ -66,10 +67,20 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 	}
 }
 
+// takesPointer is whether the pointer reaches what the view shows, as it does not reach a
+// texture's, nor one that shows nothing.
+func (v *screenView) takesPointer() bool { return v.isVisible && v.takesFocus() }
+
+// takesFocus is whether what the view shows has a window, whose focus it can have.
+func (v *screenView) takesFocus() bool { return v.window != (platform.Window{}) }
+
 // findWindow answers window, or for the zero one the main window, as canvas draws
-// into: the first opened of those open, the zero window where none is.
+// into: the first opened of those open. It answers the zero window where it is not open.
 func findWindow(window platform.Window, manager *platform.WindowManager) platform.Window {
 	if window != (platform.Window{}) {
+		if !manager.IsOpen(window) {
+			return platform.Window{}
+		}
 		return window
 	}
 	var windowBuffer [8]platform.Window

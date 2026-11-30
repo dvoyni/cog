@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/dvoyni/cog/libs/m"
+import (
+	"time"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // Input is all that happened since the last update, for Interface.ApplyInput. W is
 // what the caller names a window by.
@@ -10,6 +14,8 @@ type Input[W comparable] struct {
 	// LockedWindows are the windows whose pointer is locked, which give the
 	// interface none: it is over nothing in them.
 	LockedWindows []W
+	// TimePassed is how long ago the last update was.
+	TimePassed time.Duration
 }
 
 // InputEventKind is what an InputEvent says happened.
@@ -30,6 +36,10 @@ const (
 	InputEventRelease
 	// InputEventWindowClose is the window's end.
 	InputEventWindowClose
+	// InputEventNavigationPress is a press of Action, and InputEventNavigationRelease its
+	// release. A press of one held presses it anew.
+	InputEventNavigationPress
+	InputEventNavigationRelease
 )
 
 // InputEvent is one thing that happened in a window.
@@ -41,4 +51,9 @@ type InputEvent[W comparable] struct {
 	Position m.Vec2
 	// Button is the one pressed or released.
 	Button PointerButton
+	// Action is the one pressed or released, and RepeatsItself whether a press of it comes
+	// again by itself while it is held, as the system's do of a key of the keyboard, so
+	// that the interface repeats none.
+	Action        NavigationAction
+	RepeatsItself bool
 }

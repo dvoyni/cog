@@ -20,8 +20,8 @@
 //
 // What the player does waits for the next Step's update. Click clicks an element by its
 // ID, and fails the test where something else would get the click; KeyboardMouse is the
-// rest of what a keyboard and a mouse do. Interactions answers what each update's game
-// was told:
+// rest of what a keyboard and a mouse do, and Gamepads what gamepads do. Focused answers
+// what has focus, and Interactions what each update's game was told:
 //
 //	h.Click(closeID)
 //	h.Step()

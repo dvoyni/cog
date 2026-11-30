@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	engine "github.com/dvoyni/cog/libs/ui"
@@ -11,14 +13,14 @@ import (
 	"github.com/dvoyni/cog/plugins/render"
 )
 
-// update is Handlers.Update. After in it schedules applyInputTask, and publishes
+// update is Handlers.Update. After in it schedules applyInputTask with the time that passed, and publishes
 // ReactEvent inside event, with that job as its Ready; after what the publication's
 // handlers joined into its out dependency it schedules openTask, opening the trees for
 // declaring, and publishes DeclareEvent, with that job as its Ready; and after the second
 // publication's out dependency it schedules layOutTask and then exchangeTask, whose job
 // it returns.
-func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, applyInputTask, openTask, layOutTask, exchangeTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
-	inputApplied := ex.Schedule(applyInputTask, kernel.NoArg{}, in).Handle()
+func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, applyInputTask *kernel.Task[time.Duration, kernel.NoResult], openTask, layOutTask, exchangeTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
+	inputApplied := ex.Schedule(applyInputTask, event.Delta, in).Handle()
 	_, reacted := ex.Publish(in, ReactEvent{Beat: event.Beat, Ready: inputApplied})
 	opened := ex.Schedule(openTask, kernel.NoArg{}, reacted, inputApplied).Handle()
 	_, declared := ex.Publish(reacted, DeclareEvent{Beat: event.Beat, Ready: opened})
@@ -27,31 +29,34 @@ func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEven
 }
 
 // collectKey is Handlers.CollectKey: it schedules collectTask with a mouse button's press
-// or release, and returns its job joined with in.
-func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (input.KeyEvent, kernel.JobHandle) {
+// or release, or with another key's as it is, and returns its job joined with in.
+func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.KeyEvent, kernel.JobHandle) {
 	button := findPointerButton(event.Key)
-	if button == ButtonNone {
+	if event.Key == input.KeyUnknown {
 		return event, in
+	}
+	if button == ButtonNone {
+		return event, scheduleCollecting(ex, in, collectedEvent{key: event}, collectTask)
 	}
 	kind := engine.InputEventRelease
 	if event.Pressed {
 		kind = engine.InputEventPress
 	}
 	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button}
-	return event, scheduleCollecting(ex, in, collected, collectTask)
+	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
 // collectWindowEvent is Handlers.CollectPointerEnter, CollectPointerLeave and
 // CollectWindowClose: it schedules collectTask with what event told of window, which kind
 // says, and returns its job joined with in.
-func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E, kind engine.InputEventKind, window platform.Window, collectTask *kernel.Task[inputEvent, kernel.NoResult]) (E, kernel.JobHandle) {
-	return event, scheduleCollecting(ex, in, inputEvent{Kind: kind, Window: window}, collectTask)
+func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E, kind engine.InputEventKind, window platform.Window, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (E, kernel.JobHandle) {
+	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: inputEvent{Kind: kind, Window: window}}, collectTask)
 }
 
 // scheduleCollecting schedules collectTask with event, and returns its job joined with
 // in. The job waits for its lock alone, not for the jobs of in: the kernel grants the
 // lock to the oldest first, so what is collected lies in the order it was published.
-func scheduleCollecting(ex *kernel.Executor, in kernel.JobHandle, event inputEvent, collectTask *kernel.Task[inputEvent, kernel.NoResult]) kernel.JobHandle {
+func scheduleCollecting(ex *kernel.Executor, in kernel.JobHandle, event collectedEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) kernel.JobHandle {
 	return ex.Join(in, ex.Schedule(collectTask, event).Handle())
 }
 
@@ -63,17 +68,18 @@ func recordFrame(ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEve
 }
 
 // collectInput puts event behind those collected since the last update.
-func collectInput(_ *kernel.Kernel, event inputEvent, queueHandle kernel.Write[*inputQueue]) kernel.NoResult {
+func collectInput(_ *kernel.Kernel, event collectedEvent, queueHandle kernel.Write[*inputQueue]) kernel.NoResult {
 	queue := queueHandle.Get()
 	queue.events = append(queue.events, event)
 	return kernel.NoResult{}
 }
 
 // applyInput applies what was collected since the last update to the trees it laid out,
-// and puts what that did into Interactions in place of what the last one's did.
-func applyInput[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager]) kernel.NoResult {
+// timePassed ago, and puts what that did into Interactions in place of what the last one's
+// did.
+func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager], focusKeysHandle kernel.Read[FocusKeys]) kernel.NoResult {
 	manager := managerHandle.Get()
-	input := queueHandle.Get().takeInput(inputHandle.Get(), manager)
+	input := queueHandle.Get().takeInput(inputHandle.Get(), manager, focusKeysHandle.Get().(*focusKeys), timePassed)
 	interactionsHandle.Get().(*interactions[ID]).applyInput(input, findWindow(platform.Window{}, manager))
 	return kernel.NoResult{}
 }
@@ -92,10 +98,11 @@ func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle ker
 	return kernel.NoResult{}
 }
 
-// exchange puts the trees laid out in place of those drawn, all that Interactions' write
-// lock is held for.
+// exchange puts the trees laid out in place of those drawn, and focus where that layout
+// settled it, all that Interactions' write lock is held for.
 func exchange[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Write[Interactions[ID]]) kernel.NoResult {
-	declaringHandle.Get().exchange(&interactionsHandle.Get().(*interactions[ID]).drawing)
+	interactions := interactionsHandle.Get().(*interactions[ID])
+	declaringHandle.Get().exchange(&interactions.drawing, &interactions.state)
 	return kernel.NoResult{}
 }
 

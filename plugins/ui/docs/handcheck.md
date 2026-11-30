@@ -133,3 +133,36 @@ first.
     of it, and then just right of where it is cut. The first counts, the second does not.
 12. Press a button, hold it, and close the window with Alt+F4 or the like. The command ends
     by itself within a second.
+
+## Focus
+
+A gamepad, where there is one, does the steps' arrows with its d-pad. On macOS without cgo
+add `-tags nofakecgo` to the command.
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen focus`. The window holds
+   a grid of blue cells in three columns, `cell 1` to `cell 8`, the fifth grey and the last
+   row short, a tall blue cell at its right, a cell `right: cell 1` under it, two green
+   buttons, and a box at the right that reads `focus is on nothing`.
+2. Press the arrow keys. Nothing changes.
+3. Click `focus cell 1`. The box reads `focus is on cell 1` and `in: cell 1`, and no cell
+   changes its colour.
+4. Press the down arrow. `cell 1` turns violet, and focus stays on it.
+5. Press the down arrow again. `cell 4` is violet instead, and the box lists `out: cell 1` and
+   `in: cell 4`.
+6. Press the right arrow. `cell 6` is violet: `cell 5` is disabled and passed over.
+7. Press the right arrow. `tall` is violet. Press it again: focus stays.
+8. Press the left arrow. Focus is on `cell 6`: of the two cells beside `tall`, the one whose
+   middle is nearer to its middle.
+9. Press the down arrow until focus moves no more. It ends on `right: cell 1`.
+10. Press the right arrow. Focus is on `cell 1`.
+11. Hold the down arrow. Focus moves at once, waits a little under half a second, and then
+    moves on ten times a second until it is on `right: cell 1`.
+12. Press Tab several times, slowly. Focus goes through the cells in the order of their
+    numbers, `cell 5` left out, then `right: cell 1`, `tall` and `cell 1` again. Backspace
+    goes the other way.
+13. Move the mouse. The violet cell turns blue. Press any arrow: the same cell is violet again,
+    and focus has not moved.
+14. Push W, A, S and D, or a gamepad's left stick. They move focus as the arrows do, a stick
+    once it is pushed half way.
+15. Click `clear the focus`. The box reads `focus is on nothing`, and the arrows do nothing.
+16. Close the window. The command ends by itself within a second.

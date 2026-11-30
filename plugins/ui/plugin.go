@@ -1,6 +1,10 @@
 package ui
 
 import (
+	"cmp"
+	"fmt"
+	"time"
+
 	"github.com/dvoyni/cog/kernel"
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
@@ -13,6 +17,9 @@ import (
 // PluginName is ui's plugin name.
 const PluginName kernel.PluginName = "ui"
 
+// defaultStickThreshold is what a Config.StickThreshold of zero stands for.
+const defaultStickThreshold = 0.5
+
 // Config is ui's part of the kernel's config, under PluginName.
 type Config struct {
 	// TreeElements is how many elements each tree starts with, zero meaning
@@ -22,6 +29,18 @@ type Config struct {
 	// as arithmetic leaves them, where they are otherwise whole framebuffer
 	// pixels.
 	FloatingPointPosition bool
+	// AlwaysShowFocus keeps the focused look showing, which otherwise hides while the
+	// pointer is in use.
+	AlwaysShowFocus bool
+	// FocusRepeatDelay is how long a gamepad direction, or another button FocusKeys binds,
+	// is held until it moves focus again, and FocusRepeatInterval how long from then until
+	// each time after, once an update at most, zero meaning 400 ms and 100 ms. A key of
+	// the keyboard bound directly repeats as the system has it. Below zero they panic.
+	FocusRepeatDelay    time.Duration
+	FocusRepeatInterval time.Duration
+	// StickThreshold is how far a stick is pushed, 1 being its end, to count as held in a
+	// direction, zero meaning 0.5. Below zero, above 1 and NaN it panics.
+	StickThreshold float32
 }
 
 // Plugin is ui: on each metronome.UpdateEvent it applies what the player did to the
@@ -36,27 +55,38 @@ func NewPlugin[ID comparable]() *Plugin[ID] { return &Plugin[ID]{} }
 func (*Plugin[ID]) Name() kernel.PluginName { return PluginName }
 
 // Dependencies names canvas, which ui draws through, platform and render, whose windows
-// and textures its cameras show it on, and input, whose pointer it follows; ui is listed
+// and textures its cameras show it on, and input, whose pointer it follows and whose keys navigate it; ui is listed
 // after them, and a plugin that takes a Tree after ui.
 func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, render.PluginName, canvas.PluginName}
 }
 
-// Init installs Interactions and Handlers, with the private state of what is being
+// Init installs Interactions, FocusKeys and Handlers, with the private state of what is being
 // declared and of what the player did since the last update, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, input's KeyEvent,
 // PointerEnterEvent and PointerLeaveEvent, and platform.WindowClosedEvent. A config of
 // another type than *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
+	if uiConfig.FocusRepeatDelay < 0 || uiConfig.FocusRepeatInterval < 0 {
+		panic(fmt.Sprintf("ui: Config's FocusRepeatDelay of %v or FocusRepeatInterval of %v is below zero", uiConfig.FocusRepeatDelay, uiConfig.FocusRepeatInterval))
+	}
+	if !(uiConfig.StickThreshold >= 0 && uiConfig.StickThreshold <= 1) {
+		panic(fmt.Sprintf("ui: Config's StickThreshold is %v, not from 0 to 1", uiConfig.StickThreshold))
+	}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger()},
 		treeElementCount:      uiConfig.TreeElements,
 		floatingPointPosition: uiConfig.FloatingPointPosition,
 	})
-	configurator.InitResource[Interactions[ID]](&interactions[ID]{})
-	configurator.InitResource(&inputQueue{})
+	configurator.InitResource[Interactions[ID]](&interactions[ID]{state: interfaceState[ID]{Options: engine.InterfaceOptions{
+		AlwaysShowFocus:     uiConfig.AlwaysShowFocus,
+		FocusRepeatDelay:    uiConfig.FocusRepeatDelay,
+		FocusRepeatInterval: uiConfig.FocusRepeatInterval,
+	}}})
+	configurator.InitResource[FocusKeys](newFocusKeys())
+	configurator.InitResource(&inputQueue{navigation: navigationInput{stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold)}})
 	collectTask := configurator.RegisterTask1(collectInput)
-	applyInputTask := configurator.RegisterTask4(applyInput[ID])
+	applyInputTask := configurator.RegisterTask5(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
 	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])

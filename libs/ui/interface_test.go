@@ -3,6 +3,7 @@ package ui_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -17,7 +18,9 @@ type player struct {
 	window        windowID
 	events        []ui.InputEvent[windowID]
 	lockedWindows []windowID
-	interactions  []interaction
+	// timePassed is how long ago each update says the last was.
+	timePassed   time.Duration
+	interactions []interaction
 }
 
 // newPlayer answers a player whose pointer is in the main window.
@@ -54,7 +57,7 @@ func (p *player) closeWindow() {
 // update applies what the player did since the last update to trees, and answers the
 // interactions, which the next update overwrites.
 func (p *player) update(trees ...placedTree) []interaction {
-	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows}
+	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows, TimePassed: p.timePassed}
 	p.interactions = p.state.ApplyInput(trees, input, p.interactions[:0])
 	p.events = p.events[:0]
 	return p.interactions

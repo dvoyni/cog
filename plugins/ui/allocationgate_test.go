@@ -23,6 +23,9 @@ const gateMeasuredStepCount = 10
 // gateButtonID is the gate's button's ID.
 const gateButtonID gameID = 2
 
+// gateFocusedID is the ID of what focus moves to from the gate's button.
+const gateFocusedID gameID = 3
+
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
 
@@ -43,8 +46,8 @@ func declareGateLabels(tree tree) element {
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
-// game's own visual, panels and labels in states, a button, and an element measured before
-// it is added.
+// game's own visual, panels and labels in states, a button that is asked to be focused and
+// a panel focus moves to, and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -73,7 +76,10 @@ func declareGateScreen(tree tree) {
 		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
-	tree.Add(100, tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0))
+	tree.Add(100, tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).
+		Focusable().FocusUp(gateFocusedID))
+	tree.Add(100, declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0))
+	tree.Focus(gateButtonID)
 }
 
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
@@ -82,9 +88,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	var rect m.Rect
-	var clickCount, interactionCount int
+	var clickCount, interactionCount, focusCount int
 	var isTaken bool
-	h.Spawn(nil, nil, nil,
+	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true},
 		makePicturePlugin(t),
 		makeDeclaringPlugin(
 			declareGateScreen,
@@ -96,6 +102,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				// A mistake carried past is no less steady.
 				tree.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(8), Rotation: 1})
 				tree.Add(9, declarePanel(tree, green, 10, 10))
+				tree.Focus(gateButtonID)
 			},
 		),
 		makeReadingPlugin(func(interactions interactions) {
@@ -107,13 +114,23 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				clickCount++
 			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
+			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
+				focusCount++
+			}
 		}),
 	)
 	window := h.OpenWindow(windowSize)
+	slot := h.Gamepads().Connect(input.GamepadTypeXbox, "gamepad")
+	push := float32(0)
 	h.Step()
 	button, _ := h.Rect(gateButtonID)
 	update := func() {
-		// The button is clicked, and then pressed again and held.
+		// Focus moves up, to the panel, with the stick pushed or let go of. The button is
+		// clicked, and then pressed again and held.
+		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
+		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
+		push = 1 - push
+		h.Gamepads().MoveAxis(slot, input.GamepadAxisLeftX, push)
 		clickAt(h, window, button.Center().X, button.Center().Y)
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 		h.Step()
@@ -122,9 +139,13 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 		update()
 	}
 	clickCount = 0
+	focusCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
+	if focusCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
+	}
 	if clickCount != gateMeasuredStepCount+1 || interactionCount == 0 || !isTaken {
 		t.Errorf("%d updates told of %d clicks, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, isTaken)
 	}

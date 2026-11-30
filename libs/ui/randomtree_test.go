@@ -357,6 +357,13 @@ func (random *randomTree) declareElement(depth int) element {
 		random.elements[index].ignoresHitTest = true
 		declared.IgnoreHitTest()
 	}
+	if random.drawChance(2) {
+		declared.Focusable()
+	}
+	if random.drawChance(6) {
+		declared.FocusUp(gameID(index - 1)).FocusDown(gameID(index + 1)).
+			FocusLeft(gameID(index)).FocusRight(gameID(index + 2))
+	}
 	if !random.isLoose {
 		random.setSizes(declared, index)
 		random.setPlacement(declared, index)

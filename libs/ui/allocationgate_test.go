@@ -35,7 +35,7 @@ func declareGateScreen(tree *tree) {
 			tree.Spacer().Width(8),
 			tree.NewElement().Width(100).Height(16).MaxHeight(18),
 			element{},
-		).ID(100 + row).Height(20).MinHeight(float32(row % 3)).GapX(4).Padding(2))
+		).ID(100 + row).FocusUp(99 + row).Height(20).MinHeight(float32(row % 3)).GapX(4).Padding(2))
 	}
 	tree.Add(0, tree.Vertical(
 		tree.Horizontal(tree.Overlay().Width(40).Height(40)).ID(1).Height(48).
@@ -95,7 +95,9 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(33).Width(10).Height(10),
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
 	tree.Add(1006, tree.Overlay(
-		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20),
+		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20).
+			Focusable().FocusLeft(gateButtonID).FocusRight(gateButtonID).FocusUp(99).FocusDown(99),
+		tree.NewElement().ID(gateFocusedID).Right(0).Top(30).Width(40).Height(20).Focusable(),
 	).Fill().IgnoreHitTest())
 	tree.Add(1003,
 		declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}),
@@ -107,6 +109,9 @@ func declareGateScreen(tree *tree) {
 
 // gateButtonID is the ID of the gate's button, at the screen's top right.
 const gateButtonID gameID = 34
+
+// gateFocusedID is the ID of what lies under the gate's button, to be focused too.
+const gateFocusedID gameID = 35
 
 // declareGateStates declares visuals in states, some inherited and some their own,
 // with params for them, more than the tree makes places for at once, and one that
@@ -316,8 +321,11 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var layers []int32
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var trees placedTrees
+			var settledFocus ui.SettledFocus[gameID, windowID]
+			var requests []ui.FocusRequest[gameID, windowID]
 			var interactions []interaction
-			// The button is clicked, and then pressed again and held.
+			state.Options.AlwaysShowFocus = true
+			// Focus moves down and back, and down again. The button is clicked, and then pressed again and held.
 			const buttonX, buttonY = 790, 5
 			events := []ui.InputEvent[windowID]{
 				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
@@ -325,10 +333,16 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
+				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationDown},
+				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationNext},
+				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationNext},
+				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
 			}
 			update := func() {
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events}, interactions[:0])
-				if len(trees) > 0 && (len(interactions) != 4 || !state.IsPointerTaken(mainWindow)) {
+				focused, _ := state.Focused(mainWindow)
+				if len(trees) > 0 && (len(interactions) < 11 || focused != gateFocusedID || !state.IsPointerTaken(mainWindow)) {
 					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))
 				}
 				tree.Reset()
@@ -353,6 +367,9 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				layers = tree.AppendVisualLayers(layers[:0])
 				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
 				state.SettleVisualStates(trees)
+				requests = append(requests[:0], ui.FocusRequest[gameID, windowID]{ID: m.Some(gateButtonID), Window: mainWindow})
+				state.SettleFocus(trees, requests, &settledFocus)
+				state.TakeFocus(&settledFocus)
 				drawnCount := 0
 				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
 					drawnCount++

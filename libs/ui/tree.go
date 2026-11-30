@@ -50,6 +50,8 @@ type Tree[I comparable, M, D, T any] struct {
 	// line is what layout shares a main axis in, one line at a time, fits a
 	// grid's columns or rows in and keeps the lengths of lines across in.
 	line line
+	// focusNeighbors hold the elements' focus neighbours, of those that name any.
+	focusNeighbors chunkedStore[focusNeighbors[I]]
 	// visualStores hold the elements' visuals with their params, a
 	// *visualStore for each type of params, so that none is boxed. There are as
 	// few as there are types, so one is found by trying each.
@@ -232,6 +234,7 @@ func (tree *Tree[I, M, D, T]) Reset() {
 	for _, store := range tree.visualStores {
 		store.clear()
 	}
+	tree.focusNeighbors.clear()
 	tree.roots = tree.roots[:0]
 	tree.clearDrawn()
 }
@@ -531,35 +534,8 @@ func compareDrawOrders[I comparable, M, D, T any](earlier, later *declaredElemen
 	return cmp.Compare(earlier.orderInTree, later.orderInTree)
 }
 
-// findTarget answers the pointer's target at point, in the screen's units, nil where
-// what takes the pointer there has none, and the layer of the element that takes it.
-// It answers false where nothing on lowestLayer or above does. layers are those the
-// tree's visuals are seen on, the lowest first.
-func (tree *Tree[I, M, D, T]) findTarget(
-	point m.Vec2, layers []int32, lowestLayer int64,
-) (target *declaredElement[I, M, D, T], layer int32, isTaken bool) {
-	pixel := point.Sub(m.Vec2{X: tree.screenOrigin[axisX], Y: tree.screenOrigin[axisY]}).MulS(tree.scale.pixelsPerUnit)
-	for _, declared := range slices.Backward(tree.drawnElements) {
-		if int64(declared.layer) < lowestLayer {
-			break
-		}
-		if !declared.showsAt(pixel) {
-			continue
-		}
-		if declared.visual != nil {
-			if _, isSeen := slices.BinarySearch(layers, declared.layer); !isSeen {
-				continue
-			}
-		}
-		if target, isTaken := declared.findTarget(); isTaken {
-			return target, declared.layer, true
-		}
-	}
-	return nil, 0, false
-}
-
-// addInteractionStates puts every element with id, unless it is disabled, in states,
-// beside those it is in, and settles anew what is inside it.
+// addInteractionStates puts every element with id in states, beside those it is in and as
+// far as a disabled one takes them, and settles anew what is inside it.
 func (tree *Tree[I, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
 	for found := tree.elementsByID[id]; found != nil; found = found.nextSharingID {
 		found.interactionStates |= states

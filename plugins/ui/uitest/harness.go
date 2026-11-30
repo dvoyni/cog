@@ -101,6 +101,10 @@ func (h *Harness[ID]) Declare(declare func(tree ui.Tree[ID])) {
 // does for the update of the next Step.
 func (h *Harness[ID]) KeyboardMouse() *headless.KeyboardMouse { return h.keyboardMouse }
 
+// Gamepads answers the fake gamepads, none of them connected until the test connects one,
+// whose calls queue what the player does for the update of the next Step.
+func (h *Harness[ID]) Gamepads() *headless.Gamepads { return h.gamepads }
+
 // Click has the player move the pointer to the middle of the element with id, press the
 // left button there and release it, all in the update of the next Step, which applies it
 // to the trees laid out by now. It fails the test at once where something else would get
@@ -143,6 +147,16 @@ func (h *Harness[ID]) Rect(id ID) (rect m.Rect, found bool) {
 		rect, found = interactions.Rect(id)
 	})
 	return rect, found
+}
+
+// Focused answers the ID of the element that has window's focus, as the last Step's layout
+// left it, and whether one does, as ui.Interactions.Focused does.
+func (h *Harness[ID]) Focused(window platform.Window) (id ID, found bool) {
+	h.t.Helper()
+	h.readInteractions(func(interactions ui.Interactions[ID]) {
+		id, found = interactions.Focused(window)
+	})
+	return id, found
 }
 
 // ExpectReport names a kind of report the test expects: a ui.Report of it that the

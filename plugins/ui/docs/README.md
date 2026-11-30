@@ -2,7 +2,7 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
+for a state, pressing and focus, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
 it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
@@ -20,6 +20,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Materials](#materials)
 - [States](#states)
 - [Pressing and clicking](#pressing-and-clicking)
+- [Focus](#focus)
 - [Where an element is](#where-an-element-is)
 - [Reports](#reports)
 - [Testing with uitest](#testing-with-uitest)
@@ -147,6 +148,14 @@ var uiConfig = map[kernel.PluginName]any{
 		TreeElements: 4096,
 		// Places and sizes are not made whole framebuffer pixels.
 		FloatingPointPosition: true,
+		// The focused look shows while the pointer is in use too.
+		AlwaysShowFocus: true,
+		// A gamepad direction held moves focus again after 300 ms, zero meaning 400, and
+		// then every 80 ms, zero meaning 100.
+		FocusRepeatDelay:    300 * time.Millisecond,
+		FocusRepeatInterval: 80 * time.Millisecond,
+		// A stick pushed past 0.6 is held in that direction, zero meaning 0.5.
+		StickThreshold: 0.6,
 	},
 }
 ```
@@ -553,6 +562,77 @@ tree on a texture takes none. One outside its window, hidden through
 `ProcessInput` is the application's to run. The track that runs ui's update runs it first, as
 [input's guide](../../input/README.md) says, or a click shows an update later.
 
+## Focus
+
+Each window has one focus, on an element with an ID that declares `Focusable`. Nothing has
+it until the game gives it, and until then the buttons that move it are the game's:
+
+```go
+const (
+	resumeID GameID = 4
+	quitID   GameID = 5
+)
+
+func declarePause(tree ui.Tree[GameID], isOpened, isClosed bool) {
+	if isClosed {
+		tree.ClearFocus()
+		return
+	}
+	menu := tree.Vertical().GapY(4).ChildrenAlignmentX(ui.AlignStretch)
+	for _, id := range []GameID{resumeID, quitID} {
+		menu.Children(tree.Button(id).Focusable().Height(32).
+			Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(60, 64, 72, 255)})).
+			StateParams(ui.VisualStateFlagFocused, ui.ColorParams{Color: m.NewColorSrgb8(90, 140, 220, 255)}))
+	}
+	tree.Add(layerMenu, menu.Width(200))
+	if isOpened {
+		tree.Focus(resumeID)
+	}
+}
+
+func canMovePlayer(interactions ui.Interactions[GameID]) bool {
+	_, isMenuFocused := interactions.Focused(platform.Window{})
+	return !isMenuFocused
+}
+```
+
+- **`Focus` and `ClearFocus` act as the update is laid out,** and the next update's
+  interactions tell of it, `InteractionFocusOut` and then `InteractionFocusIn`. `Focus` does
+  nothing for an element the update does not declare `Focusable`, nor while its window has
+  not opened, so a menu shown as the game starts asks until `Focused` answers one.
+- **The window is the tree's.** `ClearFocus` clears the focus of the window its tree is seen
+  in, and `Focus` goes to the element with the ID there, or else to the window it is in. A
+  tree drawn into a texture takes no focus, and asking is reported.
+- **The d-pad and the left stick move it** to the nearest element that way by the laid-out
+  rectangles, one in line before one that is not, whether or not it is in sight. It does not
+  wrap. Where that guess is wrong, `FocusUp`, `FocusDown`, `FocusLeft` and `FocusRight` name
+  the element to move to, and an element's own ID keeps focus where it is.
+- **Next and previous** go through the elements in the order of the tree, and wrap. They are
+  bound to nothing unless the game binds them.
+- **An element that goes,** or is declared without `Focusable`, passes focus to the nearest.
+  A disabled one keeps it, and navigation does not move onto one.
+- **The focused look** is the state `VisualStateFlagFocused`. It shows once the player has
+  used what moves focus, hides while the pointer moves or is pressed, and the first
+  direction then only shows it, so nothing moves unseen. `Config.AlwaysShowFocus` keeps it
+  showing.
+
+What moves focus is in `ui.FocusKeys`, which a task writes at any time:
+
+```go
+func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[ui.FocusKeys]) kernel.NoResult {
+	keys := ui.ElevateFocusKeys(handle)
+	keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)
+	keys.SetKeys(ui.NavigationPrevious, input.KeyGamepadLeftShoulder)
+	keys.SetMoveStick(ui.StickRight)
+	return kernel.NoResult{}
+}
+```
+
+A gamepad direction held repeats as the `Config` says. A key of the keyboard bound here
+repeats as the system has it; to have the keyboard play as a gamepad instead, map its keys
+in `input.KeyboardGamepad`. Any gamepad drives the interface, unless `SetGamepad` names one,
+in the window that has the keyboard focus.
+
 ## Where an element is
 
 `ui.Interactions` is a resource of reads, and answers where an element was laid out last,
@@ -574,9 +654,10 @@ through `LogErr` once and carried past:
 
 | Kind | What |
 |---|---|
-| `ReportKindDeclaredOutsideEvent` | a root added, or a camera given, while no update declares |
+| `ReportKindDeclaredOutsideEvent` | a root added, a camera given, or focus asked for or cleared, while no update declares |
 | `ReportKindLayerNotTaken` | an element on a layer its tree's camera does not take |
 | `ReportKindCameraUneven` | a camera that is turned, mirrored or stretched |
+| `ReportKindFocusOnTexture` | focus asked for, or cleared, in a tree drawn into a texture |
 
 ## Testing with uitest
 
@@ -603,8 +684,9 @@ func TestTheMenuIsCentred(t *testing.T) {
 
 What the player does waits for the next `Step`. `Click` clicks an element by its ID, and
 fails the test where something else would get the click: a panel over it, or nothing, where
-its middle is cut away. `KeyboardMouse` is the rest of what a keyboard and mouse do, and
-`Interactions` what each update's game was told:
+its middle is cut away. `KeyboardMouse` is the rest of what a keyboard and mouse do,
+`Gamepads` what gamepads do, `Focused` what has focus, and `Interactions` what each update's
+game was told:
 
 ```go
 func TestStartIsClicked(t *testing.T) {

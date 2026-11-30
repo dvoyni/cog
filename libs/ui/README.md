@@ -58,6 +58,11 @@ and [libs/m](../m).
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
   layers and clips, and one that holds a button looks pressed with what is inside it.
+- **Focus by window.** An element made focusable takes its window's focus when the caller
+  asks, and navigation moves it: by direction to the nearest in line, by named neighbours,
+  and to the next and the previous in the tree. An action held repeats. A focused element
+  that goes passes focus to the nearest, and the focused look hides while the pointer is in
+  use.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -86,7 +91,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
-  `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material` and `TextMaterial`.
+  `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
+  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft` and `FocusRight`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -111,6 +117,9 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`** and a
   **`PointerButton`**. `SettleVisualStates` puts trees just laid out in the states of their
   input, and `IsPointerTaken` answers whether the interface has a window's pointer.
+  `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
+  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
+  **`NavigationAction`** what moves it. **`InterfaceOptions`** tune how.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its

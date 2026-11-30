@@ -9,22 +9,30 @@ type ElementID int
 type screen struct {
 	name    string
 	declare func(tree ui.Tree[ElementID], state *demoState)
+	// react notes what the player did on it, nil for one that does not mind.
+	react func(state *demoState, interactions ui.Interactions[ElementID])
 }
 
 // demoState is what the screens are declared with, a private resource.
 type demoState struct {
 	materials demoMaterials
 	buttons   buttonsState
+	focus     focusState
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
 // is named.
 var screens = []screen{
-	{"panels", declarePanels},
-	{"images", declareImages},
-	{"states", declareStates},
-	{"labels", declareLabels},
-	{"buttons", declareButtons},
+	{name: "panels", declare: declarePanels},
+	{name: "images", declare: declareImages},
+	{name: "states", declare: declareStates},
+	{name: "labels", declare: declareLabels},
+	{name: "buttons", declare: declareButtons, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.buttons.react(interactions)
+	}},
+	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.focus.react(interactions)
+	}},
 }
 
 // findScreen answers the screen called name, the first for an empty name, and whether

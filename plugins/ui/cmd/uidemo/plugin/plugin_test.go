@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
@@ -28,7 +29,7 @@ func (p configuredPlugin) Init(configurator *kernel.Configurator, _ any) error {
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "focus"} {
 		t.Run(screen, func(t *testing.T) {
 			h := uitest.NewHarness[plugin.ElementID](t)
 			h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})
@@ -69,6 +70,35 @@ func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
 	// What was told is listed at once.
 	if count := countDrawnEntries(h); count <= countBefore {
 		t.Errorf("the frame of the click drew %d entries, and the one before %d", count, countBefore)
+	}
+}
+
+// The button that focuses a cell is clicked, and the keyboard's arrow moves focus on.
+func TestTheFocusScreenMovesFocusByAKey(t *testing.T) {
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "focus"}})
+	window := h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	h.Step()
+	h.Click(130)
+	h.Step()
+	if id, found := h.Focused(window); !found || id != 100 {
+		t.Fatalf("%d has focus (there is one: %v), want the first cell", id, found)
+	}
+
+	for range 2 {
+		h.KeyboardMouse().PressKey(window, input.KeyDown)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyDown)
+		h.Step()
+	}
+
+	// The first press only shows focus.
+	if id, _ := h.Focused(window); id != 103 {
+		t.Errorf("%d has focus, want the cell under the first", id)
+	}
+	h.Click(131)
+	h.Step()
+	if id, found := h.Focused(window); found {
+		t.Errorf("%d has focus, cleared", id)
 	}
 }
 

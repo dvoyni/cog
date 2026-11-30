@@ -15,6 +15,11 @@ const (
 	// InteractionClick is a button the target holds released over it, or over
 	// another element with its ID. It comes after its InteractionUp.
 	InteractionClick
+	// InteractionFocusIn is focus arriving at the target, and InteractionFocusOut its
+	// leaving it, which comes first where it moves from one to another. No button causes
+	// either.
+	InteractionFocusIn
+	InteractionFocusOut
 )
 
 // Interaction is one thing that happened to a target, which Interface.ApplyInput

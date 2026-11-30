@@ -1,0 +1,109 @@
+package ui
+
+import (
+	"slices"
+
+	engine "github.com/dvoyni/cog/libs/ui"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/platform"
+)
+
+// navigationInput makes libs/ui's presses and releases of navigation actions from keys and
+// sticks, as FocusKeys binds them.
+type navigationInput struct {
+	// stickThreshold is how far a stick is pushed to count as a direction, and wasPushed
+	// whether it was that far at the last update, indexed by the direction.
+	stickThreshold float32
+	wasPushed      [NavigationRight + 1]bool
+	// presses are the keys and stick directions pressing an action now.
+	presses []navigationPress
+}
+
+// appendKey appends to events what key's press or release is of the actions keys binds it
+// to, and answers it.
+func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, keys *focusKeys) []inputEvent {
+	if !key.Pressed {
+		return n.appendReleases(events, func(press navigationPress) bool {
+			return press.key == key.Key && press.gamepad == key.Gamepad
+		})
+	}
+	isOfOther := key.Gamepad != input.Gamepad{} && keys.gamepad != input.Gamepad{} && key.Gamepad != keys.gamepad
+	if isOfOther {
+		return events
+	}
+	for index, bound := range keys.keys {
+		if !slices.Contains(bound, key.Key) {
+			continue
+		}
+		action := NavigationAction(index)
+		if !key.Repeat {
+			n.presses = append(n.presses, navigationPress{action: action, window: key.Window, key: key.Key, gamepad: key.Gamepad})
+		}
+		events = append(events, inputEvent{
+			Kind:          engine.InputEventNavigationPress,
+			Window:        key.Window,
+			Action:        action,
+			RepeatsItself: !key.Key.IsGamepadButton(),
+		})
+	}
+	return events
+}
+
+// appendLevels appends to events, behind the update's keys, what no event tells of: the
+// releases of what was pressed in a window that focused, the one with the keyboard focus,
+// zero for none, is not any more, and which presses nothing in that until it is pressed
+// anew; and the presses and releases of the directions of the stick keys binds, where state
+// has it. It answers it.
+func (n *navigationInput) appendLevels(events []inputEvent, state *input.State, keys *focusKeys, focused platform.Window) []inputEvent {
+	events = n.appendReleases(events, func(press navigationPress) bool { return press.window != focused })
+	var pushes [NavigationRight + 1]float32
+	if keys.moveStick != StickNone {
+		axisX, axisY := keys.moveStick.axes()
+		x := state.GamepadAxis(keys.gamepad, axisX)
+		y := state.GamepadAxis(keys.gamepad, axisY)
+		pushes = [...]float32{NavigationUp: -y, NavigationDown: y, NavigationLeft: -x, NavigationRight: x}
+	}
+	for action := NavigationUp; action <= NavigationRight; action++ {
+		isPushed := pushes[action] > n.stickThreshold
+		switch {
+		case isPushed && !n.wasPushed[action]:
+			n.presses = append(n.presses, navigationPress{action: action, window: focused})
+			events = append(events, inputEvent{Kind: engine.InputEventNavigationPress, Window: focused, Action: action})
+		case !isPushed && n.wasPushed[action]:
+			events = n.appendReleases(events, func(press navigationPress) bool { return press.isStick() && press.action == action })
+		}
+		n.wasPushed[action] = isPushed
+	}
+	return events
+}
+
+// appendReleases appends to events the releases of the presses that isReleased is true of,
+// each unless another presses the action too, and answers it.
+func (n *navigationInput) appendReleases(events []inputEvent, isReleased func(press navigationPress) bool) []inputEvent {
+	for index := 0; index < len(n.presses); {
+		press := n.presses[index]
+		if !isReleased(press) {
+			index++
+			continue
+		}
+		n.presses = slices.Delete(n.presses, index, index+1)
+		if !slices.ContainsFunc(n.presses, func(other navigationPress) bool {
+			return other.action == press.action && other.window == press.window
+		}) {
+			events = append(events, inputEvent{Kind: engine.InputEventNavigationRelease, Window: press.window, Action: press.action})
+		}
+	}
+	return events
+}
+
+// navigationPress is a key or a stick's direction pressing an action.
+type navigationPress struct {
+	action NavigationAction
+	window platform.Window
+	// key and gamepad are the key's, zero where it is a stick.
+	key     input.Key
+	gamepad input.Gamepad
+}
+
+// isStick is whether it is a stick's direction.
+func (press navigationPress) isStick() bool { return press.key == input.KeyUnknown }

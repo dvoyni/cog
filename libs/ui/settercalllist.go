@@ -30,6 +30,13 @@ func (calls *setterCallList) addValue[V any](name string, set m.Maybe[V]) {
 	}
 }
 
+// addID adds the call of name with an ID of the game's, where it was set.
+func (calls *setterCallList) addID[I comparable](name string, set m.Maybe[I]) {
+	if id, ok := set.Get(); ok {
+		calls.add(name, describeID(id))
+	}
+}
+
 // addAlignment adds the call of name with an alignment, where it was set.
 func (calls *setterCallList) addAlignment(name string, set m.Maybe[Alignment]) {
 	if alignment, ok := set.Get(); ok {

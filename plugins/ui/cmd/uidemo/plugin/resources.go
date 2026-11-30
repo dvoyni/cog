@@ -18,6 +18,8 @@ type Handlers struct {
 	React kernel.Sub[ui.ReactEvent]
 	// Declare handles ui.DeclareEvent: it declares the screen shown.
 	Declare kernel.Sub[ui.DeclareEvent]
+	// BindKeys handles platform.WindowOpenedEvent: it binds the keys that navigate.
+	BindKeys kernel.Sub[platform.WindowOpenedEvent]
 	// CloseWindow handles platform.CloseRequestedEvent: it closes the window.
 	CloseWindow kernel.Sub[platform.CloseRequestedEvent]
 	// Quit handles platform.WindowClosedEvent: it quits Config.Supervisor.

@@ -6,12 +6,13 @@ through [canvas](../canvas). The layout engine under it is
 [libs/ui](../../libs/ui). It is its own Go module (Go 1.27), importing
 [kernel](../../kernel), [libs/m](../../libs/m), libs/ui, canvas,
 [input](../input), [metronome](../metronome), [platform](../platform) and
-[render](../render); its demo also imports [gfx](../gfx) and [gogpu](../gogpu).
+[render](../render); its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
+[gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state, and any element is
-pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections are
-[designed](docs/design.md), not yet built.
+are declared, laid out and drawn, with other params for a state, any element is
+pressed and clicked, and focus moves by gamepad. Hover, drags, scrolling, pressing what has
+focus, text fields and inspections are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -34,6 +35,9 @@ pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections
 - **Pressed and clicked by ID,** the topmost element taking the pointer in each window,
   through any camera, with no hit test of the game's. A click is handled and shown in the
   same update, and no tap between two updates is lost.
+- **Focus moved by gamepad.** The d-pad and stick move each window's focus over the
+  laid-out rectangles, and repeat while held, with bindings the game may write at any time.
+  While nothing has focus the buttons are the game's. A keyboard plays as a gamepad.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -44,15 +48,16 @@ pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections
 ## Shape
 
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
-  **`Config`** is its part of the kernel's config: `TreeElements` and
-  `FloatingPointPosition`.
+  **`Config`** is its part of the kernel's config: `TreeElements`,
+  `FloatingPointPosition`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval` and
+  `StickThreshold`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
   `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Button`, `Visual`,
   `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
-  `SetCamera` and `Measure`.
+  `SetCamera`, `Focus`, `ClearFocus` and `Measure`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
   **`Alignment`** and **`Layout`** what those of the names take, and
   **`WithFloating`** what hangs one element on another.
@@ -67,8 +72,13 @@ pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections
   **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
-  `Has`, `Clicked` and `IsPointerTaken`, and of where an element is, `Rect`. An
+  `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused`, and of where an
+  element is, `Rect`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
+- **`FocusKeys`** is the resource of which keys and buttons move focus, read by
+  `Keys`, `MoveStick` and `Gamepad`. **`ElevateFocusKeys`** answers its
+  **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick` and `SetGamepad`.
+  **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick moves focus.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
   **`ReportKind`** naming it for tests.
 - **`uitest.Harness[ID]`**, in the `uitest` subpackage, runs ui in a test.
@@ -79,12 +89,13 @@ pressed and clicked. Hover, drags, scrolling, focus, text fields and inspections
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
   `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`), to order handlers
   around; `Interactions[ID]`, written as an update applies input and as its layout is
-  exchanged with the one drawn, and locked for read while it lays out; a private state of
+  exchanged with the one drawn, and locked for read while it lays out; `FocusKeys`, written
+  by the game alone and locked for read as an update applies input; a private state of
   what is being declared, which every task with a `Tree` locks for read; and one of what
   the player did since the last update.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
-  pointer is; `platform.WindowManager`, for read, for a window's size and scale, and
-  whether its cursor is locked; `canvas.FontLibrary`, for read, to measure text with;
+  pointer and a gamepad's sticks are; `platform.WindowManager`, for read, for a window's
+  size and scale, whether it has the keyboard focus, and whether its cursor is locked; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
   locks these too, for read.

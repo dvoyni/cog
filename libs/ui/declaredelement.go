@@ -101,6 +101,8 @@ type declaredElement[I comparable, M, D, T any] struct {
 	isFloating bool
 	// ignoresHitTest is whether the element lets the pointer through.
 	ignoresHitTest bool
+	// isFocusable is whether the element can have focus, where it has an ID.
+	isFocusable bool
 	// setsMaterial and setsTextMaterial are whether Material and TextMaterial were
 	// called, so that the element takes none of its parent's.
 	setsMaterial     bool
@@ -120,9 +122,12 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// nextSharingID leads to another element the last LayOut reached that has the
 	// same ID, all of them from the one the tree's elementsByID holds.
 	nextSharingID *declaredElement[I, M, D, T]
-	authorSize    [2]authoredLength
-	authorMinimum [2]authoredLength
-	authorMaximum [2]authoredLength
+	// focusNeighbors are the elements the author named for focus to move to, nil where
+	// none was.
+	focusNeighbors *focusNeighbors[I]
+	authorSize     [2]authoredLength
+	authorMinimum  [2]authoredLength
+	authorMaximum  [2]authoredLength
 	// padding is indexed by axis, then by the start or the end of it.
 	padding       [2][2]authoredLength
 	gap           [2]authoredLength
@@ -388,17 +393,22 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 }
 
 // settleVisualStates settles the states declared is in: its parent's, of which a
-// floating element takes none, and, unless it is disabled, those found for its own ID,
-// as State changes them all.
+// floating element takes none, and those found for its own ID, as State changes them all.
+// One that is disabled takes none of its own but focus, which it keeps.
 func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
 	var inherited VisualStateFlags
 	if declared.parent != nil && !declared.isFloating {
 		inherited = declared.parent.visualStates
 	}
 	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
-	if declared.interactionStates != 0 && !declared.isDisabled() {
-		declared.visualStates |= declared.interactionStates &^ declared.removedStates
+	if declared.interactionStates == 0 {
+		return
 	}
+	found := declared.interactionStates
+	if declared.isDisabled() {
+		found &= VisualStateFlagFocused
+	}
+	declared.visualStates |= found &^ declared.removedStates
 }
 
 // settleVisualStatesAnew settles the states of declared, laid out since its own were last
