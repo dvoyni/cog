@@ -16,7 +16,7 @@ import (
 // fake is the implementing plugin: it binds itself as the WindowsSocket,
 // headless windows that take a cursor and changes the test gives them, and as
 // the KeyboardMouseSocket, which reports the changes the test
-// gives it.
+// gives it, and its gamepads as the GamepadSocket.
 type fake struct {
 	*headless.Windows
 	// windowChanges are what the next Pump reports beside the headless
@@ -25,6 +25,7 @@ type fake struct {
 	changes       []input.Change
 	// bindsKeyboardMouse is whether the fake binds the KeyboardMouseSocket.
 	bindsKeyboardMouse bool
+	gamepads           *fakeGamepads
 	// layout is what Label answers, and labelled every key it was asked for.
 	layout   map[input.Key]rune
 	labelled []input.Key
@@ -37,6 +38,7 @@ func newFake() *fake {
 	return &fake{
 		Windows:            headless.NewWindows(),
 		bindsKeyboardMouse: true,
+		gamepads:           &fakeGamepads{names: map[int]string{}},
 		cursorModes:        map[platform.Window]platform.CursorMode{},
 	}
 }
@@ -50,6 +52,7 @@ func (f *fake) Init(c *kernel.Configurator, _ any) error {
 	if f.bindsKeyboardMouse {
 		c.BindSocket[input.KeyboardMouseSocket](f)
 	}
+	c.BindSocket[input.GamepadSocket](f.gamepads)
 	return nil
 }
 
@@ -95,6 +98,26 @@ func (f *fake) report(changes ...input.Change) {
 func (f *fake) reportFocus(window platform.Window, focused bool) {
 	f.Windows.SetFocused(window, focused)
 	f.report(input.Change{Kind: input.ChangeFocus, Window: window, Focused: focused})
+}
+
+// fakeGamepads is the GamepadSocket the fake binds, which reports the changes
+// the test gives it.
+type fakeGamepads struct {
+	changes []input.Change
+	names   map[int]string
+}
+
+func (g *fakeGamepads) AppendChanges(changes []input.Change) []input.Change {
+	changes = append(changes, g.changes...)
+	g.changes = g.changes[:0]
+	return changes
+}
+
+func (g *fakeGamepads) Name(slot int) string { return g.names[slot] }
+
+// report queues changes for the next AppendChanges.
+func (g *fakeGamepads) report(changes ...input.Change) {
+	g.changes = append(g.changes, changes...)
 }
 
 // pumpEvent asks the harness to run its edit under the write locks of the
@@ -165,6 +188,8 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[input.ScrollEvent](c, h)
 	subscribeRecord[input.PointerEnterEvent](c, h)
 	subscribeRecord[input.PointerLeaveEvent](c, h)
+	subscribeRecord[input.GamepadConnectedEvent](c, h)
+	subscribeRecord[input.GamepadDisconnectedEvent](c, h)
 	return nil
 }
 
@@ -333,4 +358,24 @@ func keyChange(window platform.Window, key input.Key, pressed bool, modifiers in
 // pointerChange is a pointer change of kind in window, at position.
 func pointerChange(kind input.ChangeKind, window platform.Window, position platform.Point) input.Change {
 	return input.Change{Kind: kind, Window: window, Position: position}
+}
+
+// makeConnection makes the change of a gamepad of gamepadType connected in slot.
+func makeConnection(slot int, gamepadType input.GamepadType) input.Change {
+	return input.Change{Kind: input.ChangeGamepadConnected, Slot: slot, GamepadType: gamepadType}
+}
+
+// makeDisconnection makes the change of the gamepad in slot disconnected.
+func makeDisconnection(slot int) input.Change {
+	return input.Change{Kind: input.ChangeGamepadDisconnected, Slot: slot}
+}
+
+// makeButtonChange makes a button change of the gamepad in slot.
+func makeButtonChange(slot int, button input.Key, pressed bool) input.Change {
+	return input.Change{Kind: input.ChangeGamepadButton, Slot: slot, Key: button, Pressed: pressed}
+}
+
+// makeAxisChange makes an axis change of the gamepad in slot.
+func makeAxisChange(slot int, axis input.GamepadAxis, value float32) input.Change {
+	return input.Change{Kind: input.ChangeGamepadAxis, Slot: slot, Axis: axis, AxisValue: value}
 }

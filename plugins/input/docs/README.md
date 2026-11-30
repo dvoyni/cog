@@ -10,7 +10,9 @@ behind each choice, see [design.md](design.md). It assumes the
 - [Events](#events)
 - [The pointer](#the-pointer)
 - [Hiding the pointer](#hiding-the-pointer)
+- [Gamepads](#gamepads)
 - [Implementing the keyboard and mouse seam](#implementing-the-keyboard-and-mouse-seam)
+- [Implementing the gamepad seam](#implementing-the-gamepad-seam)
 - [Testing](#testing)
 - [Rules](#rules)
 
@@ -31,12 +33,12 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 })
 ```
 
-Each run collects what the keyboard and mouse did since the last, brings the
-`*State` in step with platform's window state, folds the changes into it under
+Each run collects what the keyboard and mouse did since the last, and then what
+the gamepads did, brings the `*State` in step with platform's window state, folds the changes into it under
 its write lock, and publishes every event in the order the changes happened.
 
-A kernel that binds no `KeyboardMouseSocket` reads no input. One that lists
-gogpu, which binds it, lists input too, and may leave `ProcessInput` out.
+A kernel that binds no `KeyboardMouseSocket` reads no keyboard and mouse, and one
+that binds no `GamepadSocket` no gamepad. One that lists gogpu, which binds it, lists input too, and may leave `ProcessInput` out.
 
 ## Levels
 
@@ -60,6 +62,7 @@ func movePlayer(k *kernel.Kernel, beat metronome.UpdateEvent, state kernel.Read[
 | `JustPressed(key)`, `JustReleased(key)` | The edges of the last `ProcessInput` run. |
 | `Label(key)` | What the layout prints on a key, for a bindings screen. |
 | `PointerPosition(window)`, `IsPointerInside(window)` | Each window's pointer. |
+| `Gamepads()` and the rest of [Gamepads](#gamepads) | The gamepads connected, with their buttons and axes. |
 
 **The edges are correct only in the update that ran `ProcessInput`**: for the
 jobs a handler schedules after it in the same publication, as above. A job of
@@ -87,8 +90,9 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 ```
 
 - **Keys are positions.** A `Key` names a position on a US keyboard whatever
-  the layout, so `KeyW` is the key above `KeyS` on an AZERTY keyboard too, or a
-  mouse button (`KeyMouseLeft`), in one space. It prints as its name, which
+  the layout, so `KeyW` is the key above `KeyS` on an AZERTY keyboard too, a
+  mouse button (`KeyMouseLeft`), or a gamepad button by its position
+  (`KeyGamepadSouth`), in one space. It prints as its name, which
   `ParseKey` reads back, for saved bindings. `KeyEvent` carries the
   `Modifiers` and the key's `Label`.
 - **Text is not keys.** A text field reads `TextEvent`, one per character
@@ -96,10 +100,11 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   shortcuts read keys.
 - **Labels follow the layout.** `Label(KeyQ)` is `'a'` on a French layout.
   The table is filled on the first run and rebuilt on `LayoutChangedEvent`.
-- **Losing the focus releases every held key**, each with its `KeyEvent`, so
-  nothing stays held while the window is in the background, and so does the
-  focused window going away. The releases follow platform's `FocusEvent` or
-  `WindowClosedEvent`, and name that window.
+- **Losing the focus releases every held key** of the keyboard and mouse, each
+  with its `KeyEvent`, so nothing stays held while the window is in the
+  background, and so does the focused window going away. The releases follow
+  platform's `FocusEvent` or `WindowClosedEvent`, and name that window. A
+  gamepad's keys are released when no window has the focus.
 
 ## The pointer
 
@@ -138,6 +143,54 @@ published as before, so whoever hit-tests them asks `IsPointerInside` first.
 Hiding it leaves the cursor, what is drawn at it, as it is: that is platform's
 `SetCursorHidden`.
 
+## Gamepads
+
+A gamepad's buttons are keys, so `IsHeld(input.KeyGamepadSouth)` and a binding
+hold for them as for any key, answering for every gamepad at once. A game that
+tells its players apart asks for one:
+
+```go
+func movePlayers(k *kernel.Kernel, beat metronome.UpdateEvent, state kernel.Read[*input.State], players kernel.Write[*Players]) kernel.NoResult {
+	input := state.Get()
+	for gamepad := range input.Gamepads() {
+		player := players.Get().OfGamepad(gamepad)
+		player.X += withDeadZone(input.GamepadAxis(gamepad, input.GamepadAxisLeftX))
+		if input.GamepadJustPressed(gamepad, input.KeyGamepadSouth) {
+			player.Jump()
+		}
+	}
+	return kernel.NoResult{}
+}
+```
+
+| Reads | For |
+|---|---|
+| `Gamepads()` | Every gamepad connected, in the order they connected. |
+| `IsGamepadConnected(gamepad)` | Whether it still is. |
+| `GamepadName(gamepad)`, `GamepadType(gamepad)` | What it calls itself, and what is printed on its buttons. |
+| `IsGamepadHeld(gamepad, key)` | Whether it holds the button down now. |
+| `GamepadJustPressed(gamepad, key)`, `GamepadJustReleased(gamepad, key)` | Its edges of the last run. |
+| `GamepadAxis(gamepad, axis)` | Where a stick or trigger is. |
+
+- **Each connection is a new `Gamepad`,** so one unplugged and plugged back in is
+  another, and the game decides whose it is. `GamepadConnectedEvent` and
+  `GamepadDisconnectedEvent` tell of both; gamepads already plugged in connect
+  on the first run.
+- **The zero `Gamepad` means any:** held and the edges are of any, an axis is the
+  value furthest from rest, and the name and type are empty and unknown.
+- **Buttons are named by position.** `KeyGamepadSouth` is A on an Xbox gamepad,
+  Cross on a PlayStation one and B on a Nintendo one. A gamepad's `KeyEvent`
+  carries its `Gamepad`, and no label, modifiers or position; no gamepad button
+  repeats.
+- **Axes are state only,** with no event. Sticks run from -1 to 1, left and up
+  negative, triggers from 0 to 1. Values are raw: the dead zone is the game's.
+- **A disconnection releases what the gamepad held,** each button with its
+  `KeyEvent`, before its `GamepadDisconnectedEvent`. Its edges still answer in
+  that run.
+- **While there are windows and none has the focus,** buttons are released and
+  axes read 0. When the focus returns the axes show their positions at once, and
+  a button still down stays released until it is pressed again.
+
 ## Implementing the keyboard and mouse seam
 
 A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
@@ -158,16 +211,42 @@ A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
 input folds the changes into the state and the events, so an implementation
 reports raw changes and owns no logic of its own.
 
+## Implementing the gamepad seam
+
+A plugin reporting gamepads binds a `GamepadSocket` in its `Init`, anywhere in
+`Spawn`. Only `ProcessInput` calls it, on the main thread, so it may poll its
+devices as it is asked:
+
+- **It speaks in slots,** a number of its choosing for each gamepad connected.
+  input gives each connection its `Gamepad`, so a slot may be used again.
+- **`AppendChanges`** appends every change since its last call, in order:
+  `ChangeGamepadConnected` with the type, `ChangeGamepadDisconnected`,
+  `ChangeGamepadButton` and `ChangeGamepadAxis`. Its first call connects the
+  gamepads already plugged in. A gamepad connects with no button held and every
+  axis at 0, and what is already down or away from rest is reported after it.
+- **A slot holding another device** than at the call before is a disconnection
+  and a connection, so the source compares devices and not slots alone.
+- **`Name`** answers what the gamepad in a slot calls itself, asked as its
+  connection is folded.
+- **A source that fails reports every gamepad disconnected,** which releases what
+  they held.
+
+A change naming a slot with no gamepad is dropped. One naming a key that is no
+gamepad button, or no axis or type, panics, and so does a gamepad's change from
+the keyboard and mouse or theirs from a gamepad.
+
 ## Testing
 
-A test binds the headless windows and the headless keyboard and mouse from a
-plugin of its own, and plays them:
+A test binds the headless windows and the headless keyboard, mouse and gamepads
+from a plugin of its own, and plays them:
 
 ```go
 func (p *test) Init(c *kernel.Configurator, _ any) error {
 	p.keyboardMouse = headless.NewKeyboardMouse() // plugins/input/headless
+	p.gamepads = headless.NewGamepads()
 	c.BindSocket[platform.WindowsSocket](headlesswindows.NewWindows()) // plugins/platform/headless
 	c.BindSocket[input.KeyboardMouseSocket](p.keyboardMouse)
+	c.BindSocket[input.GamepadSocket](p.gamepads)
 	// ... schedules ProcessEvents, then ProcessInput
 	return nil
 }
@@ -182,12 +261,19 @@ keyboardMouse.Type(window, "Hello")                             // a TextEvent a
 keyboardMouse.Scroll(window, platform.Point{Y: 1}, true)        // a notch down
 keyboardMouse.SetFocused(window, false)                         // releases the keys held, in order with them
 windows.SetFocused(window, false)                               // platform's window state and FocusEvent
+
+slot := gamepads.Connect(input.GamepadTypeXbox, "Xbox Controller")
+gamepads.PressButton(slot, input.KeyGamepadSouth)
+gamepads.MoveAxis(slot, input.GamepadAxisLeftX, -0.5)
+gamepads.Disconnect(slot) // releases South
 ```
 
 Each call queues; the next `ProcessInput` run reports all of them, in order. The
 window is one the pump before that run has opened, which has the focus from its
 opening. A test that moves the focus tells both fakes, since platform learns of
-it from the windows and input, among the keys, from the keyboard.
+it from the windows and input, among the keys, from the keyboard. A gamepad
+follows the windows' focus alone. The test reads its `Gamepad` from
+`GamepadConnectedEvent` or `State.Gamepads`.
 
 ## Rules
 
@@ -196,6 +282,7 @@ it from the windows and input, among the keys, from the keyboard.
 - **Edges are the last run's.** Read them from a job scheduled after it.
 - **A hidden pointer's buttons and scrolls are published.** Ask
   `IsPointerInside` before hit-testing them.
+- **A `Gamepad` is one connection.** Plugged back in, it is a new one.
 - **Composition errors panic** at `Spawn`: two bindings of the
-  `KeyboardMouseSocket`, or gogpu listed without input. Hiding the pointer of
+  `KeyboardMouseSocket` or of the `GamepadSocket`, or gogpu listed without input. Hiding the pointer of
   the zero `Window` panics too.

@@ -17,7 +17,7 @@ import (
 type pumpEvent struct{}
 
 // harness is a kernel of platform, input and a test plugin binding headless
-// windows and a headless keyboard and mouse, with two windows open, the second
+// windows, keyboard and mouse, and gamepads, with two windows open, the second
 // focused, which records the input events published, and the focus changes and
 // closes of windows.
 type harness struct {
@@ -26,6 +26,7 @@ type harness struct {
 	kernel        *kernel.Kernel
 	windows       *headlesswindows.Windows
 	keyboardMouse *headless.KeyboardMouse
+	gamepads      *headless.Gamepads
 	state         *input.State
 	first, second platform.Window
 	// closing is the window each pump closes first, zero for none.
@@ -36,7 +37,7 @@ type harness struct {
 // newHarness spawns the harness and pumps its two windows open.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, windows: headlesswindows.NewWindows(), keyboardMouse: headless.NewKeyboardMouse()}
+	h := &harness{t: t, windows: headlesswindows.NewWindows(), keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
 	h.supervisor = kernel.NewSupervisor(nil)
 	t.Cleanup(h.supervisor.Quit)
 	id, err := h.supervisor.Spawn(nil, 1, platform.NewPlugin(), input.NewPlugin(), h)
@@ -58,6 +59,7 @@ func (*harness) Dependencies() []kernel.PluginName {
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.BindSocket[platform.WindowsSocket](h.windows)
 	c.BindSocket[input.KeyboardMouseSocket](h.keyboardMouse)
+	c.BindSocket[input.GamepadSocket](h.gamepads)
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
 	h.state, _ = c.Resource[*input.State]()
@@ -81,6 +83,8 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[input.ScrollEvent](c, h)
 	subscribeRecord[input.PointerEnterEvent](c, h)
 	subscribeRecord[input.PointerLeaveEvent](c, h)
+	subscribeRecord[input.GamepadConnectedEvent](c, h)
+	subscribeRecord[input.GamepadDisconnectedEvent](c, h)
 	return nil
 }
 
@@ -118,6 +122,25 @@ func (h *harness) pump() {
 			h.t.Fatal("a pump did not finish in 5s")
 		}
 		runtime.Gosched()
+	}
+}
+
+// pumpWhile pumps until play, run in a goroutine of its own, has returned, and
+// then once more.
+func (h *harness) pumpWhile(play func()) {
+	h.t.Helper()
+	done := make(chan struct{})
+	go func() {
+		play()
+		close(done)
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		h.pump()
 	}
 }
 
@@ -247,8 +270,7 @@ func TestTheFocusedWindowClosedReleasesTheKeysHeldAndAPressAfterItIsNoRepeat(t *
 func TestCallsFromAnotherGoroutineReachTheRunsInOrder(t *testing.T) {
 	h := newHarness(t)
 	const typed = "the quick brown fox jumps over the lazy dog"
-	done := make(chan struct{})
-	go func() {
+	h.pumpWhile(func() {
 		for _, character := range typed {
 			h.keyboardMouse.PressKey(h.second, input.KeyA)
 			h.keyboardMouse.Type(h.second, string(character))
@@ -258,16 +280,7 @@ func TestCallsFromAnotherGoroutineReachTheRunsInOrder(t *testing.T) {
 			h.windows.SetFocused(h.second, false)
 			h.windows.SetFocused(h.second, true)
 		}
-		close(done)
-	}()
-	for running := true; running; {
-		select {
-		case <-done:
-			running = false
-		default:
-		}
-		h.pump()
-	}
+	})
 	var got []rune
 	for _, event := range h.published {
 		if event, ok := event.(input.TextEvent); ok {

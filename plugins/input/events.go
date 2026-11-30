@@ -3,12 +3,19 @@ package input
 import "github.com/dvoyni/cog/plugins/platform"
 
 // KeyEvent is published when a Key is pressed, repeats or is released, while
-// Window has focus. Losing focus releases every held key, each with its own
-// KeyEvent, which follow platform's FocusEvent, and so does the focused
-// window going away.
+// Window has focus. Losing focus releases every held key of the keyboard and
+// mouse, each with its own KeyEvent, which follow platform's FocusEvent, and so
+// does the focused window going away.
+//
+// A gamepad button carries its Gamepad, and no modifiers, label or position. It
+// is released when its gamepad disconnects, and when no window has the focus,
+// naming the one that had it. In a run with no window it names the zero Window.
 type KeyEvent struct {
 	Window platform.Window
-	Key    Key
+	// Gamepad is the one whose button Key is, zero for a key of the keyboard
+	// and mouse.
+	Gamepad Gamepad
+	Key     Key
 	// Pressed is false for a release.
 	Pressed bool
 	// Repeat is a press the operating system repeats while the key stays
@@ -73,4 +80,19 @@ type PointerEnterEvent struct {
 // HiddenPointers hides it there.
 type PointerLeaveEvent struct {
 	Window platform.Window
+}
+
+// GamepadConnectedEvent is published when a gamepad connects, on the first
+// ProcessInput run for one already plugged in. Gamepad names this connection
+// alone.
+type GamepadConnectedEvent struct {
+	Gamepad Gamepad
+	// Type is what is printed on its buttons.
+	Type GamepadType
+}
+
+// GamepadDisconnectedEvent is published when a gamepad disconnects, after the
+// KeyEvents releasing the buttons it held. Gamepad names nothing any more.
+type GamepadDisconnectedEvent struct {
+	Gamepad Gamepad
 }

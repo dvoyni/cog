@@ -7,9 +7,10 @@ gogpu plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
-Status: the keyboard, the mouse and hidden pointers are built, with
-`headless.NewKeyboardMouse`; gamepads, their keys and sockets, and the keyboard
-gamepad are not. Decided in
+Status: the keyboard, the mouse, hidden pointers and gamepads are built, with
+`headless.NewKeyboardMouse` and `headless.NewGamepads`; `KeyGamepadOK` and
+`KeyGamepadCancel`, and the keyboard gamepad with its `GamepadType`, are not.
+Decided in
 [platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
 gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
@@ -56,7 +57,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
   2. bring `State` in step with platform's window state and with
      `HiddenPointers`, under its write lock: release the keys held when the
      focused window is gone, forget and track the pointers of windows gone and
-     new, put each pointer where the pump moved its cursor, hide and show;
+     new, put each pointer where the pump moved its cursor, hide and show, and
+     put the gamepads at rest when no window has the focus;
   3. fold the changes in the order they arrived;
   4. publish the events of both, in that order.
 
@@ -97,8 +99,7 @@ is in [`CONTEXT.md`](../CONTEXT.md).
     holds.
 - **What a focus loss or a window gone releases is the keyboard's and the
   mouse's keys.** A gamepad's are released when no window has the focus, as
-  [Gamepads](#gamepads) says. (Every key is one of the former until gamepads are
-  built.)
+  [Gamepads](#gamepads) says.
 - **Releases on focus loss follow `FocusEvent`,** which platform publishes from
   its own task, ahead of input's.
 
@@ -124,8 +125,10 @@ and [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/6
   last run.
 - **input folds; sources only report.** A `KeyboardMouseSocket` hands input a
   batch of pointer-free changes each run, and input applies the rules once, for
-  every source. A change naming no `Key` panics.
-- **A kernel without the socket bound** reads no input.
+  every source. A change naming no `Key`, axis or type of its kind panics, and
+  so does a gamepad's change from the keyboard and mouse or theirs from a
+  gamepad.
+- **A kernel without a socket bound** reads nothing of what it reports.
 
 | Event | Carries |
 |---|---|
@@ -253,11 +256,16 @@ learns that the mouse moved, to bring it back. v1 had this.
 - **The socket speaks in slots.** Its changes report a gamepad connected, with
   its `GamepadType`, or disconnected, a button, or an axis, each with the slot.
   input asks it for the name of a slot as it folds the connection, since a
-  change carries no string.
+  change carries no string. A change naming a slot with no gamepad is dropped,
+  and a connection in a slot that has one disconnects that one first: two
+  devices that had one slot between two runs are a disconnection and a
+  connection, which the socket reports as such.
 - **Events:** `GamepadConnectedEvent{Gamepad, Type}` and
   `GamepadDisconnectedEvent{Gamepad}`, naming no window. A disconnection first
   releases every held button, each with its `KeyEvent`, and puts the axes at
-  rest. Gamepads already plugged in are reported on the first run.
+  rest. Its edges are answered for the rest of that run, as the releases'
+  `KeyEvent`s name it, and nothing else of it is. Gamepads already plugged in are
+  reported on the first run.
 - **Axes are state only,** with no event: a held stick changes every run.
   `GamepadAxisLeftX`, `LeftY`, `RightX`, `RightY` run from -1 to 1, left and up
   negative; `GamepadAxisLeftTrigger`, `RightTrigger` from 0 to 1. Values are raw
@@ -273,6 +281,9 @@ learns that the mouse moved, to bring it back. v1 had this.
   the name and type are empty and unknown.
 - **Focus.** While no window has the focus, gamepad buttons are released and
   axes read at rest: some systems keep reporting to a program in the background.
+  It is asked of the window state, once a run, so the focus moving from one
+  window to another releases nothing. Each release names the window that had the
+  focus at the run before, and comes before any change of the run is folded.
   A run with no window at all is left alone. When the focus returns, the axes
   show their positions at once, and a button still held stays released until it
   is pressed again.
@@ -293,7 +304,8 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 
 - **`plugins/input/headless.NewGamepads()`** answers a `GamepadSocket` without a
   device, an adapter the test's own plugin binds: the test connects gamepads,
-  presses buttons and moves sticks.
+  presses buttons and moves sticks, each call naming the slot its connection
+  answered.
 - **`plugins/input/headless.NewKeyboardMouse()`** answers a
   `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
   types, scrolls, and reports a window's gain or loss of the focus among its

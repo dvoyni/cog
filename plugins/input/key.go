@@ -6,10 +6,10 @@ import (
 )
 
 // Key is anything that can be held down: a keyboard key, named by its
-// position on a US keyboard whatever the layout, or a mouse button. KeyW is
-// the key above KeyS on every keyboard; the character a layout prints on it
-// is its label. Keyboard keys and mouse buttons share the one space, so a
-// binding is a single lookup.
+// position on a US keyboard whatever the layout, a mouse button, or a gamepad
+// button, named by its position on the gamepad whatever is printed on it. KeyW
+// is the key above KeyS on every keyboard; the character a layout prints on it
+// is its label. All three share the one space, so a binding is a single lookup.
 //
 // A Key prints as its name and parses back, also as JSON or any text, so
 // bindings in config files and values read "KeyW". The zero Key is
@@ -165,6 +165,26 @@ const (
 	KeyMouse4
 	KeyMouse5
 
+	// Gamepad buttons, by their position: KeyGamepadSouth is A on an Xbox
+	// gamepad, Cross on a PlayStation one and B on a Nintendo one.
+	KeyGamepadSouth
+	KeyGamepadEast
+	KeyGamepadWest
+	KeyGamepadNorth
+	KeyGamepadLeftShoulder
+	KeyGamepadRightShoulder
+	KeyGamepadLeftTrigger
+	KeyGamepadRightTrigger
+	KeyGamepadBack
+	KeyGamepadStart
+	KeyGamepadLeftStick
+	KeyGamepadRightStick
+	KeyGamepadDpadUp
+	KeyGamepadDpadDown
+	KeyGamepadDpadLeft
+	KeyGamepadDpadRight
+	KeyGamepadGuide
+
 	// keyCount is how many Keys there are: one past the last.
 	keyCount
 )
@@ -296,6 +316,24 @@ var keyNames = [keyCount]string{
 	KeyMouseMiddle:    "KeyMouseMiddle",
 	KeyMouse4:         "KeyMouse4",
 	KeyMouse5:         "KeyMouse5",
+
+	KeyGamepadSouth:         "KeyGamepadSouth",
+	KeyGamepadEast:          "KeyGamepadEast",
+	KeyGamepadWest:          "KeyGamepadWest",
+	KeyGamepadNorth:         "KeyGamepadNorth",
+	KeyGamepadLeftShoulder:  "KeyGamepadLeftShoulder",
+	KeyGamepadRightShoulder: "KeyGamepadRightShoulder",
+	KeyGamepadLeftTrigger:   "KeyGamepadLeftTrigger",
+	KeyGamepadRightTrigger:  "KeyGamepadRightTrigger",
+	KeyGamepadBack:          "KeyGamepadBack",
+	KeyGamepadStart:         "KeyGamepadStart",
+	KeyGamepadLeftStick:     "KeyGamepadLeftStick",
+	KeyGamepadRightStick:    "KeyGamepadRightStick",
+	KeyGamepadDpadUp:        "KeyGamepadDpadUp",
+	KeyGamepadDpadDown:      "KeyGamepadDpadDown",
+	KeyGamepadDpadLeft:      "KeyGamepadDpadLeft",
+	KeyGamepadDpadRight:     "KeyGamepadDpadRight",
+	KeyGamepadGuide:         "KeyGamepadGuide",
 }
 
 // keysByName is every Key by its name.
@@ -320,9 +358,11 @@ func (k Key) String() string {
 	return keyNames[k]
 }
 
-// IsMouseButton answers whether k is a mouse button rather than a keyboard
-// key.
+// IsMouseButton answers whether k is a mouse button.
 func (k Key) IsMouseButton() bool { return k >= KeyMouseLeft && k <= KeyMouse5 }
+
+// IsGamepadButton answers whether k is a gamepad button.
+func (k Key) IsGamepadButton() bool { return k >= KeyGamepadSouth && k <= KeyGamepadGuide }
 
 // MarshalText answers k's name, so a Key is its name in JSON and any text.
 func (k Key) MarshalText() ([]byte, error) {

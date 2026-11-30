@@ -268,20 +268,40 @@ func TestAWindowWithoutTheFocusThatGoesAwayReleasesNothing(t *testing.T) {
 	h.expectHeld(map[input.Key]bool{input.KeyA: true})
 }
 
-func TestAChangeNamingNoKeyPanics(t *testing.T) {
-	h := spawn(t, newFake())
-	window := h.openFocused()
+func TestAChangeThatIsNoneOfItsSocketsPanics(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		fromGamepads bool
+		change       input.Change
+		want         string
+	}{
+		{"no key", false, input.Change{Kind: input.ChangeKey, Key: 60000}, "Key(60000), which is no key"},
+		{"a gamepad button from the keyboard", false, input.Change{Kind: input.ChangeKey, Key: input.KeyGamepadSouth}, "KeyGamepadSouth, which is no key of the keyboard or mouse"},
+		{"a keyboard key from a gamepad", true, makeButtonChange(0, input.KeyA, true), "KeyA, which is no gamepad button"},
+		{"no axis", true, makeAxisChange(0, 6, 1), "axis 6"},
+		{"no type", true, makeConnection(0, 100), "gamepad type 100"},
+		{"a gamepad from the keyboard", false, makeConnection(0, input.GamepadTypeXbox), "not its socket's"},
+		{"text from a gamepad", true, input.Change{Kind: input.ChangeText, Char: 'a'}, "not its socket's"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := spawn(t, newFake())
+			window := h.openFocused()
 
-	h.fake.report(
-		keyChange(window, input.KeyW, true, 0),
-		keyChange(window, input.Key(60000), true, 0),
-	)
-	h.pump()
+			h.fake.report(keyChange(window, input.KeyW, true, 0))
+			h.fake.gamepads.report(makeConnection(1, input.GamepadTypeXbox))
+			if test.fromGamepads {
+				h.fake.gamepads.report(test.change)
+			} else {
+				h.fake.report(test.change)
+			}
+			h.pump()
 
-	if logged := h.takeLogged(); len(logged) != 1 || !strings.Contains(logged[0].Error(), "input: a change names Key(60000)") {
-		t.Fatalf("the run logged %v, want its panic over the key", logged)
+			if logged := h.takeLogged(); len(logged) != 1 || !strings.Contains(logged[0].Error(), test.want) {
+				t.Fatalf("the run logged %v, want its panic saying %q", logged, test.want)
+			}
+			h.expectPublished("the batch")
+		})
 	}
-	h.expectPublished("a batch naming no key")
 }
 
 func TestAKernelWithoutAKeyboardMouseReadsNoInput(t *testing.T) {
@@ -330,8 +350,27 @@ func TestASteadyRunAllocatesNothing(t *testing.T) {
 	first := h.openFocused()
 	h.open()
 	h.setHidden(first, true)
+	h.fake.gamepads.report(makeConnection(0, input.GamepadTypeXbox), makeConnection(1, input.GamepadTypeXbox))
+	h.pump()
 	h.takePublished()
-	if got := testing.AllocsPerRun(100, h.pump); got != 0 {
-		t.Errorf("a run of nothing allocates %v times, want none", got)
+	var value float32
+	count := 0
+	run := func() {
+		value = 1 - value
+		h.fake.gamepads.report(makeAxisChange(0, input.GamepadAxisLeftX, value), makeAxisChange(1, input.GamepadAxisLeftX, value))
+		h.pump()
+		for gamepad := range h.state.Gamepads() {
+			if h.state.IsGamepadConnected(gamepad) && !h.state.IsHeld(input.KeyGamepadSouth) && h.state.GamepadAxis(gamepad, input.GamepadAxisLeftX) == value {
+				count++
+			}
+		}
+	}
+	run()
+	count = 0
+	if got := testing.AllocsPerRun(100, run); got != 0 {
+		t.Errorf("a run of moved sticks, read, allocates %v times, want none", got)
+	}
+	if count != 2*101 {
+		t.Errorf("the sticks read where they were moved %d times, want %d", count, 2*101)
 	}
 }

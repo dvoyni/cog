@@ -18,13 +18,14 @@ type Tasks struct {
 
 // State is the resource of the input levels as of the last ProcessInput run,
 // as a *State: the keys held and the key labels, which are global, each
-// window's pointer position and whether the pointer is inside it, and the
-// keys pressed and released during that run. It is written only by
-// ProcessInput; any job reads it under the read lock. Its pointer getters
-// given the zero Window read the only window platform's window state knew at
-// that run, and panic unless it knew exactly one.
+// window's pointer position and whether the pointer is inside it, the gamepads
+// connected, with their held buttons and axes, and the keys pressed and
+// released during that run. It is written only by ProcessInput; any job reads
+// it under the read lock. Its pointer getters given the zero Window read the
+// only window platform's window state knew at that run, and panic unless it
+// knew exactly one. Its gamepad getters given the zero Gamepad answer for any.
 //
-// The edges, JustPressed and JustReleased, describe the last run, not the
+// The edges, JustPressed and JustReleased and a gamepad's, describe the last run, not the
 // last time a reader looked. They are correct for the jobs a handler
 // schedules after ProcessInput in the same publication, the update that
 // processed the input. Every other reader sees them wrong: a job of another
