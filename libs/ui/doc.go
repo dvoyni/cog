@@ -96,7 +96,8 @@
 // An element is as large as its visual or its children, whichever is larger,
 // plus its padding. A visual may say how small it can be shrunk
 // (MinimumSizeVisual), how tall it is at a width, as wrapped text does
-// (HeightForWidthVisual), and where its baseline lies (BaselineVisual).
+// (HeightForWidthVisual), and where its baseline lies (BaselineVisual). One that wraps
+// draws at DrawnElement's MeasuredWidth, the width its height was asked for.
 // PreserveAspectRatio keeps the visual's ratio of width to height, and
 // AspectRatio the caller's. Measure answers an element's size with all that
 // counted, before it is added anywhere.
@@ -104,10 +105,17 @@
 // Material says what pictures and fills are painted by in an element and everything
 // inside it, and TextMaterial what text is: the visuals are handed them as they draw.
 //
+// An element is in its parent's visual states, as State changes them, but a floating
+// one in none of its anchor's, and StateParams gives its visual another set of params
+// for a state, the highest state deciding. No state changes a size.
+//
+//	tree.Visual(panelVisual, PanelParams{Color: gray}).
+//		StateParams(ui.VisualStateFlagDisabled, PanelParams{Color: dark}).
+//		State(ui.VisualStateFlagDisabled, 0)
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Declaring, laying out and drawing an unchanged screen allocates nothing.
 //
-// So far there is no input, and a visual is given no state: the
-// rest of the design is not built.
+// So far there is no input: the rest of the design is not built.
 package ui

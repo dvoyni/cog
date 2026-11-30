@@ -15,7 +15,8 @@ import "github.com/dvoyni/cog/libs/m"
 // whole pixel of the screen's, and a size below zero is zero. A width or height
 // it is told stands for the content box's pixels and can be a thousandth of a
 // pixel over them, so that it is never less than the visual asked for: compare
-// it with that tolerance, not for equality.
+// it with that tolerance, not for equality. DrawnElement's MeasuredWidth is the
+// width told, for Draw to wrap at.
 //
 // A visual may answer more by implementing MinimumSizeVisual,
 // HeightForWidthVisual and BaselineVisual with the same M and P. One whose

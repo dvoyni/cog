@@ -167,6 +167,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	rootLayer   int32
 	layer       int32
 	layerOffset m.Maybe[int32]
+	// addedStates and removedStates are what State changes the parent's states by,
+	// and visualStates the states LayOut finds the element in.
+	addedStates   VisualStateFlags
+	removedStates VisualStateFlags
+	visualStates  VisualStateFlags
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
@@ -287,9 +292,9 @@ func (declared *declaredElement[I, M, D, T]) layOutWidths() {
 
 // layOutHeights is the third pass. It slides declared, whose own rectangle is
 // otherwise final, back onto the screen where StayOnScreen has it, and going
-// down gives everything inside it its height and its place, and each its layer
-// and its clip. ancestorClip is the rectangle the elements around declared cut
-// it to, nothing where none of them does.
+// down gives everything inside it its height and its place, and each its layer,
+// its clip and its visual states. ancestorClip is the rectangle the elements
+// around declared cut it to, nothing where none of them does.
 func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[m.Rect]) {
 	declared.keepOnScreen()
 	if declared.ignoresClip {
@@ -297,6 +302,7 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 	}
 	declared.settleLayerAndClip(ancestorClip)
 	declared.settleMaterials()
+	declared.settleVisualStates()
 	if declared.firstChild == nil {
 		return
 	}
@@ -362,6 +368,16 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 		clip, _ := bounds.Intersection(m.Rect{Width: screenSize[axisX], Height: screenSize[axisY]})
 		declared.clip = m.Some(clip)
 	}
+}
+
+// settleVisualStates settles the states declared is in: its parent's, of which a
+// floating element takes none, as State changes them.
+func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
+	var inherited VisualStateFlags
+	if declared.parent != nil && !declared.isFloating {
+		inherited = declared.parent.visualStates
+	}
+	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
 }
 
 // findChildrenClip answers the rectangle declared's children are cut to: its own,
@@ -509,11 +525,9 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
 	if declared.visual != nil {
-		_, contentWidth := declared.contentRange(axisX)
 		scale := declared.tree.scale
-		width := scale.scaleLengthToUnits(contentWidth)
 		contentHeight := scale.scaleLengthToUnits(max(height-top-bottom, 0))
-		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, contentHeight); ok {
+		if baseline, ok := declared.visual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
 	}
@@ -632,6 +646,13 @@ func (declared *declaredElement[I, M, D, T]) contentBox() m.Rect {
 func (declared *declaredElement[I, M, D, T]) contentRange(axis axis) (start, length float32) {
 	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
 	return declared.position[axis] + paddingStart, max(declared.size[axis]-paddingStart-paddingEnd, 0)
+}
+
+// measuredWidth answers the width of the content box in units, as declared's visual is
+// told it, its width being final.
+func (declared *declaredElement[I, M, D, T]) measuredWidth() float32 {
+	_, contentWidth := declared.contentRange(axisX)
+	return declared.tree.scale.scaleLengthToUnits(contentWidth)
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
@@ -946,9 +967,7 @@ func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, m
 	size = declared.visualSize[axis]
 	minimumSize = declared.visualMinimumSize[axis]
 	if axis == axisY && !declared.tree.isMeasuringUnwrapped {
-		_, contentWidth := declared.contentRange(axisX)
-		width := scale.scaleLengthToUnits(contentWidth)
-		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
+		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, declared.measuredWidth()); ok {
 			size = height
 			minimumSize = height
 		}

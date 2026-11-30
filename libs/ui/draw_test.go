@@ -17,6 +17,12 @@ func draw(tree *tree) []drawingNote {
 	return notes
 }
 
+// layOutAndDraw answers what drawing tree draws once it is laid out.
+func layOutAndDraw(tree *tree) []drawingNote {
+	tree.LayOut(screen, measurer{})
+	return draw(tree)
+}
+
 // expectPicturesDrawn fails t unless notes are of the pictures called names, in their
 // order.
 func expectPicturesDrawn(t *testing.T, notes []drawingNote, names ...string) {
@@ -58,6 +64,8 @@ func TestDrawTellsAVisualItsParamsAndTheElementsBoxes(t *testing.T) {
 		Measurer:     measurer{name: "drawing"},
 		Material:     material{name: "picture"},
 		TextMaterial: material{name: "text"},
+		// A thousandth of a pixel over the content box, of two to a unit.
+		MeasuredWidth: 40.0005,
 	}
 	if got := notes[0].element; !reflect.DeepEqual(got, want) {
 		t.Errorf("drew %+v, want %+v", got, want)

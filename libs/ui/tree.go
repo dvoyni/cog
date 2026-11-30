@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -14,10 +15,6 @@ const elementChunkLength = 256
 
 // defaultElementCount is how many elements a tree starts with.
 const defaultElementCount = 1024
-
-// visualChunkLength is how many places for visuals with params of one type are
-// allocated at once.
-const visualChunkLength = 64
 
 // Tree holds the elements one declarer makes, with those among them it adds to
 // the screen as roots, lays them out and draws them. Its constructors answer the
@@ -325,8 +322,9 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 }
 
 // Draw has the visual of each element the last LayOut reached draw it, in the
-// order DrawOrder numbers them by. An element with no visual draws nothing, and
-// neither does one cut to nothing.
+// order DrawOrder numbers them by, with the params StateParams gave for the states
+// the element is in, if any. An element with no visual draws nothing, and neither
+// does one cut to nothing.
 //
 // measurer is what the visuals measure with as they draw, and the tree does not keep it
 // past the call. place answers what an element is drawn with, on its layer and cut to
@@ -348,13 +346,15 @@ func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M
 			clip = m.Some(tree.scaleToUnits(cut))
 		}
 		element := DrawnElement[M, T]{
-			Box:          tree.scaleToUnits(declared.box()),
-			ContentBox:   tree.scaleToUnits(declared.contentBox()),
-			Layer:        declared.layer,
-			Clip:         clip,
-			Measurer:     measurer,
-			Material:     declared.material,
-			TextMaterial: declared.textMaterial,
+			Box:           tree.scaleToUnits(declared.box()),
+			ContentBox:    tree.scaleToUnits(declared.contentBox()),
+			Layer:         declared.layer,
+			Clip:          clip,
+			VisualStates:  declared.visualStates,
+			Measurer:      measurer,
+			MeasuredWidth: declared.measuredWidth(),
+			Material:      declared.material,
+			TextMaterial:  declared.textMaterial,
 		}
 		if drawing, ok := place(element); ok {
 			declared.visual.draw(drawing, element)
@@ -528,14 +528,46 @@ func (tree *Tree[I, M, D, T]) requireOwn(reference Element[I, M, D, T]) *declare
 func (tree *Tree[I, M, D, T]) storeVisual[P any](
 	visual Visual[M, D, T, P], params P,
 ) elementVisual[M, D, T] {
+	bound := tree.findVisualStore[P]().boundVisuals.take()
+	bound.visual = visual
+	bound.params = params
+	return bound
+}
+
+// storeStateParams keeps params until the next Reset for visual, an element's, nil
+// where it shows none, to draw with in states. It panics for no visual, for no states
+// and for params of another type than the visual's.
+func (tree *Tree[I, M, D, T]) storeStateParams[P any](
+	visual elementVisual[M, D, T], states VisualStateFlags, params P,
+) {
+	if visual == nil {
+		panic("ui: params for a visual state were given to an element that shows no visual: set its visual first")
+	}
+	if states == 0 {
+		panic("ui: params for a visual state were given with no state")
+	}
+	bound, ok := visual.(*boundVisual[M, D, T, P])
+	if !ok {
+		panic(fmt.Sprintf("ui: params for a visual state are of type %v, which the element's visual does not take", reflect.TypeFor[P]()))
+	}
+	given := tree.findVisualStore[P]().stateParams.take()
+	given.states = states
+	given.params = params
+	given.earlier = bound.lastStateParams
+	bound.lastStateParams = given
+}
+
+// findVisualStore answers the store of the visuals with params of one type, adding it
+// where there is none yet.
+func (tree *Tree[I, M, D, T]) findVisualStore[P any]() *visualStore[M, D, T, P] {
 	for _, existing := range tree.visualStores {
 		if store, ok := existing.(*visualStore[M, D, T, P]); ok {
-			return store.put(visual, params)
+			return store
 		}
 	}
 	store := &visualStore[M, D, T, P]{}
 	tree.visualStores = append(tree.visualStores, store)
-	return store.put(visual, params)
+	return store
 }
 
 // clearableStore is a *visualStore of params of any type.
@@ -543,34 +575,15 @@ type clearableStore interface {
 	clear()
 }
 
-// visualStore holds the visuals bound to params of one type, in chunks that
-// never move, so the elements' pointers into them stay good as it grows.
+// visualStore holds the visuals bound to params of one type, with the params of that
+// type they draw with in some states.
 type visualStore[M, D, T, P any] struct {
-	boundVisualChunks []*[visualChunkLength]boundVisual[M, D, T, P]
-	usedCount         int
-}
-
-// put keeps visual with params in the next place, adding a chunk when those there
-// are, are full.
-func (store *visualStore[M, D, T, P]) put(
-	visual Visual[M, D, T, P], params P,
-) *boundVisual[M, D, T, P] {
-	chunkIndex := store.usedCount / visualChunkLength
-	if chunkIndex == len(store.boundVisualChunks) {
-		store.boundVisualChunks = append(store.boundVisualChunks, new([visualChunkLength]boundVisual[M, D, T, P]))
-	}
-	place := &store.boundVisualChunks[chunkIndex][store.usedCount%visualChunkLength]
-	store.usedCount++
-	place.visual = visual
-	place.params = params
-	return place
+	boundVisuals chunkedStore[boundVisual[M, D, T, P]]
+	stateParams  chunkedStore[stateParams[P]]
 }
 
 // clear lets go of the visuals and params it holds, whose places are free again.
 func (store *visualStore[M, D, T, P]) clear() {
-	for _, chunk := range store.boundVisualChunks {
-		used := chunk[:min(store.usedCount, visualChunkLength)]
-		clear(used)
-		store.usedCount -= len(used)
-	}
+	store.boundVisuals.clear()
+	store.stateParams.clear()
 }

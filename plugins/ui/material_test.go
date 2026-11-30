@@ -3,6 +3,7 @@ package ui_test
 import (
 	"testing"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -71,6 +72,64 @@ func TestEveryBuiltInPictureAndFillIsDrawnWithTheMaterial(t *testing.T) {
 				if batch.Material != canvas.SDFMaterial {
 					t.Errorf("drawn with %v, want %v", batch.MaterialLabel, canvas.SDFMaterial)
 				}
+			}
+		})
+	}
+}
+
+// otherArgument is a material argument laid out as canvas's Profile is, and another type.
+type otherArgument canvas.Profile
+
+// makeMaterialPlugin answers a plugin that makes a text material taking argument, through
+// canvas's own shader of text, as it first reacts, and puts it in made.
+func makeMaterialPlugin(argument canvas.ArgumentType, made *canvas.Material) kernel.Plugin {
+	return testPlugin{name: "material maker", init: func(configurator *kernel.Configurator) {
+		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, assets canvas.Assets) kernel.NoResult {
+			if *made == (canvas.Material{}) {
+				*made = assets.MakeMaterial(canvas.MaterialDescriptor{
+					Label:            "test text",
+					Shader:           "cog.canvas/text.wgsl",
+					VertexEntryPoint: "canvas_text_vertex",
+					Argument:         argument,
+				})
+			}
+			return kernel.NoResult{}
+		}), kernel.NoArg{})
+	}}
+}
+
+func TestALabelIsDrawnWithItsTextMaterialWhichIsGivenItsProfile(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		argument  canvas.ArgumentType
+		isRefused bool
+	}{
+		{"one that takes a profile", canvas.ArgumentOf[canvas.Profile](), false},
+		{"one that takes another argument", canvas.ArgumentOf[otherArgument](), true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var textMaterial canvas.Material
+			h := newHarness(t,
+				makeMaterialPlugin(test.argument, &textMaterial),
+				makeDeclaringPlugin(func(tree tree) {
+					tree.Add(0, tree.Overlay(tree.Label(ui.TextParams{Text: "label"})).Material(canvas.SDFMaterial).TextMaterial(textMaterial))
+				}),
+			)
+			if test.isRefused {
+				h.Harness.ExpectReport(canvas.ReportKindArgumentRefused)
+			}
+
+			h.Step()
+
+			if reports := h.Harness.Reports(); (len(reports) == 1) != test.isRefused {
+				t.Errorf("canvas reported %v, want a refusal: %v", reports, test.isRefused)
+			}
+			if test.isRefused {
+				return
+			}
+			batches := lastFrame(t, h).Cameras[1].Batches
+			if len(batches) != 1 || batches[0].Material != textMaterial || batches[0].MaterialLabel != "test text" {
+				t.Errorf("drew %+v, want the label with its text material", batches)
 			}
 		})
 	}

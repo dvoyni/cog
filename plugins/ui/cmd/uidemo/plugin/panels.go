@@ -5,7 +5,7 @@ import (
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
-// The panels screen's colours.
+// The colours of the panels screen, of which others take some.
 var (
 	backgroundColor = m.NewColorSrgb8(28, 32, 40, 255)
 	frameColor      = m.NewColorSrgb8(52, 60, 74, 255)

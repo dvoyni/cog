@@ -15,8 +15,15 @@ type DrawnElement[M, T any] struct {
 	// where it is, as Tree.Clip says.
 	Layer int32
 	Clip  m.Maybe[m.Rect]
+	// VisualStates are the states the element is in, by which the params it is drawn
+	// with were chosen.
+	VisualStates VisualStateFlags
 	// Measurer is what Tree.Draw was given to measure with, valid until it returns.
 	Measurer M
+	// MeasuredWidth is the width HeightForWidth and Baseline were told, or would have
+	// been: ContentBox's, up to a thousandth of a pixel over it. What wraps draws at
+	// it, so that the lines drawn are those measured.
+	MeasuredWidth float32
 	// Material is what pictures and fills are painted by, and TextMaterial text: each
 	// the one Element.Material or Element.TextMaterial set on the element, or else on
 	// the nearest around it, the zero T where none did.

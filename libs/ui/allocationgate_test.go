@@ -24,8 +24,8 @@ const gateMeasuredRunCount = 10
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
-// are minimums, a grid changed to a horizontal, and what declareGateVisuals, declareGateGrids and
-// declareGateWrapping declare.
+// are minimums, a grid changed to a horizontal, and what declareGateVisuals,
+// declareGateStates, declareGateGrids and declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -93,9 +93,29 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(32).Width(10).Height(10),
 		tree.NewElement().ID(33).Width(10).Height(10),
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
-	tree.Add(1003, declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}))
+	tree.Add(1003,
+		declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}),
+		declareGateStates(tree),
+	)
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
+}
+
+// declareGateStates declares visuals in states, some inherited and some their own,
+// with params for them, more than the tree makes places for at once, and one that
+// floats.
+func declareGateStates(tree *tree) element {
+	list := tree.Vertical().State(ui.VisualStateFlagHovered, 0)
+	for range gateVisualRowCount {
+		list.Children(
+			tree.Visual(pictureVisual{}, pictureParams{width: 8, height: 8}).
+				StateParams(ui.VisualStateFlagDisabled, pictureParams{name: "disabled"}).
+				StateParams(ui.VisualStateFlagHovered, pictureParams{name: "hovered"}),
+			tree.Visual(textVisual{}, textParams{text: "text"}).State(stateFlagSelected, ui.VisualStateFlagHovered).
+				StateParams(ui.VisualStateFlagHovered|stateFlagSelected, textParams{text: "other text"}),
+		)
+	}
+	return ui.WithFloating(list, declareWithStateParams(tree))
 }
 
 // gateTagCount is how many elements each of the gate's wrapping elements has,

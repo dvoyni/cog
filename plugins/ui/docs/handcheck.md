@@ -56,3 +56,53 @@ first.
 7. Make the window half as wide. The pictures keep their sizes, and those that stick out
    of the window are cut off at its edge.
 8. Close the window. The command ends by itself within a second, having logged no error.
+
+## States
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen states`. The window
+   holds three lighter rows of cards, one under another, every card of one size: eight in
+   the first two rows and four in the third. Each card holds a dark frame.
+2. Look at the first row. From left to right its cards are grey-blue, dark grey, green,
+   violet, turquoise, blue, near white and orange: the plain card, then one in each state,
+   disabled, active, focused, hovered, pressed, editing and the demo's own. The first
+   card's frame is empty, and each other holds one dark bar, a place further right than
+   the bar of the card before.
+3. Look at the frames of that row. Those of the last three cards, pressed, editing and the
+   demo's own, are thick, and the rest thin. Every frame is as large as the others.
+4. Look at the second row. It has the first row's colours and frames, though each card is
+   in every state the one before it is in: the bars grow from none to seven.
+5. Look at the third row, whose cards inherit hovered and active from it. The first card
+   is turquoise with two bars, the second, without hovered, green with the first of them,
+   and the third, in the demo's own state alone, orange with one bar far right and a thick
+   frame.
+6. Look at the third row's last card. It is turquoise with two bars, and from the middle
+   of its bottom edge another card hangs, sticking out of the row, that is grey-blue with
+   no bar: what floats takes no state of its anchor's.
+
+## Labels
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen labels`. A window titled
+   `uidemo` opens, 960 by 640 points, with white and yellow text on dark boxes.
+2. Look at the box at the top left. It is 300 points wide and holds three rows as wide as
+   each other: `Sword` and `Healing potion` on one line each, and `A map of the northern
+   marshes, torn along one edge` on several, its row taller by as much. No word is split, and
+   nothing sticks out of the box.
+3. Look at the box under it. The first line reads `Markup: yellow red yellow`, with `red` in
+   red and the two others in yellow. The second has a red and a blue word.
+4. Look at `Outlined`. Its letters are white with an even red edge around each. `Shadowed`,
+   under it, has a black shadow to its lower right.
+5. Look at the two last lines of that box. The letters of `Letters apart` stand clearly apart,
+   and the two green lines `Lines` and `apart` are twice as far from each other as the lines
+   of the map's row.
+6. Look at the yellow paragraph at the top right. It fills the width of its column and breaks
+   between words.
+7. Look at the boxes under it. `start` lies at the left of its box, `centre` in the middle,
+   `end` at the right, and `the start, right to left` at the right. Each is halfway down its
+   box. In the last box, 100 points wide, `a line cut by its box` starts at the left and is cut
+   at the box's right edge.
+8. Look at the last box. `Large`, `middling` and `small` stand on one line, whatever their
+   sizes.
+9. Drag the window's right edge slowly to the left and back. The paragraph takes more lines
+   and fewer, what lies under it moves down and up, no word of it is split or shows past the
+   window's edge, and no line flickers between two places.
+10. Close the window. The command ends by itself within a second.

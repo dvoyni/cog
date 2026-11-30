@@ -202,3 +202,47 @@ func TestAMissingImageMeasuresZeroAndIsReportedOnce(t *testing.T) {
 		t.Errorf("reported %v, want the missing file once", reports)
 	}
 }
+
+func TestMeasureCountsAnImagesSize(t *testing.T) {
+	var image, inRow, nineSlice, tiled m.Vec2
+	h := newPictureHarness(t)
+	h.Declare(func(tree tree) {
+		available := m.Vec2{X: 1000, Y: 1000}
+		image = tree.Measure(tree.Image(ui.SpriteParams{Image: wideImage, Scale: 2}).Padding(1), available)
+		inRow = tree.Measure(tree.Horizontal(tree.Image(ui.SpriteParams{Image: wideImage}), tree.Image(ui.SpriteParams{Image: wideSheet})), available)
+		nineSlice = tree.Measure(tree.Image9Sliced(ui.Sprite9SlicedParams{Image: panelImage}), available)
+		tiled = tree.Measure(tree.Image9SliceTiled(ui.Sprite9SliceTiledParams{Images: frameImages}), available)
+	})
+
+	h.Step()
+
+	if want := (m.Vec2{X: 42, Y: 22}); image != want {
+		t.Errorf("an image measures %v, want %v", image, want)
+	}
+	if want := (m.Vec2{X: 30, Y: 10}); inRow != want {
+		t.Errorf("a row of two measures %v, want %v", inRow, want)
+	}
+	if want := (m.Vec2{X: 4, Y: 6}); nineSlice != want {
+		t.Errorf("a nine-slice measures %v, want its corners, %v", nineSlice, want)
+	}
+	if want := (m.Vec2{X: 8, Y: 11}); tiled != want {
+		t.Errorf("a tiled nine-slice measures %v, want its corners, %v", tiled, want)
+	}
+}
+
+func TestAnImageDrawsThePictureOfItsStateInTheBoxOfItsOwn(t *testing.T) {
+	h := newPictureHarness(t)
+	h.Declare(func(tree tree) {
+		tree.Add(0, tree.Horizontal(
+			tree.Image(ui.SpriteParams{Image: wideImage}).ID(1).State(ui.VisualStateFlagHovered, 0).
+				StateParams(ui.VisualStateFlagHovered, ui.SpriteParams{Image: wideSheet, Frame: 1, Fit: ui.SpriteContain, Tint: blue}).
+				StateParams(ui.VisualStateFlagPressed, ui.SpriteParams{Image: panelImage}),
+		))
+	})
+
+	h.Step()
+
+	expectRect(t, h, 1, m.Rect{Width: 20, Height: 10})
+	// It is fitted in its own shape, not in that of the picture it is measured by.
+	expectSprites(t, h, canvas.Sprite{Image: wideSheet, Frame: 1, Tint: blue, Size: m.Vec2{X: 10, Y: 10}, Transform: m.Translation2x3(10, 5)})
+}
