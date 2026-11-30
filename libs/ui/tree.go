@@ -88,7 +88,7 @@ func NewTree[I comparable, M, D, T any](elementCount int) *Tree[I, M, D, T] {
 // children, if given any, each lie at the top left of its content box unless
 // placed or aligned otherwise.
 func (tree *Tree[I, M, D, T]) NewElement() Element[I, M, D, T] {
-	return tree.declare(layoutNone)
+	return tree.declare(LayoutNone)
 }
 
 // Overlay declares an element whose children each lie at the top left of its
@@ -98,7 +98,7 @@ func (tree *Tree[I, M, D, T]) NewElement() Element[I, M, D, T] {
 // Call it directly: picked into a variable first, as in declare := tree.Overlay,
 // and then called with children, it allocates for them.
 func (tree *Tree[I, M, D, T]) Overlay(children ...Element[I, M, D, T]) Element[I, M, D, T] {
-	return tree.declare(layoutNone).Children(children...)
+	return tree.declare(LayoutNone).Children(children...)
 }
 
 // Horizontal declares an element that places its children from left to right,
@@ -107,7 +107,7 @@ func (tree *Tree[I, M, D, T]) Overlay(children ...Element[I, M, D, T]) Element[I
 // Call it directly: picked into a variable first, as in declare := tree.Horizontal,
 // and then called with children, it allocates for them.
 func (tree *Tree[I, M, D, T]) Horizontal(children ...Element[I, M, D, T]) Element[I, M, D, T] {
-	return tree.declare(layoutHorizontal).Children(children...)
+	return tree.declare(LayoutHorizontal).Children(children...)
 }
 
 // Vertical declares an element that places its children from top to bottom,
@@ -116,7 +116,7 @@ func (tree *Tree[I, M, D, T]) Horizontal(children ...Element[I, M, D, T]) Elemen
 // Call it directly: picked into a variable first, as in declare := tree.Vertical,
 // and then called with children, it allocates for them.
 func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[I, M, D, T] {
-	return tree.declare(layoutVertical).Children(children...)
+	return tree.declare(LayoutVertical).Children(children...)
 }
 
 // Grid declares an element that places each child in a cell of its columns and
@@ -166,7 +166,7 @@ func (tree *Tree[I, M, D, T]) Vertical(children ...Element[I, M, D, T]) Element[
 // Call it directly: picked into a variable first, as in declare := tree.Grid,
 // and then called with children, it allocates for them.
 func (tree *Tree[I, M, D, T]) Grid(children ...Element[I, M, D, T]) Element[I, M, D, T] {
-	return tree.declare(layoutGrid).Children(children...)
+	return tree.declare(LayoutGrid).Children(children...)
 }
 
 // Spacer declares an element that holds room among its siblings. It stretches
@@ -174,7 +174,7 @@ func (tree *Tree[I, M, D, T]) Grid(children ...Element[I, M, D, T]) Element[I, M
 // what is to spare, beyond a size set on it, and across, it fills its parent,
 // or its cell in a grid, where no size is set.
 func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
-	return tree.declare(layoutNone).StretchX(1).StretchY(1)
+	return tree.declare(LayoutNone).StretchX(1).StretchY(1)
 }
 
 // Visual declares an element that shows visual with params, as Element.Visual
@@ -410,7 +410,7 @@ func (tree *Tree[I, M, D, T]) scaleToUnits(rect m.Rect) m.Rect {
 
 // declare takes the next element, adding a chunk when those there are, are
 // full.
-func (tree *Tree[I, M, D, T]) declare(childLayout layout) Element[I, M, D, T] {
+func (tree *Tree[I, M, D, T]) declare(childLayout Layout) Element[I, M, D, T] {
 	chunkIndex := tree.declaredCount / elementChunkLength
 	if chunkIndex == len(tree.elementChunks) {
 		tree.elementChunks = append(tree.elementChunks, new([elementChunkLength]declaredElement[I, M, D, T]))

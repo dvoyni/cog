@@ -107,6 +107,7 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"AspectRatio":         func(given element) { given.AspectRatio(1) },
 		"Fill":                func(given element) { given.Fill() },
 		"IgnoreLayout":        func(given element) { given.IgnoreLayout() },
+		"Layout":              func(given element) { given.Layout(ui.LayoutNone) },
 		"Wrap":                func(given element) { given.Wrap() },
 		"IgnoreClip":          func(given element) { given.IgnoreClip() },
 		"StayOnScreen":        func(given element) { given.StayOnScreen() },

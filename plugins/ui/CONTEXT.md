@@ -68,6 +68,10 @@ _Avoid_: Grow, flex
 Making an element smaller along an axis, down to its minimum, so that it fits its parent. On unless turned off.
 _Avoid_: Squeeze, compress
 
+**Layout**:
+How an element places its children: as a horizontal, a vertical, a grid or an overlay.
+_Avoid_: Arrangement
+
 **Main axis**:
 The axis along which a horizontal or vertical element lays out its children. An overlay or a grid has none.
 _Avoid_: Direction, flow axis

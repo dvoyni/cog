@@ -444,22 +444,23 @@ func TestALineSharesNeitherRoomNorShortfallWithWhatIgnoresLayout(t *testing.T) {
 }
 
 // everyContainer is the constructors that lay their children out in different
-// ways.
-var everyContainer = []struct {
-	name   string
-	layout func(tree *tree, children ...element) element
+// ways, in the order of their layouts.
+var everyContainer = [...]struct {
+	name    string
+	layout  ui.Layout
+	declare func(tree *tree, children ...element) element
 }{
-	{"horizontal", (*tree).Horizontal},
-	{"vertical", (*tree).Vertical},
-	{"overlay", (*tree).Overlay},
-	{"grid", (*tree).Grid},
+	{"overlay", ui.LayoutNone, (*tree).Overlay},
+	{"horizontal", ui.LayoutHorizontal, (*tree).Horizontal},
+	{"vertical", ui.LayoutVertical, (*tree).Vertical},
+	{"grid", ui.LayoutGrid, (*tree).Grid},
 }
 
 func TestAnElementThatIgnoresLayoutIsNeitherStretchedNorShrunk(t *testing.T) {
 	for _, test := range everyContainer {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
-			tree.Add(0, test.layout(tree,
+			tree.Add(0, test.declare(tree,
 				declareBox(tree, 1, 300, 80).IgnoreLayout(),
 				declareContent(tree, 2, 20, 10).StretchX(1).StretchY(1).IgnoreLayout(),
 				tree.Spacer().ID(3).IgnoreLayout(),
@@ -491,7 +492,7 @@ func TestAnElementThatIgnoresLayoutIsPlacedInItsParentsWholeBox(t *testing.T) {
 	for _, test := range everyContainer {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
-			tree.Add(0, test.layout(tree,
+			tree.Add(0, test.declare(tree,
 				tree.NewElement().Width(40).Height(20),
 				declareBox(tree, 1, 10, 10).Left(0).Top(0).IgnoreLayout(),
 				declareBox(tree, 2, 10, 10).Right(0).Bottom(0).IgnoreLayout(),

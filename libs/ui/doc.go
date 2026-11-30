@@ -34,6 +34,9 @@
 // what they are too big by comes from those that shrink, which every element
 // does unless told not to, the largest first.
 //
+// A tree's constructors say how an element places its children, and Layout
+// changes it, as for an element that shows a visual and is a vertical too.
+//
 // Wrap breaks a horizontal's children into lines at the width it gets, having
 // been sized as one line for its parent, and a vertical's into columns where its
 // height is set. Each line stretches and aligns its own children.

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
 )
 
 // randomTreeCount is how many random trees each test lays out, and
@@ -47,6 +48,11 @@ func TestARandomTreeLaidOutTwiceLandsTheSame(t *testing.T) {
 		same.tree.SetFloatingPointPosition(random.floatingPoint)
 		same.layOut()
 		expectLandings(t, "laid out on another screen first", same.findLandings(), landings)
+
+		// Nor of other layouts.
+		random.layOutOtherwise()
+		random.layOut()
+		expectLandings(t, "laid out otherwise first", random.findLandings(), landings)
 	})
 }
 
@@ -98,9 +104,9 @@ func TestChildrenOfAFittingLineOfARandomTreeLieInsideIt(t *testing.T) {
 		for index, declared := range random.elements {
 			switch {
 			case !landings[index].isLaidOut:
-			case declared.layout == randomHorizontal:
+			case declared.layout == ui.LayoutHorizontal:
 				checkLines(t, random, landings, index, alongX)
-			case declared.layout == randomVertical:
+			case declared.layout == ui.LayoutVertical:
 				checkLines(t, random, landings, index, alongY)
 			}
 		}
