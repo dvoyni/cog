@@ -17,6 +17,7 @@ use (
 	./plugins/platform
 	./plugins/render
 	./plugins/sfx
+	./plugins/storefront
 	./submodules/gogpu
 	./submodules/wgpu
 )
@@ -36,6 +37,7 @@ replace (
 	github.com/dvoyni/cog/plugins/platform v0.0.0 => ./plugins/platform
 	github.com/dvoyni/cog/plugins/render v0.0.0 => ./plugins/render
 	github.com/dvoyni/cog/plugins/sfx v0.0.0 => ./plugins/sfx
+	github.com/dvoyni/cog/plugins/storefront v0.0.0 => ./plugins/storefront
 	github.com/gogpu/gogpu v0.0.0 => ./submodules/gogpu
 )
 
