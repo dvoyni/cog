@@ -88,6 +88,9 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 		if slices.Contains(s.foundReports, engine.ErrScrollAreaWithoutID) {
 			s.reporter.reportOnce(declarer.scrollAreaWithoutID)
 		}
+		if slices.Contains(s.foundReports, engine.ErrFocusKeeperWithoutID) {
+			s.reporter.reportOnce(declarer.focusKeeperWithoutID)
+		}
 	}
 	s.laidOut.settleLayers(s.reporter)
 	s.laidOut.placeTrees()

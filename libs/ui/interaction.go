@@ -7,13 +7,15 @@ type InteractionKind uint8
 
 const (
 	// InteractionDown is a press of a button on the target, which holds the button
-	// from then on.
+	// from then on. NavigationPress is one of the left button on what has focus, wherever
+	// the pointer is.
 	InteractionDown InteractionKind = iota + 1
 	// InteractionUp is the release of a button the target holds, wherever the
 	// pointer is by then.
 	InteractionUp
 	// InteractionClick is a button the target holds released over it, or over
-	// another element with its ID. It comes after its InteractionUp.
+	// another element with its ID, or NavigationPress released while it has focus. It
+	// comes after its InteractionUp.
 	InteractionClick
 	// InteractionDoubleClick is a second click soon after another, as
 	// Interface.SetDoubleClickTime says, by the same button, pressed no further from
@@ -40,6 +42,10 @@ const (
 	// either.
 	InteractionFocusIn
 	InteractionFocusOut
+	// InteractionDismiss is the player asking, by NavigationDismiss, for the target, the
+	// innermost element that keeps focus inside it, to be closed or left. No button causes
+	// it.
+	InteractionDismiss
 )
 
 // Interaction is one thing that happened to a target, which Interface.ApplyInput

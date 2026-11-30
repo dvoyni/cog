@@ -57,7 +57,9 @@ type InputEvent[W comparable] struct {
 	Button PointerButton
 	// Action is the one pressed or released, and RepeatsItself whether a press of it comes
 	// again by itself while it is held, as the system's do of a key of the keyboard, so
-	// that the interface repeats none.
+	// that the interface repeats none. IsRepeat is whether this press is one of those, which
+	// presses and dismisses nothing.
 	Action        NavigationAction
 	RepeatsItself bool
+	IsRepeat      bool
 }

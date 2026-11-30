@@ -45,6 +45,8 @@ type Interface[I, W comparable, M, D, T any] struct {
 	// actions held.
 	focuses         []windowFocus[I, W]
 	navigationHolds []navigationHold[W]
+	// focusKeepers are the elements that keep focus inside them.
+	focusKeepers []focusKeeper[I, W]
 	// alwaysShowsFocus, focusRepeatDelay and focusRepeatInterval are what the setters were
 	// given, zero for the defaults.
 	alwaysShowsFocus    bool
@@ -106,9 +108,12 @@ func (state *Interface[I, W, M, D, T]) SetFocusRepeatInterval(interval time.Dura
 // InteractionCancel.
 //
 // A press of a navigation action moves the focus of its window, where something has it, and
-// otherwise does nothing. While the focused look is hidden it only shows it. An action held
-// acts again and again, as SetFocusRepeatDelay and SetFocusRepeatInterval say. Where the
-// last layout moved focus, that is told of first.
+// otherwise does nothing. While the focused look is hidden it only shows it, but for
+// NavigationDismiss, which acts at once. An action held moves focus again and again, as
+// SetFocusRepeatDelay and SetFocusRepeatInterval say. NavigationPress is held as a button
+// is, and clicks where what it pressed still has focus as it is released. A click by the
+// pointer moves the window's focus onto what it clicked, where something has it and
+// navigation could move it there. Where the last layout moved focus, that is told of first.
 func (state *Interface[I, W, M, D, T]) ApplyInput(
 	trees PlacedTrees[I, W, M, D, T], input Input[W], interactions []Interaction[I],
 ) []Interaction[I] {
@@ -128,7 +133,8 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		interactions = state.tellFocus(trees, &state.focuses[index], interactions)
 	}
 	interactions = state.cancelHolds(func(held hold[I, W]) bool {
-		return slices.Contains(input.LockedWindows, held.window) || trees.isDisabled(held.window, held.down.ID)
+		isPointerLocked := !held.isByNavigation && slices.Contains(input.LockedWindows, held.window)
+		return isPointerLocked || trees.isDisabled(held.window, held.down.ID)
 	}, interactions)
 	for _, event := range input.Events {
 		switch event.Kind {
@@ -157,11 +163,14 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			interactions = state.press(event, pointer.findHit(trees), interactions)
 		case InputEventRelease:
 			pointer.position = event.Position
-			interactions = state.release(event, pointer.findHit(trees), interactions)
+			interactions = state.release(trees, event, pointer.findHit(trees), interactions)
 		case InputEventNavigationPress:
 			interactions = state.pressNavigation(trees, event, input.TimePassed, interactions)
 		case InputEventNavigationRelease:
 			state.releaseNavigation(event.Window, event.Action)
+			if event.Action == NavigationPress {
+				interactions = state.releaseFocused(event.Window, interactions)
+			}
 		}
 	}
 	interactions = state.repeatNavigation(trees, input.TimePassed, interactions)
@@ -184,25 +193,28 @@ func (state *Interface[I, W, M, D, T]) SettleVisualStates(trees PlacedTrees[I, W
 	}
 }
 
-// SettleFocus finds where focus is in trees, just laid out, once requests are met in their
-// order, puts the elements that have it in the focused look where that shows, and leaves
-// what it found in settled, for TakeFocus.
+// SettleFocus finds where focus is in trees, just laid out, once what keeps focus inside it
+// and what does no longer have moved it, as Element.KeepFocusInside says, and then requests
+// are met in their order, puts the elements that have it in the focused look where that
+// shows, and leaves what it found in settled, for TakeFocus.
 //
 // A request for an element that none of trees that take focus declares focusable does
 // nothing. An element that has focus and is no longer there, or no longer focusable, passes
-// it to the nearest that navigation could move onto, or to nothing. One that is disabled
-// keeps it.
+// it to the nearest that navigation could move onto, or to nothing but what keeps focus
+// inside it, where there is such an element. One that is disabled keeps it.
 func (state *Interface[I, W, M, D, T]) SettleFocus(
 	trees PlacedTrees[I, W, M, D, T], requests []FocusRequest[I, W], settled *SettledFocus[I, W],
 ) {
 	trees.requireInOrder()
 	settled.windows = append(settled.windows[:0], state.focuses...)
+	settled.keepers = append(settled.keepers[:0], state.focusKeepers...)
+	settled.settleKeepers(trees)
 	for _, request := range requests {
 		settled.meet(trees, request)
 	}
 	for index := range settled.windows {
 		focus := &settled.windows[index]
-		focus.follow(trees)
+		focus.follow(trees, findInnermostKeeper(settled.keepers, focus.window))
 		id, ok := focus.findID()
 		if !ok || !state.showsLook(focus) {
 			continue
@@ -221,6 +233,11 @@ func (state *Interface[I, W, M, D, T]) TakeFocus(settled *SettledFocus[I, W]) {
 	earlier := state.focuses
 	state.focuses = settled.windows
 	settled.windows = earlier
+	earlierKeepers := state.focusKeepers
+	state.focusKeepers = settled.keepers
+	settled.keepers = earlierKeepers
+	// No ID of a keeper gone is kept.
+	clear(settled.keepers)
 }
 
 // Focused answers the ID of the element that has window's focus, and whether one does.
@@ -232,11 +249,14 @@ func (state *Interface[I, W, M, D, T]) Focused(window W) (I, bool) {
 }
 
 // IsPointerTaken answers whether the interface has window's pointer as the last ApplyInput
-// left it: over an element, or holding a button for one.
+// left it: over an element, or holding a button for one. What NavigationPress holds takes
+// no pointer.
 func (state *Interface[I, W, M, D, T]) IsPointerTaken(window W) bool {
 	return slices.ContainsFunc(state.pointers, func(pointer pointer[W]) bool {
 		return pointer.window == window && pointer.isOverElement
-	}) || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool { return hold.window == window })
+	}) || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool {
+		return hold.window == window && !hold.isByNavigation
+	})
 }
 
 // ReadScrollPositions has positions be where the scroll areas are, for the trees declared next
@@ -261,13 +281,13 @@ func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPosi
 }
 
 // FindCursorShape answers the shape Element.Cursor gives window's pointer over trees, just
-// laid out, and whether any does. While an element holds a button in the window it is the
-// shape over that one, the first pressed of several, wherever the pointer is, and the last
-// it had where trees no longer declare it. Otherwise it is the shape over the topmost
-// element under the pointer.
+// laid out, and whether any does. While an element holds a button of the pointer's in the
+// window it is the shape over that one, the first pressed of several, wherever the pointer
+// is, and the last it had where trees no longer declare it. Otherwise it is the shape over
+// the topmost element under the pointer.
 func (state *Interface[I, W, M, D, T]) FindCursorShape(trees PlacedTrees[I, W, M, D, T], window W) (CursorShape, bool) {
 	for index := range state.holds {
-		if held := &state.holds[index]; held.window == window {
+		if held := &state.holds[index]; held.window == window && !held.isByNavigation {
 			if found, _ := trees.findElement(window, held.down.ID); found != nil {
 				return found.findCursorShape().Get()
 			}
@@ -292,8 +312,10 @@ func (state *Interface[I, W, M, D, T]) press(
 	event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
 	// A button pressed again was released unseen.
-	interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.down.Button == event.Button }, interactions)
-	earlier, isLater := state.lastClick.Get()
+	interactions = state.cancelHolds(func(held hold[I, W]) bool {
+		return held.down.Button == event.Button && !held.isByNavigation
+	}, interactions)
+	earlierClick := state.lastClick
 	state.lastClick = m.Maybe[hold[I, W]]{}
 	target := hit.describeTarget()
 	id, ok := target.ID.Get()
@@ -309,26 +331,39 @@ func (state *Interface[I, W, M, D, T]) press(
 		pointsToUnits: hit.placed.PointsToUnits,
 		pressPoint:    event.Position,
 		pressTime:     state.time,
-		clickCount:    1,
 		isDraggable:   hit.target.isDraggable,
 		cursor:        hit.target.findCursorShape(),
 	}
-	if isLater && earlier.down.ID == id && earlier.down.Button == event.Button && earlier.window == event.Window &&
-		state.time-earlier.pressTime <= cmp.Or(state.doubleClickTime, defaultDoubleClickTime) &&
-		event.Position.Distance(earlier.pressPoint) <= state.findDragThreshold() {
+	return state.addHold(held, earlierClick, interactions)
+}
+
+// addHold adds held, whose press comes next after earlierClick, if there was one, counts its
+// click, and appends the interaction of its press.
+func (state *Interface[I, W, M, D, T]) addHold(
+	held hold[I, W], earlierClick m.Maybe[hold[I, W]], interactions []Interaction[I],
+) []Interaction[I] {
+	held.clickCount = 1
+	earlier, isLater := earlierClick.Get()
+	if isLater && earlier.down.ID == held.down.ID && earlier.down.Button == held.down.Button &&
+		earlier.window == held.window && earlier.isByNavigation == held.isByNavigation &&
+		held.pressTime-earlier.pressTime <= cmp.Or(state.doubleClickTime, defaultDoubleClickTime) &&
+		held.pressPoint.Distance(earlier.pressPoint) <= state.findDragThreshold() {
 		held.clickCount = earlier.clickCount + 1
 	}
 	state.holds = append(state.holds, held)
-	return append(interactions, down)
+	return append(interactions, held.down)
 }
 
 // release ends the hold of the button event releases, if there is one, and appends the
 // interactions: the end of its drag, or a click, where the target of hit is what holds it,
-// and the second of two is a double one.
+// and the second of two is a double one. A click moves focus onto the target, where
+// something has the window's and navigation could.
 func (state *Interface[I, W, M, D, T]) release(
-	event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
-	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.down.Button == event.Button })
+	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool {
+		return hold.down.Button == event.Button && !hold.isByNavigation
+	})
 	if index < 0 {
 		return interactions
 	}
@@ -347,13 +382,26 @@ func (state *Interface[I, W, M, D, T]) release(
 	}
 	interaction.Position = target.Position
 	interaction.Rect = target.Rect
-	interactions = append(interactions, interaction)
-	interaction.Kind = InteractionClick
-	interactions = append(interactions, interaction)
+	interactions = state.tellClick(held, interaction, interactions)
+	focus := state.findFocused(hit.placed.Window)
+	if focus != nil && hit.placed.isNavigable(hit.target, findInnermostKeeper(state.focusKeepers, focus.window)) {
+		focus.focused = m.Some(makeFocusedElement(hit.placed, hit.target))
+		interactions = state.tellFocus(trees, focus, interactions)
+	}
+	return interactions
+}
+
+// tellClick appends up, the interaction of the release of held, and those of its click.
+func (state *Interface[I, W, M, D, T]) tellClick(
+	held hold[I, W], up Interaction[I], interactions []Interaction[I],
+) []Interaction[I] {
+	click := up
+	click.Kind = InteractionClick
+	interactions = append(interactions, up, click)
 	state.lastClick = m.Some(held)
 	if held.clickCount%2 == 0 {
-		interaction.Kind = InteractionDoubleClick
-		interactions = append(interactions, interaction)
+		click.Kind = InteractionDoubleClick
+		interactions = append(interactions, click)
 	}
 	return interactions
 }
@@ -418,6 +466,7 @@ func (state *Interface[I, W, M, D, T]) forgetWindow(
 	state.pointers = slices.DeleteFunc(state.pointers, func(pointer pointer[W]) bool { return pointer.window == window })
 	state.focuses = slices.DeleteFunc(state.focuses, func(focus windowFocus[I, W]) bool { return focus.window == window })
 	state.navigationHolds = slices.DeleteFunc(state.navigationHolds, func(hold navigationHold[W]) bool { return hold.window == window })
+	state.focusKeepers = slices.DeleteFunc(state.focusKeepers, func(keeper focusKeeper[I, W]) bool { return keeper.window == window })
 	return interactions
 }
 
@@ -437,13 +486,23 @@ func (state *Interface[I, W, M, D, T]) showsLook(focus *windowFocus[I, W]) bool 
 }
 
 // pressNavigation has the action event presses act, and be held, where something has focus
-// in its window.
+// in its window. One that does not move focus acts once.
 func (state *Interface[I, W, M, D, T]) pressNavigation(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], timePassed time.Duration, interactions []Interaction[I],
 ) []Interaction[I] {
 	focus := state.findFocused(event.Window)
 	if focus == nil {
 		return interactions
+	}
+	switch event.Action {
+	case NavigationPress, NavigationDismiss:
+		if event.IsRepeat {
+			return interactions
+		}
+		if event.Action == NavigationPress {
+			return state.pressFocused(trees, focus, interactions)
+		}
+		return state.dismiss(trees, focus, interactions)
 	}
 	if !event.RepeatsItself {
 		state.releaseNavigation(event.Window, event.Action)
@@ -454,7 +513,73 @@ func (state *Interface[I, W, M, D, T]) pressNavigation(
 	return state.navigate(trees, focus, event.Action, interactions)
 }
 
-// releaseNavigation lets go of action held in window, if it is.
+// pressFocused has what has focus, unless it is disabled, hold the left button, or only
+// shows the focused look where that is hidden, and appends the interactions.
+func (state *Interface[I, W, M, D, T]) pressFocused(
+	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], interactions []Interaction[I],
+) []Interaction[I] {
+	if !state.showLook(focus) {
+		return interactions
+	}
+	// One pressed again was released unseen.
+	interactions = state.cancelHolds(func(held hold[I, W]) bool {
+		return held.isByNavigation && held.window == focus.window
+	}, interactions)
+	earlierClick := state.lastClick
+	state.lastClick = m.Maybe[hold[I, W]]{}
+	id, _ := focus.findID()
+	placed, declared := trees.findFocused(focus.window, id)
+	if declared == nil || !placed.TakesPointer || declared.isDisabled() {
+		return interactions
+	}
+	focused := makeFocusedElement(placed, declared)
+	down := focused.makeInteraction(InteractionDown, state.findPointer(focus.window).position)
+	down.Button = ButtonLeft
+	held := hold[I, W]{
+		down:           down,
+		window:         focus.window,
+		pointsToUnits:  placed.PointsToUnits,
+		pressTime:      state.time,
+		isByNavigation: true,
+	}
+	return state.addHold(held, earlierClick, interactions)
+}
+
+// releaseFocused ends the hold of what had focus as it was pressed in window, if there is
+// one, and appends the interactions: a click, where it has focus still.
+func (state *Interface[I, W, M, D, T]) releaseFocused(window W, interactions []Interaction[I]) []Interaction[I] {
+	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.isByNavigation && hold.window == window })
+	if index < 0 {
+		return interactions
+	}
+	held := state.holds[index]
+	state.holds = slices.Delete(state.holds, index, index+1)
+	up := held.makeInteraction(InteractionUp, state.findPointer(window).position)
+	if id, ok := state.Focused(window); !ok || id != held.down.ID {
+		return append(interactions, up)
+	}
+	return state.tellClick(held, up, interactions)
+}
+
+// dismiss appends the interaction of the innermost element that keeps focus inside it, unless
+// that is disabled. Where there is none, it does nothing.
+func (state *Interface[I, W, M, D, T]) dismiss(
+	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], interactions []Interaction[I],
+) []Interaction[I] {
+	id, ok := findInnermostKeeper(state.focusKeepers, focus.window).Get()
+	if !ok {
+		return interactions
+	}
+	state.showLook(focus)
+	placed, declared := trees.findKeeper(focus.window, id)
+	if declared == nil || declared.isDisabled() {
+		return interactions
+	}
+	keeper := makeFocusedElement(placed, declared)
+	return append(interactions, keeper.makeInteraction(InteractionDismiss, state.findPointer(focus.window).position))
+}
+
+// releaseNavigation lets go of action held in window to move focus, if it is.
 func (state *Interface[I, W, M, D, T]) releaseNavigation(window W, action NavigationAction) {
 	state.navigationHolds = slices.DeleteFunc(state.navigationHolds, func(hold navigationHold[W]) bool {
 		return hold.window == window && hold.action == action
@@ -489,18 +614,24 @@ func (state *Interface[I, W, M, D, T]) repeatNavigation(
 func (state *Interface[I, W, M, D, T]) navigate(
 	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], action NavigationAction, interactions []Interaction[I],
 ) []Interaction[I] {
-	wasLookHidden := !state.showsLook(focus)
-	focus.isLookShown = true
-	if wasLookHidden {
+	if !state.showLook(focus) {
 		return interactions
 	}
 	focused, _ := focus.focused.Get()
-	moved := trees.findNavigated(focus.window, focused, action)
+	moved := trees.findNavigated(focus.window, focused, action, findInnermostKeeper(state.focusKeepers, focus.window))
 	if !moved.Present() {
 		return interactions
 	}
 	focus.focused = moved
 	return state.tellFocus(trees, focus, interactions)
+}
+
+// showLook shows the focused look in the window of focus, where navigation is used, and
+// answers whether it showed already.
+func (state *Interface[I, W, M, D, T]) showLook(focus *windowFocus[I, W]) bool {
+	wasShown := state.showsLook(focus)
+	focus.isLookShown = true
+	return wasShown
 }
 
 // hideFocusedLook hides the focused look in window, whose pointer is in use.
@@ -522,7 +653,7 @@ func (state *Interface[I, W, M, D, T]) tellFocus(
 	}
 	position := state.findPointer(focus.window).position
 	if hasTold {
-		if placed, declared := trees.findFocusable(focus.window, told.id); placed != nil {
+		if placed, declared := trees.findFocused(focus.window, told.id); placed != nil {
 			told = makeFocusedElement(placed, declared)
 		}
 		interactions = append(interactions, told.makeInteraction(InteractionFocusOut, position))

@@ -942,10 +942,9 @@ func TestNextGoesThroughEveryElementOfARandomTreeInItsOrderAndPreviousBack(t *te
 	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
 		trees := placeLaidOutTree(random.tree, random.screen, random.tree.AppendVisualLayers(nil))
 		var order []gameID
-		for _, inspected := range random.tree.Inspect(nil).Elements {
-			if inspected.Active && inspected.Declaration.Focusable && inspected.VisualStates&ui.VisualStateFlagDisabled == 0 {
-				order = append(order, inspected.ID.Or(0))
-			}
+		_, navigable := findNavigable(random.tree)
+		for _, inspected := range navigable {
+			order = append(order, inspected.ID.Or(0))
 		}
 		if len(order) < 2 {
 			return

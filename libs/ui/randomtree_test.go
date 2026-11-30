@@ -414,6 +414,12 @@ func (random *randomTree) declareElement(depth int) element {
 		declared.Focusable()
 	}
 	if random.drawChance(6) {
+		declared.KeepFocusInside()
+	}
+	if random.drawChance(6) {
+		declared.FocusFirst()
+	}
+	if random.drawChance(6) {
 		declared.FocusUp(gameID(index - 1)).FocusDown(gameID(index + 1)).
 			FocusLeft(gameID(index)).FocusRight(gameID(index + 2))
 	}

@@ -150,47 +150,90 @@ func (trees PlacedTrees[I, W, M, D, T]) findFocusable(window W, id I) (*PlacedTr
 	return nil, nil
 }
 
-// findNavigated answers the element action moves window's focus onto from focused, absent
-// where it moves it nowhere.
+// findKeeper answers the first element with id that keeps window's focus inside it, after
+// the tree it is in, both nil where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findKeeper(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	for index := range trees {
+		placed := &trees[index]
+		if placed.Window != window {
+			continue
+		}
+		for _, declared := range placed.Tree.focusKeepers {
+			if declared.id == m.Some(id) && placed.keepsFocus(declared) {
+				return placed, declared
+			}
+		}
+	}
+	return nil, nil
+}
+
+// findFocused answers the element that has window's focus where one with id does, after the
+// tree it is in: the first that can have it, or else the focus keeper that has it for want
+// of one. Both are nil where there is neither.
+func (trees PlacedTrees[I, W, M, D, T]) findFocused(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	if placed, declared := trees.findFocusable(window, id); declared != nil {
+		return placed, declared
+	}
+	return trees.findKeeper(window, id)
+}
+
+// findFirstKept answers what inside window's focus keeper, whose ID keeper is, has focus
+// first, or the keeper itself where nothing inside can. It is absent where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findFirstKept(window W, keeper m.Maybe[I]) m.Maybe[focusedElement[I]] {
+	id, ok := keeper.Get()
+	if !ok {
+		return m.Maybe[focusedElement[I]]{}
+	}
+	placed, declared := trees.findKeeper(window, id)
+	if first := placed.findFirstInside(declared, nil); first != nil {
+		declared = first
+	}
+	return m.Some(makeFocusedElement(placed, declared))
+}
+
+// findNavigated answers the element action moves window's focus onto from focused, inside
+// keeper where there is one, absent where it moves it nowhere.
 func (trees PlacedTrees[I, W, M, D, T]) findNavigated(
-	window W, focused focusedElement[I], action NavigationAction,
+	window W, focused focusedElement[I], action NavigationAction, keeper m.Maybe[I],
 ) m.Maybe[focusedElement[I]] {
-	focusedTree, declared := trees.findFocusable(window, focused.id)
+	focusedTree, declared := trees.findFocused(window, focused.id)
 	if declared == nil {
 		return m.Maybe[focusedElement[I]]{}
 	}
 	if !action.isDirection() {
-		return trees.findFollowing(focusedTree, declared, action == NavigationPrevious)
+		return trees.findFollowing(focusedTree, declared, action == NavigationPrevious, keeper)
 	}
 	if declared.focusNeighbors != nil {
 		if id, ok := declared.focusNeighbors[action].Get(); ok {
 			placed, neighbor := trees.findFocusable(window, id)
-			if neighbor != nil && placed.isNavigable(neighbor) {
+			if neighbor != nil && placed.isNavigable(neighbor, keeper) {
 				return m.Some(makeFocusedElement(placed, neighbor))
 			}
 		}
 	}
 	from := focused.findRectInPoints()
-	return trees.findNearest(window, func(id m.Maybe[I], to m.Rect) (directedDistance, bool) {
+	return trees.findNearest(window, keeper, func(id m.Maybe[I], to m.Rect) (directedDistance, bool) {
 		distance, isThatWay := measureDirectedDistance(from, to, action)
 		return distance, isThatWay && id != declared.id
 	})
 }
 
 // findNearestNavigable answers the element nearest to rectInPoints that navigation could
-// move window's focus onto, absent where there is none.
-func (trees PlacedTrees[I, W, M, D, T]) findNearestNavigable(window W, rectInPoints m.Rect) m.Maybe[focusedElement[I]] {
-	return trees.findNearest(window, func(_ m.Maybe[I], to m.Rect) (directedDistance, bool) {
+// move window's focus onto, inside keeper where there is one, absent where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findNearestNavigable(
+	window W, rectInPoints m.Rect, keeper m.Maybe[I],
+) m.Maybe[focusedElement[I]] {
+	return trees.findNearest(window, keeper, func(_ m.Maybe[I], to m.Rect) (directedDistance, bool) {
 		return measureStraightDistance(rectInPoints, to), true
 	})
 }
 
-// findNearest answers the element navigation can move window's focus onto that measure
-// answers the least distance of, the first drawn of those as near, absent where it answers
-// false of all. measure is called with an element's ID and its rectangle in window's
-// points.
+// findNearest answers the element navigation can move window's focus onto, inside keeper
+// where there is one, that measure answers the least distance of, the first drawn of those
+// as near, absent where it answers false of all. measure is called with an element's ID and
+// its rectangle in window's points.
 func (trees PlacedTrees[I, W, M, D, T]) findNearest(
-	window W, measure func(id m.Maybe[I], rectInPoints m.Rect) (directedDistance, bool),
+	window W, keeper m.Maybe[I], measure func(id m.Maybe[I], rectInPoints m.Rect) (directedDistance, bool),
 ) m.Maybe[focusedElement[I]] {
 	var nearest *declaredElement[I, M, D, T]
 	var nearestTree *PlacedTree[I, W, M, D, T]
@@ -202,7 +245,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findNearest(
 		}
 		unitsToPoints, _ := placed.PointsToUnits.Inverse()
 		for _, declared := range placed.Tree.drawnElements {
-			if !placed.isNavigable(declared) {
+			if !placed.isNavigable(declared, keeper) {
 				continue
 			}
 			distance, ok := measure(declared.id, unitsToPoints.TransformRect(placed.Tree.scaleToUnits(declared.box())))
@@ -220,10 +263,11 @@ func (trees PlacedTrees[I, W, M, D, T]) findNearest(
 }
 
 // findFollowing answers the element navigation moves focus onto after focused, which is in
-// focusedTree, or before it where isBackwards: in the order of the trees and within one in
-// the tree's own, the first coming after the last. It is absent where there is no other.
+// focusedTree, or before it where isBackwards, inside keeper where there is one: in the
+// order of the trees and within one in the tree's own, the first coming after the last. It
+// is absent where there is no other.
 func (trees PlacedTrees[I, W, M, D, T]) findFollowing(
-	focusedTree *PlacedTree[I, W, M, D, T], focused *declaredElement[I, M, D, T], isBackwards bool,
+	focusedTree *PlacedTree[I, W, M, D, T], focused *declaredElement[I, M, D, T], isBackwards bool, keeper m.Maybe[I],
 ) m.Maybe[focusedElement[I]] {
 	type place struct {
 		treeIndex   int
@@ -248,7 +292,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findFollowing(
 			continue
 		}
 		for _, declared := range placed.Tree.drawnElements {
-			if !placed.isNavigable(declared) || declared.id == focused.id {
+			if !placed.isNavigable(declared, keeper) || declared.id == focused.id {
 				continue
 			}
 			candidate := place{index, declared.orderInTree}

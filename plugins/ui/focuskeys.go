@@ -11,7 +11,7 @@ import (
 // the writes to.
 type focusKeys struct {
 	// keys are those bound to each action, indexed by it.
-	keys      [NavigationPrevious + 1][]input.Key
+	keys      [NavigationDismiss + 1][]input.Key
 	moveStick Stick
 	gamepad   input.Gamepad
 }
@@ -20,11 +20,12 @@ type focusKeys struct {
 func newFocusKeys() *focusKeys {
 	return &focusKeys{
 		keys: [...][]input.Key{
-			NavigationUp:       {input.KeyGamepadDpadUp},
-			NavigationDown:     {input.KeyGamepadDpadDown},
-			NavigationLeft:     {input.KeyGamepadDpadLeft},
-			NavigationRight:    {input.KeyGamepadDpadRight},
-			NavigationPrevious: nil,
+			NavigationUp:      {input.KeyGamepadDpadUp},
+			NavigationDown:    {input.KeyGamepadDpadDown},
+			NavigationLeft:    {input.KeyGamepadDpadLeft},
+			NavigationRight:   {input.KeyGamepadDpadRight},
+			NavigationPress:   {input.KeyGamepadOK},
+			NavigationDismiss: {input.KeyGamepadCancel},
 		},
 		moveStick: StickLeft,
 	}

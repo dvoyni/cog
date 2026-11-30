@@ -22,6 +22,7 @@ type demoState struct {
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 	focus         focusState
+	dialogs       dialogsState
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
@@ -43,6 +44,9 @@ var screens = []screen{
 	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.focus.react(interactions)
+	}},
+	{name: "dialogs", declare: declareDialogs, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.dialogs.react(interactions)
 	}},
 }
 

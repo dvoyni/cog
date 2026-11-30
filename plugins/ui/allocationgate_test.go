@@ -29,8 +29,12 @@ const (
 // gateUndeclaredListID is the ID of a scroll area the gate moves and never declares.
 const gateUndeclaredListID gameID = 300
 
-// gateFocusedID is the ID of what focus moves to from the gate's button.
-const gateFocusedID gameID = 4
+// gateFocusedID is the ID of what focus moves to from the gate's button, and gateDialogID of
+// what keeps it inside, around both.
+const (
+	gateFocusedID gameID = 4
+	gateDialogID  gameID = 5
+)
 
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
@@ -90,12 +94,14 @@ func declareGateScreen(tree tree) {
 	tree.ScrollTo(scrollListID, m.Vec2{Y: 10})
 	tree.ScrollTo(gateUndeclaredListID, m.Vec2{Y: 10})
 	tree.ScrollIntoView(firstScrollRowID + 9)
-	tree.Add(100,
+	tree.Add(100, tree.Overlay(
 		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
-			Focusable().FocusUp(gateFocusedID),
+			FocusUp(gateFocusedID),
 		declarePanel(tree, red, 40, 20).ID(gateDraggedID).Right(0).Bottom(20).Draggable().Cursor(ui.CursorShapeMove),
 		declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0),
-	)
+		// With no ID it keeps nothing.
+		tree.NewElement().KeepFocusInside(),
+	).ID(gateDialogID).Fill().IgnoreHitTest().KeepFocusInside())
 	tree.Focus(gateButtonID)
 }
 
@@ -105,8 +111,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
+	h.ExpectReport(ui.ReportKindFocusKeeperWithoutID)
 	var rect m.Rect
-	var clickCount, dragCount, interactionCount, focusCount int
+	var clickCount, dragCount, interactionCount, focusCount, dismissCount int
 	var isTaken bool
 	var scrollPosition m.Vec2
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true},
@@ -137,6 +144,10 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
 			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
+			_, isDismissed := interactions.Has(gateDialogID, ui.InteractionDismiss, ui.ButtonNone)
+			if interactions.Clicked(gateFocusedID) && isDismissed {
+				dismissCount++
+			}
 			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
 				focusCount++
 			}
@@ -149,11 +160,16 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	button, _ := h.Rect(gateButtonID)
 	dragged, _ := h.Rect(gateDraggedID)
 	update := func() {
-		// Focus moves up, to the panel, with the stick pushed or let go of. Both holds are
+		// Focus moves up, to the panel, which is pressed and what is around it dismissed, with
+		// the stick pushed or let go of. Both holds are
 		// lost with the focus. Then the button is clicked, pressed again and held, and what is
 		// dragged is dragged.
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
+		for _, key := range [...]input.Key{input.KeyGamepadSouth, input.KeyGamepadEast} {
+			h.Gamepads().PressButton(slot, key)
+			h.Gamepads().ReleaseButton(slot, key)
+		}
 		push = 1 - push
 		h.Gamepads().MoveAxis(slot, input.GamepadAxisLeftX, push)
 		h.SetFocused(window, false)
@@ -171,11 +187,15 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	clickCount = 0
 	dragCount = 0
 	focusCount = 0
+	dismissCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
 	if focusCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
+	}
+	if dismissCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates told of the panel clicked and what is around it dismissed, want each of %d", dismissCount, gateMeasuredStepCount+1)
 	}
 	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || interactionCount == 0 || !isTaken {
 		t.Errorf("%d updates told of %d clicks and %d drags, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, isTaken)

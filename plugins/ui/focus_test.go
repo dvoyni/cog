@@ -409,7 +409,7 @@ func TestOneGamepadAloneDrivesUIWhereTheGameNamesOne(t *testing.T) {
 func TestBindingWhatCannotBeBoundPanics(t *testing.T) {
 	for name, bind := range map[string]func(keys ui.WriteFocusKeys){
 		"no action":       func(keys ui.WriteFocusKeys) { keys.SetKeys(0, input.KeyTab) },
-		"an action past":  func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationPrevious+1, input.KeyTab) },
+		"an action past":  func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationDismiss+1, input.KeyTab) },
 		"no key":          func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationNext, input.KeyUnknown) },
 		"a mouse button":  func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationNext, input.KeyMouse4) },
 		"no such a stick": func(keys ui.WriteFocusKeys) { keys.SetMoveStick(ui.StickRight + 1) },

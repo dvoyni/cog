@@ -20,6 +20,9 @@ type hold[I, W comparable] struct {
 	pressTime  time.Duration
 	// clickCount is how many clicks, each soon after the one before, a click of it makes.
 	clickCount int
+	// isByNavigation is whether the press is NavigationPress's, of what had focus, which has
+	// no pressPoint and cannot drag, and not the pointer's.
+	isByNavigation bool
 	// isDraggable is whether the target was draggable as it was pressed, isDragging
 	// whether the drag is on, and toldPoint where the pointer was, in the window's
 	// points, as the drag's movement was last told.

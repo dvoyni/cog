@@ -50,6 +50,12 @@ func (p *player) release(button ui.PointerButton, x, y float32) {
 	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventRelease, Window: p.window, Position: m.Vec2{X: x, Y: y}, Button: button})
 }
 
+// click presses button at (x, y) and releases it there, in one update.
+func (p *player) click(button ui.PointerButton, x, y float32) {
+	p.press(button, x, y)
+	p.release(button, x, y)
+}
+
 func (p *player) closeWindow() {
 	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventWindowClose, Window: p.window})
 }

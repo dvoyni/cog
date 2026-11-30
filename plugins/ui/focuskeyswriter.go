@@ -13,7 +13,7 @@ type focusKeysWriter struct{ *focusKeys }
 
 // SetKeys binds keys to action, in place of those bound to it.
 func (w focusKeysWriter) SetKeys(action NavigationAction, keys ...input.Key) {
-	if action < NavigationUp || action > NavigationPrevious {
+	if action < NavigationUp || action > NavigationDismiss {
 		panic(fmt.Sprintf("ui: keys were bound to navigation action %d, which is none", action))
 	}
 	for _, key := range keys {
