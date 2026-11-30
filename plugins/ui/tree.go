@@ -23,7 +23,7 @@ import (
 //
 // A task that takes a tree locks, all for read, ui's own state, which is written only
 // as ui opens the trees and lays them out, platform's WindowManager, and what
-// render.Inventory does. Its tree is for one job at a time, so a task scheduled twice
+// canvas.Assets does. Its tree is for one job at a time, so a task scheduled twice
 // in an update orders its jobs. It is valid only while the task's job runs.
 //
 // Roots are added, and the camera set, from DeclareEvent's Ready until ui lays out,
@@ -33,6 +33,7 @@ type Tree[ID comparable] struct {
 	declaring kernel.Read[*declaringState[ID]]
 	manager   kernel.Read[*platform.WindowManager]
 	inventory render.Inventory
+	assets    canvas.Assets
 	declarer  *declarer[ID]
 }
 
@@ -44,6 +45,7 @@ func (Tree[ID]) Declare(access *kernel.Access) Tree[ID] {
 		declaring: declaring,
 		manager:   access.Read[*platform.WindowManager](),
 		inventory: render.Inventory{}.Declare(access),
+		assets:    canvas.Assets{}.Declare(access),
 		declarer:  declaring.Get().addDeclarer(),
 	}
 }
@@ -101,6 +103,24 @@ func (t Tree[ID]) ColorPanel(params ColorParams) Element[ID] {
 	return t.Visual(Color(params))
 }
 
+// Image declares an element that shows a picture in its content box and keeps the
+// picture's shape, as Element.PreserveAspectRatio does.
+func (t Tree[ID]) Image(params SpriteParams) Element[ID] {
+	return t.Visual(Sprite(params)).PreserveAspectRatio()
+}
+
+// Image9Sliced declares an element that shows a picture cut into nine over its whole box,
+// keeping the corners at their size.
+func (t Tree[ID]) Image9Sliced(params Sprite9SlicedParams) Element[ID] {
+	return t.Visual(Sprite9Sliced(params))
+}
+
+// Image9SliceTiled declares an element that shows nine pictures over its whole box, those
+// of the sides and the middle repeated.
+func (t Tree[ID]) Image9SliceTiled(params Sprite9SliceTiledParams) Element[ID] {
+	return t.Visual(Sprite9SliceTiled(params))
+}
+
 // Add adds roots on layer, a canvas layer, from which Element.Layer counts. Each is
 // placed on the screen of the tree's camera, as an overlay places a child. A root
 // takes its one place, as a child does, and the zero Element is an empty one.
@@ -148,7 +168,7 @@ func (t Tree[ID]) SetCamera(camera canvas.Camera) {
 // the tree was given before the call, or else the default camera's, and between
 // updates by those the tree was last laid out by. The zero Element measures nothing.
 func (t Tree[ID]) Measure(element Element[ID], available m.Vec2) m.Vec2 {
-	return t.declarer.elements.Measure(element, available, Measurer{})
+	return t.declarer.elements.Measure(element, available, Measurer{assets: t.assets})
 }
 
 // checkDeclaring answers whether an update is declaring, reporting once for the tree

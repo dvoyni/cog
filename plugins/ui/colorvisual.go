@@ -18,7 +18,8 @@ type ColorParams struct {
 //
 //	tree.Vertical(children...).Visual(ui.Color(ui.ColorParams{Color: dark}))
 //
-// It covers the element's whole box, its padding too, and gives it no size.
+// It covers the element's whole box, its padding too, with the element's Material, and
+// gives it no size.
 func Color(params ColorParams) (Visual[ColorParams], ColorParams) {
 	return colorVisual{}, params
 }
@@ -31,5 +32,5 @@ func (colorVisual) DefaultSize(Measurer, ColorParams) m.Vec2 { return m.Vec2{} }
 
 // Draw fills the element's box.
 func (colorVisual) Draw(list canvas.CommandList, element DrawnElement, params ColorParams) {
-	list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: element.Box, Tint: cmp.Or(params.Color, m.White)})
+	list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: element.Box, Tint: cmp.Or(params.Color, m.White), Material: element.Material})
 }

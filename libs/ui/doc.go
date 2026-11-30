@@ -23,7 +23,7 @@
 //	).Width(300).Padding(8).GapY(4))
 //	tree.LayOut(m.Rect{Width: 800, Height: 600}, measurer)
 //	rect, found := tree.Rect(closeID) // {X: 268, Y: 8, Width: 24, Height: 24}
-//	tree.Draw(func(element ui.DrawnElement[Material]) (*Drawer, bool) {
+//	tree.Draw(measurer, func(element ui.DrawnElement[*Measurer, Material]) (*Drawer, bool) {
 //		return drawer.On(element.Layer, element.Clip), true
 //	})
 //
@@ -101,10 +101,13 @@
 // AspectRatio the caller's. Measure answers an element's size with all that
 // counted, before it is added anywhere.
 //
+// Material says what pictures and fills are painted by in an element and everything
+// inside it, and TextMaterial what text is: the visuals are handed them as they draw.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Declaring, laying out and drawing an unchanged screen allocates nothing.
 //
-// So far there is no input, and a visual is given no material and no state: the
+// So far there is no input, and a visual is given no state: the
 // rest of the design is not built.
 package ui

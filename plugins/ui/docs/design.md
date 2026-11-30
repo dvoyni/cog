@@ -27,8 +27,10 @@ and lets a grid with neither choose its shape, from
 all of it checked over random trees and benchmarked, from
 [ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016).
 [`plugins/ui`](../README.md) declares them on the kernel, draws them and runs them in a
-test, with colour panels as its one visual, from
-[ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017):
+test, from
+[ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017),
+with colour panels, images, nine-slices and materials as its visuals so far, from
+[ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018):
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -379,8 +381,8 @@ leaving it after them.
 - A visual is stateless, takes typed params and needs no registration: `Visual(visual, params)`, on the tree to make an element and on an element to set its own.
 - **Required:** `DefaultSize` and `Draw`. **Optional:** `MinimumSize` (zero if absent), `HeightForWidth` (wrapping text needs it) and `Baseline`, told the width as well as the height.
 - An optional method whose parameters or results differ is not that method: the visual is measured without it, so a game asserts the interface where it declares the visual.
-- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials, all but the list in one `DrawnElement`, so that one more thing told changes no visual.
-- **The library's `Draw`** goes through the elements with a visual in drawing order, and asks its caller for what each draws with, given the same `DrawnElement`, with its layer and clip, or to draw nothing of it. An element cut to nothing is not asked about.
+- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state, both materials and what it measures with, as v1's was, all but the list in one `DrawnElement`, so that one more thing told changes no visual. A picture's fit and a tiled nine-slice's insets need an image's size as they are drawn, and one a state shows need not be of the size the element was laid out by.
+- **The library's `Draw`** is given the measuring object, as `LayOut` is, goes through the elements with a visual in drawing order, and asks its caller for what each draws with, given the same `DrawnElement`, with its layer and clip, or to draw nothing of it. An element cut to nothing is not asked about.
 - The narrowed list's layer and order win over an entry's own, so a visual draws in the order of its calls and cannot jump above other elements: for that it uses a child element with its own `Layer`. An entry's own clip narrows the element's further.
 - An element's size is its visual's or its children's, whichever is larger, plus padding, so the visual's three size calls speak of the content box.
 - **Labels and images draw in the content box;** nine-slices and colour panels cover the whole box, being backgrounds. A game's own visual is given both and chooses.
@@ -390,15 +392,15 @@ leaving it after them.
 `ColorPanel`, with params of v1's names.
 
 - Pictures are canvas images made once, not paths. A missing one measures zero, and canvas reports it.
-- `Image` keeps `Scale`, `Fit`, `Rotation`, `FlipX`, `Tint` and `Filter`, and takes a sheet frame number. v1's pixel `Frame`, and a nine-slice's insets and hollow centre, are options of the image.
-- `Image9SliceTiled` keeps its nine images and its insets, each edge repeating along its side and stretching across.
+- `Image` keeps `Scale`, `Fit`, `Rotation`, `FlipX`, `Tint` and `Filter`, and takes a sheet frame number. A scale of zero or less is 1. A picture is placed by its box whatever its image's pivot, which canvas's `Assets.ImagePivot` answers. v1's pixel `Frame`, and a nine-slice's insets and hollow centre, are options of the image.
+- `Image9SliceTiled` keeps its nine images and its insets, each edge repeating along its side and stretching across. Insets that meet past the box shrink in their ratio, as canvas's sliced corners do, where v1 kept the leading one.
 - `ColorPanel` with no colour is white.
-- **Minimum:** zero for an image and a colour panel; its corners for a nine-slice.
+- **Minimum:** zero for an image and a colour panel; its corners for a nine-slice, which are no larger than its picture.
 - **Label** keeps `WordWrapping`, off by default. A `MaxWidth` on it or around it replaces `WrapWidth`. A wrapping label's minimum is its longest word, a non-wrapping one's its whole line. It carries all of canvas's text: markup, spans, font set and size, language, line height, tracking, colour, alignment, filter and the outline or shadow profile. A size of zero is canvas's default. Icons are canvas's registered names. The block is centred vertically, and start and end follow the paragraph's direction.
 
 **Materials and tint.** `Material` (images and fills) and `TextMaterial` (labels)
-are inherited down the tree. A replacement `TextMaterial` has to take canvas's
-profile argument. Tint is canvas's multiply, zero leaving the art as painted.
+are inherited down the tree, the zero one set on an element being canvas's default
+again. A replacement `TextMaterial` has to take canvas's profile argument. Tint is canvas's multiply, zero leaving the art as painted.
 
 **Visual states.** `Disabled`, `Active`, `Hovered`, `Pressed`, `Focused`,
 `Editing` and the game's own from `VisualUserDefinedBase`. A child is also in

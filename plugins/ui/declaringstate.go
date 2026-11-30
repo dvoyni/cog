@@ -47,16 +47,16 @@ func (s *declaringState[ID]) open(manager *platform.WindowManager) {
 }
 
 // layOut closes the trees to declaring, lays each out on the screen its camera shows,
-// and then exchanges them all, and their cameras, with those in drawing, emptied for
+// measured with measurer, and then exchanges them all, and their cameras, with those in drawing, emptied for
 // what is declared next. Where a layout panics, what is drawn stays as it was.
-func (s *declaringState[ID]) layOut(drawing *drawingState[ID], manager *platform.WindowManager, inventory render.Inventory) {
+func (s *declaringState[ID]) layOut(drawing *drawingState[ID], manager *platform.WindowManager, inventory render.Inventory, measurer Measurer) {
 	s.isDeclaring = false
 	s.cameras = append(s.cameras[:0], drawnCamera{camera: defaultCamera, view: findScreenView(defaultCamera, manager, inventory)})
 	for _, declarer := range s.declarers {
 		declarer.cameraIndex = s.findCamera(declarer, manager, inventory)
 		view := s.cameras[declarer.cameraIndex].view
 		declarer.setPixels(view)
-		declarer.elements.LayOut(view.screen, Measurer{})
+		declarer.elements.LayOut(view.screen, measurer)
 	}
 	for index, declarer := range s.declarers {
 		if index == len(drawing.trees) {

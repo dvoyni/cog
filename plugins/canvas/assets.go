@@ -154,6 +154,17 @@ func (a Assets) ImageSlice(image Image) Insets {
 	return Insets{Left: max(insets.Left, 0), Top: max(insets.Top, 0), Right: max(insets.Right, 0), Bottom: max(insets.Bottom, 0)}
 }
 
+// ImagePivot answers image's pivot, its ImageOptions.Pivot, the point its
+// entries are placed about, so a caller placing an image by a rectangle,
+// whatever its pivot, moves its transform by it. It reads no file: an image
+// given no Pivot, the zero Image among them, answers PivotCenter.
+func (a Assets) ImagePivot(image Image) Pivot {
+	if image == (Image{}) {
+		return PivotCenter
+	}
+	return imageNames.findKey(image).options.Pivot
+}
+
 // MakeMaterial makes a 2D material of descriptor and answers it: canvas
 // acquires its shader and makes the render materials underneath, which its
 // user never holds, one of its vertex stage and one of canvas's mesh vertex

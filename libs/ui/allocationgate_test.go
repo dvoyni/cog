@@ -93,7 +93,7 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(32).Width(10).Height(10),
 		tree.NewElement().ID(33).Width(10).Height(10),
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
-	tree.Add(1003, declareGateVisuals(tree))
+	tree.Add(1003, declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}))
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
 }
@@ -309,7 +309,7 @@ func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testin
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
 				drawnCount := 0
-				tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) {
+				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
 					drawnCount++
 					return drawer{}, true
 				})

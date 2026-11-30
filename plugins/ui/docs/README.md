@@ -15,6 +15,8 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Layers](#layers)
 - [Cameras](#cameras)
 - [Visuals](#visuals)
+- [Pictures](#pictures)
+- [Materials](#materials)
 - [Where an element is](#where-an-element-is)
 - [Reports](#reports)
 - [Testing with uitest](#testing-with-uitest)
@@ -300,7 +302,7 @@ func (healthVisual) DefaultSize(ui.Measurer, healthParams) m.Vec2 { return m.Vec
 func (healthVisual) Draw(list canvas.CommandList, element ui.DrawnElement, params healthParams) {
 	filled := element.ContentBox
 	filled.Width *= params.share
-	list.DrawShape(canvas.Shape{Rect: filled, Tint: params.color})
+	list.DrawShape(canvas.Shape{Rect: filled, Tint: params.color, Material: element.Material})
 }
 
 func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
@@ -310,7 +312,65 @@ func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
 
 The command list is narrowed to the element: what is drawn takes the element's layer and
 clip, in the order of the calls, whatever layer and order an entry gives. An entry's own
-clip cuts it further. libs/ui's `Visual` says which methods one may have beside these.
+clip cuts it further. A visual asks the `Measurer` it is given, and its
+`DrawnElement`'s as it draws, for an image's size, slice insets and pivot. libs/ui's
+`Visual` says which methods one may have beside these.
+
+## Pictures
+
+A picture is a `canvas.Image`, made once. Its element asks for its size in texels, one to
+a unit, times `Scale`. `tree.Image` makes an element that is one and keeps its shape, and
+draws it inside the element's padding:
+
+```go
+var (
+	portrait = canvas.ImageFromFile("ui/portrait.png")
+	dice     = canvas.ImageFromFile("ui/dice.png", canvas.ImageOptions{Sheet: canvas.Grid{Columns: 6}})
+	panel    = canvas.ImageFromFile("ui/panel.png", canvas.ImageOptions{Slice: canvas.Insets{Left: 12, Top: 12, Right: 12, Bottom: 12}})
+)
+
+func declareHero(tree ui.Tree[GameID], roll uint32, isDead bool) ui.Element[GameID] {
+	params := ui.SpriteParams{Image: portrait, Fit: ui.SpriteCover}
+	if isDead {
+		params.Tint = m.Color{R: 0.3, G: 0.3, B: 0.3, A: 1}
+	}
+	return tree.Horizontal(
+		tree.Image(params).Width(64).Height(64),
+		// A frame of a sheet, its texels sharp.
+		tree.Image(ui.SpriteParams{Image: dice, Frame: roll, Scale: 2, Filter: canvas.FilterNearest}),
+	).Padding(16).GapX(8).Visual(ui.Sprite9Sliced(ui.Sprite9SlicedParams{Image: panel}))
+}
+```
+
+- `Fit` says how a picture lies in a box of another shape: stretched over it, all of it
+  shown, or the box covered and the rest cut off. `Rotation` and `FlipX` turn and mirror
+  it there, changing no size. The image's own pivot moves nothing.
+- The tint multiplies, and no tint leaves the picture as painted.
+- A nine-slice is cut by its image's `Slice`, and `SliceHollow` leaves its centre empty.
+  It covers the whole box, as a colour panel does, asks for the size of its corners, and
+  is not shrunk below it.
+- `tree.Image9SliceTiled` is made of nine pictures, each side's repeated along it. A
+  side's image wraps along that axis, or its tiles show seams. Its insets are its corner
+  pictures' sizes where `Insets` says nothing.
+- A missing file measures zero, and canvas reports it once.
+
+## Materials
+
+`Material` on an element sets the canvas 2D material that pictures and fills are drawn
+with, in it and in everything inside it, and `TextMaterial` what text is:
+
+```go
+func declareFaded(tree ui.Tree[GameID], faded canvas.Material, content ui.Element[GameID]) ui.Element[GameID] {
+	return tree.Overlay(content).Material(faded)
+}
+```
+
+An element inside with one of its own draws with that, and the zero `canvas.Material` is
+canvas's default again. A floating element takes its anchor's. What a material takes as
+parameters is set on the material, through canvas: a material argument is not inherited,
+so one that takes an argument is given its zero value.
+
+A game's own visual puts them on its entries, from its `DrawnElement`.
 
 ## Where an element is
 

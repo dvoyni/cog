@@ -20,6 +20,8 @@ and [libs/m](../m).
   registration says what size its look asks for, and may say how small it can
   be, how tall it is at a width, as wrapped text, and where its baseline lies. It
   draws itself, told its element's box and content box.
+- **Materials** for pictures and fills, and for text, set on an element and covering what
+  is inside it.
 - **Aspect ratios.** The visual's or the author's ratio of width to height fills
   the axis nothing else sizes.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
@@ -74,7 +76,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio`,
-  `AspectRatio`, `Layout` and `Wrap`.
+  `AspectRatio`, `Layout`, `Wrap`, `Material` and `TextMaterial`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.

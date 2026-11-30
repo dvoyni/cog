@@ -28,9 +28,11 @@ type Visual[M, D, T, P any] interface {
 	// label's whole line, an image's own size.
 	DefaultSize(measurer M, params P) m.Vec2
 	// Draw draws what element shows with params, into drawing, which Tree.Draw was
-	// answered for the element, its layer and clip already in force. It is called every time the tree is drawn, so what
-	// params point to is read then.
-	Draw(drawing D, element DrawnElement[T], params P)
+	// answered for the element, its layer and clip already in force. It is called every
+	// time the tree is drawn, so what params point to is read then. It paints by
+	// element's Material, and text by its TextMaterial, so that those set around the
+	// element hold.
+	Draw(drawing D, element DrawnElement[M, T], params P)
 }
 
 // MinimumSizeVisual is a Visual with a size it cannot be shrunk below, such as a

@@ -34,6 +34,14 @@
 // ui's layers must not be in canvas.Config.RegroupedLayers, which would draw elements
 // out of their order.
 //
+// Image, Image9Sliced, Image9SliceTiled and ColorPanel declare elements that show
+// something, and Element.Material and TextMaterial say what everything inside an element
+// is painted by:
+//
+//	tree.Vertical(
+//		tree.Image(ui.SpriteParams{Image: portrait, Fit: ui.SpriteCover}).Width(64).Height(64),
+//	).Padding(12).Visual(ui.Sprite9Sliced(ui.Sprite9SlicedParams{Image: panel})).Material(faded)
+//
 // Interactions answers where an element with an ID is. A mistake the caller can check
 // panics, and one found while running is a Report, logged once.
 //
