@@ -129,6 +129,11 @@
 // around it that has an ID. A container that covers the screen takes it from everything
 // beneath, unless it ignores hit tests.
 //
+// A Draggable element held is dragged once the pointer has moved far enough, and told of in
+// every update until it is released. A hold that ends with no release, as where its window
+// loses the focus, ends with InteractionCancel. Cursor gives the pointer a shape over an
+// element and what is inside it, which FindCursorShape answers of trees just laid out.
+//
 // Each window has one focus, which the caller asks for and a player's navigation moves over
 // the laid-out rectangles, among the elements that are Focusable. Laying out only reads an
 // Interface: where that leaves focus is taken as the trees are exchanged.
@@ -143,6 +148,6 @@
 //
 //	log.Print(tree.Inspect(nil))
 //
-// So far the pointer is pressed and released and focus is moved: the rest of the design is
-// not built.
+// So far the pointer presses, clicks and drags and focus is moved: the rest of the design
+// is not built.
 package ui

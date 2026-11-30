@@ -1696,6 +1696,8 @@ func TestAMissingTextureIsReportedOnceAndTheQuadStillDraws(t *testing.T) {
 
 `OpenWindow(size)` opens a headless window for a plugin that draws into one
 it is given, and returns once gfx has made its surface.
+`SetFocused(window, focused)` gives it the focus or takes it away, as the next
+pump reports.
 `LengthenNextAcquire(d)` makes the next acquire take `d` longer by the
 clock, for a test of `AcquireWait`, and `LengthenNext(stopwatch, d)` does
 so for the next measurement of any stopwatch a plugin made from metronome's

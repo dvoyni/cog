@@ -129,6 +129,75 @@ func TestAClickByIDIsToldOfInTheNextStepsUpdate(t *testing.T) {
 	}
 }
 
+// declareDragged declares what is dragged and, 100 to its right, what it is dropped on, both
+// 20 by 10.
+func declareDragged(tree ui.Tree[itemID]) {
+	tree.Add(0, tree.ColorPanel(ui.ColorParams{}).ID(itemID{"dragged"}).Width(20).Height(10).Draggable().Cursor(ui.CursorShapeMove))
+	tree.Add(0, tree.ColorPanel(ui.ColorParams{}).ID(itemID{"slot"}).Left(100).Width(20).Height(10))
+}
+
+func TestADragByIDIsOnUntilDropped(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	window := h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(declareDragged)
+	h.Step()
+	h.Drag(itemID{"dragged"}, platform.Point{X: 10, Y: 20})
+	h.Step()
+	if shape := h.CursorShape(window); shape != platform.CursorShapeMove {
+		t.Errorf("while it is dragged the cursor's shape is %d", shape)
+	}
+	h.Step()
+	h.Drop()
+	h.Step()
+	if shape := h.CursorShape(window); shape != platform.CursorShapeDefault {
+		t.Errorf("once dropped beside it the cursor's shape is %d", shape)
+	}
+	h.DragOnto(itemID{"dragged"}, itemID{"slot"})
+	h.Step()
+	h.Drop()
+	h.Step()
+
+	var kinds []ui.InteractionKind
+	for _, interaction := range slices.Concat(h.Interactions()...) {
+		kinds = append(kinds, interaction.Kind)
+	}
+	want := []ui.InteractionKind{
+		ui.InteractionDown, ui.InteractionDragStart, ui.InteractionDrag, ui.InteractionDrag, ui.InteractionDragEnd, ui.InteractionUp,
+		ui.InteractionDown, ui.InteractionDragStart, ui.InteractionDrag, ui.InteractionDragEnd, ui.InteractionUp,
+	}
+	if !slices.Equal(kinds, want) {
+		t.Errorf("the drags are told of as %v, want %v", kinds, want)
+	}
+	first := h.Interactions()[1][2]
+	last := h.Interactions()[5][0]
+	if first.Position != (m.Vec2{X: 20, Y: 25}) || last.Position != (m.Vec2{X: 110, Y: 5}) || last.DropTarget != m.Some(itemID{"slot"}) {
+		t.Errorf("the first drag is told of as %+v, and the second's end as %+v", first, last)
+	}
+}
+
+func TestTheFocusIsTakenAwayForTheWindowAndTheKeysAlike(t *testing.T) {
+	var isHeld bool
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil, reactingPlugin{react: func(state *input.State) { isHeld = state.IsHeld(input.KeyMouseLeft) }})
+	window := h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(declareDragged)
+	h.Step()
+	h.Drag(itemID{"dragged"}, platform.Point{})
+	h.Step()
+	if !isHeld {
+		t.Fatal("the button is not held")
+	}
+
+	h.SetFocused(window, false)
+	h.Step()
+
+	told := h.Interactions()[2]
+	if isHeld || len(told) != 1 || told[0].Kind != ui.InteractionCancel {
+		t.Errorf("without the focus the button is held: %v, told of %+v", isHeld, told)
+	}
+}
+
 // A click on an element through a camera of another scale lands at its middle too, and one
 // on a disabled element reaches it.
 func TestAClickByIDGoesWhereItsCameraShowsTheElementAndToADisabledOne(t *testing.T) {
@@ -214,25 +283,82 @@ func (f *failingTB) Fatalf(string, ...any) {
 	runtime.Goexit()
 }
 
-func TestAClickByIDThatWouldGoAstrayFailsTheTestAndDoesNothing(t *testing.T) {
-	h := NewHarness[itemID](t)
-	h.Spawn(nil, nil, nil)
-	h.OpenWindow(platform.Size{Width: 320, Height: 240})
-	h.Step()
+func (f *failingTB) Fatal(...any) {
+	f.isFailed = true
+	runtime.Goexit()
+}
+
+// failsTest answers whether do fails the test h runs under, which goes on all the same.
+func failsTest(h *Harness[itemID], do func()) bool {
+	t := h.t
 	failing := &failingTB{TB: t}
 	h.t = failing
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		h.Click(itemID{"nothing"})
+		do()
 	}()
 	<-done
 	h.t = t
+	return failing.isFailed
+}
 
+// declaringPlugin is a test's plugin with a tree of its own, which declare declares in.
+type declaringPlugin struct {
+	declare func(tree ui.Tree[itemID])
+}
+
+func (declaringPlugin) Name() kernel.PluginName { return "declaring" }
+
+func (declaringPlugin) Dependencies() []kernel.PluginName { return []kernel.PluginName{ui.PluginName} }
+
+func (p declaringPlugin) Init(configurator *kernel.Configurator, _ any) error {
+	declare := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[itemID]) kernel.NoResult {
+		p.declare(tree)
+		return kernel.NoResult{}
+	})
+	configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+		return event, ex.Join(in, ex.Schedule(declare, kernel.NoArg{}, event.Ready).Handle())
+	})
+	return nil
+}
+
+func (declaringPlugin) Start(*kernel.Kernel) error { return nil }
+
+func (declaringPlugin) Stop(*kernel.Kernel) error { return nil }
+
+func (declaringPlugin) Destroy() error { return nil }
+
+func TestWhatThePlayerDoesByIDThatWouldGoAstrayFailsTheTestAndDoesNothing(t *testing.T) {
+	var other platform.Window
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil, declaringPlugin{declare: func(tree ui.Tree[itemID]) {
+		tree.SetCamera(canvas.Camera{Window: other})
+		tree.Add(1, tree.NewElement().ID(itemID{"elsewhere"}).Fill())
+	}})
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	other = h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(func(tree ui.Tree[itemID]) {
+		tree.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(0)})
+		declareDragged(tree)
+	})
 	h.Step()
+	for name, do := range map[string]func(){
+		"a click":                    func() { h.Click(itemID{"nothing"}) },
+		"a drag":                     func() { h.Drag(itemID{"nothing"}, platform.Point{X: 10}) },
+		"a drag onto nothing":        func() { h.DragOnto(itemID{"dragged"}, itemID{"nothing"}) },
+		"a drag of nothing":          func() { h.DragOnto(itemID{"nothing"}, itemID{"slot"}) },
+		"a drag onto another window": func() { h.DragOnto(itemID{"dragged"}, itemID{"elsewhere"}) },
+		"a drop":                     func() { h.Drop() },
+	} {
+		isFailed := failsTest(h, do)
 
-	if !failing.isFailed || len(h.Interactions()[1]) != 0 {
-		t.Errorf("the click failed the test: %v, and was told of as %v", failing.isFailed, h.Interactions()[1])
+		h.Step()
+
+		updates := h.Interactions()
+		if told := updates[len(updates)-1]; !isFailed || len(told) != 0 {
+			t.Errorf("%s failed the test: %v, and was told of as %v", name, isFailed, told)
+		}
 	}
 }
 
@@ -275,3 +401,53 @@ func (reactingPlugin) Start(*kernel.Kernel) error { return nil }
 func (reactingPlugin) Stop(*kernel.Kernel) error { return nil }
 
 func (reactingPlugin) Destroy() error { return nil }
+
+func TestEachStepsFrameIsInspectedAndRectReadsTheLast(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	declareCount := 0
+	h.Declare(func(tree ui.Tree[itemID]) {
+		declareCount++
+		tree.Add(0,
+			tree.Grid(tree.NewElement(), tree.NewElement().ID(itemID{"panel"})).Columns(1).Rows(1),
+			tree.ColorPanel(ui.ColorParams{}).ID(itemID{"panel"}).Width(float32(10*declareCount)).Height(5),
+			tree.ColorPanel(ui.ColorParams{}).ID(itemID{"panel"}).Width(50),
+		)
+	})
+
+	h.Step()
+	h.Step()
+
+	inspections := h.Inspections()
+	frames := h.Frames()
+	if len(inspections) != 2 || len(frames) != 2 {
+		t.Fatalf("two steps inspected %d frames in ui's words and %d in canvas's", len(inspections), len(frames))
+	}
+	for index, inspection := range inspections {
+		if inspection.Beat != frames[index].Beat || inspection.Canvas.Beat != frames[index].Beat {
+			t.Errorf("step %d inspected frame %+v, with canvas's of %+v, want %+v", index, inspection.Beat, inspection.Canvas.Beat, frames[index].Beat)
+		}
+	}
+	// The first of the ID that was laid out: the one before has no cell.
+	if rect, found := h.Rect(itemID{"panel"}); !found || rect != (m.Rect{Width: 20, Height: 5}) {
+		t.Errorf("the panel lies at %+v, found %v, want the second update's", rect, found)
+	}
+}
+
+func TestAfterRecordNothingNoFrameIsInspectedAndRectStillAnswers(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.RecordNothing()
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(func(tree ui.Tree[itemID]) { tree.Add(0, tree.NewElement().ID(itemID{"panel"}).Width(10).Height(5)) })
+
+	h.Step()
+
+	if inspections := h.Inspections(); len(inspections) != 0 {
+		t.Errorf("%d frames were inspected, want none", len(inspections))
+	}
+	if rect, found := h.Rect(itemID{"panel"}); !found || rect != (m.Rect{Width: 10, Height: 5}) {
+		t.Errorf("the panel lies at %+v, found %v", rect, found)
+	}
+}

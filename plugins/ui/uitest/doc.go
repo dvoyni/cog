@@ -15,13 +15,16 @@
 //	rect, found := h.Rect(panelID)
 //
 // Each Step runs one update, the screen declared and laid out, and draws one frame.
-// Rect answers where an element was laid out, and the embedded canvastest harness's
+// Inspections answers each frame in ui's words, what layout made of every element, Rect
+// where an element was laid out, from them, and the embedded canvastest harness's
 // Frames what each frame drew, in canvas's words.
 //
 // What the player does waits for the next Step's update. Click clicks an element by its
 // ID, and fails the test where something else would get the click; KeyboardMouse is the
-// rest of what a keyboard and a mouse do, and Gamepads what gamepads do. Focused answers
-// what has focus, and Interactions what each update's game was told:
+// rest of what a keyboard and a mouse do, and Gamepads what gamepads do. Drag and DragOnto
+// drag one, until Drop, and SetFocused takes the window's focus away. Interactions answers
+// what each update's game was told, Focused what has focus, and CursorShape the cursor's
+// shape:
 //
 //	h.Click(closeID)
 //	h.Step()

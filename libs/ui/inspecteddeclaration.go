@@ -69,6 +69,8 @@ type InspectedDeclaration[I comparable, T any] struct {
 	Material     m.Maybe[T]
 	TextMaterial m.Maybe[T]
 
+	Cursor m.Maybe[CursorShape]
+
 	Wrap                bool
 	IgnoreVisualSize    bool
 	IgnoreChildrenSize  bool
@@ -79,6 +81,7 @@ type InspectedDeclaration[I comparable, T any] struct {
 	StayOnScreen        bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
+	Draggable  bool
 
 	Focusable  bool
 	FocusUp    m.Maybe[I]
@@ -135,6 +138,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		Material:     makeMaybe(declared.material, declared.setsMaterial),
 		TextMaterial: makeMaybe(declared.textMaterial, declared.setsTextMaterial),
 
+		Cursor: declared.cursor,
+
 		Wrap:                declared.wraps,
 		IgnoreVisualSize:    declared.ignoresVisualSize,
 		IgnoreChildrenSize:  declared.ignoresChildrenSize,
@@ -144,6 +149,7 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		IgnoreHitTest:       declared.ignoresHitTest,
 		StayOnScreen:        declared.staysOnScreen,
 		IsFloating:          declared.isFloating,
+		Draggable:           declared.isDraggable,
 
 		Focusable: declared.isFocusable,
 	}
@@ -201,10 +207,10 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addValue("ShrinkY", declaration.ShrinkY)
 	calls.addValue("AspectRatio", declaration.AspectRatio)
 
-	calls.addAlignment("AlignX", declaration.AlignX)
-	calls.addAlignment("AlignY", declaration.AlignY)
-	calls.addAlignment("ChildrenAlignmentX", declaration.ChildrenAlignmentX)
-	calls.addAlignment("ChildrenAlignmentY", declaration.ChildrenAlignmentY)
+	calls.addDescribed("AlignX", declaration.AlignX)
+	calls.addDescribed("AlignY", declaration.AlignY)
+	calls.addDescribed("ChildrenAlignmentX", declaration.ChildrenAlignmentX)
+	calls.addDescribed("ChildrenAlignmentY", declaration.ChildrenAlignmentY)
 
 	calls.addValue("Columns", declaration.Columns)
 	calls.addValue("Rows", declaration.Rows)
@@ -216,6 +222,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addValue("Material", declaration.Material)
 	calls.addValue("TextMaterial", declaration.TextMaterial)
 
+	calls.addDescribed("Cursor", declaration.Cursor)
+
 	calls.addFlag("Wrap", declaration.Wrap)
 	calls.addFlag("IgnoreVisualSize", declaration.IgnoreVisualSize)
 	calls.addFlag("IgnoreChildrenSize", declaration.IgnoreChildrenSize)
@@ -225,6 +233,7 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addFlag("IgnoreHitTest", declaration.IgnoreHitTest)
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
 	calls.addFlag("WithFloating", declaration.IsFloating)
+	calls.addFlag("Draggable", declaration.Draggable)
 
 	calls.addFlag("Focusable", declaration.Focusable)
 	calls.addID("FocusUp", declaration.FocusUp)

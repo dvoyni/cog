@@ -32,11 +32,15 @@ and writes a laid-out tree down, from
 test, with colour panels, from
 [ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017),
 labels, from
-[ui: labels](https://github.com/dvoyni/cog/issues/1019), and images, nine-slices and
+[ui: labels](https://github.com/dvoyni/cog/issues/1019), images, nine-slices and
 materials, from
 [ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018),
+inspections of a drawn frame, from
+[ui: inspecting a drawn frame beside canvas's](https://github.com/dvoyni/cog/issues/1039),
 and tells the game what is pressed and clicked, from
 [ui: pressing and clicking, and the button](https://github.com/dvoyni/cog/issues/1021),
+what is dragged and double-clicked, with the cursor's shape, from
+[ui: drag, lost holds, double-click and the cursor's shape](https://github.com/dvoyni/cog/issues/1023),
 and moves focus by gamepad, from
 [ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029):
 of its resources, calls and `Config` fields it has those named in its README;
@@ -210,7 +214,7 @@ One handler on metronome's `UpdateEvent`, in turn:
 
 - **Both events carry `Ready`,** as `canvas.FrameEvent` does: for `ui.ReactEvent` the job that applied input, for `ui.DeclareEvent` the job that everything joined to the first has ended by. A handler schedules its tasks after `Ready` and returns `ex.Join(in, own)`, with no ordering among the handlers, so declarers run beside each other. What is not joined is not waited for: a root added once layout has begun is reported.
 - `canvas.FrameEvent` draws the last tree laid out, however many frames pass before the next update.
-- **What the locks keep apart:** a task with a tree locks what is being declared for read, and the jobs that open the trees and lay them out for write, so no tree is laid out while its job runs. `ui.Interactions` holds what is drawn and what lasts between updates, and drawing reads it as the game does. What applies input locks it for write, and so does a job after layout that exchanges the trees laid out with those drawn, for the exchange alone. Layout reads it, and leaves what it changes of it for the exchange, so one that panics changes nothing: declaring, laying out and drawing never wait for each other.
+- **What the locks keep apart:** a task with a tree locks what is being declared for read, and the jobs that open the trees and lay them out for write, so no tree is laid out while its job runs. `ui.Interactions` holds what is drawn and what lasts between updates, and drawing reads it as the game does. What applies input locks it for write, and so does a job after layout that exchanges the trees laid out with those drawn, for the exchange alone. Layout reads it, and leaves what it changes of it for the exchange, so one that panics changes nothing: declaring, laying out and drawing never wait for each other. The update's last job sets the cursors' shapes, with platform's `WindowManager` locked for write for that alone, so that a shape set by a game while the update ran does not show over ui's.
 - ui collects input's events as they arrive and takes them all at its next update, so none is lost.
 - ui keeps two sets of elements: the one being declared and the one being drawn.
 - Params are read at every drawn frame, so nothing they point to may be changed in place until the next tree replaces them. ui copies nothing behind a pointer.
@@ -429,7 +433,7 @@ Settled after a review of the design, before
 [ui: pressing and clicking](https://github.com/dvoyni/cog/issues/1021).
 
 - **`libs/ui`'s `Interface`** keeps what lasts between updates: hover, holds, the focus of each window, scroll positions, carets and selections. It is given the trees laid out, in drawing order, each with its window, where it lies in window points and whether it takes a pointer. It names a window by a type of its caller's. Each tree says which screen it is laid out on, since the elements of the trees of one screen are drawn by layer together, while one screen lies over another; and which of its visuals' layers are drawn. It keeps no tree between calls.
-- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions. A press of an action is told whether it comes again by itself, as a keyboard key's does by the system's repeat; any other is repeated by the `Interface`, once an update at most, which is given the time passed. Where the pointer is now is the last event of each window, read from input's state: a cursor the game moves and a pointer entering a window tell of no move.
+- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions. It is given the time passed since the last update, by which it tells a double click, all that happened between two updates counting as at one time. A press of an action is told whether it comes again by itself, as a keyboard key's does by the system's repeat; any other is repeated by the `Interface`, once an update at most. Where the pointer is now is the last event of each window, read from input's state: a cursor the game moves and a pointer entering a window tell of no move.
 - **`SettleFocus`** finds where focus is in the trees just laid out, the game's requests met, and leaves it in a value of its own, since laying out only reads the `Interface`; `TakeFocus` takes it as the trees are exchanged. What focus did as a layout settled is told of first in the next update's interactions.
 - **`SettleVisualStates`** puts the trees, just laid out, in the states their input gives them, before they are exchanged with those drawn. A state found for an ID is set on every element with it, and what is inside each is settled anew.
 - **An element is found by its ID in a table** that a layout fills as it goes, of every element with one, so finding one costs the same in a large tree, and what reads it needs no lock of its own. An element is found by the ID it had as it was laid out.
@@ -447,10 +451,10 @@ Settled after a review of the design, before
 - An update applies input to the last tree laid out, which may never have been drawn. The visual `Hovered` is tested again against the new tree. Each press and release is tested where it happened.
 - Each window has its own pointer, tried against its cameras topmost down. A window with a locked cursor gives ui no pointer, and a tree on a texture camera takes none. A pointer outside its window is over nothing; holds carry on. One the game hides through input's `HiddenPointers` is outside its window, so a press, a release and the wheel are over nothing too, whatever position their events carry.
 - **Holds.** A press makes the target hold that button. A release over the same ID is a click. The held element looks `Pressed` even after the pointer leaves it. A hold stays with the ID if the element is not declared again: a drag carries on with the last rectangle the element had, and a release while it is still gone gives no `Click`.
-- **Cancel.** A hold lost without a release ends with `Cancel`: focus lost, cursor locked, window closed or the element disabled.
-- **Drag.** Opt in with `Draggable`; it starts past `Config.DragThreshold`, by any button, each hold on its own. Only the holding element drags, and a drag is never also a click. The drop target is the target under the pointer, so a dragged item under the pointer needs `IgnoreHitTest`.
-- **Double-click** is reported for every element, within `Config.DoubleClickTime`, the second press no further than `Config.DragThreshold` from the first.
-- **Cursor.** `Cursor(shape)` is inherited by children. ui sets the held element's shape, or else the hovered one's, and restores what the game had asked for. Only the text field declares one by default.
+- **Cancel.** A hold lost without a release ends with `Cancel`: focus lost, cursor locked, window closed or the element disabled. Every way a hold is lost ends it so, and nothing more comes of its press. The focus lost, or the focused window closed, loses the holds of every window, as input then releases every button. An element is disabled where every one with its ID is, found by the input of the update after it was laid out so. A button pressed again was released unseen, and loses its hold before the new one.
+- **Drag.** Opt in with `Draggable`; it starts past `Config.DragThreshold`, by any button, each hold on its own. Only the holding element drags, and a drag is never also a click. Whether it is draggable is settled as it is pressed. The drop target is the target under the pointer, disabled or not, so a dragged item under the pointer needs `IgnoreHitTest`. Movement is handled once an update, and a release past the threshold is a drag even where no update ended with it on: `DragStart`, `DragEnd` and `Up`.
+- **Double-click** is reported for every element, within `Config.DoubleClickTime`, the second press no further than `Config.DragThreshold` from the first. The time is from press to press, in the same window and by the same button, and any other press between, over nothing included, makes the click after it a first one, as a double click does.
+- **Cursor.** `Cursor(shape)` is inherited by children, a floating element's included. ui sets the held element's shape, or else the hovered one's, and restores what the game had asked for. Only the text field declares one by default. The hovered one is the topmost element under the pointer, with an ID or not and disabled or not, in the trees just laid out. While an element holds a button, the shape is its alone, the last it had where it is gone, so one with none shows what the game asked for. What the game asks for meanwhile is what is restored, but for the very shape ui shows, which it cannot tell from its own. The shapes are the library's own, each platform's of its name.
 - **Button.** `tree.Button(id, children...)` is a vertical that centres its children and stretches them across, disabled through `State`.
 - **Tooltips.** `HoverTracker` stays as in v1, held by the game and fed the interactions and the time passed. A tooltip is `WithFloating`, `IgnoreHitTest` and `StayOnScreen`.
 
@@ -462,7 +466,7 @@ Settled after a review of the design, before
 | `Click` | a release over the same ID |
 | `DoubleClick` | a second click soon after the first |
 | `In`, `Hover`, `Out` | the pointer arriving, staying each update, leaving |
-| `DragStart` | the update a drag begins |
+| `DragStart` | the update a drag begins, with no movement of its own |
 | `Drag` | every update ending with the drag still on, the first included |
 | `DragEnd` | a drag's release, followed by `Up` |
 | `Cancel` | a hold lost, in place of `Up` and `DragEnd` |
@@ -472,7 +476,7 @@ Settled after a review of the design, before
 | `EditStart`, `Edit`, `Submit`, `EditEnd` | a text field's editing, `Edit` with the new text |
 
 - They are listed in the order they happened. An element disabled under the pointer still gets `Out`.
-- A kind of focus carries the pointer's position too, wherever that is. Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID. A kind no button caused carries `ButtonNone`.
+- A kind of focus carries the pointer's position too, wherever that is. Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID; the first `Drag`, or the `DragEnd` where there was none, has all the movement since the press. A `Cancel` carries none of these. A kind no button caused carries `ButtonNone`.
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
 - `ui.Interactions[ID]` changes nothing when read: `All`, which answers a list, as ranging over a sequence an interface answers allocates, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
@@ -585,6 +589,13 @@ far to scroll and the time passed; the plugin makes them from input.
 - **An element neither a root nor inside one** is not written down.
 - The library writes a tree down only when asked to. All one not inspected costs is what a layout would otherwise let go of: the size the content asks for, the height a visual has at its width, and whether a weight was set.
 - A frame not inspected pays one check.
+- **`Inspector[ID]` is a resource locked for read alone,** guarded within, so asking holds up neither the update nor a frame, as canvas's and render's requests do not. A resource cannot ask canvas itself, so ui's own jobs do while a request is pending: the next layout, and each frame's drawing. The frame inspected is the first to begin after that. A request in an update so reaches that update's frame; one made while a frame is recorded reaches a later one, since render chooses the frame it inspects as it begins.
+- **One frame, three accounts:** while a request is pending ui writes down every frame it draws, and delivers the one canvas's `InspectedEvent` names, as canvas matches its own to render's. Choosing the frame at the request was weighed: canvas joins one already pending, of a frame ui may have drawn before it was asked.
+- **A tree not drawn is written down too,** with `IsVisible` false, and so is one whose elements lie on layers its camera does not take, since why nothing is on screen is what is asked first.
+- **An element's canvas entries** are one range of ui's command list, `InspectedEntryRange`: what `CommandList.NextEntry` answers as the element is placed and as the next one is. The library numbers what it draws, in `DrawnElement`'s `DrawOrder`, as it numbers what it writes down.
+- **Its rectangle in window points** is found by what takes the pointer's place to the screen, as it was laid out, the rectangle around it where the camera is turned. A texture's tree has none.
+- **Its reports** are those logged since the request, all of them in each frame written down. One logged before is not logged again, so it is not there.
+- Canvas's inspection is written by its own `String`, as render's is, so ui's writes its trees alone.
 
 ### Mistakes
 

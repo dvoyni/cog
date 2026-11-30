@@ -33,12 +33,12 @@ type PlacedTree[I, W comparable, M, D, T any] struct {
 	TakesFocus bool
 }
 
-// findTarget answers the pointer's target at point, in the screen's units, nil where
-// what takes the pointer there has none, and the layer of the element that takes it.
-// It answers false where nothing on lowestLayer or above does.
+// findTarget answers the element that takes the pointer at point, in the screen's units,
+// nil where nothing on lowestLayer or above does, and the pointer's target, nil where that
+// has none.
 func (placed *PlacedTree[I, W, M, D, T]) findTarget(
 	point m.Vec2, lowestLayer int64,
-) (target *declaredElement[I, M, D, T], layer int32, isTaken bool) {
+) (topmost, target *declaredElement[I, M, D, T]) {
 	tree := placed.Tree
 	pixel := point.Sub(m.Vec2{X: tree.screenOrigin[axisX], Y: tree.screenOrigin[axisY]}).MulS(tree.scale.pixelsPerUnit)
 	for _, declared := range slices.Backward(tree.drawnElements) {
@@ -49,10 +49,10 @@ func (placed *PlacedTree[I, W, M, D, T]) findTarget(
 			continue
 		}
 		if target, isTaken := declared.findTarget(); isTaken {
-			return target, declared.layer, true
+			return declared, target
 		}
 	}
-	return nil, 0, false
+	return nil, nil
 }
 
 // takesFocusOf is whether elements of the tree can have window's focus.

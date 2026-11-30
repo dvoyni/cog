@@ -130,6 +130,16 @@ func makeManagerPlugin(change func(manager *platform.WindowManager)) kernel.Plug
 	}}
 }
 
+// makeClosingPlugin answers a plugin that closes window, as each update reacts, once
+// isClosing is set, and until it has closed.
+func makeClosingPlugin(window *platform.Window, isClosing *bool) kernel.Plugin {
+	return makeManagerPlugin(func(manager *platform.WindowManager) {
+		if *isClosing {
+			manager.Close(*window)
+		}
+	})
+}
+
 // makeCanvasPlugin answers a plugin that records into canvas, each frame, what record
 // does.
 func makeCanvasPlugin(record func(list canvas.CommandList)) kernel.Plugin {

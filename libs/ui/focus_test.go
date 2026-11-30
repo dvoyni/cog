@@ -68,7 +68,7 @@ func (p *player) expectNoFocus() {
 // trees, and who was told of it.
 func newNavigator(t *testing.T, id gameID, trees ...placedTree) *player {
 	player := newPlayer(t)
-	player.state.Options.AlwaysShowFocus = true
+	player.state.SetAlwaysShowFocus(true)
 	player.settle(player.requestFocus(id), trees...)
 	player.expectFocused(id)
 	return player
@@ -231,7 +231,7 @@ func TestAWindowThatClosesLosesItsFocus(t *testing.T) {
 	player.expect(player.settle(nil, trees))
 
 	// One of its name opened after knows nothing of how it was used.
-	player.state.Options.AlwaysShowFocus = false
+	player.state.SetAlwaysShowFocus(false)
 	declare := func(tree *tree) []element { return []element{declareNamed(tree, "box").ID(1).Focusable()} }
 	player.settle(player.requestFocus(1), placeTreeOf(declare))
 	player.tap(ui.NavigationRight)
@@ -579,8 +579,8 @@ func TestAHeldActionActsAgainAfterTheDelayAndThenAtEachInterval(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			player := newNavigator(t, 1, trees)
-			player.state.Options.FocusRepeatDelay = test.delay
-			player.state.Options.FocusRepeatInterval = test.interval
+			player.state.SetFocusRepeatDelay(test.delay)
+			player.state.SetFocusRepeatInterval(test.interval)
 			player.timePassed = test.step
 			player.pressAction(ui.NavigationRight)
 			var got []gameID
@@ -678,6 +678,19 @@ func TestWhatIsHeldIsLetGoOfOnceNothingHasFocus(t *testing.T) {
 	player.update(trees)
 
 	player.expectFocused(1)
+}
+
+func TestWhatIsHeldIsLetGoOfAsAWindowLosesTheKeys(t *testing.T) {
+	trees := placeFocusableBoxes(5)
+	player := newNavigator(t, 1, trees)
+	player.pressAction(ui.NavigationRight)
+	player.events = append(player.events, ui.InputEvent[windowID]{Kind: ui.InputEventFocusLoss, Window: mainWindow})
+	player.update(trees)
+	player.timePassed = time.Second
+
+	player.update(trees)
+
+	player.expectFocused(2)
 }
 
 func TestEachActionHeldIsRepeatedOnItsOwn(t *testing.T) {
@@ -791,7 +804,7 @@ func TestTheFocusedLookIsThatOfItsWindow(t *testing.T) {
 	expectStates(t, draw(onOther.Tree), 0)
 
 	// And the pointer's use in a window hides its own.
-	player.state.Options.AlwaysShowFocus = false
+	player.state.SetAlwaysShowFocus(false)
 	player.tap(ui.NavigationNext)
 	player.update(onMain, onOther)
 	player.window = otherWindow

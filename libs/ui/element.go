@@ -816,6 +816,36 @@ func (element Element[I, M, D, T]) IgnoreHitTest() Element[I, M, D, T] {
 	return element
 }
 
+// Draggable has a button held on the element drag it, once the pointer is further from
+// where the button was pressed than Interface.SetDragThreshold says, by any button. An
+// Interface then tells of the drag until the release, which is no click. What is inside it
+// with an ID holds its own buttons, and drags nothing unless it is draggable itself.
+//
+// Whether a button drags is settled as it is pressed, so a drag goes on, as a hold does,
+// where the element is not declared again.
+//
+// What is under the pointer is the drag's drop target, so an element declared under the
+// pointer to show what is dragged goes with IgnoreHitTest.
+func (element Element[I, M, D, T]) Draggable() Element[I, M, D, T] {
+	element.requireCurrent().isDraggable = true
+	return element
+}
+
+// Cursor sets the pointer's shape over the element and over everything inside it, up to
+// what has a Cursor of its own: a floating element takes its anchor's, as any child its
+// parent's. It counts whether the element has an ID or not, and whether it is disabled or
+// not, but one that lets the pointer through gives it none. An unknown shape panics.
+//
+// An element that holds a button gives the pointer its shape wherever the pointer is, as
+// Interface.FindCursorShape says.
+func (element Element[I, M, D, T]) Cursor(shape CursorShape) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	shape.requireKnown()
+	declared.cursor = m.Some(shape)
+	declared.tree.hasCursors = true
+	return element
+}
+
 // Focusable lets the element have its window's focus, where it has an ID: navigation moves
 // onto it, unless it is disabled, and FocusRequest puts it there. Without an ID it does
 // nothing.

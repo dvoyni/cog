@@ -51,11 +51,17 @@
 //
 //	if interactions.Get().Clicked(startID) {
 //
+// Element.Draggable has one dragged, told of from InteractionDragStart to
+// InteractionDragEnd, or to InteractionCancel where the hold is lost. Element.Cursor gives
+// the cursor a shape over one.
+//
 // The topmost element under the pointer takes it, a layout container too. A container that
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's
 // world included, unless it ignores hit tests; and then a panel in it that must keep them
 // takes an ID. A mistake the caller can check
-// panics, and one found while running is a Report, logged once.
+// panics, and one found while running is a Report, logged once. Inspector has a drawn
+// frame written down, whole, beside canvas's and render's accounts of it, which
+// InspectedEvent delivers.
 //
 // A test runs a screen through the uitest package. See docs/README.md for the guide
 // and docs/design.md for the design.

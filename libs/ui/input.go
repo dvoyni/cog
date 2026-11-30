@@ -12,9 +12,10 @@ type Input[W comparable] struct {
 	// Events are what happened, in the order it did.
 	Events []InputEvent[W]
 	// LockedWindows are the windows whose pointer is locked, which give the
-	// interface none: it is over nothing in them.
+	// interface none: it is over nothing in them, and what was held in them is lost.
 	LockedWindows []W
-	// TimePassed is how long ago the last update was.
+	// TimePassed is how long ago the last update's input was applied. All that happened
+	// since counts as having happened at one time.
 	TimePassed time.Duration
 }
 
@@ -34,8 +35,11 @@ const (
 	// release there.
 	InputEventPress
 	InputEventRelease
-	// InputEventWindowClose is the window's end.
+	// InputEventWindowClose is the window's end, with which what is held in it is lost.
 	InputEventWindowClose
+	// InputEventFocusLoss is the window's loss of the keys, with which everything held
+	// is lost, in other windows too: the buttons are released for all of them at once.
+	InputEventFocusLoss
 	// InputEventNavigationPress is a press of Action, and InputEventNavigationRelease its
 	// release. A press of one held presses it anew.
 	InputEventNavigationPress

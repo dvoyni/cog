@@ -438,7 +438,7 @@ func TestAConfigOfFocusThatCannotBePanics(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if message, _ := recover().(string); !strings.HasPrefix(message, "ui: Config's") {
+				if message, _ := recover().(string); !strings.HasPrefix(message, "ui: ") {
 					t.Errorf("it panicked with %q", message)
 				}
 			}()

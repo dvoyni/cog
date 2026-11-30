@@ -37,14 +37,15 @@ func NewPlugin() *Plugin { return &Plugin{} }
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
 // Dependencies names platform and input, whose tasks the plugin schedules and whose
-// keyboard gamepad it maps, canvas, whose
-// Assets it makes its materials through, and ui, whose Tree and Interactions it takes.
+// keyboard gamepad it maps, canvas, whose Assets it makes its materials through, and ui,
+// whose Tree, Interactions and Inspector it takes.
 func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, canvas.PluginName, ui.PluginName}
 }
 
-// Init installs the screen shown, what the screens are declared with and Handlers, mounts its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
-// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, platform.WindowOpenedEvent,
+// Init installs the screen shown, what the screens are declared with and Handlers, mounts
+// its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
+// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, ui.InspectedEvent, platform.WindowOpenedEvent,
 // platform.CloseRequestedEvent and platform.WindowClosedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	demoConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -53,7 +54,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return fmt.Errorf("uidemo: no screen is named %q: there are %v", demoConfig.Screen, listScreenNames())
 	}
 	configurator.InitResource(&shown)
-	configurator.InitResource(&demoState{})
+	configurator.InitResource(&demoState{drags: makeDragsState()})
 	shaders, err := makeShaderFS()
 	if err != nil {
 		return err
@@ -71,6 +72,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	reactTask := configurator.RegisterTask3(react)
 	bindKeysTask := configurator.RegisterTask2(bindKeys)
 	declareTask := configurator.RegisterTask4(declare)
+	declareInspectionTask := configurator.RegisterTask4(declareInspection)
+	readInspectionTask := configurator.RegisterTask2(readInspection)
 	closeWindowTask := configurator.RegisterTask1(closeWindow)
 	supervisor := demoConfig.Supervisor
 	handlers := Handlers{
@@ -85,6 +88,12 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		BindKeys: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent) (platform.WindowOpenedEvent, kernel.JobHandle) {
 			return bindKeysOnOpen(ex, in, event, bindKeysTask)
+		}),
+		DeclareInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+			return declareOnEvent(ex, in, event, declareInspectionTask)
+		}),
+		ReadInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent) (ui.InspectedEvent, kernel.JobHandle) {
+			return readInspectionOnEvent(ex, in, event, readInspectionTask)
 		}),
 		CloseWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
 			return closeWindowOnRequest(ex, in, event, closeWindowTask)

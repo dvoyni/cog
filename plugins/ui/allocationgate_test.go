@@ -20,11 +20,14 @@ const gateWarmStepCount = 8
 // over them all, made by the runtime or the test framework meanwhile, count none.
 const gateMeasuredStepCount = 10
 
-// gateButtonID is the gate's button's ID.
-const gateButtonID gameID = 2
+// gateButtonID is the gate's button's ID, and gateDraggedID that of what is dragged.
+const (
+	gateButtonID  gameID = 2
+	gateDraggedID gameID = 3
+)
 
 // gateFocusedID is the ID of what focus moves to from the gate's button.
-const gateFocusedID gameID = 3
+const gateFocusedID gameID = 4
 
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
@@ -47,7 +50,8 @@ func declareGateLabels(tree tree) element {
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
 // game's own visual, panels and labels in states, a button that is asked to be focused and
-// a panel focus moves to, and an element measured before it is added.
+// what is dragged, each with a cursor, a panel focus moves to, and an element measured before
+// it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -76,9 +80,12 @@ func declareGateScreen(tree tree) {
 		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
-	tree.Add(100, tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).
-		Focusable().FocusUp(gateFocusedID))
-	tree.Add(100, declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0))
+	tree.Add(100,
+		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
+			Focusable().FocusUp(gateFocusedID),
+		declarePanel(tree, red, 40, 20).ID(gateDraggedID).Right(0).Bottom(20).Draggable().Cursor(ui.CursorShapeMove),
+		declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0),
+	)
 	tree.Focus(gateButtonID)
 }
 
@@ -88,7 +95,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	var rect m.Rect
-	var clickCount, interactionCount, focusCount int
+	var clickCount, dragCount, interactionCount, focusCount int
 	var isTaken bool
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true},
 		makePicturePlugin(t),
@@ -113,6 +120,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			if interactions.Clicked(gateButtonID) {
 				clickCount++
 			}
+			if _, isDragged := interactions.Has(gateDraggedID, ui.InteractionDrag, ui.ButtonRight); isDragged {
+				dragCount++
+			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
 			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
 				focusCount++
@@ -124,21 +134,29 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	push := float32(0)
 	h.Step()
 	button, _ := h.Rect(gateButtonID)
+	dragged, _ := h.Rect(gateDraggedID)
 	update := func() {
-		// Focus moves up, to the panel, with the stick pushed or let go of. The button is
-		// clicked, and then pressed again and held.
+		// Focus moves up, to the panel, with the stick pushed or let go of. Both holds are
+		// lost with the focus. Then the button is clicked, pressed again and held, and what is
+		// dragged is dragged.
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
 		push = 1 - push
 		h.Gamepads().MoveAxis(slot, input.GamepadAxisLeftX, push)
+		h.SetFocused(window, false)
+		h.SetFocused(window, true)
 		clickAt(h, window, button.Center().X, button.Center().Y)
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+		h.KeyboardMouse().MovePointer(window, platform.Point(dragged.Center()))
+		h.KeyboardMouse().PressKey(window, input.KeyMouseRight)
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
 		h.Step()
 	}
 	for range gateWarmStepCount {
 		update()
 	}
 	clickCount = 0
+	dragCount = 0
 	focusCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
@@ -146,8 +164,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	if focusCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
 	}
-	if clickCount != gateMeasuredStepCount+1 || interactionCount == 0 || !isTaken {
-		t.Errorf("%d updates told of %d clicks, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, isTaken)
+	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || interactionCount == 0 || !isTaken {
+		t.Errorf("%d updates told of %d clicks and %d drags, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, isTaken)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a steady screen allocated %v times, want none", allocations)

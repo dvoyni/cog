@@ -142,13 +142,14 @@ add `-tags nofakecgo` to the command.
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen focus`. The window holds
    a grid of blue cells in three columns, `cell 1` to `cell 8`, the fifth grey and the last
    row short, a tall blue cell at its right, a cell `right: cell 1` under it, two green
-   buttons, and a box at the right that reads `focus is on nothing`.
+   buttons, a line that reads `focus is on nothing`, and a box at the right that lists what
+   happens.
 2. Press the arrow keys. Nothing changes.
-3. Click `focus cell 1`. The box reads `focus is on cell 1` and `in: cell 1`, and no cell
-   changes its colour.
+3. Click `focus cell 1`. The line reads `focus is on cell 1`, the box lists `cell 1: focus in`
+   after the click, and no cell changes its colour.
 4. Press the down arrow. `cell 1` turns violet, and focus stays on it.
-5. Press the down arrow again. `cell 4` is violet instead, and the box lists `out: cell 1` and
-   `in: cell 4`.
+5. Press the down arrow again. `cell 4` is violet instead, and the box lists
+   `cell 1: focus out` and `cell 4: focus in`.
 6. Press the right arrow. `cell 6` is violet: `cell 5` is disabled and passed over.
 7. Press the right arrow. `tall` is violet. Press it again: focus stays.
 8. Press the left arrow. Focus is on `cell 6`: of the two cells beside `tall`, the one whose
@@ -164,5 +165,56 @@ add `-tags nofakecgo` to the command.
     and focus has not moved.
 14. Push W, A, S and D, or a gamepad's left stick. They move focus as the arrows do, a stick
     once it is pushed half way.
-15. Click `clear the focus`. The box reads `focus is on nothing`, and the arrows do nothing.
+15. Click `clear the focus`. The line reads `focus is on nothing`, and the arrows do nothing.
 16. Close the window. The command ends by itself within a second.
+
+## Drags
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a
+   lighter box holds six blue slots in two rows, the last grey, with a red, a green and a
+   yellow item in the first three; a dark bar that says `slider: 0%`; a blue button that says
+   `fuse: hold for a second`; and two dark panels, `text`, with a red part that says `cross`,
+   and `none`. At the right a box lists what happens.
+2. Move the pointer over the items, the slider, the grey slot, `text`, `cross` and `none`,
+   pressing nothing. The cursor is four arrows over an item, two arrows sideways over the
+   slider, a forbidding sign over the grey slot, an I-beam over `text`, a cross over `cross`,
+   and the arrow over `none`, the fuse, the blue slots and the dark middle.
+3. Press the left button on the red item and move a little, about the width of a letter. The
+   item stays, and a line says `red: down`.
+4. Move on, over the slots. The item follows the pointer, under which it was pressed, the
+   cursor stays four arrows, and lines say `red: drag start` and `red: drag`, the latter
+   naming the slot the pointer is over.
+5. Release it over the fifth slot. It lies there, and lines say `red: drag end` and
+   `red: up`, with no `click`.
+6. Drag it onto the green item. The line says `over green`, and released it goes back to the
+   fifth slot. Drag it onto the grey slot. The line says `over slot 6`, and it goes back too.
+7. Drag it out of the window and release it outside. It goes back.
+8. Double-click it. Lines end in `red: click` and `red: double click`, and it is in the first
+   slot. Click it three times fast elsewhere: one `double click` comes. Click it twice a
+   second apart: none does.
+9. Drag it with the right button. Lines say `button 1`, and it stays in its slot.
+10. Drag it and, holding the button, switch to another application with Alt+Tab or Cmd+Tab.
+    The item goes back, a line says `red: cancel`, and the cursor is the arrow. Release the
+    button and return. No line has come after `cancel`.
+11. Press on the slider and drag along it and past its ends, above and below it too. It
+    follows from the press, stops at `0%` and `100%`, and the cursor stays two arrows.
+12. Press the fuse and hold it. It darkens, after a second it is grey, and a line says
+    `fuse: cancel`. Release it. No line comes. After another second it is blue again.
+13. Click the fuse faster than that. Lines say `down`, `up` and `click`.
+
+## Inspection
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen inspection`. A window
+   opens, 960 by 640 points. At its left is a box as wide as about a third of it, holding a
+   sentence on several lines and under it a red panel at the left and a green one at the
+   right.
+2. Look at the right. Small text fills the rest of the window and does not flicker. It starts
+   with `laid out in update`, whose number changes many times a second, and names a window, a
+   screen of 960×640 and 1 px/unit, or as many as your display's scale.
+3. Find the line that starts with `vertical id 1`. Below it, `in its window at` gives the box's
+   left and top, 12 and 12, and its width and height in points.
+4. Count the lines that name a visual. Each has a line `drew canvas entry` below it: one for the
+   background, one for the box, one for the label, and one for each of the two panels.
+5. Drag the window's right edge to the left and back. The numbers of the box's line follow its
+   width as it changes, and `screen` follows the window's.
+6. Close the window. The command ends by itself within a second, having logged no error.

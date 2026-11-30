@@ -15,6 +15,26 @@ const (
 	// InteractionClick is a button the target holds released over it, or over
 	// another element with its ID. It comes after its InteractionUp.
 	InteractionClick
+	// InteractionDoubleClick is a second click soon after another, as
+	// Interface.SetDoubleClickTime says, by the same button, pressed no further from
+	// where it was pressed first than Interface.SetDragThreshold says, with no press
+	// between. It comes after its InteractionClick, and the next click is a first again.
+	InteractionDoubleClick
+	// InteractionDragStart is the beginning of a drag of a Draggable element. It tells
+	// of no movement: the InteractionDrag or InteractionDragEnd after it has all since
+	// the press.
+	InteractionDragStart
+	// InteractionDrag comes in every update that ends with the drag still on, the one
+	// it began in too, its movement zero where the pointer stays.
+	InteractionDrag
+	// InteractionDragEnd is the release of a drag, with the movement since the last
+	// InteractionDrag. An InteractionUp comes after it, and no InteractionClick.
+	InteractionDragEnd
+	// InteractionCancel is a hold lost, in place of its InteractionUp and, for a drag,
+	// its InteractionDragEnd: the window closed, a window's focus lost, the window's
+	// pointer locked, every element with the ID disabled, or the button pressed again,
+	// its release having gone unseen. Nothing more comes of that press.
+	InteractionCancel
 	// InteractionFocusIn is focus arriving at the target, and InteractionFocusOut its
 	// leaving it, which comes first where it moves from one to another. No button causes
 	// either.
@@ -36,4 +56,12 @@ type Interaction[I comparable] struct {
 	// Rect is the target's whole rectangle, or, where its tree no longer declares
 	// it, the last one it had.
 	Rect m.Rect
+	// PressPosition is where the button was pressed, Movement how far the pointer moved
+	// since the drag's last interaction that told of any, both in the units of the
+	// screen, and DropTarget the ID of the target under the pointer, if there is one,
+	// whether it is disabled or not. They are a drag's, zero for any kind but
+	// InteractionDragStart, InteractionDrag and InteractionDragEnd.
+	PressPosition m.Vec2
+	Movement      m.Vec2
+	DropTarget    m.Maybe[I]
 }

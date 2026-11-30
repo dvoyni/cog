@@ -9,7 +9,7 @@ type ElementID int
 type screen struct {
 	name    string
 	declare func(tree ui.Tree[ElementID], state *demoState)
-	// react notes what the player did on it, nil for one that does not mind.
+	// react notes what the player did on the screen, nil where that is nothing to it.
 	react func(state *demoState, interactions ui.Interactions[ElementID])
 }
 
@@ -17,7 +17,10 @@ type screen struct {
 type demoState struct {
 	materials demoMaterials
 	buttons   buttonsState
-	focus     focusState
+	drags     dragsState
+	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
+	inspectedText string
+	focus         focusState
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
@@ -30,6 +33,10 @@ var screens = []screen{
 	{name: "buttons", declare: declareButtons, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.buttons.react(interactions)
 	}},
+	{name: "drags", declare: declareDrags, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.drags.react(interactions)
+	}},
+	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.focus.react(interactions)
 	}},

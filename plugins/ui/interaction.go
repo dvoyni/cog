@@ -10,9 +10,14 @@ type InteractionKind = engine.InteractionKind
 
 // The kinds of interactions, as libs/ui documents each.
 const (
-	InteractionDown     = engine.InteractionDown
-	InteractionUp       = engine.InteractionUp
-	InteractionClick    = engine.InteractionClick
-	InteractionFocusIn  = engine.InteractionFocusIn
-	InteractionFocusOut = engine.InteractionFocusOut
+	InteractionDown        = engine.InteractionDown
+	InteractionUp          = engine.InteractionUp
+	InteractionClick       = engine.InteractionClick
+	InteractionDoubleClick = engine.InteractionDoubleClick
+	InteractionDragStart   = engine.InteractionDragStart
+	InteractionDrag        = engine.InteractionDrag
+	InteractionDragEnd     = engine.InteractionDragEnd
+	InteractionCancel      = engine.InteractionCancel
+	InteractionFocusIn     = engine.InteractionFocusIn
+	InteractionFocusOut    = engine.InteractionFocusOut
 )

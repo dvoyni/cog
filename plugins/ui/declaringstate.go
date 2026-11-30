@@ -5,6 +5,7 @@ import (
 
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 )
@@ -55,11 +56,13 @@ func (s *declaringState[ID]) open(manager *platform.WindowManager) {
 
 // layOut closes the trees to declaring, lays each out on the screen its camera shows,
 // measured with measurer and in the visual states of state's input, and leaves them in
-// laidOut for exchange. Until then what declares between updates, to measure, does so in
-// the same trees, so their declaration has not ended.
-func (s *declaringState[ID]) layOut(state *interfaceState[ID], manager *platform.WindowManager, inventory render.Inventory, measurer Measurer) {
+// laidOut for exchange, as laid out in the update of beat update. Until then what declares
+// between updates, to measure, does so in the same trees, so their declaration has not
+// ended.
+func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState[ID], manager *platform.WindowManager, inventory render.Inventory, measurer Measurer) {
 	s.isDeclaring = false
 	s.isLaidOut = false
+	s.laidOut.update = update
 	s.laidOut.cameras = append(s.laidOut.cameras[:0], drawnCamera{camera: defaultCamera, view: findScreenView(defaultCamera, manager, inventory)})
 	for index, declarer := range s.declarers {
 		if index == len(s.laidOut.trees) {
@@ -78,6 +81,7 @@ func (s *declaringState[ID]) layOut(state *interfaceState[ID], manager *platform
 	state.SettleVisualStates(s.laidOut.placed)
 	s.gatherFocusRequests()
 	state.SettleFocus(s.laidOut.placed, s.focusRequests, &s.settledFocus)
+	s.laidOut.findCursorShapes(state, manager)
 	s.isLaidOut = true
 }
 

@@ -67,6 +67,17 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 	}
 }
 
+// findWindowRect answers where rect, of the screen, is seen in its window, in the window's
+// points, as the rectangle around it; it is absent where the screen is seen in none.
+func (v *screenView) findWindowRect(rect m.Rect) m.Maybe[m.Rect] {
+	if !v.takesPointer() {
+		return m.Maybe[m.Rect]{}
+	}
+	// A camera that shows anything has a transform to invert.
+	unitsToPoints, _ := v.pointsToUnits.Inverse()
+	return m.Some(unitsToPoints.TransformRect(rect))
+}
+
 // takesPointer is whether the pointer reaches what the view shows, as it does not reach a
 // texture's, nor one that shows nothing.
 func (v *screenView) takesPointer() bool { return v.isVisible && v.takesFocus() }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/libs/m"
-	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
@@ -18,14 +17,13 @@ const (
 	buttonCount = iota
 )
 
-// buttonNames are the names of the buttons screen's elements, from plainButtonID up.
-var buttonNames = [buttonCount]string{"plain", "disabled", "covered", "under a film", "cut"}
-
-// interactionNames are the names of the kinds of interactions.
-var interactionNames = map[ui.InteractionKind]string{
-	ui.InteractionDown:  "down",
-	ui.InteractionUp:    "up",
-	ui.InteractionClick: "click",
+// buttonNames are the names of the buttons screen's elements.
+var buttonNames = map[ElementID]string{
+	plainButtonID:     "plain",
+	disabledButtonID:  "disabled",
+	coveredButtonID:   "covered",
+	uncoveredButtonID: "under a film",
+	cutButtonID:       "cut",
 }
 
 // pressedColor is a button's while it is held.
@@ -35,13 +33,8 @@ var pressedColor = m.NewColorSrgb8(48, 84, 156, 255)
 type buttonsState struct {
 	// clickCounts are how often each button was clicked, by the left button.
 	clickCounts [buttonCount]int
-	// told are the last interactions, the latest last.
-	told           []ui.Interaction[ElementID]
-	isPointerTaken bool
+	log         interactionLog
 }
-
-// maximumToldCount is how many interactions the buttons screen lists.
-const maximumToldCount = 12
 
 // react notes what the player did.
 func (s *buttonsState) react(interactions ui.Interactions[ElementID]) {
@@ -49,10 +42,8 @@ func (s *buttonsState) react(interactions ui.Interactions[ElementID]) {
 		if interaction.Kind == ui.InteractionClick && interaction.Button == ui.ButtonLeft {
 			s.clickCounts[interaction.ID-plainButtonID]++
 		}
-		s.told = append(s.told, interaction)
 	}
-	s.told = s.told[max(len(s.told)-maximumToldCount, 0):]
-	s.isPointerTaken = interactions.IsPointerTaken(platform.Window{})
+	s.log.note(interactions)
 }
 
 // declareButtons declares a screen of buttons at the left, each counting its clicks, and at
@@ -77,22 +68,13 @@ func declareButtons(tree ui.Tree[ElementID], demo *demoState) {
 			declareCountingButton(tree, state, cutButtonID).Left(120).Width(200).ShrinkX(0),
 		).Width(220).Height(48).AlignX(ui.AlignStart),
 	).Width(340).Padding(8).GapY(8).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
-	told := tree.Vertical(
-		tree.Label(ui.TextParams{Text: fmt.Sprintf("the pointer is the interface's: %v", state.isPointerTaken)}),
-	).Width(340).Padding(8).GapY(4).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
-	for _, interaction := range state.told {
-		told.Children(tree.Label(ui.TextParams{Text: fmt.Sprintf("%s: %s, button %d, at (%.0f, %.0f)",
-			buttonNames[interaction.ID-plainButtonID], interactionNames[interaction.Kind],
-			interaction.Button, interaction.Position.X, interaction.Position.Y)}))
-	}
 	tree.Add(0, declarePanel(tree, backgroundColor).Fill().IgnoreHitTest())
-	tree.Add(0, tree.Horizontal(buttons, tree.Spacer().IgnoreHitTest(), told).Fill().Padding(12).IgnoreHitTest())
+	tree.Add(0, tree.Horizontal(buttons, tree.Spacer().IgnoreHitTest(), state.log.declare(tree, buttonNames)).Fill().Padding(12).IgnoreHitTest())
 }
 
 // declareCountingButton declares the button with id, which says how often it was clicked.
 func declareCountingButton(tree ui.Tree[ElementID], state *buttonsState, id ElementID) ui.Element[ElementID] {
-	index := id - plainButtonID
-	text := fmt.Sprintf("%s: %d", buttonNames[index], state.clickCounts[index])
+	text := fmt.Sprintf("%s: %d", buttonNames[id], state.clickCounts[id-plainButtonID])
 	return tree.Button(id, tree.Label(ui.TextParams{Text: text})).Height(48).Padding(8).
 		Visual(ui.Color(ui.ColorParams{Color: blueColor})).
 		StateParams(ui.VisualStateFlagPressed, ui.ColorParams{Color: pressedColor}).

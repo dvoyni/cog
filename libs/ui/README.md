@@ -58,6 +58,11 @@ and [libs/m](../m).
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
   layers and clips, and one that holds a button looks pressed with what is inside it.
+- **Dragged and double-clicked by your IDs.** A draggable element's drag is told of in every
+  update, with its movement and what it is over, until its release, and a hold lost without
+  one, as with its window's focus, ends with one cancel.
+- **The cursor's shape** over an element and what is inside it, the holder's while a button
+  is held, answered for the caller to show.
 - **Focus by window.** An element made focusable takes its window's focus when the caller
   asks, and navigation moves it: by direction to the nearest in line, by named neighbours,
   and to the next and the previous in the tree. An action held repeats. A focused element
@@ -89,7 +94,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Rows`, the edges
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
-  `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
+  `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft` and `FocusRight`.
@@ -116,10 +121,13 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   out, each **`PlacedTree`** saying where it lies in its window, and an **`Input`** of
   **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`** and a
   **`PointerButton`**. `SettleVisualStates` puts trees just laid out in the states of their
-  input, and `IsPointerTaken` answers whether the interface has a window's pointer.
+  input, `FindCursorShape` answers the **`CursorShape`** they give a window's pointer, and
+  `IsPointerTaken` whether the interface has it. `SetDragThreshold` and
+  `SetDoubleClickTime` say what makes a drag and a double click.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
   leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
-  **`NavigationAction`** what moves it. **`InterfaceOptions`** tune how.
+  **`NavigationAction`** is what moves it. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
+  `SetFocusRepeatInterval` say when its look shows and how what is held repeats.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
