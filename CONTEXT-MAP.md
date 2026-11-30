@@ -14,6 +14,7 @@
 - [Canvas](./plugins/canvas/CONTEXT.md): 2D on render, the sprites, shapes, text and meshes a frame records as entries, sorted and drawn through 2D materials
 - [Sfx](./plugins/sfx/CONTEXT.md): sound as a kernel sees it, clips played as voices on buses and heard from a listener, mixed by a backend plugin beneath it
 - [UI](./plugins/ui/CONTEXT.md): a game's interface, declared each update as trees of elements that are sized, placed, drawn and given input
+- [Storefront](./plugins/storefront/CONTEXT.md): the service a game ships on, its achievements, stats, player and on-screen keyboard, reached through a backend beneath it
 
 ## Relationships
 
@@ -32,3 +33,4 @@
 - **Platform → Sfx**: sfx reads every clip by its path through the FileSystem; bytes that are not files reach it through a memory mount.
 - **Sfx → Otosound**: otosound binds sfx's backend seam and mixes each flush's changes on a device thread outside the kernel; its words are sfx's, so it keeps no glossary of its own.
 - **Render → Canvas**: canvas draws through render alone and reaches no gfx; its frame event is published inside render's, its entries are sorted and drawn as one command list per camera order among render's, and what canvas needs that render lacks is a delta to render.
+- **Storefront → Storefrontsteam**: storefrontsteam is a backend over Steam, which a game's plugin binds to storefront's backend seam; its words are storefront's, so it keeps no glossary of its own.

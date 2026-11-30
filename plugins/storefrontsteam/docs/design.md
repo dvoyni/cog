@@ -1,0 +1,170 @@
+# storefrontsteam: design
+
+The design of `github.com/dvoyni/cog/plugins/storefrontsteam`, the backend that
+implements [storefront](../../storefront/docs/design.md)'s socket over the
+Steamworks flat API, without cgo, on Windows, Linux and macOS. It is v1's
+steamplatform carried over and reshaped onto the v2 kernel, mapped in
+[its wayfinder map](https://github.com/dvoyni/cog/issues/1044); each section
+links the ticket that holds its decisions. Its words are storefront's, in
+[`CONTEXT.md`](../../storefront/CONTEXT.md), so it keeps no glossary of its own.
+
+Status: decided, not built.
+
+## Problem Statement
+
+A game on Steam has to open Steam before its graphics device exists, or the
+overlay never appears. It has to leave when Steam starts it again through
+itself, and run on as usual when there is no Steam. v1's steamplatform did all
+of it, as a plugin of a process with one engine. A v2 process may hold several
+kernels, at once or one after another, and Steam is opened for the process.
+
+## Solution
+
+storefrontsteam is an adapter, not a plugin. The game's plugin calls
+`storefrontsteam.NewBackend(config)` in its `Init` and binds the result. Steam
+opens in the constructor, once for the process. Every later backend shares it,
+and it stays open until the process ends. storefront makes every call and tells
+the kernel's logger of every error.
+
+```go
+backend, err := storefrontsteam.NewBackend(storefrontsteam.Config{AppID: 480})
+if err != nil {
+	return err
+}
+configurator.BindSocket[storefront.BackendSocket](backend)
+```
+
+## User Stories
+
+The actor is a **game developer** shipping a game on Steam.
+
+1. As a game developer, I want to put Steam in by constructing and binding one value, wherever my plugin is listed.
+2. As a game developer, I want Steam's overlay and its achievement popups over my game.
+3. As a game developer, I want a release build started outside Steam to be started again through it, my first process leaving without a word.
+4. As a game developer, I want a `steam_appid.txt` beside the executable to turn that off while I develop.
+5. As a game developer, I want my game to run as if on no storefront when Steam cannot be reached, with one warning that says why.
+6. As a game developer, I want Steam's language as a BCP 47 tag, and none for one Steam added later.
+7. As a game developer, I want the player's Steam name.
+8. As a game developer, I want Steam's keyboard on a Steam Deck and in Big Picture mode, and to know when there is none.
+9. As a game developer, I want a name missing from my app's Steamworks configuration reported by that name.
+10. As a game developer, I want to clear an account's stats and achievements at start, while developing.
+11. As a game developer, I want to destroy my kernel and spawn another, or run two, with Steam working in each.
+12. As a game developer, I want to build for every desktop OS without cgo.
+
+## Implementation Decisions
+
+### The module and its shape
+
+([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
+
+- **A module of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, in `go.work`, importing storefront and `ebitengine/purego` v0.11.0, v1's version. It is not a subpackage of storefront, so that purego and Steam's libraries stay out of storefront's module.
+- **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
+- **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
+- **`Config{AppID uint32, ResetStats bool}`,** a plain value given to the constructor.
+- **The library:** v1's SDK 1.65 redistributables, in `redist/`, for a game's build to copy beside its executable: `steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`. `NewBackend` looks beside the executable first and then lets the system search by name.
+
+### Opening Steam
+
+([the last upload and the backend's close](https://github.com/dvoyni/cog/issues/1046), [storefrontsteam: exiting quietly while Steam relaunches the game](https://github.com/dvoyni/cog/issues/1049))
+
+`NewBackend` loads the library, binds every function, asks `SteamAPI_RestartAppIfNecessary`, and opens Steam with `SteamAPI_InitFlat`, in that order. Steam's [API overview](https://partner.steamgames.com/doc/sdk/api) says the third step "should be the first Steamworks function call you make, right before SteamAPI_Init."
+
+| What happens | What `NewBackend` answers |
+|---|---|
+| Steam opens | a backend over it |
+| The library does not load or lacks a function, or the init fails | a backend that accepts everything and sends it nowhere, and no error; its first `Update` answers `ErrUnavailable`, and later ones nil |
+| Steam starts the game again | `ErrRelaunching` |
+| `AppID` is zero | it panics |
+
+- **The overlay** needs this order. Steam's [overlay page](https://partner.steamgames.com/doc/features/overlay) says to call `SteamAPI_Init` "prior to initializing the OpenGL/D3D device", "otherwise it won't be able to hook the device creation." Every `Init` runs before any `Start`, and gfx requests its adapter and device in `Start`, so a constructor called in an `Init` is early enough wherever its plugin is listed.
+- **Relaunching** reaches `main` as v1's did, through the error the game's plugin returns from `Init`, which `Spawn` wraps with `%w`:
+
+  ```go
+  if _, err := supervisor.Spawn(config, workers, plugins...); err != nil {
+  	if _, relaunching := errors.AsType[storefrontsteam.ErrRelaunching](err); relaunching {
+  		return // Steam starts the game again
+  	}
+  	log.Fatal(err)
+  }
+  ```
+
+  - The process exits with no message and status 0. A `steam_appid.txt` beside the executable turns the check off, as in development. Both are documented on `ErrRelaunching{AppID}`.
+  - Nothing is visible by then: gogpu opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
+  - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to construct the backend in the first kernel spawned. storefrontsteam never ends the process.
+- **A spawn that fails** before storefront's `Start` leaves Steam open, and the next construction uses it.
+
+### One Steam in the process
+
+([storefrontsteam: one Steam in a process of several kernels](https://github.com/dvoyni/cog/issues/1050))
+
+- **Opened once,** by the first `NewBackend` that can, and shared by every later one, as otosound shares oto's context. While it is not open, each `NewBackend` tries again, and each kernel is told by its own backend.
+- **Never shut down.** `Close` does nothing, `SteamAPI_Shutdown` is never called, and the process's end closes Steam.
+  - Steam's [API page](https://partner.steamgames.com/doc/api/steam_api) says "You should call this during process shutdown if possible." The pages read say nothing of opening Steam again after it, which a game that destroys its last kernel and spawns the next would need.
+  - No unlock depends on it. storefront uploads before `Close`, and [ISteamUserStats](https://partner.steamgames.com/doc/api/ISteamUserStats) says "Steam will make another attempt to store the stats on game exit, if there are any changes."
+- **The config that opened Steam is in force.** A later `NewBackend` with another `AppID` panics, a process being one Steam app. `ResetStats` acts only in the call that opens Steam, so that a later kernel does not wipe what the first has unlocked.
+- **One package mutex** is taken by `NewBackend` and every backend method. It does not depend on what Steam promises: the API page calls `SteamAPI_RunCallbacks` "safe to call from multiple threads simultaneously" and says nothing of the other calls. It also serializes `Language` and `PlayerName`, so the concurrency the socket allows never reaches Steam.
+- **Two kernels** pump and upload on their own intervals, each upload carrying both kernels' changes, which is harmless.
+
+### The calls
+
+These are v1's, through 15 of v1's 16 functions, all but `SteamAPI_Shutdown`, each a field of one private `api` struct bound with purego. No callback is read, so no Steam struct's layout is mirrored.
+
+| Method | Steam | Answers |
+|---|---|---|
+| `UnlockAchievement` | `SetAchievement` | `ErrAchievementRefused{Name}` on false: the name is not in the app's published configuration |
+| `SetStat` | `SetStatInt32` | `ErrStatRefused{Name}` on false: unknown, of another type, or not settable by the client |
+| `Store` | `StoreStats` | the private `errStoreFailed` on false; the outcome of one Steam accepted is a callback nothing reads |
+| `Language` | `GetCurrentGameLanguage` | v1's table to BCP 47, `""` for a code not in it |
+| `PlayerName` | `GetPersonaName` | the name the player's friends see |
+| `ShowTextInput` | `ShowFloatingGamepadTextInput`, single line | whether it opened, which it does on a Steam Deck and in Big Picture mode |
+| `HideTextInput` | `DismissFloatingGamepadTextInput` | nothing |
+| `Update` | `SteamAPI_RunCallbacks` | `ErrUnavailable` once when Steam was not reached, otherwise nil |
+| `Close` | none | nothing |
+
+### Errors
+
+([storefront and storefrontsteam: how their reports reach the kernel's logger](https://github.com/dvoyni/cog/issues/1048))
+
+In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchievementRefused{Name}`, `ErrStatRefused{Name}` and `ErrRelaunching{AppID}` are exported, and `errStoreFailed` is private. storefrontsteam never logs: storefront tells each, at the levels its design gives. v1's `ErrInvalidConfig` and `ErrNoAppID` go.
+
+### Building with gogpu
+
+A build without cgo that links both gogpu and storefrontsteam needs `-tags nofakecgo` on Linux and macOS. goffi, under gogpu, and purego each carry a cgo shim, and the link fails with a duplicate `_cgo_init`; the tag drops goffi's. Cross-building a program that imports both showed the failure on `linux/amd64` and `darwin/arm64`, and that the tag fixes each. purego carries no such shim on Windows. The README says so.
+
+## Testing Decisions
+
+([storefront and storefrontsteam: how they are tested on v2](https://github.com/dvoyni/cog/issues/1051))
+
+No test opens Steam. Opening takes the function that loads the library, a test fills `api` with fakes, and the process-wide state is reset between tests. v1 had no tests.
+
+| What is proved | Case |
+|---|---|
+| Opening | a library that does not load and a failed init each give a backend that accepts everything and answers `ErrUnavailable` from its first `Update` only; a relaunch gives `ErrRelaunching` and opens nothing; a zero `AppID` panics |
+| Sharing | a second backend reuses the open Steam; another `AppID` panics; `ResetStats` acts once; a construction after a failed one tries again; after one backend's `Close`, another's calls still reach Steam |
+| Serializing | calls from two kernels' jobs never overlap, under `-race`, seen to fail with the mutex taken out |
+| Calls | each method against the fake `api`, the refusals and `errStoreFailed` among them |
+| Language | a mapped code, and an unknown one answering `""` |
+| Symbols | every name bound is found in all three libraries of `redist/`, on any OS, and the library of the OS running the test loads and binds |
+
+A search of v1's libraries for v1's 16 names found every one in each.
+
+### By hand
+
+The overlay's popup, the keyboard, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through gogpu on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, and shows and hides the keyboard. It is a module of its own, so that gogpu and render stay out of storefrontsteam's, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+
+## Out of Scope
+
+- **What v1 left out:** cloud saves, which are Steam Auto-Cloud and need no code, reading anything back, handling callbacks, achievement progress, and deploy scripts.
+- **A newer SDK** than v1's 1.65.
+
+## Further Notes
+
+### What changed from v1, and why
+
+| v1 | v2 | Why |
+|---|---|---|
+| `steamplatform`, an Extension | `storefrontsteam`, an adapter | storefront alone ends the backend, so there is no second lifecycle to order |
+| opened at `Register` | opened in the constructor | the same place in the order, before gfx's device |
+| `SteamAPI_Shutdown` at the end | never | kernels come and go in one process |
+| one engine | one Steam shared, under a mutex | several kernels |
+| `ErrNoAppID`, `ErrInvalidConfig`, `WithAppID`, `WithResetStats` | a panic; a typed `Config` | v2's composition errors and plain configs |
