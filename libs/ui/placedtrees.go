@@ -40,9 +40,9 @@ func (trees PlacedTrees[I, W, M, D, T]) FindTarget(window W, point m.Vec2) (Targ
 }
 
 // SettleScrollPositions settles in positions, which the trees, just laid out, were given, what
-// is left of what they were asked to scroll: each element ScrollIntoView named is shown, the
-// first in the trees, in their order, and where ScrollTo asked an area no tree has to be, is
-// kept until one does.
+// is left of what they were asked to scroll: the areas around each element ScrollIntoView named
+// glide to show it, the first in the trees, in their order, and where ScrollTo asked an area no
+// tree has to be, is kept until one does.
 func (trees PlacedTrees[I, W, M, D, T]) SettleScrollPositions(positions *ScrollPositions[I]) {
 	for id, position := range positions.requested {
 		if !trees.haveScrollArea(id) {
@@ -122,6 +122,24 @@ func (trees PlacedTrees[I, W, M, D, T]) haveScrollArea(id I) bool {
 		}
 	}
 	return false
+}
+
+// isScrollAreaDisabled is whether the trees have scroll areas with id, and all of them are
+// disabled.
+func (trees PlacedTrees[I, W, M, D, T]) isScrollAreaDisabled(id I) bool {
+	isFound := false
+	for index := range trees {
+		for found := trees[index].Tree.elementsByID[id]; found != nil; found = found.nextSharingID {
+			if !found.isScrollArea() {
+				continue
+			}
+			if !found.isDisabled() {
+				return false
+			}
+			isFound = true
+		}
+	}
+	return isFound
 }
 
 // scrollIntoView shows the first element with id, if there is one, by the scroll areas around

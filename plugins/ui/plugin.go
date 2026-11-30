@@ -36,6 +36,14 @@ type Config struct {
 	// DoubleClickTime is how long after the press of a click the press of another makes
 	// that one a double click, zero meaning 500 ms. Below zero it panics.
 	DoubleClickTime time.Duration
+	// ScrollStep is how far a notch of a wheel scrolls, in the window's points, zero meaning
+	// 60. Below zero, infinite and NaN it panics.
+	ScrollStep float32
+	// ScrollGlide is how long a scroll area glides to where a notch or ScrollIntoView sends
+	// it, zero meaning 100 ms. Below zero it panics.
+	ScrollGlide time.Duration
+	// InstantScroll has a scroll area be at once where it would otherwise glide to.
+	InstantScroll bool
 	// AlwaysShowFocus keeps the focused look showing, which otherwise hides while the
 	// pointer is in use.
 	AlwaysShowFocus bool
@@ -71,7 +79,7 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 // Init installs Interactions, Inspector, FocusKeys and Handlers, with the private state of what is
 // being declared, of what the player did since the last update and of the cursor shapes
 // shown, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
-// input's KeyEvent, PointerEnterEvent and PointerLeaveEvent, platform's WindowClosedEvent and
+// input's KeyEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's WindowClosedEvent and
 // FocusEvent, and its own private event delivering inspections. A config of another type than
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
@@ -82,6 +90,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed := &interactions[ID]{}
 	installed.state.SetDragThreshold(uiConfig.DragThreshold)
 	installed.state.SetDoubleClickTime(uiConfig.DoubleClickTime)
+	installed.state.SetScrollStep(uiConfig.ScrollStep)
+	installed.state.SetScrollGlide(uiConfig.ScrollGlide)
+	installed.state.SetInstantScroll(uiConfig.InstantScroll)
 	installed.state.SetAlwaysShowFocus(uiConfig.AlwaysShowFocus)
 	installed.state.SetFocusRepeatDelay(uiConfig.FocusRepeatDelay)
 	installed.state.SetFocusRepeatInterval(uiConfig.FocusRepeatInterval)
@@ -114,6 +125,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		CollectKey: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent) (input.KeyEvent, kernel.JobHandle) {
 			return collectKey(ex, in, event, collectTask)
+		}),
+		CollectScroll: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.ScrollEvent) (input.ScrollEvent, kernel.JobHandle) {
+			return collectScroll(ex, in, event, collectTask)
 		}),
 		CollectPointerEnter: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.PointerEnterEvent) (input.PointerEnterEvent, kernel.JobHandle) {
 			return collectWindowEvent(ex, in, event, engine.InputEventPointerEnter, event.Window, collectTask)

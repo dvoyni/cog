@@ -25,11 +25,12 @@ type Handlers struct {
 	Update kernel.Sub[metronome.UpdateEvent]
 	// RecordFrame handles canvas.FrameEvent: it draws the trees last laid out.
 	RecordFrame kernel.Sub[canvas.FrameEvent]
-	// CollectKey, CollectPointerEnter and CollectPointerLeave handle input's KeyEvent,
-	// PointerEnterEvent and PointerLeaveEvent, and CollectWindowClose and CollectFocus
-	// handle platform's WindowClosedEvent and FocusEvent: they keep what each tells for
-	// the next update.
+	// CollectKey, CollectScroll, CollectPointerEnter and CollectPointerLeave handle input's
+	// KeyEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, and CollectWindowClose
+	// and CollectFocus handle platform's WindowClosedEvent and FocusEvent: they keep what each
+	// tells for the next update.
 	CollectKey          kernel.Sub[input.KeyEvent]
+	CollectScroll       kernel.Sub[input.ScrollEvent]
 	CollectPointerEnter kernel.Sub[input.PointerEnterEvent]
 	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
 	CollectWindowClose  kernel.Sub[platform.WindowClosedEvent]
@@ -104,7 +105,8 @@ type Interactions[ID comparable] interface {
 	Clicked(id ID) bool
 	// IsPointerTaken answers whether window's pointer is the interface's, as the
 	// update's input left it: over an element, whether it has an ID or not, or holding
-	// a button for one. The zero Window is the main one, the first opened of those
+	// a button for one. The wheel over an element is the interface's too, whether anything
+	// scrolls by it or not. The zero Window is the main one, the first opened of those
 	// open.
 	IsPointerTaken(window platform.Window) bool
 	// Focused answers the ID of the element that has window's focus, and whether one does.

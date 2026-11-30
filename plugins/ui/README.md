@@ -11,9 +11,10 @@ through [canvas](../canvas). The layout engine under it is
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is pressed,
-clicked and dragged, gives the cursor a shape and is scrolled by the game, focus moves by
-gamepad, and a drawn frame is inspected. Hover, scrolling by the player, pressing what has focus
-and text fields are [designed](docs/design.md), not yet built.
+clicked and dragged, gives the cursor a shape and is scrolled by the wheel and by the game,
+focus moves by gamepad, and a drawn frame is inspected. Hover, scrollbars, scrolling by a drag
+or a stick, pressing what has focus and text fields are [designed](docs/design.md), not yet
+built.
 
 ## Features
 
@@ -39,6 +40,8 @@ and text fields are [designed](docs/design.md), not yet built.
 - **Scroll areas.** Any element with an ID shows more than fits it, along either axis: it
   grows with its content up to a maximum and then scrolls, and the game moves it, brings what
   is in it into view and reads where it is.
+- **Scrolled by the wheel and a touchpad,** the area under the pointer first and what is around
+  it at its end. Notches glide, and what is brought into view does.
 - **Dragged and double-clicked by ID,** with the movement and what it is over told in every
   update of the drag, and an end told of every hold, its window's focus lost included.
 - **The cursor's shape** over any element, the game's own put back after.
@@ -59,8 +62,9 @@ and text fields are [designed](docs/design.md), not yet built.
 
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
   **`Config`** is its part of the kernel's config: `TreeElements`,
-  `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `AlwaysShowFocus`,
-  `FocusRepeatDelay`, `FocusRepeatInterval` and `StickThreshold`.
+  `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
+  `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval` and
+  `StickThreshold`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
@@ -103,16 +107,16 @@ and text fields are [designed](docs/design.md), not yet built.
 ## Kernel surface
 
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
-  `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`, `CollectFocus`,
-  `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
+  `CollectScroll`, `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`,
+  `CollectFocus`, `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
   it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
   input; `Inspector[ID]`, locked for read alone; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
   the player did since the last update; and one of the cursor shapes it shows.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
-  pointer and a gamepad's sticks are; `platform.WindowManager`, for read, for a window's size
-  and scale, and whether it has the focus and its cursor is locked, and for write, as an
+  pointer and a gamepad's sticks are and whether Shift is held; `platform.WindowManager`,
+  for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
@@ -125,7 +129,8 @@ and text fields are [designed](docs/design.md), not yet built.
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`), whose track
   the application declares; `canvas.FrameEvent` (`Handlers.RecordFrame`);
   `canvas.InspectedEvent` (`Handlers.DeliverInspection`); and what the
-  player does, `input.KeyEvent` (`Handlers.CollectKey`), `input.PointerEnterEvent`
+  player does, `input.KeyEvent` (`Handlers.CollectKey`), `input.ScrollEvent`
+  (`Handlers.CollectScroll`), `input.PointerEnterEvent`
   (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
   (`Handlers.CollectPointerLeave`), `platform.WindowClosedEvent`
   (`Handlers.CollectWindowClose`) and `platform.FocusEvent` (`Handlers.CollectFocus`). It processes no input: the application runs

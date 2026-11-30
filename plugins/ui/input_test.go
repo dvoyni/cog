@@ -372,12 +372,7 @@ func TestWhileThePointerIsHiddenOrOutOfTheWindowAPressIsOverNothing(t *testing.T
 	isHidden := false
 	var window platform.Window
 	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, nil, testPlugin{name: "hiding", init: func(configurator *kernel.Configurator) {
-		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, hiddenPointers kernel.Write[*input.HiddenPointers]) kernel.NoResult {
-			hiddenPointers.Get().SetHidden(window, isHidden)
-			return kernel.NoResult{}
-		}), kernel.NoArg{})
-	}})
+	h.Spawn(nil, nil, nil, makeHidingPlugin(&window, &isHidden))
 	window = h.OpenWindow(windowSize)
 	h.Declare(func(tree tree) { tree.Add(0, declarePanel(tree, red, 20, 20).ID(1)) })
 	h.Step()

@@ -535,17 +535,17 @@ func (tree *Tree[I, M, D, T]) Inspect(reports []error) InspectedTree[I, T] {
 func (tree *Tree[I, M, D, T]) SetScrollPositions(positions *ScrollPositions[I]) {
 	tree.scrollPositions = positions
 	for _, request := range tree.scrollRequests {
-		positions.request(request.id, request.position)
+		positions.request(request.id, [2]float32{request.position.X, request.position.Y})
 	}
 }
 
 // ScrollTo asks for the scroll area with id to be at position from the next LayOut on: how far
 // its content is moved along each axis, in its screen's units, from zero to the end of its
-// content, which a position past it stands for. The last call for an ID wins.
+// content, which a position past it stands for. The last call for an ID wins, and stops the
+// area where it glides.
 //
-// The area may be another tree's of the same interface. One that none has is there once it is
-// declared, however much later, and one that is disabled does not move, then or later. A
-// number that is infinite or NaN panics.
+// The area may be another tree's of the same interface, and may be disabled. One that none has
+// is there once it is declared, however much later. A number that is infinite or NaN panics.
 func (tree *Tree[I, M, D, T]) ScrollTo(id I, position m.Vec2) {
 	requireFinite("ScrollTo", position.X)
 	requireFinite("ScrollTo", position.Y)
@@ -553,10 +553,12 @@ func (tree *Tree[I, M, D, T]) ScrollTo(id I, position m.Vec2) {
 }
 
 // ScrollIntoView asks for the element with id, the first that has it, to be shown by the
-// scroll areas around it, each moved just far enough, once the next LayOut has placed it,
-// after every ScrollTo: it may be of another tree of the same interface, or have been added
-// just now. One larger than its area's visible box is shown from its start. An area that is
-// disabled stays where it is, and an element not declared moves nothing.
+// scroll areas around it, each gliding just far enough from where it is headed, or moved there
+// at once under Interface.SetInstantScroll, once the next LayOut has placed it, after every
+// ScrollTo: it may be of another tree of the same interface, or have been added just now. One
+// larger than its area's visible box is shown from its start. An area that is disabled moves
+// all the same, and an element not declared moves nothing. Asked for again in each update, it
+// is followed, and shown already it changes nothing.
 func (tree *Tree[I, M, D, T]) ScrollIntoView(id I) {
 	tree.idsToShow = append(tree.idsToShow, id)
 }
@@ -570,7 +572,7 @@ func (tree *Tree[I, M, D, T]) ScrollPosition(id I) (position, furthest m.Vec2, o
 		return m.Vec2{}, m.Vec2{}, false
 	}
 	area := found.scrollArea()
-	return area.keptPosition(), m.Vec2{X: area.furthest[axisX], Y: area.furthest[axisY]}, true
+	return area.describePosition(), m.Vec2{X: area.furthest[axisX], Y: area.furthest[axisY]}, true
 }
 
 // AppendReports appends to reports the mistakes the last LayOut came across and carried past,

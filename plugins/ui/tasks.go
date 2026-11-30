@@ -63,6 +63,13 @@ func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.Focus
 	return collectWindowEvent(ex, in, event, engine.InputEventFocusLoss, event.Window, collectTask)
 }
 
+// collectScroll is Handlers.CollectScroll: it schedules collectTask with a scroll, and returns
+// its job joined with in.
+func collectScroll(ex *kernel.Executor, in kernel.JobHandle, event input.ScrollEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.ScrollEvent, kernel.JobHandle) {
+	collected := inputEvent{Kind: engine.InputEventScroll, Window: event.Window, ScrollDelta: m.Vec2(event.Delta), InNotches: event.Lines}
+	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
+}
+
 // scheduleCollecting schedules collectTask with event, and returns its job joined with
 // in. The job waits for its lock alone, not for the jobs of in: the kernel grants the
 // lock to the oldest first, so what is collected lies in the order it was published.

@@ -1760,24 +1760,23 @@ func (declared *declaredElement[I, M, D, T]) placeContent() {
 func (declared *declaredElement[I, M, D, T]) scrollContent() {
 	tree := declared.tree
 	area := declared.scrollArea()
-	var kept m.Vec2
+	var kept [2]float32
 	id, hasID := declared.id.Get()
 	if !hasID {
 		tree.hasScrollAreaWithoutID = true
 	} else if tree.scrollPositions != nil {
-		kept = tree.scrollPositions.findPosition(id, declared.isDisabled())
+		kept = tree.scrollPositions.findPosition(id)
 	}
-	keptPosition := [2]float32{kept.X, kept.Y}
 	for _, axis := range [2]axis{axisX, axisY} {
 		_, visibleLength := declared.contentRange(axis)
 		area.contentLength[axis] = visibleLength
 		if declared.scrollsAlong(axis) {
 			area.contentLength[axis] = declared.findContentLength(axis)
 		}
-		area.settlePosition(axis, keptPosition[axis], visibleLength, tree.scale)
+		area.settlePosition(axis, kept[axis], visibleLength, tree.scale)
 	}
 	if hasID && tree.scrollPositions != nil {
-		tree.scrollPositions.keepPosition(id, area.keptPosition())
+		tree.scrollPositions.keepPosition(id, area.position)
 	}
 	if area.drawnPosition == [2]float32{} {
 		return
@@ -1831,10 +1830,10 @@ func (declared *declaredElement[I, M, D, T]) scrolledContentBox() m.Rect {
 	return box
 }
 
-// scrollIntoView moves the content of each scroll area around declared, laid out, just far
-// enough to show it there, from its start where it is longer than the visible box, keeping
-// where each then is, and places anew what that moves. One around another is moved to show
-// what the inner one shows of declared. One that is disabled stays as it is.
+// scrollIntoView has the content of each scroll area around declared, laid out, glide just far
+// enough to show it there, from its start where it is longer than the visible box. Where
+// nothing glides it moves it there instead, keeping where each then is, and places anew what
+// that moves. One around another shows what the inner one will of declared.
 func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
 	if declared.tree.scrollPositions == nil {
 		return
@@ -1849,7 +1848,7 @@ func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
 			continue
 		}
 		movement := area.scrollToShow(start, length)
-		if movement != [2]float32{} {
+		if movement != [2]float32{} && area.tree.scrollPositions.glideTime == 0 {
 			outermostMoved = area
 		}
 		for _, axis := range [2]axis{axisX, axisY} {
@@ -1867,33 +1866,45 @@ func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
 	}
 }
 
-// scrollToShow moves declared's position, where it has an ID and is not disabled, just far
-// enough for what lies in its content at start, length long, to show, and keeps it. It answers
-// how far the content is to be moved from where it is drawn.
+// scrollToShow has declared, where it has an ID, be headed just far enough from where it is
+// headed for what lies in its content at start, length long, to show. It glides there, or is
+// there at once where nothing glides, its position kept and nothing placed anew. It answers how
+// far the content will then have moved from where it is drawn.
 func (declared *declaredElement[I, M, D, T]) scrollToShow(start, length [2]float32) (movement [2]float32) {
 	id, hasID := declared.id.Get()
-	if !hasID || declared.isDisabled() {
+	if !hasID {
 		return movement
 	}
-	tree := declared.tree
+	scale := declared.tree.scale
+	positions := declared.tree.scrollPositions
 	area := declared.scrollArea()
 	for _, axis := range [2]axis{axisX, axisY} {
 		visibleStart, visibleLength := declared.contentRange(axis)
-		var distance float32
+		visibleEnd := visibleStart + visibleLength
+		drawn := area.drawnPosition[axis]
+		earlier := positions.glides.findDestination(id, axis, area.position[axis], area.furthest[axis])
+		earlierDrawn := scale.roundToNearestPixel(earlier)
+		destination := earlier
+		// What is shown lies there once a glide that is on has ended.
+		shownStart := start[axis] - (earlierDrawn - drawn)
+		shownEnd := shownStart + length[axis]
+		if shownStart < visibleStart || length[axis] > visibleLength {
+			destination = (earlierDrawn + shownStart - visibleStart) / scale.pixelsPerUnit
+		} else if shownEnd > visibleEnd {
+			destination = (earlierDrawn + shownEnd - visibleEnd) / scale.pixelsPerUnit
+		}
+		destination = m.Clamp(destination, 0, area.furthest[axis])
+		movement[axis] = scale.roundToNearestPixel(destination) - drawn
 		switch {
-		case start[axis] < visibleStart || length[axis] > visibleLength:
-			distance = start[axis] - visibleStart
-		case start[axis]+length[axis] > visibleStart+visibleLength:
-			distance = start[axis] + length[axis] - (visibleStart + visibleLength)
+		case destination == earlier:
+		case positions.glideTime > 0:
+			positions.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: positions.glideTime})
+		default:
+			positions.glides.stop(id, 1<<axis)
+			area.settlePosition(axis, destination, visibleLength, scale)
+			positions.keepPosition(id, area.position)
 		}
-		if distance == 0 {
-			continue
-		}
-		earlier := area.drawnPosition[axis]
-		area.settlePosition(axis, (earlier+distance)/tree.scale.pixelsPerUnit, visibleLength, tree.scale)
-		movement[axis] = area.drawnPosition[axis] - earlier
 	}
-	tree.scrollPositions.keepPosition(id, area.keptPosition())
 	return movement
 }
 

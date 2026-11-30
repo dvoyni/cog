@@ -370,9 +370,11 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var positions scrollPositions
 			var reports []error
 			state.SetAlwaysShowFocus(true)
+			state.SetScrollGlide(10 * time.Second)
 			// Focus moves to what is below and back, and there again. The button is clicked
 			// twice, and then pressed again and held until the focus is lost, and what is below
-			// it dragged to where it was dragged from.
+			// it dragged to where it was dragged from. The scroll areas are scrolled by the wheel and
+			// a touchpad, and glide on as each update ends.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
@@ -392,6 +394,9 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationNext},
 				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationNext},
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
 			}
 			isWarm := false
 			update := func() {
@@ -428,7 +433,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				trees.SettleScrollPositions(&positions)
 				state.KeepScrollPositions(&positions)
 				position, _, _ := tree.ScrollPosition(gateScrollAreaID + gateScrollAreaCount)
-				if reports = tree.AppendReports(reports[:0]); position.X == 0 || position.Y == 0 || len(reports) != 1 {
+				if reports = tree.AppendReports(reports[:0]); isWarm && (position.X == 0 || position.Y == 0) || len(reports) != 1 {
 					t.Fatalf("the list of scroll areas is at %v, with reports %v", position, reports)
 				}
 				state.SettleVisualStates(trees)

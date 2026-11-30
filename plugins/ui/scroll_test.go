@@ -109,8 +109,8 @@ func TestAScrollPositionIsKeptFromUpdateToUpdate(t *testing.T) {
 	expectReading(t, h, reading, scrollReading{m.Vec2{Y: 30.25}, m.Vec2{Y: 100}, true})
 }
 
-// A game follows a log's end so: the row is added and shown in one update, by a task of its
-// own whose tree is laid out before the list's.
+// A game follows a log's end so: the row is added and shown by one update, by a task of its
+// own whose tree is laid out before the list's, in each of the updates of the glide too.
 func TestScrollIntoViewShowsWhatAnotherTasksTreeJustAdded(t *testing.T) {
 	isAdded := false
 	h := newHarness(t, makeDeclaringPlugin(
@@ -130,7 +130,7 @@ func TestScrollIntoViewShowsWhatAnotherTasksTreeJustAdded(t *testing.T) {
 	h.Step()
 	isAdded = true
 
-	h.Step()
+	stepGlide(h)
 
 	expectRect(t, h, 50, m.Rect{Y: 70, Width: 20, Height: 30})
 	expectRect(t, h, firstScrollRowID, m.Rect{Y: -130, Width: 20, Height: 20})

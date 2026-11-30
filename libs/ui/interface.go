@@ -15,13 +15,15 @@ const (
 	defaultDoubleClickTime             = 500 * time.Millisecond
 	defaultFocusRepeatDelay            = 400 * time.Millisecond
 	defaultFocusRepeatInterval         = 100 * time.Millisecond
+	defaultScrollStep          float32 = 60
+	defaultScrollGlide                 = 100 * time.Millisecond
 )
 
 // Interface is what of an interface lasts from one update to the next, whatever is
-// declared: where each window's pointer is, which elements hold its buttons, and which has
-// its focus. An update calls ApplyInput with the trees the last one laid out and, once its
-// own are laid out, SettleVisualStates, SettleFocus and FindCursorShape with those, and
-// TakeFocus with what the second settled.
+// declared: where each window's pointer is, which elements hold its buttons, which has its
+// focus, and where the scroll areas are. An update calls ApplyInput with the trees the
+// last one laid out and, once its own are laid out, SettleVisualStates, SettleFocus and
+// FindCursorShape with those, and TakeFocus with what the second settled.
 //
 // I is the game's ID type, W what the caller names a window by, and the rest are its
 // trees'. The zero Interface is ready. Only ApplyInput, TakeFocus, KeepScrollPositions and the
@@ -30,9 +32,8 @@ type Interface[I, W comparable, M, D, T any] struct {
 	pointers []pointer[W]
 	// holds are the buttons held, each by one target, the first pressed first.
 	holds []hold[I, W]
-	// scrollPositions are where the scroll areas not at their start are, in the units of
-	// their screens, whether declared or not.
-	scrollPositions map[I]m.Vec2
+	// scrolling is where the scroll areas are and glide to.
+	scrolling scrollState[I]
 	// time is the input's time passed altogether, and lastClick the hold whose release
 	// was the last click, until the next press.
 	time      time.Duration
@@ -50,6 +51,11 @@ type Interface[I, W comparable, M, D, T any] struct {
 	alwaysShowsFocus    bool
 	focusRepeatDelay    time.Duration
 	focusRepeatInterval time.Duration
+	// scrollStep, scrollGlide and scrollsInstantly are what the setters were given, zero for
+	// the defaults.
+	scrollStep       float32
+	scrollGlide      time.Duration
+	scrollsInstantly bool
 }
 
 // SetDragThreshold sets how far the pointer moves from where a button was pressed, in the
@@ -95,6 +101,29 @@ func (state *Interface[I, W, M, D, T]) SetFocusRepeatInterval(interval time.Dura
 	state.focusRepeatInterval = interval
 }
 
+// SetScrollStep sets how far a notch of a wheel scrolls, in the window's points. Zero is 60. A
+// step below zero, infinite or NaN panics.
+func (state *Interface[I, W, M, D, T]) SetScrollStep(points float32) {
+	if points < 0 {
+		panic(fmt.Sprintf("ui: a notch cannot scroll %v points", points))
+	}
+	state.scrollStep = requireFinite("SetScrollStep", points)
+}
+
+// SetScrollGlide sets how long a scroll area glides to where a notch of a wheel or
+// Tree.ScrollIntoView sends it. Zero is 100 ms. A time below zero panics.
+func (state *Interface[I, W, M, D, T]) SetScrollGlide(duration time.Duration) {
+	if duration < 0 {
+		panic(fmt.Sprintf("ui: a scroll area cannot glide for %v", duration))
+	}
+	state.scrollGlide = duration
+}
+
+// SetInstantScroll has a scroll area, with true, be at once where it would otherwise glide to.
+func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
+	state.scrollsInstantly = scrollsInstantly
+}
+
 // ApplyInput applies input, all that happened since the last call, to trees, those last
 // laid out, and appends what happened to their elements to interactions, in the order it
 // did, and answers it.
@@ -109,11 +138,19 @@ func (state *Interface[I, W, M, D, T]) SetFocusRepeatInterval(interval time.Dura
 // otherwise does nothing. While the focused look is hidden it only shows it. An action held
 // acts again and again, as SetFocusRepeatDelay and SetFocusRepeatInterval say. Where the
 // last layout moved focus, that is told of first.
+//
+// A wheel's or a touchpad's scroll goes from the topmost element under the pointer upwards to
+// the first that scrolls that way, is not disabled and has somewhere to go, from where a glide
+// of it is headed, along each axis on its own. Notches glide to where they lead, and points are
+// there at once, ending a glide where it is. A notch down or up that no element scrolls along Y
+// for goes to the first that scrolls along X and has nothing to scroll along Y, nor anything
+// around it. Glides go on by the time that passed, before anything else of the update happens.
 func (state *Interface[I, W, M, D, T]) ApplyInput(
 	trees PlacedTrees[I, W, M, D, T], input Input[W], interactions []Interaction[I],
 ) []Interaction[I] {
 	trees.requireInOrder()
 	state.time += input.TimePassed
+	state.stepGlides(trees, input.TimePassed)
 	for index := range state.holds {
 		state.holds[index].follow(trees)
 	}
@@ -162,6 +199,9 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			interactions = state.pressNavigation(trees, event, input.TimePassed, interactions)
 		case InputEventNavigationRelease:
 			state.releaseNavigation(event.Window, event.Action)
+		case InputEventScroll:
+			// A move alone tells where the pointer is, and hides the focused look.
+			state.scroll(event, pointer.findHitAt(trees, event.Position))
 		}
 	}
 	interactions = state.repeatNavigation(trees, input.TimePassed, interactions)
@@ -242,22 +282,18 @@ func (state *Interface[I, W, M, D, T]) IsPointerTaken(window W) bool {
 // ReadScrollPositions has positions be where the scroll areas are, for the trees declared next
 // to be laid out by. It changes nothing of the Interface, as laying out by them does not.
 func (state *Interface[I, W, M, D, T]) ReadScrollPositions(positions *ScrollPositions[I]) {
-	positions.readFrom(state.scrollPositions)
+	positions.readFrom(&state.scrolling, state.findGlideTime())
 }
 
 // KeepScrollPositions keeps what a layout by positions, which ReadScrollPositions filled,
-// changed of where the scroll areas are.
+// changed of where the scroll areas are and glide to. positions is then read anew.
 func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPositions[I]) {
 	for id, position := range positions.changed {
-		if position == (m.Vec2{}) {
-			delete(state.scrollPositions, id)
-			continue
-		}
-		if state.scrollPositions == nil {
-			state.scrollPositions = make(map[I]m.Vec2)
-		}
-		state.scrollPositions[id] = position
+		state.scrolling.setPosition(id, position)
 	}
+	earlier := state.scrolling.glides
+	state.scrolling.glides = positions.glides
+	positions.glides = earlier
 }
 
 // FindCursorShape answers the shape Element.Cursor gives window's pointer over trees, just
@@ -387,6 +423,84 @@ func (state *Interface[I, W, M, D, T]) cancelHolds(
 		return true
 	})
 	return interactions
+}
+
+// scroll has what scrolls by event, along each axis, from hit's topmost element upwards, do so.
+func (state *Interface[I, W, M, D, T]) scroll(event InputEvent[W], hit pointerHit[I, W, M, D, T]) {
+	delta := [2]float32{event.ScrollDelta.X, event.ScrollDelta.Y}
+	glideTime := state.findGlideTime()
+	for _, deltaAxis := range [2]axis{axisX, axisY} {
+		declared, axis := state.findScrolled(hit.topmost, deltaAxis, delta[deltaAxis], event.InNotches)
+		if declared == nil {
+			continue
+		}
+		distance := delta[deltaAxis] * hit.placed.findUnitsPerPoint(axis)
+		if event.InNotches {
+			distance *= cmp.Or(state.scrollStep, defaultScrollStep)
+		}
+		id, _ := declared.id.Get()
+		furthest := declared.scrollArea().furthest[axis]
+		if !event.InNotches || glideTime == 0 {
+			state.scrolling.moveBy(id, axis, distance, furthest)
+			continue
+		}
+		destination := m.Clamp(state.scrolling.findDestination(id, axis, furthest)+distance, 0, furthest)
+		state.scrolling.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: glideTime, isPlayers: true})
+	}
+}
+
+// findScrolled answers the element that a scroll along an axis, in the direction of delta's
+// sign, scrolls, and the axis along which it does, from topmost, which may be nil, upwards. It
+// answers nil where none does.
+func (state *Interface[I, W, M, D, T]) findScrolled(
+	topmost *declaredElement[I, M, D, T], wanted axis, delta float32, inNotches bool,
+) (*declaredElement[I, M, D, T], axis) {
+	var sideways *declaredElement[I, M, D, T]
+	for declared := topmost; declared != nil; declared = declared.parent {
+		if !declared.isScrollArea() || !declared.id.Present() || declared.isDisabled() {
+			continue
+		}
+		switch {
+		case state.canScroll(declared, wanted, delta):
+			return declared, wanted
+		case !inNotches:
+		case declared.scrollArea().furthest[axisY] > 0:
+			// It keeps a notch from itself and from what it is around.
+			sideways = nil
+		case sideways == nil && state.canScroll(declared, axisX, delta):
+			sideways = declared
+		}
+	}
+	return sideways, axisX
+}
+
+// canScroll is whether declared, a scroll area with an ID, has somewhere to go along an axis in
+// the direction of delta's sign, from where it is headed.
+func (state *Interface[I, W, M, D, T]) canScroll(declared *declaredElement[I, M, D, T], axis axis, delta float32) bool {
+	furthest := declared.scrollArea().furthest[axis]
+	if furthest == 0 {
+		return false
+	}
+	id, _ := declared.id.Get()
+	destination := state.scrolling.findDestination(id, axis, furthest)
+	return delta < 0 && destination > 0 || delta > 0 && destination < furthest
+}
+
+// stepGlides has the scroll areas that glide do so for timePassed, but for those the player
+// set off that are disabled in trees, which stop.
+func (state *Interface[I, W, M, D, T]) stepGlides(trees PlacedTrees[I, W, M, D, T], timePassed time.Duration) {
+	state.scrolling.glides = slices.DeleteFunc(state.scrolling.glides, func(glide scrollGlide[I]) bool {
+		return glide.isPlayers && trees.isScrollAreaDisabled(glide.id)
+	})
+	state.scrolling.step(timePassed)
+}
+
+// findGlideTime answers how long a glide takes, zero where nothing glides.
+func (state *Interface[I, W, M, D, T]) findGlideTime() time.Duration {
+	if state.scrollsInstantly {
+		return 0
+	}
+	return cmp.Or(state.scrollGlide, defaultScrollGlide)
 }
 
 // findDragThreshold answers the drag threshold in force.
@@ -548,10 +662,17 @@ type pointer[W comparable] struct {
 // findHit answers what the pointer is over in trees: nothing outside its window, or in one
 // that locks it.
 func (pointer *pointer[W]) findHit[I comparable, M, D, T any](trees PlacedTrees[I, W, M, D, T]) pointerHit[I, W, M, D, T] {
+	return pointer.findHitAt(trees, pointer.position)
+}
+
+// findHitAt answers what findHit would with the pointer at point.
+func (pointer *pointer[W]) findHitAt[I comparable, M, D, T any](
+	trees PlacedTrees[I, W, M, D, T], point m.Vec2,
+) pointerHit[I, W, M, D, T] {
 	if !pointer.isInside || pointer.isLocked {
 		return pointerHit[I, W, M, D, T]{}
 	}
-	return trees.findHit(pointer.window, pointer.position)
+	return trees.findHit(pointer.window, point)
 }
 
 // navigationHold is a navigation action held.

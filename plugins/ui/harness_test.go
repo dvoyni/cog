@@ -5,12 +5,14 @@ import (
 	"image"
 	"image/png"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
@@ -140,6 +142,17 @@ func makeClosingPlugin(window *platform.Window, isClosing *bool) kernel.Plugin {
 	})
 }
 
+// makeHidingPlugin answers a plugin that hides the pointer in window, as each update reacts,
+// while isHidden is set.
+func makeHidingPlugin(window *platform.Window, isHidden *bool) kernel.Plugin {
+	return testPlugin{name: "hiding", init: func(configurator *kernel.Configurator) {
+		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, hiddenPointers kernel.Write[*input.HiddenPointers]) kernel.NoResult {
+			hiddenPointers.Get().SetHidden(*window, *isHidden)
+			return kernel.NoResult{}
+		}), kernel.NoArg{})
+	}}
+}
+
 // makeCanvasPlugin answers a plugin that records into canvas, each frame, what record
 // does.
 func makeCanvasPlugin(record func(list canvas.CommandList)) kernel.Plugin {
@@ -152,6 +165,21 @@ func makeCanvasPlugin(record func(list canvas.CommandList)) kernel.Plugin {
 			return event, ex.Join(in, ex.Schedule(task, kernel.NoArg{}, event.Ready).Handle())
 		})
 	}}
+}
+
+// expectConfigPanics fails t unless ui refuses each of configs, which are named.
+func expectConfigPanics(t *testing.T, configs map[string]ui.Config) {
+	t.Helper()
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if message, _ := recover().(string); !strings.HasPrefix(message, "ui: ") {
+					t.Errorf("it panicked with %q", message)
+				}
+			}()
+			ui.NewPlugin[gameID]().Init(nil, &config)
+		})
+	}
 }
 
 // lastFrame answers the frame the last Step drew.

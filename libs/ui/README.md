@@ -56,7 +56,10 @@ and [libs/m](../m).
   clip and place in the order of drawing, read back by an ID of your own type.
 - **Scroll areas.** Any element with an ID moves what it holds through it, along either axis,
   its content never shrunk there and cut to it. Where each is scrolled to is kept by its ID,
-  while it is not declared too, and moved by `ScrollTo` and `ScrollIntoView` in the same layout.
+  while it is not declared too, and moved by `ScrollTo` and `ScrollIntoView`.
+- **Scrolled by the wheel and a touchpad,** from the topmost element under the pointer upwards
+  to the first area that has somewhere to go that way. Notches glide, and so does what
+  `ScrollIntoView` shows.
 - **Pressed and clicked by your IDs.** An `Interface` takes what the player did, as plain
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
@@ -130,10 +133,12 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
   leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
   **`NavigationAction`** is what moves it. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
-  `SetFocusRepeatInterval` say when its look shows and how what is held repeats.
+  `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
+  `SetScrollStep`, `SetScrollGlide` and `SetInstantScroll` how far a notch scrolls and how long
+  it glides.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
-- **`ScrollPositions[I]`** are where the scroll areas are while trees are laid out, between
-  `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a
+- **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
+  between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a
   tree laid out by them, and `PlacedTrees.SettleScrollPositions` settles what `Tree.ScrollTo` and
   `Tree.ScrollIntoView` asked for. `Tree.ScrollPosition` answers where one is and how far it can
   go.
