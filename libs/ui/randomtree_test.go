@@ -370,7 +370,7 @@ func (random *randomTree) declareKind(index, depth int) element {
 		return tree.Overlay()
 	case 6, 7:
 		noted.layout = randomGrid
-		return random.setTracks(tree.Grid())
+		return random.setLanes(tree.Grid())
 	case 8:
 		return tree.Spacer()
 	case 9, 10:
@@ -410,9 +410,9 @@ func (random *randomTree) declareVisual(index, kind int) element {
 	}
 }
 
-// setTracks gives a grid columns or rows, some of the time, and both, which may
+// setLanes gives a grid columns or rows, some of the time, and both, which may
 // leave children without a cell, only where the tree is not loose.
-func (random *randomTree) setTracks(grid element) element {
+func (random *randomTree) setLanes(grid element) element {
 	setsColumns := random.drawChance(3)
 	if setsColumns {
 		grid.Columns(random.random.IntN(6))

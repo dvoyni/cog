@@ -81,6 +81,17 @@ func TestAClipLiesWhereTheScreenDoes(t *testing.T) {
 	expectClip(t, tree, 2, m.Rect{X: 10, Y: 20, Width: 40, Height: 20})
 }
 
+// What sticks out on one screen need not on the next.
+func TestAClipIsFoundAnewByEachLayout(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(tree.NewElement().ID(1).Width(100).Height(10).ShrinkX(0)).WidthRel(1))
+	tree.LayOut(m.Rect{Width: 50, Height: 50}, measurer{})
+	expectClip(t, tree, 1, m.Rect{Width: 50, Height: 10})
+
+	tree.LayOut(m.Rect{Width: 200, Height: 50}, measurer{})
+	expectNoClip(t, tree, 1)
+}
+
 // v1's TestIgnoreClipLetsPopupEscapeParent. v1 cut the popup to the screen, and
 // v2 sets no clip for what the screen alone cuts.
 func TestIgnoreClipLetsAPopupEscapeItsParent(t *testing.T) {

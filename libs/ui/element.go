@@ -7,6 +7,11 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 )
 
+// maximumLaneCount is the most columns, and the most rows, that may be set on a
+// grid, far more than a screen shows, so that a count given by mistake panics
+// before it takes the memory.
+const maximumLaneCount = 10000
+
 // Element is a checked reference to one element of a Tree, whose constructors
 // answer it. A setter changes the element it is called on and answers the same
 // reference, so calls chain, and every copy of a reference names the one
@@ -17,15 +22,19 @@ import (
 // names no element: Children and Tree.Add take it as an empty one, which has
 // its place among its siblings and their gaps, and a setter on it panics, so an
 // element to set is made with Tree.NewElement.
+//
+// A setter panics for NaN, and for an infinite size, minimum, padding, gap, edge,
+// pivot, weight or share, or a maximum infinite below zero. A maximum infinite
+// above it, exact or a share, is none.
 type Element[I comparable, M, D, T any] struct {
 	declared *declaredElement[I, M, D, T]
 	// declarationNumber is the tree's when the element was declared.
 	declarationNumber uint64
 }
 
-// ID gives the element the game's ID, by which Tree.Rect finds it. Every value
-// of I is an ID, its zero value too, and an element given none has none.
-// Several elements may share one.
+// ID gives the element the game's ID, by which its tree's Rect, Layer, Clip and
+// DrawOrder find it. Every value of I is an ID, its zero value too, and an
+// element given none has none. Several elements may share one.
 func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
 	element.requireCurrent().id = m.Some(id)
 	return element
@@ -43,7 +52,7 @@ func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
 func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	for _, child := range children {
-		declared.addChild(declared.tree.attach(child))
+		declared.addChild(declared.tree.attach(child, declared))
 	}
 	return element
 }
@@ -52,10 +61,11 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 // place of any it had, and sizes the element by it, as the Visual interface
 // says. A nil visual panics.
 //
-// The tree keeps its own copy of params until its next Reset, and nothing they
-// point to, so none of that may be changed in place while the element lives. A
-// visual that is a value with fields of its own allocates each time it is
-// given: what differs between elements belongs in params.
+// The tree keeps visual and its own copy of params until its next Reset, which
+// lets go of both. It copies nothing they point to, so none of that may be
+// changed in place while the element lives. A visual that is a value with fields
+// of its own allocates each time it is given: what differs between elements
+// belongs in params.
 func (element Element[I, M, D, T]) Visual[P any](visual Visual[M, P], params P) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	if visual == nil {
@@ -100,14 +110,14 @@ func (element Element[I, M, D, T]) PreserveAspectRatio() Element[I, M, D, T] {
 }
 
 // AspectRatio keeps the element's width ratio times its height, of its whole box,
-// as Width and Height are, and fills an axis as PreserveAspectRatio does. A
-// ratio that is not a finite number above zero sets none.
+// as Width and Height are, and fills an axis as PreserveAspectRatio does. An
+// infinite ratio, and one of zero or less, sets none, and NaN panics.
 func (element Element[I, M, D, T]) AspectRatio(ratio float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
-	if !(ratio > 0 && ratio <= math.MaxFloat32) {
+	if ratio < 0 || ratio > math.MaxFloat32 {
 		ratio = 0
 	}
-	declared.aspectRatio = ratio
+	declared.aspectRatio = requireFinite("AspectRatio", ratio)
 	return element
 }
 
@@ -125,7 +135,7 @@ func (element Element[I, M, D, T]) AspectRatio(ratio float32) Element[I, M, D, T
 // columns with theirs in a grid and the widest of them in any other element,
 // with its left and right padding, unless a ratio it keeps gives the width.
 func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorSize[axisX].exact = m.Some(value)
+	element.requireCurrent().authorSize[axisX].exact = m.Some(requireFinite("Width", value))
 	return element
 }
 
@@ -143,7 +153,7 @@ func (element Element[I, M, D, T]) Width(value float32) Element[I, M, D, T] {
 // its rows with theirs in a grid and the tallest of them in any other element,
 // with its top and bottom padding, unless a ratio it keeps gives the height.
 func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorSize[axisY].exact = m.Some(value)
+	element.requireCurrent().authorSize[axisY].exact = m.Some(requireFinite("Height", value))
 	return element
 }
 
@@ -153,8 +163,8 @@ func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 //
 // It replaces the width once the parent is sized. The parent is sized from the
 // width Width set, or else from what the element's visual and children give, and
-// is not sized again. Where the parent's width is itself a number set on it, the share
-// counts while the parent is sized too.
+// is not sized again. Where the parent's width is itself a number set on it, the
+// share counts while the parent is sized too.
 //
 // A grid's child takes its share of its cell instead. A cell is not known while
 // the grid is sized, so the share never counts then, whatever is set on the
@@ -164,7 +174,7 @@ func (element Element[I, M, D, T]) Height(value float32) Element[I, M, D, T] {
 // parent as it does any other, so a share above 1 is cut to the parent's room
 // without ShrinkX(0).
 func (element Element[I, M, D, T]) WidthRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().authorSize[axisX].share = m.Some(share)
+	element.requireCurrent().authorSize[axisX].share = m.Some(requireFinite("WidthRel", share))
 	return element
 }
 
@@ -172,7 +182,7 @@ func (element Element[I, M, D, T]) WidthRel(share float32) Element[I, M, D, T] {
 // as WidthRel does its width. An element with one does not sit on its row's
 // baseline, whatever the alignment.
 func (element Element[I, M, D, T]) HeightRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().authorSize[axisY].share = m.Some(share)
+	element.requireCurrent().authorSize[axisY].share = m.Some(requireFinite("HeightRel", share))
 	return element
 }
 
@@ -184,7 +194,7 @@ func (element Element[I, M, D, T]) HeightRel(share float32) Element[I, M, D, T] 
 // children's minimums give with the gaps, with the padding, and no more than
 // the width or the maximum.
 func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMinimum[axisX].exact = m.Some(value)
+	element.requireCurrent().authorMinimum[axisX].exact = m.Some(requireFinite("MinWidth", value))
 	return element
 }
 
@@ -198,58 +208,61 @@ func (element Element[I, M, D, T]) MinWidth(value float32) Element[I, M, D, T] {
 // height for its minimum. A horizontal's minimum holds what sits on its baseline,
 // and a wrapping one's is the height of its lines.
 func (element Element[I, M, D, T]) MinHeight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMinimum[axisY].exact = m.Some(value)
+	element.requireCurrent().authorMinimum[axisY].exact = m.Some(requireFinite("MinHeight", value))
 	return element
 }
 
 // MaxWidth sets the most the element is wide, in the screen's units, its
 // padding included, rounded up and not below zero. Neither Width, the visual,
-// the children nor stretching take it past, and a minimum beats it. MaxWidthRel
-// applies beside it, and without either there is no most. A grid with neither
-// Columns nor Rows, and no width set, chooses its shape by the most it is wide
-// as by a width.
+// the children nor stretching take it past, and it beats the minimum the visual
+// and the children give, while one set with MinWidth beats it. MaxWidthRel applies
+// beside it, and without either there is no most, as with infinity. A grid with
+// neither Columns nor Rows, and no width set, chooses its shape by the most it is
+// wide as by a width.
 func (element Element[I, M, D, T]) MaxWidth(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMaximum[axisX].exact = m.Some(value)
+	element.requireCurrent().authorMaximum[axisX].exact = makeMaximum("MaxWidth", value)
 	return element
 }
 
 // MaxHeight sets the most the element is tall, in the screen's units, its
 // padding included, rounded up and not below zero. Neither Height, the visual,
-// the children nor stretching take it past, and a minimum beats it.
-// MaxHeightRel applies beside it, and without either there is no most. A ratio
-// gives no width past the one it gives at this height, as PreserveAspectRatio
-// says. A grid with neither Columns nor Rows does not choose its shape by it.
+// the children nor stretching take it past, and it beats the minimum the visual
+// and the children give, while one set with MinHeight beats it. MaxHeightRel
+// applies beside it, and without either there is no most, as with infinity. A
+// ratio gives no width past the one it gives at this height, as
+// PreserveAspectRatio says. A grid with neither Columns nor Rows does not choose
+// its shape by it.
 func (element Element[I, M, D, T]) MaxHeight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMaximum[axisY].exact = m.Some(value)
+	element.requireCurrent().authorMaximum[axisY].exact = makeMaximum("MaxHeight", value)
 	return element
 }
 
 // MinWidthRel sets the least the element is wide as a share of its parent's
 // content box, of its whole box where the element ignores layout, or of the
 // screen for a root, rounded up, or along a line together with the line's other
-// lengths, as WidthRel is. It applies beside MinWidth, the larger of the
-// two winning, and beats a maximum as MinWidth does.
+// lengths, as WidthRel is. It applies beside MinWidth, the larger of the two
+// winning, and beats a maximum as MinWidth does.
 //
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it: elsewhere the
 // element sizes its parent as though it were not set. For a grid's child the
 // share is of its cell, and never counts while the grid is sized.
 func (element Element[I, M, D, T]) MinWidthRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMinimum[axisX].share = m.Some(share)
+	element.requireCurrent().authorMinimum[axisX].share = m.Some(requireFinite("MinWidthRel", share))
 	return element
 }
 
 // MinHeightRel sets the least the element is tall as a share of its parent's
 // content box, as MinWidthRel does the least it is wide.
 func (element Element[I, M, D, T]) MinHeightRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMinimum[axisY].share = m.Some(share)
+	element.requireCurrent().authorMinimum[axisY].share = m.Some(requireFinite("MinHeightRel", share))
 	return element
 }
 
 // MaxWidthRel sets the most the element is wide as a share of its parent's
 // content box, of its whole box where the element ignores layout, or of the
 // screen for a root, rounded as MinWidthRel's is. It applies beside MaxWidth, the
-// smaller of the two winning.
+// smaller of the two winning, and an infinite share sets none.
 //
 // It holds the element once the parent is sized. While the parent is sized it
 // counts only where the parent's width is a number set on it, so an element
@@ -257,14 +270,14 @@ func (element Element[I, M, D, T]) MinHeightRel(share float32) Element[I, M, D, 
 // to. For a grid's child the share is of its cell, and never counts while the
 // grid is sized.
 func (element Element[I, M, D, T]) MaxWidthRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMaximum[axisX].share = m.Some(share)
+	element.requireCurrent().authorMaximum[axisX].share = makeMaximum("MaxWidthRel", share)
 	return element
 }
 
 // MaxHeightRel sets the most the element is tall as a share of its parent's
 // content box, as MaxWidthRel does the most it is wide.
 func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().authorMaximum[axisY].share = m.Some(share)
+	element.requireCurrent().authorMaximum[axisY].share = makeMaximum("MaxHeightRel", share)
 	return element
 }
 
@@ -283,7 +296,7 @@ func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, 
 // Where the parent wraps, a horizontal's children split the spare room of their
 // own line, and a vertical's child fills its column, as Wrap says.
 func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().stretchWeight[axisX] = weight
+	element.requireCurrent().stretchWeight[axisX] = requireFinite("StretchX", weight)
 	return element
 }
 
@@ -294,7 +307,7 @@ func (element Element[I, M, D, T]) StretchX(weight float32) Element[I, M, D, T] 
 // there. A horizontal's child with a weight above zero does not sit on its
 // baseline. It does nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().stretchWeight[axisY] = weight
+	element.requireCurrent().stretchWeight[axisY] = requireFinite("StretchY", weight)
 	return element
 }
 
@@ -314,7 +327,7 @@ func (element Element[I, M, D, T]) StretchY(weight float32) Element[I, M, D, T] 
 // Where the parent wraps, a horizontal takes from the children of one line at a
 // time, and a vertical's child is kept within its column, as Wrap says.
 func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().shrinkWeight[axisX] = weight
+	element.requireCurrent().shrinkWeight[axisX] = requireFinite("ShrinkX", weight)
 	return element
 }
 
@@ -324,7 +337,7 @@ func (element Element[I, M, D, T]) ShrinkX(weight float32) Element[I, M, D, T] {
 // within its cell. A height two opposite edges give is not shrunk, and it does
 // nothing for an element that ignores layout.
 func (element Element[I, M, D, T]) ShrinkY(weight float32) Element[I, M, D, T] {
-	element.requireCurrent().shrinkWeight[axisY] = weight
+	element.requireCurrent().shrinkWeight[axisY] = requireFinite("ShrinkY", weight)
 	return element
 }
 
@@ -355,25 +368,25 @@ func (element Element[I, M, D, T]) Padding(values ...float32) Element[I, M, D, T
 
 // PaddingTop sets the padding of the top side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingTop(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisY][0].exact = m.Some(value)
+	element.requireCurrent().padding[axisY][0].exact = m.Some(requireFinite("PaddingTop", value))
 	return element
 }
 
 // PaddingRight sets the padding of the right side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingRight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisX][1].exact = m.Some(value)
+	element.requireCurrent().padding[axisX][1].exact = m.Some(requireFinite("PaddingRight", value))
 	return element
 }
 
 // PaddingBottom sets the padding of the bottom side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingBottom(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisY][1].exact = m.Some(value)
+	element.requireCurrent().padding[axisY][1].exact = m.Some(requireFinite("PaddingBottom", value))
 	return element
 }
 
 // PaddingLeft sets the padding of the left side alone, zero where below it.
 func (element Element[I, M, D, T]) PaddingLeft(value float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisX][0].exact = m.Some(value)
+	element.requireCurrent().padding[axisX][0].exact = m.Some(requireFinite("PaddingLeft", value))
 	return element
 }
 
@@ -400,28 +413,28 @@ func (element Element[I, M, D, T]) PaddingRel(shares ...float32) Element[I, M, D
 // PaddingTopRel sets the padding of the top side alone as a share of the
 // element's height, as PaddingRel does every side.
 func (element Element[I, M, D, T]) PaddingTopRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisY][0].share = m.Some(share)
+	element.requireCurrent().padding[axisY][0].share = m.Some(requireFinite("PaddingTopRel", share))
 	return element
 }
 
 // PaddingRightRel sets the padding of the right side alone as a share of the
 // element's width.
 func (element Element[I, M, D, T]) PaddingRightRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisX][1].share = m.Some(share)
+	element.requireCurrent().padding[axisX][1].share = m.Some(requireFinite("PaddingRightRel", share))
 	return element
 }
 
 // PaddingBottomRel sets the padding of the bottom side alone as a share of the
 // element's height.
 func (element Element[I, M, D, T]) PaddingBottomRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisY][1].share = m.Some(share)
+	element.requireCurrent().padding[axisY][1].share = m.Some(requireFinite("PaddingBottomRel", share))
 	return element
 }
 
 // PaddingLeftRel sets the padding of the left side alone as a share of the
 // element's width.
 func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().padding[axisX][0].share = m.Some(share)
+	element.requireCurrent().padding[axisX][0].share = m.Some(requireFinite("PaddingLeftRel", share))
 	return element
 }
 
@@ -430,7 +443,7 @@ func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D
 // pixel. It may be negative. GapXRel replaces it once the element is sized. A
 // wrapping vertical leaves it between its columns.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
-	element.requireCurrent().gap[axisX].exact = m.Some(value)
+	element.requireCurrent().gap[axisX].exact = m.Some(requireFinite("GapX", value))
 	return element
 }
 
@@ -439,7 +452,7 @@ func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 // be negative. GapYRel replaces it once the element is sized. A wrapping
 // horizontal leaves it between its lines.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
-	element.requireCurrent().gap[axisY].exact = m.Some(value)
+	element.requireCurrent().gap[axisY].exact = m.Some(requireFinite("GapY", value))
 	return element
 }
 
@@ -449,7 +462,7 @@ func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 // It replaces the gap once the element is sized. While the element's parent is
 // sized it is the exact gap that counts, zero where none is set.
 func (element Element[I, M, D, T]) GapXRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().gap[axisX].share = m.Some(share)
+	element.requireCurrent().gap[axisX].share = m.Some(requireFinite("GapXRel", share))
 	return element
 }
 
@@ -457,7 +470,7 @@ func (element Element[I, M, D, T]) GapXRel(share float32) Element[I, M, D, T] {
 // or between a grid's rows, as a share of the height of its content box, as
 // GapXRel does along X.
 func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().gap[axisY].share = m.Some(share)
+	element.requireCurrent().gap[axisY].share = m.Some(requireFinite("GapYRel", share))
 	return element
 }
 
@@ -495,18 +508,19 @@ func (element Element[I, M, D, T]) Wrap() Element[I, M, D, T] {
 // Columns gives a grid count columns, which its children fill row by row, in as
 // many rows as they take. With Rows set too it has that many of each, filled row
 // by row, and a child past them has no cell: it is not laid out, so nothing
-// draws or clicks it. A count below one is one. It does nothing on an element
-// that is no grid.
+// draws or clicks it. A count below one is one, and one past 10000 panics. It
+// does nothing on an element that is no grid.
 func (element Element[I, M, D, T]) Columns(count int) Element[I, M, D, T] {
-	element.requireCurrent().authorTrackCount[axisX] = max(count, 1)
+	element.requireCurrent().authorLaneCount[axisX] = requireLaneCount("Columns", count)
 	return element
 }
 
 // Rows gives a grid count rows, which its children fill column by column, in as
 // many columns as they take, or, with Columns set too, as Columns says. A count
-// below one is one. It does nothing on an element that is no grid.
+// below one is one, and one past 10000 panics. It does nothing on an element that
+// is no grid.
 func (element Element[I, M, D, T]) Rows(count int) Element[I, M, D, T] {
-	element.requireCurrent().authorTrackCount[axisY] = max(count, 1)
+	element.requireCurrent().authorLaneCount[axisY] = requireLaneCount("Rows", count)
 	return element
 }
 
@@ -529,7 +543,7 @@ func (element Element[I, M, D, T]) Rows(count int) Element[I, M, D, T] {
 // A parent sized from its children counts the exact edges around the element's
 // width, a negative one as none.
 func (element Element[I, M, D, T]) Left(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].edge[0].exact = m.Some(value)
+	element.requireCurrent().placement[axisX].edge[0].exact = m.Some(requireFinite("Left", value))
 	return element
 }
 
@@ -537,21 +551,21 @@ func (element Element[I, M, D, T]) Left(value float32) Element[I, M, D, T] {
 // parent, as Left does its left side. With Left set too it gives the width;
 // where a width is set as well, Left places the element and Right does nothing.
 func (element Element[I, M, D, T]) Right(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].edge[1].exact = m.Some(value)
+	element.requireCurrent().placement[axisX].edge[1].exact = m.Some(requireFinite("Right", value))
 	return element
 }
 
 // Top places the element's top side value down from the top of its parent, as
 // Left does along the X axis, with StretchY doing nothing beside it.
 func (element Element[I, M, D, T]) Top(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].edge[0].exact = m.Some(value)
+	element.requireCurrent().placement[axisY].edge[0].exact = m.Some(requireFinite("Top", value))
 	return element
 }
 
 // Bottom places the element's bottom side value up from the bottom of its
 // parent. With Top set too it gives the height, as Left and Right do the width.
 func (element Element[I, M, D, T]) Bottom(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].edge[1].exact = m.Some(value)
+	element.requireCurrent().placement[axisY].edge[1].exact = m.Some(requireFinite("Bottom", value))
 	return element
 }
 
@@ -564,27 +578,27 @@ func (element Element[I, M, D, T]) Bottom(value float32) Element[I, M, D, T] {
 // relative edges, as Fill sets, give the parent nothing along their axis but the
 // minimum set on the element, unless a size is set there.
 func (element Element[I, M, D, T]) LeftRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].edge[0].share = m.Some(share)
+	element.requireCurrent().placement[axisX].edge[0].share = m.Some(requireFinite("LeftRel", share))
 	return element
 }
 
 // RightRel sets the right edge as a share of the parent's width, as LeftRel does
 // the left one.
 func (element Element[I, M, D, T]) RightRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].edge[1].share = m.Some(share)
+	element.requireCurrent().placement[axisX].edge[1].share = m.Some(requireFinite("RightRel", share))
 	return element
 }
 
 // TopRel sets the top edge as a share of the parent's height, as LeftRel does
 // along the X axis.
 func (element Element[I, M, D, T]) TopRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].edge[0].share = m.Some(share)
+	element.requireCurrent().placement[axisY].edge[0].share = m.Some(requireFinite("TopRel", share))
 	return element
 }
 
 // BottomRel sets the bottom edge as a share of the parent's height.
 func (element Element[I, M, D, T]) BottomRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].edge[1].share = m.Some(share)
+	element.requireCurrent().placement[axisY].edge[1].share = m.Some(requireFinite("BottomRel", share))
 	return element
 }
 
@@ -600,7 +614,7 @@ func (element Element[I, M, D, T]) BottomRel(share float32) Element[I, M, D, T] 
 // nothing on a child of a horizontal, vertical or grid that does not ignore
 // layout.
 func (element Element[I, M, D, T]) PivotLeft(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].pivot[0].exact = m.Some(value)
+	element.requireCurrent().placement[axisX].pivot[0].exact = m.Some(requireFinite("PivotLeft", value))
 	return element
 }
 
@@ -608,21 +622,21 @@ func (element Element[I, M, D, T]) PivotLeft(value float32) Element[I, M, D, T] 
 // from its right side: Right(20) with PivotRight(5) puts the right side 15 in.
 // It does nothing without a Right edge.
 func (element Element[I, M, D, T]) PivotRight(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].pivot[1].exact = m.Some(value)
+	element.requireCurrent().placement[axisX].pivot[1].exact = m.Some(requireFinite("PivotRight", value))
 	return element
 }
 
 // PivotTop sets the point of the element that its top edge places, value down
 // from its top, as PivotLeft does along the X axis, placing it with no edge too.
 func (element Element[I, M, D, T]) PivotTop(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].pivot[0].exact = m.Some(value)
+	element.requireCurrent().placement[axisY].pivot[0].exact = m.Some(requireFinite("PivotTop", value))
 	return element
 }
 
 // PivotBottom sets the point of the element that its bottom edge places, value
 // up from its bottom. It does nothing without a Bottom edge.
 func (element Element[I, M, D, T]) PivotBottom(value float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].pivot[1].exact = m.Some(value)
+	element.requireCurrent().placement[axisY].pivot[1].exact = m.Some(requireFinite("PivotBottom", value))
 	return element
 }
 
@@ -632,26 +646,26 @@ func (element Element[I, M, D, T]) PivotBottom(value float32) Element[I, M, D, T
 // AlignCenter does. Between Left and Right, relative pivots adding up to 1 or
 // more leave the element no width but its minimum.
 func (element Element[I, M, D, T]) PivotLeftRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].pivot[0].share = m.Some(share)
+	element.requireCurrent().placement[axisX].pivot[0].share = m.Some(requireFinite("PivotLeftRel", share))
 	return element
 }
 
 // PivotRightRel sets the right pivot as a share of the element's own width, as
 // PivotLeftRel does the left one.
 func (element Element[I, M, D, T]) PivotRightRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisX].pivot[1].share = m.Some(share)
+	element.requireCurrent().placement[axisX].pivot[1].share = m.Some(requireFinite("PivotRightRel", share))
 	return element
 }
 
 // PivotTopRel sets the top pivot as a share of the element's own height.
 func (element Element[I, M, D, T]) PivotTopRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].pivot[0].share = m.Some(share)
+	element.requireCurrent().placement[axisY].pivot[0].share = m.Some(requireFinite("PivotTopRel", share))
 	return element
 }
 
 // PivotBottomRel sets the bottom pivot as a share of the element's own height.
 func (element Element[I, M, D, T]) PivotBottomRel(share float32) Element[I, M, D, T] {
-	element.requireCurrent().placement[axisY].pivot[1].share = m.Some(share)
+	element.requireCurrent().placement[axisY].pivot[1].share = m.Some(requireFinite("PivotBottomRel", share))
 	return element
 }
 
@@ -692,7 +706,8 @@ func (element Element[I, M, D, T]) IgnoreLayout() Element[I, M, D, T] {
 // offset is negative. It counts from the root's layer however deep the element
 // lies, not from its parent's. It orders what is drawn, and nothing of layout:
 // a higher layer lies over a lower one, and within a layer an element later in
-// the tree over an earlier one.
+// the tree over an earlier one. LayOut panics where the layer it comes to is past
+// what an int32 holds.
 func (element Element[I, M, D, T]) Layer(offset int32) Element[I, M, D, T] {
 	element.requireCurrent().layerOffset = m.Some(offset)
 	return element
@@ -720,7 +735,11 @@ func (element Element[I, M, D, T]) IgnoreClip() Element[I, M, D, T] {
 func WithFloating[I comparable, M, D, T any](
 	anchor, floating Element[I, M, D, T],
 ) Element[I, M, D, T] {
-	return anchor.Children(floating.IgnoreLayout().IgnoreClip())
+	declared := floating.requireCurrent()
+	declared.ignoresLayout = true
+	declared.ignoresClip = true
+	declared.isFloating = true
+	return anchor.Children(floating)
 }
 
 // StayOnScreen slides the element back onto the screen once it is placed,
@@ -742,9 +761,8 @@ func (element Element[I, M, D, T]) StayOnScreen() Element[I, M, D, T] {
 // a horizontal it is ignored, the horizontal's own alignment spreading the whole
 // line. For an element that ignores layout it applies in any parent, in the
 // parent's whole box, even one smaller than the element, and AlignStretch does
-// nothing there.
-// Where an edge or a left pivot places the element, it is ignored. An unknown
-// alignment panics.
+// nothing there. Where an edge or a left pivot places the element, it is ignored.
+// An unknown alignment panics.
 //
 // In a wrapping vertical it places the element within its column.
 func (element Element[I, M, D, T]) AlignX(alignment Alignment) Element[I, M, D, T] {
@@ -791,11 +809,43 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 	return element
 }
 
+// requireLaneCount answers the columns or rows a grid has where call was given
+// count, one for a count below it, panicking past maximumLaneCount.
+func requireLaneCount(call string, count int) int {
+	if count > maximumLaneCount {
+		panic(fmt.Sprintf("ui: %s cannot be %d: %d is the most", call, count, maximumLaneCount))
+	}
+	return max(count, 1)
+}
+
+// requireFinite answers value, which call was given, panicking where it is
+// infinite or NaN. It calls nothing, so that the setters are inlined.
+func requireFinite(call string, value float32) float32 {
+	// Any other number less itself is zero.
+	if value-value != 0 {
+		panic("ui: " + call + " was given a number that is infinite or NaN")
+	}
+	return value
+}
+
+// makeMaximum answers the maximum call was given, none where it is infinite,
+// panicking where it is infinite below zero or NaN.
+func makeMaximum(call string, maximum float32) m.Maybe[float32] {
+	if maximum > math.MaxFloat32 {
+		return m.Maybe[float32]{}
+	}
+	return m.Some(requireFinite(call, maximum))
+}
+
 // spreadValuesOverSides answers the padding of each side from the one to four
-// values call was given, panicking for any other number of them.
+// values call was given, panicking for any other number of them, and for one that
+// is infinite or NaN.
 func spreadValuesOverSides(call string, values []float32) (top, right, bottom, left float32) {
 	if len(values) < 1 || len(values) > 4 {
 		panic(fmt.Sprintf("ui: %s takes one to four values, given %d", call, len(values)))
+	}
+	for _, value := range values {
+		requireFinite(call, value)
 	}
 	top = values[0]
 	right = top

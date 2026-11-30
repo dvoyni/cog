@@ -181,6 +181,12 @@ func TestAGridCountsItsGapsAndPaddingInWhatFits(t *testing.T) {
 		{"padding along a height", 6, func(tree *tree) element {
 			return declareSixBoxGrid(tree).Height(34).Padding(3, 0)
 		}, "1 3 5 / 2 4 6"},
+		{"a gap below zero that leaves nothing of a child's width", 6, func(tree *tree) element {
+			return declareSixBoxGrid(tree).Width(70).GapX(-20)
+		}, "1 2 3 4 5 6"},
+		{"a gap below zero that leaves less than nothing of a child's height", 6, func(tree *tree) element {
+			return declareSixBoxGrid(tree).Height(34).GapY(-15)
+		}, "1 / 2 / 3 / 4 / 5 / 6"},
 		{"padding in a best fit", 6, func(tree *tree) element {
 			return declareSixBoxGrid(tree).Width(160).Height(70).Padding(20)
 		}, "1 2 3 4 / 5 6"},
@@ -375,6 +381,22 @@ func TestAGridKeepsItsShapeAtTheWidthItAskedFor(t *testing.T) {
 	})
 }
 
+// Summing a row's width can leave a hair to spare, which a grid that stretches
+// takes. It is then no other width than it asked for.
+func TestAGridAHairWiderThanItAskedForKeepsItsShape(t *testing.T) {
+	for step := range 50 {
+		tree := newTree()
+		tree.SetFloatingPointPosition(true)
+		tree.Add(0, tree.Horizontal(
+			declareSixBoxGrid(tree).Height(30).StretchX(1),
+			tree.NewElement().Width(100+float32(step)*0.1),
+		))
+		tree.LayOut(screen, measurer{})
+
+		expectGrid(t, tree, 6, "1 4 / 2 5 / 3 6")
+	}
+}
+
 func TestMeasureAnswersTheShapeAGridPicksAtTheSizeAvailable(t *testing.T) {
 	tree := newTree()
 
@@ -396,6 +418,18 @@ func TestAGridCountsWhatFitsByPixels(t *testing.T) {
 		{"room for two columns", 2, func(tree *tree) element { return declareLarge(tree).Width(2000) }, "1 2"},
 		{"a pixel short of two rows", 2, func(tree *tree) element { return declareLarge(tree).Height(1999) }, "1 2"},
 		{"room for two rows", 2, func(tree *tree) element { return declareLarge(tree).Height(2000) }, "1 / 2"},
+	})
+}
+
+// What arithmetic leaves past the room, up to a hundredth of a pixel, still fits.
+func TestWhatIsAHairTooLongForAGridStillFits(t *testing.T) {
+	declareThirds := func(tree *tree) element {
+		tree.SetFloatingPointPosition(true)
+		return tree.Grid(declareBoxes(tree, 6, 33.335, 33.335)...)
+	}
+	expectShapes(t, []shapeCase{
+		{"columns", 6, func(tree *tree) element { return declareThirds(tree).Width(100) }, "1 2 3 / 4 5 6"},
+		{"rows", 6, func(tree *tree) element { return declareThirds(tree).Height(100) }, "1 4 / 2 5 / 3 6"},
 	})
 }
 

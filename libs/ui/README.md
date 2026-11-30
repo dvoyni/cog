@@ -47,8 +47,8 @@ and [libs/m](../m).
   scale, with a switch to turn that off.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, layer,
   clip and place in the order of drawing, read back by an ID of your own type.
-- **Checked references.** An element given a second parent, or used after its
-  tree's reset, panics.
+- **Checked calls.** An element given a second parent, or used after its tree's
+  reset, panics, as does a setter given NaN or an infinite length.
 - **Zero allocations** to declare and lay out an unchanged screen, which the
   tests assert.
 

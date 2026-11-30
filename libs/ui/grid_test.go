@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -279,6 +280,16 @@ func TestACountOfColumnsOrRowsBelowOneIsOne(t *testing.T) {
 
 	expectRect(t, tree, 9, m.Rect{Width: 10, Height: 10})
 	expectNoRect(t, tree, 2, "past a grid's one cell")
+}
+
+func TestACountOfColumnsOrRowsPastTenThousandPanics(t *testing.T) {
+	tree := newTree()
+	expectPanic(t, "Columns cannot be 10001", func() { tree.Grid().Columns(10001) })
+	expectPanic(t, "Rows cannot be", func() { tree.Grid().Columns(3).Rows(math.MaxInt) })
+
+	tree.Add(0, tree.Grid(declareBoxes(tree, 2, 10, 10)...).ID(9).Columns(10000).Rows(10000))
+	tree.LayOut(screen, measurer{})
+	expectRect(t, tree, 9, m.Rect{Width: 20, Height: 10})
 }
 
 // Measure places nothing, so what is set after it counts.

@@ -1,8 +1,10 @@
 package ui_test
 
 import (
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -222,6 +224,47 @@ func TestPaddingOfNoValuesOrMoreThanFourPanics(t *testing.T) {
 	tree := newTree()
 	expectPanic(t, "one to four", func() { tree.NewElement().Padding() })
 	expectPanic(t, "one to four", func() { tree.NewElement().Padding(1, 2, 3, 4, 5) })
+}
+
+func TestTheZeroTreeLaysOutAtOnePixelToAUnit(t *testing.T) {
+	var zero tree
+	expectMeasure(t, &zero, zero.NewElement().Width(10.5).Height(20), screen.Size(), m.Vec2{X: 11, Y: 20})
+	zero.Add(0, zero.Horizontal(
+		zero.NewElement().ID(1).Width(10.5).Height(20),
+		zero.NewElement().ID(2).Width(5).Height(20),
+	))
+	zero.LayOut(screen, measurer{})
+
+	expectRect(t, &zero, 1, m.Rect{Width: 11, Height: 20})
+	expectRect(t, &zero, 2, m.Rect{X: 11, Width: 5, Height: 20})
+}
+
+// handHeld hands a measurer to take, and answers a reference to it. It is no part
+// of the test that calls it, whose frame would hold the measurer.
+//
+//go:noinline
+func handHeld(take func(*heldValue)) weak.Pointer[heldValue] {
+	measurer := &heldValue{}
+	take(measurer)
+	return weak.Make(measurer)
+}
+
+func TestLayOutAndMeasureLetGoOfTheMeasurer(t *testing.T) {
+	tree := ui.NewTree[gameID, *heldValue, drawer, material](0)
+	tree.Add(0, tree.NewElement())
+	cases := map[string]func(*heldValue){
+		"LayOut":  func(measurer *heldValue) { tree.LayOut(screen, measurer) },
+		"Measure": func(measurer *heldValue) { tree.Measure(tree.NewElement(), screen.Size(), measurer) },
+	}
+	for name, take := range cases {
+		reference := handHeld(take)
+		runtime.GC()
+
+		if reference.Value() != nil {
+			t.Errorf("the tree holds the measurer %s was given", name)
+		}
+	}
+	runtime.KeepAlive(tree)
 }
 
 // expectPanic fails t unless call panics with a message holding want.

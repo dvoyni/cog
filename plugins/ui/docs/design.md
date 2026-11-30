@@ -174,7 +174,7 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 [declaring prototype](https://github.com/dvoyni/cog/issues/978),
 [ui on the kernel](https://github.com/dvoyni/cog/issues/984)
 
-- **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update. `NewTree` takes how many a tree starts with, zero meaning 1024, and a tree grows past that.
+- **Elements are preallocated whole,** in chunks that never move, linked by pointer and handed out again each update. `NewTree` takes how many a tree starts with, zero meaning 1024, and a tree grows past that; the library's zero `Tree` starts with none. `Reset` lets go of the IDs, visuals and params of what it takes back.
 - **The caller holds a small checked reference,** so a setter changes the element it is called on, an element has one parent (a second one panics, as do putting it inside itself and giving it to another tree) and it lives one update (using it later panics).
 - **Constructors are calls on the tree:** `Horizontal`, `Vertical`, `Overlay`, `Grid`, `Spacer`, `NewElement`, `Button`, `TextField`, `Visual`, and one per built-in visual. `WithFloating` stays a function of two elements.
 - **The zero `Element`** is accepted by `Children` and `tree.Add` as an empty element, for conditional composition and grid placeholders. It has its place among its siblings, and so its gap, as v1's did. A setter on it panics: use `NewElement`.
@@ -261,7 +261,7 @@ Each `Config` field's zero value is its default.
 - **Capped wrapped text** is as wide as its cap, not its longest line: widths are found without reading wrapped lines, and heights after widths.
 - **Stretch** on the main axis: weights split the spare room, and grow an element past a size its author set. On the cross axis any weight above 0 means on, the same as `AlignStretch`. It never makes an element smaller.
 - **Shrink** on the main axis: a horizontal or vertical shrinks its **largest** child until it matches the next, and so on, none below its minimum. Weights split only what is taken from equal ones, and 0 keeps a child out. On the cross axis, shrink keeps the element within its parent. Turning it off does not raise a parent's minimum, which comes from the children's minimums.
-- A stretch or shrink weight below 0 is 0. A value that is not a number panics in any setter, and so does an infinite weight. An infinite maximum is none.
+- A stretch or shrink weight below 0 is 0. A value that is not a number panics in any setter, and so does an infinite one, a weight's among them. An infinite maximum is none instead, taking back one set before, as an infinite `AspectRatio` is.
 - An element that ignores its children's size still lays them out within it, and shrinks them to fit where it can.
 - Both stay within minimum and maximum. An element that ignores layout is neither stretched nor shrunk by what it hangs on.
 - **A relative gap** is a share of the content box; relative padding of the whole box. Relative padding counts wherever the length it is a share of is known: a width or height that is a number before layout, a height known before any width, as a ratio's is below, and the final size. Where it is not, the exact padding counts: while an element is sized from what it holds, and in the length a ratio finds.
@@ -269,7 +269,7 @@ Each `Config` field's zero value is its default.
 - A width follows a height only where that height is known before any width: one set on the element, one two opposite edges give it, or the room it is stretched to across, where the room's height is known so in turn. The room of an element that ignores layout is its parent's whole box.
 - An axis two opposite edges size counts as set: the ratio fills the other axis from it.
 - An exact maximum caps the length a ratio takes the other from: an `Image` of 100×100 with `MaxHeight(50)` is 50×50. A relative maximum does not, not being known then. An exact minimum height beats the maximum there too, and the cap is on the width a ratio gives: a width set on the element, or one it is stretched to, stays.
-- `AspectRatio(r)` beats `PreserveAspectRatio`, and a ratio that is not a finite number above zero is none. `IgnoreVisualSize` drops the visual's sizes, not its ratio: `PreserveAspectRatio` still keeps the ratio of `DefaultSize`.
+- `AspectRatio(r)` beats `PreserveAspectRatio`, and a ratio that is infinite, zero or less is none. `IgnoreVisualSize` drops the visual's sizes, not its ratio: `PreserveAspectRatio` still keeps the ratio of `DefaultSize`.
 - A visual with `HeightForWidth` cannot be shrunk below the height it gives.
 
 **Alignment.** `ChildrenAlignmentX` and `ChildrenAlignmentY` are set on a parent;
@@ -321,13 +321,13 @@ leaving it after them.
 - libs/ui's `LayOut` and `Measure` are handed the measuring object, and keep it for that call only.
 - **`Measure`** sizes an element as a root on a screen of the size available, whether or not it has a parent yet, and places nothing, so the element can be added or given to a parent afterwards. An element a layout has reached panics.
 - Laying one tree out twice gives the same result.
-- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's tracks, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33, and so they are as relative minimums or maximums.
+- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's lanes, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33, and so they are as relative minimums or maximums.
 
 ### Containers and placement
 
 [containers](https://github.com/dvoyni/cog/issues/982)
 
-- `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set it is filled row by row, and extra children are neither drawn nor clicked: they are not laid out, nor is anything inside them, so they have no rectangle. A count below one is one. A child that ignores layout takes no cell.
+- `Columns(n)` fills a grid row by row and `Rows(n)` column by column. With both set it is filled row by row, and extra children are neither drawn nor clicked: they are not laid out, nor is anything inside them, so they have no rectangle. A count below one is one, and one past 10000 panics. A child that ignores layout takes no cell.
 - **A grid has the columns and rows set on it,** with their gaps, even those no child reaches.
 - **A child in its cell** is sized and aligned as a child is across a main axis, and edges and pivots do nothing. A cell is not known while the grid is sized, so a child's relative value does not count then, even on a grid of a set size, and no ratio takes a width from a cell's height. A grid has no baseline but its visual's. A cell cuts nothing: a child larger than its cell shows past it and is clipped only where it sticks out of the grid.
 - `Wrap` makes a horizontal or vertical wrap. `Layout` changes an element's arrangement, as in v1.
@@ -359,9 +359,9 @@ leaving it after them.
 - **A wrapping horizontal's minimum height** is the sum of its lines' and the gaps between them, since its lines never get shorter, so its siblings give way first.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either, and a wrapping vertical, have the sum of their columns'.
 - **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. A clip is what the rectangles around an element leave, within the screen, and may have no area, when the element shows nothing. `IgnoreClip` resets to the screen. What sticks out of the screen alone gets no clip, the camera showing nothing outside it. Sticking out by arithmetic's hair, a hundredth of a pixel, is fitting.
-- **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.
+- **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top. A layer past what an `int32` holds panics when the tree is laid out.
 - `IgnoreLayout`, `Fill`, `StayOnScreen` and `WithFloating` stay as in v1. `Spacer` stretches on both axes.
-- **Floating:** `WithFloating` makes the floating element the anchor's next child, with `IgnoreLayout` and `IgnoreClip`, so children the anchor is given later lie over it. It is no `Children` call: the zero `Element` panics. `StayOnScreen` is `IgnoreLayout` too, and slides the element once it is placed, before what it holds is. It is no `IgnoreClip`: what is slid is still cut by what holds it.
+- **Floating:** `WithFloating` makes the floating element the anchor's next child, with `IgnoreLayout` and `IgnoreClip`, so children the anchor is given later lie over it. It is no `Children` call: the zero `Element` panics, and a child with both calls is not floating for it. `StayOnScreen` is `IgnoreLayout` too, and slides the element once it is placed, before what it holds is. It is no `IgnoreClip`: what is slid is still cut by what holds it.
 - **Whole pixels:** after scaling, what comes from the author or the content rounds up, a given room is split into whole pixels that add up to it, and a centring offset rounds down. Pixels count from the screen's top left, and a screen of part of a pixel more than whole ones is laid out as the whole ones.
 - **The library's pixels:** `libs/ui` is told the pixels to a unit and whether positions are floating point (`tree.SetPixelsPerUnit`, `tree.SetFloatingPointPosition`). It lays out in pixels and answers in units. A visual speaks units: what it answers is scaled and rounded up as what the author sets is, and a width or height it is told is scaled back a thousandth of a pixel over, so that it is never less than the visual asked for, which text wrapped at its own width needs. Ratios need no scaling. `Measure` goes by the pixels set for the next layout, cuts the size available to whole ones as a screen's is, and answers in units. By an element's ID its tree answers the layer, the clip and the place in the order of drawing too (`Layer`, `Clip`, `DrawOrder`).
 

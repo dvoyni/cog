@@ -1,7 +1,10 @@
 package ui_test
 
 import (
+	"math"
+	"runtime"
 	"testing"
+	"weak"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -47,6 +50,12 @@ func TestAnElementPutInsideItselfPanics(t *testing.T) {
 	inner := tree.NewElement()
 	outer := tree.Vertical(tree.Vertical(inner))
 	expectPanic(t, "inside itself", func() { inner.Children(outer) })
+
+	// Refused, each still has its one place to take.
+	tree.Add(0, alone.ID(1).Width(10).Height(10), tree.Vertical(outer.ID(2).Width(20).Height(20)))
+	tree.LayOut(screen, measurer{})
+	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 10})
+	expectRect(t, tree, 2, m.Rect{Width: 20, Height: 20})
 }
 
 func TestAnElementFromBeforeTheLastResetPanics(t *testing.T) {
@@ -84,38 +93,8 @@ func TestAnElementOfAnotherTreePanics(t *testing.T) {
 func TestASetterOnTheZeroElementPanics(t *testing.T) {
 	setters := map[string]func(element){
 		"ID":                 func(given element) { given.ID(1) },
-		"Width":              func(given element) { given.Width(1) },
-		"Height":             func(given element) { given.Height(1) },
-		"MinWidth":           func(given element) { given.MinWidth(1) },
-		"MinHeight":          func(given element) { given.MinHeight(1) },
-		"MaxWidth":           func(given element) { given.MaxWidth(1) },
-		"MaxHeight":          func(given element) { given.MaxHeight(1) },
-		"StretchX":           func(given element) { given.StretchX(1) },
-		"StretchY":           func(given element) { given.StretchY(1) },
-		"ShrinkX":            func(given element) { given.ShrinkX(1) },
-		"ShrinkY":            func(given element) { given.ShrinkY(1) },
 		"IgnoreChildrenSize": func(given element) { given.IgnoreChildrenSize() },
-		"Padding":            func(given element) { given.Padding(1) },
-		"PaddingTop":         func(given element) { given.PaddingTop(1) },
-		"PaddingRight":       func(given element) { given.PaddingRight(1) },
-		"PaddingBottom":      func(given element) { given.PaddingBottom(1) },
-		"PaddingLeft":        func(given element) { given.PaddingLeft(1) },
-		"GapX":               func(given element) { given.GapX(1) },
-		"GapY":               func(given element) { given.GapY(1) },
 		"Children":           func(given element) { given.Children() },
-		"WidthRel":           func(given element) { given.WidthRel(1) },
-		"HeightRel":          func(given element) { given.HeightRel(1) },
-		"MinWidthRel":        func(given element) { given.MinWidthRel(1) },
-		"MinHeightRel":       func(given element) { given.MinHeightRel(1) },
-		"MaxWidthRel":        func(given element) { given.MaxWidthRel(1) },
-		"MaxHeightRel":       func(given element) { given.MaxHeightRel(1) },
-		"PaddingRel":         func(given element) { given.PaddingRel(1) },
-		"PaddingTopRel":      func(given element) { given.PaddingTopRel(1) },
-		"PaddingRightRel":    func(given element) { given.PaddingRightRel(1) },
-		"PaddingBottomRel":   func(given element) { given.PaddingBottomRel(1) },
-		"PaddingLeftRel":     func(given element) { given.PaddingLeftRel(1) },
-		"GapXRel":            func(given element) { given.GapXRel(1) },
-		"GapYRel":            func(given element) { given.GapYRel(1) },
 		"AlignX":             func(given element) { given.AlignX(ui.AlignStart) },
 		"AlignY":             func(given element) { given.AlignY(ui.AlignStart) },
 		"ChildrenAlignmentX": func(given element) { given.ChildrenAlignmentX(ui.AlignStart) },
@@ -126,22 +105,6 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"IgnoreVisualSize":    func(given element) { given.IgnoreVisualSize() },
 		"PreserveAspectRatio": func(given element) { given.PreserveAspectRatio() },
 		"AspectRatio":         func(given element) { given.AspectRatio(1) },
-		"Left":                func(given element) { given.Left(1) },
-		"Right":               func(given element) { given.Right(1) },
-		"Top":                 func(given element) { given.Top(1) },
-		"Bottom":              func(given element) { given.Bottom(1) },
-		"LeftRel":             func(given element) { given.LeftRel(1) },
-		"RightRel":            func(given element) { given.RightRel(1) },
-		"TopRel":              func(given element) { given.TopRel(1) },
-		"BottomRel":           func(given element) { given.BottomRel(1) },
-		"PivotLeft":           func(given element) { given.PivotLeft(1) },
-		"PivotRight":          func(given element) { given.PivotRight(1) },
-		"PivotTop":            func(given element) { given.PivotTop(1) },
-		"PivotBottom":         func(given element) { given.PivotBottom(1) },
-		"PivotLeftRel":        func(given element) { given.PivotLeftRel(1) },
-		"PivotRightRel":       func(given element) { given.PivotRightRel(1) },
-		"PivotTopRel":         func(given element) { given.PivotTopRel(1) },
-		"PivotBottomRel":      func(given element) { given.PivotBottomRel(1) },
 		"Fill":                func(given element) { given.Fill() },
 		"IgnoreLayout":        func(given element) { given.IgnoreLayout() },
 		"Wrap":                func(given element) { given.Wrap() },
@@ -157,11 +120,102 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"Columns": func(given element) { given.Columns(1) },
 		"Rows":    func(given element) { given.Rows(1) },
 	}
+	for _, numberSetters := range []map[string]func(element, float32) element{finiteNumberSetters, maximumSetters} {
+		for name, set := range numberSetters {
+			setters[name] = func(given element) { set(given, 1) }
+		}
+	}
 	for name, set := range setters {
 		t.Run(name, func(t *testing.T) {
 			expectPanic(t, "NewElement", func() { set(element{}) })
 		})
 	}
+}
+
+// maximumSetters are the setters of maximums, by name.
+var maximumSetters = map[string]func(element, float32) element{
+	"MaxWidth":     element.MaxWidth,
+	"MaxHeight":    element.MaxHeight,
+	"MaxWidthRel":  element.MaxWidthRel,
+	"MaxHeightRel": element.MaxHeightRel,
+}
+
+// finiteNumberSetters are the other setters that take a number, by name, but for
+// AspectRatio, to which an infinite one is no ratio.
+var finiteNumberSetters = map[string]func(element, float32) element{
+	"Width":            element.Width,
+	"Height":           element.Height,
+	"WidthRel":         element.WidthRel,
+	"HeightRel":        element.HeightRel,
+	"MinWidth":         element.MinWidth,
+	"MinHeight":        element.MinHeight,
+	"MinWidthRel":      element.MinWidthRel,
+	"MinHeightRel":     element.MinHeightRel,
+	"StretchX":         element.StretchX,
+	"StretchY":         element.StretchY,
+	"ShrinkX":          element.ShrinkX,
+	"ShrinkY":          element.ShrinkY,
+	"Padding":          func(given element, value float32) element { return given.Padding(1, 2, 3, value) },
+	"PaddingTop":       element.PaddingTop,
+	"PaddingRight":     element.PaddingRight,
+	"PaddingBottom":    element.PaddingBottom,
+	"PaddingLeft":      element.PaddingLeft,
+	"PaddingRel":       func(given element, share float32) element { return given.PaddingRel(share) },
+	"PaddingTopRel":    element.PaddingTopRel,
+	"PaddingRightRel":  element.PaddingRightRel,
+	"PaddingBottomRel": element.PaddingBottomRel,
+	"PaddingLeftRel":   element.PaddingLeftRel,
+	"GapX":             element.GapX,
+	"GapY":             element.GapY,
+	"GapXRel":          element.GapXRel,
+	"GapYRel":          element.GapYRel,
+	"Left":             element.Left,
+	"Right":            element.Right,
+	"Top":              element.Top,
+	"Bottom":           element.Bottom,
+	"LeftRel":          element.LeftRel,
+	"RightRel":         element.RightRel,
+	"TopRel":           element.TopRel,
+	"BottomRel":        element.BottomRel,
+	"PivotLeft":        element.PivotLeft,
+	"PivotRight":       element.PivotRight,
+	"PivotTop":         element.PivotTop,
+	"PivotBottom":      element.PivotBottom,
+	"PivotLeftRel":     element.PivotLeftRel,
+	"PivotRightRel":    element.PivotRightRel,
+	"PivotTopRel":      element.PivotTopRel,
+	"PivotBottomRel":   element.PivotBottomRel,
+}
+
+func TestANumberASetterCannotTakePanics(t *testing.T) {
+	notANumber := float32(math.NaN())
+	infinity := float32(math.Inf(1))
+	given := newTree().NewElement()
+	for name, set := range finiteNumberSetters {
+		for _, value := range []float32{notANumber, infinity, -infinity} {
+			expectPanic(t, name+" was given", func() { set(given, value) })
+		}
+	}
+	for name, set := range maximumSetters {
+		for _, value := range []float32{notANumber, -infinity} {
+			expectPanic(t, name+" was given", func() { set(given, value) })
+		}
+	}
+	expectPanic(t, "AspectRatio was given", func() { given.AspectRatio(notANumber) })
+}
+
+// An infinite maximum takes the one set before it back.
+func TestAnInfiniteMaximumIsNone(t *testing.T) {
+	infinity := float32(math.Inf(1))
+	tree := newTree()
+	element := declareBox(tree, 1, 100, 100).MaxWidth(10).MaxHeight(20).MaxWidthRel(0.01).MaxHeightRel(0.02)
+	for _, set := range maximumSetters {
+		set(element, infinity)
+	}
+	tree.Add(0, element)
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 100})
 }
 
 func TestTheZeroElementIsAnEmptyChildThatHasItsGap(t *testing.T) {
@@ -243,6 +297,52 @@ func TestAResetTreeIsDeclaredAnew(t *testing.T) {
 
 	expectRect(t, tree, 1, m.Rect{})
 	expectNoRect(t, tree, 2, "of the tree before")
+}
+
+// heldValue is an ID, a visual or params a Reset must let go of, or a measurer. It
+// is large enough to share no block of memory with what stays.
+type heldValue struct{ text [16]string }
+
+func (*heldValue) DefaultSize(measurer, *heldValue) m.Vec2 { return m.Vec2{X: 1, Y: 1} }
+
+// heldReferences are what a tree was handed with one element.
+type heldReferences struct {
+	id, visual, params weak.Pointer[heldValue]
+}
+
+// declareHeld declares more elements than a tree's first chunks of elements and
+// of visuals hold, each with an ID, a visual and params of its own. It is no part
+// of the test that calls it, whose frame would hold the last of them.
+//
+//go:noinline
+func declareHeld(tree *ui.Tree[*heldValue, measurer, drawer, material]) []heldReferences {
+	references := make([]heldReferences, 300)
+	for index := range references {
+		id := &heldValue{}
+		visual := &heldValue{}
+		params := &heldValue{}
+		references[index] = heldReferences{weak.Make(id), weak.Make(visual), weak.Make(params)}
+		tree.Add(0, tree.Visual(visual, params).ID(id))
+	}
+	return references
+}
+
+func TestResetLetsGoOfTheIDsVisualsAndParamsOfWhatIsNoLongerDeclared(t *testing.T) {
+	tree := ui.NewTree[*heldValue, measurer, drawer, material](0)
+	references := declareHeld(tree)
+	tree.LayOut(screen, measurer{})
+
+	tree.Reset()
+	tree.Add(0, tree.NewElement())
+	tree.LayOut(screen, measurer{})
+	runtime.GC()
+
+	for index, held := range references {
+		if held.id.Value() != nil || held.visual.Value() != nil || held.params.Value() != nil {
+			t.Errorf("element %d's ID, visual or params are held: %+v", index, held)
+		}
+	}
+	runtime.KeepAlive(tree)
 }
 
 // An Element declared before the tree grew still names the element it named.

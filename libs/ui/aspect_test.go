@@ -123,6 +123,71 @@ func TestARowHoldsAnImageOfAShareOfItsOwnHeight(t *testing.T) {
 	expectRect(t, tree, 2, m.Rect{X: 4, Y: 5, Width: 80, Height: 40})
 }
 
+// A width follows the height the element will have, and not the one set on it,
+// where the room it is in, or a limit, is known to make that another.
+func TestAWidthFollowsASetHeightHeldWithinItsRoomAndItsLimits(t *testing.T) {
+	tall := func(tree *tree) element { return declareImage(tree, 1, 40, 20).Height(100) }
+	cases := []struct {
+		name    string
+		declare func(tree *tree) element
+		want    m.Rect
+	}{
+		{"shrunk into an overlay", func(tree *tree) element {
+			return tree.Overlay(tall(tree)).Height(50)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"not shrinking", func(tree *tree) element {
+			return tree.Overlay(tall(tree).ShrinkY(0)).Height(50)
+		}, m.Rect{Width: 200, Height: 100}},
+		{"ignoring layout", func(tree *tree) element {
+			return tree.Overlay(tall(tree).IgnoreLayout()).Height(50)
+		}, m.Rect{Width: 200, Height: 100}},
+		// Down a column its siblings decide, so the height set is what is known.
+		{"along a column", func(tree *tree) element {
+			return tree.Vertical(tall(tree)).Height(50)
+		}, m.Rect{Width: 200, Height: 50}},
+		{"a maximum", func(tree *tree) element { return tall(tree).MaxHeight(50) }, m.Rect{Width: 100, Height: 50}},
+		{"a relative maximum", func(tree *tree) element {
+			return tree.Overlay(tall(tree).MaxHeightRel(0.5)).Height(100)
+		}, m.Rect{Width: 100, Height: 50}},
+		{"a minimum", func(tree *tree) element { return tall(tree).MinHeight(150) }, m.Rect{Width: 300, Height: 150}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := newTree()
+			tree.Add(0, test.declare(tree))
+			tree.LayOut(screen, measurer{})
+
+			expectRect(t, tree, 1, test.want)
+		})
+	}
+}
+
+// A height still to come as a share of the parent is none of the ratio's, so the
+// column is as tall as its content and the share is of that.
+func TestARatioGivesNoHeightToOneThatIsAShare(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		tree.NewElement().ID(2).AspectRatio(2).Width(100).HeightRel(0.5),
+		declareBox(tree, 3, 10, 20).ShrinkY(0),
+	).ID(1))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 20})
+	expectRect(t, tree, 2, m.Rect{Width: 100})
+}
+
+// A ratio leaves a height known before the widths as it is, where a minimum width
+// is wider than the ratio makes of it.
+func TestARatioKeepsTheHeightKnownBeforeTheWidths(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(
+		declareImage(tree, 1, 40, 20).StretchY(1).ShrinkY(0).MinWidth(400),
+	).Height(80))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 400, Height: 80})
+}
+
 // A visual's ratio is kept inside the padding, as its size is, and the author's
 // is of the whole box, as Width and Height are.
 func TestTheVisualsRatioIsKeptInsideThePaddingAndTheAuthorsOfTheWholeBox(t *testing.T) {
@@ -143,8 +208,8 @@ func TestTheVisualsRatioIsKeptInsideThePaddingAndTheAuthorsOfTheWholeBox(t *test
 	expectRect(t, tree, 5, m.Rect{Y: 205, Width: 30, Height: 15})
 }
 
-func TestARatioThatIsNoFiniteNumberAboveZeroIsNone(t *testing.T) {
-	for _, ratio := range []float32{0, -2, float32(math.Inf(1)), float32(math.NaN())} {
+func TestARatioThatIsInfiniteOrNotAboveZeroIsNone(t *testing.T) {
+	for _, ratio := range []float32{0, -2, float32(math.Inf(1)), float32(math.Inf(-1))} {
 		tree := newTree()
 		tree.Add(0, tree.NewElement().ID(1).AspectRatio(2).AspectRatio(ratio).Width(30))
 		tree.Add(0, declareImage(tree, 2, 40, 20).AspectRatio(ratio).Width(80))
