@@ -98,12 +98,15 @@ func (element Element[I, M, D, T]) IgnoreVisualSize() Element[I, M, D, T] {
 // before widths, so a width follows neither a stretch to it nor a share of it.
 // With both set, they win, and a length two opposite edges give counts as set.
 // Where no height is known, MaxHeight still caps the width: an image of 100 by
-// 100 with MaxHeight(50) is 50 by 50. MaxHeightRel does not. An author's
-// AspectRatio beats this one.
+// 100 with MaxHeight(50) is 50 by 50. MaxHeightRel does where the height it is a
+// share of is known by then. An author's AspectRatio beats this one.
 //
-// PaddingRel's shares count around the ratio where the length they are of is
-// known by then; in the length the ratio finds it is the exact padding that
-// counts.
+// PaddingRel's shares count around the ratio, and the length the ratio finds
+// holds those of itself: a square image 100 wide, a tenth of its height at the
+// top and at the bottom, is tall enough to leave its content box square. Where
+// the shares of the two sides add up to 1 or more no length does, and the exact
+// padding counts. It does too in a width that is the visual's own, where no
+// height is known.
 func (element Element[I, M, D, T]) PreserveAspectRatio() Element[I, M, D, T] {
 	element.requireCurrent().preservesAspectRatio = true
 	return element
@@ -275,7 +278,9 @@ func (element Element[I, M, D, T]) MaxWidthRel(share float32) Element[I, M, D, T
 }
 
 // MaxHeightRel sets the most the element is tall as a share of its parent's
-// content box, as MaxWidthRel does the most it is wide.
+// content box, as MaxWidthRel does the most it is wide. A ratio gives no width
+// past the one it gives at this height where the height the share is of is known
+// before any width, as a root's is and one in a set height.
 func (element Element[I, M, D, T]) MaxHeightRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().authorMaximum[axisY].share = makeMaximum("MaxHeightRel", share)
 	return element
@@ -395,11 +400,11 @@ func (element Element[I, M, D, T]) PaddingLeft(value float32) Element[I, M, D, T
 // height, in one to four values in the order Padding takes them.
 //
 // It replaces the padding wherever that width or height is known: once it is
-// final, and before where it is set, is a share of a set one, or is a height
-// PreserveAspectRatio counts as known. Elsewhere, as while the element is sized
-// from what it holds, it is the exact padding that counts, zero where none is
-// set, and a share then leaves the content less room, or more, than the element
-// was sized for.
+// final, and before where it is set, is a share of a set one, is a height
+// PreserveAspectRatio counts as known, or is the length a ratio finds. Elsewhere,
+// as while the element is sized from what it holds, it is the exact padding that
+// counts, zero where none is set, and a share then leaves the content less room,
+// or more, than the element was sized for.
 func (element Element[I, M, D, T]) PaddingRel(shares ...float32) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	top, right, bottom, left := spreadValuesOverSides("PaddingRel", shares)
@@ -440,8 +445,8 @@ func (element Element[I, M, D, T]) PaddingLeftRel(share float32) Element[I, M, D
 
 // GapX sets the room a horizontal element leaves between one child and the
 // next, and a grid between one column and the next, rounded up to a whole
-// pixel. It may be negative. GapXRel replaces it once the element is sized. A
-// wrapping vertical leaves it between its columns.
+// pixel. It may be negative. GapXRel replaces it where the element's width is
+// known. A wrapping vertical leaves it between its columns.
 func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisX].exact = m.Some(requireFinite("GapX", value))
 	return element
@@ -449,7 +454,7 @@ func (element Element[I, M, D, T]) GapX(value float32) Element[I, M, D, T] {
 
 // GapY sets the room a vertical element leaves between one child and the next,
 // and a grid between one row and the next, rounded up to a whole pixel. It may
-// be negative. GapYRel replaces it once the element is sized. A wrapping
+// be negative. GapYRel replaces it where the element's height is known. A wrapping
 // horizontal leaves it between its lines.
 func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisY].exact = m.Some(requireFinite("GapY", value))
@@ -459,8 +464,9 @@ func (element Element[I, M, D, T]) GapY(value float32) Element[I, M, D, T] {
 // GapXRel sets that room as a share of the width of the element's content box,
 // rounded up. It may be negative.
 //
-// It replaces the gap once the element is sized. While the element's parent is
-// sized it is the exact gap that counts, zero where none is set.
+// It replaces the gap wherever that box is known, which is where PaddingRel's
+// shares count. Elsewhere, as while the element is sized from what it holds, it is
+// the exact gap that counts, zero where none is set.
 func (element Element[I, M, D, T]) GapXRel(share float32) Element[I, M, D, T] {
 	element.requireCurrent().gap[axisX].share = m.Some(requireFinite("GapXRel", share))
 	return element

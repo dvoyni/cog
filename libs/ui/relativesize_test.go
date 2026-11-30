@@ -308,6 +308,50 @@ func TestExactGapCountsWhileTheParentIsSizedAndARelativeGapReplacesIt(t *testing
 	expectRect(t, tree, 3, m.Rect{X: 66, Width: 44, Height: 10})
 }
 
+// Where the content box is known before the element is sized, a gap that is a share
+// of it is known too, and counts towards the least the element can be shrunk to.
+func TestARelativeGapOfAKnownContentBoxCountsTowardsTheMinimum(t *testing.T) {
+	declarePair := func(tree *tree) []element {
+		return []element{declareWithMinimum(tree, 0, 30, 10), declareWithMinimum(tree, 0, 30, 10)}
+	}
+	expectRowWidths(t, []rowCase{
+		{"a row of a set width", 100, func(tree *tree) []element {
+			return []element{tree.Horizontal(declarePair(tree)...).Width(100).GapXRel(0.2), declareSized(tree, 100)}
+		}, []float32{80, 20}},
+		{"inside its padding", 100, func(tree *tree) []element {
+			return []element{
+				tree.Horizontal(declarePair(tree)...).Width(100).Padding(0, 5).GapXRel(0.1), declareSized(tree, 100),
+			}
+		}, []float32{79, 21}},
+		{"a grid", 100, func(tree *tree) []element {
+			return []element{tree.Grid(declarePair(tree)...).Columns(2).Width(100).GapXRel(0.2), declareSized(tree, 100)}
+		}, []float32{80, 20}},
+		{"columns", 100, func(tree *tree) []element {
+			return []element{
+				tree.Vertical(declarePair(tree)...).Wrap().Width(100).Height(10).GapXRel(0.2), declareSized(tree, 100),
+			}
+		}, []float32{80, 20}},
+		{"no set width, so the exact gap counts", 100, func(tree *tree) []element {
+			return []element{tree.Horizontal(declarePair(tree)...).GapX(4).GapXRel(0.2), declareSized(tree, 200)}
+		}, []float32{64, 36}},
+	})
+}
+
+func TestAWrappingHorizontalOfASetHeightHasItsRelativeGapsInItsMinimum(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		tree.Horizontal(
+			declareBox(tree, 2, 40, 20), declareBox(tree, 3, 40, 20), declareBox(tree, 4, 40, 20),
+		).ID(1).Wrap().Width(90).Height(100).GapYRel(0.1),
+		declareBox(tree, 5, 10, 100),
+	).Height(80))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 90, Height: 50})
+	expectRect(t, tree, 5, m.Rect{Y: 50, Width: 10, Height: 30})
+	expectRect(t, tree, 4, m.Rect{Y: 25, Width: 40, Height: 20})
+}
+
 func TestRelativePaddingOfNoValuesOrMoreThanFourPanics(t *testing.T) {
 	tree := newTree()
 	expectPanic(t, "PaddingRel takes one to four", func() { tree.NewElement().PaddingRel() })

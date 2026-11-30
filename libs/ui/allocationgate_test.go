@@ -103,12 +103,12 @@ func declareGateScreen(tree *tree) {
 const gateTagCount = 100
 
 // gateWrappingIDs are the IDs of what declareGateWrapping declares.
-var gateWrappingIDs = []gameID{600, 601}
+var gateWrappingIDs = []gameID{600, 601, 602, 603}
 
 // declareGateWrapping declares a wrapping horizontal on baselines, its tags'
 // texts wrapping, and a wrapping vertical of a set height too narrow for its
 // columns, of rows and columns that are measured with nothing wrapped first, and
-// of grids.
+// of grids, and one more of each whose gaps across are shares of a set size.
 func declareGateWrapping(tree *tree) element {
 	tags := tree.Horizontal().ID(600).Wrap().GapX(4).GapY(2).ChildrenAlignmentY(ui.AlignBaseline)
 	columns := tree.Vertical().ID(601).Wrap().Height(100).Width(200).GapX(2).GapY(1)
@@ -123,7 +123,13 @@ func declareGateWrapping(tree *tree) element {
 			tree.Grid(declareBox(tree, 0, 3, 3), tree.NewElement()).Columns(2),
 		).ChildrenAlignmentY(ui.AlignBaseline))
 	}
-	return tree.Vertical(tags, columns).Width(300)
+	return tree.Vertical(
+		tags, columns,
+		tree.Horizontal(declareBox(tree, 0, 30, 10), declareBox(tree, 0, 30, 10)).ID(602).
+			Wrap().Width(50).Height(40).GapYRel(0.1),
+		tree.Vertical(declareBox(tree, 0, 30, 10), declareBox(tree, 0, 30, 10)).ID(603).
+			Wrap().Width(70).Height(10).GapXRel(0.1),
+	).Width(300)
 }
 
 // gateGridChildCount is how many children the gate's largest grid has.
@@ -196,8 +202,9 @@ const gateVisualRowCount = 100
 // rows on baselines of an image keeping its ratio and wrapped text, with one
 // that ignores layout among them, a visual with a minimum, one ignored but for
 // its ratio, an author's ratio, an image two edges give a height, one capped by a
-// maximum, one inside relative padding of a set height, and a row squeezed to what
-// sits on its baseline.
+// maximum and one by a relative one, one inside relative padding of a set height,
+// one whose own relative padding its height holds, and a row squeezed to what sits
+// on its baseline.
 func declareGateVisuals(tree *tree) element {
 	list := tree.Vertical().ID(18).MaxWidth(200).Height(300).ChildrenAlignmentX(ui.AlignStretch)
 	for range gateVisualRowCount {
@@ -221,6 +228,8 @@ func declareGateVisuals(tree *tree) element {
 				PreserveAspectRatio().Top(5).Bottom(5),
 		).Height(40),
 		declareImage(tree, 29, 40, 20).MaxHeight(10),
+		tree.Overlay(declareImage(tree, 32, 40, 20).MaxHeightRel(0.5)).Height(20),
+		declareImage(tree, 33, 40, 20).Width(40).PaddingRel(0.1),
 		tree.Horizontal(declareImage(tree, 30, 40, 20).StretchY(1).PaddingRel(0.1)).Height(20).PaddingRel(0.1),
 		tree.Vertical(
 			tree.Horizontal(

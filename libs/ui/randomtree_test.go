@@ -115,6 +115,15 @@ type randomTree struct {
 	isNarrow bool
 	isShort  bool
 	number   uint64
+	// ratioPicture is the index of the root declareRatioPicture declares, and
+	// pictureRatio and mostPictureHeight, which is in pixels, what it is declared
+	// with.
+	ratioPicture      int
+	pictureRatio      float64
+	mostPictureHeight float64
+	// squeezedLines is the index of the wrapping horizontal declareSqueezedLines
+	// declares.
+	squeezedLines int
 	// lengthScale is what every length in units is taken times.
 	lengthScale   float32
 	screen        m.Rect
@@ -160,6 +169,10 @@ func newRandomTree(number uint64, isLoose bool) *randomTree {
 	for random.remainingElementCount > 0 {
 		root := random.declareElement(0)
 		random.tree.Add(int32(random.random.IntN(3)), root)
+	}
+	if !isLoose {
+		random.declareRatioPicture()
+		random.declareSqueezedLines()
 	}
 	return random
 }
@@ -448,16 +461,21 @@ func (random *randomTree) setLanes(container element) element {
 	return container
 }
 
+// setPadding and setPaddingShare set the padding of a side, indexed by axis, then
+// by the start or the end of it.
+var (
+	setPadding = [2][2]func(element, float32) element{
+		{element.PaddingLeft, element.PaddingRight}, {element.PaddingTop, element.PaddingBottom},
+	}
+	setPaddingShare = [2][2]func(element, float32) element{
+		{element.PaddingLeftRel, element.PaddingRightRel}, {element.PaddingTopRel, element.PaddingBottomRel},
+	}
+)
+
 // setSpacing sets some of the padding and the gaps of declared, the element at
 // index, and whether it wraps.
 func (random *randomTree) setSpacing(declared element, index int) {
 	noted := &random.elements[index]
-	setPadding := [2][2]func(element, float32) element{
-		{element.PaddingLeft, element.PaddingRight}, {element.PaddingTop, element.PaddingBottom},
-	}
-	setPaddingShare := [2][2]func(element, float32) element{
-		{element.PaddingLeftRel, element.PaddingRightRel}, {element.PaddingTopRel, element.PaddingBottomRel},
-	}
 	setGap := [2]func(element, float32) element{element.GapX, element.GapY}
 	setGapShare := [2]func(element, float32) element{element.GapXRel, element.GapYRel}
 	for axis := range 2 {
@@ -625,4 +643,78 @@ func (random *randomTree) setPlacement(declared element, index int) {
 	if random.drawChance(15) {
 		declared.Layer(int32(random.random.IntN(7) - 3))
 	}
+}
+
+// declareRatioPicture declares a root that shows a picture, whose ratio gives it
+// one length from the other, the other being set, or both within a relative
+// maximum, inside padding that is mostly relative.
+func (random *randomTree) declareRatioPicture() {
+	random.ratioPicture = len(random.elements)
+	var noted randomElement
+	width := 1 + random.makeLength(80)
+	height := 1 + random.makeLength(80)
+	random.pictureRatio = float64(width / height)
+	picture := declareImage(random.tree, gameID(random.ratioPicture), width, height).ShrinkX(0).ShrinkY(0)
+	for axis := range 2 {
+		for side := range 2 {
+			padding := &noted.padding[axis][side]
+			if random.drawChance(3) {
+				padding.exact = random.makeSignedLength(15)
+				setPadding[axis][side](picture, padding.exact)
+			} else {
+				share := random.makeShare() / 3
+				padding.share = m.Some(share)
+				setPaddingShare[axis][side](picture, share)
+			}
+		}
+	}
+	random.mostPictureHeight = math.Inf(1)
+	switch random.random.IntN(4) {
+	case 0:
+		picture.Width(random.makeLength(200))
+	case 1:
+		picture.Height(random.makeLength(200))
+	case 2:
+		share := random.makeShare()
+		// A screen's pixels are cut to whole ones.
+		screenHeight := -random.roundUp(-float64(random.screen.Height * random.pixelsPerUnit))
+		random.mostPictureHeight = random.roundUp(float64(share * float32(screenHeight)))
+		picture.MaxHeightRel(share)
+	default:
+		picture.MaxWidthRel(random.makeShare())
+	}
+	noted.declared = picture
+	random.elements = append(random.elements, noted)
+	random.tree.Add(0, picture)
+}
+
+// declareSqueezedLines declares a column of a set height, often too short for what
+// is in it: a wrapping horizontal, of a set height that holds its lines with a gap
+// that is a share of it, and what can give way to it.
+func (random *randomTree) declareSqueezedLines() {
+	random.squeezedLines = len(random.elements)
+	random.elements = append(random.elements, randomElement{})
+	lines := random.tree.Horizontal().ID(gameID(random.squeezedLines)).Wrap().
+		Width(random.makeLength(200)).GapYRel(random.makeShare() / 8)
+	var boxes []int
+	var heightSum float32
+	for range 1 + random.random.IntN(6) {
+		index := len(random.elements)
+		height := random.makeLength(60)
+		heightSum += height + 1
+		box := declareBox(random.tree, gameID(index), random.makeLength(80), height).ShrinkY(0)
+		random.elements = append(random.elements, randomElement{declared: box})
+		boxes = append(boxes, index)
+		lines.Children(box)
+	}
+	random.elements[random.squeezedLines] = randomElement{declared: lines, isContainer: true, layout: ui.LayoutHorizontal, wraps: true, children: boxes}
+	// The gaps are at most three quarters of it.
+	lines.Height(5*heightSum + 20)
+	column := len(random.elements)
+	rest := declareBox(random.tree, gameID(column+1), 10, random.makeLength(400))
+	held := random.tree.Vertical(lines, rest).ID(gameID(column)).Height(random.makeLength(400)).ShrinkY(0)
+	random.elements = append(random.elements,
+		randomElement{declared: held, isContainer: true, layout: ui.LayoutVertical, children: []int{random.squeezedLines, column + 1}},
+		randomElement{declared: rest})
+	random.tree.Add(0, held)
 }
