@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
@@ -52,19 +53,19 @@ func TestAFrameOfFillsReachesRenderAsOneListAtOrderZeroOfOnePassAndOneInstancedD
 	}
 }
 
-// newKeptDefaultCameraHarness answers a harness spawned with a window of 64×48
-// points, for a frame of the default camera kept.
-func newKeptDefaultCameraHarness(t *testing.T) *canvastest.Harness {
+// newLayersHarness answers a harness spawned with plugins and a window of
+// 64×48 points, for frames of cameras that take layers from one another.
+func newLayersHarness(t *testing.T, plugins ...kernel.Plugin) *canvastest.Harness {
 	t.Helper()
 	h := canvastest.NewHarness(t)
-	h.Spawn(nil, nil)
+	h.Spawn(nil, nil, plugins...)
 	h.OpenWindow(platform.Size{Width: 64, Height: 48})
 	return h
 }
 
-// drawKeptDefaultCameraFrame draws one frame of cameras and a fill in each of
+// drawLayersFrame draws one frame of cameras and a fill in each of
 // layers on h, and answers the cameras it was seen through, as inspected.
-func drawKeptDefaultCameraFrame(h *canvastest.Harness, layers []int32, cameras ...canvas.Camera) []canvas.InspectedCamera {
+func drawLayersFrame(h *canvastest.Harness, layers []int32, cameras ...canvas.Camera) []canvas.InspectedCamera {
 	h.Record(func(list canvas.CommandList) {
 		for _, camera := range cameras {
 			list.SetCamera(camera)
@@ -116,7 +117,7 @@ func expectCameras(t *testing.T, cameras []canvas.InspectedCamera, defaultIndex 
 func TestWhereEveryCameraSetKeepsTheDefaultCameraItDrawsTheLayersNoneOfThemTake(t *testing.T) {
 	ui := canvas.Camera{Layers: canvas.MakeLayer(10), KeepDefaultCamera: true}
 
-	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{10, 0, 11}, ui)
+	cameras := drawLayersFrame(newLayersHarness(t), []int32{10, 0, 11}, ui)
 
 	expectCameras(t, cameras, 0, []int32{0, 11}, []int32{10})
 }
@@ -128,7 +129,7 @@ func TestTheDefaultCameraKeptDrawsWhatNoRangeOfAnyCameraHoldsTheLastLayerAmongIt
 	first := canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 3, To: 6}, canvas.LayerRange{From: 1, To: 2}), KeepDefaultCamera: true}
 	second := canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 2, To: 4}), KeepDefaultCamera: true}
 
-	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{math.MaxInt32, 6, 5, 4, 3, 2, 1, 0, math.MinInt32}, first, second)
+	cameras := drawLayersFrame(newLayersHarness(t), []int32{math.MaxInt32, 6, 5, 4, 3, 2, 1, 0, math.MinInt32}, first, second)
 
 	expectCameras(t, cameras, 0, []int32{math.MinInt32, 0, 6, math.MaxInt32}, []int32{1, 3, 4, 5}, []int32{2, 3})
 }
@@ -137,15 +138,25 @@ func TestACameraWithoutKeepDefaultCameraDropsTheDefaultCameraHoweverManyKeepIt(t
 	kept := canvas.Camera{Layers: canvas.MakeLayer(10), KeepDefaultCamera: true}
 	plain := canvas.Camera{Layers: canvas.MakeLayer(11)}
 
-	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{0, 10, 11}, kept, plain)
+	cameras := drawLayersFrame(newLayersHarness(t), []int32{0, 10, 11}, kept, plain)
 
 	expectCameras(t, cameras, -1, []int32{10}, []int32{11})
+}
+
+func TestLayersTakenFromTheDefaultCameraInOneFrameAreGivenBackInTheNext(t *testing.T) {
+	h := newLayersHarness(t)
+
+	first := drawLayersFrame(h, []int32{0, 10, 11}, canvas.Camera{Layers: canvas.MakeLayer(10), KeepDefaultCamera: true})
+	second := drawLayersFrame(h, []int32{0, 10, 11}, canvas.Camera{Layers: canvas.MakeLayer(11), KeepDefaultCamera: true})
+
+	expectCameras(t, first, 0, []int32{0, 11}, []int32{10})
+	expectCameras(t, second, 0, []int32{0, 10}, []int32{11})
 }
 
 func TestACameraOfEveryLayerLeavesTheDefaultCameraItKeepsNoneToDrawOnlyToClear(t *testing.T) {
 	everything := canvas.Camera{KeepDefaultCamera: true}
 
-	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), []int32{0, 10}, everything)
+	cameras := drawLayersFrame(newLayersHarness(t), []int32{0, 10}, everything)
 
 	expectCameras(t, cameras, 0, nil, []int32{0, 10})
 }
@@ -153,7 +164,7 @@ func TestACameraOfEveryLayerLeavesTheDefaultCameraItKeepsNoneToDrawOnlyToClear(t
 func TestAFrameOfNoEntriesIsNotSeenThroughTheDefaultCameraItsCamerasKeep(t *testing.T) {
 	clearing := canvas.Camera{Clear: true, KeepDefaultCamera: true}
 
-	cameras := drawKeptDefaultCameraFrame(newKeptDefaultCameraHarness(t), nil, clearing)
+	cameras := drawLayersFrame(newLayersHarness(t), nil, clearing)
 
 	expectCameras(t, cameras, -1, nil)
 }
@@ -166,10 +177,10 @@ func TestTheDefaultCameraKeptDrawsAtOrderZeroBeforeTheWindowsCamerasOfThatOrder(
 	lower := canvas.Camera{Layers: canvas.MakeLayer(1), Order: -1, KeepDefaultCamera: true}
 	level := canvas.Camera{Layers: canvas.MakeLayer(2), KeepDefaultCamera: true}
 	above := canvas.Camera{Layers: canvas.MakeLayer(3), Order: 1, KeepDefaultCamera: true}
-	h := newKeptDefaultCameraHarness(t)
+	h := newLayersHarness(t)
 	h.Harness.ExpectReport(render.ReportKindClearAfterDraw)
 
-	cameras := drawKeptDefaultCameraFrame(h, []int32{0, 1, 2, 3}, above, lower, level)
+	cameras := drawLayersFrame(h, []int32{0, 1, 2, 3}, above, lower, level)
 
 	expectCameras(t, cameras, 1, []int32{1}, []int32{0}, []int32{2}, []int32{3})
 }

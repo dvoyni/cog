@@ -77,7 +77,7 @@ How a sprite's texels are read between their centres: linear, blending its neigh
 _Avoid_: Sampler, smoothing, interpolation
 
 **Camera**:
-How a frame's entries are seen: which layers, from what position, at what zoom and rotation, into which target and which rectangle of it. A frame's cameras are set with its entries and forgotten once it is drawn; a frame that sets none is seen through the default camera. A camera may keep the default camera: where every camera a frame sets does, the default camera draws the layers none of them take.
+How a frame's entries are seen: which layers, from what position, at what zoom and rotation, into which target and which rectangle of it. A frame's cameras are set with its entries and forgotten once it is drawn; a frame that sets none is seen through the default camera. A camera may keep the default camera: where every camera a frame sets does, the default camera draws the layers none of them take. A camera may claim its layers: cameras that name none then leave them to it.
 _Avoid_: View (mux's), viewport (the rectangle), 3D camera (drawbridge's)
 
 **Camera view**:

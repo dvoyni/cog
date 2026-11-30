@@ -141,20 +141,39 @@ func expectNoWarmAllocations(t *testing.T, h *canvastest.Harness) {
 	}
 }
 
-func TestASteadyFrameThroughCamerasThatKeepTheDefaultCameraAllocatesNothingOnceWarm(t *testing.T) {
+func TestASteadyFrameOfACameraThatDrawsTheLayersOthersLeaveItAllocatesNothingOnceWarm(t *testing.T) {
 	// Two cameras taking layers apart from one another, which the default
-	// camera beside them draws the rest of: what lies between and past them.
-	h := canvastest.NewHarness(t)
-	h.RecordNothing()
-	spawnGateHarness(t, h, func(list canvas.CommandList, _ canvas.Assets, _ int) {
-		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), Order: 1, KeepDefaultCamera: true})
-		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 3, To: 4}), Order: 1, KeepDefaultCamera: true})
-		for layer := range int32(6) {
-			list.DrawShape(canvas.Shape{Rect: m.Rect{Width: 4, Height: 4}, Tint: m.White, Layer: layer})
-		}
-	})
+	// camera beside them, or a camera that names none, draws the rest of: what
+	// lies between and past them.
+	for _, taking := range []struct {
+		name    string
+		cameras []canvas.Camera
+	}{
+		{"the default camera kept", []canvas.Camera{
+			{Layers: canvas.MakeLayer(1), Order: 1, KeepDefaultCamera: true},
+			{Layers: canvas.MakeLayer(3), Order: 1, KeepDefaultCamera: true},
+		}},
+		{"a camera that names no layers", []canvas.Camera{
+			{Layers: canvas.MakeLayer(1), Order: 1, ClaimLayers: true},
+			{Layers: canvas.MakeLayer(3), Order: 1, ClaimLayers: true},
+			{Clear: true},
+		}},
+	} {
+		t.Run(taking.name, func(t *testing.T) {
+			h := canvastest.NewHarness(t)
+			h.RecordNothing()
+			spawnGateHarness(t, h, func(list canvas.CommandList, _ canvas.Assets, _ int) {
+				for _, camera := range taking.cameras {
+					list.SetCamera(camera)
+				}
+				for layer := range int32(6) {
+					list.DrawShape(canvas.Shape{Rect: m.Rect{Width: 4, Height: 4}, Tint: m.White, Layer: layer})
+				}
+			})
 
-	expectNoWarmAllocations(t, h)
+			expectNoWarmAllocations(t, h)
+		})
+	}
 }
 
 func TestASteadyFrameAllocatesNothingOnceWarm(t *testing.T) {

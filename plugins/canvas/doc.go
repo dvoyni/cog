@@ -70,7 +70,8 @@
 // to opaque black, at order 0. A camera of KeepDefaultCamera, such as a
 // plugin's drawn over a game's, leaves the default camera in the frame: where
 // every camera set has it, the default camera draws the layers none of them
-// take.
+// take. A camera of ClaimLayers claims its layers: a frame's cameras that name
+// none leave them to it.
 //
 // A Shape fills or strokes a rectangle, or draws a line. A stroke lies
 // inside its rectangle as four fills that do not overlap, so a translucent

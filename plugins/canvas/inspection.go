@@ -101,7 +101,8 @@ const (
 // InspectedCamera is one camera of an inspected frame: the camera as set,
 // or the default camera for a frame setting none, or only cameras of
 // KeepDefaultCamera, beside which its Layers are zero though it draws only
-// those they leave; the window it drew into,
+// those they leave, as a camera of four empty ranges draws only those that
+// cameras of ClaimLayers leave; the window it drew into,
 // its own or the main window when it named no target, and zero for a
 // camera into its Texture, and the label render holds that texture under;
 // its target's size in pixels; its viewport in them; its scale,
@@ -148,6 +149,13 @@ func (c *InspectedCamera) write(text *strings.Builder, number int) {
 	}
 	if c.Camera.SampleCount == multisampledCameraSampleCount {
 		fmt.Fprintf(text, "    %d samples, resolved and drawn over its viewport\n", multisampledCameraSampleCount)
+	}
+	if c.Camera.ClaimLayers {
+		claimed := "its layers"
+		if !c.Camera.namesLayers() {
+			claimed = "every layer"
+		}
+		fmt.Fprintf(text, "    claims %s\n", claimed)
 	}
 	layers := ""
 	drawnCount := 0

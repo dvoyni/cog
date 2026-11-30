@@ -551,7 +551,7 @@ input has the keyboard and mouse, and there are no gamepads yet.
 |---|---|
 | [input](../../input/docs/design.md) | gamepads, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, and `headless.NewGamepads` |
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
-| [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout`, and a camera that claims its layers |
+| [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout` |
 
 ## v1's calls
 

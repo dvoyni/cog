@@ -14,7 +14,6 @@ but for what follows, which is not in the code:
 - `TextLayout.IsLineRightToLeft`, decided for ui's text fields and left to
   [ui: editing a field by keyboard](https://github.com/dvoyni/cog/issues/1033)
   (*Text: runs and layouts*);
-- `Camera.ClaimLayers` (*Cameras*);
 - the optional command that bakes distance fields at build time, for
   shipping them pre-baked (*Distance fields and profiles*);
 - marked as designed for and built later: the atlas's compaction, sidecar
@@ -939,7 +938,7 @@ type Converter interface {
 - **A `Camera` is a plain value:**
   - `Position`, `Rotation` and `Zoom`, zero meaning 1.
   - `Pivot`, the point of its viewport that `Position` places and that rotation and zoom turn about, as a fraction of the viewport from its centre, zero meaning the centre. A UI camera takes `{-0.5, -0.5}`, its top left, so world coordinates are UI coordinates.
-  - `Layers [4]LayerRange`, each `LayerRange{From, To}` half-open. An empty range is unused, four empty ones mean every layer, and layer 0 alone is `{0, 1}`. `canvas.MakeLayer(layer)` answers the four holding one layer, and `canvas.MakeLayers(ranges...)` those holding up to four ranges, the rest empty. One layer may be drawn by several cameras.
+  - `Layers [4]LayerRange`, each `LayerRange{From, To}` half-open. An empty range is unused, four empty ones mean every layer, less those another camera claims (below), and layer 0 alone is `{0, 1}`. `canvas.MakeLayer(layer)` answers the four holding one layer, and `canvas.MakeLayers(ranges...)` those holding up to four ranges, the rest empty. One layer may be drawn by several cameras.
   - Its target, `Window` (a `platform.Window`) or `Texture` (a texture the game made with render), both zero meaning the main window.
   - `Viewport`, a rectangle in fractions of the target, zero meaning all of it, so split screen is two cameras with a viewport each.
   - `Clear` and `ClearColor`, a linear colour, as a tint is.
@@ -951,7 +950,7 @@ type Converter interface {
     - A material blending other than normally, in a 4-sample camera that does not clear, blends against transparent rather than against the target.
   - `Order`, a `render.Order`, the order cameras draw in.
   - `Size`, `Fit` and `PixelPerfect` (see *Logical size, fit and pixel-perfect*).
-  - `KeepDefaultCamera` (below).
+  - `KeepDefaultCamera` and `ClaimLayers` (below).
 - **`CommandList.SetCamera(Camera)` sets a camera for that frame,** forgotten once it is drawn, as entries are. Nothing is made, stored or destroyed, and an ECS system sets the camera it computes.
 - **The main window** is the first window platform opened of those still open, which canvas follows through `platform.WindowOpenedEvent` and `platform.WindowClosedEvent`: gogpu's window opened at start, when it opens one. When it closes, the next opened takes its place.
 - **A frame that sets none is seen through the default camera:** the main window, every layer, the centre pivot and zoom 1, clearing to opaque black, so a frame with no camera never shows a stale framebuffer. It draws only a frame that recorded entries (see *The frame on the kernel*).
@@ -963,6 +962,9 @@ type Converter interface {
   - It draws before the other cameras of order 0 into a window, which it would otherwise clear over, and after those into a texture, as any camera into a window does. What a camera of a lower order draws into the main window is cleared over, which render reports as `ReportKindClearAfterDraw`.
   - What is left to it is found as runs of the sorted entries, between those the others take, by binary search: four ranges cannot hold what several cameras leave, and no half-open range holds layer `math.MaxInt32`. It is inspected as the default camera, its `Layers` zero.
 - **A camera may claim its layers,** by `ClaimLayers`: a frame's cameras that name no layers then draw only those none of the claiming ones take, whatever their targets and whether or not they draw. A camera that names its layers draws them whoever claims them, and one claiming that names none claims every layer. ui's default camera claims its own, so a game's plain camera does not draw the interface again ([ui's design](../../ui/docs/design.md), *Cameras and screen*).
+  - A camera claiming every layer still leaves those another claims by name, and several claiming every layer each draw them.
+  - `KeepDefaultCamera` keeps its meaning beside it: the default camera draws the layers no camera takes, claimed or not.
+  - What is left to a camera that names no layers is found as the default camera's is. It is inspected as set, its `Layers` zero, and an inspection's text says which cameras claim.
 - **Cameras draw in `Order`,** equal ones by their command lists' order and then by call order. At equal `Order` texture targets draw before windows, so a minimap's texture is drawn before the window that shows it. Cameras of one order share one of render's command lists.
 - **`Clear` clears the camera's viewport,** never the rest of its target: through the pass's load when the viewport covers the target, otherwise by drawing `ClearColor` over the viewport with canvas's clear material, the default shader replacing what the target holds, through the include's `canvas_viewport_vertex`, which covers clip space whatever the camera's projection and never snaps, as the multisampled camera's composite does. render's load clears a whole attachment, which would wipe the other half of a split screen.
   - A load clears to `ClearColor` premultiplied and encoded as sRGB where the target's format encodes nothing, as canvas's output is, so the two clears show alike.
