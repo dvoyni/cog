@@ -44,7 +44,9 @@ what is dragged and double-clicked, with the cursor's shape, from
 scrolls what the wheel is over, from
 [ui: the wheel and the glide](https://github.com/dvoyni/cog/issues/1026),
 and moves focus by gamepad, from
-[ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029):
+[ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029), and tells what
+to show a tooltip of, from
+[ui: the hover tracker and tooltips](https://github.com/dvoyni/cog/issues/1024):
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -437,7 +439,7 @@ Settled after a review of the design, before
 - **`libs/ui`'s `Interface`** keeps what lasts between updates: hover, holds, the focus of each window, scroll positions, carets and selections. It is given the trees laid out, in drawing order, each with its window, where it lies in window points and whether it takes a pointer. It names a window by a type of its caller's. Each tree says which screen it is laid out on, since the elements of the trees of one screen are drawn by layer together, while one screen lies over another; and which of its visuals' layers are drawn. It keeps no tree between calls.
 - **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions. It is given the time passed since the last update, by which it tells a double click, all that happened between two updates counting as at one time. A press of an action is told whether it comes again by itself, as a keyboard key's does by the system's repeat; any other is repeated by the `Interface`, once an update at most. Where the pointer is now is the last event of each window, read from input's state: a cursor the game moves and a pointer entering a window tell of no move.
 - **`SettleFocus`** finds where focus is in the trees just laid out, the game's requests met, and leaves it in a value of its own, since laying out only reads the `Interface`; `TakeFocus` takes it as the trees are exchanged. What focus did as a layout settled is told of first in the next update's interactions.
-- **`SettleVisualStates`** puts the trees, just laid out, in the states their input gives them, before they are exchanged with those drawn. A state found for an ID is set on every element with it, and what is inside each is settled anew.
+- **`SettleVisualStates`** puts the trees, just laid out, in the states their input gives them, before they are exchanged with those drawn. A state found for an ID is set on every element with it, and what is inside each is settled anew. It answers the shape the elements give each window's cursor too, as the pointer is tested against the new trees once for both.
 - **An element is found by its ID in a table** that a layout fills as it goes, of every element with one, so finding one costs the same in a large tree, and what reads it needs no lock of its own. An element is found by the ID it had as it was laid out.
 - **Navigation compares rectangles in window points,** so it goes across cameras of different scale, and stays within a window. A tree on a texture camera takes neither pointer nor focus. One whose window shows nothing for now, as a minimized one, takes no pointer, and what has focus in it keeps it.
 - **Text fields.** `ApplyInput` is given the measuring object, as `LayOut` is, for the one call. A field's visual offers the queries a field asks as an optional interface.
@@ -451,6 +453,7 @@ Settled after a review of the design, before
 - `IgnoreHitTest`, on an element reached on the way up before a target, lets the pointer through to what lies beneath, whether the element has an ID or not, so it is never the target itself. A descendant with an ID of its own still is, and an ID it has still answers `Rect`. Layout containers block too, so a full-screen HUD root needs it, and a panel that must block takes an ID.
 - A disabled target takes the pointer and reports nothing of its own.
 - An update applies input to the last tree laid out, which may never have been drawn. The visual `Hovered` is tested again against the new tree. Each press and release is tested where it happened.
+- **Hover.** The target under a window's pointer is hovered unless it is disabled, by where the pointer is after all of an update's input: what it only passed over is not told of, and `In`, `Hover` and `Out` come after the presses and releases, `Out` before the next target's `In`, where v1 put it after. A hold changes none of it. Elements with one ID are one target, and each looks hovered that is not disabled. A pointer gone with its window leaves what it was on.
 - Each window has its own pointer, tried against its cameras topmost down. A window with a locked cursor gives ui no pointer, and a tree on a texture camera takes none. A pointer outside its window is over nothing; holds carry on. One the game hides through input's `HiddenPointers` is outside its window, so a press, a release and the wheel are over nothing too, whatever position their events carry.
 - **Holds.** A press makes the target hold that button. A release over the same ID is a click. The held element looks `Pressed` even after the pointer leaves it. A hold stays with the ID if the element is not declared again: a drag carries on with the last rectangle the element had, and a release while it is still gone gives no `Click`.
 - **Cancel.** A hold lost without a release ends with `Cancel`: focus lost, cursor locked, window closed or the element disabled. Every way a hold is lost ends it so, and nothing more comes of its press. The focus lost, or the focused window closed, loses the holds of every window, as input then releases every button. An element is disabled where every one with its ID is, found by the input of the update after it was laid out so. A button pressed again was released unseen, and loses its hold before the new one.
@@ -458,7 +461,7 @@ Settled after a review of the design, before
 - **Double-click** is reported for every element, within `Config.DoubleClickTime`, the second press no further than `Config.DragThreshold` from the first. The time is from press to press, in the same window and by the same button, and any other press between, over nothing included, makes the click after it a first one, as a double click does.
 - **Cursor.** `Cursor(shape)` is inherited by children, a floating element's included. ui sets the held element's shape, or else the hovered one's, and restores what the game had asked for. Only the text field declares one by default. The hovered one is the topmost element under the pointer, with an ID or not and disabled or not, in the trees just laid out. While an element holds a button, the shape is its alone, the last it had where it is gone, so one with none shows what the game asked for. What the game asks for meanwhile is what is restored, but for the very shape ui shows, which it cannot tell from its own. The shapes are the library's own, each platform's of its name.
 - **Button.** `tree.Button(id, children...)` is a vertical that centres its children and stretches them across, disabled through `State`.
-- **Tooltips.** `HoverTracker` stays as in v1, held by the game and fed the interactions and the time passed. A tooltip is `WithFloating`, `IgnoreHitTest` and `StayOnScreen`.
+- **Tooltips.** `HoverTracker[ID]` stays as in v1, held by the game and fed the interactions and the time passed. It is the plugin's, as it reads `Interactions`. Fed in `ui.ReactEvent`, it does not trail the pointer by a frame as v1's did. Its `Dwell` and the time passed are durations. A tooltip is `WithFloating`, `IgnoreHitTest` and `StayOnScreen`.
 
 ### Interactions
 
@@ -467,7 +470,7 @@ Settled after a review of the design, before
 | `Down`, `Up` | a press and its release |
 | `Click` | a release over the same ID |
 | `DoubleClick` | a second click soon after the first |
-| `In`, `Hover`, `Out` | the pointer arriving, staying each update, leaving |
+| `In`, `Hover`, `Out` | the pointer arriving, staying each update, the first included, leaving |
 | `DragStart` | the update a drag begins, with no movement of its own |
 | `Drag` | every update ending with the drag still on, the first included |
 | `DragEnd` | a drag's release, followed by `Up` |
@@ -477,7 +480,7 @@ Settled after a review of the design, before
 | `Dismiss` | cancel pressed inside an element that keeps focus |
 | `EditStart`, `Edit`, `Submit`, `EditEnd` | a text field's editing, `Edit` with the new text |
 
-- They are listed in the order they happened. An element disabled under the pointer still gets `Out`.
+- They are listed in the order they happened. An element disabled under the pointer still gets `Out`, with where the pointer is and the rectangle the element has now, or the last it had.
 - A kind of focus carries the pointer's position too, wherever that is. Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID; the first `Drag`, or the `DragEnd` where there was none, has all the movement since the press. A `Cancel` carries none of these. A kind no button caused carries `ButtonNone`.
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.

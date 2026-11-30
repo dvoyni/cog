@@ -29,6 +29,15 @@ func pressAt(h *uitest.Harness[gameID], window platform.Window, x, y float32) {
 	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 }
 
+// findKinds answers the kinds of interactions, in their order.
+func findKinds(interactions []interaction) []ui.InteractionKind {
+	var kinds []ui.InteractionKind
+	for _, told := range interactions {
+		kinds = append(kinds, told.Kind)
+	}
+	return kinds
+}
+
 // findClicked answers the IDs the last update told clicks of, in their order.
 func findClicked(h *uitest.Harness[gameID]) []gameID {
 	var clicked []gameID
@@ -40,10 +49,12 @@ func findClicked(h *uitest.Harness[gameID]) []gameID {
 	return clicked
 }
 
-// lastInteractions answers the last update's interactions.
+// lastInteractions answers the last update's interactions but for those of hovering.
 func lastInteractions(h *uitest.Harness[gameID]) []interaction {
 	updates := h.Interactions()
-	return updates[len(updates)-1]
+	return slices.DeleteFunc(slices.Clone(updates[len(updates)-1]), func(told interaction) bool {
+		return told.Kind == ui.InteractionIn || told.Kind == ui.InteractionHover || told.Kind == ui.InteractionOut
+	})
 }
 
 // expectClicked fails t unless a click at (x, y) of window, in the next update, is told of
@@ -115,7 +126,15 @@ func TestAnUpdatesInteractionsTellWhatHappenedInTheUnitsOfTheScreen(t *testing.T
 	makeWanted := func(kind ui.InteractionKind, x, y float32) interaction {
 		return interaction{ID: 1, Kind: kind, Position: m.Vec2{X: x, Y: y}, Rect: m.Rect{X: 120, Y: 60, Width: 40, Height: 40}}
 	}
-	want := []interaction{makeWanted(ui.InteractionDown, 124, 66), makeWanted(ui.InteractionUp, 130, 70), makeWanted(ui.InteractionClick, 130, 70)}
+	want := []interaction{
+		makeWanted(ui.InteractionDown, 124, 66),
+		makeWanted(ui.InteractionUp, 130, 70),
+		makeWanted(ui.InteractionClick, 130, 70),
+		makeWanted(ui.InteractionIn, 130, 70),
+		makeWanted(ui.InteractionHover, 130, 70),
+	}
+	want[3].Button = ui.ButtonNone
+	want[4].Button = ui.ButtonNone
 	if !slices.Equal(last, want) {
 		t.Errorf("the update was told of %+v, want %+v", last, want)
 	}
@@ -365,6 +384,16 @@ func TestAVisualOnALayerItsCameraDoesNotTakeTakesNoPointer(t *testing.T) {
 	h.Step()
 
 	expectClicked(t, h, window, 5, 5, 1)
+}
+
+// makeHidingPlugin answers a plugin that hides window's pointer while isHidden is set.
+func makeHidingPlugin(window *platform.Window, isHidden *bool) kernel.Plugin {
+	return testPlugin{name: "hiding", init: func(configurator *kernel.Configurator) {
+		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, hiddenPointers kernel.Write[*input.HiddenPointers]) kernel.NoResult {
+			hiddenPointers.Get().SetHidden(*window, *isHidden)
+			return kernel.NoResult{}
+		}), kernel.NoArg{})
+	}}
 }
 
 // The position the events carry lies on the panel all the same.

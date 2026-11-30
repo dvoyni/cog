@@ -105,6 +105,12 @@ func declareGateScreen(tree tree) {
 	tree.Focus(gateButtonID)
 }
 
+// declareGateTooltip declares a tooltip that says text.
+func declareGateTooltip(tree tree, text string) element {
+	return tree.Vertical(tree.Label(ui.TextParams{Text: text, WordWrapping: true})).MaxWidth(60).
+		IgnoreHitTest().StayOnScreen().Layer(2)
+}
+
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h := uitest.NewHarness[gameID](t)
 	h.RecordNothing()
@@ -112,7 +118,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
 	var rect m.Rect
-	var clickCount, dragCount, interactionCount, focusCount int
+	var tracker ui.HoverTracker[gameID]
+	var tooltipCount, fallbackCount int
+	var clickCount, dragCount, arrivalCount, interactionCount, focusCount int
 	var isTaken bool
 	var scrollPosition, glidedPosition m.Vec2
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute},
@@ -129,6 +137,18 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				tree.Add(9, declarePanel(tree, green, 10, 10))
 				tree.Focus(gateButtonID)
 			},
+			func(tree tree) {
+				anchor := declarePanel(tree, red, 10, 10)
+				if tracker.Hovered(gateButtonID) {
+					tooltipCount++
+					ui.WithFloating(anchor, declareGateTooltip(tree, sentence).TopRel(1).AlignX(ui.AlignCenter))
+				}
+				tree.Add(0, anchor)
+				if text, position := tracker.FallbackTooltip(); text != "" {
+					fallbackCount++
+					tree.Add(0, declareGateTooltip(tree, text).Left(position.X).Top(position.Y))
+				}
+			},
 		),
 		makeReadingPlugin(func(interactions interactions) {
 			rect, _ = interactions.Rect(139)
@@ -141,7 +161,17 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			if _, isDragged := interactions.Has(gateDraggedID, ui.InteractionDrag, ui.ButtonRight); isDragged {
 				dragCount++
 			}
+			if _, hasCome := interactions.Has(gateButtonID, ui.InteractionIn, ui.ButtonNone); hasCome {
+				arrivalCount++
+			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
+			// Every other update the pointer is off the button, on what the game draws itself.
+			fallback := "a sprite"
+			if _, isOnButton := interactions.Has(gateButtonID, ui.InteractionHover, ui.ButtonNone); isOnButton {
+				fallback = ""
+			}
+			tracker.SetFallbackTooltip(fallback, m.Vec2{X: 50, Y: 50})
+			tracker.Update(interactions, time.Millisecond)
 			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
 			glidedPosition, _, _ = interactions.ScrollPosition(gateGlidedListID)
 			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
@@ -156,11 +186,13 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	button, _ := h.Rect(gateButtonID)
 	dragged, _ := h.Rect(gateDraggedID)
 	glided, _ := h.Rect(gateGlidedListID)
+	end := platform.Point(glided.Center())
+	nextEnd := platform.Point(button.Center())
 	update := func() {
 		// Focus moves up, to the panel, with the stick pushed or let go of. Both holds are
-		// lost with the focus. Then the button is clicked, pressed again and held, what is
-		// dragged is dragged, and the list at the pointer's end scrolled by a notch and by
-		// points, which the glide that brings its end into view goes on from.
+		// lost with the focus. Then the button is clicked, pressed again and held, and what is
+		// dragged is dragged, every other time onto the button. The other times it is over the
+		// list that glides, which is scrolled by a notch and by points.
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
 		push = 1 - push
@@ -171,9 +203,10 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 		h.KeyboardMouse().MovePointer(window, platform.Point(dragged.Center()))
 		h.KeyboardMouse().PressKey(window, input.KeyMouseRight)
-		h.KeyboardMouse().MovePointer(window, platform.Point(glided.Center()))
+		h.KeyboardMouse().MovePointer(window, end)
 		h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.1}, true)
 		h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.1}, false)
+		end, nextEnd = nextEnd, end
 		h.Step()
 	}
 	for range gateWarmStepCount {
@@ -181,15 +214,21 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	}
 	clickCount = 0
 	dragCount = 0
+	arrivalCount = 0
 	focusCount = 0
+	tooltipCount = 0
+	fallbackCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
 	if focusCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
 	}
-	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || interactionCount == 0 || !isTaken {
-		t.Errorf("%d updates told of %d clicks and %d drags, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, isTaken)
+	if tooltipCount < gateMeasuredStepCount/2 || fallbackCount < gateMeasuredStepCount/2 {
+		t.Errorf("%d updates declared %d tooltips and %d of a fallback", gateMeasuredStepCount+1, tooltipCount, fallbackCount)
+	}
+	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || arrivalCount < gateMeasuredStepCount/2 || interactionCount == 0 || !isTaken {
+		t.Errorf("%d updates told of %d clicks, %d drags and %d arrivals, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, arrivalCount, isTaken)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a steady screen allocated %v times, want none", allocations)

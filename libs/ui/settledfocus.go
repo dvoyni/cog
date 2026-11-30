@@ -14,7 +14,7 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 	id, ok := request.ID.Get()
 	if !ok {
 		if focus := findWindowFocus(settled.windows, request.Window); focus != nil {
-			focus.focused = m.Maybe[focusedElement[I]]{}
+			focus.focused = m.Maybe[followedElement[I]]{}
 		}
 		return
 	}
@@ -41,7 +41,7 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 		settled.windows = append(settled.windows, windowFocus[I, W]{window: found.Window})
 		focus = &settled.windows[len(settled.windows)-1]
 	}
-	focus.focused = m.Some(makeFocusedElement(found, declared))
+	focus.focused = m.Some(makeFollowedElement(found, declared))
 }
 
 // FocusRequest is one thing the caller asks of focus, for Interface.SettleFocus.

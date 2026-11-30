@@ -55,7 +55,7 @@ type focusState struct {
 
 // react notes what the player did.
 func (s *focusState) react(interactions ui.Interactions[ElementID]) {
-	s.log.note(interactions)
+	s.log.note(interactions, false)
 	s.focusedName = "nothing"
 	if id, ok := interactions.Focused(platform.Window{}); ok {
 		s.focusedName = focusNames[id]

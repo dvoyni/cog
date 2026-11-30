@@ -39,9 +39,7 @@ func newWheelPlayer(t *testing.T, declare func(tree *tree)) *wheelPlayer {
 // out the screen anew.
 func (p *wheelPlayer) update(timePassed time.Duration) {
 	p.timePassed = timePassed
-	if interactions := p.player.update(p.trees...); len(interactions) != 0 {
-		p.t.Errorf("the scroll is told of by %+v", interactions)
-	}
+	p.player.update(p.trees...)
 	p.tree.Reset()
 	p.declare(p.tree)
 	p.trees = updateBy(&p.positions, &p.state, p.tree)

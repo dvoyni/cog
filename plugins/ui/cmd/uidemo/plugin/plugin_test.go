@@ -65,7 +65,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "focus", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -233,9 +233,119 @@ func TestTheDragsScreensFuseIsDisabledWhileItIsHeld(t *testing.T) {
 		h.Step()
 	}
 
-	if told := slices.Concat(h.Interactions()...); len(told) != 2 || told[1].Kind != ui.InteractionCancel {
-		t.Errorf("the fuse held tells of %+v, want its press and a cancel", told)
+	if told := findToldOf(h, 2); !slices.Equal(told[len(told)-2:], []ui.InteractionKind{ui.InteractionCancel, ui.InteractionOut}) {
+		t.Errorf("the fuse held tells of %v, want a cancel, and the pointer leaving it, last", told)
 	}
+}
+
+// findToldOf answers the kinds of everything told of the element with id so far, in their
+// order.
+func findToldOf(h *uitest.Harness[plugin.ElementID], id plugin.ElementID) []ui.InteractionKind {
+	var kinds []ui.InteractionKind
+	for _, told := range slices.Concat(h.Interactions()...) {
+		if told.ID == id {
+			kinds = append(kinds, told.Kind)
+		}
+	}
+	return kinds
+}
+
+// The IDs are the demo's own: 4 is the shy card's, and 5 the sliding one's.
+func TestTheHoversScreensShyCardIsDisabledWhileThePointerIsOnIt(t *testing.T) {
+	h, _ := newScreenHarness(t, "hovers")
+	h.Step()
+	h.Hover(4)
+
+	for range 70 {
+		h.Step()
+	}
+
+	if told := findToldOf(h, 4); told[0] != ui.InteractionIn || told[len(told)-1] != ui.InteractionOut {
+		t.Errorf("the shy card hovered tells of %v, want the pointer coming and, though it stays, leaving", told)
+	}
+	for range 60 {
+		h.Step()
+	}
+	if told := findToldOf(h, 4); told[len(told)-1] != ui.InteractionHover {
+		t.Errorf("the shy card tells of %v, want it hovered again", told)
+	}
+}
+
+func TestTheHoversScreensSlidingCardLeavesAPointerThatStays(t *testing.T) {
+	h, _ := newScreenHarness(t, "hovers")
+	h.Step()
+	countBefore := countDrawnEntries(h)
+	h.Hover(5)
+	h.Step()
+	// What was told is listed at once.
+	if count := countDrawnEntries(h); count <= countBefore {
+		t.Errorf("the frame of the hover drew %d entries, and the one before %d", count, countBefore)
+	}
+
+	for range 120 {
+		h.Step()
+	}
+
+	if told := findToldOf(h, 5); told[len(told)-1] != ui.InteractionOut {
+		t.Errorf("the sliding card tells of %v, want the pointer leaving it", told)
+	}
+}
+
+// findShownTexts answers the texts the last frame drew.
+func findShownTexts(h *uitest.Harness[plugin.ElementID]) []string {
+	var shown []string
+	frames := h.Frames()
+	for _, camera := range frames[len(frames)-1].Cameras {
+		for _, batch := range camera.Batches {
+			for _, entry := range batch.Entries {
+				if entry.Kind == canvas.EntryKindText {
+					shown = append(shown, entry.Text.String)
+				}
+			}
+		}
+	}
+	return shown
+}
+
+// The IDs are the demo's own: 1 is the pick's, 2 the shovel's, 5 the disabled anvil's and 6
+// the scene's, whose red house lies 60 units in from its corner.
+func TestTheTooltipsScreenShowsTheTooltipOfWhatThePointerRestsOn(t *testing.T) {
+	h, window := newScreenHarness(t, "tooltips")
+	h.Step()
+	pick, _ := h.Rect(1)
+	scene, _ := h.Rect(6)
+	expectTooltip := func(situation string, stepCount int, want string) {
+		t.Helper()
+		for range stepCount {
+			h.Step()
+		}
+		var tooltip string
+		for _, shown := range findShownTexts(h) {
+			if strings.HasPrefix(shown, "A") {
+				tooltip += shown
+			}
+		}
+		if !strings.HasPrefix(tooltip, want) || want == "" && tooltip != "" {
+			t.Errorf("%s the tooltip says %q, want %q", situation, tooltip, want)
+		}
+	}
+	// The dwell is 36 updates.
+	h.Hover(1)
+	expectTooltip("on the pick", 30, "")
+	expectTooltip("resting on it", 10, "A pick")
+	if rect, _ := h.Rect(1); rect != pick {
+		t.Errorf("with its tooltip the pick lies at %+v, and without it at %+v", rect, pick)
+	}
+	h.Hover(2)
+	expectTooltip("on the shovel beside it", 1, "A shovel.")
+	house := scene.Min().Add(m.Vec2{X: 70, Y: 70})
+	h.KeyboardMouse().MovePointer(window, platform.Point(house))
+	expectTooltip("on the house", 30, "")
+	expectTooltip("resting on it", 10, "A red house.")
+	h.KeyboardMouse().MovePointer(window, platform.Point(scene.Center()))
+	expectTooltip("on the bare scene", 1, "")
+	h.Hover(5)
+	expectTooltip("resting on the disabled anvil", 60, "")
 }
 
 // countDrawnEntries answers how many entries the last frame drew.
@@ -261,16 +371,7 @@ func TestTheInspectionScreenShowsWhatItsLastInspectionWrote(t *testing.T) {
 	inspections := h.Inspections()
 	// The harness's own tree is the first.
 	want := inspections[0].Trees[1].String()
-	var shown []string
-	for _, camera := range h.Frames()[1].Cameras {
-		for _, batch := range camera.Batches {
-			for _, entry := range batch.Entries {
-				if entry.Kind == canvas.EntryKindText {
-					shown = append(shown, entry.Text.String)
-				}
-			}
-		}
-	}
+	shown := findShownTexts(h)
 	if !strings.Contains(want, "vertical id 1 at ") || !strings.Contains(strings.Join(shown, "\n"), want) {
 		t.Errorf("the screen shows %q, want %q in it", shown, want)
 	}

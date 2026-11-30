@@ -28,6 +28,12 @@ type Target[I comparable] struct {
 	Rect     m.Rect
 }
 
+// findEnabledID answers the target's ID, and whether there is one that is not disabled.
+func (target Target[I]) findEnabledID() (I, bool) {
+	id, hasID := target.ID.Get()
+	return id, hasID && !target.IsDisabled
+}
+
 // FindTarget answers what the pointer is over at point, in window's points, and whether
 // any element takes it there. It goes to the topmost element that shows at the point,
 // drawn or not, and its target is that element if it has an ID, or else the nearest
@@ -93,6 +99,14 @@ func (trees PlacedTrees[I, W, M, D, T]) findElement(
 		}
 	}
 	return nil, nil
+}
+
+// addInteractionStates puts every element with id, unless it is disabled, in states, beside
+// those it is in, and settles anew what is inside it.
+func (trees PlacedTrees[I, W, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
+	for index := range trees {
+		trees[index].Tree.addInteractionStates(id, states)
+	}
 }
 
 // isDisabled is whether there are elements with id in the trees that take window's
@@ -171,11 +185,11 @@ func (trees PlacedTrees[I, W, M, D, T]) findFocusable(window W, id I) (*PlacedTr
 // findNavigated answers the element action moves window's focus onto from focused, absent
 // where it moves it nowhere.
 func (trees PlacedTrees[I, W, M, D, T]) findNavigated(
-	window W, focused focusedElement[I], action NavigationAction,
-) m.Maybe[focusedElement[I]] {
+	window W, focused followedElement[I], action NavigationAction,
+) m.Maybe[followedElement[I]] {
 	focusedTree, declared := trees.findFocusable(window, focused.id)
 	if declared == nil {
-		return m.Maybe[focusedElement[I]]{}
+		return m.Maybe[followedElement[I]]{}
 	}
 	if !action.isDirection() {
 		return trees.findFollowing(focusedTree, declared, action == NavigationPrevious)
@@ -184,7 +198,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findNavigated(
 		if id, ok := declared.focusNeighbors[action].Get(); ok {
 			placed, neighbor := trees.findFocusable(window, id)
 			if neighbor != nil && placed.isNavigable(neighbor) {
-				return m.Some(makeFocusedElement(placed, neighbor))
+				return m.Some(makeFollowedElement(placed, neighbor))
 			}
 		}
 	}
@@ -197,7 +211,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findNavigated(
 
 // findNearestNavigable answers the element nearest to rectInPoints that navigation could
 // move window's focus onto, absent where there is none.
-func (trees PlacedTrees[I, W, M, D, T]) findNearestNavigable(window W, rectInPoints m.Rect) m.Maybe[focusedElement[I]] {
+func (trees PlacedTrees[I, W, M, D, T]) findNearestNavigable(window W, rectInPoints m.Rect) m.Maybe[followedElement[I]] {
 	return trees.findNearest(window, func(_ m.Maybe[I], to m.Rect) (directedDistance, bool) {
 		return measureStraightDistance(rectInPoints, to), true
 	})
@@ -209,7 +223,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findNearestNavigable(window W, rectInPoi
 // points.
 func (trees PlacedTrees[I, W, M, D, T]) findNearest(
 	window W, measure func(id m.Maybe[I], rectInPoints m.Rect) (directedDistance, bool),
-) m.Maybe[focusedElement[I]] {
+) m.Maybe[followedElement[I]] {
 	var nearest *declaredElement[I, M, D, T]
 	var nearestTree *PlacedTree[I, W, M, D, T]
 	var least directedDistance
@@ -232,9 +246,9 @@ func (trees PlacedTrees[I, W, M, D, T]) findNearest(
 		}
 	}
 	if nearest == nil {
-		return m.Maybe[focusedElement[I]]{}
+		return m.Maybe[followedElement[I]]{}
 	}
-	return m.Some(makeFocusedElement(nearestTree, nearest))
+	return m.Some(makeFollowedElement(nearestTree, nearest))
 }
 
 // findFollowing answers the element navigation moves focus onto after focused, which is in
@@ -242,7 +256,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findNearest(
 // the tree's own, the first coming after the last. It is absent where there is no other.
 func (trees PlacedTrees[I, W, M, D, T]) findFollowing(
 	focusedTree *PlacedTree[I, W, M, D, T], focused *declaredElement[I, M, D, T], isBackwards bool,
-) m.Maybe[focusedElement[I]] {
+) m.Maybe[followedElement[I]] {
 	type place struct {
 		treeIndex   int
 		orderInTree int32
@@ -283,9 +297,9 @@ func (trees PlacedTrees[I, W, M, D, T]) findFollowing(
 		}
 	}
 	if following == nil {
-		return m.Maybe[focusedElement[I]]{}
+		return m.Maybe[followedElement[I]]{}
 	}
-	return m.Some(makeFocusedElement(&trees[followingPlace.treeIndex], following))
+	return m.Some(makeFollowedElement(&trees[followingPlace.treeIndex], following))
 }
 
 // requireInOrder panics for trees of one screen that are not next to each other, and for

@@ -79,7 +79,7 @@ func (s *dragsState) moveItem(item, slot int) {
 // react does what the player did: it drags items onto slots, puts an item clicked twice
 // back, sets the slider and burns the fuse.
 func (s *dragsState) react(interactions ui.Interactions[ElementID]) {
-	s.log.note(interactions)
+	s.log.note(interactions, false)
 	s.disabledUpdateCount = max(s.disabledUpdateCount-1, 0)
 	if s.isFuseHeld {
 		s.heldUpdateCount++

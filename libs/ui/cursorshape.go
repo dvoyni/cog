@@ -3,7 +3,7 @@ package ui
 import "fmt"
 
 // CursorShape is what the pointer looks like over an element, which Element.Cursor sets
-// and Interface.FindCursorShape answers.
+// and Interface.SettleVisualStates answers.
 type CursorShape uint8
 
 const (
@@ -28,6 +28,13 @@ const (
 	// CursorShapeWait is the sign that what is under it is busy.
 	CursorShapeWait
 )
+
+// WindowCursorShape is the shape the elements give a window's pointer. W is what the caller
+// names a window by.
+type WindowCursorShape[W comparable] struct {
+	Window W
+	Shape  CursorShape
+}
 
 // describe answers the name of the shape's constant.
 func (shape CursorShape) describe() string {

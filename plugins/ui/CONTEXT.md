@@ -120,6 +120,18 @@ _Avoid_: Handle, knob
 The element a pointer's action goes to: the topmost one under the pointer where it has an ID, and otherwise its nearest ancestor that has one. An element that ignores hit tests is never a target.
 _Avoid_: Hit element, control
 
+**Hover**:
+The pointer's being over a target that is not disabled, from its arriving until it leaves.
+_Avoid_: Mouse over, rollover
+
+**Dwell**:
+How long the pointer rests on something until its tooltip shows.
+_Avoid_: Delay, hover time
+
+**Fallback tooltip**:
+The tooltip of something under the pointer that is no element, which the game finds itself.
+_Avoid_: World tooltip
+
 **Hold**:
 An element's claim on a mouse button pressed on it, lasting until the button is released or the claim is lost.
 _Avoid_: Capture, grab

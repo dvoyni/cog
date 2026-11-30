@@ -11,9 +11,18 @@ import (
 // trees is want, the zero Maybe for none.
 func (p *player) expectCursorShape(want m.Maybe[ui.CursorShape], trees ...placedTree) {
 	p.t.Helper()
-	shape, ok := p.state.FindCursorShape(trees, p.window)
-	if wantShape, wantOk := want.Get(); shape != wantShape || ok != wantOk {
-		p.t.Errorf("the cursor's shape is %d, %v, want %d, %v", shape, ok, wantShape, wantOk)
+	var got m.Maybe[ui.CursorShape]
+	for _, found := range p.state.SettleVisualStates(trees, nil) {
+		if found.Window != p.window {
+			continue
+		}
+		if got.Present() {
+			p.t.Errorf("the window is given shape %d beside another", found.Shape)
+		}
+		got = m.Some(found.Shape)
+	}
+	if got != want {
+		p.t.Errorf("the cursor's shape is %+v, want %+v", got, want)
 	}
 }
 

@@ -10,11 +10,11 @@ through [canvas](../canvas). The layout engine under it is
 [gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state, any element is pressed,
-clicked and dragged, gives the cursor a shape and is scrolled by the wheel and by the game,
-focus moves by gamepad, and a drawn frame is inspected. Hover, scrollbars, scrolling by a drag
-or a stick, pressing what has focus and text fields are [designed](docs/design.md), not yet
-built.
+are declared, laid out and drawn, with other params for a state, any element is hovered,
+pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
+the wheel and by the game, focus moves by gamepad, and a drawn frame is inspected. Scrollbars,
+scrolling by a drag or a stick, pressing what has focus and text fields are
+[designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -37,6 +37,10 @@ built.
 - **Pressed and clicked by ID,** the topmost element taking the pointer in each window,
   through any camera, with no hit test of the game's. A click is handled and shown in the
   same update, and no tap between two updates is lost.
+- **Hovered by ID,** told of as the pointer arrives, stays and leaves, and looking so in the
+  frame that shows it under the pointer, moved there or laid out there.
+- **Tooltips after a dwell,** one shown at once after another, for elements and for what the
+  game draws itself, none ever resizing what it hangs on.
 - **Scroll areas.** Any element with an ID shows more than fits it, along either axis: it
   grows with its content up to a maximum and then scrolls, and the game moves it, brings what
   is in it into view and reads where it is.
@@ -89,6 +93,9 @@ built.
   `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused`, of where an element is,
   `Rect`, and of where a scroll area is, `ScrollPosition`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
+- **`HoverTracker[ID]`** is the game's own, fed `Interactions` and the time passed by
+  `Update`. It answers what the pointer has rested on for its `Dwell`, `Hovered`, or, of what
+  the game says it is on that is no element, by `SetFallbackTooltip`, `FallbackTooltip`.
 - **`FocusKeys`** is the resource of which keys and buttons move focus, read by
   `Keys`, `MoveStick` and `Gamepad`. **`ElevateFocusKeys`** answers its
   **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick` and `SetGamepad`.
