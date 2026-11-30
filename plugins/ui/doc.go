@@ -59,7 +59,9 @@
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's
 // world included, unless it ignores hit tests; and then a panel in it that must keep them
 // takes an ID. A mistake the caller can check
-// panics, and one found while running is a Report, logged once.
+// panics, and one found while running is a Report, logged once. Inspector has a drawn
+// frame written down, whole, beside canvas's and render's accounts of it, which
+// InspectedEvent delivers.
 //
 // A test runs a screen through the uitest package. See docs/README.md for the guide
 // and docs/design.md for the design.

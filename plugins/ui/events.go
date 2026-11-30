@@ -31,3 +31,18 @@ type DeclareEvent struct {
 	// joined to ReactEvent has ended by.
 	Ready kernel.JobHandle
 }
+
+// InspectedEvent delivers the inspection Inspector.RequestInspection asked for, published
+// once canvas has delivered its own inspection of the frame of Beat, the frame inspected.
+// A handler reads it with Inspector.ReadInspection in tasks it joins into the out
+// dependency it returns; after that, it is gone, and a request asks for another.
+type InspectedEvent struct {
+	Beat metronome.Beat
+}
+
+// inspectionDeliveryEvent carries the inspection of the frame of beat, once canvas's is
+// in it, from the job that matched them to ui's handler, which publishes it as
+// InspectedEvent in its own batch, to drop the inspection after.
+type inspectionDeliveryEvent struct {
+	beat metronome.Beat
+}

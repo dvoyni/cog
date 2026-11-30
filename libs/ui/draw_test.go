@@ -156,6 +156,27 @@ func TestDrawGoesByLayerAndThenInTheOrderOfTheTree(t *testing.T) {
 	expectPicturesDrawn(t, draw(tree), "lowered", "first", "child", "last", "lifted")
 }
 
+func TestDrawTellsWhereAnElementComesAmongThoseDrawnAsInspectDoes(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		declareNamed(tree, "above").Layer(2),
+		tree.NewElement(),
+		declareNamed(tree, "below"),
+	))
+	tree.LayOut(screen, measurer{})
+	inspected := tree.Inspect(nil).Elements
+
+	notes := draw(tree)
+
+	// The root, the container with nothing to draw and what lies below come first.
+	if len(notes) != 2 || notes[0].params.(pictureParams).name != "below" || notes[0].element.DrawOrder != 2 || notes[1].element.DrawOrder != 3 {
+		t.Fatalf("drew %+v, want the one below third and the one above last", notes)
+	}
+	if inspected[3].DrawOrder != 2 || inspected[1].DrawOrder != 3 {
+		t.Errorf("Inspect has them at %d and %d", inspected[3].DrawOrder, inspected[1].DrawOrder)
+	}
+}
+
 func TestDrawTellsTheClipOfWhatSticksOutAndDrawsNothingCutToNothing(t *testing.T) {
 	tree := newTree()
 	tree.SetPixelsPerUnit(2)

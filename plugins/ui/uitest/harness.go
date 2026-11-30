@@ -29,8 +29,8 @@ import (
 // kind. ID is the game's own type of element IDs.
 //
 // Step runs one update, which pumps platform's events and processes input before
-// ui's own handler of it, and then draws one frame, inspected in canvas's terms. A
-// second update track panics as it is spawned.
+// ui's own handler of it, and then draws one frame, inspected in ui's and in canvas's
+// terms. A second update track panics as it is spawned.
 //
 // It is strict, as canvastest's is: the test fails on every error the kernel
 // logged, unless it is a ui.Report of a kind the test named with ExpectReport, a
@@ -50,8 +50,14 @@ type Harness[ID comparable] struct {
 	gamepads      *headless.Gamepads
 	// dragWindow is the window a drag begun by Drag or DragOnto is on in, zero for none.
 	dragWindow platform.Window
-	// keepingNothing is set by RecordNothing, when no update's interactions are kept.
+	// keepingNothing is set by RecordNothing, when no update's interactions are kept and
+	// Step asks for no inspection.
 	keepingNothing bool
+	// deliveredInspections carries each inspection ui delivers to Step, which keeps it
+	// in inspections, for Inspections and Rect; only the test's goroutine reads and
+	// writes inspections.
+	deliveredInspections chan ui.Inspection[ID]
+	inspections          []ui.Inspection[ID]
 	// mutex guards declare, the function Declare gave last, which the declaring
 	// task calls, read, the one readInteractions has the reading task call, and
 	// interactions, each update's, which the keeping task adds to.
@@ -75,6 +81,8 @@ func NewHarness[ID comparable](t testing.TB) *Harness[ID] {
 		t:             t,
 		keyboardMouse: headless.NewKeyboardMouse(),
 		gamepads:      headless.NewGamepads(),
+
+		deliveredInspections: make(chan ui.Inspection[ID], 1),
 	}
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
 	h.ExpectError(h.matchReport)
@@ -97,6 +105,26 @@ func (h *Harness[ID]) Declare(declare func(tree ui.Tree[ID])) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 	h.declare = declare
+}
+
+// Step runs one update and draws one frame, as the embedded harness's Step does, the
+// frame inspected: it asks ui for an inspection before them, and returns once ui has
+// delivered it, for Inspections and Rect. After RecordNothing, it asks for none.
+func (h *Harness[ID]) Step() {
+	h.t.Helper()
+	if h.keepingNothing {
+		h.Harness.Step()
+		return
+	}
+	_, requestJob := h.kernel.Publish(inspectionRequestEvent{})
+	h.wait("the request for an inspection", requestJob)
+	h.Harness.Step()
+	select {
+	case inspection := <-h.deliveredInspections:
+		h.inspections = append(h.inspections, inspection)
+	case <-time.After(rendertest.Timeout):
+		h.t.Fatalf("uitest: the inspection of the frame stepped was not delivered in %v", rendertest.Timeout)
+	}
 }
 
 // KeyboardMouse answers the fake keyboard and mouse, whose calls queue what the player
@@ -180,19 +208,33 @@ func (h *Harness[ID]) Interactions() [][]ui.Interaction[ID] {
 	return slices.Clone(h.interactions)
 }
 
-// RecordNothing keeps no update's interactions, and no frame, as the embedded harness's
-// does, for a test that counts what an update and a frame allocate. It is called before
-// Spawn, and fails the test after.
+// RecordNothing keeps no update's interactions, has Step ask for no inspection, of ui's or
+// of canvas's, and gfx's recording adapter record nothing, as the embedded harness's does,
+// for a test that counts what an update and a frame allocate. It is called before Spawn,
+// and fails the test after.
 func (h *Harness[ID]) RecordNothing() {
 	h.t.Helper()
 	h.Harness.RecordNothing()
 	h.keepingNothing = true
 }
 
+// Inspections answers each frame Step drew so far, inspected in ui's terms: its trees,
+// their elements with what layout made of them, and the canvas entries each recorded,
+// with canvas's inspection of it, which Frames answers too, in Canvas. After
+// RecordNothing, it answers none.
+func (h *Harness[ID]) Inspections() []ui.Inspection[ID] {
+	return slices.Clone(h.inspections)
+}
+
 // Rect answers the rectangle of the element with id in the trees last laid out, in
-// its screen's units, and whether there is one, as ui.Interactions.Rect does.
+// its screen's units, and whether there is one: the first's where several share the ID,
+// trees in their order and a parent before its children. It reads the last Step's
+// inspection, or, after RecordNothing, ui.Interactions.
 func (h *Harness[ID]) Rect(id ID) (rect m.Rect, found bool) {
 	h.t.Helper()
+	if !h.keepingNothing {
+		return h.findInspectedRect(id)
+	}
 	h.readInteractions(func(interactions ui.Interactions[ID], _ *platform.WindowManager) {
 		rect, found = interactions.Rect(id)
 	})
@@ -217,6 +259,22 @@ func (h *Harness[ID]) startDrag(window platform.Window, position, end platform.P
 	h.keyboardMouse.PressKey(window, input.KeyMouseLeft)
 	h.keyboardMouse.MovePointer(window, end)
 	h.dragWindow = window
+}
+
+// findInspectedRect answers what Rect does, from the last Step's inspection.
+func (h *Harness[ID]) findInspectedRect(id ID) (rect m.Rect, found bool) {
+	if len(h.inspections) == 0 {
+		return m.Rect{}, false
+	}
+	for _, tree := range h.inspections[len(h.inspections)-1].Trees {
+		for index := range tree.Elements {
+			element := &tree.Elements[index]
+			if elementID, hasID := element.ID.Get(); hasID && elementID == id && element.Active {
+				return element.Box, true
+			}
+		}
+	}
+	return m.Rect{}, false
 }
 
 // requirePointerPlace answers the window and the point of it a pointer is at in the
@@ -268,12 +326,18 @@ func (h *Harness[ID]) readInteractions(read func(interactions ui.Interactions[ID
 	h.read = read
 	h.mutex.Unlock()
 	_, readJob := h.kernel.Publish(readEvent{})
+	h.wait("reading the interactions", readJob)
+}
+
+// wait returns once job has ended, and fails the test where what it does takes too long.
+func (h *Harness[ID]) wait(what string, job kernel.JobHandle) {
+	h.t.Helper()
 	signal := kernel.NewSignal()
-	h.kernel.Notify(signal, readJob)
+	h.kernel.Notify(signal, job)
 	select {
 	case <-signal.C():
 	case <-time.After(rendertest.Timeout):
-		h.t.Fatalf("uitest: reading the interactions did not finish in %v", rendertest.Timeout)
+		h.t.Fatalf("uitest: %s did not finish in %v", what, rendertest.Timeout)
 	}
 }
 

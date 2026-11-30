@@ -15,8 +15,9 @@ func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEven
 	return event, ex.Schedule(processInput, kernel.NoArg{}, pumped).Handle()
 }
 
-// declareOnEvent is Handlers.Declare: after Ready, it schedules declareTask, and
-// returns its job joined with in.
+// declareOnEvent is Handlers.Declare and, of declareInspectionTask,
+// Handlers.DeclareInspection: after Ready, it schedules declareTask, and returns its job
+// joined with in.
 func declareOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent, declareTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (ui.DeclareEvent, kernel.JobHandle) {
 	return event, ex.Join(in, ex.Schedule(declareTask, kernel.NoArg{}, event.Ready).Handle())
 }
@@ -61,4 +62,37 @@ func quit(in kernel.JobHandle, event platform.WindowClosedEvent, supervisor *ker
 		supervisor.Quit()
 	}
 	return event, in
+}
+
+// readInspectionOnEvent is Handlers.ReadInspection: after in, it schedules
+// readInspectionTask with event, and returns its job.
+func readInspectionOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent, readInspectionTask *kernel.Task[ui.InspectedEvent, kernel.NoResult]) (ui.InspectedEvent, kernel.JobHandle) {
+	return event, ex.Schedule(readInspectionTask, event, in).Handle()
+}
+
+// declareInspection asks for an inspection of the inspection screen, and declares the last
+// one's text, in a tree that comes after the screen's. On another screen it does nothing.
+func declareInspection(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], stateHandle kernel.Read[*demoState], inspector kernel.Read[*ui.Inspector[ElementID]]) kernel.NoResult {
+	if shown.Get().name == inspectionScreenName {
+		inspector.Get().RequestInspection()
+		declareInspectedText(tree, stateHandle.Get().inspectedText)
+	}
+	return kernel.NoResult{}
+}
+
+// readInspection keeps the text of the inspected frame's first tree that shows anything,
+// the screen's.
+func readInspection(k *kernel.Kernel, event ui.InspectedEvent, inspector kernel.Read[*ui.Inspector[ElementID]], stateHandle kernel.Write[*demoState]) kernel.NoResult {
+	inspection, err := inspector.Get().ReadInspection(event)
+	if err != nil {
+		k.Logger().LogErr(err)
+		return kernel.NoResult{}
+	}
+	for _, tree := range inspection.Trees {
+		if len(tree.Elements) > 0 {
+			stateHandle.Get().inspectedText = tree.String()
+			break
+		}
+	}
+	return kernel.NoResult{}
 }

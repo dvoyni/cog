@@ -32,9 +32,11 @@ and writes a laid-out tree down, from
 test, with colour panels, from
 [ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017),
 labels, from
-[ui: labels](https://github.com/dvoyni/cog/issues/1019), and images, nine-slices and
+[ui: labels](https://github.com/dvoyni/cog/issues/1019), images, nine-slices and
 materials, from
 [ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018),
+inspections of a drawn frame, from
+[ui: inspecting a drawn frame beside canvas's](https://github.com/dvoyni/cog/issues/1039),
 and tells the game what is pressed and clicked, from
 [ui: pressing and clicking, and the button](https://github.com/dvoyni/cog/issues/1021),
 and what is dragged and double-clicked, with the cursor's shape, from
@@ -577,6 +579,13 @@ and the time passed; the plugin makes them from input.
 - **An element neither a root nor inside one** is not written down.
 - The library writes a tree down only when asked to. All one not inspected costs is what a layout would otherwise let go of: the size the content asks for, the height a visual has at its width, and whether a weight was set.
 - A frame not inspected pays one check.
+- **`Inspector[ID]` is a resource locked for read alone,** guarded within, so asking holds up neither the update nor a frame, as canvas's and render's requests do not. A resource cannot ask canvas itself, so ui's own jobs do while a request is pending: the next layout, and each frame's drawing. The frame inspected is the first to begin after that. A request in an update so reaches that update's frame; one made while a frame is recorded reaches a later one, since render chooses the frame it inspects as it begins.
+- **One frame, three accounts:** while a request is pending ui writes down every frame it draws, and delivers the one canvas's `InspectedEvent` names, as canvas matches its own to render's. Choosing the frame at the request was weighed: canvas joins one already pending, of a frame ui may have drawn before it was asked.
+- **A tree not drawn is written down too,** with `IsVisible` false, and so is one whose elements lie on layers its camera does not take, since why nothing is on screen is what is asked first.
+- **An element's canvas entries** are one range of ui's command list, `InspectedEntryRange`: what `CommandList.NextEntry` answers as the element is placed and as the next one is. The library numbers what it draws, in `DrawnElement`'s `DrawOrder`, as it numbers what it writes down.
+- **Its rectangle in window points** is found by what takes the pointer's place to the screen, as it was laid out, the rectangle around it where the camera is turned. A texture's tree has none.
+- **Its reports** are those logged since the request, all of them in each frame written down. One logged before is not logged again, so it is not there.
+- Canvas's inspection is written by its own `String`, as render's is, so ui's writes its trees alone.
 
 ### Mistakes
 

@@ -350,7 +350,7 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // Drawing changes nothing of the tree, so a tree can be drawn again and again,
 // after EndDeclaration too.
 func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M, T]) (D, bool)) {
-	for _, declared := range tree.drawnElements {
+	for drawOrder, declared := range tree.drawnElements {
 		if declared.visual == nil {
 			continue
 		}
@@ -371,6 +371,7 @@ func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M
 			MeasuredWidth: declared.measuredWidth(),
 			Material:      declared.material,
 			TextMaterial:  declared.textMaterial,
+			DrawOrder:     drawOrder,
 		}
 		if drawing, ok := place(element); ok {
 			declared.visual.draw(drawing, element)

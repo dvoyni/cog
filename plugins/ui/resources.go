@@ -32,6 +32,10 @@ type Handlers struct {
 	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
 	CollectWindowClose  kernel.Sub[platform.WindowClosedEvent]
 	CollectFocus        kernel.Sub[platform.FocusEvent]
+	// DeliverInspection handles canvas.InspectedEvent: where ui wrote down the frame
+	// canvas inspected, for a request of Inspector's, it puts canvas's inspection beside
+	// ui's, and publishes InspectedEvent for it.
+	DeliverInspection kernel.Sub[canvas.InspectedEvent]
 }
 
 // Interactions is the resource of what the player did to the interface and of where it
@@ -67,3 +71,9 @@ type Interactions[ID comparable] interface {
 	// IgnoreHitTest.
 	Rect(id ID) (m.Rect, bool)
 }
+
+// Inspector is the resource through which a frame is inspected, for an agent's tool or a
+// test: RequestInspection asks, and ReadInspection answers what InspectedEvent delivers.
+// Both work under its read lock, kernel.Read[*ui.Inspector[ID]], so tasks holding it run
+// together, and with ui's own drawing. ID is the game's, as NewPlugin was given it.
+type Inspector[ID comparable] = inspector[ID]
