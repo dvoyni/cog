@@ -19,7 +19,7 @@ and [libs/m](../m).
 - **Measured visuals.** A stateless visual with typed params and no
   registration says what size its look asks for, and may say how small it can
   be, how tall it is at a width, as wrapped text, and where its baseline lies. It
-  draws itself, told its element's box and content box.
+  draws itself, told its element's box and content box, and what to measure with.
 - **Visual states.** An element is in its parent's states, as `State` changes them, and
   `StateParams` gives its visual other params for one. A floating element takes none of
   its anchor's, and no state changes a size.

@@ -326,13 +326,14 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // the element is in, if any. An element with no visual draws nothing, and neither
 // does one cut to nothing.
 //
-// place answers what an element is drawn with, on its layer and cut to its clip, or
-// false to draw nothing of it. It is called for each element, right before its visual
+// measurer is what the visuals measure with as they draw, and the tree does not keep it
+// past the call. place answers what an element is drawn with, on its layer and cut to
+// its clip, or false to draw nothing of it. It is called for each element, right before its visual
 // draws.
 //
 // Drawing changes nothing of the tree, so a tree can be drawn again and again,
 // after EndDeclaration too.
-func (tree *Tree[I, M, D, T]) Draw(place func(element DrawnElement[T]) (D, bool)) {
+func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M, T]) (D, bool)) {
 	for _, declared := range tree.drawnElements {
 		if declared.visual == nil {
 			continue
@@ -344,12 +345,14 @@ func (tree *Tree[I, M, D, T]) Draw(place func(element DrawnElement[T]) (D, bool)
 			}
 			clip = m.Some(tree.scaleToUnits(cut))
 		}
-		element := DrawnElement[T]{
-			Box:          tree.scaleToUnits(declared.box()),
-			ContentBox:   tree.scaleToUnits(declared.contentBox()),
-			Layer:        declared.layer,
-			Clip:         clip,
-			VisualStates: declared.visualStates,
+		element := DrawnElement[M, T]{
+			Box:           tree.scaleToUnits(declared.box()),
+			ContentBox:    tree.scaleToUnits(declared.contentBox()),
+			Layer:         declared.layer,
+			Clip:          clip,
+			VisualStates:  declared.visualStates,
+			Measurer:      measurer,
+			MeasuredWidth: declared.measuredWidth(),
 		}
 		if drawing, ok := place(element); ok {
 			declared.visual.draw(drawing, element)

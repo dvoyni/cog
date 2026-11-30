@@ -16,6 +16,7 @@ type screen struct {
 var screens = []screen{
 	{"panels", declarePanels},
 	{"states", declareStates},
+	{"labels", declareLabels},
 }
 
 // findScreen answers the screen called name, the first for an empty name, and whether

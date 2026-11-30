@@ -27,8 +27,10 @@ and lets a grid with neither choose its shape, from
 all of it checked over random trees and benchmarked, from
 [ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016).
 [`plugins/ui`](../README.md) declares them on the kernel, draws them and runs them in a
-test, with colour panels as its one visual, from
-[ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017):
+test, with colour panels, from
+[ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017),
+and labels, from
+[ui: labels](https://github.com/dvoyni/cog/issues/1019), as its visuals:
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -379,12 +381,12 @@ leaving it after them.
 - A visual is stateless, takes typed params and needs no registration: `Visual(visual, params)`, on the tree to make an element and on an element to set its own.
 - **Required:** `DefaultSize` and `Draw`. **Optional:** `MinimumSize` (zero if absent), `HeightForWidth` (wrapping text needs it) and `Baseline`, told the width as well as the height.
 - An optional method whose parameters or results differ is not that method: the visual is measured without it, so a game asserts the interface where it declares the visual.
-- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials, all but the list in one `DrawnElement`, so that one more thing told changes no visual.
+- Measuring is given canvas's image sizes and font layout. `Draw` is given a command list narrowed to the element, the element's box, content box and clip, its visual state and both materials, what it is measured with and the width its height was asked for, all but the list in one `DrawnElement`, so that one more thing told changes no visual.
 - **The library's `Draw`** goes through the elements with a visual in drawing order, and asks its caller for what each draws with, given the same `DrawnElement`, with its layer and clip, or to draw nothing of it. An element cut to nothing is not asked about.
 - The narrowed list's layer and order win over an entry's own, so a visual draws in the order of its calls and cannot jump above other elements: for that it uses a child element with its own `Layer`. An entry's own clip narrows the element's further.
 - An element's size is its visual's or its children's, whichever is larger, plus padding, so the visual's three size calls speak of the content box.
 - **Labels and images draw in the content box;** nine-slices and colour panels cover the whole box, being backgrounds. A game's own visual is given both and chooses.
-- **A label draws at the width its height was asked for,** which is a thousandth of a pixel over its box, so the lines drawn are those measured and one layout of the text serves both.
+- **A label draws at the width its height was asked for,** which is a thousandth of a pixel over its box, so the lines drawn are those measured and one layout of the text serves both. `DrawnElement` tells every visual that width, as `MeasuredWidth`. One that does not wrap draws the layout its line was measured with, placed by its first paragraph's direction. Where it has several lines, and room for the widest, it is laid out once more over the whole box, for each paragraph to be aligned its own way.
 
 **Built in:** `Image`, `Image9Sliced`, `Image9SliceTiled`, `Label` and
 `ColorPanel`, with params of v1's names.
@@ -394,7 +396,7 @@ leaving it after them.
 - `Image9SliceTiled` keeps its nine images and its insets, each edge repeating along its side and stretching across.
 - `ColorPanel` with no colour is white.
 - **Minimum:** zero for an image and a colour panel; its corners for a nine-slice.
-- **Label** keeps `WordWrapping`, off by default. A `MaxWidth` on it or around it replaces `WrapWidth`. A wrapping label's minimum is its longest word, a non-wrapping one's its whole line. It carries all of canvas's text: markup, spans, font set and size, language, line height, tracking, colour, alignment, filter and the outline or shadow profile. A size of zero is canvas's default. Icons are canvas's registered names. The block is centred vertically, and start and end follow the paragraph's direction.
+- **Label** keeps `WordWrapping`, off by default. A `MaxWidth` on it or around it replaces `WrapWidth`. A wrapping label's minimum is its longest word, a non-wrapping one's its whole line. It carries all of canvas's text: markup, spans, font set and size, language, line height, tracking, colour, alignment, filter and the outline or shadow profile. A size of zero is canvas's default. Icons are canvas's registered names. The block is centred vertically, and start and end follow the paragraph's direction. A label set narrower than its text draws past its box, from its start, its end or both as it is aligned, where it does not wrap, and breaks within words where it does, after each character in a box of no width. One of a size below zero has no size and draws nothing, as in v1.
 
 **Materials and tint.** `Material` (images and fills) and `TextMaterial` (labels)
 are inherited down the tree. A replacement `TextMaterial` has to take canvas's
@@ -659,6 +661,7 @@ New: `IgnoreVisualSize`, `IgnoreChildrenSize`, `StateParams`, `Draggable`,
 | `TextAlignment` and its values | canvas's text alignment |
 | `TextParams.WordWrapping` | kept |
 | `TextParams.WrapWidth` | dropped: `MaxWidth` |
+| `TextParams.Alignment`, `Color` | kept |
 | `${path}` icons | canvas's registered `\i:name` |
 | tint on canvas v1's ramp | canvas's multiply; values need converting |
 | `VisualState`, `VisualDisabled`, `VisualActive`, `VisualHovered`, `VisualPressed`, `VisualUserDefinedBase` | `VisualStateFlags`, `VisualStateFlagDisabled` and so on, with `Focused` and `Editing` |

@@ -82,6 +82,26 @@ func TestAVisualIsToldWidthsAndHeightsInUnits(t *testing.T) {
 	expectToldUnits(t, "Baseline's height", told.baselineHeight, 41/1.5)
 }
 
+// What wraps draws the lines it was measured with at the width it was measured at, to
+// the last bit, whatever pixels it lands on.
+func TestAVisualIsDrawnToldTheWidthItsHeightWasAskedFor(t *testing.T) {
+	for _, pixelsPerUnit := range []float32{1, 1.25, 1.5, 2} {
+		tree := newTreeAt(pixelsPerUnit)
+		told := make([]toldSizes, 500)
+		for index := range told {
+			width := 0.7 * float32(index)
+			tree.Add(0, tree.Visual(recordingVisual{}, recordingParams{told: &told[index]}).Width(width).PaddingRel(0, 0.1))
+		}
+		tree.LayOut(screen, measurer{})
+
+		for index, note := range draw(tree) {
+			if got, want := note.element.MeasuredWidth, told[index].heightForWidth; got != want {
+				t.Errorf("at %v pixels a unit a visual measured at %v was drawn told %v", pixelsPerUnit, want, got)
+			}
+		}
+	}
+}
+
 // Of no length there is no thousandth of a pixel over.
 func TestAVisualIsToldALengthOfZeroAsZero(t *testing.T) {
 	tree := newTreeAt(1.5)

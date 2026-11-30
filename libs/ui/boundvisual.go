@@ -13,7 +13,7 @@ type elementVisual[M, D, T any] interface {
 	// baseline is false for a visual that has none.
 	baseline(measurer M, width, height float32) (float32, bool)
 	// draw draws with the params of the states element is in.
-	draw(drawing D, element DrawnElement[T])
+	draw(drawing D, element DrawnElement[M, T])
 }
 
 // boundVisual is a Visual and the params of one element.
@@ -50,7 +50,7 @@ func (bound *boundVisual[M, D, T, P]) baseline(measurer M, width, height float32
 	return 0, false
 }
 
-func (bound *boundVisual[M, D, T, P]) draw(drawing D, element DrawnElement[T]) {
+func (bound *boundVisual[M, D, T, P]) draw(drawing D, element DrawnElement[M, T]) {
 	bound.visual.Draw(drawing, element, *bound.findParams(element.VisualStates))
 }
 

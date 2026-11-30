@@ -310,7 +310,7 @@ type heldValue struct{ text [16]string }
 
 func (*heldValue) DefaultSize(measurer, *heldValue) m.Vec2 { return m.Vec2{X: 1, Y: 1} }
 
-func (*heldValue) Draw(drawer, ui.DrawnElement[material], *heldValue) {}
+func (*heldValue) Draw(drawer, ui.DrawnElement[measurer, material], *heldValue) {}
 
 // heldReferences are what a tree was handed with one element.
 type heldReferences struct {

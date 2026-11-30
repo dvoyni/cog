@@ -1,6 +1,17 @@
 package ui
 
+import "github.com/dvoyni/cog/plugins/canvas"
+
 // Measurer is what a visual is measured with. It is valid only during the call it is
-// given to. It answers nothing yet: canvas's image sizes and laid-out text come
-// with the visuals that need them.
-type Measurer struct{}
+// given to.
+type Measurer struct {
+	fonts canvas.FontLibrary
+}
+
+// LayOutText answers text laid out and measured, as canvas.FontLibrary's Layout does:
+// from the cache it is drawn from, so text measured each update is shaped once. A
+// WrapWidth of zero wraps nothing, so a visual whose text wraps in a width of zero gives
+// the least above it.
+func (measurer Measurer) LayOutText(text canvas.Text) canvas.TextLayout {
+	return measurer.fonts.Layout(text)
+}

@@ -501,11 +501,9 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
 	if declared.visual != nil {
-		_, contentWidth := declared.contentRange(axisX)
 		scale := declared.tree.scale
-		width := scale.scaleLengthToUnits(contentWidth)
 		contentHeight := scale.scaleLengthToUnits(max(height-top-bottom, 0))
-		if baseline, ok := declared.visual.baseline(declared.tree.measurer, width, contentHeight); ok {
+		if baseline, ok := declared.visual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
 	}
@@ -624,6 +622,13 @@ func (declared *declaredElement[I, M, D, T]) contentBox() m.Rect {
 func (declared *declaredElement[I, M, D, T]) contentRange(axis axis) (start, length float32) {
 	paddingStart, paddingEnd := declared.paddingAlong(axis, m.Some(declared.size[axis]))
 	return declared.position[axis] + paddingStart, max(declared.size[axis]-paddingStart-paddingEnd, 0)
+}
+
+// measuredWidth answers the width of the content box in units, as declared's visual is
+// told it, its width being final.
+func (declared *declaredElement[I, M, D, T]) measuredWidth() float32 {
+	_, contentWidth := declared.contentRange(axisX)
+	return declared.tree.scale.scaleLengthToUnits(contentWidth)
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
@@ -938,9 +943,7 @@ func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, m
 	size = declared.visualSize[axis]
 	minimumSize = declared.visualMinimumSize[axis]
 	if axis == axisY && !declared.tree.isMeasuringUnwrapped {
-		_, contentWidth := declared.contentRange(axisX)
-		width := scale.scaleLengthToUnits(contentWidth)
-		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, width); ok {
+		if height, ok := declared.visual.heightForWidth(declared.tree.measurer, declared.measuredWidth()); ok {
 			size = height
 			minimumSize = height
 		}

@@ -14,6 +14,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Declaring](#declaring)
 - [Layers](#layers)
 - [Cameras](#cameras)
+- [Labels](#labels)
 - [Visuals](#visuals)
 - [States](#states)
 - [Where an element is](#where-an-element-is)
@@ -273,6 +274,38 @@ func declarePlayerHUD(tree ui.Tree[GameID], player int32, health float32) {
 A game that draws its own things over the interface, in units of its own, gives ui a
 camera of the game's and orders the two.
 
+## Labels
+
+`tree.Label` shows text, in canvas's default font set and size unless its params name
+others. It is as large as its text, and one that wraps grows taller as it gets narrower,
+with what holds it:
+
+```go
+// declareTooltip declares a tooltip as wide as its text, up to 300.
+func declareTooltip(tree ui.Tree[GameID], title, description string) ui.Element[GameID] {
+	return tree.Vertical(
+		tree.Label(ui.TextParams{Text: title, Size: 24, Profile: canvas.Outline(2, m.Black)}),
+		tree.Label(ui.TextParams{Text: description, WordWrapping: true}),
+	).MaxWidth(300).Padding(8).Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(40, 44, 52, 255)}))
+}
+```
+
+- There is no width to wrap at: `MaxWidth`, on the label or on what holds it, or any other
+  size of theirs, says how wide it is. It can be shrunk to its longest word, and one that
+  does not wrap to its line.
+- With `Markup`, `Text` is read as canvas's markup, so `\c:gold{ten coins}` is in the
+  colour registered as `gold`, `\i:coin` is the icon registered as `coin`, and
+  `\l:ja{今}` is in Japanese. Without it text is drawn as written, as a name a player typed
+  is to be. `Spans` give the same as values: keep the slice and what it holds as they are
+  while the label is drawn.
+- `Alignment` places the lines across the label's content box. Start and end follow each
+  paragraph's direction, so Arabic starts at the right. The lines are centred down the box.
+- `Profile` draws an outline, halo, glow or shadow under the text.
+- `ui.Text` gives the same visual to an element declared otherwise.
+
+A label whose text stays as it was is shaped once. Text formatted each
+update is shaped each update, and is the game's own cost.
+
 ## Visuals
 
 A colour panel covers its element's whole box. `tree.ColorPanel` makes an element that is
@@ -312,6 +345,12 @@ func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
 The command list is narrowed to the element: what is drawn takes the element's layer and
 clip, in the order of the calls, whatever layer and order an entry gives. An entry's own
 clip cuts it further. libs/ui's `Visual` says which methods one may have beside these.
+
+A visual that shows text measures it with `Measurer.LayOutText`, which answers canvas's
+`TextLayout`; as it draws, the measurer is `element.Measurer`. One whose text wraps draws it
+at `element.MeasuredWidth`, the width its `HeightForWidth` was asked about, so that the lines
+drawn are those measured and the text is laid out once. A width of zero is told as zero,
+which canvas takes for no wrapping.
 
 ## States
 
@@ -356,7 +395,8 @@ func declareParty(tree ui.Tree[GameID], shares []float32, isPoisoned bool) ui.El
   disabled, active, focused, hovered, pressed, editing and then the game's own, from
   `VisualStateFlagUserDefinedBase` up. Params given for several states, joined with `|`,
   are for each of them.
-- A state changes no size: the visual is measured with its own params.
+- A state changes no size: the visual is measured with its own params, and a label's text
+  for a state is wrapped and placed in the box its own gave.
 - `StateParams` comes after the visual. Params of another type than the visual's panic.
 - A game's visual is told the states in `DrawnElement.VisualStates`.
 

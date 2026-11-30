@@ -38,16 +38,16 @@ func openDeclaring[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHan
 
 // layOut closes the trees to the update's declaring, lays them out and puts them
 // in place of those drawn, under Interactions' write lock.
-func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Write[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory) kernel.NoResult {
+func layOut[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Write[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary]) kernel.NoResult {
 	declaring := declaringHandle.Get()
 	drawing := &interactionsHandle.Get().(*interactions[ID]).drawing
-	declaring.layOut(drawing, managerHandle.Get(), inventory)
+	declaring.layOut(drawing, managerHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get()})
 	drawing.settleLayers(declaring.reporter)
 	return kernel.NoResult{}
 }
 
 // draw sets the cameras of the trees last laid out and records what they show.
-func draw[ID comparable](k *kernel.Kernel, _ kernel.NoArg, list canvas.CommandList, interactionsHandle kernel.Read[Interactions[ID]]) kernel.NoResult {
-	interactionsHandle.Get().(*interactions[ID]).drawing.draw(list)
+func draw[ID comparable](k *kernel.Kernel, _ kernel.NoArg, list canvas.CommandList, interactionsHandle kernel.Read[Interactions[ID]], fontsHandle kernel.Read[canvas.FontLibrary]) kernel.NoResult {
+	interactionsHandle.Get().(*interactions[ID]).drawing.draw(list, Measurer{fonts: fontsHandle.Get()})
 	return kernel.NoResult{}
 }

@@ -326,7 +326,7 @@ func TestDeclaringLayingOutAndDrawingAnUnchangedScreenAllocatesNothing(t *testin
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
 				drawnCount := 0
-				tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) {
+				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
 					drawnCount++
 					return drawer{}, true
 				})
