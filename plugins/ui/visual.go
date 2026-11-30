@@ -16,4 +16,4 @@ import (
 type Visual[P any] = engine.Visual[Measurer, canvas.CommandList, canvas.Material, P]
 
 // DrawnElement is what a Visual's Draw is told of the element it draws.
-type DrawnElement = engine.DrawnElement[canvas.Material]
+type DrawnElement = engine.DrawnElement[Measurer, canvas.Material]

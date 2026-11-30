@@ -11,7 +11,7 @@ import (
 // what it is asked to draw.
 type notedDrawing[P any] struct{}
 
-func (notedDrawing[P]) Draw(drawing drawer, element ui.DrawnElement[material], params P) {
+func (notedDrawing[P]) Draw(drawing drawer, element ui.DrawnElement[measurer, material], params P) {
 	if drawing.notes != nil {
 		*drawing.notes = append(*drawing.notes, drawingNote{element, params})
 	}

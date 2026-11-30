@@ -23,7 +23,7 @@
 //	).Width(300).Padding(8).GapY(4))
 //	tree.LayOut(m.Rect{Width: 800, Height: 600}, measurer)
 //	rect, found := tree.Rect(closeID) // {X: 268, Y: 8, Width: 24, Height: 24}
-//	tree.Draw(func(element ui.DrawnElement[Material]) (*Drawer, bool) {
+//	tree.Draw(measurer, func(element ui.DrawnElement[*Measurer, Material]) (*Drawer, bool) {
 //		return drawer.On(element.Layer, element.Clip), true
 //	})
 //
@@ -96,7 +96,8 @@
 // An element is as large as its visual or its children, whichever is larger,
 // plus its padding. A visual may say how small it can be shrunk
 // (MinimumSizeVisual), how tall it is at a width, as wrapped text does
-// (HeightForWidthVisual), and where its baseline lies (BaselineVisual).
+// (HeightForWidthVisual), and where its baseline lies (BaselineVisual). One that wraps
+// draws at DrawnElement's MeasuredWidth, the width its height was asked for.
 // PreserveAspectRatio keeps the visual's ratio of width to height, and
 // AspectRatio the caller's. Measure answers an element's size with all that
 // counted, before it is added anywhere.

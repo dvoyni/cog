@@ -3,9 +3,9 @@ package ui
 import "github.com/dvoyni/cog/libs/m"
 
 // DrawnElement is an element being drawn, as Tree.Draw tells its caller and a Visual
-// of it. Its rectangles are in the screen's units. T is the material elements are
-// painted by.
-type DrawnElement[T any] struct {
+// of it. Its rectangles are in the screen's units. M is what visuals measure with, and
+// T the material elements are painted by.
+type DrawnElement[M, T any] struct {
 	// Box is the element's whole rectangle, which a background covers.
 	Box m.Rect
 	// ContentBox is Box inside the padding, where a label's text or an image's
@@ -15,4 +15,10 @@ type DrawnElement[T any] struct {
 	// where it is, as Tree.Clip says.
 	Layer int32
 	Clip  m.Maybe[m.Rect]
+	// Measurer is what Tree.Draw was given to measure with, valid until it returns.
+	Measurer M
+	// MeasuredWidth is the width HeightForWidth and Baseline were told, or would have
+	// been: ContentBox's, up to a thousandth of a pixel over it. What wraps draws at
+	// it, so that the lines drawn are those measured.
+	MeasuredWidth float32
 }

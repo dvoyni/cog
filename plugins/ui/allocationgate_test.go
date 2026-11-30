@@ -18,9 +18,25 @@ const gateWarmStepCount = 8
 // over them all, made by the runtime or the test framework meanwhile, count none.
 const gateMeasuredStepCount = 10
 
+// gateSpans are a label's, kept so that declaring it allocates nothing.
+var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
+
+// declareGateLabels declares labels of every kind: wrapped, marked up, of spans, of
+// several lines, aligned and outlined, measured before they are added.
+func declareGateLabels(tree tree) element {
+	labels := tree.Vertical(
+		tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(80),
+		tree.Label(ui.TextParams{Text: `\c:#f00{red} and white`, Markup: true, WordWrapping: true}),
+		tree.Label(ui.TextParams{Spans: gateSpans, Profile: canvas.Outline(2, blue)}),
+		tree.Label(ui.TextParams{Text: "one line\n" + rightToLeftMark + "and another", Alignment: canvas.TextAlignEnd}),
+	).ChildrenAlignmentX(ui.AlignStretch)
+	labels.MinWidth(tree.Measure(labels, m.Vec2{X: 100, Y: 100}).X)
+	return tree.Horizontal(labels, tree.Label(ui.TextParams{Text: "beside"})).ChildrenAlignmentY(ui.AlignBaseline)
+}
+
 // declareGateScreen declares a screen of everything ui declares: panels in every
-// layout, on layers, floating and cut, a game's own visual, and an element measured
-// before it is added.
+// layout, on layers, floating and cut, labels, a game's own visual, and an element
+// measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -32,6 +48,7 @@ func declareGateScreen(tree tree) {
 	}
 	header := tree.Overlay(tree.NewElement().Width(20).Height(20))
 	header.Width(tree.Measure(header, m.Vec2{X: 100, Y: 100}).X)
+	tree.Add(1, declareGateLabels(tree))
 	tree.Add(0, tree.Vertical(
 		ui.WithFloating(header, declarePanel(tree, blue, 30, 10).Layer(3)),
 		list,

@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 // draw answers what drawing tree draws, in its order.
 func draw(tree *tree) []drawingNote {
 	var notes []drawingNote
-	tree.Draw(func(ui.DrawnElement[material]) (drawer, bool) { return drawer{notes: &notes}, true })
+	tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) { return drawer{notes: &notes}, true })
 	return notes
 }
 
@@ -40,17 +41,23 @@ func TestDrawTellsAVisualItsParamsAndTheElementsBoxes(t *testing.T) {
 	tree.SetPixelsPerUnit(2)
 	tree.LayOut(m.Rect{X: 100, Y: 200, Width: 800, Height: 600}, measurer{})
 
-	notes := draw(tree)
+	var notes []drawingNote
+	tree.Draw(measurer{name: "drawing"}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
+		return drawer{notes: &notes}, true
+	})
 
 	if len(notes) != 1 || notes[0].params != params {
 		t.Fatalf("drew %+v, want the one picture", notes)
 	}
-	want := ui.DrawnElement[material]{
+	want := ui.DrawnElement[measurer, material]{
 		Box:        m.Rect{X: 105, Y: 200, Width: 46, Height: 24},
 		ContentBox: m.Rect{X: 109, Y: 201, Width: 40, Height: 20},
 		Layer:      7,
+		Measurer:   measurer{name: "drawing"},
+		// A thousandth of a pixel over the content box, of two to a unit.
+		MeasuredWidth: 40.0005,
 	}
-	if got := notes[0].element; got != want {
+	if got := notes[0].element; !reflect.DeepEqual(got, want) {
 		t.Errorf("drew %+v, want %+v", got, want)
 	}
 }
@@ -113,7 +120,7 @@ func TestDrawLeavesOutWhatPlaceRefuses(t *testing.T) {
 	tree.LayOut(screen, measurer{})
 
 	var notes []drawingNote
-	tree.Draw(func(element ui.DrawnElement[material]) (drawer, bool) {
+	tree.Draw(measurer{}, func(element ui.DrawnElement[measurer, material]) (drawer, bool) {
 		return drawer{notes: &notes}, element.Layer == 0
 	})
 

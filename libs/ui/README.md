@@ -19,7 +19,7 @@ and [libs/m](../m).
 - **Measured visuals.** A stateless visual with typed params and no
   registration says what size its look asks for, and may say how small it can
   be, how tall it is at a width, as wrapped text, and where its baseline lies. It
-  draws itself, told its element's box and content box.
+  draws itself, told its element's box and content box, and what to measure with.
 - **Aspect ratios.** The visual's or the author's ratio of width to height fills
   the axis nothing else sizes.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
