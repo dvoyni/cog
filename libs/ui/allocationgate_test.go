@@ -377,11 +377,13 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var positions scrollPositions
 			var reports []error
 			state.SetAlwaysShowFocus(true)
+			state.SetScrollGlide(10 * time.Second)
 			// Focus moves to what is below and back, which is pressed and dismissed, and there
 			// again. The button is clicked
 			// twice, and then pressed again and held until the focus is lost, and what is below
 			// it dragged to where it was dragged from, or onto the button, every other time, so
-			// that each update the pointer leaves one for the other.
+			// that each update the pointer leaves one for the other. The scroll areas are scrolled
+			// by the wheel and a touchpad, and glide on as each update ends.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
@@ -404,9 +406,12 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationPress},
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDismiss},
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
 			}
 			isWarm := false
-			lastMove := &events[len(events)-9].Position
+			lastMove := &events[10].Position
 			update := func() {
 				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, interactions[:0])
@@ -444,7 +449,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				trees.SettleScrollPositions(&positions)
 				state.KeepScrollPositions(&positions)
 				position, _, _ := tree.ScrollPosition(gateScrollAreaID + gateScrollAreaCount)
-				if reports = tree.AppendReports(reports[:0]); position.X == 0 || position.Y == 0 || len(reports) != 2 {
+				if reports = tree.AppendReports(reports[:0]); isWarm && (position.X == 0 || position.Y == 0) || len(reports) != 2 {
 					t.Fatalf("the list of scroll areas is at %v, with reports %v", position, reports)
 				}
 				cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])

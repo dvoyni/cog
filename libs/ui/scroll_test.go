@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 	"weak"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -23,18 +24,29 @@ type interfaceState = ui.Interface[gameID, windowID, measurer, drawer, material]
 // update lays trees out on the screen by the scroll positions state keeps, has it keep those
 // they end up with, and answers the trees as they are placed.
 func update(state *interfaceState, trees ...*tree) placedTrees {
-	var positions scrollPositions
+	return updateBy(&scrollPositions{}, state, trees...)
+}
+
+// updateBy does what update does, by positions, which may have been used before.
+func updateBy(positions *scrollPositions, state *interfaceState, trees ...*tree) placedTrees {
 	var placed placedTrees
-	state.ReadScrollPositions(&positions)
+	state.ReadScrollPositions(positions)
 	for _, tree := range trees {
-		tree.SetScrollPositions(&positions)
+		tree.SetScrollPositions(positions)
 	}
 	for _, tree := range trees {
 		placed = append(placed, placeTree(tree))
 	}
-	placed.SettleScrollPositions(&positions)
-	state.KeepScrollPositions(&positions)
+	placed.SettleScrollPositions(positions)
+	state.KeepScrollPositions(positions)
 	return placed
+}
+
+// newInstantState answers an interface in which nothing glides.
+func newInstantState() *interfaceState {
+	state := &interfaceState{}
+	state.SetInstantScroll(true)
+	return state
 }
 
 // declareRows answers count boxes 20 by 20 with the IDs from 1 up.
@@ -451,27 +463,33 @@ func TestScrollToReachesAnAreaOfAnotherTree(t *testing.T) {
 	expectPosition(t, listTree, listID, m.Vec2{Y: 50}, m.Vec2{Y: 100})
 }
 
-func TestADisabledAreaDoesNotScroll(t *testing.T) {
+// A log follows its end while its panel is disabled.
+func TestTheGameScrollsADisabledArea(t *testing.T) {
 	tree := newTree()
-	var state interfaceState
-	declare := func(added ui.VisualStateFlags) {
+	state := newInstantState()
+	declare := func() {
 		tree.Reset()
 		// It is its parent's state.
-		tree.Add(0, tree.Overlay(declareList(tree, 10, 100)).State(added, 0))
+		tree.Add(0, tree.Overlay(declareList(tree, 10, 100)).State(ui.VisualStateFlagDisabled, 0))
 	}
-	declare(0)
+	declare()
 	tree.ScrollTo(listID, m.Vec2{Y: 30})
-	update(&state, tree)
+	update(state, tree)
+	expectPosition(t, tree, listID, m.Vec2{Y: 30}, m.Vec2{Y: 100})
 
-	declare(ui.VisualStateFlagDisabled)
-	tree.ScrollTo(listID, m.Vec2{Y: 70})
+	declare()
 	tree.ScrollIntoView(10)
-	update(&state, tree)
-	expectPosition(t, tree, listID, m.Vec2{Y: 30}, m.Vec2{Y: 100})
+	update(state, tree)
+	expectPosition(t, tree, listID, m.Vec2{Y: 100}, m.Vec2{Y: 100})
 
-	declare(0)
-	update(&state, tree)
-	expectPosition(t, tree, listID, m.Vec2{Y: 30}, m.Vec2{Y: 100})
+	state.SetInstantScroll(false)
+	declare()
+	tree.ScrollIntoView(1)
+	trees := update(state, tree)
+	state.ApplyInput(trees, ui.Input[windowID]{TimePassed: time.Second}, nil)
+	declare()
+	update(state, tree)
+	expectPosition(t, tree, listID, m.Vec2{}, m.Vec2{Y: 100})
 }
 
 func TestAScrollAreaWithNoIDIsReportedAndStaysAtItsStart(t *testing.T) {
@@ -524,13 +542,13 @@ func TestScrollIntoViewMovesAnAreaJustFarEnough(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// At two pixels a unit it is the same, in units.
 			tree := newTreeAt(float32(1 + number%2))
-			var state interfaceState
+			state := newInstantState()
 			rows := declareRows(tree, 10)
 			rows[7].Children(declareBox(tree, 11, 5, 5).Top(16))
 			tree.Add(0, tree.Vertical(rows...).ID(listID).ScrollY().Padding(10).MaxHeight(120))
 			tree.ScrollTo(listID, m.Vec2{Y: test.from})
 			tree.ScrollIntoView(test.id)
-			placed := update(&state, tree)
+			placed := update(state, tree)
 
 			expectPosition(t, tree, listID, m.Vec2{Y: test.want}, m.Vec2{Y: 100})
 			// The content is where it would have been with the position from the first.
@@ -547,12 +565,12 @@ func TestScrollIntoViewMovesAnAreaJustFarEnough(t *testing.T) {
 func TestScrollIntoViewShowsWhatIsLargerThanTheVisibleBoxFromItsStart(t *testing.T) {
 	for _, from := range []float32{0, 150, 250, 500} {
 		tree := newTree()
-		var state interfaceState
+		state := newInstantState()
 		tree.Add(0, tree.Vertical(declareBox(tree, 1, 20, 200), declareBox(tree, 2, 20, 200), declareBox(tree, 3, 20, 200)).
 			ID(listID).ScrollY().Height(100))
 		tree.ScrollTo(listID, m.Vec2{Y: from})
 		tree.ScrollIntoView(2)
-		update(&state, tree)
+		update(state, tree)
 
 		expectPosition(t, tree, listID, m.Vec2{Y: 200}, m.Vec2{Y: 500})
 	}
@@ -585,23 +603,43 @@ func TestScrollIntoViewMovesEveryAreaAround(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			tree := newTree()
-			var state interfaceState
+			state := newInstantState()
 			declare(tree, test.target(tree))
 			tree.ScrollIntoView(4)
-			update(&state, tree)
+			update(state, tree)
 
-			position, _, _ := tree.ScrollPosition(listID + 1)
-			outerPosition, _, _ := tree.ScrollPosition(listID)
-			if position != test.wantInner || outerPosition.Y != test.wantOuter {
-				t.Errorf("the inner area is at %v and the outer one at %v, want %v and %v", position, outerPosition.Y, test.wantInner, test.wantOuter)
+			expectEnds := func() {
+				t.Helper()
+				position, _, _ := tree.ScrollPosition(listID + 1)
+				outerPosition, _, _ := tree.ScrollPosition(listID)
+				if position != test.wantInner || outerPosition.Y != test.wantOuter {
+					t.Errorf("the inner area is at %v and the outer one at %v, want %v and %v", position, outerPosition.Y, test.wantInner, test.wantOuter)
+				}
 			}
+			expectEnds()
 
 			// Laid out again by the positions kept, it lands the same.
 			rect, _ := tree.Rect(4)
 			tree.Reset()
 			declare(tree, test.target(tree))
-			update(&state, tree)
+			update(state, tree)
 			expectRect(t, tree, 4, rect)
+
+			// Both glide there too, asked again on their way or not.
+			for _, isAskedAgain := range []bool{false, true} {
+				gliding := &interfaceState{}
+				for step := range 10 {
+					gliding.ApplyInput(nil, ui.Input[windowID]{TimePassed: 20 * time.Millisecond}, nil)
+					tree.Reset()
+					declare(tree, test.target(tree))
+					if step == 0 || isAskedAgain {
+						tree.ScrollIntoView(4)
+					}
+					update(gliding, tree)
+				}
+				expectEnds()
+				expectRect(t, tree, 4, rect)
+			}
 		})
 	}
 }
@@ -610,18 +648,18 @@ func TestScrollIntoViewMovesEveryAreaAround(t *testing.T) {
 // is put back there once more.
 func TestScrollIntoViewMovesOnlyWhatItsAreaMoves(t *testing.T) {
 	tree := newTree()
-	var state interfaceState
+	state := newInstantState()
 	rows := declareRows(tree, 10)
 	ui.WithFloating(rows[0], declareBox(tree, 20, 30, 30).StayOnScreen())
 	ui.WithFloating(rows[9], declareBox(tree, 21, 30, 30).StayOnScreen())
 	tree.Add(0, tree.Vertical(rows...).ID(listID).ScrollY().Height(100).
 		Children(declareBox(tree, 22, 5, 5).IgnoreLayout().Top(400)))
 	tree.ScrollIntoView(22)
-	update(&state, tree)
+	update(state, tree)
 	expectPosition(t, tree, listID, m.Vec2{}, m.Vec2{Y: 100})
 
 	tree.ScrollIntoView(10)
-	update(&state, tree)
+	update(state, tree)
 	expectRect(t, tree, 20, m.Rect{Width: 30, Height: 30})
 	expectRect(t, tree, 21, m.Rect{Y: 80, Width: 30, Height: 30})
 	expectRect(t, tree, 22, m.Rect{Y: 400, Width: 5, Height: 5})
@@ -630,10 +668,10 @@ func TestScrollIntoViewMovesOnlyWhatItsAreaMoves(t *testing.T) {
 func TestScrollIntoViewReachesAnElementOfAnotherTree(t *testing.T) {
 	listTree := newTree()
 	otherTree := newTree()
-	var state interfaceState
+	state := newInstantState()
 	listTree.Add(0, declareList(listTree, 10, 100))
 	otherTree.ScrollIntoView(10)
-	update(&state, otherTree, listTree)
+	update(state, otherTree, listTree)
 
 	expectPosition(t, listTree, listID, m.Vec2{Y: 100}, m.Vec2{Y: 100})
 }
@@ -742,7 +780,7 @@ func TestAScrollAreaIsInspected(t *testing.T) {
 // What a tree was asked to scroll, and by what, is gone with what it declared.
 func TestAResetTreeScrollsNothingItWasAskedToBefore(t *testing.T) {
 	tree := newTree()
-	var state interfaceState
+	state := newInstantState()
 	// The zero ID is the one a request let go of would be left with.
 	declare := func() {
 		tree.Reset()
@@ -750,18 +788,18 @@ func TestAResetTreeScrollsNothingItWasAskedToBefore(t *testing.T) {
 	}
 	declare()
 	tree.ScrollIntoView(50)
-	update(&state, tree)
+	update(state, tree)
 	expectPosition(t, tree, listID, m.Vec2{Y: 120}, m.Vec2{Y: 140})
 
 	declare()
 	tree.ScrollTo(listID, m.Vec2{Y: 10})
-	update(&state, tree)
+	update(state, tree)
 	declare()
 	tree.LayOut(screen, measurer{})
 	expectPosition(t, tree, listID, m.Vec2{}, m.Vec2{Y: 140})
 
 	declare()
-	update(&state, tree)
+	update(state, tree)
 	expectPosition(t, tree, listID, m.Vec2{Y: 10}, m.Vec2{Y: 140})
 }
 
@@ -789,11 +827,19 @@ func TestAScrollAreaLetsGoOfItsIDAtItsStartOnceItIsNotDeclared(t *testing.T) {
 	declare := func() (kept, dropped weak.Pointer[heldValue]) {
 		keptID := &heldValue{}
 		droppedID := &heldValue{}
+		shownID := &heldValue{}
 		for _, id := range []*heldValue{keptID, droppedID} {
 			tree.Add(0, tree.Vertical(tree.NewElement().Height(100)).ID(id).ScrollY().Height(10))
 			tree.ScrollTo(id, m.Vec2{Y: 10})
 		}
 		layOut()
+		// It glides meanwhile, over two layouts.
+		for range 2 {
+			tree.Add(0, tree.Vertical(tree.NewElement().Height(100), tree.NewElement().ID(shownID)).ID(droppedID).ScrollY().Height(10))
+			tree.ScrollIntoView(shownID)
+			layOut()
+		}
+		state.ApplyInput(nil, ui.Input[windowID]{TimePassed: time.Second}, nil)
 		tree.Add(0, tree.Vertical(tree.NewElement().Height(100)).ID(droppedID).ScrollY().Height(10))
 		tree.ScrollTo(droppedID, m.Vec2{})
 		tree.ScrollIntoView(droppedID)

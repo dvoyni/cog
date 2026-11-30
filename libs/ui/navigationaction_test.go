@@ -461,3 +461,52 @@ func TestAButtonIsFocusableByItself(t *testing.T) {
 	player.update(trees)
 	player.expectFocused(2)
 }
+
+// The list is a dialog, whose marked row is out of sight and scrolled into view as it takes
+// focus. The row is pressed and let go of while the list glides there, and while the wheel
+// glides it back.
+func TestWhatTheActionPressesIsClickedWhereAGlideHasIt(t *testing.T) {
+	const markedID gameID = 50
+	isShown := true
+	player := newWheelPlayer(t, func(tree *tree) {
+		list := declareList(tree, 10, 100).KeepFocusInside()
+		tree.Add(0, list.Children(declareFocusableBox(tree, markedID).FocusFirst()))
+		if isShown {
+			tree.ScrollIntoView(markedID)
+		}
+	})
+	isShown = false
+	player.state.SetAlwaysShowFocus(true)
+	player.settleFocus(nil, player.trees...)
+	player.expectFocused(markedID)
+	start, _ := player.tree.Rect(markedID)
+
+	expectClicked := func() m.Rect {
+		t.Helper()
+		player.pressAction(ui.NavigationPress)
+		player.update(25 * time.Millisecond)
+		player.settleFocus(nil, player.trees...)
+		player.update(25 * time.Millisecond)
+		player.settleFocus(nil, player.trees...)
+		rect, _ := player.tree.Rect(markedID)
+		player.releaseAction(ui.NavigationPress)
+		player.timePassed = 0
+		player.expect(player.player.update(player.trees...),
+			interaction{ID: markedID, Kind: ui.InteractionUp, Rect: rect},
+			interaction{ID: markedID, Kind: ui.InteractionClick, Rect: rect},
+		)
+		player.expectFocused(markedID)
+		return rect
+	}
+	shown := expectClicked()
+	if shown.Y >= start.Y {
+		t.Errorf("the row lies at %+v, and before it glided at %+v", shown, start)
+	}
+	player.finish()
+	ended, _ := player.tree.Rect(markedID)
+	player.wheel(5, 5, m.Vec2{Y: -1})
+	player.update(0)
+	if back := expectClicked(); back.Y <= ended.Y {
+		t.Errorf("the row lies at %+v, and before the wheel at %+v", back, ended)
+	}
+}

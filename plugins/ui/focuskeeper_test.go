@@ -221,6 +221,42 @@ func TestAPressIsLostWithTheKeyboardFocusOfItsWindow(t *testing.T) {
 	}
 }
 
+// The game focuses a row and has it shown in one update, and OK is held while it glides there,
+// the wheel over what lies behind meanwhile moving no focus.
+func TestARowFocusedAndScrolledIntoViewIsClickedWhereItHasGlided(t *testing.T) {
+	const rowID gameID = 300
+	isAsked := false
+	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true}, makeDeclaringPlugin(func(tree tree) {
+		list := tree.Vertical().ID(dialogID).Top(50).ScrollY().MaxHeight(40)
+		for row := range gameID(10) {
+			list.Children(tree.Button(rowID + row).Width(10).Height(20))
+		}
+		tree.Add(1, list)
+		if isAsked {
+			tree.Focus(rowID + 9)
+			tree.ScrollIntoView(rowID + 9)
+		}
+	}))
+	isAsked = true
+	n.stepAndExpect(rowID + 9)
+	isAsked = false
+	n.Gamepads().PressButton(n.slot, input.KeyGamepadSouth)
+	n.KeyboardMouse().MovePointer(n.window, platform.Point{X: 5, Y: 5})
+	n.KeyboardMouse().Scroll(n.window, platform.Point{Y: 1}, true)
+	n.Step()
+	n.Step()
+	pressed, _ := n.Rect(rowID + 9)
+	n.Gamepads().ReleaseButton(n.slot, input.KeyGamepadSouth)
+
+	n.stepAndExpectKinds(rowID+9, ui.InteractionUp, ui.InteractionClick)
+
+	click := lastInteractions(n.Harness)[1]
+	if click.Rect != pressed || pressed.Y <= 70 || pressed.Y >= 230 {
+		t.Errorf("the row was clicked at %+v, and lay at %+v, want it on its way from 230 to 70", click.Rect, pressed)
+	}
+	n.expectFocused(rowID + 9)
+}
+
 func TestADialogWithNoIDIsReportedOnceAndKeepsNothing(t *testing.T) {
 	h, window := newWindowHarness(t)
 	h.ExpectReport(ui.ReportKindFocusKeeperWithoutID)

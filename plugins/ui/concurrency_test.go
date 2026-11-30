@@ -57,7 +57,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 // The update runs on a track of no order with the frame, so declarers, the layout,
 // the drawing of the layout before it and what reads both overlap.
 func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
-	var foundCount, focusedCount, updateCount atomic.Int64
+	var foundCount, focusedCount, glidedCount, updateCount atomic.Int64
 	var declares []func(tree tree)
 	for declarer := range gameID(4) {
 		declares = append(declares, func(tree tree) {
@@ -77,6 +77,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			// Its content's length changes, and it is at its end.
 			tree.ScrollTo(2000+declarer, m.Vec2{Y: 1000})
 			tree.Add(int32(declarer), tree.Vertical(tree.NewElement().Height(width)).ID(2000+declarer).ScrollY().Height(10))
+			// It glides to its content's end, which comes nearer and goes further off.
+			tree.ScrollIntoView(4000 + declarer)
+			tree.Add(int32(declarer), tree.Vertical(tree.NewElement().Height(width), tree.NewElement().ID(4000+declarer)).ID(3000+declarer).ScrollY().Height(10))
 			tree.Add(int32(declarer), list, tree.Image(ui.SpriteParams{Image: wideImage, Fit: ui.SpriteContain}))
 		})
 	}
@@ -96,6 +99,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			if position, furthest, ok := interactions.ScrollPosition(2000 + declarer); ok && (position != furthest || position.Y < 50) {
 				t.Errorf("an area is at %v of %v, want its end", position, furthest)
 			}
+			if position, _, ok := interactions.ScrollPosition(3000 + declarer); ok && position.Y > 0 {
+				glidedCount.Add(1)
+			}
 		}
 		for id := range gameID(400) {
 			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {
@@ -112,8 +118,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		h.Step()
 	}
 
-	if foundCount.Load() == 0 || focusedCount.Load() == 0 {
-		t.Errorf("%d elements were found while the frames were drawn, and focus %d times", foundCount.Load(), focusedCount.Load())
+	if foundCount.Load() == 0 || focusedCount.Load() == 0 || glidedCount.Load() == 0 {
+		t.Errorf("%d elements were found while the frames were drawn, focus %d times and what glided %d times",
+			foundCount.Load(), focusedCount.Load(), glidedCount.Load())
 	}
 	drawnCount := 0
 	for _, frame := range h.Frames() {

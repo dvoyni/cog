@@ -24,7 +24,7 @@ type declaringState[ID comparable] struct {
 	// what is drawn.
 	laidOut   drawingState[ID]
 	isLaidOut bool
-	// scrollPositions are what a layout makes of where the scroll areas are, which
+	// scrollPositions are what a layout makes of where the scroll areas are and glide to, which
 	// Interactions keeps as laidOut is exchanged with what is drawn, and foundReports what
 	// it finds wrong with one tree.
 	scrollPositions engine.ScrollPositions[ID]

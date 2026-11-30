@@ -124,6 +124,9 @@
 //	trees.SettleScrollPositions(&positions)
 //	state.KeepScrollPositions(&positions)
 //
+// ApplyInput scrolls what a wheel or a touchpad is over, and has what glides, by a notch or by
+// ScrollIntoView, do so for the time that passed.
+//
 // Any element with an ID is pressed and clicked, and Tree.Button declares one as a
 // vertical. A caller keeps one Interface, which lasts while what is declared does not, and
 // in each update applies the player's input to the trees the last one laid out, before it

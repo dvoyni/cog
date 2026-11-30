@@ -56,6 +56,18 @@ func (p *player) click(button ui.PointerButton, x, y float32) {
 	p.release(button, x, y)
 }
 
+// wheel scrolls by delta notches, the pointer at (x, y).
+func (p *player) wheel(x, y float32, delta m.Vec2) { p.scroll(x, y, delta, true) }
+
+// swipe scrolls by delta points, the pointer at (x, y).
+func (p *player) swipe(x, y float32, delta m.Vec2) { p.scroll(x, y, delta, false) }
+
+func (p *player) scroll(x, y float32, delta m.Vec2, inNotches bool) {
+	p.events = append(p.events, ui.InputEvent[windowID]{
+		Kind: ui.InputEventScroll, Window: p.window, Position: m.Vec2{X: x, Y: y}, ScrollDelta: delta, InNotches: inNotches,
+	})
+}
+
 // pressAndMoveOff presses button at (x, y) and moves over nothing, so that what is pressed is
 // not hovered too.
 func (p *player) pressAndMoveOff(button ui.PointerButton, x, y float32) {
