@@ -26,7 +26,8 @@
 //
 // An Element is a reference: a setter changes the element it is called on. An
 // element has one parent and lives until its tree's next Reset, and giving it a
-// second one, or using it after, panics.
+// second one, or using it after, panics. So does giving a setter a number that is
+// infinite or NaN, but that an infinite maximum is none.
 //
 // An element with no set size takes its children's, within its minimum and
 // maximum. Room a parent has to spare goes to the children that stretch, and

@@ -66,6 +66,20 @@ func TestARowsOwnBaselineIsItsSharedOneOrItsFirstChilds(t *testing.T) {
 	expectRect(t, tree, 6, m.Rect{X: 10, Y: 15, Width: 10, Height: 20})
 }
 
+// A row that sits none of its children on a baseline has its first child's alone,
+// so one whose first child has none has none, and is centred.
+func TestARowWhoseFirstChildHasNoBaselineHasNone(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Horizontal(
+		tree.Horizontal(declareBox(tree, 0, 10, 10), declareGlyphs(tree, 2, 20, 5)).ID(1),
+		declareGlyphs(tree, 3, 50, 40),
+	).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Y: 15, Width: 20, Height: 20})
+	expectRect(t, tree, 3, m.Rect{X: 20, Width: 10, Height: 50})
+}
+
 // A baseline is told the content box's width and height, and lies below the top
 // padding: wrapped text centred in a set height has a lower first line.
 func TestABaselineIsOfTheContentBoxBelowThePadding(t *testing.T) {

@@ -38,7 +38,7 @@ type MinimumSizeVisual[M, P any] interface {
 // HeightForWidthVisual is a Visual whose height depends on its width, as
 // wrapped text's does. Layout asks it once the width is final, and the answer
 // replaces the height DefaultSize and MinimumSize gave: the element cannot be
-// shrunk below it, unless its author set a size or a minimum there.
+// shrunk below it, unless its author set a size, a minimum or a maximum there.
 type HeightForWidthVisual[M, P any] interface {
 	HeightForWidth(measurer M, params P, width float32) float32
 }

@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -39,6 +40,44 @@ func TestWithinALayerALaterElementIsOnTop(t *testing.T) {
 	tree.LayOut(screen, measurer{})
 
 	expectDrawn(t, tree, 1, 2, 3, 4, 5)
+}
+
+// More elements than a sort that is not stable leaves in their order.
+func TestWithinEachOfSeveralLayersALaterElementIsOnTop(t *testing.T) {
+	const childCount = 30
+	const layerCount = 3
+	tree := newTree()
+	root := tree.Overlay().ID(childCount)
+	for id := range gameID(childCount) {
+		root.Children(tree.NewElement().ID(id).Layer(1 + int32(id)%layerCount))
+	}
+	tree.Add(0, root)
+	tree.LayOut(screen, measurer{})
+
+	inOrder := []gameID{childCount}
+	for layer := range gameID(layerCount) {
+		for id := layer; id < childCount; id += layerCount {
+			inOrder = append(inOrder, id)
+		}
+	}
+	expectDrawn(t, tree, inOrder...)
+}
+
+func TestALayerPastWhatAnInt32HoldsPanics(t *testing.T) {
+	for _, test := range []struct{ rootLayer, offset int32 }{
+		{math.MaxInt32, 1}, {math.MinInt32, -1}, {math.MaxInt32, math.MaxInt32},
+	} {
+		tree := newTree()
+		tree.Add(test.rootLayer, tree.Overlay(tree.NewElement().Layer(test.offset)))
+		expectPanic(t, "int32", func() { tree.LayOut(screen, measurer{}) })
+	}
+
+	tree := newTree()
+	tree.Add(math.MaxInt32-1, tree.Overlay(tree.NewElement().ID(2).Layer(1)).ID(1))
+	tree.Add(math.MinInt32+1, tree.Overlay(tree.NewElement().ID(4).Layer(-1)).ID(3))
+	tree.LayOut(screen, measurer{})
+	expectLayer(t, tree, 2, math.MaxInt32)
+	expectLayer(t, tree, 4, math.MinInt32)
 }
 
 // v1's TestProcessUsesLayerBeforeNestingForInteractionOrder: a child on a lower

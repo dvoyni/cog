@@ -82,6 +82,20 @@ func TestAVisualIsToldWidthsAndHeightsInUnits(t *testing.T) {
 	expectToldUnits(t, "Baseline's height", told.baselineHeight, 41/1.5)
 }
 
+// Of no length there is no thousandth of a pixel over.
+func TestAVisualIsToldALengthOfZeroAsZero(t *testing.T) {
+	tree := newTreeAt(1.5)
+	told := &toldSizes{heightForWidth: -1, baselineWidth: -1, baselineHeight: -1}
+	tree.Add(0, tree.Horizontal(
+		tree.Visual(recordingVisual{}, recordingParams{size: m.Vec2{X: 10, Y: 10}, told: told}).Width(0).Height(0),
+	).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.LayOut(screen, measurer{})
+
+	if want := (toldSizes{}); *told != want {
+		t.Errorf("the visual was told %+v, want %+v", *told, want)
+	}
+}
+
 // A glyph box of 20 in a height of 30 has its baseline 5 more down, at 10, which
 // is 15 pixels, and the other's 15 is 22.5, so 23.
 func TestABaselineIsScaledAndRoundedUpToAWholePixel(t *testing.T) {

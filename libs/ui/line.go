@@ -36,13 +36,12 @@ func (line *line) fit(room float64, scale pixelScale) {
 	line.roundSizes(scale)
 }
 
-// fitTracks changes the sizes of the items, a grid's columns or rows, so that
-// with gap between one and the next they fill room, as far as their minimums
-// let them, makes them whole pixels where scale has them whole and finds where
-// each starts. Room to spare is added
-// by their sizes, in equal shares where none has any, and a shortfall is taken
-// from each by its room above its minimum.
-func (line *line) fitTracks(room, gap float64, scale pixelScale) {
+// fitLanes changes the sizes of the items, a grid's lanes, so that with gap
+// between one and the next they fill room, as far as their minimums let them,
+// makes them whole pixels where scale has them whole and finds where each starts.
+// Room to spare is added by their sizes, in equal shares where none has any, and
+// a shortfall is taken from each by its room above its minimum.
+func (line *line) fitLanes(room, gap float64, scale pixelScale) {
 	room -= gap * float64(len(line.items)-1)
 	var usedRoom float64
 	for _, item := range line.items {
@@ -70,8 +69,9 @@ func (line *line) fitTracks(room, gap float64, scale pixelScale) {
 	}
 }
 
-// narrow takes shortfall from the items, columns or rows, each by the room it
-// has above its minimum, none below it. A shortfall of zero or less takes none.
+// narrow takes shortfall from the items, a grid's lanes or an element's lines,
+// each by the room it has above its minimum, none below it. A shortfall of zero or
+// less takes none.
 func (line *line) narrow(shortfall float64) {
 	for index := range line.items {
 		item := &line.items[index]
@@ -222,12 +222,13 @@ func (line *line) roundSizes(scale pixelScale) {
 }
 
 // lineItem is one child of a line: the length it has, what it is held within
-// and the weights it stretches and shrinks by. For a grid it is one column or
-// row, with its size, its minimum and where it starts.
+// and the weights it stretches and shrinks by. It is also one of a grid's lanes,
+// with its size, its minimum and where it starts, or one of the lines of an
+// element across its main axis, with its size and its minimum.
 type lineItem struct {
 	size, minimum, maximum      float64
 	stretchWeight, shrinkWeight float64
-	// offset is how far into the content box a grid's column or row starts.
+	// offset is how far into the content box a grid's lane starts.
 	offset float64
 
 	// weight and limit are what moveTowardsLimits shares an amount by.

@@ -122,6 +122,35 @@ func TestMinimumAndMaximumBoundASetSizeAndTheMinimumBeatsTheMaximum(t *testing.T
 	expectRect(t, tree, 3, m.Rect{X: 190, Height: 10})
 }
 
+// A visual's minimum of 80 gives way to a maximum of 50: along a row, across a
+// column too narrow for it, and in the minimum each gives its parent.
+func TestAMaximumBeatsTheMinimumTheVisualGives(t *testing.T) {
+	tree := newTree()
+	declareCapped := func(id gameID) element {
+		return tree.Visual(nineSliceVisual{}, nineSliceParams{
+			size: m.Vec2{X: 90, Y: 10}, minimum: m.Vec2{X: 80, Y: 10},
+		}).ID(id).MaxWidth(50)
+	}
+	tree.Add(0, tree.Vertical(
+		tree.Horizontal(declareCapped(1)),
+		tree.Vertical(declareCapped(2)).Width(30),
+		tree.Horizontal(
+			tree.Horizontal(declareCapped(4)).ID(3),
+			tree.Vertical(declareCapped(6)).ID(5),
+		).Width(20),
+		tree.Horizontal(declareCapped(7)).Width(200),
+	))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 50, Height: 10})
+	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 50, Height: 10})
+	expectRect(t, tree, 3, m.Rect{Y: 20, Width: 50, Height: 10})
+	expectRect(t, tree, 4, m.Rect{Y: 20, Width: 50, Height: 10})
+	expectRect(t, tree, 5, m.Rect{X: 50, Y: 20, Width: 50, Height: 10})
+	expectRect(t, tree, 6, m.Rect{X: 50, Y: 20, Width: 50, Height: 10})
+	expectRect(t, tree, 7, m.Rect{Y: 30, Width: 50, Height: 10})
+}
+
 // rowCase is a horizontal of a width, the children declared in it and the
 // widths they are to get.
 type rowCase struct {
@@ -394,6 +423,13 @@ func TestTheSizesAlongALineAreRoundedTogether(t *testing.T) {
 				declareSized(tree, 0).StretchX(1), declareSized(tree, 0).StretchX(1),
 			}
 		}, []float32{3, 3, 2, 2, 2}},
+		// Arithmetic leaves the thirds a hair apart, the last the largest.
+		{"one unit left among thirds of different sizes", 100, func(tree *tree) []element {
+			return []element{declareSized(tree, 0).StretchX(1), declareSized(tree, 10).StretchX(1), declareSized(tree, 20).StretchX(1)}
+		}, []float32{24, 33, 43}},
+		{"two units left among thirds of different sizes", 8, func(tree *tree) []element {
+			return []element{declareSized(tree, 0).StretchX(1), declareSized(tree, 1).StretchX(1), declareSized(tree, 5).StretchX(1)}
+		}, []float32{1, 2, 5}},
 		{"one that does not stretch keeps its size among those that do", 100, func(tree *tree) []element {
 			return []element{declareSized(tree, 1), declareSized(tree, 0).StretchX(1), declareSized(tree, 0).StretchX(1)}
 		}, []float32{1, 50, 49}},

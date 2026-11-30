@@ -350,6 +350,9 @@ func TestPivotsAlongAnAxis(t *testing.T) {
 		{"two edges and relative pivots", func(child element) {
 			child.Left(0).Right(0).PivotLeftRel(0.25).PivotRightRel(0.25)
 		}, extent{-50, 200}},
+		{"two edges and a relative pivot below zero", func(child element) {
+			child.Left(0).Right(0).PivotLeftRel(-0.5)
+		}, extent{0, 100}},
 		{"two edges, relative pivots taking the whole length", func(child element) {
 			child.Left(0).Right(0).PivotLeftRel(0.5).PivotRightRel(0.5)
 		}, extent{0, 0}},

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -31,8 +32,8 @@ const (
 )
 
 // declaredElement is one element as declared, with what layout found of it. It
-// lies in one of its tree's chunks, which never move, until the tree hands it
-// out again after a Reset.
+// lies in one of its tree's chunks, which never move, until a Reset clears it for
+// the tree to hand out again.
 //
 // Layout is three passes, each one walk of the tree, entering a parent before
 // its children and leaving it after them:
@@ -129,11 +130,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
-	// authorTrackCount is the columns, at axisX, and the rows, at axisY, the
+	// authorLaneCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
 	// them for a grid, or the second where the grid chooses its shape again.
-	authorTrackCount [2]int
-	gridShape        gridShape
+	authorLaneCount [2]int
+	gridShape       gridShape
 	// cellOffset is how far into its grid's content box the element's cell
 	// starts, and cellSize the cell's size.
 	cellOffset [2]float32
@@ -163,19 +164,32 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// the first of a line after the first.
 	wraps         bool
 	startsNewLine bool
+	// isFloating is whether WithFloating hung the element on its parent, which a
+	// child that ignores layout and clips need not be.
+	isFloating bool
 	// attached is whether it is a child or a root, which it may be only once.
 	attached bool
-	laidOut  bool
+	// laidOut is whether a layout has reached the element since it was declared,
+	// which an earlier one than the last may have, when its grid had a cell for it.
+	laidOut bool
+}
+
+// holds is whether other is declared or inside it.
+func (declared *declaredElement[I, M, D, T]) holds(other *declaredElement[I, M, D, T]) bool {
+	// Without children it holds itself alone, so declaring a chain from the top
+	// down does not walk up all of it at every step.
+	if declared.firstChild == nil {
+		return other == declared
+	}
+	for other != nil && other != declared {
+		other = other.parent
+	}
+	return other == declared
 }
 
 // addChild makes child, which is attached nowhere else, the last child of
 // declared.
 func (declared *declaredElement[I, M, D, T]) addChild(child *declaredElement[I, M, D, T]) {
-	for ancestor := declared; ancestor != nil; ancestor = ancestor.parent {
-		if ancestor == child {
-			panic("ui: an element was put inside itself")
-		}
-	}
 	child.parent = declared
 	if declared.lastChild == nil {
 		declared.firstChild = child
@@ -288,7 +302,11 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(
 		declared.layer = declared.rootLayer
 	}
 	if offset, ok := declared.layerOffset.Get(); ok {
-		declared.layer = declared.rootLayer + offset
+		layer := int64(declared.rootLayer) + int64(offset)
+		if layer < math.MinInt32 || layer > math.MaxInt32 {
+			panic(fmt.Sprintf("ui: Layer(%d) of a root on layer %d is past what an int32 holds", offset, declared.rootLayer))
+		}
+		declared.layer = int32(layer)
 	}
 	declared.tree.drawnElements = append(declared.tree.drawnElements, declared)
 
@@ -579,7 +597,7 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 // no lines: its columns or rows give both.
 func (declared *declaredElement[I, M, D, T]) measureLines(axis axis) (size, minimumSize float32) {
 	if declared.layout == layoutGrid {
-		return declared.sumTracks(axis)
+		return declared.sumLanes(axis)
 	}
 	isMainAxis := declared.isMainAxis(axis)
 	lineCount := 0
@@ -780,10 +798,9 @@ func (declared *declaredElement[I, M, D, T]) findRatio() (ratio float32, isOfCon
 
 // findVisualSizes answers the size the visual gives the content box along an
 // axis, in pixels, and the least it lets it be, both zero where it gives none.
-// The visual answers and is told units. Along Y the
-// element's width is final, and a visual whose height depends on it is asked for
-// that height, which is both, unless heights are being measured with nothing
-// wrapped.
+// The visual answers and is told units. Along Y the element's width is final, and
+// a visual whose height depends on it is asked for that height, which is both,
+// unless heights are being measured with nothing wrapped.
 func (declared *declaredElement[I, M, D, T]) findVisualSizes(axis axis) (size, minimumSize float32) {
 	if declared.visual == nil || declared.ignoresVisualSize {
 		return 0, 0
@@ -874,8 +891,8 @@ func (declared *declaredElement[I, M, D, T]) unroundedLimits(
 	return authoredMinimum.Or(min(declared.minimumFromContent(axis, authored), maximumSize)), maximumSize
 }
 
-// minimumFromContent is the least declared's content lets it be along an axis, which
-// the size its author set, authored, beats.
+// minimumFromContent is the least declared's content lets it be along an axis,
+// which the size its author set, authored, beats.
 func (declared *declaredElement[I, M, D, T]) minimumFromContent(axis axis, authored m.Maybe[float32]) float32 {
 	minimumSize := declared.contentMinimumSize[axis]
 	return min(minimumSize, authored.Or(minimumSize))
@@ -1262,13 +1279,13 @@ func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Ma
 // markChildrenWithoutCells marks the children a grid has no cell for: where its
 // columns and its rows are both set, those in its layout past the last cell.
 func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
-	columnCount := declared.authorTrackCount[axisX]
-	rowCount := declared.authorTrackCount[axisY]
+	columnCount := declared.authorLaneCount[axisX]
+	rowCount := declared.authorLaneCount[axisY]
 	cellIndex := 0
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		// Every child is marked anew, one that has come to ignore layout since a
-		// Measure too. Dividing, where multiplying the counts could overflow.
-		child.hasNoCell = !child.ignoresLayout && columnCount > 0 && rowCount > 0 && cellIndex/columnCount >= rowCount
+		// Measure too.
+		child.hasNoCell = !child.ignoresLayout && columnCount > 0 && rowCount > 0 && cellIndex >= columnCount*rowCount
 		if !child.ignoresLayout {
 			cellIndex++
 		}
@@ -1278,7 +1295,7 @@ func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
 // findGridShape answers the columns and rows a grid has for the children in its
 // layout: those set on it, or else those it chooses by what is set on it.
 func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
-	if declared.hasNoAuthorTrackCount() {
+	if declared.hasNoAuthorLaneCount() {
 		// Only a grid with a height set goes by its children's heights.
 		if declared.sizeBeforeLayout(axisY).Present() {
 			declared.measureChildrenUnwrapped()
@@ -1289,13 +1306,13 @@ func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		cellCount++
 	}
-	return makeGridShape(declared.authorTrackCount, cellCount)
+	return makeGridShape(declared.authorLaneCount, cellCount)
 }
 
-// hasNoAuthorTrackCount is whether neither columns nor rows are set on a grid,
+// hasNoAuthorLaneCount is whether neither columns nor rows are set on a grid,
 // which then chooses how many it has of both.
-func (declared *declaredElement[I, M, D, T]) hasNoAuthorTrackCount() bool {
-	return declared.authorTrackCount == [2]int{}
+func (declared *declaredElement[I, M, D, T]) hasNoAuthorLaneCount() bool {
+	return declared.authorLaneCount == [2]int{}
 }
 
 // chooseGridShape answers the shape a grid that chooses one picks, going by
@@ -1335,40 +1352,40 @@ func (declared *declaredElement[I, M, D, T]) findSetContentSize(axis axis) m.May
 	return m.Some(max(size-start-end, 0))
 }
 
-// fillTracks fills the tree's line with a grid's columns along X, or its rows
+// fillLanes fills the tree's line with a grid's columns along X, or its rows
 // along Y, each as large as the largest child in it and with the largest
 // minimum there.
-func (declared *declaredElement[I, M, D, T]) fillTracks(axis axis) *line {
+func (declared *declaredElement[I, M, D, T]) fillLanes(axis axis) *line {
 	line := &declared.tree.line
 	line.items = line.items[:0]
-	for range declared.gridShape.trackCount[axis] {
+	for range declared.gridShape.laneCount[axis] {
 		line.items = append(line.items, lineItem{})
 	}
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-		track := &line.items[declared.gridShape.trackOf(axis, cellIndex)]
-		track.size = max(track.size, float64(child.exactSize[axis]))
-		track.minimum = max(track.minimum, float64(child.minimumSize[axis]))
+		lane := &line.items[declared.gridShape.laneOf(axis, cellIndex)]
+		lane.size = max(lane.size, float64(child.exactSize[axis]))
+		lane.minimum = max(lane.minimum, float64(child.minimumSize[axis]))
 		cellIndex++
 	}
 	return line
 }
 
-// sumTracks answers what a grid's columns along X, or its rows along Y, give its
+// sumLanes answers what a grid's columns along X, or its rows along Y, give its
 // size and that size's minimum: theirs side by side, with the exact gaps between
 // them. A grid that chooses its shape can be left with one column, so its
 // minimum width is the largest of its children's.
-func (declared *declaredElement[I, M, D, T]) sumTracks(axis axis) (size, minimumSize float32) {
-	line := declared.fillTracks(axis)
+func (declared *declaredElement[I, M, D, T]) sumLanes(axis axis) (size, minimumSize float32) {
+	line := declared.fillLanes(axis)
 	sizeSum := float64(declared.gapAt(axis, m.Maybe[float32]{})) * float64(len(line.items)-1)
 	minimumSum := sizeSum
 	var widestMinimum float64
-	for _, track := range line.items {
-		sizeSum += track.size
-		minimumSum += track.minimum
-		widestMinimum = max(widestMinimum, track.minimum)
+	for _, lane := range line.items {
+		sizeSum += lane.size
+		minimumSum += lane.minimum
+		widestMinimum = max(widestMinimum, lane.minimum)
 	}
-	if axis == axisX && declared.hasNoAuthorTrackCount() {
+	if axis == axisX && declared.hasNoAuthorLaneCount() {
 		minimumSum = widestMinimum
 	}
 	return float32(sizeSum), float32(minimumSum)
@@ -1381,16 +1398,16 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 	// other than the one it asked for, and then chooses for the width it got.
 	// Its children still have their heights with nothing wrapped.
 	widthChange := max(declared.size[axisX]-declared.exactSize[axisX], declared.exactSize[axisX]-declared.size[axisX])
-	if axis == axisX && declared.hasNoAuthorTrackCount() && widthChange > roundingTolerance {
+	if axis == axisX && declared.hasNoAuthorLaneCount() && widthChange > roundingTolerance {
 		declared.gridShape = declared.chooseGridShape(m.Some(room))
 	}
-	line := declared.fillTracks(axis)
-	line.fitTracks(float64(room), float64(declared.gapAt(axis, m.Some(room))), declared.tree.scale)
+	line := declared.fillLanes(axis)
+	line.fitLanes(float64(room), float64(declared.gapAt(axis, m.Some(room))), declared.tree.scale)
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-		track := line.items[declared.gridShape.trackOf(axis, cellIndex)]
-		child.cellOffset[axis] = float32(track.offset)
-		child.cellSize[axis] = float32(track.size)
+		lane := line.items[declared.gridShape.laneOf(axis, cellIndex)]
+		child.cellOffset[axis] = float32(lane.offset)
+		child.cellSize[axis] = float32(lane.size)
 		child.sizeAcross(axis, child.cellSize[axis])
 		cellIndex++
 	}
