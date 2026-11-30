@@ -116,13 +116,8 @@ func openDeclaring[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHan
 }
 
 // layOut closes the trees to the update's declaring and lays them out. It only reads
-// Interactions, so a frame is drawn, and the game reads, while it runs. With an inspection
-// asked for, it asks canvas, so that the first frame to begin after the update is
-// inspected.
-func layOut[ID comparable](k *kernel.Kernel, update metronome.Beat, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Read[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets, inspectorHandle kernel.Read[*Inspector[ID]]) kernel.NoResult {
-	if inspectorHandle.Get().request.isPending.Load() {
-		assets.RequestInspection()
-	}
+// Interactions, so a frame is drawn, and the game reads, while it runs.
+func layOut[ID comparable](k *kernel.Kernel, update metronome.Beat, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Read[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
 	declaringHandle.Get().layOut(update, &interactionsHandle.Get().(*interactions[ID]).state, managerHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get(), assets: assets})
 	return kernel.NoResult{}
 }
@@ -143,29 +138,28 @@ func showCursors[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHa
 }
 
 // draw sets the cameras of the trees last laid out and records what they show, in the
-// frame of beat. With an inspection asked for, it writes the frame down, and asks canvas,
-// in each frame, since canvas may be answering an earlier request with an earlier frame.
-func draw[ID comparable](k *kernel.Kernel, beat metronome.Beat, list canvas.CommandList, interactionsHandle kernel.Read[Interactions[ID]], fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets, inspectorHandle kernel.Read[*Inspector[ID]]) kernel.NoResult {
+// frame of beat. With an inspection asked for, it writes the frame down.
+func draw[ID comparable](k *kernel.Kernel, beat metronome.Beat, list canvas.CommandList, interactionsHandle kernel.Read[Interactions[ID]], fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets, inspectionHandle kernel.Read[*inspectionState[ID]]) kernel.NoResult {
 	drawing := &interactionsHandle.Get().(*interactions[ID]).drawing
 	measurer := Measurer{fonts: fontsHandle.Get(), assets: assets}
-	inspector := inspectorHandle.Get()
-	if !inspector.request.isPending.Load() {
+	state := inspectionHandle.Get()
+	if !state.request.isPending.Load() {
 		drawing.draw(list, measurer, nil)
 		return kernel.NoResult{}
 	}
-	assets.RequestInspection()
 	trees := drawing.inspect()
 	drawing.draw(list, measurer, trees)
-	inspector.record(Inspection[ID]{Beat: beat, Trees: trees})
+	state.record(Inspection[ID]{Beat: beat, Trees: trees})
 	return kernel.NoResult{}
 }
 
 // matchInspection puts canvas's inspection of event's frame beside ui's, where ui wrote
 // that frame down for its pending request, and then publishes inspectionDeliveryEvent for
-// it, in a batch of its own. With no request pending, it reads nothing.
-func matchInspection[ID comparable](k *kernel.Kernel, event canvas.InspectedEvent, inspectorHandle kernel.Read[*Inspector[ID]], assets canvas.Assets) kernel.NoResult {
-	inspector := inspectorHandle.Get()
-	if !inspector.request.isPending.Load() {
+// it, in a batch of its own. Where ui did not, the request joined one canvas answered with
+// an earlier frame, so it asks canvas again. With no request pending, it reads nothing.
+func matchInspection[ID comparable](k *kernel.Kernel, event canvas.InspectedEvent, inspectionHandle kernel.Read[*inspectionState[ID]], assets canvas.Assets) kernel.NoResult {
+	state := inspectionHandle.Get()
+	if !state.request.isPending.Load() {
 		return kernel.NoResult{}
 	}
 	canvasInspection, err := assets.ReadInspection(event)
@@ -173,15 +167,17 @@ func matchInspection[ID comparable](k *kernel.Kernel, event canvas.InspectedEven
 		k.Logger().LogErr(err)
 		return kernel.NoResult{}
 	}
-	if inspector.deliver(event.Beat, canvasInspection) {
+	if state.deliver(event.Beat, canvasInspection) {
 		k.Publish(inspectionDeliveryEvent{beat: event.Beat})
+	} else {
+		assets.RequestInspection()
 	}
 	return kernel.NoResult{}
 }
 
 // dropInspection drops the inspection of the frame of beat, once InspectedEvent's jobs
 // have run.
-func dropInspection[ID comparable](k *kernel.Kernel, beat metronome.Beat, inspectorHandle kernel.Read[*Inspector[ID]]) kernel.NoResult {
-	inspectorHandle.Get().drop(beat)
+func dropInspection[ID comparable](k *kernel.Kernel, beat metronome.Beat, inspectionHandle kernel.Read[*inspectionState[ID]]) kernel.NoResult {
+	inspectionHandle.Get().drop(beat)
 	return kernel.NoResult{}
 }

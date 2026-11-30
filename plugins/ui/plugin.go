@@ -68,9 +68,9 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, render.PluginName, canvas.PluginName}
 }
 
-// Init installs Interactions, Inspector, FocusKeys and Handlers, with the private state of what is
-// being declared, of what the player did since the last update and of the cursor shapes
-// shown, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
+// Init installs Interactions, FocusKeys and Handlers, with the private state of what is
+// being declared, of what the player did since the last update, of the cursor shapes shown and of
+// the inspection asked for, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
 // input's KeyEvent, PointerEnterEvent and PointerLeaveEvent, platform's WindowClosedEvent and
 // FocusEvent, and its own private event delivering inspections. A config of another type than
 // *Config is a composition error, and panics.
@@ -92,14 +92,14 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		floatingPointPosition: uiConfig.FloatingPointPosition,
 	})
 	configurator.InitResource[Interactions[ID]](installed)
-	configurator.InitResource(&Inspector[ID]{request: request})
+	configurator.InitResource(&inspectionState[ID]{request: request})
 	configurator.InitResource[FocusKeys](newFocusKeys())
 	configurator.InitResource(&inputQueue{navigation: navigationInput{stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold)}})
 	configurator.InitResource(&cursorShower{})
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask5(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
-	layOutTask := configurator.RegisterTask7(layOut[ID])
+	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
 	showCursorsTask := configurator.RegisterTask3(showCursors[ID])
 	drawTask := configurator.RegisterTask5(draw[ID])
