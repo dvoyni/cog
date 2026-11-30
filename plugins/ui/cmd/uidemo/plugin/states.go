@@ -76,7 +76,7 @@ func (frameVisual) Draw(list canvas.CommandList, element ui.DrawnElement, params
 // declareStates declares a row of cards each in one state but the first, a row of cards
 // each in the states of the one before it and the next state too, and a row of cards in
 // two states they inherit from it, changed by some of them.
-func declareStates(tree ui.Tree[ElementID], _ *demoMaterials) {
+func declareStates(tree ui.Tree[ElementID], _ *demoMaterials, _ *buttonsState) {
 	single := declareStatesRow(tree).Children(declareCard(tree))
 	rising := declareStatesRow(tree).Children(declareCard(tree))
 	var states ui.VisualStateFlags

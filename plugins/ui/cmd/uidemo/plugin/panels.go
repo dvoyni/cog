@@ -19,7 +19,7 @@ var (
 // header whose parts stretch, with a badge floating over its corner, and under it a
 // list at the left, a grid in the middle and a box at the right that cuts what sticks
 // out of it.
-func declarePanels(tree ui.Tree[ElementID], _ *demoMaterials) {
+func declarePanels(tree ui.Tree[ElementID], _ *demoMaterials, _ *buttonsState) {
 	tree.Add(0, tree.Vertical(
 		declarePanelsHeader(tree),
 		tree.Horizontal(

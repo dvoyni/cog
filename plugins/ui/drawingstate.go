@@ -69,8 +69,8 @@ func (s *drawingState[ID]) placeTrees() {
 			Window:        view.window,
 			Area:          view.area,
 			PointsToUnits: view.pointsToUnits,
-			// A texture's screen is seen in no window.
-			TakesPointer: view.isVisible && view.window != (platform.Window{}),
+			// A texture's screen is seen in no window, and so is one that shows nothing.
+			TakesPointer: view.window != (platform.Window{}),
 		})
 	}
 	slices.SortStableFunc(s.placed, func(lower, upper placedTree[ID]) int {

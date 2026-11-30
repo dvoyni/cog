@@ -258,6 +258,8 @@ func TestAClickIsRoutedByTryingTheCamerasFromTheHighestOrderDown(t *testing.T) {
 		makeTree(4, 1, 5, 30),
 		// Of one camera with the second, on its layer and so over it.
 		makeTree(5, 9, 1, 50),
+		// Of the first's camera, which the third's lies over.
+		makeTree(6, 2, 5, 25),
 	))
 	window := h.OpenWindow(windowSize)
 	// The default camera is drawn after every other, though its tree is the first.
@@ -265,7 +267,7 @@ func TestAClickIsRoutedByTryingTheCamerasFromTheHighestOrderDown(t *testing.T) {
 	h.Step()
 
 	expectClicked(t, h, window, 5, 5, 1)
-	expectClicked(t, h, window, 25, 5, 4)
+	expectClicked(t, h, window, 20, 5, 4)
 	expectClicked(t, h, window, 35, 5, 2)
 	expectClicked(t, h, window, 45, 5, 5)
 	expectClicked(t, h, window, 55, 5, 3)
@@ -307,6 +309,7 @@ func TestAClickIsConvertedByTheCameraAndKeptToWhatItDrawsInto(t *testing.T) {
 		{"beside a viewport", canvas.Camera{Pivot: topLeft, Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}}, false, m.Vec2{}, false},
 		{"on an edge of a viewport", canvas.Camera{Pivot: topLeft, Viewport: m.Rect{X: 0.125, Width: 0.5, Height: 1}}, true, m.Vec2{Y: 30}, false},
 		{"on the far edge of a viewport", canvas.Camera{Pivot: topLeft, Viewport: m.Rect{Width: 0.125, Height: 1}}, false, m.Vec2{}, false},
+		{"turned in a viewport", canvas.Camera{Rotation: 0.5, Viewport: m.Rect{Width: 0.5, Height: 1}}, true, m.Vec2{X: 8.04498, Y: -98.15945}, true},
 		{"turned in a viewport beside", canvas.Camera{Rotation: 0.5, Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}}, false, m.Vec2{}, true},
 		{"in a bar", canvas.Camera{Size: m.Vec2{X: 100, Y: 200}, Fit: canvas.FitInscribe}, false, m.Vec2{}, false},
 	}
@@ -338,6 +341,29 @@ func TestAClickIsConvertedByTheCameraAndKeptToWhatItDrawsInto(t *testing.T) {
 				t.Errorf("told of %+v, want a click at %v", got, test.at)
 			}
 		})
+	}
+}
+
+func TestAViewportTakesThePointerFromItsOwnPixelsAtAnyZoom(t *testing.T) {
+	var camera canvas.Camera
+	h := uitest.NewHarness[gameID](t)
+	h.Spawn(nil, nil, nil)
+	window := h.OpenWindow(windowSize)
+	h.Declare(func(tree tree) {
+		tree.SetCamera(camera)
+		// Past the screen, whose last pixels layout cuts.
+		tree.Add(0, tree.NewElement().ID(1).Left(-10).Top(-10).Right(-10).Bottom(-10).ShrinkX(0))
+	})
+	for step := range 10 {
+		zoom := 0.7 + 0.3*float32(step)
+		camera = canvas.Camera{Viewport: m.Rect{X: 0.125, Y: 0.125, Width: 0.5, Height: 0.5}, Zoom: zoom, Position: m.Vec2{X: 313.7, Y: 217.3}}
+		h.Step()
+		expectClicked(t, h, window, 40, 30, 1)
+		expectClicked(t, h, window, 39, 30)
+		expectClicked(t, h, window, 40, 29)
+		expectClicked(t, h, window, 199, 149, 1)
+		expectClicked(t, h, window, 200, 149)
+		expectClicked(t, h, window, 199, 150)
 	}
 }
 
@@ -447,6 +473,10 @@ func TestAWindowWithALockedCursorGivesUINoPointer(t *testing.T) {
 	if isTaken {
 		t.Error("with the cursor locked, the pointer is taken")
 	}
+
+	isLocked = false
+	h.Step()
+	expectClicked(t, h, window, 5, 5, 1)
 }
 
 // A window that closes takes with it the button held in it, which the system then
@@ -460,9 +490,13 @@ func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 			manager.Close(window)
 		}
 	}))
-	window = h.OpenWindow(windowSize)
 	h.OpenWindow(windowSize)
-	h.Declare(func(tree tree) { tree.Add(0, declarePanel(tree, red, 20, 20).ID(1)) })
+	// The one opened last has the focus, which its end loses.
+	window = h.OpenWindow(windowSize)
+	h.Declare(func(tree tree) {
+		tree.SetCamera(canvas.Camera{Window: window, Pivot: m.Vec2{X: -0.5, Y: -0.5}})
+		tree.Add(0, declarePanel(tree, red, 20, 20).ID(1))
+	})
 	h.Step()
 	h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
 	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
@@ -472,7 +506,10 @@ func TestAButtonHeldInAWindowThatClosesIsNoClick(t *testing.T) {
 	}
 
 	isClosing = true
+	h.Step()
 	for range 3 {
+		// The window is gone by the update after.
+		isClosing = false
 		h.Step()
 		if told := lastInteractions(h); len(told) != 0 {
 			t.Errorf("told of %+v, want nothing", told)

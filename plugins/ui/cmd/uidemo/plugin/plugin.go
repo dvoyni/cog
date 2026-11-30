@@ -1,6 +1,6 @@
 // Package plugin is cmd/uidemo's own plugin, listed after ui: on each update it pumps
-// platform and processes input before ui, and declares the screen its Config names; it
-// closes the window when asked to, and quits once it has closed.
+// platform and processes input before ui, notes what the player did, and declares the
+// screen its Config names; it closes the window when asked to, and quits once it has closed.
 package plugin
 
 import (
@@ -36,15 +36,15 @@ func NewPlugin() *Plugin { return &Plugin{} }
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
 // Dependencies names platform and input, whose tasks the plugin schedules, canvas, whose
-// Assets it makes its materials through, and ui, whose Tree it takes.
+// Assets it makes its materials through, and ui, whose Tree and Interactions it takes.
 func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, canvas.PluginName, ui.PluginName}
 }
 
-// Init installs the screen shown, the demo's materials and Handlers, mounts its pictures
-// and shaders, and subscribes to
-// metronome.UpdateEvent, ordered before ui's handler of it, ui.DeclareEvent,
-// platform.CloseRequestedEvent and platform.WindowClosedEvent.
+// Init installs the screen shown, the demo's materials, what the player did and Handlers,
+// mounts its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
+// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, platform.CloseRequestedEvent and
+// platform.WindowClosedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	demoConfig := kernel.PluginConfigOrDefault[Config](config)
 	shown, ok := findScreen(demoConfig.Screen)
@@ -53,6 +53,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	}
 	configurator.InitResource(&shown)
 	configurator.InitResource(&demoMaterials{})
+	configurator.InitResource(&buttonsState{})
 	shaders, err := makeShaderFS()
 	if err != nil {
 		return err
@@ -67,12 +68,16 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
-	declareTask := configurator.RegisterTask4(declare)
+	reactTask := configurator.RegisterTask2(react)
+	declareTask := configurator.RegisterTask5(declare)
 	closeWindowTask := configurator.RegisterTask1(closeWindow)
 	supervisor := demoConfig.Supervisor
 	handlers := Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, processEvents, processInput)
+		}),
+		React: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent) (ui.ReactEvent, kernel.JobHandle) {
+			return reactOnEvent(ex, in, event, reactTask)
 		}),
 		Declare: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
 			return declareOnEvent(ex, in, event, declareTask)

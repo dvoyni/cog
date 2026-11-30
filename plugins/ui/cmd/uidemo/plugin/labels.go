@@ -18,7 +18,7 @@ var labelSpans = []canvas.Span{
 // declareLabels declares a screen of labels: at the left a list capped at 300, one label
 // in each of its ways of being drawn under it, and at the right a paragraph as wide as the
 // room left, with boxes that show where text is aligned in them.
-func declareLabels(tree ui.Tree[ElementID], _ *demoMaterials) {
+func declareLabels(tree ui.Tree[ElementID], _ *demoMaterials, _ *buttonsState) {
 	tree.Add(0, tree.Horizontal(
 		tree.Vertical(declareLabelsList(tree), declareLabelsStyles(tree)).GapY(12).ChildrenAlignmentX(ui.AlignStretch),
 		tree.Vertical(

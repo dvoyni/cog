@@ -28,7 +28,7 @@ func (p configuredPlugin) Init(configurator *kernel.Configurator, _ any) error {
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons"} {
 		t.Run(screen, func(t *testing.T) {
 			h := uitest.NewHarness[plugin.ElementID](t)
 			h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})
@@ -54,4 +54,32 @@ func TestAScreenThereIsNotFailsInit(t *testing.T) {
 	if initError == nil {
 		t.Error("Init answered no error")
 	}
+}
+
+func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "buttons"}})
+	h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	h.Step()
+	countBefore := countDrawnEntries(h)
+	h.Click(1)
+
+	h.Step()
+
+	// What was told is listed at once.
+	if count := countDrawnEntries(h); count <= countBefore {
+		t.Errorf("the frame of the click drew %d entries, and the one before %d", count, countBefore)
+	}
+}
+
+// countDrawnEntries answers how many entries the last frame drew.
+func countDrawnEntries(h *uitest.Harness[plugin.ElementID]) int {
+	count := 0
+	frames := h.Frames()
+	for _, camera := range frames[len(frames)-1].Cameras {
+		for _, batch := range camera.Batches {
+			count += len(batch.Entries)
+		}
+	}
+	return count
 }

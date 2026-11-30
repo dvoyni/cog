@@ -113,9 +113,23 @@
 //		StateParams(ui.VisualStateFlagDisabled, PanelParams{Color: dark}).
 //		State(ui.VisualStateFlagDisabled, 0)
 //
+// Any element with an ID is pressed and clicked, and Tree.Button declares one as a
+// vertical. A caller keeps one Interface, which lasts while what is declared does not, and
+// in each update applies the player's input to the trees the last one laid out, before it
+// declares, and settles what that makes of the looks of its own, once they are laid out:
+//
+//	interactions = state.ApplyInput(trees, ui.Input[Window]{Events: events}, interactions[:0])
+//	// Declare and lay out, and place what was laid out in its windows.
+//	state.SettleVisualStates(trees)
+//
+// The pointer goes to the topmost element under it, drawn or not, and tells the nearest
+// around it that has an ID. A container that covers the screen takes it from everything
+// beneath, unless it ignores hit tests.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
-// Declaring, laying out and drawing an unchanged screen allocates nothing.
+// Applying input to, declaring, laying out and drawing an unchanged screen allocates
+// nothing.
 //
-// So far there is no input: the rest of the design is not built.
+// So far the pointer is pressed and released alone: the rest of the design is not built.
 package ui

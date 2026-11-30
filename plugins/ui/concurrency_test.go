@@ -66,6 +66,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		})
 	}
 	read := func(interactions interactions) {
+		if len(interactions.All()) > 0 || interactions.IsPointerTaken(platform.Window{}) {
+			t.Error("something happened, or the pointer was taken, with no input")
+		}
 		for id := range gameID(400) {
 			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {
 				foundCount.Add(1)
@@ -95,13 +98,16 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 }
 
-// waitingParams are waitingVisual's: the channels it tells and waits on.
+// waitingParams are waitingVisual's: the channels it tells and waits on, each but proceed
+// with room for one.
 type waitingParams struct {
 	measured chan struct{}
 	proceed  chan struct{}
+	gaveUp   chan struct{}
 }
 
-// waitingVisual is a visual whose layout waits, the first time, until it may proceed.
+// waitingVisual is a visual whose layout waits, the first time, until it may proceed, or
+// gives up.
 type waitingVisual struct{}
 
 func (waitingVisual) DefaultSize(_ ui.Measurer, params waitingParams) m.Vec2 {
@@ -109,7 +115,8 @@ func (waitingVisual) DefaultSize(_ ui.Measurer, params waitingParams) m.Vec2 {
 	case params.measured <- struct{}{}:
 		select {
 		case <-params.proceed:
-		case <-time.After(rendertest.Timeout / 2):
+		case <-time.After(rendertest.Timeout / 4):
+			params.gaveUp <- struct{}{}
 		}
 	default:
 	}
@@ -121,7 +128,7 @@ func (waitingVisual) Draw(canvas.CommandList, ui.DrawnElement, waitingParams) {}
 // The trees are laid out with Interactions unlocked, and only exchanged with those drawn
 // under its lock.
 func TestInteractionsAreReadWhileALayoutRuns(t *testing.T) {
-	params := waitingParams{measured: make(chan struct{}, 1), proceed: make(chan struct{})}
+	params := waitingParams{measured: make(chan struct{}, 1), proceed: make(chan struct{}), gaveUp: make(chan struct{}, 1)}
 	var isFirstDone, wasFoundMeanwhile bool
 	h := newHarness(t, testPlugin{name: "reader", init: func(configurator *kernel.Configurator) {
 		wait := configurator.RegisterTask0(func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {
@@ -149,8 +156,11 @@ func TestInteractionsAreReadWhileALayoutRuns(t *testing.T) {
 
 	h.Step()
 
+	if len(params.gaveUp) > 0 {
+		t.Fatal("Interactions could not be read while the second layout ran")
+	}
 	if !wasFoundMeanwhile {
-		t.Error("while the second layout ran, Interactions could not be read for the first one's element")
+		t.Error("while the second layout ran, the first one's element was not found")
 	}
 	expectRect(t, h, 2, m.Rect{Width: 10, Height: 10})
 }

@@ -21,11 +21,23 @@ func declareOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEv
 	return event, ex.Join(in, ex.Schedule(declareTask, kernel.NoArg{}, event.Ready).Handle())
 }
 
+// reactOnEvent is Handlers.React: after Ready, it schedules reactTask, and returns its
+// job joined with in.
+func reactOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent, reactTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (ui.ReactEvent, kernel.JobHandle) {
+	return event, ex.Join(in, ex.Schedule(reactTask, kernel.NoArg{}, event.Ready).Handle())
+}
+
+// react notes what the player did on the buttons screen.
+func react(_ *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[ElementID]], buttons kernel.Write[*buttonsState]) kernel.NoResult {
+	buttons.Get().react(interactions.Get())
+	return kernel.NoResult{}
+}
+
 // declare declares the screen shown, making the demo's materials the first time.
-func declare(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], materialsHandle kernel.Write[*demoMaterials], assets canvas.Assets) kernel.NoResult {
+func declare(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], materialsHandle kernel.Write[*demoMaterials], buttons kernel.Read[*buttonsState], assets canvas.Assets) kernel.NoResult {
 	materials := materialsHandle.Get()
 	materials.makeOnce(assets)
-	shown.Get().declare(tree, materials)
+	shown.Get().declare(tree, materials, buttons.Get())
 	return kernel.NoResult{}
 }
 

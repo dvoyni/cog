@@ -230,6 +230,21 @@ func TestOfTheTreesOfOneScreenALayerGoesBeforeTheOrderAndOfScreensTheLaterLiesOv
 	expectTarget(t, trees, m.Vec2{X: 60, Y: 5}, 1)
 }
 
+// What lies on top takes the pointer from another tree's target beneath, having none of
+// its own.
+func TestOfTheTreesOfOneScreenTheTopmostTakesThePointerWithNoID(t *testing.T) {
+	covered := placeTreeOf(func(tree *tree) []element { return []element{declareBox(tree, 1, 20, 20)} })
+	covering := newTree()
+	covering.Add(1, covering.NewElement().Width(10).Height(10))
+	trees := placedTrees{placeTree(covering), covered}
+
+	expectNoTarget(t, trees, m.Vec2{X: 5, Y: 5}, true)
+	expectTarget(t, trees, m.Vec2{X: 15, Y: 5}, 1)
+	// It is found first where it is the later tree, too.
+	trees = placedTrees{covered, placeTree(covering)}
+	expectNoTarget(t, trees, m.Vec2{X: 5, Y: 5}, true)
+}
+
 func TestATreeTakesThePointerOfItsOwnWindowInItsAreaAloneAndNotWhereItTakesNone(t *testing.T) {
 	place := func(change func(placed *placedTree)) placedTrees {
 		placed := placeTreeOf(func(tree *tree) []element { return []element{declareBox(tree, 1, 100, 100)} })

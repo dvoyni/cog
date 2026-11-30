@@ -25,9 +25,9 @@ type screenView struct {
 	// isVisible is whether the camera shows anything: not into no window, one of
 	// no size, or a texture render does not hold.
 	isVisible bool
-	// window is the one the screen is seen in, the zero one for a texture's, area the
-	// part of it that shows the screen, in its points, and pointsToUnits what takes
-	// such a point to the screen's units.
+	// window is the one the screen is seen in, the zero one for a texture's and where the
+	// camera shows nothing, area the part of it that shows the screen, in its
+	// points, and pointsToUnits what takes such a point to the screen's units.
 	window        platform.Window
 	area          m.Rect
 	pointsToUnits m.Mat2x3

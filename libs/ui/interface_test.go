@@ -280,6 +280,36 @@ func TestAHoldStaysWithAnElementNoLongerDeclaredWithTheLastRectangleItHad(t *tes
 	player.expect(player.update(placeBoxes(1)), makeInteraction(1, ui.InteractionUp, 5, 5), makeInteraction(1, ui.InteractionClick, 5, 5))
 }
 
+// Where another tree has an element with the holder's ID, in another window or where the
+// pointer does not reach, the holder is told of in its own.
+func TestAHolderIsFollowedInItsOwnWindow(t *testing.T) {
+	held := placeBoxes(1)
+	elsewhere := placeTreeOf(func(tree *tree) []element { return []element{declareBox(tree, 1, 30, 30).Left(300)} })
+	elsewhere.Window = otherWindow
+	unreached := elsewhere
+	unreached.Window = mainWindow
+	unreached.TakesPointer = false
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(elsewhere, unreached, held)
+
+	player.release(ui.ButtonLeft, 50, 5)
+
+	player.expect(player.update(elsewhere, unreached, held), makeInteraction(1, ui.InteractionUp, 50, 5))
+}
+
+func TestAHoldersScreenMayMoveInItsWindow(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+	moved := placeBoxes(1)
+	moved.PointsToUnits = m.Scaling2x3(2, 2)
+
+	player.release(ui.ButtonLeft, 50, 5)
+
+	player.expect(player.update(moved), makeInteraction(1, ui.InteractionUp, 100, 10))
+}
+
 func TestElementsWithOneIDAreOneTarget(t *testing.T) {
 	trees := placeTreeOf(func(tree *tree) []element {
 		return []element{tree.Horizontal(declareBox(tree, 1, 10, 10), declareBox(tree, 1, 10, 10))}
@@ -349,6 +379,12 @@ func TestEachWindowsPointerIsItsOwn(t *testing.T) {
 	player.enter()
 	player.press(ui.ButtonLeft, 15, 5)
 	player.expect(player.update(onMain, onOther), makeInteraction(2, ui.InteractionDown, 15, 5))
+	player.window = mainWindow
+	player.moveTo(500, 500)
+	player.update(onMain, onOther)
+	if !slices.Equal(player.takenWindows, []windowID{otherWindow}) {
+		t.Errorf("the pointers of windows %v are taken, want the one's that holds a button", player.takenWindows)
+	}
 
 	// A release the system makes up names whichever window it does.
 	player.window = mainWindow
@@ -469,6 +505,39 @@ func TestADisabledElementDoesNotLookPressedAndWhatItHoldsMay(t *testing.T) {
 	}))
 
 	expectStates(t, notes, ui.VisualStateFlagDisabled, ui.VisualStateFlagDisabled, ui.VisualStateFlagPressed)
+}
+
+func TestAHolderThatRemovesTheStateDoesNotLookPressed(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(placeBoxes(1))
+
+	notes := player.settleAndDraw(placeTreeOf(func(tree *tree) []element {
+		return []element{declareNamed(tree, "held").ID(1).State(0, ui.VisualStateFlagPressed).
+			Children(declareNamed(tree, "inside"))}
+	}))
+
+	expectStates(t, notes, 0, 0)
+}
+
+// Laid out again too.
+func TestEveryElementWithTheHoldersIDLooksPressed(t *testing.T) {
+	player := newPlayer(t)
+	player.press(ui.ButtonLeft, 5, 5)
+	placed := placeTreeOf(func(tree *tree) []element {
+		return []element{tree.Horizontal(
+			declareNamed(tree, "first").ID(1),
+			declareNamed(tree, "second").ID(1),
+			declareNamed(tree, "third").ID(1),
+			declareNamed(tree, "other").ID(2),
+		)}
+	})
+	player.update(placed)
+
+	for range 2 {
+		placed.Tree.LayOut(screen, measurer{})
+		expectStates(t, player.settleAndDraw(placed), ui.VisualStateFlagPressed, ui.VisualStateFlagPressed, ui.VisualStateFlagPressed, 0)
+	}
 }
 
 // Nothing is left of a press in a tree laid out again without it.

@@ -32,7 +32,9 @@ test, with colour panels, from
 labels, from
 [ui: labels](https://github.com/dvoyni/cog/issues/1019), and images, nine-slices and
 materials, from
-[ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018):
+[ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018),
+and tells the game what is pressed and clicked, from
+[ui: pressing and clicking, and the button](https://github.com/dvoyni/cog/issues/1021):
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -204,7 +206,7 @@ One handler on metronome's `UpdateEvent`, in turn:
 
 - **Both events carry `Ready`,** as `canvas.FrameEvent` does: for `ui.ReactEvent` the job that applied input, for `ui.DeclareEvent` the job that everything joined to the first has ended by. A handler schedules its tasks after `Ready` and returns `ex.Join(in, own)`, with no ordering among the handlers, so declarers run beside each other. What is not joined is not waited for: a root added once layout has begun is reported.
 - `canvas.FrameEvent` draws the last tree laid out, however many frames pass before the next update.
-- **What the locks keep apart:** a task with a tree locks what is being declared for read, and the jobs that open the trees and lay them out for write, so no tree is laid out while its job runs. `ui.Interactions` holds what is drawn: layout writes it, and drawing reads it as the game does, so declaring and drawing never wait for each other.
+- **What the locks keep apart:** a task with a tree locks what is being declared for read, and the jobs that open the trees and lay them out for write, so no tree is laid out while its job runs. `ui.Interactions` holds what is drawn, and drawing reads it as the game does. What applies input locks it for write, and so does a job after layout that exchanges the trees laid out with those drawn, for the exchange alone: declaring, laying out and drawing never wait for each other.
 - ui collects input's events as they arrive and takes them all at its next update, so none is lost.
 - ui keeps two sets of elements: the one being declared and the one being drawn.
 - Params are read at every drawn frame, so nothing they point to may be changed in place until the next tree replaces them. ui copies nothing behind a pointer.
@@ -422,8 +424,10 @@ changes size. Params of another type than the visual's panic where declared.
 Settled after a review of the design, before
 [ui: pressing and clicking](https://github.com/dvoyni/cog/issues/1021).
 
-- **`libs/ui`'s `Interface`** keeps what lasts between updates: hover, holds, the focus of each window, scroll positions, carets and selections. It is given the trees laid out, in drawing order, each with its window, where it lies in window points and whether it takes a pointer.
-- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions.
+- **`libs/ui`'s `Interface`** keeps what lasts between updates: hover, holds, the focus of each window, scroll positions, carets and selections. It is given the trees laid out, in drawing order, each with its window, where it lies in window points and whether it takes a pointer. It names a window by a type of its caller's. Each tree says which screen it is laid out on, since the elements of the trees of one screen are drawn by layer together, while one screen lies over another; and which of its visuals' layers are drawn. It keeps no tree between calls.
+- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions. Where the pointer is now is the last event of each window, read from input's state: a cursor the game moves and a pointer entering a window tell of no move.
+- **`SettleVisualStates`** puts the trees, just laid out, in the states their input gives them, before they are exchanged with those drawn. A state found for an ID is set on every element with it, and what is inside each is settled anew.
+- **An element is found by its ID in a table** that a layout fills as it goes, of every element with one, so finding one costs the same in a large tree, and what reads it needs no lock of its own. An element is found by the ID it had as it was laid out.
 - **Navigation compares rectangles in window points,** so it goes across cameras of different scale, and stays within a window. A tree on a texture camera takes neither pointer nor focus.
 - **Text fields.** `ApplyInput` is given the measuring object, as `LayOut` is, for the one call. A field's visual offers the queries a field asks as an optional interface.
 - **What is dropped.** What is kept by ID is kept while the element is not declared, but a scroll position of zero, and the caret and selection of a field no longer edited, are dropped then, so IDs made for each item of a list do not grow it.
@@ -432,7 +436,7 @@ Settled after a review of the design, before
 
 [pointer input](https://github.com/dvoyni/cog/issues/985)
 
-- The topmost element under the pointer takes it, drawn or not, by layers and clips. The **target** is that element if it has an ID, else its nearest ancestor with one, else nobody. Either way nothing below gets it.
+- The topmost element under the pointer takes it, drawn or not, by layers and clips. The **target** is that element if it has an ID, else its nearest ancestor with one, else nobody. Either way nothing below gets it. An element with a visual on a layer its camera does not take is not there, as it is not drawn; one with no visual is there on any layer.
 - `IgnoreHitTest`, on an element reached on the way up before a target, lets the pointer through to what lies beneath, whether the element has an ID or not, so it is never the target itself. A descendant with an ID of its own still is, and an ID it has still answers `Rect`. Layout containers block too, so a full-screen HUD root needs it, and a panel that must block takes an ID.
 - A disabled target takes the pointer and reports nothing of its own.
 - An update applies input to the last tree laid out, which may never have been drawn. The visual `Hovered` is tested again against the new tree. Each press and release is tested where it happened.
@@ -466,7 +470,7 @@ Settled after a review of the design, before
 - Each carries the ID, the part, the button, the pointer's position and the element's rectangle in the screen's units. A drag's also carry where the press was, the movement since the last report and the drop target's ID. A kind no button caused carries `ButtonNone`.
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
-- `ui.Interactions[ID]` changes nothing when read: `All`, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
+- `ui.Interactions[ID]` changes nothing when read: `All`, which answers a list, as ranging over a sequence an interface answers allocates, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
 - **Where an element is.** `Rect(id)` answers the rectangle, in its screen's units, of the element with that ID in the last tree laid out, and whether there is one: the whole rectangle, even where clipped or scrolled away, and the first declared's where several share the ID: first in the order of the tree, as v1's declaration order was, a parent before its children, whatever order the calls that make them run in. In `ui.ReactEvent` and `ui.DeclareEvent` that tree is the last update's, so an element declared for the first time is found an update later. A game draws beside an element or flies something to it this way, never from a visual's `Draw`; an ID given for that alone goes with `IgnoreHitTest`.
 
 ### Scrolling
@@ -674,7 +678,7 @@ New: `IgnoreVisualSize`, `IgnoreChildrenSize`, `StateParams`, `Draggable`,
 
 | v1 | v2 |
 |---|---|
-| `Interactions.All` | kept |
+| `Interactions.All`, a sequence | kept, answering a list |
 | `Has(id, kind, button, consume) (bool, any)` | `Has(id, kind, button)`, answering the interaction; nothing is consumed |
 | `Clicked(id)` | kept |
 | `Clear` | dropped: declare a full-screen element to swallow input |
