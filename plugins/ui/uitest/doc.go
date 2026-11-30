@@ -15,7 +15,8 @@
 //	rect, found := h.Rect(panelID)
 //
 // Each Step runs one update, the screen declared and laid out, and draws one frame.
-// Rect answers where an element was laid out, and the embedded canvastest harness's
+// Inspections answers each frame in ui's words, what layout made of every element, Rect
+// where an element was laid out, from them, and the embedded canvastest harness's
 // Frames what each frame drew, in canvas's words.
 //
 // What the player does waits for the next Step's update. Click clicks an element by its

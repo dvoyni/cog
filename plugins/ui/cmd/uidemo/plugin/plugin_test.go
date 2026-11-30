@@ -1,9 +1,11 @@
 package plugin_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
@@ -28,7 +30,7 @@ func (p configuredPlugin) Init(configurator *kernel.Configurator, _ any) error {
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h := uitest.NewHarness[plugin.ElementID](t)
 			h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})
@@ -82,4 +84,30 @@ func countDrawnEntries(h *uitest.Harness[plugin.ElementID]) int {
 		}
 	}
 	return count
+}
+
+func TestTheInspectionScreenShowsWhatItsLastInspectionWrote(t *testing.T) {
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "inspection"}})
+	h.OpenWindow(platform.Size{Width: 960, Height: 640})
+
+	h.Step()
+	h.Step()
+
+	inspections := h.Inspections()
+	// The harness's own tree is the first.
+	want := inspections[0].Trees[1].String()
+	var shown []string
+	for _, camera := range h.Frames()[1].Cameras {
+		for _, batch := range camera.Batches {
+			for _, entry := range batch.Entries {
+				if entry.Kind == canvas.EntryKindText {
+					shown = append(shown, entry.Text.String)
+				}
+			}
+		}
+	}
+	if !strings.Contains(want, "vertical id 1 at ") || !strings.Contains(strings.Join(shown, "\n"), want) {
+		t.Errorf("the screen shows %q, want %q in it", shown, want)
+	}
 }

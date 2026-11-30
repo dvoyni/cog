@@ -18,6 +18,10 @@ type Handlers struct {
 	React kernel.Sub[ui.ReactEvent]
 	// Declare handles ui.DeclareEvent: it declares the screen shown.
 	Declare kernel.Sub[ui.DeclareEvent]
+	// DeclareInspection handles ui.DeclareEvent, and ReadInspection ui.InspectedEvent:
+	// on the inspection screen they ask for an inspection, show it and read it.
+	DeclareInspection kernel.Sub[ui.DeclareEvent]
+	ReadInspection    kernel.Sub[ui.InspectedEvent]
 	// CloseWindow handles platform.CloseRequestedEvent: it closes the window.
 	CloseWindow kernel.Sub[platform.CloseRequestedEvent]
 	// Quit handles platform.WindowClosedEvent: it quits Config.Supervisor.

@@ -6,9 +6,9 @@ import (
 	"math"
 	"slices"
 
-	"github.com/dvoyni/cog/libs/m"
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -24,6 +24,8 @@ type drawingState[ID comparable] struct {
 	// cameras are those the trees are seen through: the default one first, and
 	// then those they were given, each once, in the order of the trees.
 	cameras []drawnCamera
+	// update is the beat of the update that laid the trees out.
+	update metronome.Beat
 }
 
 // settleLayers finds the layers the default camera takes and those each tree is drawn
@@ -82,8 +84,9 @@ func (s *drawingState[ID]) placeTrees() {
 }
 
 // draw sets the trees' cameras on list, and records into it what each tree shows,
-// the trees in their order, the visuals measuring with measurer.
-func (s *drawingState[ID]) draw(list canvas.CommandList, measurer Measurer) {
+// the trees in their order, the visuals measuring with measurer. inspected is nil, or
+// the trees written down, whose elements are then given the entries they record.
+func (s *drawingState[ID]) draw(list canvas.CommandList, measurer Measurer, inspected []InspectedTree[ID]) {
 	for index := range s.cameras {
 		if drawn := &s.cameras[index]; !drawn.isUnused {
 			list.SetCamera(drawn.camera)
@@ -91,18 +94,24 @@ func (s *drawingState[ID]) draw(list canvas.CommandList, measurer Measurer) {
 	}
 	for index := range s.trees {
 		tree := &s.trees[index]
-		if !s.cameras[tree.cameraIndex].view.isVisible {
-			continue
+		switch {
+		case !s.cameras[tree.cameraIndex].view.isVisible:
+		case inspected == nil:
+			tree.draw(list, measurer)
+		default:
+			tree.drawInspected(list, measurer, &inspected[index])
 		}
-		tree.elements.Draw(measurer, func(element DrawnElement) (canvas.CommandList, bool) {
-			if _, isTaken := slices.BinarySearch(tree.layers, element.Layer); !isTaken {
-				return canvas.CommandList{}, false
-			}
-			// An element cut to nothing is not drawn, so no clip is the zero
-			// rectangle, which means none.
-			return list.Narrowed(canvas.NarrowOptions{Layer: element.Layer, Clip: element.Clip.Or(m.Rect{})}), true
-		})
 	}
+}
+
+// inspect answers the trees written down, with no canvas entries yet.
+func (s *drawingState[ID]) inspect() []InspectedTree[ID] {
+	inspected := make([]InspectedTree[ID], len(s.trees))
+	for index := range s.trees {
+		tree := &s.trees[index]
+		inspected[index] = tree.inspect(&s.cameras[tree.cameraIndex], s.update)
+	}
+	return inspected
 }
 
 // takesLayer answers whether drawn, one of the cameras, takes layer. One that names
@@ -128,15 +137,4 @@ func (s *drawingState[ID]) takesLayer(drawn *drawnCamera, layer int32) bool {
 		}
 	}
 	return true
-}
-
-// drawnTree is one tree as it was laid out.
-type drawnTree[ID comparable] struct {
-	elements *elementTree[ID]
-	// cameraIndex is where its camera lies among the cameras.
-	cameraIndex int
-	// layers are those its visuals are on that its camera takes, the lowest first,
-	// and reportedLayers those it did not take, once reported.
-	layers         []int32
-	reportedLayers []int32
 }

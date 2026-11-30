@@ -15,6 +15,8 @@ type screen struct {
 type demoState struct {
 	materials demoMaterials
 	buttons   buttonsState
+	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
+	inspectedText string
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
@@ -25,6 +27,7 @@ var screens = []screen{
 	{"states", declareStates},
 	{"labels", declareLabels},
 	{"buttons", declareButtons},
+	{inspectionScreenName, declareInspected},
 }
 
 // findScreen answers the screen called name, the first for an empty name, and whether

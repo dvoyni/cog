@@ -29,4 +29,7 @@ type DrawnElement[M, T any] struct {
 	// the nearest around it, the zero T where none did.
 	Material     T
 	TextMaterial T
+	// DrawOrder is where the element comes among all those LayOut reached in the order
+	// they are drawn, as Tree.DrawOrder answers and Inspect writes down.
+	DrawOrder int
 }

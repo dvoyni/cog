@@ -2,7 +2,7 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
+for a state, inspecting a drawn frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
 it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
@@ -21,6 +21,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [States](#states)
 - [Pressing and clicking](#pressing-and-clicking)
 - [Where an element is](#where-an-element-is)
+- [Inspections](#inspections)
 - [Reports](#reports)
 - [Testing with uitest](#testing-with-uitest)
 
@@ -567,6 +568,58 @@ func findMenu(interactions kernel.Read[ui.Interactions[GameID]]) (m.Rect, bool) 
 In a job of `ReactEvent` or `DeclareEvent` that is the last update's, so an element
 declared for the first time is found an update later.
 
+## Inspections
+
+A tool asks for an inspection of a frame through `ui.Inspector`, and reads it in a task off
+`InspectedEvent` joined into the out dependency:
+
+```go
+func requestInspection(_ *kernel.Kernel, _ kernel.NoArg, inspector kernel.Read[*ui.Inspector[GameID]]) kernel.NoResult {
+	inspector.Get().RequestInspection()
+	return kernel.NoResult{}
+}
+
+func logInspection(_ *kernel.Kernel, event ui.InspectedEvent, inspector kernel.Read[*ui.Inspector[GameID]]) kernel.NoResult {
+	if inspection, err := inspector.Get().ReadInspection(event); err == nil {
+		log.Print(inspection)
+		log.Print(inspection.Canvas)
+	}
+	return kernel.NoResult{}
+}
+
+func subscribeInspection(configurator *kernel.Configurator) {
+	logTask := configurator.RegisterTask1(logInspection)
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent) (ui.InspectedEvent, kernel.JobHandle) {
+		return event, ex.Schedule(logTask, event, in).Handle()
+	})
+}
+```
+
+Asked for while an update reacts or declares, it is of the first frame to begin once that
+update has laid out. Asked for while a frame is recorded, it is of a later one. Every other
+frame pays one check.
+
+An `Inspection` holds each task's tree: the camera it is seen through and the window, the
+update and the screen it was laid out on, and its elements in one list, a parent before its
+children. An element has what was set on it, its ID, the sizes layout found, and where it
+came to lie, in the screen's units and in its window's points, as the pointer's place is
+given. Its `Entries` names the canvas entries its visual drew, which are in `Canvas`,
+canvas's inspection of the same frame, under that `CommandListIndex`, from `From` up to
+`To`. `Canvas.Render` is render's. The reports ui logged since the request are there too.
+Printed, it is an indented tree:
+
+```
+frame 41
+
+  tree 0, laid out in update 41, seen in window {1} by a camera of order 2147483646 and layers 1000–2147483646
+    screen (0, 0) 400×300, 1 px/unit
+    overlay id 1 at (100, 100) 200×100, layer 1000, drawn 0
+        · Visual(ui.colorVisual, ui.ColorParams) Width(200) Height(100) AlignX(AlignCenter) AlignY(AlignCenter)
+        · content 0×0, least 0×0; exact 200×100, least 0×0; height before widths 100; containing width 400; containing height 300
+        · in its window at (100, 100) 200×100
+        · drew canvas entry 0 of command list 1
+```
+
 ## Reports
 
 A mistake the caller can check panics. One found while running is a `ui.Report`, logged
@@ -623,6 +676,7 @@ func TestStartIsClicked(t *testing.T) {
 }
 ```
 
-A test of the game's own plugins lists them in `Spawn`. `Frames` answers what each frame
-drew in canvas's words. The test fails on any error the kernel logs, a `ui.Report` among
+A test of the game's own plugins lists them in `Spawn`. `Inspections` answers each frame
+in ui's words, what layout made of every element, and `Rect` reads the last of them.
+`Frames` answers what each frame drew in canvas's words. The test fails on any error the kernel logs, a `ui.Report` among
 them, unless it named its kind with `ExpectReport`.

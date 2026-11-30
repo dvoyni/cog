@@ -42,25 +42,31 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, render.PluginName, canvas.PluginName}
 }
 
-// Init installs Interactions and Handlers, with the private state of what is being
-// declared and of what the player did since the last update, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, input's KeyEvent,
-// PointerEnterEvent and PointerLeaveEvent, and platform.WindowClosedEvent. A config of
+// Init installs Interactions, Inspector and Handlers, with the private state of what is
+// being declared and of what the player did since the last update, and subscribes to
+// metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent, input's KeyEvent,
+// PointerEnterEvent and PointerLeaveEvent, and platform.WindowClosedEvent, and to its own
+// private event delivering inspections. A config of
 // another type than *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
+	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
-		reporter:              reporter{logger: configurator.Logger()},
+		reporter:              reporter{logger: configurator.Logger(), request: request},
 		treeElementCount:      uiConfig.TreeElements,
 		floatingPointPosition: uiConfig.FloatingPointPosition,
 	})
 	configurator.InitResource[Interactions[ID]](&interactions[ID]{})
+	configurator.InitResource(&Inspector[ID]{request: request})
 	configurator.InitResource(&inputQueue{})
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask4(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
-	layOutTask := configurator.RegisterTask6(layOut[ID])
+	layOutTask := configurator.RegisterTask7(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
-	drawTask := configurator.RegisterTask4(draw[ID])
+	drawTask := configurator.RegisterTask5(draw[ID])
+	matchInspectionTask := configurator.RegisterTask2(matchInspection[ID])
+	dropInspectionTask := configurator.RegisterTask1(dropInspection[ID])
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, applyInputTask, openTask, layOutTask, exchangeTask)
@@ -80,6 +86,12 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		CollectWindowClose: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
 			return collectWindowEvent(ex, in, event, engine.InputEventWindowClose, event.Window, collectTask)
 		}),
+		DeliverInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.InspectedEvent) (canvas.InspectedEvent, kernel.JobHandle) {
+			return deliverInspection(ex, in, event, matchInspectionTask)
+		}),
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent) (inspectionDeliveryEvent, kernel.JobHandle) {
+		return publishInspection(ex, in, event, dropInspectionTask)
 	})
 	return nil
 }
