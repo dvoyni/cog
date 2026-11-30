@@ -61,3 +61,13 @@ func (s *boundStorefront) upload() {
 	}
 	s.uploadPending = false
 }
+
+// destroy ends the backend: it uploads once if something is pending, whatever
+// the interval and never again, and then closes the backend, the last call it
+// gets.
+func (s *boundStorefront) destroy() {
+	if s.uploadPending {
+		s.upload()
+	}
+	s.backend.Get().Close()
+}
