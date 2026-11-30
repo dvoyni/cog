@@ -14,6 +14,7 @@ but for what follows, which is not in the code:
 - `TextLayout.IsLineRightToLeft`, decided for ui's text fields and left to
   [ui: editing a field by keyboard](https://github.com/dvoyni/cog/issues/1033)
   (*Text: runs and layouts*);
+- `Camera.ClaimLayers` (*Cameras*);
 - the optional command that bakes distance fields at build time, for
   shipping them pre-baked (*Distance fields and profiles*);
 - marked as designed for and built later: the atlas's compaction, sidecar
@@ -961,6 +962,7 @@ type Converter interface {
   - A camera takes its layers whatever its target, and whether or not it draws. One of four empty ranges takes every layer.
   - It draws before the other cameras of order 0 into a window, which it would otherwise clear over, and after those into a texture, as any camera into a window does. What a camera of a lower order draws into the main window is cleared over, which render reports as `ReportKindClearAfterDraw`.
   - What is left to it is found as runs of the sorted entries, between those the others take, by binary search: four ranges cannot hold what several cameras leave, and no half-open range holds layer `math.MaxInt32`. It is inspected as the default camera, its `Layers` zero.
+- **A camera may claim its layers,** by `ClaimLayers`: a frame's cameras that name no layers then draw only those none of the claiming ones take, whatever their targets and whether or not they draw. A camera that names its layers draws them whoever claims them, and one claiming that names none claims every layer. ui's default camera claims its own, so a game's plain camera does not draw the interface again ([ui's design](../../ui/docs/design.md), *Cameras and screen*).
 - **Cameras draw in `Order`,** equal ones by their command lists' order and then by call order. At equal `Order` texture targets draw before windows, so a minimap's texture is drawn before the window that shows it. Cameras of one order share one of render's command lists.
 - **`Clear` clears the camera's viewport,** never the rest of its target: through the pass's load when the viewport covers the target, otherwise by drawing `ClearColor` over the viewport with canvas's clear material, the default shader replacing what the target holds, through the include's `canvas_viewport_vertex`, which covers clip space whatever the camera's projection and never snaps, as the multisampled camera's composite does. render's load clears a whole attachment, which would wipe the other half of a split screen.
   - A load clears to `ClearColor` premultiplied and encoded as sRGB where the target's format encodes nothing, as canvas's output is, so the two clears show alike.

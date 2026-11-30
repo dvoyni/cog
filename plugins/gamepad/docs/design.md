@@ -20,10 +20,14 @@ not built.
   - **Windows opens a hidden window of its own** to hear devices being plugged
     in. Upstream hooks the first window handle it is given, never restores it,
     stops hearing once that window is destroyed, and reads nothing without one.
-    The build proves that the hidden window hears the message.
+    The build proves that the hidden window hears the message. The first poll
+    opens it and each poll takes its messages, so no other plugin has to pump
+    for it, and it stays for the life of the process: a window may be destroyed
+    only on the thread that opened it.
   - **A steady frame allocates nothing on Windows and Linux.** Upstream
     allocates twice per XInput gamepad and once per Sony one each frame, and
-    nothing on Linux.
+    nothing on Linux. Where no hardware is at hand it is checked with the
+    read of XInput or evdev faked; Sony's is measured by hand.
 - **Accepted as upstream has them:**
   - The browser allocates about 100 times per gamepad per frame, and macOS many
     times (read from the code, not measured).
@@ -36,12 +40,16 @@ not built.
   accepts: the socket polls, compares with the run before and appends what
   changed, with slots for gamepads.
 - **Only a device with the standard layout is reported.**
+- **A slot that holds another device** is a disconnection and a connection: the
+  comparison is of the device's identity beside its slot, since one unplugged
+  and another plugged in between two runs may share a slot.
 - **The type** comes from the USB vendor in the device's id, then from its name;
   on a Steam Deck, an Xbox or unknown one is taken for the Deck's own, as in v1.
-- **If the device layer fails,** the plugin reports it once and stops polling,
-  as v1 did.
-- **One kernel of a process lists it:** the device code keeps one state for the
-  whole process.
+- **If one gamepad fails,** it is dropped, reported disconnected, and the rest go
+  on. **If the device layer fails,** the plugin reports it once, reports every
+  gamepad disconnected, so nothing stays held, and stops polling.
+- **One kernel of a process lists it at a time:** the device code keeps one state
+  for the whole process. One after another is allowed.
 
 ## Building
 

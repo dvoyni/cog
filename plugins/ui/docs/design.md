@@ -192,6 +192,7 @@ One handler on metronome's `UpdateEvent`, in turn:
 3. waits for everything its handlers started, then publishes **`ui.DeclareEvent`**, where the game declares;
 4. **lays out**.
 
+- **Both events carry `Ready`,** as `canvas.FrameEvent` does: for `ui.ReactEvent` the job that applied input, for `ui.DeclareEvent` the job that everything joined to the first has ended by. A handler schedules its tasks after `Ready` and returns `ex.Join(in, own)`, with no ordering among the handlers, so declarers run beside each other. What is not joined is not waited for: a root added once layout has begun is reported.
 - `canvas.FrameEvent` draws the last tree laid out, however many frames pass before the next update.
 - ui collects input's events as they arrive and takes them all at its next update, so none is lost.
 - ui keeps two sets of elements: the one being declared and the one being drawn.
@@ -258,13 +259,14 @@ Each `Config` field's zero value is its default.
 - **Capped wrapped text** is as wide as its cap, not its longest line: widths are found without reading wrapped lines, and heights after widths.
 - **Stretch** on the main axis: weights split the spare room, and grow an element past a size its author set. On the cross axis any weight above 0 means on, the same as `AlignStretch`. It never makes an element smaller.
 - **Shrink** on the main axis: a horizontal or vertical shrinks its **largest** child until it matches the next, and so on, none below its minimum. Weights split only what is taken from equal ones, and 0 keeps a child out. On the cross axis, shrink keeps the element within its parent. Turning it off does not raise a parent's minimum, which comes from the children's minimums.
-- A stretch or shrink weight below 0 is 0.
+- A stretch or shrink weight below 0 is 0. A value that is not a number panics in any setter, and so does an infinite weight. An infinite maximum is none.
 - An element that ignores its children's size still lays them out within it, and shrinks them to fit where it can.
 - Both stay within minimum and maximum. An element that ignores layout is neither stretched nor shrunk by what it hangs on.
 - **A relative gap** is a share of the content box; relative padding of the whole box.
 - **Aspect.** The ratio fills the axis nothing else set; with both set, they win. An image takes no height from its siblings.
 - A width follows a height only where that height is known before any width: one set on the element, one two opposite edges give it, or the room it is stretched to across, where the room's height is known so in turn. The room of an element that ignores layout is its parent's whole box.
 - An axis two opposite edges size counts as set: the ratio fills the other axis from it.
+- An exact maximum caps the length a ratio takes the other from: an `Image` of 100×100 with `MaxHeight(50)` is 50×50. A relative maximum does not, not being known then.
 - `AspectRatio(r)` beats `PreserveAspectRatio`, and a ratio that is not a finite number above zero is none. `IgnoreVisualSize` drops the visual's sizes, not its ratio: `PreserveAspectRatio` still keeps the ratio of `DefaultSize`.
 - A visual with `HeightForWidth` cannot be shrunk below the height it gives.
 
@@ -349,6 +351,7 @@ leaving it after them.
 
   **Set in pixels** is as for a wrapping vertical's height above: a number before layout, from `Width` or `Height`, or their `Rel` of a size that is itself set, within minimum and maximum, less the padding. Where no width is set, a maximum width stands for one. Two edges, stretching and a maximum height alone set none. The largest child is the widest's width and the tallest's height, each what it sizes its parent with, the heights with nothing wrapped. What fits is counted with the gaps, one at least and no more columns or rows than there are children. Best fit is v1's, which leaves the gaps out. Where the children have no width or height to count by, the grid is near-square, as in v1. **A different width** is one other than the grid sized its parent with.
 - **Columns are as wide as their content.** In too narrow a grid each loses by its room above its minimum; spare room is added by content width, and in equal shares where no column has any, so a column of spacers or relative sizes alone gets none while another holds something. A column's minimum is the largest of its children's. Rows follow the same rule. A child's `Rel` is a share of its cell.
+- **A wrapping horizontal's minimum height** is the sum of its lines' and the gaps between them, since its lines never get shorter, so its siblings give way first.
 - **Minimum width:** a wrapping horizontal's, and that of a grid with neither `Columns` nor `Rows`, is its widest child's; a grid with either, and a wrapping vertical, have the sum of their columns'.
 - **Clipping:** an element clips its children to its rectangle, but ui sets a canvas clip only where something sticks out, so art drawn past its own rectangle is not cut while the rectangle fits. A clip is what the rectangles around an element leave, within the screen, and may have no area, when the element shows nothing. `IgnoreClip` resets to the screen. What sticks out of the screen alone gets no clip, the camera showing nothing outside it. Sticking out by arithmetic's hair, a hundredth of a pixel, is fitting.
 - **Layers:** `Layer(n)` counts from the root's layer and is inherited. Within a layer, later in the tree is on top.
@@ -368,6 +371,7 @@ leaving it after them.
 - The narrowed list's layer and order win over an entry's own, so a visual draws in the order of its calls and cannot jump above other elements: for that it uses a child element with its own `Layer`. An entry's own clip narrows the element's further.
 - An element's size is its visual's or its children's, whichever is larger, plus padding, so the visual's three size calls speak of the content box.
 - **Labels and images draw in the content box;** nine-slices and colour panels cover the whole box, being backgrounds. A game's own visual is given both and chooses.
+- **A label draws at the width its height was asked for,** which is a thousandth of a pixel over its box, so the lines drawn are those measured and one layout of the text serves both.
 
 **Built in:** `Image`, `Image9Sliced`, `Image9SliceTiled`, `Label` and
 `ColorPanel`, with params of v1's names.
@@ -400,7 +404,7 @@ changes size. Params of another type than the visual's panic where declared.
 - A disabled target takes the pointer and reports nothing of its own.
 - An update applies input to the last tree laid out, which may never have been drawn. The visual `Hovered` is tested again against the new tree. Each press and release is tested where it happened.
 - Each window has its own pointer, tried against its cameras topmost down. A window with a locked cursor gives ui no pointer, and a tree on a texture camera takes none. A pointer outside its window is over nothing; holds carry on. One the game hides through input's `HiddenPointers` is outside its window, so a press, a release and the wheel are over nothing too, whatever position their events carry.
-- **Holds.** A press makes the target hold that button. A release over the same ID is a click. The held element looks `Pressed` even after the pointer leaves it. A hold stays with the ID if the element is not declared again.
+- **Holds.** A press makes the target hold that button. A release over the same ID is a click. The held element looks `Pressed` even after the pointer leaves it. A hold stays with the ID if the element is not declared again: a drag carries on with the last rectangle the element had, and a release while it is still gone gives no `Click`.
 - **Cancel.** A hold lost without a release ends with `Cancel`: focus lost, cursor locked, window closed or the element disabled.
 - **Drag.** Opt in with `Draggable`; it starts past `Config.DragThreshold`, by any button, each hold on its own. Only the holding element drags, and a drag is never also a click. The drop target is the target under the pointer, so a dragged item under the pointer needs `IgnoreHitTest`.
 - **Double-click** is reported for every element, within `Config.DoubleClickTime`, the second press no further than `Config.DragThreshold` from the first.
@@ -439,6 +443,9 @@ changes size. Params of another type than the visual's panic where declared.
 - **Any element scrolls,** through `ScrollX` and `ScrollY`, and needs an ID.
 - Along an axis it scrolls, its parent still sees its content's size, its minimum is 0 unless the author sets one, its content is never shrunk and only stretched when shorter than the box, and a child's `Rel` is a share of the visible box.
 - What lies in the content box moves: children, a label's text, an image's picture. What a visual draws on the whole box stays.
+- **Content is clipped** to the area's whole rectangle, to the eye and to the pointer, so it shows over the padding as it scrolls: the children, and what its visual draws in the content box.
+- **Wrapping along a scrolled axis** takes the visible box as its room, and what exceeds it scrolls, as does a grid that chooses its own shape. An edge set on an overlay's child counts from the visible box.
+- A disabled area does not scroll, and the wheel passes up from it.
 - An element that ignores layout, hung directly on the area, stays put and adds nothing to the content.
 - **The position** is ui's, kept by ID even while the element is not declared, within the content with no overscroll. `ScrollPosition(id)` answers it and how far it can go. `tree.ScrollTo(id, position)` jumps; `tree.ScrollIntoView(id)` glides every area around an element just far enough. Both take effect in the same update's layout.
 - **The wheel** goes from the topmost element under the pointer upwards to the first that scrolls that way and has somewhere to go, measured from where a glide is headed. A vertical wheel moves a sideways strip only when nothing around it has anything to scroll vertically. Shift turns it sideways.
@@ -446,6 +453,10 @@ changes size. Params of another type than the visual's panic where declared.
 - **`DragScroll`** opts content into dragging by the left button. It takes over a drag from an element inside once past the threshold, which gets `Cancel`; a `Draggable` element keeps its hold. On release it coasts over `ScrollCoast`, stops at the ends, and a press stops it without clicking.
 - `InstantScroll` turns off glide and coast. The wheel, a scrollbar and `ScrollTo` stop either. Both step on updates.
 - **Scrollbars.** `ScrollbarX(track, thumb)` and `ScrollbarY(track, thumb)` take elements the game declares, lie over the content's edge and show only when there is something to scroll. The track's thickness is the bar's; the thumb is at least its own minimum, or as long as the track is thick. Dragging the thumb scrolls in proportion; a press on the track jumps there and drags.
+- With two bars, each stops short of the other. The thumb drags with no threshold.
+- **A press that stops a coast reports nothing,** neither `Down` nor `Up`. A press on the area's own ID that `DragScroll` takes over ends in `Cancel`.
+- Of areas inside each other, the innermost that can still move that way takes a content drag. A touchpad's two axes are routed separately.
+- `ScrollTo` on an area not declared is kept for when it is.
 - A drawn position is a whole pixel unless `FloatingPointPosition` is set; the kept one may be a fraction.
 
 ### Focus and navigation
@@ -455,11 +466,12 @@ changes size. Params of another type than the visual's panic where declared.
 - **One focus a window.** `Focusable` elements with an ID can take it; `Button` and `TextField` declare it themselves.
 - Nothing is focused until the game focuses an element (`tree.Focus(id)`, `tree.ClearFocus()`), an element that keeps focus inside appears, or the player clicks a text field. While nothing is focused, ui uses none of its bindings.
 - A focused element no longer declared passes focus to the nearest focusable one. A disabled one keeps it but cannot be pressed, and navigation does not move onto one.
-- **`KeepFocusInside`:** navigation stays inside, focus moves to the first focusable element or the one marked `FocusFirst`, returns when it goes, and nested ones stack. It does not block the pointer.
+- **`KeepFocusInside`:** navigation stays inside, focus moves to the first focusable element or the one marked `FocusFirst`, returns when it goes, and nested ones stack. It does not block the pointer. With nothing focusable inside, the element itself counts as focused, so cancel dismisses it. While it is declared a click outside takes no focus. Of two that appear at once the later declared is the innermost, and one with no ID is reported.
 - **Direction** goes by the laid-out rectangles, the nearest that way and preferably in line, with no wrapping; `FocusUp(id)`, `FocusDown`, `FocusLeft` and `FocusRight` name a neighbour. **Next and previous** go in tree order, wrapping.
 - **`AdjustableX`, `AdjustableY`:** while focused, directions on that axis report `Adjust`.
-- **OK** acts as a left press and release on the focused element. **Cancel** reports `Dismiss` to the innermost element keeping focus inside; outside any, it is the game's.
-- A click moves focus only if something already has it, or onto a text field. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`. `HoverTracker` counts dwell on the focused element while it shows.
+- **OK** acts as a left press and release on the focused element, and clicks only if it is released while the element still has focus. **Cancel** reports `Dismiss` to the innermost element keeping focus inside; outside any, it is the game's.
+- A click moves focus only if something already has it, or onto a text field. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`. `HoverTracker` counts dwell on the focused element while it shows, and on the pointer's otherwise; under `AlwaysShowFocus`, on whichever was used last.
+- **Focus a click gave a text field goes back,** when its editing ends, to what had it before, nothing included, unless it has moved since or that element is gone. A field navigation reached keeps it.
 - **While the focused look is hidden,** the first direction, next, previous or OK only shows it, so the player moves and presses nothing unseen. Cancel and scrolling, by stick or by page, act at once.
 - Moving brings the new element into view. The right stick scrolls the area around the focus; page up and down move it by a box; a focusable scroll area with nothing focusable inside is scrolled by the directions until its end.
 
@@ -483,15 +495,17 @@ and the time passed; the plugin makes them from input.
 [text fields](https://github.com/dvoyni/cog/issues/988)
 
 - `tree.TextField(id, params)`, taking a label's `ui.TextParams`, is one line; `Multiline` wraps. **The game holds the text,** as `params.Text`: ui reports `Edit` with the new string in the same update. ui keeps the caret and selection by ID, in byte offsets.
-- **A field looks as a label does:** font set and size, language, colour, alignment, filter, line height, tracking and the outline or shadow profile, with the inherited `TextMaterial`. The text is plain, so markup and spans are not read, and neither is `WordWrapping`: `Multiline` decides that. `StateParams` gives a field a look for each state, whose `Text` is not read, the text being the field's own.
+- **A field looks as a label does:** font set and size, language, colour, alignment, filter, line height, tracking and the outline or shadow profile, with the inherited `TextMaterial`. The text is plain, so markup and spans are not read, and neither is `WordWrapping`: `Multiline` decides that. `TextStateParams(state, params)` gives a field's text a look for each state, whose `Text` is not read, the text being the field's own.
+- **A field's background** is a `Visual` of its own, drawn under its text, selection and caret, over the whole box or the content box as that visual does, with `StateParams` for its states. A click on it is on the field. The text draws in the content box.
 - `Mask` shows each character as one rune. `MaxLength` counts characters as the player sees them, and `AllowRunes` filters, both before the game is told. A placeholder is a child label with `IgnoreHitTest`. No undo and no clipboard; only committed characters arrive.
 - The text never sets the field's width. It sets its height. A single line scrolls sideways to keep the caret in view; a multi-line field is a vertical scroll area.
-- **Editing is apart from focus.** It starts with a click, or OK on the focused field, and ends on cancel, a click elsewhere, focus moving, or the field being disabled or no longer declared. It survives the window losing focus. The first cancel ends editing; the next reaches a dialog.
-- On one line, Enter submits and ends editing. A multi-line field breaks the line, unless `SubmitOnEnter`, when Shift+Enter breaks. A gamepad's OK on an edited field ends it, submitting where Enter would.
+- **Editing is apart from focus.** It starts with a left press, which places the caret, or with OK on the focused field, at its release, with the caret at the end; `StartEditing` puts it at the end too. It ends on cancel, a click elsewhere, focus moving, or the field being disabled or no longer declared. It survives the window losing focus. The first cancel ends editing; the next reaches a dialog.
+- On one line, Enter submits and ends editing. A multi-line field breaks the line, unless `SubmitOnEnter`, when Shift+Enter breaks. A gamepad's OK on an edited field ends it, submitting where Enter would, and that press is used up until it is released, so it starts nothing again. A key whose press started the edit types nothing until it is released, its repeats and text included.
 - **Keys** follow the system: word and line jumps by Ctrl on Windows and Linux, Option and Cmd on macOS, Shift extending, select all by the key's label or its US position. Arrows move in reading order, mirrored in a right-to-left paragraph.
 - **Pointer:** press places the caret, drag selects, Shift+click extends, double-click takes a word and triple-click a line. A field keeps its own drags.
-- `tree.SetSelection`, `StartEditing`, `StopEditing`, `InsertText` and `DeleteBackward` let a game, or its own on-screen keyboard, drive a field. When the game changes the text, the caret stays where it was, pulled back if the text is shorter.
-- While a field is edited, ui tells input, and the keyboard gamepad ignores the keys that type or edit.
+- `tree.SetSelection`, `StartEditing`, `StopEditing`, `InsertText` and `DeleteBackward` let a game, or its own on-screen keyboard, drive a field. `InsertText` and `DeleteBackward` act at the end of a field never edited, and the `Edit` they give is in the next update's interactions.
+- **When the game changes the text,** the caret keeps its place. Where the text is shorter the caret is drawn and edits at the text's end, its place kept until the text reaches it or the player moves it, so a game that answers an `Edit` an update late keeps the order typed. An edit starts from the text declared: of two typed before the game answers the first, only the second is kept, so a game answers in `ui.ReactEvent`.
+- While a field is edited in the focused window, ui tells input, and the keyboard gamepad ignores every keyboard key but Escape and Tab.
 - `Caret(width, visual, params)` and `Selection(visual, params)`, once for each line. With neither, a 1-point caret and a faint selection in the text's colour. The caret blinks every `CaretBlinkTime`, solid while typing, unless `SteadyCaret`.
 - **The measuring object** is asked where each character starts in the string and on screen, which is under a point, where words break, which line each is on, and the rectangles of a selection.
 
@@ -501,8 +515,9 @@ and the time passed; the plugin makes them from input.
 [canvas](https://github.com/dvoyni/cog/issues/992)
 
 - **A root's layer is a canvas layer,** numbered as the game's own entries are: `tree.Add(layer, …)` draws on `layer`, and `Layer(n)` counts from there. ui has no setting for layers. Which an interface uses, and how many, is the game's, so this replaces the band of layers ui on the kernel gave each camera: `Add(0, …)` shares layer 0 with whatever else records there.
-- **The default camera,** for the trees given none: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera. It takes every canvas layer from the lowest those trees draw on upward, and is drawn after every other camera. It takes the layers above too, so that a game's own entry between two of ui's does not change cameras as a window opens over it.
-- **A tree gives another with `SetCamera`,** one a tree; trees giving the same camera share it. ui uses it as the game wrote it, its layers and order included, and writes nothing into it. As on any canvas camera, no layers means every layer, so cameras that split the screen take separate ones. A game that draws over its interface in other units gives ui a camera of the game's own and orders the two.
+- **The default camera,** for the trees given none: the main window, one unit to a point from the top left, no clear, keeping canvas's default camera. It takes every canvas layer from the lowest those trees draw on upward, claiming them, so a game's camera that names no layers leaves them to it, and is drawn after every other camera. It takes the layers above too, so that a game's own entry between two of ui's does not change cameras as a window opens over it.
+- **A tree gives another with `SetCamera`,** one a tree; trees giving the same camera share it. ui uses it as the game wrote it, its layers and order included, and writes nothing into it. As on any canvas camera, no layers means every layer, less those another claims, so cameras that split the screen take separate ones. A camera given to a tree and set by the game too draws the entries twice. A game that draws over its interface in other units gives ui a camera of the game's own and orders the two.
+- **A camera that is turned, or shows different pixels to a unit on X and Y,** is reported once, and its trees are laid out at the X scale in floating point.
 - A camera's view is the screen: where roots are placed, what `StayOnScreen` clamps into and what `IgnoreClip` resets to.
 - ui's layers must not be in canvas's `RegroupedLayers`.
 
@@ -536,7 +551,7 @@ gamepads yet.
 | [input](../../input/docs/design.md) | the plugin itself, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, `HiddenPointers`, and `headless.NewKeyboardMouse` beside `NewGamepads` |
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
 | [platform](../../platform/docs/design.md) | input moving out |
-| [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout` |
+| [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout`, and a camera that claims its layers |
 
 ## v1's calls
 
