@@ -2,8 +2,9 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, pressing, dragging, focus and dialogs, scrolling, inspecting a drawn frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
-it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
+for a state, pressing, tooltips, dragging, focus and dialogs, scrolling, inspecting a drawn
+frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md);
+for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
 [libs/ui](../../../libs/ui/README.md)'s documentation.
@@ -21,6 +22,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [States](#states)
 - [Pressing and clicking](#pressing-and-clicking)
 - [Hovering](#hovering)
+- [Tooltips](#tooltips)
 - [Dragging](#dragging)
 - [The cursor](#the-cursor)
 - [Focus](#focus)
@@ -607,6 +609,81 @@ func isSlotHovered(interactions ui.Interactions[GameID]) bool {
 - A held button changes none of it: what an element is dragged over is hovered.
 - What floats on an element takes none of its states, hovered included, though the pointer
   on it is on the element, unless the floating one has an ID of its own.
+
+## Tooltips
+
+A `HoverTracker` keeps what the pointer rests on and for how long. The game holds it, tells
+it of each update's interactions as it reacts, with the time passed, and asks it about an ID
+as it declares:
+
+```go
+// TooltipState is the game's own: what the pointer rests on, for half a second until that shows.
+type TooltipState struct {
+	Tracker ui.HoverTracker[GameID]
+}
+
+func makeTooltipState() TooltipState {
+	return TooltipState{Tracker: ui.HoverTracker[GameID]{Dwell: 500 * time.Millisecond}}
+}
+
+// reactToHovering is a task scheduled on ui.ReactEvent, with its beat.
+func reactToHovering(_ *kernel.Kernel, beat metronome.Beat, interactions kernel.Read[ui.Interactions[GameID]], state kernel.Write[*TooltipState]) kernel.NoResult {
+	state.Get().Tracker.Update(interactions.Get(), beat.Delta+beat.Lost)
+	return kernel.NoResult{}
+}
+
+func declareTool(tree ui.Tree[GameID], state *TooltipState, id GameID, icon canvas.Image, name, description string) ui.Element[GameID] {
+	tool := tree.Button(id, tree.Image(ui.SpriteParams{Image: icon}))
+	if state.Tracker.Hovered(id) {
+		tooltip := declareTooltip(tree, name, description).IgnoreHitTest().StayOnScreen().Layer(500)
+		ui.WithFloating(tool, tooltip.TopRel(1).AlignX(ui.AlignCenter))
+	}
+	return tool
+}
+```
+
+`declareTooltip` is the one above, which wraps past a width. `TopRel(1)` hangs it under its
+anchor, and `AlignX` centres it there.
+
+- Adding a tooltip never resizes its anchor, nor anything around it.
+- It ignores hit tests, so that the pointer on it is on what lies beneath, and nothing inside
+  it takes an ID, or that keeps the pointer.
+- `StayOnScreen` slides it back where it would stick out of the screen, and `Layer` lifts it
+  over what is declared later.
+- Moving straight from an element that shows its tooltip to another shows the other's at
+  once. Crossing a row of them without resting shows none, and leaving every element, as in
+  a gap between two, has the next wait the dwell out again.
+
+What a game draws itself, as a world's sprites are, is no element. The game tests the
+pointer against those, and tells the tracker what it found by `SetFallbackTooltip`, before
+`Update`:
+
+```go
+// reactToSprites is given the text of the sprite the game found under the pointer, empty for
+// none, and where the pointer is.
+func reactToSprites(state *TooltipState, interactions ui.Interactions[GameID], text string, pointer m.Vec2, timePassed time.Duration) {
+	if interactions.IsPointerTaken(platform.Window{}) {
+		text = ""
+	}
+	state.Tracker.SetFallbackTooltip(text, pointer)
+	state.Tracker.Update(interactions, timePassed)
+}
+
+func declareSpriteTooltip(tree ui.Tree[GameID], state *TooltipState) {
+	if text, pointer := state.Tracker.FallbackTooltip(); text != "" {
+		tooltip := declareTooltip(tree, "", text).IgnoreHitTest().StayOnScreen().Layer(500)
+		tree.Add(layerMenu, tooltip.Left(pointer.X+16).Top(pointer.Y+16))
+	}
+}
+```
+
+- The text tells one sprite from another, so sprites with one text are one.
+- A fallback goes before any element under the pointer, and `Hovered` is false of every ID
+  while there is one: what lies under it is often an element that covers the world, for its
+  clicks. Where an element that does lie over the sprite has the pointer, the game sets an
+  empty text. With no element under the world, that is whenever `IsPointerTaken`, as here.
+- Its dwell counts only while the pointer stays in place. Once shown, it follows the pointer.
+- Going from an element to a fallback, or back, waits the dwell out again.
 
 ## Dragging
 

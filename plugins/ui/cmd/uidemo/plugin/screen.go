@@ -1,6 +1,10 @@
 package plugin
 
-import "github.com/dvoyni/cog/plugins/ui"
+import (
+	"time"
+
+	"github.com/dvoyni/cog/plugins/ui"
+)
 
 // ElementID is the demo's type of element IDs.
 type ElementID int
@@ -19,11 +23,14 @@ type demoState struct {
 	buttons   buttonsState
 	drags     dragsState
 	hovers    hoversState
+	tooltips  tooltipsState
 	scrolling scrollingState
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 	focus         focusState
 	dialogs       dialogsState
+	// timePassed is the time from the update before to this one.
+	timePassed time.Duration
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
@@ -41,6 +48,9 @@ var screens = []screen{
 	}},
 	{name: "hovers", declare: declareHovers, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.hovers.react(interactions)
+	}},
+	{name: "tooltips", declare: declareTooltips, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.tooltips.react(interactions, state.timePassed)
 	}},
 	{name: "scrolling", declare: declareScrolling, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.scrolling.react(interactions)

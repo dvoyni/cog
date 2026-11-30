@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -41,7 +42,7 @@ func newScreenHarness(t *testing.T, screen string) (*uitest.Harness[plugin.Eleme
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "focus", "dialogs", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -287,6 +288,63 @@ func TestTheHoversScreensSlidingCardLeavesAPointerThatStays(t *testing.T) {
 	}
 }
 
+// findShownTexts answers the texts the last frame drew.
+func findShownTexts(h *uitest.Harness[plugin.ElementID]) []string {
+	var shown []string
+	frames := h.Frames()
+	for _, camera := range frames[len(frames)-1].Cameras {
+		for _, batch := range camera.Batches {
+			for _, entry := range batch.Entries {
+				if entry.Kind == canvas.EntryKindText {
+					shown = append(shown, entry.Text.String)
+				}
+			}
+		}
+	}
+	return shown
+}
+
+// The IDs are the demo's own: 1 is the pick's, 2 the shovel's, 5 the disabled anvil's and 6
+// the scene's, whose red house lies 60 units in from its corner.
+func TestTheTooltipsScreenShowsTheTooltipOfWhatThePointerRestsOn(t *testing.T) {
+	h, window := newScreenHarness(t, "tooltips")
+	h.Step()
+	pick, _ := h.Rect(1)
+	scene, _ := h.Rect(6)
+	expectTooltip := func(situation string, stepCount int, want string) {
+		t.Helper()
+		for range stepCount {
+			h.Step()
+		}
+		var tooltip string
+		for _, shown := range findShownTexts(h) {
+			if strings.HasPrefix(shown, "A") {
+				tooltip += shown
+			}
+		}
+		if !strings.HasPrefix(tooltip, want) || want == "" && tooltip != "" {
+			t.Errorf("%s the tooltip says %q, want %q", situation, tooltip, want)
+		}
+	}
+	// The dwell is 36 updates.
+	h.Hover(1)
+	expectTooltip("on the pick", 30, "")
+	expectTooltip("resting on it", 10, "A pick")
+	if rect, _ := h.Rect(1); rect != pick {
+		t.Errorf("with its tooltip the pick lies at %+v, and without it at %+v", rect, pick)
+	}
+	h.Hover(2)
+	expectTooltip("on the shovel beside it", 1, "A shovel.")
+	house := scene.Min().Add(m.Vec2{X: 70, Y: 70})
+	h.KeyboardMouse().MovePointer(window, platform.Point(house))
+	expectTooltip("on the house", 30, "")
+	expectTooltip("resting on it", 10, "A red house.")
+	h.KeyboardMouse().MovePointer(window, platform.Point(scene.Center()))
+	expectTooltip("on the bare scene", 1, "")
+	h.Hover(5)
+	expectTooltip("resting on the disabled anvil", 60, "")
+}
+
 // countDrawnEntries answers how many entries the last frame drew.
 func countDrawnEntries(h *uitest.Harness[plugin.ElementID]) int {
 	count := 0
@@ -310,16 +368,7 @@ func TestTheInspectionScreenShowsWhatItsLastInspectionWrote(t *testing.T) {
 	inspections := h.Inspections()
 	// The harness's own tree is the first.
 	want := inspections[0].Trees[1].String()
-	var shown []string
-	for _, camera := range h.Frames()[1].Cameras {
-		for _, batch := range camera.Batches {
-			for _, entry := range batch.Entries {
-				if entry.Kind == canvas.EntryKindText {
-					shown = append(shown, entry.Text.String)
-				}
-			}
-		}
-	}
+	shown := findShownTexts(h)
 	if !strings.Contains(want, "vertical id 1 at ") || !strings.Contains(strings.Join(shown, "\n"), want) {
 		t.Errorf("the screen shows %q, want %q in it", shown, want)
 	}
