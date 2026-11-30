@@ -41,9 +41,9 @@ importing [kernel](../../kernel), [metronome](../metronome),
   take, and claim its own from cameras that name none.
 - **Text.** Font sets serving languages, shaped by go-text with bidi and
   Unicode line breaking, drawn from distance-field glyphs at any size or from
-  bitmap fonts, laid out once through a layout cache, with spans, each in a language of its own if named, icons and
-  markup.
-  A layout answers how narrow its text can be, for a layout engine.
+  bitmap fonts, laid out once through a layout cache, with spans, each in a
+  language of its own if named, icons and markup. A layout answers how narrow
+  its text can be, for a layout engine.
 - **Meshes.** Triangles given for one frame, and mesh files drawn instanced,
   in canvas's vertex or a layout of your own through your material's vertex
   stage.
@@ -86,8 +86,9 @@ importing [kernel](../../kernel), [metronome](../metronome),
   made of: a default `font.Font` and the fonts serving each language, each a
   font file and its options. A font's measures are `font.Metrics`.
 - **`TextLayout`**, which `FontLibrary.Layout` answers, measures a run, and
-  alone serves a text field: its grapheme clusters, the cluster at a point,
-  its words and the rectangles of a selection.
+  alone serves a text field: its grapheme clusters, the place a press at a
+  point puts the caret and the cluster the point is inside, its words and the
+  rectangles of a selection.
 - **`font.Shaper`**, in the `font` subpackage, lays runes out in a loaded
   `font.Set`, icons among them as objects, a rune in a language of its own where given, and rasterizes its glyphs'
   coverage, for a plugin laying out text of its own; one a job, since it is

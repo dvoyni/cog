@@ -1,8 +1,10 @@
 package canvas
 
 import (
+	"math/rand/v2"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -33,6 +35,14 @@ func TestTheClustersOfSpansAreOfTheirTextsEndToEndAnIconTheObjectCharacter(t *te
 	expectOfEachCluster(t, "the markup read, é, the icon, a space, a and b, start at", markup, markup.ClusterStart, 0, 2, 5, 6, 7, 8)
 }
 
+func TestACombiningMarkAfterAnIconIsOfTheIconsCluster(t *testing.T) {
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, makeIconPictures(t))
+	writer.RegisterIcon("square", IconDescriptor{Image: ImageFromFile("square.png")})
+
+	layout := library.Layout(Text{Spans: []Span{{Icon: "square"}, {Text: "\u0301a"}}, Size: 10})
+	expectOfEachCluster(t, "the icon with its accent, and a, start at", layout, layout.ClusterStart, 0, 5, 6)
+}
+
 func TestAClusterLiesOnTheLineItsBreakOrWrapPutsItOn(t *testing.T) {
 	library, _, _ := makeLibraryOverFiles(t, &Config{}, fstest.MapFS{})
 
@@ -57,8 +67,20 @@ func TestAWordStartsAndEndsWhereUnicodeBreaksIt(t *testing.T) {
 		"ideographs":                 {text: Text{String: "日本語文 章", Font: japanese}, starts: []int{0, 1, 2, 3, 5}, ends: []int{1, 2, 3, 4, 6}},
 		"words around a hard break":  {text: Text{String: "ab\r\ncd"}, starts: []int{0, 3}, ends: []int{2, 5}},
 		"a word of a combining mark": {text: Text{String: "x́y z"}, starts: []int{0, 3}, ends: []int{2, 4}},
-		"spaces alone":               {text: Text{String: "  "}},
-		"the empty run":              {},
+		// The Arabic number sign prepends the ideograph after it into one cluster,
+		// which the ideograph's word starts within.
+		"a word starting within a cluster":        {text: Text{String: "\u0600日 b", Font: japanese}, starts: []int{0, 2}, ends: []int{1, 3}},
+		"words starting with connectors":          {text: Text{String: "_foo __init__ foo_bar x._y"}, starts: []int{0, 5, 14, 22, 24}, ends: []int{4, 13, 21, 23, 26}},
+		"a word starting with a marked connector": {text: Text{String: "_\u0301a"}, starts: []int{0}, ends: []int{2}},
+		"a connector after a word and a mark":     {text: Text{String: "a-_9-_b'c"}, starts: []int{0, 2, 5}, ends: []int{1, 4, 9}},
+		"connectors alone":                        {text: Text{String: "_ __ a_ (_)"}, starts: []int{5}, ends: []int{7}},
+		// To Unicode a narrow no-break space joins what a connector does, and
+		// starts no word of canvas's.
+		"a connector after a letter of no word": {text: Text{String: "\u202fa_b _c"}, starts: []int{5}, ends: []int{7}},
+		// Unicode breaks between an ideograph and a connector before it or after.
+		"connectors beside ideographs": {text: Text{String: "_日本_文_a", Font: japanese}, starts: []int{1, 2, 4, 5}, ends: []int{2, 3, 5, 7}},
+		"spaces alone":                 {text: Text{String: "  "}},
+		"the empty run":                {},
 	} {
 		layout := library.Layout(want.text)
 		var starts, ends []int
@@ -115,10 +137,84 @@ func TestAPointAnswersTheClusterOfItsLineStartingNearestIt(t *testing.T) {
 		"the empty run":                          {x: 100, line: 0, cluster: 0},
 	} {
 		layout := library.Layout(want.text)
-		lineHeight := layout.Size().Y / float32(layout.LineCount())
-		point := m.Vec2{X: want.x, Y: (float32(want.line) + 0.5) * lineHeight}
+		point := makePointOnLine(layout, want.line, want.x)
 		if cluster := layout.ClusterAt(point); cluster != want.cluster {
 			t.Errorf("%s: the cluster at %v is %d, want %d", label, point, cluster, want.cluster)
+		}
+	}
+}
+
+func TestAPointAnswersTheClusterItIsInsideWhicheverHalfOfIt(t *testing.T) {
+	// Letters are 6 units wide at an em of 10, and lines wrap after three.
+	library, _, _ := makeLibraryOverFiles(t, &Config{}, fstest.MapFS{})
+	layout := library.Layout(Text{String: "ab\n\ncdefg\n", Size: 10, WrapWidth: 20})
+	for label, want := range map[string]struct {
+		x       float32
+		line    int
+		cluster int
+	}{
+		"a letter's left half":              {x: 6.1, line: 0, cluster: 1},
+		"a letter's right half":             {x: 11.9, line: 0, cluster: 1},
+		"before the first letter":           {x: -100, line: 0, cluster: 0},
+		"past a line ending in a break":     {x: 100, line: 0, cluster: 1},
+		"above the box":                     {x: 1, line: -5, cluster: 0},
+		"a line of a break alone":           {x: 100, line: 1, cluster: 3},
+		"past a line wrapped within a word": {x: 100, line: 2, cluster: 6},
+		"the last line, holding nothing":    {x: 100, line: 4, cluster: 10},
+		"below the box":                     {x: 100, line: 9, cluster: 10},
+	} {
+		point := makePointOnLine(layout, want.line, want.x)
+		if cluster := layout.ClusterUnder(point); cluster != want.cluster {
+			t.Errorf("%s: the cluster under %v is %d, want %d", label, point, cluster, want.cluster)
+		}
+	}
+	if cluster := library.Layout(Text{String: "\u200bab", Size: 10}).ClusterUnder(m.Vec2{X: -100}); cluster != 1 {
+		t.Errorf("the cluster under a point before a zero width space and a is %d, want the letter, 1, which covers something", cluster)
+	}
+	if cluster := library.Layout(Text{Size: 10}).ClusterUnder(m.Vec2{X: 100}); cluster != 0 {
+		t.Errorf("the cluster under a point of the empty run is %d, want its end, 0", cluster)
+	}
+}
+
+func TestADoublePressSelectsTheWordItIsInsideTheRightHalfOfItsLastLetterIncluded(t *testing.T) {
+	// The words are found as the guide's selectWord finds them. Noto Sans
+	// Arabic draws each of the Arabic's letters wider than the space before it,
+	// so the left half of its last lies nearer the space than its own start.
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
+	japanese := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansjp.ttf"}})
+	arabic := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansarabic.ttf"}})
+	for _, want := range []struct {
+		text  Text
+		words []string
+	}{
+		{text: Text{String: "日本語", Font: japanese, Size: 10}, words: []string{"日", "本", "語"}},
+		{text: Text{String: "a _foo can't", Font: arabic, Size: 10}, words: []string{"a", "_foo", "can't"}},
+		{text: Text{String: "ab سسس ab", Font: arabic, Size: 10}, words: []string{"ab", "سسس", "ab"}},
+	} {
+		layout := library.Layout(want.text)
+		var words []string
+		for start := range layout.ClusterCount() {
+			if !layout.IsWordStart(start) {
+				continue
+			}
+			end := start + 1
+			for !layout.IsWordEnd(end) {
+				end++
+			}
+			word := want.text.String[layout.ClusterStart(start):layout.ClusterStart(end)]
+			words = append(words, word)
+			for cluster := start; cluster < end; cluster++ {
+				bounds := layout.SelectionRects(cluster, cluster+1, nil)[0]
+				for _, share := range []float32{0.01, 0.4, 0.6, 0.99} {
+					point := m.Vec2{X: bounds.X + share*bounds.Width, Y: 1}
+					if pressed := layout.ClusterUnder(point); pressed != cluster {
+						t.Errorf("%s: the cluster under a press at %v is %d, want %d, of the word %s", want.text.String, point, pressed, cluster, word)
+					}
+				}
+			}
+		}
+		if !slices.Equal(words, want.words) {
+			t.Errorf("%s: the words are %q, want %q", want.text.String, words, want.words)
 		}
 	}
 }
@@ -163,6 +259,115 @@ func TestAPressOnALineWrappedAtASpaceStaysOnItWhereverTheSpaceIsDrawn(t *testing
 	for x := float32(-5); x < 35; x += 0.5 {
 		if cluster := layout.ClusterAt(m.Vec2{X: x, Y: 1}); layout.ClusterLine(cluster) != 0 {
 			t.Errorf("a press at %v on the first line answers cluster %d, of line %d, want one of the first line", x, cluster, layout.ClusterLine(cluster))
+		}
+	}
+}
+
+func TestAPointPastALineEndingInTheOppositeDirectionAnswersItsEnd(t *testing.T) {
+	// Where such a line ends, the text of the opposite direction it ends in
+	// starts. Wrapped at 20, the split run breaks within its Arabic word.
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
+	arabic := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansarabic.ttf"}})
+	for label, want := range map[string]struct {
+		text    string
+		x       float32
+		cluster int
+	}{
+		"left-to-right text ending in Arabic":            {text: "ab مرحبا", x: 100, cluster: 8},
+		"a hard break after Arabic":                      {text: "ab مر\ncd", x: 100, cluster: 5},
+		"right-to-left text ending in Latin":             {text: "مرحبا ab", x: -100, cluster: 8},
+		"right-to-left text ending in a number":          {text: "مرحبا 123", x: -100, cluster: 9},
+		"a hard break after Latin in right-to-left text": {text: "مرحبا ab\nمر", x: -100, cluster: 8},
+	} {
+		layout := library.Layout(Text{String: want.text, Font: arabic, Size: 10})
+		if cluster := layout.ClusterAt(m.Vec2{X: want.x, Y: 1}); cluster != want.cluster {
+			t.Errorf("%s: the cluster at x %v is %d, want %d", label, want.x, cluster, want.cluster)
+		}
+	}
+	split := library.Layout(Text{String: "abمرحبامرحبا", Font: arabic, Size: 10, WrapWidth: 20})
+	next := 0
+	for split.ClusterLine(next) == 0 {
+		next++
+	}
+	if cluster := split.ClusterAt(m.Vec2{X: 100, Y: 1}); split.LineCount() < 2 || next < 3 || cluster != next {
+		t.Errorf("past a line broken within an Arabic word the cluster is %d, want the next line's first, %d", cluster, next)
+	}
+
+	// Just inside its end, the line answers the letter that starts there.
+	layout := library.Layout(Text{String: "ab مرحبا", Font: arabic, Size: 10})
+	if cluster := layout.ClusterAt(layout.ClusterPosition(3).Sub(m.Vec2{X: 0.5})); cluster != 3 {
+		t.Errorf("just left of the Arabic's start the cluster is %d, want its first letter, 3", cluster)
+	}
+}
+
+func TestPressesOnRandomTextOfBothDirectionsKeepWhatTheQueriesPromise(t *testing.T) {
+	// The sizes are uneven, so that places worked out apart differ by rounding.
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
+	set := writer.MakeFontSet(font.SetDescriptor{
+		Default:   font.Font{Path: "notosansarabic.ttf"},
+		Languages: []font.LanguageFonts{{Languages: []string{"x"}, Fonts: []font.Font{{Path: "notosansarabic.ttf"}, {}, {Path: "notosansjp.ttf"}}}},
+	})
+	pieces := []string{"a", "fi", "x\u0301", "1", " ", ".", "_", "日", "\n", "\u00ad", "م", "ر", "ب\u064e", "لا", "ס", "\u200f", "\u202b", "\u202c"}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 2000 {
+		var written strings.Builder
+		for range 1 + random.IntN(14) {
+			written.WriteString(pieces[random.IntN(len(pieces))])
+		}
+		text := Text{String: written.String(), Font: set, Language: "x", Size: 5 + 30*random.Float32(), Align: TextAlign(random.IntN(3)), Tracking: 0.1 * float32(random.IntN(3))}
+		if random.IntN(2) == 0 {
+			text.WrapWidth = text.Size * (0.5 + 6*random.Float32())
+		}
+		layout := library.Layout(text)
+		tolerance := text.Size / 200
+		startsAt := func(cluster int, position m.Vec2) bool {
+			offset := layout.ClusterPosition(cluster).Sub(position)
+			return offset.Y == 0 && offset.Abs().X <= tolerance
+		}
+		lineEnds := make([]int, layout.LineCount())
+		for cluster := range layout.ClusterCount() + 1 {
+			line := layout.ClusterLine(cluster)
+			lineEnds[line] = cluster
+			position := layout.ClusterPosition(cluster)
+			point := makePointOnLine(layout, line, position.X)
+			if pressed := layout.ClusterAt(point); !startsAt(pressed, position) {
+				t.Fatalf("%+v: a press at cluster %d's position %v answers %d, at %v, want it or one there", text, cluster, position, pressed, layout.ClusterPosition(pressed))
+			}
+			bounds := layout.layout.Clusters[cluster].Bounds
+			if bounds.Width < 8*tolerance {
+				continue
+			}
+			// Into the cluster from its start, whichever way it reads.
+			inside := point
+			inside.X += 0.1 * bounds.Width
+			if position.X > bounds.X+bounds.Width/2 {
+				inside.X = point.X - 0.1*bounds.Width
+			}
+			if pressed := layout.ClusterAt(inside); pressed != cluster {
+				t.Fatalf("%+v: a press just inside cluster %d, at %v, answers %d", text, cluster, inside, pressed)
+			}
+		}
+		for line, last := range lineEnds {
+			want := last
+			if layout.layout.Clusters[last].IsWrappedWithoutSpace {
+				want++
+			}
+			pastEnd := makePointOnLine(layout, line, 10000)
+			if layout.layout.Clusters[last].IsLineRightToLeft {
+				pastEnd.X = -10000
+			}
+			if pressed := layout.ClusterAt(pastEnd); pressed != want {
+				t.Fatalf("%+v: a press past the end of line %d answers %d, want %d", text, line, pressed, want)
+			}
+			for x := -text.Size; x < layout.Size().X+text.Size; x += text.Size / 4 {
+				pressed := layout.ClusterAt(m.Vec2{X: x, Y: pastEnd.Y})
+				if layout.ClusterLine(pressed) != line && pressed != want {
+					t.Fatalf("%+v: a press at %v on line %d answers cluster %d, of line %d", text, x, line, pressed, layout.ClusterLine(pressed))
+				}
+				if under := layout.ClusterUnder(m.Vec2{X: x, Y: pastEnd.Y}); layout.ClusterLine(under) != line {
+					t.Fatalf("%+v: the cluster under %v on line %d is %d, of line %d", text, x, line, under, layout.ClusterLine(under))
+				}
+			}
 		}
 	}
 }
@@ -272,6 +477,13 @@ func TestASelectionOfClustersARunDoesNotHavePanics(t *testing.T) {
 			layout.SelectionRects(clusters[0], clusters[1], nil)
 		}()
 	}
+}
+
+// makePointOnLine answers the point at x across line of layout, halfway down
+// it, above or below its box for a line it does not have.
+func makePointOnLine(layout TextLayout, line int, x float32) m.Vec2 {
+	lineHeight := layout.Size().Y / float32(layout.LineCount())
+	return m.Vec2{X: x, Y: (float32(line) + 0.5) * lineHeight}
 }
 
 // expectRects fails t unless got is want, each within a thousandth of a world

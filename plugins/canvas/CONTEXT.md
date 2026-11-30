@@ -161,7 +161,7 @@ What a reader takes as one character of a text: a letter with its accents, an em
 _Avoid_: Character, rune, letter, glyph
 
 **Word**:
-One of Unicode's words that starts with a letter or a number, which a caret moves by and a double press selects. Spaces, punctuation and icons are of none, and each ideograph is a word of its own.
+One of Unicode's words that starts with a letter or a number, or with a connector, such as an underscore, that a letter or a number follows, which a caret moves by and a double press selects. Spaces, other punctuation and icons are of none, and each ideograph is a word of its own.
 _Avoid_: Token, term
 
 **Text layout**:

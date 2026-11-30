@@ -129,10 +129,12 @@ type Glyph struct {
 // their end; the Line it lies on, counted from zero; its Bounds, the
 // rectangle it covers there, its share of its glyphs' advances by the line's
 // height, of no width for a hard break's and the end; whether a word starts
-// with it, or ends where it starts; and whether the next line starts right
-// after it with no space between, as within a word or between ideographs. A
-// word is one of Unicode's (UAX #29) that starts with a letter or a number, so
-// spaces, punctuation and objects are of none.
+// with it, or ends where it starts; whether the next line starts right after it
+// with no space between, as within a word or between ideographs; and whether
+// its line's paragraph reads right to left. A word is one of Unicode's (UAX
+// #29) that starts with a letter or a number, or with a connector, such as an
+// underscore, that a letter or a number follows, so spaces, other punctuation
+// and objects are of none.
 type Cluster struct {
 	Rune                  int
 	Line                  int
@@ -140,6 +142,7 @@ type Cluster struct {
 	IsWordStart           bool
 	IsWordEnd             bool
 	IsWrappedWithoutSpace bool
+	IsLineRightToLeft     bool
 }
 
 // Coverage is a glyph's outline filled: its Bounds about its pen on the
@@ -225,7 +228,7 @@ type Shaper struct {
 	// ResolveFace found the font of: go-text's segmenter asks of the runes
 	// in their order, so the next it asks of is there or after.
 	nextRuneToResolve int
-	// lineRightToLeft is whether each line's paragraph runs right to left,
+	// lineRightToLeft is whether each line's paragraph reads right to left,
 	// and lineOfGlyph the line each glyph lies on, which aligns the glyphs,
 	// as each cluster's line aligns its position, once the box's width is
 	// known, by each line's lineOffsets.
@@ -233,10 +236,13 @@ type Shaper struct {
 	lineOfGlyph     []int
 	lineOffsets     []float32
 	// lineEndX is where the last line placed ends, in its paragraph's
-	// direction, before alignment, and wordSegmenter segments again what lies
-	// between two words of segmenter's.
-	lineEndX      float32
+	// direction, before alignment.
+	lineEndX float32
+	// wordSegmenter segments again what lies between two words of segmenter's,
+	// and wordRunes are the runes it reads a word starting with a connector
+	// from.
 	wordSegmenter segmenter.Segmenter
+	wordRunes     []rune
 }
 
 // LayOut answers input laid out: its runes shaped in their language, each
@@ -755,8 +761,8 @@ func (s *Shaper) placeLineEnd(cluster int) {
 }
 
 // alignLines sizes the layout's box, the input's wrap width or its widest
-// line, by its lines' height, and moves each cluster position and each
-// glyph by its line's alignment in it.
+// line, by its lines' height, moves each cluster position and each glyph by
+// its line's alignment in it, and gives each cluster its line's direction.
 func (s *Shaper) alignLines() {
 	width := s.input.WrapWidth
 	if width <= 0 {
@@ -779,6 +785,7 @@ func (s *Shaper) alignLines() {
 		offset := s.lineOffsets[cluster.Line]
 		s.layout.ClusterPositions[index].X += offset
 		s.layout.Clusters[index].Bounds.X += offset
+		s.layout.Clusters[index].IsLineRightToLeft = s.lineRightToLeft[cluster.Line]
 	}
 	for glyph, line := range s.lineOfGlyph {
 		s.layout.Glyphs[glyph].Pen.X += s.lineOffsets[line]
@@ -796,37 +803,78 @@ func (s *Shaper) findRuneLanguage(index int) string {
 
 // findWords finds the words of the runes, each placed on its clusters.
 // go-text's iterator skips a word starting where the one it answered ends, as
-// an ideograph after an ideograph does, so what lies between two of its words
-// is segmented again for the word it begins with.
+// an ideograph after an ideograph does, and one starting with a connector, so
+// what lies between two of its words is searched for those: it answers no word
+// boundaries they could be read from.
 func (s *Shaper) findWords() {
 	// Lines break around an object as around a letter, which to a word it is
 	// not, so the segmenter is given the runes, whatever it read for them.
 	if len(s.input.Objects) > 0 {
 		s.segmenter.Init(s.runes)
 	}
-	// Where the word before ends: past the runes before the first, so nothing
-	// ahead of it is segmented again.
-	previousEnd := len(s.runes)
+	previousEnd := 0
 	for words := s.segmenter.WordIterator(); words.Next(); {
 		word := words.Word()
-		s.findSkippedWord(previousEnd, word.Offset)
+		s.findSkippedWords(previousEnd, word.Offset)
 		previousEnd = word.Offset + len(word.Text)
 		s.placeWord(word.Offset, previousEnd)
 	}
-	s.findSkippedWord(previousEnd, len(s.runes))
+	s.findSkippedWords(previousEnd, len(s.runes))
 }
 
-// findSkippedWord finds the word the runes from start to end begin with, if
-// they begin with one. A space or a punctuation mark begins none, as most
-// of what lies between words does.
-func (s *Shaper) findSkippedWord(start, end int) {
-	if start >= end || unicode.IsSpace(s.runes[start]) || unicode.IsPunct(s.runes[start]) {
-		return
+// findSkippedWords finds the words go-text's iterator skipped among the runes
+// from start to end, what lies between two of its words: the one they begin
+// with, if any, and each that starts with a connector. A space or any other
+// punctuation mark begins none, as most of what lies between words does, and
+// the iterator skips no word the whole runes begin with.
+func (s *Shaper) findSkippedWords(start, end int) {
+	if start > 0 && start < end && !unicode.IsSpace(s.runes[start]) && !unicode.IsPunct(s.runes[start]) {
+		s.wordSegmenter.Init(s.runes[start:end])
+		if words := s.wordSegmenter.WordIterator(); words.Next() && words.Word().Offset == 0 {
+			wordEnd := start + len(words.Word().Text)
+			s.placeWord(start, wordEnd)
+			start = wordEnd
+		}
 	}
-	s.wordSegmenter.Init(s.runes[start:end])
-	if words := s.wordSegmenter.WordIterator(); words.Next() && words.Word().Offset == 0 {
-		s.placeWord(start, start+len(words.Word().Text))
+	// Whether the runes before are of one of Unicode's words that is none of
+	// canvas's, such as one starting with a narrow no-break space, which a
+	// connector goes on with.
+	joined := false
+	for start < end {
+		character := s.runes[start]
+		if isConnector(character) && !joined {
+			start = s.findConnectorWord(start, end)
+			continue
+		}
+		joined = isLetterOrNumber(character) || joined && carriesWord(character)
+		start++
 	}
+}
+
+// findConnectorWord places the word that starts with the connector at the rune
+// start, ending at end at most, and answers where it ends: a run of connectors
+// no letter or number follows is no word, and ends all the same.
+func (s *Shaper) findConnectorWord(start, end int) int {
+	// A letter before a connector joins it and changes nothing after it, so
+	// with one put before it, go-text's iterator answers its word after the
+	// letter. The runes are segmented up to the next connector a word may start
+	// with, so a text of many is not segmented over and over.
+	s.wordRunes = append(s.wordRunes[:0], 'A', s.runes[start])
+	for index := start + 1; index < end; index++ {
+		if isConnector(s.runes[index]) && !carriesWord(s.runes[index-1]) {
+			break
+		}
+		s.wordRunes = append(s.wordRunes, s.runes[index])
+	}
+	s.wordSegmenter.Init(s.wordRunes)
+	words := s.wordSegmenter.WordIterator()
+	words.Next()
+	word := words.Word().Text[1:]
+	wordEnd := start + len(word)
+	if slices.ContainsFunc(word, isLetterOrNumber) {
+		s.placeWord(start, wordEnd)
+	}
+	return wordEnd
 }
 
 // placeWord places the word of the runes from start to end: its start on the
@@ -853,6 +901,23 @@ type fontFace struct {
 type glyphCluster struct {
 	startsHere, inked bool
 	advance           fixed.Int26_6
+}
+
+// isConnector answers whether character is one of Unicode's connectors, such
+// as an underscore, which joins the letters and numbers beside it into a word.
+func isConnector(character rune) bool { return unicode.Is(unicode.Pc, character) }
+
+// carriesWord answers whether a word may run over character into a connector
+// after it: a letter, a number, a connector, a narrow no-break space, which
+// Unicode takes for one, or a mark or control on one of those, which a zero
+// width space is not.
+func carriesWord(character rune) bool {
+	return unicode.In(character, unicode.L, unicode.N, unicode.Pc, unicode.M, unicode.Cf) && character != '\u200b' || character == '\u202f'
+}
+
+// isLetterOrNumber answers whether character is a letter or a number.
+func isLetterOrNumber(character rune) bool {
+	return unicode.IsLetter(character) || unicode.IsNumber(character)
 }
 
 // isHardBreak answers whether character forces a line break by Unicode's

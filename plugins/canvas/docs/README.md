@@ -1350,24 +1350,29 @@ which stands for the text's end, and each is a place a caret stands:
   its spans' texts end to end, each icon the character U+FFFC.
 - `ClusterAt(point)` is where a press at a point of the box puts the caret:
   the cluster of that line starting nearest it, so a press in a letter's far
-  half takes the next. Past the end of a line wrapped within a word or between
-  ideographs it is the next line's first.
+  half takes the next. Past a line's end it is the line's last place, whichever
+  way the text there reads, and past the end of a line wrapped within a word or
+  between ideographs the next line's first.
+- `ClusterUnder(point)` is the cluster a point is inside, whichever half of it,
+  as a double press selects by.
 - `IsWordStart(cluster)` and `IsWordEnd(cluster)` mark Unicode's words, from a
-  start up to, not including, an end, for moving and selecting by word.
+  start up to, not including, an end, for moving and selecting by word. A word
+  may start with a connector, as `_foo` does.
 - `SelectionRects(from, to, rects)` appends the rectangles covering the
   clusters from `from` up to `to`, one for each stretch of a line, so a
   selection among right-to-left and left-to-right text may take several on one.
 
 A space a line ends in is left out of `LineWidth` and still takes its place
 past it, so the caret moves as it is typed. None of these allocates, once the
-slice `SelectionRects` appends to has room:
+slice `SelectionRects` appends to has grown to the room it takes:
 
 ```go
 // selectWord answers the word a double press at point, in the field's box,
-// selects, and the rectangles to draw behind it.
+// selects, the one it is inside or else the one before it, and the rectangles
+// to draw behind it.
 func selectWord(library kernel.Read[canvas.FontLibrary], field canvas.Text, point m.Vec2, rects []m.Rect) (string, []m.Rect) {
 	layout := library.Get().Layout(field)
-	from := layout.ClusterAt(point)
+	from := layout.ClusterUnder(point)
 	for from > 0 && !layout.IsWordStart(from) {
 		from--
 	}
