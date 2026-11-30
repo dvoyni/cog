@@ -76,7 +76,11 @@ and [libs/m](../m).
   and to the next and the previous in the tree. An action held repeats. A focused element
   that goes passes focus to the nearest, and the focused look hides while the pointer is in
   use. What has focus is pressed by navigation as by the left button, and a click moves focus
-  where something has it.
+  where something has it. What focus moves onto is brought into view.
+- **Adjusted by navigation.** An adjustable element that has focus is told of the directions
+  along its axes, which then move focus nowhere, as a slider's do.
+- **Scrolled by navigation.** A stick and the page actions scroll the area around focus, and
+  the directions a focused area with nothing inside that focus could move onto.
 - **Dialogs.** An element that keeps focus inside takes it as it appears, navigation stays
   inside it, it is told when the player dismisses it, and what had focus before has it again
   once it goes. Several stack.
@@ -109,8 +113,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
-  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `KeepFocusInside`,
-  `FocusFirst`, `ScrollX` and `ScrollY`.
+  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
+  `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX` and `ScrollY`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -138,9 +142,9 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   **`CursorShape`**. `IsPointerTaken` answers whether the interface has a pointer. `SetDragThreshold` and
   `SetDoubleClickTime` say what makes a drag and a double click.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
-  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
-  **`NavigationAction`** is what moves it, presses what has it and dismisses what keeps it
-  inside. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
+  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, `FocusInUse`
+  what has it where navigation was used after the pointer, and **`NavigationAction`** is what
+  moves it, adjusts, presses and scrolls what has it and dismisses what keeps it inside. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
   `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
   `SetScrollStep`, `SetScrollGlide` and `SetInstantScroll` how far a notch scrolls and how long
   it glides.

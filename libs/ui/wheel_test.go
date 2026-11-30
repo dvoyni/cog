@@ -35,14 +35,15 @@ func newWheelPlayer(t *testing.T, declare func(tree *tree)) *wheelPlayer {
 	return p
 }
 
-// update applies what the player did, timePassed after the last update, and declares and lays
-// out the screen anew.
+// update applies what the player did, timePassed after the last update, declares and lays out
+// the screen anew, and settles focus in it.
 func (p *wheelPlayer) update(timePassed time.Duration) {
 	p.timePassed = timePassed
 	p.player.update(p.trees...)
 	p.tree.Reset()
 	p.declare(p.tree)
 	p.trees = updateBy(&p.positions, &p.state, p.tree)
+	p.settleFocus(nil, p.trees...)
 }
 
 // finish updates until everything that glides is where it is headed.

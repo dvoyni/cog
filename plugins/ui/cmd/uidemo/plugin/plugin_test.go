@@ -48,6 +48,12 @@ func stepGlide(h *uitest.Harness[plugin.ElementID]) {
 	}
 }
 
+// tapKey presses key in window and releases it, for the next update.
+func tapKey(h *uitest.Harness[plugin.ElementID], window platform.Window, key input.Key) {
+	h.KeyboardMouse().PressKey(window, key)
+	h.KeyboardMouse().ReleaseKey(window, key)
+}
+
 // findScrollPositions answers where the scroll areas of the last frame are.
 func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.ElementID]m.Vec2 {
 	positions := map[plugin.ElementID]m.Vec2{}
@@ -65,7 +71,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -166,8 +172,7 @@ func TestTheFocusScreenMovesFocusByAKey(t *testing.T) {
 	}
 
 	for range 2 {
-		h.KeyboardMouse().PressKey(window, input.KeyDown)
-		h.KeyboardMouse().ReleaseKey(window, input.KeyDown)
+		tapKey(h, window, input.KeyDown)
 		h.Step()
 	}
 
@@ -193,10 +198,7 @@ func TestTheDialogsScreenIsPlayedByKeys(t *testing.T) {
 			t.Errorf("%s: %d has focus (there is one: %v), want %d", doing, id, found, want)
 		}
 	}
-	tap := func(key input.Key) {
-		h.KeyboardMouse().PressKey(window, key)
-		h.KeyboardMouse().ReleaseKey(window, key)
-	}
+	tap := func(key input.Key) { tapKey(h, window, key) }
 	expectFocused("opened", 1)
 	// The first press only shows focus, and counts nothing.
 	tap(input.KeyEnter)
@@ -231,6 +233,56 @@ func TestTheDialogsScreenIsPlayedByKeys(t *testing.T) {
 	}
 	if !slices.Equal(kinds, want) {
 		t.Errorf("the clicks and dismissals are %v, want %v", kinds, want)
+	}
+}
+
+// The IDs are the demo's own: the settings' from 1 up, the last disabled, 100 the list they are
+// in and 101 the credits under it. The keys play as a gamepad.
+func TestTheSettingsScreenIsPlayedByKeys(t *testing.T) {
+	h, window := newScreenHarness(t, "settings")
+	h.Step()
+	tap := func(keys ...input.Key) {
+		for _, key := range keys {
+			tapKey(h, window, key)
+		}
+		stepGlide(h)
+	}
+	expect := func(doing string, focused plugin.ElementID, shown string) {
+		t.Helper()
+		if id, _ := h.Focused(window); id != focused {
+			t.Errorf("%s: %d has focus, want %d", doing, id, focused)
+		}
+		if texts := findShownTexts(h); !slices.Contains(texts, shown) {
+			t.Errorf("%s: the texts are %q, want %q among them", doing, texts, shown)
+		}
+	}
+	// The first press only shows focus.
+	tap(input.KeyRight, input.KeyRight, input.KeyRight, input.KeyRight)
+	expect("adjusted to its end", 1, "music: 10")
+	tap(input.KeyLeft)
+	expect("adjusted back", 1, "music: 9")
+	for range 40 {
+		h.Step()
+	}
+	expect("resting on it", 1, "How loud the music is.")
+	tap(input.KeyDown, input.KeyDown)
+	expect("moved down", 3, "How loud those who speak are.")
+	tap(input.KeyPageDown)
+	expect("paged down", 3, "dead zone: 2")
+	if list := findScrollPositions(h)[100]; list.Y < 100 {
+		t.Errorf("paged down, the list is at %v", list)
+	}
+	tap(input.KeyDown, input.KeyDown, input.KeyDown, input.KeyDown)
+	expect("moved to the last enabled", 7, "dead zone: 2")
+	tap(input.KeyDown, input.KeyDown)
+	expect("moved to the credits and down there", 101, "dead zone: 2")
+	if credits := findScrollPositions(h)[101]; credits.Y != 60 {
+		t.Errorf("the credits are at %v, want a step down", credits)
+	}
+	h.KeyboardMouse().PressKey(window, input.KeyI)
+	stepGlide(h)
+	if credits := findScrollPositions(h)[101]; credits.Y != 0 {
+		t.Errorf("with the stick pushed up the credits are at %v", credits)
 	}
 }
 

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/dvoyni/cog/libs/m"
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/input"
@@ -35,13 +37,13 @@ func (q *inputQueue) collect(event collectedEvent) {
 	}
 }
 
-// takeInput answers what happened, which is valid until the queue's lock is let go of,
-// and empties the queue, keys saying which keys navigate. Last in it, but for what is held
-// to navigate, is where the pointer is now, as state has it, in each window open in manager:
+// takeInput answers what happened in timePassed, which is valid until the queue's lock is let
+// go of, and empties the queue, keys saying which keys navigate. Last in it, but for what is
+// held to navigate, is where the pointer is now, as state has it, in each window open in manager:
 // movement is handled once an update, and neither a cursor the
 // game moves nor a pointer that enters a window tells of a move. A scroll is there too, as it
 // tells of no place, and sideways where Shift is held now.
-func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager, keys *focusKeys) engine.Input[platform.Window] {
+func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager, keys *focusKeys, timePassed time.Duration) engine.Input[platform.Window] {
 	q.taken = q.taken[:0]
 	isShiftHeld := state.IsHeld(input.KeyLeftShift) || state.IsHeld(input.KeyRightShift)
 	for _, event := range q.events {
@@ -78,8 +80,8 @@ func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManag
 			q.lockedWindows = append(q.lockedWindows, window)
 		}
 	}
-	q.taken = q.navigation.appendLevels(q.taken, state, keys, q.focusedWindow)
-	return engine.Input[platform.Window]{Events: q.taken, LockedWindows: q.lockedWindows}
+	q.taken = q.navigation.appendLevels(q.taken, state, keys, q.focusedWindow, timePassed)
+	return engine.Input[platform.Window]{Events: q.taken, LockedWindows: q.lockedWindows, TimePassed: timePassed}
 }
 
 // collectedEvent is one event as it was collected: libs/ui's or, where key has a key, that

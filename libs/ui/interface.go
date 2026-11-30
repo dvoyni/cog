@@ -46,6 +46,8 @@ type Interface[I, W comparable, M, D, T any] struct {
 	// actions held.
 	focuses         []windowFocus[I, W]
 	navigationHolds []navigationHold[W]
+	// navigatedWindow is the one navigation was used in last, absent once a pointer was.
+	navigatedWindow m.Maybe[W]
 	// focusKeepers are the elements that keep focus inside them.
 	focusKeepers []focusKeeper[I, W]
 	// alwaysShowsFocus, focusRepeatDelay and focusRepeatInterval are what the setters were
@@ -103,8 +105,8 @@ func (state *Interface[I, W, M, D, T]) SetFocusRepeatInterval(interval time.Dura
 	state.focusRepeatInterval = interval
 }
 
-// SetScrollStep sets how far a notch of a wheel scrolls, in the window's points. Zero is 60. A
-// step below zero, infinite or NaN panics.
+// SetScrollStep sets how far a notch of a wheel, or a direction of navigation, scrolls, in the
+// window's points. Zero is 60. A step below zero, infinite or NaN panics.
 func (state *Interface[I, W, M, D, T]) SetScrollStep(points float32) {
 	if points < 0 {
 		panic(fmt.Sprintf("ui: a notch cannot scroll %v points", points))
@@ -138,11 +140,19 @@ func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
 //
 // A press of a navigation action moves the focus of its window, where something has it, and
 // otherwise does nothing. While the focused look is hidden it only shows it, but for
-// NavigationDismiss, which acts at once. An action held moves focus again and again, as
-// SetFocusRepeatDelay and SetFocusRepeatInterval say. NavigationPress is held as a button
-// is, and clicks where what it pressed still has focus as it is released. A click by the
+// NavigationDismiss and the pages, which act at once. An action held moves focus again and
+// again, as SetFocusRepeatDelay and SetFocusRepeatInterval say. NavigationPress is held as a
+// button is, and clicks where what it pressed still has focus as it is released. A click by the
 // pointer moves the window's focus onto what it clicked, where something has it and
 // navigation could move it there. Where the last layout moved focus, that is told of first.
+//
+// A direction what has focus is adjustable along is told of as InteractionAdjust instead, and one
+// along which it is a scroll area with somewhere to go, with nothing inside it that focus could
+// move onto, scrolls it by a step of the wheel. What focus does move onto by navigation is brought
+// into view, as Tree.ScrollIntoView does. InputEventNavigationScroll scrolls, along each axis, the
+// innermost scroll area around focus, or with it, that is not disabled and has content that does
+// not show, at its end too. A page goes to the one it would along Y, or along X where there is
+// none, and glides, as a step does.
 //
 // A wheel's or a touchpad's scroll goes from the topmost element under the pointer upwards to
 // the first that scrolls that way, is not disabled and has somewhere to go, from where a glide
@@ -208,6 +218,8 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			if event.Action == NavigationPress {
 				interactions = state.releaseFocused(event.Window, interactions)
 			}
+		case InputEventNavigationScroll:
+			state.scrollAroundFocus(trees, event)
 		case InputEventScroll:
 			// A move alone tells where the pointer is, and hides the focused look.
 			state.scroll(event, pointer.findHitAt(trees, event.Position))
@@ -306,6 +318,16 @@ func (state *Interface[I, W, M, D, T]) TakeFocus(settled *SettledFocus[I, W]) {
 func (state *Interface[I, W, M, D, T]) Focused(window W) (I, bool) {
 	if focus := findWindowFocus(state.focuses, window); focus != nil {
 		return focus.findID()
+	}
+	return *new(I), false
+}
+
+// FocusInUse answers the ID of the element that has focus in the window navigation was used in
+// last, and whether there is one and no pointer was moved or pressed since, in whichever window.
+// Its focused look then shows. A tooltip is for it, and otherwise for what the pointer is on.
+func (state *Interface[I, W, M, D, T]) FocusInUse() (I, bool) {
+	if window, ok := state.navigatedWindow.Get(); ok {
+		return state.Focused(window)
 	}
 	return *new(I), false
 }
@@ -472,7 +494,6 @@ func (state *Interface[I, W, M, D, T]) cancelHolds(
 // scroll has what scrolls by event, along each axis, from hit's topmost element upwards, do so.
 func (state *Interface[I, W, M, D, T]) scroll(event InputEvent[W], hit pointerHit[I, W, M, D, T]) {
 	delta := [2]float32{event.ScrollDelta.X, event.ScrollDelta.Y}
-	glideTime := state.findGlideTime()
 	for _, deltaAxis := range [2]axis{axisX, axisY} {
 		declared, axis := state.findScrolled(hit.topmost, deltaAxis, delta[deltaAxis], event.InNotches)
 		if declared == nil {
@@ -480,17 +501,110 @@ func (state *Interface[I, W, M, D, T]) scroll(event InputEvent[W], hit pointerHi
 		}
 		distance := delta[deltaAxis] * hit.placed.findUnitsPerPoint(axis)
 		if event.InNotches {
-			distance *= cmp.Or(state.scrollStep, defaultScrollStep)
+			distance *= state.findScrollStep()
 		}
-		id, _ := declared.id.Get()
-		furthest := declared.scrollArea().furthest[axis]
-		if !event.InNotches || glideTime == 0 {
-			state.scrolling.moveBy(id, axis, distance, furthest)
+		state.scrollBy(declared, axis, distance, event.InNotches)
+	}
+}
+
+// scrollBy has the player scroll declared, a scroll area with an ID, along an axis by distance, in
+// the units of its screen: at once or, with glides, gliding on from where it is headed.
+func (state *Interface[I, W, M, D, T]) scrollBy(declared *declaredElement[I, M, D, T], axis axis, distance float32, glides bool) {
+	id, _ := declared.id.Get()
+	furthest := declared.scrollArea().furthest[axis]
+	if !glides {
+		state.scrolling.moveBy(id, axis, distance, furthest)
+		return
+	}
+	destination := m.Clamp(state.scrolling.findDestination(id, axis, furthest)+distance, 0, furthest)
+	state.scrollTo(id, axis, destination)
+}
+
+// scrollTo has the player scroll the area with id along an axis to destination, gliding there
+// unless nothing glides.
+func (state *Interface[I, W, M, D, T]) scrollTo(id I, axis axis, destination float32) {
+	glideTime := state.findGlideTime()
+	if glideTime == 0 {
+		state.scrolling.moveTo(id, axis, destination)
+		return
+	}
+	state.scrolling.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: glideTime, isPlayers: true})
+}
+
+// scrollIntoView has the player scroll each area around declared, laid out, unless it is disabled,
+// just far enough for declared to show.
+func (state *Interface[I, W, M, D, T]) scrollIntoView(declared *declaredElement[I, M, D, T]) {
+	declared.scrollAreasAround(func(area *declaredElement[I, M, D, T], start, length [2]float32) (movement [2]float32) {
+		if !area.isScrolledByPlayer() {
+			return movement
+		}
+		id, _ := area.id.Get()
+		for _, axis := range [2]axis{axisX, axisY} {
+			earlier := state.scrolling.findDestination(id, axis, area.scrollArea().furthest[axis])
+			destination := area.findDestinationToShow(axis, earlier, start[axis], length[axis])
+			movement[axis] = area.findMovement(axis, destination)
+			if destination != earlier {
+				state.scrollTo(id, axis, destination)
+			}
+		}
+		return movement
+	})
+}
+
+// scrollAroundFocus scrolls what is around the focus of event's window, if something has it, at
+// once, as event says.
+func (state *Interface[I, W, M, D, T]) scrollAroundFocus(trees PlacedTrees[I, W, M, D, T], event InputEvent[W]) {
+	focus := state.findFocused(event.Window)
+	if focus == nil {
+		return
+	}
+	state.showLook(focus)
+	placed, declared := trees.findShownFocus(focus)
+	delta := [2]float32{event.ScrollDelta.X, event.ScrollDelta.Y}
+	for _, axis := range [2]axis{axisX, axisY} {
+		if delta[axis] == 0 {
 			continue
 		}
-		destination := m.Clamp(state.scrolling.findDestination(id, axis, furthest)+distance, 0, furthest)
-		state.scrolling.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: glideTime, isPlayers: true})
+		if area := declared.findAreaAround(axis); area != nil {
+			state.scrollBy(area, axis, delta[axis]*placed.findUnitsPerPoint(axis), false)
+		}
 	}
+}
+
+// scrollByPage scrolls what is around focus by as much of it as shows.
+func (state *Interface[I, W, M, D, T]) scrollByPage(
+	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], isBackwards bool,
+) {
+	_, declared := trees.findShownFocus(focus)
+	for _, axis := range [2]axis{axisY, axisX} {
+		area := declared.findAreaAround(axis)
+		if area == nil {
+			continue
+		}
+		_, distance := area.contentRange(axis)
+		if isBackwards {
+			distance = -distance
+		}
+		state.scrollBy(area, axis, distance/area.tree.scale.pixelsPerUnit, true)
+		return
+	}
+}
+
+// scrollFocused scrolls declared, of placed, which has focus and is not disabled, a step along an
+// axis where it is a scroll area with somewhere to go that way, and navigation could move focus
+// onto nothing inside it. It answers whether it did.
+func (state *Interface[I, W, M, D, T]) scrollFocused(
+	placed *PlacedTree[I, W, M, D, T], declared *declaredElement[I, M, D, T], axis axis, isBackwards bool,
+) bool {
+	step := state.findScrollStep()
+	if isBackwards {
+		step = -step
+	}
+	if !declared.isScrollArea() || !state.canScroll(declared, axis, step) || placed.findFirstInside(declared, nil) != nil {
+		return false
+	}
+	state.scrollBy(declared, axis, step*placed.findUnitsPerPoint(axis), true)
+	return true
 }
 
 // findScrolled answers the element that a scroll along an axis, in the direction of delta's
@@ -501,7 +615,7 @@ func (state *Interface[I, W, M, D, T]) findScrolled(
 ) (*declaredElement[I, M, D, T], axis) {
 	var sideways *declaredElement[I, M, D, T]
 	for declared := topmost; declared != nil; declared = declared.parent {
-		if !declared.isScrollArea() || !declared.id.Present() || declared.isDisabled() {
+		if !declared.isScrolledByPlayer() {
 			continue
 		}
 		switch {
@@ -537,6 +651,11 @@ func (state *Interface[I, W, M, D, T]) stepGlides(trees PlacedTrees[I, W, M, D, 
 		return glide.isPlayers && trees.isScrollAreaDisabled(glide.id)
 	})
 	state.scrolling.step(timePassed)
+}
+
+// findScrollStep answers how far a notch scrolls, in the window's points.
+func (state *Interface[I, W, M, D, T]) findScrollStep() float32 {
+	return cmp.Or(state.scrollStep, defaultScrollStep)
 }
 
 // findGlideTime answers how long a glide takes, zero where nothing glides.
@@ -614,7 +733,7 @@ func (state *Interface[I, W, M, D, T]) showsLook(focus *windowFocus[I, W]) bool 
 }
 
 // pressNavigation has the action event presses act, and be held, where something has focus
-// in its window. One that does not move focus acts once.
+// in its window. NavigationPress and NavigationDismiss act once.
 func (state *Interface[I, W, M, D, T]) pressNavigation(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], timePassed time.Duration, interactions []Interaction[I],
 ) []Interaction[I] {
@@ -655,9 +774,8 @@ func (state *Interface[I, W, M, D, T]) pressFocused(
 	}, interactions)
 	earlierClick := state.lastClick
 	state.lastClick = m.Maybe[hold[I, W]]{}
-	id, _ := focus.findID()
-	placed, declared := trees.findFocused(focus.window, id)
-	if declared == nil || !placed.TakesPointer || declared.isDisabled() {
+	placed, declared := trees.findShownFocus(focus)
+	if declared == nil || declared.isDisabled() {
 		return interactions
 	}
 	focused := makeFollowedElement(placed, declared)
@@ -705,7 +823,7 @@ func (state *Interface[I, W, M, D, T]) dismiss(
 	return append(interactions, keeper.makeInteraction(InteractionDismiss, ButtonNone, state.findPointer(focus.window).position))
 }
 
-// releaseNavigation lets go of action held in window to move focus, if it is.
+// releaseNavigation lets go of action held in window, if it is.
 func (state *Interface[I, W, M, D, T]) releaseNavigation(window W, action NavigationAction) {
 	state.navigationHolds = slices.DeleteFunc(state.navigationHolds, func(hold navigationHold[W]) bool {
 		return hold.window == window && hold.action == action
@@ -735,13 +853,33 @@ func (state *Interface[I, W, M, D, T]) repeatNavigation(
 	return interactions
 }
 
-// navigate has action move focus, which something has, or only show the focused look where
-// that is hidden.
+// navigate has action move focus, which something has, or have what has it adjusted or scrolled,
+// or only show the focused look where that is hidden, but for a page, which scrolls all the same.
 func (state *Interface[I, W, M, D, T]) navigate(
 	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], action NavigationAction, interactions []Interaction[I],
 ) []Interaction[I] {
-	if !state.showLook(focus) {
+	wasLookShown := state.showLook(focus)
+	if action.isPage() {
+		state.scrollByPage(trees, focus, action == NavigationPageUp)
 		return interactions
+	}
+	if !wasLookShown {
+		return interactions
+	}
+	if action.isDirection() {
+		placed, declared := trees.findShownFocus(focus)
+		if declared != nil && !declared.isDisabled() {
+			axis, isBackwards := action.axis()
+			if declared.isAdjustableAlong(axis) {
+				adjusted := makeFollowedElement(placed, declared)
+				adjust := adjusted.makeInteraction(InteractionAdjust, ButtonNone, state.findPointer(focus.window).position)
+				adjust.Direction = action
+				return append(interactions, adjust)
+			}
+			if state.scrollFocused(placed, declared, axis, isBackwards) {
+				return interactions
+			}
+		}
 	}
 	focused, _ := focus.focused.Get()
 	moved := trees.findNavigated(focus.window, focused, action, findInnermostKeeper(state.focusKeepers, focus.window))
@@ -749,6 +887,9 @@ func (state *Interface[I, W, M, D, T]) navigate(
 		return interactions
 	}
 	focus.focused = moved
+	if _, declared := trees.findShownFocus(focus); declared != nil {
+		state.scrollIntoView(declared)
+	}
 	return state.tellFocus(trees, focus, interactions)
 }
 
@@ -757,11 +898,13 @@ func (state *Interface[I, W, M, D, T]) navigate(
 func (state *Interface[I, W, M, D, T]) showLook(focus *windowFocus[I, W]) bool {
 	wasShown := state.showsLook(focus)
 	focus.isLookShown = true
+	state.navigatedWindow = m.Some(focus.window)
 	return wasShown
 }
 
 // hideFocusedLook hides the focused look in window, whose pointer is in use.
 func (state *Interface[I, W, M, D, T]) hideFocusedLook(window W) {
+	state.navigatedWindow = m.Maybe[W]{}
 	if focus := findWindowFocus(state.focuses, window); focus != nil {
 		focus.isLookShown = false
 	}

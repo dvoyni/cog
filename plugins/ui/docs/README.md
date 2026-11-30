@@ -2,7 +2,7 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, pressing, tooltips, dragging, focus and dialogs, scrolling, inspecting a drawn
+for a state, pressing, tooltips, dragging, focus, sliders and dialogs, scrolling, inspecting a drawn
 frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md);
 for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
@@ -26,6 +26,7 @@ for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Dragging](#dragging)
 - [The cursor](#the-cursor)
 - [Focus](#focus)
+- [Adjusting](#adjusting)
 - [Dialogs](#dialogs)
 - [Where an element is](#where-an-element-is)
 - [Scrolling](#scrolling)
@@ -170,8 +171,11 @@ var uiConfig = map[kernel.PluginName]any{
 		// then every 80 ms, zero meaning 100.
 		FocusRepeatDelay:    300 * time.Millisecond,
 		FocusRepeatInterval: 80 * time.Millisecond,
-		// A stick pushed past 0.6 is held in that direction, zero meaning 0.5.
+		// A stick pushed past 0.6 is held in that direction, or scrolls, zero meaning 0.5.
 		StickThreshold: 0.6,
+		// The stick that scrolls, at its end, does so by 1200 window points a second, zero
+		// meaning 800.
+		StickScrollSpeed: 1200,
 	},
 }
 ```
@@ -616,9 +620,9 @@ func isSlotHovered(interactions ui.Interactions[GameID]) bool {
 
 ## Tooltips
 
-A `HoverTracker` keeps what the pointer rests on and for how long. The game holds it, tells
-it of each update's interactions as it reacts, with the time passed, and asks it about an ID
-as it declares:
+A `HoverTracker` keeps what the pointer, or [focus](#focus), rests on and for how long. The
+game holds it, tells it of each update's interactions as it reacts, with the time passed, and
+asks it about an ID as it declares:
 
 ```go
 // TooltipState is the game's own: what the pointer rests on, for half a second until that shows.
@@ -657,6 +661,9 @@ anchor, and `AlignX` centres it there.
 - Moving straight from an element that shows its tooltip to another shows the other's at
   once. Crossing a row of them without resting shows none, and leaving every element, as in
   a gap between two, has the next wait the dwell out again.
+- Once the player has used what moves focus, it is the element with focus that counts, as long
+  as the pointer is not used again, with `Config.AlwaysShowFocus` too. `FocusInUse` of
+  `ui.Interactions` answers that element, for a tooltip of the game's own.
 
 What a game draws itself, as a world's sprites are, is no element. The game tests the
 pointer against those, and tells the tracker what it found by `SetFallbackTooltip`, before
@@ -686,6 +693,7 @@ func declareSpriteTooltip(tree ui.Tree[GameID], state *TooltipState) {
   while there is one: what lies under it is often an element that covers the world, for its
   clicks. Where an element that does lie over the sprite has the pointer, the game sets an
   empty text. With no element under the world, that is whenever `IsPointerTaken`, as here.
+- What has focus goes before it, while that is what counts.
 - Its dwell counts only while the pointer stays in place. Once shown, it follows the pointer.
 - Going from an element to a fallback, or back, waits the dwell out again.
 
@@ -802,7 +810,9 @@ func canMovePlayer(interactions ui.Interactions[GameID]) bool {
 - **The d-pad and the left stick move it** to the nearest element that way by the laid-out
   rectangles, one in line before one that is not, whether or not it is in sight. It does not
   wrap. Where that guess is wrong, `FocusUp`, `FocusDown`, `FocusLeft` and `FocusRight` name
-  the element to move to, and an element's own ID keeps focus where it is.
+  the element to move to, and an element's own ID keeps focus where it is. What focus moves onto
+  is brought into view, as `tree.ScrollIntoView` would; where the game moves it by `Focus`, it
+  asks for that itself.
 - **Next and previous** go through the elements in the order of the tree, and wrap. They are
   bound to nothing unless the game binds them.
 - **An element that goes,** or is declared without `Focusable`, passes focus to the nearest.
@@ -829,6 +839,7 @@ func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[ui.FocusKeys
 	keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)
 	keys.SetKeys(ui.NavigationPrevious, input.KeyGamepadLeftShoulder)
 	keys.SetMoveStick(ui.StickRight)
+	keys.SetScrollStick(ui.StickLeft)
 	return kernel.NoResult{}
 }
 ```
@@ -839,6 +850,39 @@ press. A gamepad direction held repeats as the `Config` says. A key of the keybo
 repeats as the system has it; to have the keyboard play as a gamepad instead, map its keys
 in `input.KeyboardGamepad`. Any gamepad drives the interface, unless `SetGamepad` names one,
 in the window that has the keyboard focus.
+
+## Adjusting
+
+`AdjustableX` and `AdjustableY`, on an element that is `Focusable`, have it take the directions
+along that axis for itself while it has focus, as a slider does. They then tell
+`InteractionAdjust` of it, with the direction, and go on while they are held:
+
+```go
+const volumeID GameID = 10
+
+func adjustVolume(interactions ui.Interactions[GameID], volume int) int {
+	for _, interaction := range interactions.All() {
+		if interaction.ID != volumeID || interaction.Kind != ui.InteractionAdjust {
+			continue
+		}
+		if interaction.Direction == ui.NavigationLeft {
+			volume--
+		} else {
+			volume++
+		}
+	}
+	return min(max(volume, 0), 10)
+}
+
+func declareVolume(tree ui.Tree[GameID], volume int) ui.Element[GameID] {
+	return tree.Overlay(
+		tree.ColorPanel(ui.ColorParams{}).WidthRel(float32(volume) / 10).HeightRel(1),
+	).ID(volumeID).Focusable().AdjustableX().Width(200).Height(16)
+}
+```
+
+Several directions pressed between two updates are told of one by one, so a game goes through
+`All`, where `Has` answers the latest alone. A disabled element takes none, and focus moves on.
 
 ## Dialogs
 
@@ -936,6 +980,13 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   one around it. Shift turns the wheel sideways, and so does an area that scrolls sideways with
   nothing around it to scroll vertically. The wheel over any element is the interface's, so a
   game that zooms by it asks `IsPointerTaken` first. Notches glide over `Config.ScrollGlide`.
+- The right stick scrolls the area around what has [focus](#focus), each axis the innermost that
+  has anything to scroll along it, the area with focus itself included, and nothing at its end.
+  `NavigationPageUp` and `NavigationPageDown`, which the game binds in `ui.FocusKeys`, scroll it
+  by as much as shows.
+- A `Focusable` area with nothing inside that focus could move onto, such as a long text, is
+  scrolled by the directions while it has focus, a notch at a time, and from its end they move
+  focus on.
 - `tree.ScrollTo(id, position)` moves it and `tree.ScrollIntoView(id)` has every area around an
   element glide until it shows it, both by this update's layout and from any task that takes a
   tree: what was added just now can be shown, and an area declared later is moved then. They

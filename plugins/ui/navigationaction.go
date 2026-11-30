@@ -16,4 +16,6 @@ const (
 	NavigationPrevious = engine.NavigationPrevious
 	NavigationPress    = engine.NavigationPress
 	NavigationDismiss  = engine.NavigationDismiss
+	NavigationPageUp   = engine.NavigationPageUp
+	NavigationPageDown = engine.NavigationPageDown
 )

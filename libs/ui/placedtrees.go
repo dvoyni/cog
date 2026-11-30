@@ -209,6 +209,22 @@ func (trees PlacedTrees[I, W, M, D, T]) findFocused(window W, id I) (*PlacedTree
 	return trees.findKeeper(window, id)
 }
 
+// findShownFocus answers what has the window's focus of focus, after the tree it is in, both nil
+// where there is none or its screen shows nothing for now, as a minimized window's.
+func (trees PlacedTrees[I, W, M, D, T]) findShownFocus(
+	focus *windowFocus[I, W],
+) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	id, ok := focus.findID()
+	if !ok {
+		return nil, nil
+	}
+	placed, declared := trees.findFocused(focus.window, id)
+	if declared == nil || !placed.TakesPointer {
+		return nil, nil
+	}
+	return placed, declared
+}
+
 // findFirstKept answers what inside window's focus keeper, whose ID keeper is, has focus
 // first, or the keeper itself where nothing inside can. It is absent where there is none.
 func (trees PlacedTrees[I, W, M, D, T]) findFirstKept(window W, keeper m.Maybe[I]) m.Maybe[followedElement[I]] {

@@ -184,11 +184,13 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// isDraggable is whether a button held on the element drags it, and cursor the
 	// pointer's shape over it, where Cursor set one. keepsFocusInside is whether the element
 	// keeps its window's focus inside it, where it has an ID, and isFocusedFirst whether it
-	// has focus first of what is inside one. They lie where the fields around them leave
-	// room, so that the element stays small.
+	// has focus first of what is inside one. adjustedAxes are those whose directions it takes
+	// for itself while it has focus. They lie where the fields around them leave room, so that
+	// the element stays small.
 	isDraggable      bool
 	keepsFocusInside bool
 	isFocusedFirst   bool
+	adjustedAxes     axisFlags
 	cursor           m.Maybe[CursorShape]
 	// scrollAreaIndex is where among its tree's that is what the element scrolls by, where
 	// it does. It is no pointer so that the element stays small.
@@ -1732,12 +1734,36 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 	}
 }
 
+// isAdjustableAlong is whether declared takes the directions along an axis for itself while it
+// has focus.
+func (declared *declaredElement[I, M, D, T]) isAdjustableAlong(axis axis) bool {
+	return declared.adjustedAxes&(1<<axis) != 0
+}
+
 // isScrollArea is whether declared scrolls its content along any axis.
 func (declared *declaredElement[I, M, D, T]) isScrollArea() bool { return declared.scrolledAxes != 0 }
 
 // scrollsAlong is whether declared scrolls its content along an axis.
 func (declared *declaredElement[I, M, D, T]) scrollsAlong(axis axis) bool {
 	return declared.scrolledAxes&(1<<axis) != 0
+}
+
+// isScrolledByPlayer is whether declared is a scroll area the player may move, as one with no
+// ID, which stays at its start, and a disabled one are not.
+func (declared *declaredElement[I, M, D, T]) isScrolledByPlayer() bool {
+	return declared.isScrollArea() && declared.id.Present() && !declared.isDisabled()
+}
+
+// findAreaAround answers the innermost scroll area the player may move that declared, which may
+// be nil, is or is in, with any content along an axis that does not show. It answers nil where
+// there is none.
+func (declared *declaredElement[I, M, D, T]) findAreaAround(axis axis) *declaredElement[I, M, D, T] {
+	for area := declared; area != nil; area = area.parent {
+		if area.isScrolledByPlayer() && area.scrollArea().furthest[axis] > 0 {
+			return area
+		}
+	}
+	return nil
 }
 
 // scrollArea is what declared, which scrolls, does it by, good until another element is made to
@@ -1859,19 +1885,35 @@ func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
 	if declared.tree.scrollPositions == nil {
 		return
 	}
+	var outermostMoved *declaredElement[I, M, D, T]
+	declared.scrollAreasAround(func(area *declaredElement[I, M, D, T], start, length [2]float32) [2]float32 {
+		movement := area.scrollToShow(start, length)
+		if movement != [2]float32{} && area.tree.scrollPositions.glideTime == 0 {
+			outermostMoved = area
+		}
+		return movement
+	})
+	if outermostMoved != nil {
+		outermostMoved.placeAnew(outermostMoved.findAncestorClip())
+	}
+}
+
+// scrollAreasAround has scrollToShow scroll each scroll area around declared, laid out, from the
+// innermost on, for what lies in its content at start, length long, to show: declared, or what
+// the area inside it shows of that. scrollToShow answers how far the content will then have
+// moved from where it is drawn.
+func (declared *declaredElement[I, M, D, T]) scrollAreasAround(
+	scrollToShow func(area *declaredElement[I, M, D, T], start, length [2]float32) (movement [2]float32),
+) {
 	start := declared.position
 	length := declared.size
-	var outermostMoved *declaredElement[I, M, D, T]
 	for child := declared; child.parent != nil; child = child.parent {
 		area := child.parent
 		// What ignores layout stays put on an area.
 		if child.ignoresLayout || !area.isScrollArea() {
 			continue
 		}
-		movement := area.scrollToShow(start, length)
-		if movement != [2]float32{} && area.tree.scrollPositions.glideTime == 0 {
-			outermostMoved = area
-		}
+		movement := scrollToShow(area, start, length)
 		for _, axis := range [2]axis{axisX, axisY} {
 			start[axis] -= movement[axis]
 			if area.scrollsAlong(axis) {
@@ -1881,9 +1923,6 @@ func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
 				length[axis] = max(end-start[axis], 0)
 			}
 		}
-	}
-	if outermostMoved != nil {
-		outermostMoved.placeAnew(outermostMoved.findAncestorClip())
 	}
 }
 
@@ -1896,37 +1935,50 @@ func (declared *declaredElement[I, M, D, T]) scrollToShow(start, length [2]float
 	if !hasID {
 		return movement
 	}
-	scale := declared.tree.scale
 	positions := declared.tree.scrollPositions
 	area := declared.scrollArea()
 	for _, axis := range [2]axis{axisX, axisY} {
-		visibleStart, visibleLength := declared.contentRange(axis)
-		visibleEnd := visibleStart + visibleLength
-		drawn := area.drawnPosition[axis]
 		earlier := positions.glides.findDestination(id, axis, area.position[axis], area.furthest[axis])
-		earlierDrawn := scale.roundToNearestPixel(earlier)
-		destination := earlier
-		// What is shown lies there once a glide that is on has ended.
-		shownStart := start[axis] - (earlierDrawn - drawn)
-		shownEnd := shownStart + length[axis]
-		if shownStart < visibleStart || length[axis] > visibleLength {
-			destination = (earlierDrawn + shownStart - visibleStart) / scale.pixelsPerUnit
-		} else if shownEnd > visibleEnd {
-			destination = (earlierDrawn + shownEnd - visibleEnd) / scale.pixelsPerUnit
-		}
-		destination = m.Clamp(destination, 0, area.furthest[axis])
-		movement[axis] = scale.roundToNearestPixel(destination) - drawn
+		destination := declared.findDestinationToShow(axis, earlier, start[axis], length[axis])
+		movement[axis] = declared.findMovement(axis, destination)
 		switch {
 		case destination == earlier:
 		case positions.glideTime > 0:
 			positions.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: positions.glideTime})
 		default:
 			positions.glides.stop(id, 1<<axis)
-			area.settlePosition(axis, destination, visibleLength, scale)
+			_, visibleLength := declared.contentRange(axis)
+			area.settlePosition(axis, destination, visibleLength, declared.tree.scale)
 			positions.keepPosition(id, area.position)
 		}
 	}
 	return movement
+}
+
+// findDestinationToShow answers where along an axis, just far enough from earlier, declared,
+// which scrolls, is to be headed for what lies in its content at start, length long, to show,
+// from its start where it is longer than the visible box.
+func (declared *declaredElement[I, M, D, T]) findDestinationToShow(axis axis, earlier, start, length float32) float32 {
+	scale := declared.tree.scale
+	visibleStart, visibleLength := declared.contentRange(axis)
+	visibleEnd := visibleStart + visibleLength
+	earlierDrawn := scale.roundToNearestPixel(earlier)
+	destination := earlier
+	// What is shown lies there once a glide that is on has ended.
+	shownStart := start - declared.findMovement(axis, earlier)
+	shownEnd := shownStart + length
+	if shownStart < visibleStart || length > visibleLength {
+		destination = (earlierDrawn + shownStart - visibleStart) / scale.pixelsPerUnit
+	} else if shownEnd > visibleEnd {
+		destination = (earlierDrawn + shownEnd - visibleEnd) / scale.pixelsPerUnit
+	}
+	return m.Clamp(destination, 0, declared.scrollArea().furthest[axis])
+}
+
+// findMovement answers how far along an axis the content of declared, which scrolls, will have
+// moved from where it is drawn once its position is destination, in pixels.
+func (declared *declaredElement[I, M, D, T]) findMovement(axis axis, destination float32) float32 {
+	return declared.tree.scale.roundToNearestPixel(destination) - declared.scrollArea().drawnPosition[axis]
 }
 
 // placeAnew puts declared, laid out and moved since with what holds it, back onto the screen

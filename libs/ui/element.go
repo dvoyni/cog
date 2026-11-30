@@ -876,6 +876,22 @@ func (element Element[I, M, D, T]) FocusRight(id I) Element[I, M, D, T] {
 	return element.setFocusNeighbor(NavigationRight, id)
 }
 
+// AdjustableX has the element, while it has focus, take the directions along the X axis for
+// itself, as a slider does: NavigationLeft and NavigationRight, and each repeat of them, then
+// tell InteractionAdjust of it, with the direction, and move focus nowhere, not even to a
+// neighbor named for them. While it is disabled they move focus. It does not make the element
+// focusable, which Focusable does.
+func (element Element[I, M, D, T]) AdjustableX() Element[I, M, D, T] {
+	element.requireCurrent().adjustedAxes |= axisFlagX
+	return element
+}
+
+// AdjustableY is AdjustableX for the Y axis, with NavigationUp and NavigationDown.
+func (element Element[I, M, D, T]) AdjustableY() Element[I, M, D, T] {
+	element.requireCurrent().adjustedAxes |= axisFlagY
+	return element
+}
+
 // KeepFocusInside has the element keep its window's focus inside it while it is declared, as
 // a dialog does. It needs an ID: one without keeps nothing and is reported, as
 // ErrFocusKeeperWithoutID.
@@ -1013,8 +1029,9 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 // The content reaches as far as its children do, and as what its visual asks for, unless
 // IgnoreVisualSize drops that.
 //
-// The player moves it by the wheel, as Interface.ApplyInput says, unless it is disabled, when
-// only the game does.
+// The player moves it by the wheel and by navigation, as Interface.ApplyInput says, unless it
+// is disabled, when only the game does. One that has focus, with nothing inside that focus could
+// move onto, is scrolled by the directions, a notch of the wheel at a time, until its end.
 func (element Element[I, M, D, T]) ScrollX() Element[I, M, D, T] {
 	return element.scroll(axisFlagX)
 }

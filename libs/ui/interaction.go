@@ -55,6 +55,10 @@ const (
 	// innermost element that keeps focus inside it, to be closed or left. No button causes
 	// it.
 	InteractionDismiss
+	// InteractionAdjust is a direction that the target, which has focus, took for itself, as
+	// Element.AdjustableX has it do, at its press and each time it repeats. No button causes
+	// it.
+	InteractionAdjust
 )
 
 // Interaction is one thing that happened to a target, which Interface.ApplyInput
@@ -65,6 +69,8 @@ type Interaction[I comparable] struct {
 	Kind InteractionKind
 	// Button is the one that caused it, ButtonNone where none did.
 	Button PointerButton
+	// Direction is the one an InteractionAdjust tells of, zero for any other kind.
+	Direction NavigationAction
 	// Position is where the pointer was, in the units of the target's screen, as
 	// Rect is.
 	Position m.Vec2
