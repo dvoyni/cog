@@ -147,7 +147,9 @@ const (
 // reports: an IEEE CRC32 over the report's transaction header byte followed
 // by the report bytes before the CRC itself.
 func btCRC(header byte, data []byte) uint32 {
-	crc := crc32.Update(0, crcTable, []byte{header})
+	// Modified for cog: the CRC of the header alone, one byte, is worked out from the table, rather
+	// than by crc32.Update of a slice, which allocates.
+	crc := crcTable[^header] ^ 0xff000000
 	return crc32.Update(crc, crcTable, data)
 }
 

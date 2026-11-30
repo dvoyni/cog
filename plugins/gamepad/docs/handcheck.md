@@ -71,3 +71,21 @@ check.
     github.com/dvoyni/cog/plugins/gamepad/cmd/printgamepads`, add the built
     program to Steam on the Deck as a game that runs in a terminal, and run it
     from there. It prints the Deck's own gamepad with the type `Steam Deck`.
+
+## What a frame allocates
+
+For a DualShock 4 or a DualSense on Windows, once by cable and once over
+Bluetooth. Any other gamepad is measured in the same way.
+
+22. Close Steam and every other program that reads gamepads. Plug in the Sony
+    gamepad alone, and keep it in your hands.
+23. In `plugins/gamepad`, run `go test -run "^$" -bench MachineFrame -benchtime
+    3600x .` and, as it runs, move both sticks and press buttons without a pause.
+    It polls for 60 seconds and prints nothing until then.
+24. It prints `plugged in:` with the gamepad's name and `rumbles: true`. With
+    `rumbles: false` its HID device was not read, and the number is not Sony's.
+25. The line `BenchmarkMachineFrame` ends in `changes`, `B/op` and `allocs/op`.
+    `changes` should be in the thousands, `allocs/op` should be `0`, and `B/op`
+    no more than `1`.
+26. Write `allocs/op` and `B/op` in the [design](design.md), at *Measured by
+    hand*, with the date, the gamepad, and whether by cable or Bluetooth.

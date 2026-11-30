@@ -152,8 +152,11 @@ var (
 	procDirectInput8Create *windows.LazyProc
 
 	procXInputGetCapabilities *windows.LazyProc
-	procXInputGetState        *windows.LazyProc
 	procXInputSetState        *windows.LazyProc
+
+	// Modified for cog: XInputGetState is kept as its address, in place of a
+	// LazyProc, whose Call allocates. A test sets it to its own.
+	addressOfXInputGetState uintptr
 )
 
 func loadDInput8() error {
@@ -200,7 +203,7 @@ func loadXInput() error {
 		}
 
 		procXInputGetCapabilities = getCapabilities
-		procXInputGetState = getState
+		addressOfXInputGetState = getState.Addr()
 		procXInputSetState = setState
 
 		break
@@ -293,7 +296,7 @@ func _XInputGetCapabilities(dwUserIndex uint32, dwFlags uint32, pCapabilities *_
 
 func _XInputGetState(dwUserIndex uint32, pState *_XINPUT_STATE) error {
 	// XInputGetState doesn't call SetLastError and returns an error code directly.
-	r, _, _ := procXInputGetState.Call(uintptr(dwUserIndex), uintptr(unsafe.Pointer(pState)))
+	r, _, _ := syscall.SyscallN(addressOfXInputGetState, uintptr(dwUserIndex), uintptr(unsafe.Pointer(pState)))
 	if e := syscall.Errno(uint32(r)); e != windows.ERROR_SUCCESS {
 		return fmt.Errorf("gamepad: XInputGetState failed: %w", e)
 	}

@@ -62,6 +62,19 @@ where it is made.
   `gamepad/gamepad_js.go`, which hears `gamepaddisconnected`: upstream keeps the
   one there before, with its name and mapping, when both changed between two
   updates.
+- **A steady frame allocates nothing on Windows:**
+  - in `gamepad/api_desktop_windows.go`, `XInputGetState` is called by its
+    address, `addressOfXInputGetState`, where upstream calls a `LazyProc`, which
+    puts the arguments and the state they point at in the heap. A test calls its
+    own read there;
+  - in `nativeGamepadDesktop.update` in `gamepad/gamepad_desktop_windows.go`, the
+    XInput state is read in place, where upstream reads it into a local, which
+    would now be on the stack, and the test's read, Go code, may move the stack;
+  - in `Device.UpdateInput` in `gamepad/sonyhid/device_windows.go`, a read still
+    pending is told by its status, where upstream tells it by the error of
+    `GetOverlappedResult`, which allocates;
+  - in `btCRC` in `gamepad/sonyhid/sonyhid.go`, the CRC of the header is taken from
+    the table, where upstream makes a slice of it.
 
 ## Files added
 
@@ -69,6 +82,9 @@ where it is made.
 - `gamepad/failinggamepad_test.go`, `gamepad/failinggamepad_linux_test.go` and
   `gamepad/failingdevice_windows_test.go`
 - `gamepad/replacedgamepad_js_test.go`
+- `gamepad/playedgamepad_test.go`, `gamepad/playedgamepad_windows_test.go`,
+  `gamepad/playedgamepad_linux_test.go`, `gamepad/steadyframe_test.go` and
+  `gamepad/sonyhid/steadyframe_windows_test.go`
 
 ## Refreshing
 

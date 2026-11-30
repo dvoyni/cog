@@ -17,6 +17,7 @@ package sonyhid
 import (
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -344,11 +345,13 @@ func (s *Device) UpdateInput() bool {
 			// pending one, which also reports its length reliably.
 			s.rpending = true
 		}
-		var n uint32
-		err := windows.GetOverlappedResult(s.handle, &s.rov, &n, false)
-		if errors.Is(err, windows.ERROR_IO_INCOMPLETE) {
+		// Modified for cog: a read still pending is told by its status, as GetOverlappedResult tells it
+		// itself, in place of its ERROR_IO_INCOMPLETE, which allocates.
+		if atomic.LoadUintptr(&s.rov.Internal) == uintptr(windows.STATUS_PENDING) {
 			return true
 		}
+		var n uint32
+		err := windows.GetOverlappedResult(s.handle, &s.rov, &n, false)
 		s.rpending = false
 		if err != nil {
 			s.inputLost = true

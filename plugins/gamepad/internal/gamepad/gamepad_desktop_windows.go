@@ -645,15 +645,15 @@ func (g *nativeGamepadDesktop) update(gamepads *gamepads) (err error) {
 		return nil
 	}
 
-	var state _XINPUT_STATE
-	if err := _XInputGetState(uint32(g.xinputIndex), &state); err != nil {
+	// Modified for cog: the state is read in place, rather than into a local, which would be on the
+	// stack now that LazyProc's Call is gone: a test's XInputGetState is Go code, and may move the stack.
+	if err := _XInputGetState(uint32(g.xinputIndex), &g.xinputState); err != nil {
 		if !errors.Is(err, windows.ERROR_DEVICE_NOT_CONNECTED) {
 			return err
 		}
 		disconnected = true
 		return nil
 	}
-	g.xinputState = state
 
 	g.rumble.update()
 	return nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"structs"
 	"sync/atomic"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -64,8 +65,9 @@ func (w *hiddenWindow) takeMessages() error {
 	}
 	for {
 		// PeekMessageW answers messages posted, and hands those sent, as
-		// WM_DEVICECHANGE is, to the procedure by itself.
-		r, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&w.message)), uintptr(w.handle), 0, 0, _PM_REMOVE)
+		// WM_DEVICECHANGE is, to the procedure by itself. The call of a LazyProc
+		// allocates, so it is made by address.
+		r, _, _ := syscall.SyscallN(procPeekMessageW.Addr(), uintptr(unsafe.Pointer(&w.message)), uintptr(w.handle), 0, 0, _PM_REMOVE)
 		if r == 0 {
 			return nil
 		}

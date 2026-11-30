@@ -14,20 +14,13 @@ import (
 func TestGamepadFailingToReadIsDropped(t *testing.T) {
 	// A pipe with nothing written has no event pending, and a directory cannot be
 	// read.
-	var pipe [2]int
-	if err := unix.Pipe2(pipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = unix.Close(pipe[0])
-		_ = unix.Close(pipe[1])
-	})
+	_, pipe := openPipe(t)
 	directory, err := unix.Open(t.TempDir(), unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	list := gamepads{native: &nativeGamepadsImpl{}}
-	healthy := &nativeGamepadImpl{fdPlus1: pipe[0] + 1}
+	healthy := &nativeGamepadImpl{fdPlus1: pipe + 1}
 	failing := &nativeGamepadImpl{fdPlus1: directory + 1}
 	list.add("", "").native = failing
 	list.add("", "").native = healthy
