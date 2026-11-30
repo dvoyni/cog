@@ -181,15 +181,8 @@ func TestASteadyFrameOfEntriesOfANarrowedListAllocatesNothingOnceWarm(t *testing
 		recording.record(narrowedList.Narrowed(canvas.NarrowOptions{Clip: m.Rect{X: -90, Y: -90, Width: 180, Height: 180}}), assets, frame)
 		list.NextEntry()
 	})
-	for range gateWarmFrameCount {
-		h.Step()
-	}
 
-	allocations := testing.AllocsPerRun(gateMeasuredFrameCount, h.Step)
-
-	if allocations != 0 && !raceEnabled {
-		t.Errorf("a warm frame of a narrowed list's entries allocated %v times, want none", allocations)
-	}
+	expectNoWarmAllocations(t, h)
 }
 
 func TestATextFieldsQueriesOfALayoutAllocateNothingInASteadyFrame(t *testing.T) {
@@ -210,19 +203,15 @@ func TestATextFieldsQueriesOfALayoutAllocateNothingInASteadyFrame(t *testing.T) 
 			layout.IsWordStart(cluster)
 			layout.IsWordEnd(cluster)
 			layout.ClusterAt(layout.ClusterPosition(cluster).Add(m.Vec2{X: 100}))
+			layout.ClusterUnder(layout.ClusterPosition(cluster))
 		}
 		rects = layout.SelectionRects(0, clusterCount, rects[:0])
 		rectCount = len(rects)
 	}})
-	for range gateWarmFrameCount {
-		h.Step()
-	}
-	allocations := testing.AllocsPerRun(gateMeasuredFrameCount, h.Step)
+
+	expectNoWarmAllocations(t, h)
 
 	if clusterCount != 49 || rectCount < 2 {
 		t.Fatalf("the frames asked of a run of %d clusters whose selection took %d rects, want 49 and a rect a line", clusterCount, rectCount)
-	}
-	if allocations != 0 && !raceEnabled {
-		t.Errorf("a warm frame allocated %v times, want none", allocations)
 	}
 }

@@ -3,6 +3,7 @@ package canvas
 import (
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -47,6 +48,26 @@ func TestRunsAlikeButForASpansLanguageAreLaidOutApart(t *testing.T) {
 	if count := len(library.layouts.layouts); count != 2 {
 		t.Errorf("the runs are laid out as %d layouts, want 2: one a language of the span", count)
 	}
+}
+
+func TestASpansLanguageIsKeptApartFromTheScratchTheNextRunIsEncodedInto(t *testing.T) {
+	// One shaper lays out i in a span in ja, which Noto Sans JP draws narrower,
+	// then in one in ko, which JetBrains Mono draws, the second's language
+	// written where the first's was. What the set keeps of both is moved as it
+	// grows, by the letters after, and the languages must still be told apart.
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
+	shaper := new(textShaper)
+	library.shapers = sync.Pool{New: func() any { return shaper }}
+	set := writer.MakeFontSet(font.SetDescriptor{Languages: []font.LanguageFonts{{Languages: []string{"ja"}, Fonts: []font.Font{{Path: "notosansjp.ttf"}}}}})
+	japanese := library.Layout(Text{Spans: []Span{{Text: "i", Language: "ja"}}, Font: set, Size: 10}).LineWidth(0)
+	if japanese == builtInAdvance*10 {
+		t.Fatal("Noto Sans JP's i is as wide as JetBrains Mono's, so the widths tell no font from the other")
+	}
+	library.Layout(Text{Spans: []Span{{Text: "i", Language: "ko"}}, Font: set, Size: 10})
+	library.Layout(Text{String: "abcdefghjklmnopqrstuvwxyz", Font: set, Size: 10})
+
+	expectLineWidths(t, "i in ko", library.Layout(Text{String: "i", Font: set, Size: 10, Language: "ko"}), builtInAdvance*10)
+	expectLineWidths(t, "i in ja", library.Layout(Text{String: "i", Font: set, Size: 10, Language: "ja"}), japanese)
 }
 
 func TestACharacterNoFontHasInASpansLanguageIsReportedInThatLanguage(t *testing.T) {
