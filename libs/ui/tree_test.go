@@ -45,7 +45,8 @@ type drawingNote struct {
 	params  any
 }
 
-type material struct{}
+// material is told apart from others by its name, the zero one having none.
+type material struct{ name string }
 
 type tree = ui.Tree[gameID, measurer, drawer, material]
 

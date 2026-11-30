@@ -20,7 +20,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 	return testPlugin{name: "overlapping", init: func(configurator *kernel.Configurator) {
 		measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, tree tree) kernel.NoResult {
 			for range 200 {
-				tree.Measure(tree.Horizontal(declarePanel(tree, red, 10, 10), tree.Label(ui.TextParams{Text: sentence, WordWrapping: true})), m.Vec2{X: 100, Y: 100})
+				tree.Measure(tree.Horizontal(declarePanel(tree, red, 10, 10), tree.Image(ui.SpriteParams{Image: wideImage}), tree.Label(ui.TextParams{Text: sentence, WordWrapping: true})), m.Vec2{X: 100, Y: 100})
 			}
 			return kernel.NoResult{}
 		})
@@ -59,7 +59,7 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			// Its width changes, so it is laid out anew while the last is drawn.
 			width := 60 + float32(updateCount.Add(1)%40)
 			list.Children(tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(width))
-			tree.Add(int32(declarer), list)
+			tree.Add(int32(declarer), list, tree.Image(ui.SpriteParams{Image: wideImage, Fit: ui.SpriteContain}))
 		})
 	}
 	read := func(interactions interactions) {
@@ -71,7 +71,7 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 	h := canvastest.NewHarness(t)
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
-	h.Spawn(nil, nil, ui.NewPlugin[gameID](), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
+	h.Spawn(nil, nil, ui.NewPlugin[gameID](), makePicturePlugin(t), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
 	h.OpenWindow(windowSize)
 
 	for range 60 {
@@ -87,7 +87,7 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			drawnCount += len(shapesOf(camera))
 		}
 	}
-	if drawnCount == 0 || drawnCount%244 != 0 {
-		t.Errorf("the frames drew %d panels and labels, want all 244 of a layout or none", drawnCount)
+	if drawnCount == 0 || drawnCount%248 != 0 {
+		t.Errorf("the frames drew %d panels, labels and pictures, want all 248 of a layout or none", drawnCount)
 	}
 }

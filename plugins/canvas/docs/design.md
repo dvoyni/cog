@@ -252,7 +252,7 @@ author** testing canvas or a plugin on it.
   | Parameter | Locks | Carries |
   |---|---|---|
   | `CommandList` | canvas's state, `FontLibrary`, and through an `Inventory` it holds render's asset table, `gfx.Device` and `platform.FS`, all read | its task's command list: every `Draw…` call and `SetCamera` |
-  | `Assets` | the same reads, and through a `render.Frame` it holds render's frame state, read | `MakeMaterial` and the material setters, `Preload`, `Unload`, `ImageSize`, `ImageSlice`, `RequestInspection`, `ReadInspection` and `ReloadChanged` |
+  | `Assets` | the same reads, and through a `render.Frame` it holds render's frame state, read | `MakeMaterial` and the material setters, `Preload`, `Unload`, `ImageSize`, `ImageSlice`, `ImagePivot`, `RequestInspection`, `ReadInspection` and `ReloadChanged` |
 
   A command list takes render's locks because an image's or a mesh file's first draw loads it. A recording task that also needs `Assets`, such as for `ImageSize`, declares both; the two take the same reads.
 - **Every lock is a read,** so recording tasks run together; canvas's state is synchronized within, as render's is. The exceptions:
@@ -375,6 +375,7 @@ func drawUnits(k *kernel.Kernel, e canvas.FrameEvent, list canvas.CommandList, g
   - Zero is the centre. The named pivots are `PivotCenter`, `PivotTopLeft`, `PivotTop`, `PivotBottom`, `PivotBottomLeft` and `PivotBottomRight`.
   - It is measured in the image's own space, x right and y down as its rows run, so it does not wait on the camera's axis.
   - A sheet has one, measured within each frame. Per-frame pivots come with sidecar formats, later.
+  - **`Assets.ImagePivot(image)`** answers it, from the image's options alone, for a caller that places any image by a rectangle, as ui does ([ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018)).
 - **No entry has an origin of its own.** An entry turning about another point composes a translation into its transform.
 - **A converter's output bounds place it.** Size and pivot are measured on the converter's input. The region drawn is its output, at the bounds `Convert` answers within the input: a trim's keep the frame's coordinates, and a grown image's begin above and left of 0, 0.
   - A trimmed sprite stays where it was.

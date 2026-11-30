@@ -48,7 +48,7 @@ type TextParams struct {
 	Filter canvas.Filter
 	// Profile is drawn under the text: an outline, halo, glow or shadow, such as
 	// canvas.Outline(2, black), its distances in the font's field texels. The zero one
-	// draws nothing.
+	// draws nothing. It is the argument of the element's TextMaterial.
 	Profile canvas.Profile
 }
 
@@ -61,6 +61,10 @@ type TextParams struct {
 // A label set narrower than that all the same draws past its box from where its line
 // starts, or where it wraps, breaks within its words. It sits on its first line's
 // baseline.
+//
+// It is drawn with the element's TextMaterial, canvas's own where none is set, which is
+// given the Profile. With one that takes an argument of another type, or none, the label
+// is not drawn, reported by canvas as ReportKindArgumentRefused.
 func Text(params TextParams) (Visual[TextParams], TextParams) {
 	return textVisual{}, params
 }
@@ -113,9 +117,8 @@ func (textVisual) Draw(list canvas.CommandList, element DrawnElement, params Tex
 	if params.Size < 0 {
 		return
 	}
-	// With no Material it is drawn by canvas's own: the TextMaterial the element
-	// inherits goes here.
 	text := makeTextAtWidth(params, element.MeasuredWidth)
+	text.Material = element.TextMaterial
 	text.Pivot = leftPivot
 	if !params.WordWrapping {
 		text.WrapWidth, text.Pivot = placeUnwrapped(text, element)

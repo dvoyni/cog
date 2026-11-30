@@ -28,7 +28,7 @@ func (p configuredPlugin) Init(configurator *kernel.Configurator, _ any) error {
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "states", "labels"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels"} {
 		t.Run(screen, func(t *testing.T) {
 			h := uitest.NewHarness[plugin.ElementID](t)
 			h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})

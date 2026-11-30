@@ -353,6 +353,8 @@ func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M
 			VisualStates:  declared.visualStates,
 			Measurer:      measurer,
 			MeasuredWidth: declared.measuredWidth(),
+			Material:      declared.material,
+			TextMaterial:  declared.textMaterial,
 		}
 		if drawing, ok := place(element); ok {
 			declared.visual.draw(drawing, element)

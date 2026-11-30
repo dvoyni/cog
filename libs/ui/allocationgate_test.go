@@ -93,7 +93,10 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(32).Width(10).Height(10),
 		tree.NewElement().ID(33).Width(10).Height(10),
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
-	tree.Add(1003, declareGateVisuals(tree), declareGateStates(tree))
+	tree.Add(1003,
+		declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}),
+		declareGateStates(tree),
+	)
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
 }

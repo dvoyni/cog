@@ -102,6 +102,9 @@
 // AspectRatio the caller's. Measure answers an element's size with all that
 // counted, before it is added anywhere.
 //
+// Material says what pictures and fills are painted by in an element and everything
+// inside it, and TextMaterial what text is: the visuals are handed them as they draw.
+//
 // An element is in its parent's visual states, as State changes them, but a floating
 // one in none of its anchor's, and StateParams gives its visual another set of params
 // for a state, the highest state deciding. No state changes a size.
@@ -114,6 +117,5 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring, laying out and drawing an unchanged screen allocates nothing.
 //
-// So far there is no input, and a visual is given no material: the rest of the design
-// is not built.
+// So far there is no input: the rest of the design is not built.
 package ui

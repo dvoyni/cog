@@ -63,20 +63,20 @@ func (frameVisual) DefaultSize(ui.Measurer, frameParams) m.Vec2 {
 // its place whatever the others.
 func (frameVisual) Draw(list canvas.CommandList, element ui.DrawnElement, params frameParams) {
 	box := element.ContentBox
-	list.DrawShape(canvas.Shape{Kind: canvas.Stroke, Rect: box, Width: params.thickness, Tint: params.color})
+	list.DrawShape(canvas.Shape{Kind: canvas.Stroke, Rect: box, Width: params.thickness, Tint: params.color, Material: element.Material})
 	for index, colored := range coloredStates {
 		if element.VisualStates&colored.state == 0 {
 			continue
 		}
 		bar := m.Rect{X: box.X + barMargin + barPitch*float32(index), Y: box.Y + barMargin, Width: barWidth, Height: barHeight}
-		list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: bar, Tint: params.color})
+		list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: bar, Tint: params.color, Material: element.Material})
 	}
 }
 
 // declareStates declares a row of cards each in one state but the first, a row of cards
 // each in the states of the one before it and the next state too, and a row of cards in
 // two states they inherit from it, changed by some of them.
-func declareStates(tree ui.Tree[ElementID]) {
+func declareStates(tree ui.Tree[ElementID], _ *demoMaterials) {
 	single := declareStatesRow(tree).Children(declareCard(tree))
 	rising := declareStatesRow(tree).Children(declareCard(tree))
 	var states ui.VisualStateFlags

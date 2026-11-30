@@ -15,5 +15,7 @@ import (
 // order of the calls. A clip of an entry's own cuts it further.
 type Visual[P any] = engine.Visual[Measurer, canvas.CommandList, canvas.Material, P]
 
-// DrawnElement is what a Visual's Draw is told of the element it draws.
+// DrawnElement is what a Visual's Draw is told of the element it draws. Material is the
+// one a visual gives its entries, and TextMaterial its text, the zero one of either being
+// canvas's default, and Measurer what it measures with, such as an image's size.
 type DrawnElement = engine.DrawnElement[Measurer, canvas.Material]

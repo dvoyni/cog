@@ -32,6 +32,31 @@ first.
 12. Run the command with `-screen nosuch`. It opens no window, prints that no screen is
     named `nosuch`, with the names there are, and ends.
 
+## Images
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen images`. A window
+   opens with five rows of pictures from its upper left corner.
+2. Look at the first row. It shows a yellow arrow to the right on a blue sky with a black
+   outline, eight times, each over a grey panel that shows evenly around it: small; twice
+   as large; squeezed into a square; whole inside a square, with grey above and below it;
+   filling a square with its left and right sides cut off; pointing left; turned a little
+   clockwise, its corners past the panel; and dark red.
+3. Look at the second row. Four dice show one pip to four, with sharp texels. A fifth
+   shows four pips with blurred edges.
+4. Look at the third row. It shows panels with rounded corners: one that is corners alone;
+   a wide one; one as wide whose corners are twice as large; an olive one around a green
+   box, the same distance from it on every side; and one with nothing in its middle, which
+   shows a blue box.
+5. Look at the fourth row. It shows frames with a yellow stud in each corner, slanted
+   stripes along each side and blue dots on paper in the middle: one that is four studs
+   alone; a wide one; one whose studs, stripes and dots are twice as large; and one with
+   nothing in its middle. The stripes run on along each side with no seam between tiles.
+6. Look at the fifth row. An arrow, a panel, a frame and a square are all shades of grey,
+   and a second arrow after them is in colour.
+7. Make the window half as wide. The pictures keep their sizes, and those that stick out
+   of the window are cut off at its edge.
+8. Close the window. The command ends by itself within a second, having logged no error.
+
 ## States
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen states`. The window

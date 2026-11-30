@@ -763,6 +763,26 @@ func (element Element[I, M, D, T]) Layer(offset int32) Element[I, M, D, T] {
 	return element
 }
 
+// Material sets what pictures and fills are painted by in the element and everything
+// inside it, but for what sets one of its own: the tree hands it to the visuals, and
+// knows nothing of it. The zero T set on an element takes back one set around it. A
+// floating element takes its anchor's, as any child its parent's.
+func (element Element[I, M, D, T]) Material(material T) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	declared.material = material
+	declared.setsMaterial = true
+	return element
+}
+
+// TextMaterial sets what text is painted by in the element and everything inside it,
+// as Material does what pictures and fills are.
+func (element Element[I, M, D, T]) TextMaterial(material T) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	declared.textMaterial = material
+	declared.setsTextMaterial = true
+	return element
+}
+
 // IgnoreClip frees the element of the clips of the elements around it: it is
 // cut to the screen alone, wherever it sticks out of them. What is inside it is
 // cut to it again.

@@ -349,6 +349,7 @@ func (random *randomTree) declareElement(depth int) element {
 	random.setSpacing(declared, index)
 	random.setAlignments(declared, index)
 	random.setWeights(declared, index)
+	random.setMaterials(declared)
 	random.setStates(declared, index)
 	if !random.isLoose {
 		random.setSizes(declared, index)
@@ -640,6 +641,16 @@ func (random *randomTree) setSizes(declared element, index int) {
 	}
 	if random.drawChance(20) {
 		declared.AspectRatio(random.random.Float32() * 4)
+	}
+}
+
+// setMaterials sets the materials of declared, some of the time.
+func (random *randomTree) setMaterials(declared element) {
+	setMaterials := [...]func(element, material) element{element.Material, element.TextMaterial}
+	for _, setMaterial := range setMaterials {
+		if random.drawChance(10) {
+			setMaterial(declared, material{name: random.makeText()})
+		}
 	}
 }
 

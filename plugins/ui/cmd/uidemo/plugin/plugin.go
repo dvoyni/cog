@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -34,13 +35,14 @@ func NewPlugin() *Plugin { return &Plugin{} }
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
-// Dependencies names platform and input, whose tasks the plugin schedules, and ui,
-// whose Tree it takes.
+// Dependencies names platform and input, whose tasks the plugin schedules, canvas, whose
+// Assets it makes its materials through, and ui, whose Tree it takes.
 func (*Plugin) Dependencies() []kernel.PluginName {
-	return []kernel.PluginName{platform.PluginName, input.PluginName, ui.PluginName}
+	return []kernel.PluginName{platform.PluginName, input.PluginName, canvas.PluginName, ui.PluginName}
 }
 
-// Init installs the screen shown and Handlers, and subscribes to
+// Init installs the screen shown, the demo's materials and Handlers, mounts its pictures
+// and shaders, and subscribes to
 // metronome.UpdateEvent, ordered before ui's handler of it, ui.DeclareEvent,
 // platform.CloseRequestedEvent and platform.WindowClosedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
@@ -50,11 +52,22 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return fmt.Errorf("uidemo: no screen is named %q: there are %v", demoConfig.Screen, listScreenNames())
 	}
 	configurator.InitResource(&shown)
+	configurator.InitResource(&demoMaterials{})
+	shaders, err := makeShaderFS()
+	if err != nil {
+		return err
+	}
+	configurator.BindSocket(platform.ReadMountSocket{FS: shaders})
+	pictures, err := makePictures()
+	if err != nil {
+		return err
+	}
+	configurator.BindSocket(platform.ReadMountSocket{FS: pictures})
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
-	declareTask := configurator.RegisterTask2(declare)
+	declareTask := configurator.RegisterTask4(declare)
 	closeWindowTask := configurator.RegisterTask1(closeWindow)
 	supervisor := demoConfig.Supervisor
 	handlers := Handlers{

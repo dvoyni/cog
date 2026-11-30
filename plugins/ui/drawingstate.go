@@ -48,7 +48,7 @@ func (s *drawingState[ID]) settleLayers(reporter reporter) {
 }
 
 // draw sets the trees' cameras on list, and records into it what each tree shows,
-// the trees in their order.
+// the trees in their order, the visuals measuring with measurer.
 func (s *drawingState[ID]) draw(list canvas.CommandList, measurer Measurer) {
 	for index := range s.cameras {
 		if drawn := &s.cameras[index]; !drawn.isUnused {

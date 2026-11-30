@@ -37,8 +37,9 @@ func declareGateLabels(tree tree) element {
 }
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
-// layout, on layers, floating and cut, labels, a game's own visual, panels and labels in
-// states, and an element measured before it is added.
+// layout, on layers, floating and cut, pictures of every kind under a material, labels, a
+// game's own visual, panels and labels in states, and an element measured before it is
+// added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -56,6 +57,15 @@ func declareGateScreen(tree tree) {
 	tree.Add(0, tree.Vertical(
 		ui.WithFloating(header, declarePanel(tree, blue, 30, 10).Layer(3)),
 		list,
+		tree.Horizontal(
+			tree.Image(ui.SpriteParams{Image: wideSheet, Frame: 1, Fit: ui.SpriteContain, Rotation: 1}),
+			tree.Image(ui.SpriteParams{Image: wideImage, Fit: ui.SpriteCover, FlipX: true}).Width(10).Height(10),
+			tree.Image9Sliced(ui.Sprite9SlicedParams{Image: panelImage}),
+			tree.Image9SliceTiled(ui.Sprite9SliceTiledParams{Images: frameImages}),
+			tree.Image(ui.SpriteParams{Image: wideImage}).State(ui.VisualStateFlagHovered, 0).
+				StateParams(ui.VisualStateFlagHovered, ui.SpriteParams{Image: wideSheet, Fit: ui.SpriteContain}),
+			tree.Label(ui.TextParams{Text: "painted"}),
+		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
 }
@@ -67,6 +77,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	var rect m.Rect
 	h.Spawn(nil, nil, nil,
+		makePicturePlugin(t),
 		makeDeclaringPlugin(
 			declareGateScreen,
 			func(tree tree) {

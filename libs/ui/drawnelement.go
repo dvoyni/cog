@@ -24,4 +24,9 @@ type DrawnElement[M, T any] struct {
 	// been: ContentBox's, up to a thousandth of a pixel over it. What wraps draws at
 	// it, so that the lines drawn are those measured.
 	MeasuredWidth float32
+	// Material is what pictures and fills are painted by, and TextMaterial text: each
+	// the one Element.Material or Element.TextMaterial set on the element, or else on
+	// the nearest around it, the zero T where none did.
+	Material     T
+	TextMaterial T
 }

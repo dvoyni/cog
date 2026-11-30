@@ -65,7 +65,7 @@ importing [kernel](../../kernel), [metronome](../metronome),
   after its `Ready` and joins them into the out dependency it returns.
 - Two **task parameters**: **`CommandList`**, each task's own, records entries
   and sets cameras, and **`Assets`** reaches materials, preloads, unloads,
-  image sizes and slice insets, hot reload and inspections. Two **resources**:
+  image sizes, slice insets and pivots, hot reload and inspections. Two **resources**:
   **`FontLibrary`**, whose writing side `ElevateFontLibrary` answers, holds
   the font sets and lays text out, and **`Targets`** each target as it was
   last drawn.

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -20,9 +21,11 @@ func declareOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEv
 	return event, ex.Join(in, ex.Schedule(declareTask, kernel.NoArg{}, event.Ready).Handle())
 }
 
-// declare declares the screen shown.
-func declare(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen]) kernel.NoResult {
-	shown.Get().declare(tree)
+// declare declares the screen shown, making the demo's materials the first time.
+func declare(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], materialsHandle kernel.Write[*demoMaterials], assets canvas.Assets) kernel.NoResult {
+	materials := materialsHandle.Get()
+	materials.makeOnce(assets)
+	shown.Get().declare(tree, materials)
 	return kernel.NoResult{}
 }
 

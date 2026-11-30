@@ -175,6 +175,35 @@ func TestImageSizeAnswersAnImagesSizeFromItsHeaderBeforeAnyDrawAndFalseForAMissi
 	}
 }
 
+func TestImagePivotAnswersAnImagesPivotReadingNoFile(t *testing.T) {
+	// The file is not there, and that is not reported: a pivot is the image's
+	// own.
+	h := canvastest.NewHarness(t)
+	torch := canvas.Pivot{Fraction: m.Vec2{Y: 0.5}, Texels: m.Vec2{Y: -3}}
+	images := []canvas.Image{
+		canvas.ImageFromFile("pivoted.png", canvas.ImageOptions{Pivot: torch}),
+		canvas.ImageFromFile("pivoted.png"),
+		{},
+	}
+	var answers []canvas.Pivot
+	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
+		if frameIndex > 0 {
+			return
+		}
+		for _, image := range images {
+			answers = append(answers, assets.ImagePivot(image))
+		}
+	}}
+	h.Spawn(nil, nil, tool)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	h.Step()
+
+	if want := []canvas.Pivot{torch, canvas.PivotCenter, canvas.PivotCenter}; !slices.Equal(answers, want) {
+		t.Errorf("ImagePivot answered %+v, want %+v: each image's pivot, the centre for an image given none and the white texel", answers, want)
+	}
+}
+
 func TestImageSliceAnswersAnImagesInsetsReadingNoFileANegativeOneZero(t *testing.T) {
 	// None of these files is there, and none is reported: insets are the
 	// image's own. Insets of 10 and 6, which meet past a frame of 12

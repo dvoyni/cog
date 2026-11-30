@@ -9,9 +9,9 @@ through [canvas](../canvas). The layout engine under it is
 harness also imports [input](../input), and its demo [gfx](../gfx) and
 [gogpu](../gogpu).
 
-Status: being built. Colour panels, labels, and a game's own visuals, are declared, laid
-out and drawn, with other params for a state. Images, input, scrolling, focus, text
-fields and inspections are [designed](docs/design.md), not yet built.
+Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
+are declared, laid out and drawn, with other params for a state. Input, scrolling, focus,
+text fields and inspections are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -24,6 +24,9 @@ fields and inspections are [designed](docs/design.md), not yet built.
 - **No camera to set up.** ui's default camera shows the main window, keeps canvas's
   default camera for the game's own layers, and is drawn after every other. A tree
   can be given another camera, into part of a window or a texture.
+- **Pictures.** Images fitted into their box, turned, mirrored and tinted, and
+  nine-slices of one picture or of nine, sized by their art.
+- **Materials over a subtree.** One set on a root paints everything inside it.
 - **Labels** with all of canvas's text: wrapped at any width, marked up or of spans, with
   icons, languages, font sets and outlines.
 - **Your own IDs,** of any comparable type, and your own visuals, with typed params
@@ -45,16 +48,21 @@ fields and inspections are [designed](docs/design.md), not yet built.
   out dependency it returns.
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
   `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Visual`,
-  `ColorPanel` and `Label`; `Add`, `SetCamera` and `Measure`.
+  `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
+  `SetCamera` and `Measure`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
   **`Alignment`** and **`Layout`** what those of the names take, and
   **`WithFloating`** what hangs one element on another.
-- **`Visual[P]`** is a visual of params of type `P`, measured with **`Measurer`** and
-  drawn into a `canvas.CommandList` narrowed to the element, told the
-  **`DrawnElement`**, its visual states in it. **`VisualStateFlags`** are the states, for
-  an element's `State` and `StateParams`. **`Color`** answers the colour panel's, with its
-  **`ColorParams`**, and **`Text`** a label's, with its **`TextParams`**. `Measurer`'s
-  `LayOutText` lays text out.
+- **`Visual[P]`** is a visual of params of type `P`, measured with **`Measurer`**, which
+  answers an image's size, slice insets and pivot, and lays text out by `LayOutText`, and
+  drawn into a `canvas.CommandList` narrowed to the element, told the **`DrawnElement`**,
+  its visual states and its materials in it. **`VisualStateFlags`** are the states, for an
+  element's `State` and `StateParams`.
+- **`Sprite`**, **`Sprite9Sliced`**, **`Sprite9SliceTiled`**, **`Color`** and **`Text`**
+  answer the visuals of an image, a nine-slice, a tiled nine-slice, a colour panel and a
+  label, with their **`SpriteParams`** (and its **`SpriteFit`**),
+  **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
+  and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what there is to know of the interface last
   laid out: `Rect`.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
@@ -68,9 +76,10 @@ fields and inspections are [designed](docs/design.md), not yet built.
   around; `Interactions[ID]`, written only by ui's own layout; and a private state of
   what is being declared, which every task with a `Tree` locks for read.
 - **Resources it reads from other plugins:** `platform.WindowManager`, for read, for
-  a window's size and scale; `canvas.FontLibrary`, for read, to measure text with; and
+  a window's size and scale; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
-  into. A task with a `Tree` locks these too, for read.
+  into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
+  locks these too, for read.
 - **Task parameters it offers:** `Tree[ID]`.
 - **Tasks it offers:** none, so it has no `Tasks` resource.
 - **Events it publishes:** `ReactEvent` and then `DeclareEvent`, inside its handler of
