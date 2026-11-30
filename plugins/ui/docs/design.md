@@ -42,7 +42,9 @@ and tells the game what is pressed and clicked, from
 what is dragged and double-clicked, with the cursor's shape, from
 [ui: drag, lost holds, double-click and the cursor's shape](https://github.com/dvoyni/cog/issues/1023),
 and moves focus by gamepad, from
-[ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029):
+[ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029), and tells what
+to show a tooltip of, from
+[ui: the hover tracker and tooltips](https://github.com/dvoyni/cog/issues/1024):
 of its resources, calls and `Config` fields it has those named in its README;
 the rest is designed, not yet built. Decided on the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
@@ -457,7 +459,7 @@ Settled after a review of the design, before
 - **Double-click** is reported for every element, within `Config.DoubleClickTime`, the second press no further than `Config.DragThreshold` from the first. The time is from press to press, in the same window and by the same button, and any other press between, over nothing included, makes the click after it a first one, as a double click does.
 - **Cursor.** `Cursor(shape)` is inherited by children, a floating element's included. ui sets the held element's shape, or else the hovered one's, and restores what the game had asked for. Only the text field declares one by default. The hovered one is the topmost element under the pointer, with an ID or not and disabled or not, in the trees just laid out. While an element holds a button, the shape is its alone, the last it had where it is gone, so one with none shows what the game asked for. What the game asks for meanwhile is what is restored, but for the very shape ui shows, which it cannot tell from its own. The shapes are the library's own, each platform's of its name.
 - **Button.** `tree.Button(id, children...)` is a vertical that centres its children and stretches them across, disabled through `State`.
-- **Tooltips.** `HoverTracker` stays as in v1, held by the game and fed the interactions and the time passed. A tooltip is `WithFloating`, `IgnoreHitTest` and `StayOnScreen`.
+- **Tooltips.** `HoverTracker[ID]` stays as in v1, held by the game and fed the interactions and the time passed. It is the plugin's, as it reads `Interactions`. Fed in `ui.ReactEvent`, it does not trail the pointer by a frame as v1's did. Its `Dwell` and the time passed are durations. A tooltip is `WithFloating`, `IgnoreHitTest` and `StayOnScreen`.
 
 ### Interactions
 

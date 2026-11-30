@@ -23,16 +23,18 @@ func declareOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEv
 	return event, ex.Join(in, ex.Schedule(declareTask, kernel.NoArg{}, event.Ready).Handle())
 }
 
-// reactOnEvent is Handlers.React: after Ready, it schedules reactTask, and returns its
-// job joined with in.
-func reactOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent, reactTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (ui.ReactEvent, kernel.JobHandle) {
-	return event, ex.Join(in, ex.Schedule(reactTask, kernel.NoArg{}, event.Ready).Handle())
+// reactOnEvent is Handlers.React: after Ready, it schedules reactTask with the beat, and
+// returns its job joined with in.
+func reactOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent, reactTask *kernel.Task[metronome.Beat, kernel.NoResult]) (ui.ReactEvent, kernel.JobHandle) {
+	return event, ex.Join(in, ex.Schedule(reactTask, event.Beat, event.Ready).Handle())
 }
 
-// react notes what the player did on the screen shown.
-func react(_ *kernel.Kernel, _ kernel.NoArg, shown kernel.Read[*screen], interactions kernel.Read[ui.Interactions[ElementID]], state kernel.Write[*demoState]) kernel.NoResult {
+// react notes the time passed, which beat tells, and what the player did on the screen shown.
+func react(_ *kernel.Kernel, beat metronome.Beat, shown kernel.Read[*screen], interactions kernel.Read[ui.Interactions[ElementID]], stateHandle kernel.Write[*demoState]) kernel.NoResult {
+	state := stateHandle.Get()
+	state.timePassed = beat.Delta + beat.Lost
 	if react := shown.Get().react; react != nil {
-		react(state.Get(), interactions.Get())
+		react(state, interactions.Get())
 	}
 	return kernel.NoResult{}
 }

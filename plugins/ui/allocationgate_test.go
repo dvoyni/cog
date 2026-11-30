@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
@@ -99,6 +100,12 @@ func declareGateScreen(tree tree) {
 	tree.Focus(gateButtonID)
 }
 
+// declareGateTooltip declares a tooltip that says text.
+func declareGateTooltip(tree tree, text string) element {
+	return tree.Vertical(tree.Label(ui.TextParams{Text: text, WordWrapping: true})).MaxWidth(60).
+		IgnoreHitTest().StayOnScreen().Layer(2)
+}
+
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h := uitest.NewHarness[gameID](t)
 	h.RecordNothing()
@@ -106,6 +113,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
 	var rect m.Rect
+	var tracker ui.HoverTracker[gameID]
+	var tooltipCount, fallbackCount int
 	var clickCount, dragCount, arrivalCount, interactionCount, focusCount int
 	var isTaken bool
 	var scrollPosition m.Vec2
@@ -123,6 +132,18 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				tree.Add(9, declarePanel(tree, green, 10, 10))
 				tree.Focus(gateButtonID)
 			},
+			func(tree tree) {
+				anchor := declarePanel(tree, red, 10, 10)
+				if tracker.Hovered(gateButtonID) {
+					tooltipCount++
+					ui.WithFloating(anchor, declareGateTooltip(tree, sentence).TopRel(1).AlignX(ui.AlignCenter))
+				}
+				tree.Add(0, anchor)
+				if text, position := tracker.FallbackTooltip(); text != "" {
+					fallbackCount++
+					tree.Add(0, declareGateTooltip(tree, text).Left(position.X).Top(position.Y))
+				}
+			},
 		),
 		makeReadingPlugin(func(interactions interactions) {
 			rect, _ = interactions.Rect(139)
@@ -139,6 +160,13 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				arrivalCount++
 			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
+			// Every other update the pointer is off the button, on what the game draws itself.
+			fallback := "a sprite"
+			if _, isOnButton := interactions.Has(gateButtonID, ui.InteractionHover, ui.ButtonNone); isOnButton {
+				fallback = ""
+			}
+			tracker.SetFallbackTooltip(fallback, m.Vec2{X: 50, Y: 50})
+			tracker.Update(interactions, time.Millisecond)
 			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
 			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
 				focusCount++
@@ -178,11 +206,16 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	dragCount = 0
 	arrivalCount = 0
 	focusCount = 0
+	tooltipCount = 0
+	fallbackCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
 	if focusCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
+	}
+	if tooltipCount < gateMeasuredStepCount/2 || fallbackCount < gateMeasuredStepCount/2 {
+		t.Errorf("%d updates declared %d tooltips and %d of a fallback", gateMeasuredStepCount+1, tooltipCount, fallbackCount)
 	}
 	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || arrivalCount < gateMeasuredStepCount/2 || interactionCount == 0 || !isTaken {
 		t.Errorf("%d updates told of %d clicks, %d drags and %d arrivals, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, arrivalCount, isTaken)

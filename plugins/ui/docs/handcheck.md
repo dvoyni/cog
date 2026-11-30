@@ -228,6 +228,34 @@ add `-tags nofakecgo` to the command.
    line says `out`.
 10. Close the window. The command ends by itself within a second.
 
+## Tooltips
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen tooltips`. At the top left
+   is a row of blue tools, `pick`, `shovel` and `lamp` touching and, after a gap, `rope` and a
+   grey `anvil`. Under it a lighter box, the scene, fills the window, with a red square and a
+   yellow one that touch, and a green rectangle to their right.
+2. Move the pointer onto `lamp` and leave it there. After just over half a second a violet
+   tooltip of two lines or more is centred under it, over the scene. No tool moves.
+3. Move straight onto `shovel`. Its tooltip, as wide as its one line, shows at once, and the
+   other is gone. Move on to `pick`. Its tooltip starts at the window's left edge, wholly in
+   the window.
+4. Move down from `pick` onto its tooltip. The tooltip goes, the pointer being off `pick`.
+5. Move into the gap between `lamp` and `rope`, and then onto `rope`. Its tooltip shows only
+   after just over half a second.
+6. Move back into the gap, and sweep from there over `lamp`, `shovel` and `pick` and off the
+   window without stopping. No tooltip shows.
+7. Move in again straight onto `anvil`, and leave the pointer there. No tooltip shows.
+8. Move onto the red square and leave the pointer there. After just over half a second
+   `A red house.` shows below and right of the pointer. Move within the square. The tooltip
+   follows.
+9. Move straight onto the yellow square. Its tooltip shows at once. Move onto the bare scene.
+   It goes.
+10. Move over the green rectangle slowly without stopping. No tooltip shows until the pointer
+    has stopped for just over half a second.
+11. Leave the pointer on the green near the window's right edge, having dragged that edge to
+    just right of it. The tooltip is wholly in the window.
+12. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Scrolling
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen scrolling`. A dark window

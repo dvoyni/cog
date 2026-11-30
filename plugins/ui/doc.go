@@ -52,7 +52,8 @@
 //	if interactions.Get().Clicked(startID) {
 //
 // The element under the pointer is told of by InteractionIn, InteractionHover and
-// InteractionOut, and looks hovered. Element.Draggable has one dragged, told of from
+// InteractionOut, and looks hovered. A HoverTracker tells once the pointer has rested on one
+// for a while, for a tooltip that WithFloating hangs on it. Element.Draggable has one dragged, told of from
 // InteractionDragStart to InteractionDragEnd, or to InteractionCancel where the hold is
 // lost. Element.Cursor gives the cursor a shape over one.
 //
