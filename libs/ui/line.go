@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"slices"
+	"sort"
 )
 
 // line is what the children of a horizontal or vertical element are sized in
@@ -15,23 +16,28 @@ import (
 // a pixel too long.
 type line struct {
 	items []lineItem
-	// lostFractions is what roundSizes ranks the items in.
-	lostFractions []float64
+	// sortedLengths is what shrink sorts the items' sizes in, and roundSizes what
+	// rounding took off them.
+	sortedLengths []float64
+}
+
+// addItem adds an item, zero until it is filled, and answers it, good until the
+// next is added.
+func (line *line) addItem() *lineItem {
+	line.items = append(line.items, lineItem{})
+	return &line.items[len(line.items)-1]
 }
 
 // fit changes the items' sizes so that together they fill room, as far as
 // stretching and shrinking can, and makes them whole pixels where scale has
 // them whole.
 func (line *line) fit(room float64, scale pixelScale) {
-	var usedRoom float64
-	for _, item := range line.items {
-		usedRoom += item.size
-	}
+	usedRoom := line.sumSizes()
 	switch {
 	case usedRoom < room:
 		line.stretch(room - usedRoom)
 	case usedRoom > room:
-		line.shrink(usedRoom - room)
+		line.shrink(room)
 	}
 	line.roundSizes(scale)
 }
@@ -43,10 +49,7 @@ func (line *line) fit(room float64, scale pixelScale) {
 // a shortfall is taken from each by its room above its minimum.
 func (line *line) fitStrips(room, gap float64, scale pixelScale) {
 	room -= gap * float64(len(line.items)-1)
-	var usedRoom float64
-	for _, item := range line.items {
-		usedRoom += item.size
-	}
+	usedRoom := line.sumSizes()
 	switch {
 	case usedRoom < room:
 		for index := range line.items {
@@ -92,50 +95,62 @@ func (line *line) stretch(spareRoom float64) {
 	line.moveTowardsLimits(spareRoom)
 }
 
-// shrink takes shortfall from the items, the largest first until it matches the
-// next, and so on, none below its minimum. Weights split what is taken from
-// equal ones, and a weight of zero or less keeps an item out.
-func (line *line) shrink(shortfall float64) {
-	for shortfall > 0 {
-		var largestSize, nextSize float64
-		for _, item := range line.items {
-			switch {
-			case item.shrinkWeight <= 0 || item.size <= item.minimum:
-			case item.size > largestSize:
-				nextSize = largestSize
-				largestSize = item.size
-			case item.size < largestSize:
-				nextSize = max(nextSize, item.size)
-			}
+// shrink makes the items, too long together for room, fill it as far as their
+// minimums let them: the largest come down until they match the next, and so on.
+// Weights split what is taken from equal ones, and a weight of zero or less keeps
+// an item out.
+func (line *line) shrink(room float64) {
+	// ceilings are the sizes the items come down to one after another, the lowest
+	// first. Under zero, in front of them, each is at its minimum.
+	line.sortedLengths = append(line.sortedLengths[:0], 0)
+	for index := range line.items {
+		item := &line.items[index]
+		if item.canShrink() {
+			line.sortedLengths = append(line.sortedLengths, item.size)
 		}
-		if largestSize == 0 {
-			return
-		}
-		// excess is what the largest give in coming down to the next size, or
-		// to their minimums.
-		var excess float64
-		for index := range line.items {
-			item := &line.items[index]
-			item.weight = 0
-			if item.shrinkWeight > 0 && item.size > item.minimum && item.size == largestSize {
-				item.weight = item.shrinkWeight
-				item.limit = max(nextSize, item.minimum)
-				excess += item.size - item.limit
-			}
-		}
-		if shortfall < excess {
-			line.moveTowardsLimits(shortfall)
-			return
-		}
-		// All of it is taken. Setting the sizes, rather than sharing excess out,
-		// leaves the equal ones exactly equal.
-		for index := range line.items {
-			if item := &line.items[index]; item.weight > 0 {
-				item.size = item.limit
-			}
-		}
-		shortfall -= excess
 	}
+	ceilings := line.sortedLengths
+	slices.Sort(ceilings)
+	// ceilingIndex is that of the lowest under which they are no shorter than room.
+	// Under the last they are as they were.
+	ceilingIndex := sort.Search(len(ceilings)-1, func(index int) bool { return line.sumSizesUnder(ceilings[index]) >= room })
+	ceiling := ceilings[ceilingIndex]
+	for index := range line.items {
+		item := &line.items[index]
+		item.size = item.sizeUnder(ceiling)
+	}
+	if ceilingIndex == 0 {
+		return
+	}
+	// Those held to the ceiling share what is still to be taken.
+	for index := range line.items {
+		item := &line.items[index]
+		item.weight = 0
+		if item.canShrink() && item.size == ceiling {
+			item.weight = item.shrinkWeight
+			item.limit = max(ceilings[ceilingIndex-1], item.minimum)
+		}
+	}
+	line.moveTowardsLimits(line.sumSizes() - room)
+}
+
+// sumSizes answers how long the items are together.
+func (line *line) sumSizes() float64 {
+	var sum float64
+	for index := range line.items {
+		sum += line.items[index].size
+	}
+	return sum
+}
+
+// sumSizesUnder answers how long the items are together where each is held to
+// ceiling, as far as it can shrink.
+func (line *line) sumSizesUnder(ceiling float64) float64 {
+	var sum float64
+	for index := range line.items {
+		sum += line.items[index].sizeUnder(ceiling)
+	}
+	return sum
 }
 
 // moveTowardsLimits splits amount among the items by their weights, each moving
@@ -144,8 +159,8 @@ func (line *line) shrink(shortfall float64) {
 func (line *line) moveTowardsLimits(amount float64) {
 	for {
 		var totalWeight float64
-		for _, item := range line.items {
-			if item.canMove() {
+		for index := range line.items {
+			if item := &line.items[index]; item.canMove() {
 				totalWeight += item.weight
 			}
 		}
@@ -198,14 +213,14 @@ func (line *line) roundSizes(scale pixelScale) {
 	if pixelsLeft <= 0 {
 		return
 	}
-	line.lostFractions = line.lostFractions[:0]
-	for _, item := range line.items {
-		line.lostFractions = append(line.lostFractions, item.lostFraction)
+	line.sortedLengths = line.sortedLengths[:0]
+	for index := range line.items {
+		line.sortedLengths = append(line.sortedLengths, line.items[index].lostFraction)
 	}
-	slices.Sort(line.lostFractions)
+	slices.Sort(line.sortedLengths)
 	// cutoff is the least an item may have lost and still get a pixel. Those
 	// within the tolerance of it count as equal, and the earlier of them win.
-	cutoff := line.lostFractions[len(line.lostFractions)-pixelsLeft]
+	cutoff := line.sortedLengths[len(line.sortedLengths)-pixelsLeft]
 	for index := range line.items {
 		if item := &line.items[index]; item.lostFraction > cutoff+roundingTolerance {
 			item.size++
@@ -238,6 +253,20 @@ type lineItem struct {
 }
 
 // canMove is whether moveTowardsLimits still has somewhere to take the item.
-func (item lineItem) canMove() bool {
+func (item *lineItem) canMove() bool {
 	return item.weight > 0 && item.size != item.limit
+}
+
+// canShrink is whether the item has a weight to shrink by and room above its
+// minimum.
+func (item *lineItem) canShrink() bool {
+	return item.shrinkWeight > 0 && item.size > item.minimum
+}
+
+// sizeUnder answers the item's size held to ceiling, as far as it can shrink.
+func (item *lineItem) sizeUnder(ceiling float64) float64 {
+	if !item.canShrink() || item.size <= ceiling {
+		return item.size
+	}
+	return max(ceiling, item.minimum)
 }

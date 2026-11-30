@@ -173,6 +173,7 @@ func newRandomTree(number uint64, isLoose bool) *randomTree {
 	if !isLoose {
 		random.declareRatioPicture()
 		random.declareSqueezedLines()
+		random.declareNestedColumns()
 	}
 	return random
 }
@@ -717,4 +718,30 @@ func (random *randomTree) declareSqueezedLines() {
 		randomElement{declared: held, isContainer: true, layout: ui.LayoutVertical, children: []int{random.squeezedLines, column + 1}},
 		randomElement{declared: rest})
 	random.tree.Add(0, held)
+}
+
+// declareNestedColumns declares a root of wrapping verticals and of grids that choose
+// their shapes, of set heights, one inside another, each beside texts that wrap.
+func (random *randomTree) declareNestedColumns() {
+	inner := len(random.elements)
+	nested := declareBox(random.tree, gameID(inner), random.makeLength(40), random.makeLength(40))
+	random.elements = append(random.elements, randomElement{declared: nested})
+	for range 1 + random.random.IntN(4) {
+		noted := randomElement{isContainer: true, layout: ui.LayoutVertical, wraps: true, children: []int{inner}}
+		if random.drawChance(3) {
+			noted.layout = ui.LayoutGrid
+		}
+		nested = everyContainer[noted.layout].declare(random.tree, nested).Wrap().Height(random.makeLength(150))
+		for range random.random.IntN(6) {
+			index := len(random.elements)
+			text := declareWrapped(random.tree, gameID(index), random.makeText())
+			random.elements = append(random.elements, randomElement{declared: text, mayNotShrink: [2]bool{true, true}})
+			noted.children = append(noted.children, index)
+			nested.Children(text)
+		}
+		inner = len(random.elements)
+		noted.declared = nested.ID(gameID(inner))
+		random.elements = append(random.elements, noted)
+	}
+	random.tree.Add(0, nested)
 }

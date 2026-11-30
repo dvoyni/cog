@@ -14,16 +14,19 @@ type authoredPlacement struct {
 	pivot [2]authoredLength
 }
 
+// noPlacement places nothing.
+var noPlacement authoredPlacement
+
 // sizeBetweenEdges answers the length two opposite edges give the element in
 // what it is placed in, of containingLength, where there are two: the length
 // that puts each pivot at its edge, rounded up. Relative pivots that add up to
 // one or more leave it none.
-func (placement authoredPlacement) sizeBetweenEdges(containingLength float32, scale pixelScale) m.Maybe[float32] {
-	start, hasStart := placement.edgeIn(0, containingLength, scale).Get()
-	end, hasEnd := placement.edgeIn(1, containingLength, scale).Get()
-	if !hasStart || !hasEnd {
+func (placement *authoredPlacement) sizeBetweenEdges(containingLength float32, scale pixelScale) m.Maybe[float32] {
+	if !placement.edge[0].isSet() || !placement.edge[1].isSet() {
 		return m.Maybe[float32]{}
 	}
+	start := placement.edgeIn(0, containingLength, scale).Or(0)
+	end := placement.edgeIn(1, containingLength, scale).Or(0)
 	// The element's length is exactLength, the room between the edges and the
 	// exact pivots, and the relative pivots, which are shares of that length.
 	// remainingShare is what of it they leave to exactLength.
@@ -44,7 +47,7 @@ func (placement authoredPlacement) sizeBetweenEdges(containingLength float32, sc
 // offsetIn answers how far from the start of what it is placed in, of
 // containingLength, the element of the final length size lies, rounded down,
 // where the axis is placed by this. The start edge wins over the end one.
-func (placement authoredPlacement) offsetIn(containingLength, size float32, scale pixelScale) m.Maybe[float32] {
+func (placement *authoredPlacement) offsetIn(containingLength, size float32, scale pixelScale) m.Maybe[float32] {
 	if start, ok := placement.edgeIn(0, containingLength, scale).Get(); ok {
 		return m.Some(scale.roundDown(start - placement.pivotIn(0, size, scale)))
 	}
@@ -58,15 +61,12 @@ func (placement authoredPlacement) offsetIn(containingLength, size float32, scal
 }
 
 // edgeIn is the edge at a side, whole, where one is set.
-func (placement authoredPlacement) edgeIn(side int, containingLength float32, scale pixelScale) m.Maybe[float32] {
-	if length, ok := placement.edge[side].resolve(m.Some(containingLength), scale).Get(); ok {
-		return m.Some(scale.roundUp(length))
-	}
-	return m.Maybe[float32]{}
+func (placement *authoredPlacement) edgeIn(side int, containingLength float32, scale pixelScale) m.Maybe[float32] {
+	return placement.edge[side].resolve(m.Some(containingLength), scale)
 }
 
 // pivotIn is the pivot at a side of an element of the length size, zero where
 // none is set.
-func (placement authoredPlacement) pivotIn(side int, size float32, scale pixelScale) float32 {
-	return max(placement.pivot[side].resolve(m.Some(size), scale).Or(0), 0)
+func (placement *authoredPlacement) pivotIn(side int, size float32, scale pixelScale) float32 {
+	return max(placement.pivot[side].resolveUnrounded(m.Some(size), scale).Or(0), 0)
 }

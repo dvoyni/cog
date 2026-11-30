@@ -317,6 +317,7 @@ leaving it after them.
 | 3 | final heights, places and clips | nothing |
 
 - Drawing is apart, on the render beat.
+- **Heights with nothing wrapped** are found only of what lies in a wrapping vertical or in a grid that chooses its shape, either of a set height, in a walk more of that part of the tree. Each element's are found once and kept through pass 1, however many of these are around it.
 - A layout asks each visual for `DefaultSize`, `MinimumSize` and `HeightForWidth` once, and for `Baseline` only where a row aligns on it.
 - `Baseline` is told the content box's width and the height the element sizes its parent with. An element that ends up another height keeps the baseline answered for that one.
 - libs/ui's `LayOut` and `Measure` are handed the measuring object, and keep it for that call only.

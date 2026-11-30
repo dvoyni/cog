@@ -203,13 +203,15 @@ func (tree *Tree[I, M, D, T]) Add(layer int32, roots ...Element[I, M, D, T]) {
 // used.
 func (tree *Tree[I, M, D, T]) Reset() {
 	tree.declarationNumber++
-	for index := range tree.declaredCount {
-		declared := &tree.elementChunks[index/elementChunkLength][index%elementChunkLength]
-		*declared = declaredElement[I, M, D, T]{}
-		// A stale Element is told by its tree.
-		declared.tree = tree
+	for _, chunk := range tree.elementChunks {
+		used := chunk[:min(tree.declaredCount, elementChunkLength)]
+		clear(used)
+		for index := range used {
+			// A stale Element is told by its tree.
+			used[index].tree = tree
+		}
+		tree.declaredCount -= len(used)
 	}
-	tree.declaredCount = 0
 	for _, store := range tree.visualStores {
 		store.clear()
 	}
@@ -455,15 +457,14 @@ func (tree *Tree[I, M, D, T]) requireOwn(reference Element[I, M, D, T]) *declare
 
 // storeVisual keeps visual with params until the next Reset.
 func (tree *Tree[I, M, D, T]) storeVisual[P any](visual Visual[M, P], params P) elementVisual[M] {
-	bound := boundVisual[M, P]{visual: visual, params: params}
 	for _, existing := range tree.visualStores {
 		if store, ok := existing.(*visualStore[M, P]); ok {
-			return store.put(bound)
+			return store.put(visual, params)
 		}
 	}
 	store := &visualStore[M, P]{}
 	tree.visualStores = append(tree.visualStores, store)
-	return store.put(bound)
+	return store.put(visual, params)
 }
 
 // clearableStore is a *visualStore of params of any type.
@@ -478,16 +479,17 @@ type visualStore[M, P any] struct {
 	usedCount         int
 }
 
-// put keeps bound in the next place, adding a chunk when those there are, are
-// full.
-func (store *visualStore[M, P]) put(bound boundVisual[M, P]) *boundVisual[M, P] {
+// put keeps visual with params in the next place, adding a chunk when those there
+// are, are full.
+func (store *visualStore[M, P]) put(visual Visual[M, P], params P) *boundVisual[M, P] {
 	chunkIndex := store.usedCount / visualChunkLength
 	if chunkIndex == len(store.boundVisualChunks) {
 		store.boundVisualChunks = append(store.boundVisualChunks, new([visualChunkLength]boundVisual[M, P]))
 	}
 	place := &store.boundVisualChunks[chunkIndex][store.usedCount%visualChunkLength]
 	store.usedCount++
-	*place = bound
+	place.visual = visual
+	place.params = params
 	return place
 }
 

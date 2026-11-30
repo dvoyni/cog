@@ -103,12 +103,13 @@ func declareGateScreen(tree *tree) {
 const gateTagCount = 100
 
 // gateWrappingIDs are the IDs of what declareGateWrapping declares.
-var gateWrappingIDs = []gameID{600, 601, 602, 603}
+var gateWrappingIDs = []gameID{600, 601, 602, 603, 604}
 
 // declareGateWrapping declares a wrapping horizontal on baselines, its tags'
 // texts wrapping, and a wrapping vertical of a set height too narrow for its
 // columns, of rows and columns that are measured with nothing wrapped first, and
-// of grids, and one more of each whose gaps across are shares of a set size.
+// of grids, one more of each whose gaps across are shares of a set size, and one
+// inside another.
 func declareGateWrapping(tree *tree) element {
 	tags := tree.Horizontal().ID(600).Wrap().GapX(4).GapY(2).ChildrenAlignmentY(ui.AlignBaseline)
 	columns := tree.Vertical().ID(601).Wrap().Height(100).Width(200).GapX(2).GapY(1)
@@ -129,6 +130,11 @@ func declareGateWrapping(tree *tree) element {
 			Wrap().Width(50).Height(40).GapYRel(0.1),
 		tree.Vertical(declareBox(tree, 0, 30, 10), declareBox(tree, 0, 30, 10)).ID(603).
 			Wrap().Width(70).Height(10).GapXRel(0.1),
+		tree.Vertical(
+			tree.Vertical(declareWrapped(tree, 0, "a tag"), declareWrapped(tree, 0, "another tag")).ID(604).
+				Wrap().Height(30),
+			declareBox(tree, 0, 30, 10),
+		).Wrap().Height(35),
 	).Width(300)
 }
 
