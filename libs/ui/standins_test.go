@@ -1,7 +1,9 @@
 package ui_test
 
 import (
+	"cmp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -145,4 +147,94 @@ func declareImage(tree *tree, id gameID, width, height float32) element {
 // its words.
 func declareWrapped(tree *tree, id gameID, text string) element {
 	return tree.Visual(textVisual{}, textParams{text: text, wraps: true}).ID(id)
+}
+
+// fieldParams are a stand-in text field's.
+type fieldParams struct {
+	name, text string
+	// isAtEnd is whether the text lies at the content box's right.
+	isAtEnd bool
+	size    float32
+}
+
+// fieldVisual stands in for a text field's text: a line of the stand-in font, a combining
+// accent being one character with the letter before it and as wide as any. Its size, where
+// set, takes the place of the font's characterWidth.
+type fieldVisual struct{ notedDrawing[fieldParams] }
+
+func (fieldVisual) DefaultSize(measuring measurer, params fieldParams) m.Vec2 {
+	measuring.count(params.name, "DefaultSize")
+	return m.Vec2{X: findFieldLength(params, len(params.text)), Y: lineHeight}
+}
+
+func (fieldVisual) Baseline(_ measurer, _ fieldParams, _, height float32) (float32, bool) {
+	return (height-lineHeight)/2 + ascent, true
+}
+
+func (fieldVisual) Text(params fieldParams) string { return params.text }
+
+func (fieldVisual) ReplaceText(params fieldParams, text string) fieldParams {
+	params.text = text
+	return params
+}
+
+func (fieldVisual) FindNextCharacter(_ measurer, params fieldParams, offset int) int {
+	for next := offset + 1; next < len(params.text); next++ {
+		if isCharacterStart(params.text, next) {
+			return next
+		}
+	}
+	return len(params.text)
+}
+
+func (fieldVisual) FindPreviousCharacter(_ measurer, params fieldParams, offset int) int {
+	for previous := min(offset, len(params.text)) - 1; previous > 0; previous-- {
+		if isCharacterStart(params.text, previous) {
+			return previous
+		}
+	}
+	return 0
+}
+
+func (fieldVisual) FindCaretRect(_ measurer, params fieldParams, size m.Vec2, offset int) (caret, text m.Rect) {
+	text = m.Rect{Y: (size.Y - lineHeight) / 2, Width: findFieldLength(params, len(params.text)), Height: lineHeight}
+	if params.isAtEnd {
+		text.X = size.X - text.Width
+	}
+	caret = m.Rect{X: text.X + findFieldLength(params, offset), Y: text.Y, Height: lineHeight}
+	return caret, text
+}
+
+func (fieldVisual) DrawCaret(drawing drawer, element ui.DrawnElement[measurer, material], params fieldParams) {
+	if drawing.notes != nil {
+		*drawing.notes = append(*drawing.notes, drawingNote{element, defaultCaret{params}})
+	}
+}
+
+// defaultCaret is what a stand-in field notes of its own caret's being drawn.
+type defaultCaret struct{ params fieldParams }
+
+// isCharacterStart is whether a character of text starts at offset: no byte inside a rune, nor
+// a combining accent.
+func isCharacterStart(text string, offset int) bool {
+	return utf8.RuneStart(text[offset]) && !strings.HasPrefix(text[offset:], accent)
+}
+
+// accent is a combining accent.
+const accent = "\u0301"
+
+// findFieldLength answers how long the text of params is up to offset.
+func findFieldLength(params fieldParams, offset int) float32 {
+	count := 0
+	for index := range params.text[:offset] {
+		if isCharacterStart(params.text, index) {
+			count++
+		}
+	}
+	return float32(count) * cmp.Or(params.size, characterWidth)
+}
+
+// declareField declares a text field with id that shows text, 100 units wide.
+func declareField(tree *tree, id gameID, text string) element {
+	return tree.TextField(id, fieldVisual{}, fieldParams{text: text}).Width(100)
 }

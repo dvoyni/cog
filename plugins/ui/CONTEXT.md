@@ -200,6 +200,10 @@ _Avoid_: Step, nudge
 An element that shows a string the game holds and lets the player edit it.
 _Avoid_: Text box, input box, text area
 
+**Character**:
+What a player takes as one sign of a field's text, such as a letter with its accents.
+_Avoid_: Cluster, grapheme, rune
+
 **Editing**:
 What a text field is in while what is typed goes into it. A field can have focus without being edited.
 _Avoid_: Typing mode, active

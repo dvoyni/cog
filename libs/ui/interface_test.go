@@ -96,7 +96,7 @@ func (p *player) update(trees ...placedTree) []interaction {
 // interactions, which the next update overwrites.
 func (p *player) updateAll(trees ...placedTree) []interaction {
 	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows, TimePassed: p.timePassed}
-	p.interactions = p.state.ApplyInput(trees, input, p.interactions[:0])
+	p.interactions = p.state.ApplyInput(trees, input, measurer{}, p.interactions[:0])
 	p.events = p.events[:0]
 	return p.interactions
 }
@@ -498,7 +498,7 @@ func TestWhatWasAppliedIsAppendedToTheInteractionsGiven(t *testing.T) {
 	player.press(ui.ButtonLeft, 5, 5)
 	kept := interaction{ID: 9, Kind: ui.InteractionClick}
 
-	got := player.state.ApplyInput(placedTrees{placeBoxes(1)}, ui.Input[windowID]{Events: player.events}, []interaction{kept})
+	got := player.state.ApplyInput(placedTrees{placeBoxes(1)}, ui.Input[windowID]{Events: player.events}, measurer{}, []interaction{kept})
 
 	player.expect(got, append([]interaction{kept, makeInteraction(1, ui.InteractionDown, 5, 5)}, makeArrival(1, 5, 5)...)...)
 }

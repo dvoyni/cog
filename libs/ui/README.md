@@ -88,6 +88,10 @@ and [libs/m](../m).
 - **Dialogs.** An element that keeps focus inside takes it as it appears, navigation stays
   inside it, it is told when the player dismisses it, and what had focus before has it again
   once it goes. Several stack.
+- **Text fields.** A field shows a text of the caller's and tells of what the player makes of
+  it, from a press or navigation's, until it is submitted, cancelled or left. Editing is apart
+  from focus, a character is one as the player sees it, the line is moved to keep the caret in
+  view, and the caret blinks. A field's visual answers what it is edited by.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -115,7 +119,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
-  `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
+  `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Caret`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
   `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX`, `ScrollY` and `DragScroll`.
@@ -127,12 +131,13 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
 - **`Visual[M, D, T, P]`** is a visual with params of type `P`, measured with the
   tree's `M` by `DefaultSize` and drawn with its `D` by `Draw`, which is told the
   **`DrawnElement`**. **`MinimumSizeVisual`**, **`HeightForWidthVisual`** and
-  **`BaselineVisual`** are what one may implement beside it.
+  **`BaselineVisual`** are what one may implement beside it, and a
+  **`TextFieldVisual`** is one that shows a text field's text.
 - **`VisualStateFlags`** are the visual states, which `State` and `StateParams` take and
   a `DrawnElement` tells: `VisualStateFlagDisabled` and the five above it, and from
   `VisualStateFlagUserDefinedBase` up the game's own.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Grid`,
-  `Spacer`, `Button`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
+  `Spacer`, `Button`, `TextField`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
   them, `Measure` answers an element's size on its own, `Rect` answers where an
   element landed, `Draw` draws them, on the layers `AppendVisualLayers` answers,
   `EndDeclaration` keeps a tree as it was laid out and `Reset` takes the elements
@@ -152,6 +157,9 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
   `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
   scrolls, and how long it glides and content that was dragged coasts.
+  `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
+  answers which is, **`EditingAction`** is what a key does in one, and `SetCaretBlinkTime` and
+  `SetSteadyCaret` say how its caret blinks.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
   between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a
@@ -162,7 +170,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   answers of an element that scrolls, and of one that is to keep focus inside it, and has no ID.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
-  **`InspectedSizes`**, and a scroll area's **`InspectedScrollArea`**.
+  **`InspectedSizes`**, a scroll area's **`InspectedScrollArea`**, and the **`InspectedEdit`** of
+  a text field being edited.
 - `SetPixelsPerUnit` and `SetFloatingPointPosition` say what pixels `LayOut`
   and `Measure` put things on; `Layer`, `Clip` and `DrawOrder` answer how an
   element is drawn.

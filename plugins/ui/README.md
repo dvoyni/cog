@@ -13,8 +13,9 @@ Status: being built. Images, nine-slices, colour panels, labels and a game's own
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
 the wheel, by a drag, by a stick and by the game, focus moves and is pressed and adjusted by
-gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and text fields are
-[designed](docs/design.md), not yet built.
+gamepad, dialogs keep it inside, text fields of one line are typed into and submitted, and a drawn
+frame is inspected. Scrollbars and the rest of text fields, moving the caret, selecting, several
+lines, masks and limits, are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -61,6 +62,9 @@ gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and 
   what focus moves onto is brought into view, and the right stick scrolls what is around it.
 - **Dialogs.** An element that keeps focus inside takes it as it appears, keeps navigation from
   wandering behind it, gives it back once it goes, and stacks.
+- **Text fields.** A field shows a text the game holds as a label would, over a visual of the
+  game's, and tells of each change in the update it is typed in, with a blinking caret, and of
+  Enter or OK submitting it. Focus a click gave it goes back once its editing ends.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -77,13 +81,13 @@ gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and 
   **`Config`** is its part of the kernel's config: `TreeElements`,
   `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
   `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval`,
-  `StickThreshold` and `StickScrollSpeed`.
+  `StickThreshold`, `StickScrollSpeed`, `CaretBlinkTime` and `SteadyCaret`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
   `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Button`, `Visual`,
-  `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
+  `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel`, `Label` and `TextField`; `Add`,
   `SetCamera`, `Focus`, `ClearFocus`, `ScrollTo`, `ScrollIntoView` and `Measure`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
   **`Alignment`**, **`Layout`** and **`CursorShape`** what those of the names take, and
@@ -99,8 +103,9 @@ gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and 
   **`Sprite9SlicedParams`**, **`Sprite9SliceTiledParams`** (with **`Sprite9SliceImages`**
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
-  `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused` and `FocusInUse`, of
-  where an element is, `Rect`, and of where a scroll area is, `ScrollPosition`. An
+  `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused` and `FocusInUse`, of which
+  text field is edited, `Editing`, of where an element is, `Rect`, and of where a scroll area is,
+  `ScrollPosition`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
 - **`HoverTracker[ID]`** is the game's own, fed `Interactions` and the time passed by
   `Update`. It answers what the pointer or focus has rested on for its `Dwell`, `Hovered`, or,
@@ -116,7 +121,7 @@ gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and 
   `ReadInspection` answers the **`Inspection[ID]`**, of **`InspectedTree[ID]`** and
   **`InspectedElement[ID]`**, which names its canvas entries by an
   **`InspectedEntryRange`**. **`InspectedDeclaration[ID]`**, **`InspectedLength`**,
-  **`InspectedSizes`** and **`InspectedScrollArea`** are libs/ui's.
+  **`InspectedSizes`**, **`InspectedScrollArea`** and **`InspectedEdit`** are libs/ui's.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
   **`ReportKind`** naming it for tests.
 - **`uitest.Harness[ID]`**, in the `uitest` subpackage, runs ui in a test.
@@ -125,7 +130,7 @@ gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and 
 ## Kernel surface
 
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
-  `CollectScroll`, `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`,
+  `CollectText`, `CollectScroll`, `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`,
   `CollectFocus`, `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
   it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
@@ -149,8 +154,9 @@ gamepad, dialogs keep it inside, and a drawn frame is inspected. Scrollbars and 
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`), whose track
   the application declares; `canvas.FrameEvent` (`Handlers.RecordFrame`);
   `canvas.InspectedEvent` (`Handlers.DeliverInspection`); and what the
-  player does, `input.KeyEvent` (`Handlers.CollectKey`), `input.ScrollEvent`
-  (`Handlers.CollectScroll`), `input.PointerEnterEvent`
+  player does, `input.KeyEvent` (`Handlers.CollectKey`), `input.TextEvent`
+  (`Handlers.CollectText`), `input.ScrollEvent` (`Handlers.CollectScroll`),
+  `input.PointerEnterEvent`
   (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
   (`Handlers.CollectPointerLeave`), `platform.WindowClosedEvent`
   (`Handlers.CollectWindowClose`) and `platform.FocusEvent` (`Handlers.CollectFocus`). It processes no input: the application runs

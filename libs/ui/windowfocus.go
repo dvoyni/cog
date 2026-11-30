@@ -15,6 +15,11 @@ type windowFocus[I, W comparable] struct {
 	told    m.Maybe[followedElement[I]]
 	// isLookShown is whether navigation was used in the window after the pointer was.
 	isLookShown bool
+	// isByClick is whether a click gave focus to what has it, and beforeClick what had it
+	// before, absent where nothing did, which has it again once what has it, being a text
+	// field, is edited no more.
+	isByClick   bool
+	beforeClick m.Maybe[followedElement[I]]
 }
 
 // findWindowFocus answers window's among focuses, valid as long as their places, nil where
@@ -27,10 +32,37 @@ func findWindowFocus[I, W comparable](focuses []windowFocus[I, W], window W) *wi
 	return &focuses[index]
 }
 
+// findOrAddWindowFocus answers window's among focuses, valid as long as their places, adding it
+// where it is not there.
+func findOrAddWindowFocus[I, W comparable](focuses *[]windowFocus[I, W], window W) *windowFocus[I, W] {
+	if focus := findWindowFocus(*focuses, window); focus != nil {
+		return focus
+	}
+	*focuses = append(*focuses, windowFocus[I, W]{window: window})
+	return &(*focuses)[len(*focuses)-1]
+}
+
 // findID answers the ID that has focus, and whether there is one.
 func (focus *windowFocus[I, W]) findID() (I, bool) {
 	focused, ok := focus.focused.Get()
 	return focused.id, ok
+}
+
+// goBackFrom has focus, where a click gave it to the element with id and that has it, be on what
+// had it before, or on nothing where nothing did, unless that is no longer there.
+func (focus *windowFocus[I, W]) goBackFrom[M, D, T any](trees PlacedTrees[I, W, M, D, T], id I) {
+	focusedID, _ := focus.findID()
+	if !focus.isByClick || focusedID != id {
+		return
+	}
+	earlier, ok := focus.beforeClick.Get()
+	if !ok {
+		focus.focused = m.Maybe[followedElement[I]]{}
+		return
+	}
+	if placed, declared := trees.findFocusable(focus.window, earlier.id); declared != nil {
+		focus.focused = m.Some(makeFollowedElement(placed, declared))
+	}
 }
 
 // follow brings the focus in step with trees, just laid out, keeper being the window's

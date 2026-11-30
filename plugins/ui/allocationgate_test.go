@@ -44,6 +44,9 @@ const (
 	gateFocusListID gameID = 6
 )
 
+// gateFieldID is the ID of a text field the gate declares.
+const gateFieldID gameID = 302
+
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
 
@@ -104,6 +107,7 @@ func declareGateScreen(tree tree) {
 	tree.Add(100, tree.Vertical(declarePanel(tree, red, 20, 400), declarePanel(tree, red, 20, 20).ID(gateGlidedListID+1)).
 		ID(gateGlidedListID).ScrollY().Height(20).Right(0).Bottom(40))
 	tree.ScrollIntoView(gateGlidedListID + 1)
+	tree.Add(5, declareGateField(tree).Left(150))
 	tree.Add(100, tree.Vertical(declarePanel(tree, green, 20, 1e6)).
 		ID(gateDraggedListID).ScrollY().DragScroll().Height(20).Right(0).Bottom(60))
 	tree.Add(100, tree.Overlay(
@@ -124,6 +128,54 @@ func declareGateScreen(tree tree) {
 func declareGateTooltip(tree tree, text string) element {
 	return tree.Vertical(tree.Label(ui.TextParams{Text: text, WordWrapping: true})).MaxWidth(60).
 		IgnoreHitTest().StayOnScreen().Layer(2)
+}
+
+// declareGateField declares a text field, longer than it shows, with all that may be set on one.
+func declareGateField(tree tree) element {
+	caret, caretParams := ui.Color(ui.ColorParams{Color: red})
+	return tree.TextField(gateFieldID, ui.TextParams{Text: sentence, Markup: true}).Width(60).
+		TextStateParams(ui.VisualStateFlagEditing, ui.TextParams{Size: 20}).
+		Caret(2, caret, caretParams).
+		Visual(ui.Color(ui.ColorParams{Color: blue}))
+}
+
+// The caret blinks with each update, and the pointer moves.
+func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
+	h := uitest.NewHarness[gameID](t)
+	h.RecordNothing()
+	editedCount := 0
+	h.Spawn(nil, nil, &ui.Config{CaretBlinkTime: time.Second / 60},
+		makeDeclaringPlugin(func(tree tree) {
+			tree.Add(0, declareGateField(tree), tree.TextField(gateFieldID+1, ui.TextParams{Text: "plain"}).Top(50))
+		}),
+		makeReadingPlugin(func(interactions interactions) {
+			if id, _ := interactions.Editing(platform.Window{}); id == gateFieldID {
+				editedCount++
+			}
+		}),
+	)
+	window := h.OpenWindow(windowSize)
+	h.Step()
+	h.Click(gateFieldID)
+	x := float32(0)
+	update := func() {
+		x = 100 - x
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: 5})
+		h.Step()
+	}
+	for range gateWarmStepCount {
+		update()
+	}
+	editedCount = 0
+
+	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
+
+	if editedCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates found the field edited, want each of %d", editedCount, gateMeasuredStepCount+1)
+	}
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("a warm update and frame of a field being edited allocated %v times, want none", allocations)
+	}
 }
 
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {

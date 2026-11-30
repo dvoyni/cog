@@ -2,8 +2,8 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, pressing, tooltips, dragging, focus, sliders and dialogs, scrolling, inspecting a drawn
-frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md);
+for a state, pressing, tooltips, dragging, focus, sliders and dialogs, text fields, scrolling,
+inspecting a drawn frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md);
 for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
@@ -28,6 +28,7 @@ for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Focus](#focus)
 - [Adjusting](#adjusting)
 - [Dialogs](#dialogs)
+- [Text fields](#text-fields)
 - [Where an element is](#where-an-element-is)
 - [Scrolling](#scrolling)
 - [Inspections](#inspections)
@@ -178,6 +179,9 @@ var uiConfig = map[kernel.PluginName]any{
 		// The stick that scrolls, at its end, does so by 1200 window points a second, zero
 		// meaning 800.
 		StickScrollSpeed: 1200,
+		// A text field's caret shows for 400 ms and hides for as long, zero meaning 530.
+		// SteadyCaret turns the blinking off.
+		CaretBlinkTime: 400 * time.Millisecond,
 	},
 }
 ```
@@ -827,10 +831,11 @@ func canMovePlayer(interactions ui.Interactions[GameID]) bool {
   `InteractionDoubleClick` too. Each `Position` is the pointer's, wherever it is, so a game
   that shows something at a click goes by `Rect`.
 - **A click moves focus** onto a focusable element, by any button, but only where something
-  has it already.
+  has it already, or onto a [text field](#text-fields).
 - **The focused look** is the state `VisualStateFlagFocused`. It shows once the player has
   used what moves focus, hides while the pointer moves or is pressed, and the first
-  direction or OK then only shows it, so nothing moves or is pressed unseen.
+  direction or OK then only shows it, so nothing moves or is pressed unseen, unless what has
+  focus is a text field being edited, which its caret shows.
   `Config.AlwaysShowFocus` keeps it showing.
 
 What moves focus is in `ui.FocusKeys`, which a task writes at any time:
@@ -939,6 +944,87 @@ func (s *QuitState) declare(tree ui.Tree[GameID]) {
 - **Dismissing** tells `InteractionDismiss` of the innermost one, unless it is disabled, and
   closes nothing: the game stops declaring it. Where there is none, cancel is the game's. It acts at once, whether or not the focused look shows.
 - One with no ID keeps nothing, and is reported as `ReportKindFocusKeeperWithoutID`.
+
+## Text fields
+
+`tree.TextField` shows a text the game holds and lets the player edit it. Each change is told of
+by `InteractionEdit`, with the new text, and the game declares the field with it in the same
+update:
+
+```go
+const chatID GameID = 10
+
+// ChatState is the game's own.
+type ChatState struct {
+	Text string
+	Said []string
+}
+
+func (s *ChatState) react(interactions ui.Interactions[GameID]) {
+	for _, interaction := range interactions.All() {
+		switch {
+		case interaction.ID != chatID:
+		case interaction.Kind == ui.InteractionEdit:
+			s.Text = interaction.Text
+		case interaction.Kind == ui.InteractionSubmit:
+			s.Said = append(s.Said, s.Text)
+			s.Text = ""
+		}
+	}
+}
+
+func (s *ChatState) declare(tree ui.Tree[GameID]) {
+	chat := tree.TextField(chatID, ui.TextParams{Text: s.Text}).Width(300).Padding(6).
+		Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(40, 44, 52, 255)})).
+		StateParams(ui.VisualStateFlagEditing, ui.ColorParams{Color: m.NewColorSrgb8(60, 64, 72, 255)})
+	if s.Text == "" {
+		chat.Children(tree.Label(ui.TextParams{Text: "say something"}).IgnoreHitTest())
+	}
+	tree.Add(layerMenu, chat)
+}
+
+func canReadKeys(interactions ui.Interactions[GameID]) bool {
+	_, isTyping := interactions.Editing(platform.Window{})
+	return !isTyping
+}
+```
+
+- **The text is the game's.** A game that does not declare the new one sees typing do nothing.
+  It answers as `ReactEvent`'s tasks run: each change told in an update is made to the one
+  before, but the first is made to the text declared, so of two told in two updates before the
+  game has answered the first only the second is kept. The caret keeps its place when the game
+  changes the text, and edits at the end of one too short for it.
+- **It looks as a label of its params does,** but reads no `Markup`, `Spans` or `WordWrapping`.
+  The text gives the field its height and no width, and where it is longer than the field it is
+  cut to it, and moved while it is edited to keep the caret in view. `TextStateParams` gives the
+  text params for a state, whose `Text` is not read.
+- **A background is the field's `Visual`,** with `StateParams` for its states, and a click on it
+  is on the field. A child lies over the text, as a placeholder does, which takes
+  `IgnoreHitTest`.
+- **The caret** is a window's point wide in the text's colour, or what `Caret` sets, and blinks,
+  solid from the moment the player types. The pointer over a field has the text shape.
+
+  ```go
+  caret, caretParams := ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(255, 200, 90, 255)})
+  field.Caret(3, caret, caretParams)
+  ```
+
+- **Editing is apart from [focus](#focus).** It starts with a left press on the field, or with a
+  gamepad's OK where the field has focus, as that is released, told by `InteractionEditStart`,
+  and `InteractionEditEnd` ends it: on Enter or OK, after `InteractionSubmit`; on cancel, which
+  then dismisses nothing; on a press elsewhere in its window; where focus moves; and with the
+  field disabled or no longer declared. A field that is edited is in `VisualStateFlagEditing`, and
+  `Editing` answers which one is. Its window losing the keyboard focus leaves it edited.
+- **A click gives a field focus,** by any button, even where nothing has it. Once its editing
+  ends, focus goes back to what had it before, or to nothing, unless it has moved since or that
+  element is gone, so a chat leaves a game's keys to the game. A field that navigation
+  reached keeps focus.
+- **Keys held as editing starts** type nothing until they are released, and neither does the press
+  that ends it press anything: a game that opens its chat on T, or walks while the player clicks
+  it, types no row of letters. Backspace and Delete remove a character, as the player sees one.
+
+Characters arrive as the keyboard's layout and input method commit them, with no control
+characters and no line breaks. A text of the game's with line breaks shows them.
 
 ## Where an element is
 
@@ -1097,7 +1183,8 @@ func TestTheMenuIsCentred(t *testing.T) {
 What the player does waits for the next `Step`. `Click` clicks an element by its ID, and
 fails the test where something else would get the click: a panel over it, or nothing, where
 its middle is cut away. `Hover` moves the pointer onto one, and fails as `Click` does.
-`KeyboardMouse` is the rest of what a keyboard and mouse do, `Gamepads` what gamepads do,
+`Type` types into a text field, clicking it first where it is not edited, and `Editing` answers
+which one is. `KeyboardMouse` is the rest of what a keyboard and mouse do, `Gamepads` what gamepads do,
 `Focused` what has focus, and `Interactions` what each update's game was told. `Drag` and
 `DragOnto` press an element and move the pointer, and the drag is on until `Drop`;
 `SetFocused` takes the window's focus away; and `CursorShape` answers the cursor's shape:

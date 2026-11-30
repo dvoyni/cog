@@ -48,6 +48,7 @@ func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManag
 	isShiftHeld := state.IsHeld(input.KeyLeftShift) || state.IsHeld(input.KeyRightShift)
 	for _, event := range q.events {
 		if event.key.Key != input.KeyUnknown {
+			q.taken = appendKey(q.taken, event.key)
 			q.taken = q.navigation.appendKey(q.taken, event.key, keys)
 			continue
 		}
@@ -82,6 +83,25 @@ func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManag
 	}
 	q.taken = q.navigation.appendLevels(q.taken, state, keys, q.focusedWindow, timePassed)
 	return engine.Input[platform.Window]{Events: q.taken, LockedWindows: q.lockedWindows, TimePassed: timePassed}
+}
+
+// appendKey appends to events the press or the release that key is of a key of the keyboard, and
+// answers it.
+func appendKey(events []inputEvent, key input.KeyEvent) []inputEvent {
+	if key.Key.IsGamepadButton() {
+		return events
+	}
+	kind := engine.InputEventKeyRelease
+	if key.Pressed {
+		kind = engine.InputEventKeyPress
+	}
+	return append(events, inputEvent{
+		Kind:          kind,
+		Window:        key.Window,
+		Key:           int32(key.Key),
+		EditingAction: findEditingAction(key.Key),
+		IsRepeat:      key.Repeat,
+	})
 }
 
 // collectedEvent is one event as it was collected: libs/ui's or, where key has a key, that

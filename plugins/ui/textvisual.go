@@ -122,7 +122,7 @@ func (textVisual) Draw(list canvas.CommandList, element DrawnElement, params Tex
 	text.Clip = element.ContentClip.Or(m.Rect{})
 	text.Pivot = leftPivot
 	if !params.WordWrapping {
-		text.WrapWidth, text.Pivot = placeUnwrapped(text, element)
+		text.WrapWidth, text.Pivot = placeUnwrapped(element.Measurer, text, element.MeasuredWidth)
 	}
 	box := element.ContentBox
 	text.Transform = m.Translation2x3(box.X+(text.Pivot.Fraction.X+0.5)*box.Width, box.Y+box.Height/2)
@@ -166,18 +166,19 @@ func makeTextAtWidth(params TextParams, width float32) canvas.Text {
 	return text
 }
 
-// placeUnwrapped answers how text, of a label that does not wrap, is placed across
-// element's content box: the width of the box it is laid out in, zero meaning its widest
-// line's, and which side of that box, or its middle, lies on the content box's own.
-func placeUnwrapped(text canvas.Text, element DrawnElement) (boxWidth float32, pivot canvas.Pivot) {
+// placeUnwrapped answers how text, of a label that does not wrap, is placed across its content
+// box, whose width as it was told is measuredWidth: the width of the box it is laid out in,
+// zero meaning its widest line's, and which side of that box, or its middle, lies on the
+// content box's own.
+func placeUnwrapped(measurer Measurer, text canvas.Text, measuredWidth float32) (boxWidth float32, pivot canvas.Pivot) {
 	if text.Align == canvas.TextAlignCenter {
 		return 0, canvas.PivotCenter
 	}
-	layout := element.Measurer.LayOutText(text)
-	if layout.LineCount() > 1 && layout.Size().X <= element.MeasuredWidth {
+	layout := measurer.LayOutText(text)
+	if layout.LineCount() > 1 && layout.Size().X <= measuredWidth {
 		// Its paragraphs may read either way, so canvas aligns each across the whole
 		// content box, which is wide enough to break none of them.
-		return element.MeasuredWidth, leftPivot
+		return measuredWidth, leftPivot
 	}
 	if isFirstLineRightToLeft(layout) != (text.Align == canvas.TextAlignEnd) {
 		return 0, rightPivot

@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -134,6 +135,57 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 	if drawnCount == 0 || drawnCount%248 != 0 {
 		t.Errorf("the frames drew %d panels, labels and pictures, want all 248 of a layout or none", drawnCount)
+	}
+}
+
+// A field is typed into in each update, its text measured as input is applied, while the
+// interactions are read and text is measured by jobs that began with the update.
+func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
+	const stepCount = 40
+	var text string
+	var editedCount atomic.Int64
+	h, _ := newWindowHarness(t,
+		makeDeclaringPlugin(func(tree tree) {
+			tree.Add(0, tree.TextField(1, ui.TextParams{Text: text}).Width(50))
+		}),
+		makeReadingPlugin(func(interactions interactions) {
+			for _, told := range interactions.All() {
+				if told.Kind == ui.InteractionEdit {
+					text = told.Text
+				}
+			}
+		}),
+		testPlugin{name: "beside", init: func(configurator *kernel.Configurator) {
+			read := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
+				for range 10000 {
+					if _, isEditing := handle.Get().Editing(platform.Window{}); isEditing {
+						editedCount.Add(1)
+					}
+				}
+				return kernel.NoResult{}
+			})
+			measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, fonts kernel.Read[canvas.FontLibrary]) kernel.NoResult {
+				for count := range 100 {
+					fonts.Get().Layout(canvas.Text{String: strings.Repeat("ab", count)})
+				}
+				return kernel.NoResult{}
+			})
+			configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+				ex.Schedule(read, kernel.NoArg{})
+				ex.Schedule(measure, kernel.NoArg{})
+				return event, in
+			})
+		}},
+	)
+	h.Step()
+
+	for range stepCount {
+		h.Type(1, "ab")
+		h.Step()
+	}
+
+	if len(text) != 2*stepCount || editedCount.Load() == 0 {
+		t.Errorf("the text is %q, read to be edited %d times", text, editedCount.Load())
 	}
 }
 

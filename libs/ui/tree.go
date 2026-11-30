@@ -57,6 +57,8 @@ type Tree[I comparable, M, D, T any] struct {
 	line line
 	// focusNeighbors hold the elements' focus neighbours, of those that name any.
 	focusNeighbors chunkedStore[focusNeighbors[I]]
+	// textFields are what makes elements text fields, of those that are.
+	textFields chunkedStore[textField[M, D, T]]
 	// visualStores hold the elements' visuals with their params, a
 	// *visualStore for each type of params, so that none is boxed. There are as
 	// few as there are types, so one is found by trying each.
@@ -211,6 +213,28 @@ func (tree *Tree[I, M, D, T]) Button(id I, children ...Element[I, M, D, T]) Elem
 		ChildrenAlignmentX(AlignStretch).ChildrenAlignmentY(AlignCenter)
 }
 
+// TextField declares an element with id that shows a text of the caller's with visual, as
+// params have it, and lets the player edit it: one that can have focus, with
+// CursorShapeText over it. An Interface tells of each change by InteractionEdit, with the
+// new text, which the caller declares the field with in its turn.
+//
+// The text draws in the content box, over what Element.Visual sets, which is the field's
+// background, and is cut to the field where it is larger. It gives the field its height, and
+// no width. Element.TextStateParams gives it params for a state, and Element.Caret a caret of
+// the caller's own. What is inside the field is drawn over all of them, as a label that shows
+// while the text is empty is, which goes with IgnoreHitTest. One that cannot be edited is
+// State(VisualStateFlagDisabled, 0). A nil visual panics.
+func (tree *Tree[I, M, D, T]) TextField[P any](id I, visual TextFieldVisual[M, D, T, P], params P) Element[I, M, D, T] {
+	if visual == nil {
+		panic("ui: TextField was given no visual")
+	}
+	element := tree.NewElement().ID(id).Focusable().Cursor(CursorShapeText)
+	field := tree.textFields.take()
+	field.text = tree.storeText(visual, params)
+	element.declared.textField = field
+	return element
+}
+
 // Visual declares an element that shows visual with params, as Element.Visual
 // sets them on one declared otherwise.
 func (tree *Tree[I, M, D, T]) Visual[P any](visual Visual[M, D, T, P], params P) Element[I, M, D, T] {
@@ -251,6 +275,7 @@ func (tree *Tree[I, M, D, T]) Reset() {
 		store.clear()
 	}
 	tree.focusNeighbors.clear()
+	tree.textFields.clear()
 	tree.roots = tree.roots[:0]
 	tree.scrollAreas = tree.scrollAreas[:0]
 	tree.scrollPositions = nil
@@ -352,7 +377,7 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 	appendedStart := len(layers)
 	for _, declared := range tree.drawnElements {
 		isAppended := len(layers) > appendedStart && layers[len(layers)-1] == declared.layer
-		if declared.visual != nil && !isAppended {
+		if declared.showsAnything() && !isAppended {
 			layers = append(layers, declared.layer)
 		}
 	}
@@ -362,7 +387,8 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // Draw has the visual of each element the last LayOut reached draw it, in the
 // order DrawOrder numbers them by, with the params StateParams gave for the states
 // the element is in, if any. An element with no visual draws nothing, and neither
-// does one cut to nothing, nor one with content to scroll and no area.
+// does one cut to nothing, nor one with content to scroll and no area. A text field draws
+// its visual, if it has one, its text and its caret.
 //
 // measurer is what the visuals measure with as they draw, and the tree does not keep it
 // past the call. place answers what an element is drawn with, on its layer and cut to
@@ -373,7 +399,7 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // after EndDeclaration too.
 func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M, T]) (D, bool)) {
 	for drawOrder, declared := range tree.drawnElements {
-		if declared.visual == nil {
+		if !declared.showsAnything() {
 			continue
 		}
 		clip := declared.clip
@@ -404,7 +430,12 @@ func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M
 			TextMaterial:  declared.textMaterial,
 			DrawOrder:     drawOrder,
 		}
-		if drawing, ok := place(element); ok {
+		drawing, ok := place(element)
+		switch {
+		case !ok:
+		case declared.textField != nil:
+			declared.drawTextField(drawing, element)
+		default:
 			declared.visual.draw(drawing, element)
 		}
 	}
@@ -724,8 +755,8 @@ func (tree *Tree[I, M, D, T]) storeVisual[P any](
 	return bound
 }
 
-// storeStateParams keeps params until the next Reset for visual, an element's, nil
-// where it shows none, to draw with in states. It panics for no visual, for no states
+// storeStateParams keeps params until the next Reset for visual, an element's or a text field's
+// text's, nil where it shows none, to draw with in states. It panics for no visual, for no states
 // and for params of another type than the visual's.
 func (tree *Tree[I, M, D, T]) storeStateParams[P any](
 	visual elementVisual[M, D, T], states VisualStateFlags, params P,
@@ -733,18 +764,22 @@ func (tree *Tree[I, M, D, T]) storeStateParams[P any](
 	if visual == nil {
 		panic("ui: params for a visual state were given to an element that shows no visual: set its visual first")
 	}
-	if states == 0 {
-		panic("ui: params for a visual state were given with no state")
-	}
-	bound, ok := visual.(*boundVisual[M, D, T, P])
+	bound, ok := visual.(stateParamsTaker[P])
 	if !ok {
 		panic(fmt.Sprintf("ui: params for a visual state are of type %v, which the element's visual does not take", reflect.TypeFor[P]()))
 	}
-	given := tree.findVisualStore[P]().stateParams.take()
-	given.states = states
-	given.params = params
-	given.earlier = bound.lastStateParams
-	bound.lastStateParams = given
+	bound.addStateParams(states, tree.findVisualStore[P]().stateParams.take(), params)
+}
+
+// storeText keeps visual, a text field's, with params until the next Reset.
+func (tree *Tree[I, M, D, T]) storeText[P any](
+	visual TextFieldVisual[M, D, T, P], params P,
+) fieldText[M, D, T] {
+	bound := tree.findVisualStore[P]().boundTexts.take()
+	bound.visual = visual
+	bound.fieldVisual = visual
+	bound.params = params
+	return bound
 }
 
 // findVisualStore answers the store of the visuals with params of one type, adding it
@@ -769,12 +804,14 @@ type clearableStore interface {
 // type they draw with in some states.
 type visualStore[M, D, T, P any] struct {
 	boundVisuals chunkedStore[boundVisual[M, D, T, P]]
+	boundTexts   chunkedStore[boundText[M, D, T, P]]
 	stateParams  chunkedStore[stateParams[P]]
 }
 
 // clear lets go of the visuals and params it holds, whose places are free again.
 func (store *visualStore[M, D, T, P]) clear() {
 	store.boundVisuals.clear()
+	store.boundTexts.clear()
 	store.stateParams.clear()
 }
 

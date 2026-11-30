@@ -22,9 +22,10 @@
 // What the player does waits for the next Step's update. Click clicks an element by its
 // ID, and fails the test where something else would get the click; KeyboardMouse is the
 // rest of what a keyboard and a mouse do, and Gamepads what gamepads do. Hover moves the
-// pointer onto one, Drag and DragOnto drag one, until Drop, and SetFocused takes the window's
-// focus away. Interactions answers what each update's game was told, Focused what has focus,
-// and CursorShape the cursor's shape:
+// pointer onto one, Drag and DragOnto drag one, until Drop, Type types into a text field, and
+// SetFocused takes the window's focus away. Interactions answers what each update's game was
+// told, Focused what has focus, Editing which text field is edited, and CursorShape the
+// cursor's shape:
 //
 //	h.Click(closeID)
 //	h.Step()

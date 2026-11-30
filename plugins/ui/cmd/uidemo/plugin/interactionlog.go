@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -23,6 +24,10 @@ var interactionNames = map[ui.InteractionKind]string{
 	ui.InteractionFocusIn:     "focus in",
 	ui.InteractionFocusOut:    "focus out",
 	ui.InteractionDismiss:     "dismiss",
+	ui.InteractionEditStart:   "edit start",
+	ui.InteractionEdit:        "edit",
+	ui.InteractionSubmit:      "submit",
+	ui.InteractionEditEnd:     "edit end",
 	ui.InteractionAdjust:      "adjust",
 }
 
@@ -75,6 +80,9 @@ func (l *interactionLog) declare(tree ui.Tree[ElementID], names map[ElementID]st
 			interactionNames[interaction.Kind], interaction.Button, interaction.Position.X, interaction.Position.Y)
 		if dropTarget, ok := interaction.DropTarget.Get(); ok {
 			text += ", over " + names[dropTarget]
+		}
+		if interaction.Text != "" {
+			text += ", " + strconv.Quote(interaction.Text)
 		}
 		if interaction.Kind == ui.InteractionAdjust {
 			text += ", " + directionNames[interaction.Direction]

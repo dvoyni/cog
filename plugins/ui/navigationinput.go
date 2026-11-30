@@ -43,14 +43,19 @@ func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, key
 			continue
 		}
 		action := NavigationAction(index)
+		var keyboardKey int32
+		if !key.Key.IsGamepadButton() {
+			keyboardKey = int32(key.Key)
+		}
 		if !key.Repeat {
 			n.presses = append(n.presses, navigationPress{action: action, window: key.Window, key: key.Key, gamepad: key.Gamepad})
 		}
 		events = append(events, inputEvent{
 			Kind:          engine.InputEventNavigationPress,
 			Window:        key.Window,
+			Key:           keyboardKey,
 			Action:        action,
-			RepeatsItself: !key.Key.IsGamepadButton(),
+			RepeatsItself: keyboardKey != 0,
 			IsRepeat:      key.Repeat,
 		})
 	}

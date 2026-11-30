@@ -107,7 +107,12 @@ func TestAnElementOfARandomTreeIsInItsParentsStatesAsItChangesThem(t *testing.T)
 		random.layOut()
 
 		for _, note := range draw(random.tree) {
-			index, _ := strconv.Atoi(note.params.(pictureParams).name)
+			picture, isPicture := note.params.(pictureParams)
+			if !isPicture {
+				// A text field's text, over its picture.
+				continue
+			}
+			index, _ := strconv.Atoi(picture.name)
 			if want := findStates(index); note.element.VisualStates != want {
 				t.Errorf("element %d is in states %b, want %b", index, note.element.VisualStates, want)
 			}

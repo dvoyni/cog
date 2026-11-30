@@ -26,6 +26,11 @@ type elementVisual[M, D, T any] interface {
 	findParamsStates() []VisualStateFlags
 }
 
+// stateParamsTaker is an elementVisual of params of type P, whatever it is of beside.
+type stateParamsTaker[P any] interface {
+	addStateParams(states VisualStateFlags, given *stateParams[P], params P)
+}
+
 // boundVisual is a Visual and the params of one element.
 type boundVisual[M, D, T, P any] struct {
 	visual Visual[M, D, T, P]
@@ -75,6 +80,17 @@ func (bound *boundVisual[M, D, T, P]) findParamsStates() []VisualStateFlags {
 	}
 	slices.Reverse(paramsStates)
 	return paramsStates
+}
+
+// addStateParams has the visual draw with params, kept in given, in states. No states panic.
+func (bound *boundVisual[M, D, T, P]) addStateParams(states VisualStateFlags, given *stateParams[P], params P) {
+	if states == 0 {
+		panic("ui: params for a visual state were given with no state")
+	}
+	given.states = states
+	given.params = params
+	given.earlier = bound.lastStateParams
+	bound.lastStateParams = given
 }
 
 // findParams answers the params the visual draws with in states: those given last for

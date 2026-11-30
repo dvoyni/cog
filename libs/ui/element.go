@@ -63,7 +63,8 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 
 // Visual sets what the element shows, visual with this element's params, in
 // place of any it had with the params StateParams gave it, and sizes the element
-// by it, as the Visual interface says. A nil visual panics.
+// by it, as the Visual interface says. A nil visual panics. A text field's text shows over
+// it.
 //
 // The tree keeps visual and its own copy of params until its next Reset, which
 // lets go of both. It copies nothing they point to, so none of that may be
@@ -106,6 +107,40 @@ func (element Element[I, M, D, T]) State(add, remove VisualStateFlags) Element[I
 func (element Element[I, M, D, T]) StateParams[P any](state VisualStateFlags, params P) Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	declared.tree.storeStateParams(declared.visual, state, params)
+	return element
+}
+
+// TextStateParams sets the params a text field's text draws with, in place of all of its own
+// but for the text itself, while the field is in state, as StateParams does for its visual:
+// the text is measured for the field's height with its own params alone.
+//
+// An element that is no text field panics, as do no state and params of another type than
+// the text's. The tree keeps its copy of params as Visual does.
+func (element Element[I, M, D, T]) TextStateParams[P any](state VisualStateFlags, params P) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	if declared.textField == nil {
+		panic("ui: TextStateParams was called on an element that is no text field")
+	}
+	declared.tree.storeStateParams(declared.textField.text, state, params)
+	return element
+}
+
+// Caret sets what a text field's caret is drawn with, visual with params, over a box of width,
+// in the screen's units, as high as the caret's line. Without it the field's text draws one
+// a point of its window wide. A width below zero is zero, and one that is infinite or NaN, a
+// nil visual and an element that is no text field panic. The tree keeps visual and params as
+// Visual does.
+func (element Element[I, M, D, T]) Caret[P any](width float32, visual Visual[M, D, T, P], params P) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	width = requireFinite("Caret", width)
+	if visual == nil {
+		panic("ui: Caret was given no visual")
+	}
+	if declared.textField == nil {
+		panic("ui: Caret was called on an element that is no text field")
+	}
+	declared.textField.caretWidth = max(width, 0)
+	declared.textField.caret = declared.tree.storeVisual(visual, params)
 	return element
 }
 

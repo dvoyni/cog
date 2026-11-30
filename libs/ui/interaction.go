@@ -60,6 +60,16 @@ const (
 	// Element.AdjustableX has it do, at its press and each time it repeats. No button causes
 	// it.
 	InteractionAdjust
+	// InteractionEditStart is the beginning of a text field's being edited, and
+	// InteractionEditEnd its end. No button causes either, nor the two between.
+	InteractionEditStart
+	// InteractionEdit is a change the player makes to a text field's text, which Text then
+	// is. The field shows it once it is declared with it.
+	InteractionEdit
+	// InteractionSubmit is the player saying that a text field's text is finished. An
+	// InteractionEditEnd comes after it.
+	InteractionSubmit
+	InteractionEditEnd
 )
 
 // Interaction is one thing that happened to a target, which Interface.ApplyInput
@@ -86,4 +96,6 @@ type Interaction[I comparable] struct {
 	PressPosition m.Vec2
 	Movement      m.Vec2
 	DropTarget    m.Maybe[I]
+	// Text is a text field's new text. It is InteractionEdit's, empty for any other kind.
+	Text string
 }

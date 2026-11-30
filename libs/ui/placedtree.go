@@ -83,7 +83,7 @@ func (placed *PlacedTree[I, W, M, D, T]) takesFocusOf(window W) bool {
 // isThere is whether declared, which the tree's last LayOut reached, is there for the
 // player, as one with a visual on a layer it is not drawn on is not.
 func (placed *PlacedTree[I, W, M, D, T]) isThere(declared *declaredElement[I, M, D, T]) bool {
-	if declared.visual == nil {
+	if !declared.showsAnything() {
 		return true
 	}
 	_, isSeen := slices.BinarySearch(placed.Layers, declared.layer)

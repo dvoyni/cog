@@ -25,11 +25,12 @@ type Handlers struct {
 	Update kernel.Sub[metronome.UpdateEvent]
 	// RecordFrame handles canvas.FrameEvent: it draws the trees last laid out.
 	RecordFrame kernel.Sub[canvas.FrameEvent]
-	// CollectKey, CollectScroll, CollectPointerEnter and CollectPointerLeave handle input's
-	// KeyEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, and CollectWindowClose
-	// and CollectFocus handle platform's WindowClosedEvent and FocusEvent: they keep what each
-	// tells for the next update.
+	// CollectKey, CollectText, CollectScroll, CollectPointerEnter and CollectPointerLeave handle
+	// input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, and
+	// CollectWindowClose and CollectFocus handle platform's WindowClosedEvent and FocusEvent: they
+	// keep what each tells for the next update.
 	CollectKey          kernel.Sub[input.KeyEvent]
+	CollectText         kernel.Sub[input.TextEvent]
 	CollectScroll       kernel.Sub[input.ScrollEvent]
 	CollectPointerEnter kernel.Sub[input.PointerEnterEvent]
 	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
@@ -132,6 +133,11 @@ type Interactions[ID comparable] interface {
 	// window. The focused look then shows on it, and a tooltip is for it, as HoverTracker has
 	// it, rather than for what the pointer is on.
 	FocusInUse() (ID, bool)
+	// Editing answers the ID of the text field edited in window, and whether one is, as the
+	// update's input left it. While one is, what the player types in the window is the
+	// interface's, so a game that reads keys leaves them alone there. The zero Window is the
+	// main one, as for IsPointerTaken.
+	Editing(window platform.Window) (ID, bool)
 	// Rect answers the rectangle of the element with id, in its screen's units,
 	// and whether there is one: the whole rectangle, even where it is cut, and
 	// the first declared's where several share the ID, trees in the order their

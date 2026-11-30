@@ -49,9 +49,18 @@ func bindKeysOnOpen(ex *kernel.Executor, in kernel.JobHandle, event platform.Win
 // left stick and I, J, K and L as the right one, Page Up and Page Down as the triggers, and
 // Enter and Escape as the buttons that mean yes and no. It has Tab and Backspace, and the
 // shoulder buttons, move focus to the next element and the previous, and the triggers scroll by
-// a page.
-func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
+// a page. On a screen that takes text only Escape plays as a gamepad's, and Enter presses what has
+// focus, as Tab moves it.
+func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, shown kernel.Read[*screen], focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
 	keyboard := input.ElevateKeyboardGamepad(keyboardGamepad)
+	keys := ui.ElevateFocusKeys(focusKeys)
+	if shown.Get().takesText {
+		keyboard.MapButton(input.KeyEscape, input.KeyGamepadEast)
+		keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)
+		keys.SetKeys(ui.NavigationPrevious, input.KeyGamepadLeftShoulder)
+		keys.SetKeys(ui.NavigationPress, input.KeyGamepadOK, input.KeyEnter)
+		return kernel.NoResult{}
+	}
 	keyboard.MapButton(input.KeyUp, input.KeyGamepadDpadUp)
 	keyboard.MapButton(input.KeyDown, input.KeyGamepadDpadDown)
 	keyboard.MapButton(input.KeyLeft, input.KeyGamepadDpadLeft)
@@ -68,7 +77,6 @@ func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusK
 	keyboard.MapStick(input.KeyL, input.RightStickRight)
 	keyboard.MapButton(input.KeyPageUp, input.KeyGamepadLeftTrigger)
 	keyboard.MapButton(input.KeyPageDown, input.KeyGamepadRightTrigger)
-	keys := ui.ElevateFocusKeys(focusKeys)
 	keys.SetKeys(ui.NavigationPageUp, input.KeyGamepadLeftTrigger)
 	keys.SetKeys(ui.NavigationPageDown, input.KeyGamepadRightTrigger)
 	keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)

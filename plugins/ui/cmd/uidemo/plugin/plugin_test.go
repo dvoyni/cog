@@ -71,7 +71,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "scrolling", "coasting", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "scrolling", "coasting", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -272,6 +272,46 @@ func TestTheDialogsScreenIsPlayedByKeys(t *testing.T) {
 	}
 	if !slices.Equal(kinds, want) {
 		t.Errorf("the clicks and dismissals are %v, want %v", kinds, want)
+	}
+}
+
+// The IDs are the demo's own: 1 is the name's field, 2 the chat's and 6 the button.
+func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
+	h, window := newScreenHarness(t, "textfields")
+	h.Step()
+	h.Type(1, " and w")
+	h.Step()
+	if shown := findShownTexts(h); !slices.Contains(shown, "Zoë and w") {
+		t.Errorf("the screen shows %q, want the name typed on", shown)
+	}
+	tap := func(key input.Key) { tapKey(h, window, key) }
+	tap(input.KeyTab)
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%d is edited after focus was moved", id)
+	}
+	if id, _ := h.Focused(window); id != 2 {
+		t.Errorf("%d has focus, want the chat", id)
+	}
+	// Enter edits the chat as it is released, and says what is typed.
+	tap(input.KeyEnter)
+	h.Step()
+	h.Type(2, "hi")
+	h.Step()
+	tap(input.KeyEnter)
+	h.Step()
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%d is edited after it was submitted", id)
+	}
+	if shown := findShownTexts(h); !slices.Contains(shown, "hi") || !slices.Contains(shown, "say something") {
+		t.Errorf("the screen shows %q, want what was said, and the placeholder", shown)
+	}
+	tap(input.KeyEnter)
+	tap(input.KeyEscape)
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%d is edited after escape", id)
 	}
 }
 

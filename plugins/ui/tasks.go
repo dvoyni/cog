@@ -63,6 +63,13 @@ func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.Focus
 	return collectWindowEvent(ex, in, event, engine.InputEventFocusLoss, event.Window, collectTask)
 }
 
+// collectText is Handlers.CollectText: it schedules collectTask with a character typed, and
+// returns its job joined with in.
+func collectText(ex *kernel.Executor, in kernel.JobHandle, event input.TextEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.TextEvent, kernel.JobHandle) {
+	collected := inputEvent{Kind: engine.InputEventText, Window: event.Window, Character: event.Char}
+	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
+}
+
 // collectScroll is Handlers.CollectScroll: it schedules collectTask with a scroll, and returns
 // its job joined with in.
 func collectScroll(ex *kernel.Executor, in kernel.JobHandle, event input.ScrollEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.ScrollEvent, kernel.JobHandle) {
@@ -107,10 +114,12 @@ func collectInput(_ *kernel.Kernel, event collectedEvent, queueHandle kernel.Wri
 
 // applyInput applies what was collected since the last update, timePassed ago, to the trees
 // it laid out, and puts what that did into Interactions in place of what the last one's did.
-func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager], focusKeysHandle kernel.Read[FocusKeys]) kernel.NoResult {
+func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queueHandle kernel.Write[*inputQueue], interactionsHandle kernel.Write[Interactions[ID]], inputHandle kernel.Read[*input.State], managerHandle kernel.Read[*platform.WindowManager], focusKeysHandle kernel.Read[FocusKeys], fontsHandle kernel.Read[canvas.FontLibrary]) kernel.NoResult {
 	manager := managerHandle.Get()
 	input := queueHandle.Get().takeInput(inputHandle.Get(), manager, focusKeysHandle.Get().(*focusKeys), timePassed)
-	interactionsHandle.Get().(*interactions[ID]).applyInput(input, findWindow(platform.Window{}, manager))
+	// Text fields measure text alone, so nothing holds the update up for an image.
+	measurer := Measurer{fonts: fontsHandle.Get()}
+	interactionsHandle.Get().(*interactions[ID]).applyInput(input, measurer, findWindow(platform.Window{}, manager))
 	return kernel.NoResult{}
 }
 
