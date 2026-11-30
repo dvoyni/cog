@@ -23,14 +23,28 @@ type writeEvent struct{}
 // as a game does on its update beat with the beat's Delta plus its Lost.
 type pumpEvent struct{ delta time.Duration }
 
+// roundEvent asks the harness to schedule readCount reads, writeCount writes
+// and pumpCount pumps with delta at once, none ordered against another, so
+// that only the Storefront's locks order them.
+type roundEvent struct {
+	readCount  int
+	writeCount int
+	pumpCount  int
+	delta      time.Duration
+}
+
 // harness is a kernel of storefront and a test plugin, listed after it, which
 // binds the fake backend, as a game's plugin does, runs reads, writes and
-// pumps on demand, and keeps the errors and warnings the kernel logged.
+// pumps on demand, and keeps the errors and warnings the kernel logged. Its
+// waits reuse one signal and one timer, so that running a job and waiting for
+// it allocates nothing of the harness's own.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	backend    *fakeBackend
+	signal     *kernel.Signal
+	timer      *time.Timer
 	read       func(resource storefront.Storefront)
 	write      func(writable storefront.WriteStorefront)
 	// readingAtStart has the harness's Start publish a readEvent, whose
@@ -77,6 +91,19 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	tasks, _ := c.Resource[storefront.Tasks]()
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		return event, ex.Schedule(tasks.Pump, event.delta, in).Handle()
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event roundEvent) (roundEvent, kernel.JobHandle) {
+		var jobs []kernel.JobHandle
+		for range event.readCount {
+			jobs = append(jobs, ex.Schedule(read, kernel.NoArg{}, in).Handle())
+		}
+		for range event.writeCount {
+			jobs = append(jobs, ex.Schedule(write, kernel.NoArg{}, in).Handle())
+		}
+		for range event.pumpCount {
+			jobs = append(jobs, ex.Schedule(tasks.Pump, event.delta, in).Handle())
+		}
+		return event, ex.Join(jobs...)
 	})
 	return h.initError
 }
@@ -126,6 +153,9 @@ func trySpawn(t *testing.T, h *harness, backend *fakeBackend, config *storefront
 	t.Helper()
 	h.t = t
 	h.backend = backend
+	h.signal = kernel.NewSignal()
+	h.timer = time.NewTimer(time.Hour)
+	h.timer.Stop()
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
 	plugins := slices.Concat(before, []kernel.Plugin{storefront.NewPlugin(), h})
@@ -165,6 +195,16 @@ func (h *harness) pump(delta time.Duration) {
 	h.wait(out)
 }
 
+// runRound runs round's reads, writes and pumps at once, with read and write,
+// and waits for them all.
+func (h *harness) runRound(round roundEvent, read func(resource storefront.Storefront), write func(writable storefront.WriteStorefront)) {
+	h.t.Helper()
+	h.read = read
+	h.write = write
+	_, out := h.kernel.Publish(round)
+	h.wait(out)
+}
+
 // destroy destroys the kernel, and waits until it is gone.
 func (h *harness) destroy() {
 	h.t.Helper()
@@ -175,18 +215,19 @@ func (h *harness) destroy() {
 // wait waits until out has finished.
 func (h *harness) wait(out kernel.JobHandle) {
 	h.t.Helper()
-	signal := kernel.NewSignal()
-	h.kernel.Notify(signal, out)
-	h.waitFor(signal.C(), "a job did not finish")
+	h.kernel.Notify(h.signal, out)
+	h.waitFor(h.signal.C(), "a job did not finish")
 }
 
-// waitFor waits until done is closed, and fails the test with failure after
-// 5 s.
+// waitFor waits until done delivers or is closed, and fails the test with
+// failure after 5 s.
 func (h *harness) waitFor(done <-chan struct{}, failure string) {
 	h.t.Helper()
+	h.timer.Reset(5 * time.Second)
+	defer h.timer.Stop()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-h.timer.C:
 		h.t.Fatal(failure + " in 5s")
 	}
 }
