@@ -163,7 +163,7 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 [ui on the kernel](https://github.com/dvoyni/cog/issues/984)
 
 - **`libs/ui`** holds the elements, sizing and layout, hit testing, input state and widget behaviour, and imports only `libs/m`. Its caller feeds it input and calls it to lay out and to draw.
-- Input goes in as plain values (pointer, presses, text, navigation actions, time passed), not through an interface.
+- Input goes in as plain values (pointer, presses, text, navigation actions, time passed), not through an interface. What takes it is `libs/ui`'s `Interface` (*Input and state*).
 - Visuals do the measuring and drawing, so the library only hands their measuring and drawing objects through. It is generic over those two, the ID and the material.
 - **`plugins/ui`** holds the kernel wiring, the cameras, the built-in visuals over canvas and the translation of input. Its type aliases hide the library's type parameters from games.
 - It depends on metronome, input and canvas, and uses platform's windows and cursor. The application declares the update track.
@@ -397,6 +397,17 @@ The highest matching state wins, in rising order `Disabled`, `Active`,
 `Focused`, `Hovered`, `Pressed`, `Editing`, then the game's. A state never
 changes size. Params of another type than the visual's panic where declared.
 
+### Input and state
+
+Settled after a review of the design, before
+[ui: pressing and clicking](https://github.com/dvoyni/cog/issues/1021).
+
+- **`libs/ui`'s `Interface`** keeps what lasts between updates: hover, holds, the focus of each window, scroll positions, carets and selections. It is given the trees laid out, in drawing order, each with its window, where it lies in window points and whether it takes a pointer.
+- **`ApplyInput`** takes everything since the last update, in the order it happened: pointer moves, presses, releases, the wheel, text and navigation, whose presses and releases are events, never what is held now, so a tap between two updates is not lost. It tests each press and release where it happened, and answers the interactions.
+- **Navigation compares rectangles in window points,** so it goes across cameras of different scale, and stays within a window. A tree on a texture camera takes neither pointer nor focus.
+- **Text fields.** `ApplyInput` is given the measuring object, as `LayOut` is, for the one call. A field's visual offers the queries a field asks as an optional interface.
+- **What is dropped.** What is kept by ID is kept while the element is not declared, but a scroll position of zero, and the caret and selection of a field no longer edited, are dropped then, so IDs made for each item of a list do not grow it.
+
 ### Pointer
 
 [pointer input](https://github.com/dvoyni/cog/issues/985)
@@ -449,7 +460,7 @@ changes size. Params of another type than the visual's panic where declared.
 - **Wrapping along a scrolled axis** takes the visible box as its room, and what exceeds it scrolls, as does a grid that chooses its own shape. An edge set on an overlay's child counts from the visible box.
 - A disabled area does not scroll, and the wheel passes up from it.
 - An element that ignores layout, hung directly on the area, stays put and adds nothing to the content.
-- **The position** is ui's, kept by ID even while the element is not declared, within the content with no overscroll. `ScrollPosition(id)` answers it and how far it can go. `tree.ScrollTo(id, position)` jumps; `tree.ScrollIntoView(id)` glides every area around an element just far enough. Both take effect in the same update's layout.
+- **The position** is ui's, kept by ID even while the element is not declared, unless it is zero, within the content with no overscroll. `ScrollPosition(id)` answers it and how far it can go. `tree.ScrollTo(id, position)` jumps; `tree.ScrollIntoView(id)` glides every area around an element just far enough. Both take effect in the same update's layout.
 - **The wheel** goes from the topmost element under the pointer upwards to the first that scrolls that way and has somewhere to go, measured from where a glide is headed. A vertical wheel moves a sideways strip only when nothing around it has anything to scroll vertically. Shift turns it sideways.
 - A notch moves `ScrollStep` and glides over `ScrollGlide`; touchpad points apply at once. ui adds no coasting to either. A wheel over any ui element is ui's.
 - **`DragScroll`** opts content into dragging by the left button. It takes over a drag from an element inside once past the threshold, which gets `Cancel`; a `Draggable` element keeps its hold. On release it coasts over `ScrollCoast`, stops at the ends, and a press stops it without clicking.
@@ -496,7 +507,7 @@ and the time passed; the plugin makes them from input.
 
 [text fields](https://github.com/dvoyni/cog/issues/988)
 
-- `tree.TextField(id, params)`, taking a label's `ui.TextParams`, is one line; `Multiline` wraps. **The game holds the text,** as `params.Text`: ui reports `Edit` with the new string in the same update. ui keeps the caret and selection by ID, in byte offsets.
+- `tree.TextField(id, params)`, taking a label's `ui.TextParams`, is one line; `Multiline` wraps. **The game holds the text,** as `params.Text`: ui reports `Edit` with the new string in the same update. ui keeps the caret and selection by ID, in byte offsets, and lets them go once the field is neither edited nor declared.
 - **A field looks as a label does:** font set and size, language, colour, alignment, filter, line height, tracking and the outline or shadow profile, with the inherited `TextMaterial`. The text is plain, so markup and spans are not read, and neither is `WordWrapping`: `Multiline` decides that. `TextStateParams(state, params)` gives a field's text a look for each state, whose `Text` is not read, the text being the field's own.
 - **A field's background** is a `Visual` of its own, drawn under its text, selection and caret, over the whole box or the content box as that visual does, with `StateParams` for its states. A click on it is on the field. The text draws in the content box.
 - `Mask` shows each character as one rune. `MaxLength` counts characters as the player sees them, and `AllowRunes` filters, both before the game is told. A placeholder is a child label with `IgnoreHitTest`. No undo and no clipboard; only committed characters arrive.

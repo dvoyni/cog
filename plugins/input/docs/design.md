@@ -216,9 +216,18 @@ alone.
 - **Its OK is South** and its cancel East.
 - **The keys are still keys:** each publishes its own `KeyEvent` too, before its
   button's.
-- **Rebinding is a write to the map.**
+- **Rebinding is a write to the map.** What is no longer mapped is released in
+  the next run.
+- **Stick directions** are `LeftStickUp`, `LeftStickDown`, `LeftStickLeft`,
+  `LeftStickRight` and the right stick's. Two at once make a diagonal, and
+  opposite ones cancel out. A mapped trigger moves its axis too, since a trigger
+  is both.
+- **Two keys on one button** hold it until the last is released.
+- **OK and cancel cannot be mapped:** they follow South and East, and mapping to
+  them panics.
 - **Typing holds it off.** While ui says a text field of the focused window is
-  being edited, every keyboard key but Escape and Tab presses nothing, for the
+  being edited, by writing a resource of its own, which a game replacing the map
+  does not wipe, every keyboard key but Escape and Tab presses nothing, for the
   game as for ui: naming those that type or edit would leave out Shift, the
   keypad's Enter and whatever a layout types with. A button a key was holding is
   released as editing starts, and a key that went down while held off presses
