@@ -424,13 +424,11 @@ func TestATwelvePixelLabelIsCapturedForTheOwnerToJudge(t *testing.T) {
 	// default font at its default field, white on black and black on white,
 	// are written to the test's artifact directory, kept by go test
 	// -artifacts, for eyes to judge whether small text on distance fields
-	// reads well. A first capture of nothing, in a subtest whose kernel
-	// quits before the second's starts, finds the window's pixels to a
-	// point.
-	var pixelsPerPoint float32
-	t.Run("pixels per point", func(t *testing.T) {
-		pixelsPerPoint = captureDrawing(t, func(canvas.CommandList) {}).pixelsPerPoint
-	})
+	// reads well. A first capture of nothing, in a subtest, finds the
+	// window's pixels to a point.
+	pixelsPerPoint := captureInSubtest(t, "pixels per point", func(t *testing.T) windowPicture {
+		return captureDrawing(t, func(canvas.CommandList) {})
+	}).pixelsPerPoint
 	size := 12 / pixelsPerPoint
 	picture := captureDrawing(t, func(list canvas.CommandList) {
 		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -160, Width: 320, Height: 120}, Tint: m.White})

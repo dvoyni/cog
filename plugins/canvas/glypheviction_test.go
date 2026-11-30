@@ -135,16 +135,11 @@ func TestABitmapGlyphPackedIntoAnEvictedGlyphsCellDrawsAsInAnEmptyAtlas(t *testi
 	config.AtlasPageSize = 12
 	config.AtlasLayerCeiling = 1
 	fullStop := canvas.Text{String: ".", Size: 100, Filter: canvas.FilterLinear}
-	// Each harness's window closes as its test ends.
-	var reference windowPicture
-	t.Run("in an empty atlas", func(t *testing.T) {
-		reference = captureHarnessDrawing(t, canvastest.NewHarness(t), &config, func(list canvas.CommandList) {
+	reference := captureInSubtest(t, "in an empty atlas", func(t *testing.T) windowPicture {
+		return captureHarnessDrawing(t, canvastest.NewHarness(t), &config, func(list canvas.CommandList) {
 			list.DrawText(fullStop)
 		})
 	})
-	if reference.picture == nil {
-		t.FailNow()
-	}
 	h := canvastest.NewHarness(t)
 	frameCount := 0
 	evictedCellPicture := captureHarnessDrawing(t, h, &config, func(list canvas.CommandList) {

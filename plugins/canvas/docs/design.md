@@ -6,14 +6,23 @@ draws sprites, shapes, text and meshes through 2D materials. It was mapped in
 each section links the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
 
-Status: being built. The plugin, its frame event, command lists and canvastest
-are built, a fill is drawn through the default camera with canvas's
-include and its default material, a frame is inspected in canvas's
-terms: its cameras, batches and entries, and entries are sorted by their
-sort key, regrouped where their layer allows, and drawn a batch at a time,
-a batch broken where the material changes, the only part of the batch key
-that entries carry yet. Shapes fill, stroke and draw lines, hairlines among
-them, their corners rounded by their radius.
+Status: built, every section, by the tickets of the
+[map](https://github.com/dvoyni/cog/issues/860) and of
+[canvas: what ui needs of it](https://github.com/dvoyni/cog/issues/992),
+but for what follows, which is not in the code:
+
+- `TextLayout.IsLineRightToLeft`, decided for ui's text fields and left to
+  [ui: editing a field by keyboard](https://github.com/dvoyni/cog/issues/1033)
+  (*Text: runs and layouts*);
+- the optional command that bakes distance fields at build time, for
+  shipping them pre-baked (*Distance fields and profiles*);
+- marked as designed for and built later: the atlas's compaction, sidecar
+  formats such as Aseprite's or TexturePacker's with per-frame pivots, and
+  a one-pixel outline on a pixel font;
+- marked as an improvement not built: spreading a frame's glyph generation
+  across frames.
+
+What is ruled out, or kept in the improvement plans, is under *Out of Scope*.
 
 ## Problem Statement
 

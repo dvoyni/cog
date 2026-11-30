@@ -10,6 +10,7 @@
 ## Tests
 
 - Each rule is tested at the cheapest level that shows it: plain unit tests of internals for sorting, the camera's fit and conversions, layout and markup; recording-adapter tests through `canvastest`, in a real kernel, asserting what reached render in render's words; and pixel tests on wgpu's software adapter only for what only pixels show. A test drives canvas as a plugin does, through the kernel and canvas's parameters, never calling its internals to stand in for a lifecycle step.
+- `go test -short` skips the pixel tests, nearly all of the suite's time. A change to canvas lands only after the full run, without `-short`.
 - A pixel test compares probes, texels where no filtering reaches, that hold at any display scale from 1, since a window's pixels per point come from the display it opens on: a value expected at its pixel's actual centre, a pixel compared with another of the same picture, or a distance field modelled as `DistanceField` stores it. It allows ±2 a channel only where a probe must sit in a gradient, and no golden image files.
 - Each piece of state jobs share, behind a mutex or an atomic, is tested under `go test -race` through `concurrentUser`, most in `concurrency_test.go`, and seen failing with its guard removed. canvas's whole suite, pixel tests included, runs under the detector.
 - Text in tests is drawn in the embedded default font, JetBrains Mono, or a font in `testdata/fonts` with its licence beside it and its line in `testdata/fonts/README.md`, so shaping is the same on every machine.
