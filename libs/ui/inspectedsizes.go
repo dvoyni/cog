@@ -80,7 +80,7 @@ func inspectedSizesFromDeclaredElement[I comparable, M, D, T any](declared *decl
 		sizes.RowCount = declared.gridShape.stripCount[axisY]
 	}
 	if parent := declared.parent; parent != nil && parent.layout == LayoutGrid && !declared.ignoresLayout {
-		contentBox := parent.contentBox()
+		contentBox := parent.scrolledContentBox()
 		sizes.Cell = m.Some(tree.scaleToUnits(m.Rect{
 			X:      contentBox.X + declared.cellOffset[axisX],
 			Y:      contentBox.Y + declared.cellOffset[axisY],

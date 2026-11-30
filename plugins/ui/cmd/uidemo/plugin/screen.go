@@ -18,6 +18,7 @@ type demoState struct {
 	materials demoMaterials
 	buttons   buttonsState
 	drags     dragsState
+	scrolling scrollingState
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 	focus         focusState
@@ -35,6 +36,9 @@ var screens = []screen{
 	}},
 	{name: "drags", declare: declareDrags, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.drags.react(interactions)
+	}},
+	{name: "scrolling", declare: declareScrolling, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.scrolling.react(interactions)
 	}},
 	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {

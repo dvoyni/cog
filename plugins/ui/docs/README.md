@@ -2,7 +2,7 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, pressing, dragging and focus, inspecting a drawn frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
+for a state, pressing, dragging and focus, scrolling, inspecting a drawn frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
 it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
@@ -24,6 +24,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [The cursor](#the-cursor)
 - [Focus](#focus)
 - [Where an element is](#where-an-element-is)
+- [Scrolling](#scrolling)
 - [Inspections](#inspections)
 - [Reports](#reports)
 - [Testing with uitest](#testing-with-uitest)
@@ -722,6 +723,38 @@ func findMenu(interactions kernel.Read[ui.Interactions[GameID]]) (m.Rect, bool) 
 In a job of `ReactEvent` or `DeclareEvent` that is the last update's, so an element
 declared for the first time is found an update later.
 
+## Scrolling
+
+Any element with an ID scrolls, by `ScrollY`, `ScrollX` or both. A list that scrolls is as
+tall as what is in it up to its maximum, and gives up its room before what it stands beside:
+
+```go
+func declareLog(tree ui.Tree[GameID], lines []string) {
+	log := tree.Vertical().ID(logID).ScrollY().MaxHeight(300).Padding(8).GapY(2).
+		Visual(ui.Color(ui.ColorParams{Color: m.Color{A: 0.8}}))
+	for _, line := range lines {
+		log.Children(tree.Label(ui.TextParams{Text: line, WordWrapping: true}))
+	}
+	tree.Add(layerMenu, log)
+	// Past the end stands for the end, so the log follows it.
+	tree.ScrollTo(logID, m.Vec2{Y: math.MaxFloat32})
+}
+```
+
+- What is in it is never shrunk along an axis it scrolls, and goes by the box that shows: a
+  child's `HeightRel(1)` fills that, a line wraps at it, and an edge counts from it.
+- Its children move, a label's text and an image's picture too, cut to its whole rectangle, its
+  padding and all. Its panel stays, and so does a child with `IgnoreLayout`, as a badge at its
+  corner. A game's own visual that draws in `ContentBox` gives its entries
+  `element.ContentClip.Or(m.Rect{})` as their clip.
+- `tree.ScrollTo(id, position)` moves it and `tree.ScrollIntoView(id)` has every area around an
+  element show it, both in this update's layout and from any task that takes a tree: what was
+  added just now is shown at once, and an area declared later is moved then. They belong in a
+  job of `DeclareEvent`, as `Add` does.
+- `ScrollPosition` of `ui.Interactions` answers where it is and how far it can go, as the last
+  update laid it out. ui keeps where it is while it is not declared.
+- A disabled area does not scroll, and one with no ID stays at its start and is reported.
+
 ## Inspections
 
 A tool asks for an inspection of a frame through `ui.Inspector`, and reads it in a task off
@@ -781,10 +814,11 @@ through `LogErr` once and carried past:
 
 | Kind | What |
 |---|---|
-| `ReportKindDeclaredOutsideEvent` | a root added, a camera given, or focus asked for or cleared, while no update declares |
+| `ReportKindDeclaredOutsideEvent` | a root added, a camera given, focus asked for or cleared, or an area told to scroll, while no update declares |
 | `ReportKindLayerNotTaken` | an element on a layer its tree's camera does not take |
 | `ReportKindCameraUneven` | a camera that is turned, mirrored or stretched |
 | `ReportKindFocusOnTexture` | focus asked for, or cleared, in a tree drawn into a texture |
+| `ReportKindScrollAreaWithoutID` | an element that scrolls and has no ID |
 
 ## Testing with uitest
 

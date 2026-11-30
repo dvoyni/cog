@@ -21,6 +21,7 @@ var benchmarkScreens = [...]struct {
 	{"wrapped text", declareBenchmarkText},
 	{"grid", declareBenchmarkGrid},
 	{"shrinking line", declareBenchmarkShrinkingLine},
+	{"scrolled list", declareBenchmarkScrolledList},
 }
 
 // declareBenchmarkList declares a list of rows of about elementCount elements,
@@ -69,6 +70,12 @@ func declareBenchmarkShrinkingLine(tree *tree, elementCount int) element {
 		row.Children(tree.NewElement().Width(float32(10 + child)))
 	}
 	return row
+}
+
+// declareBenchmarkScrolledList declares what declareBenchmarkList does, in a scroll area that
+// shows the start of it.
+func declareBenchmarkScrolledList(tree *tree, elementCount int) element {
+	return declareBenchmarkList(tree, elementCount).ID(0).ScrollY().MaxHeight(200)
 }
 
 // BenchmarkDeclare benchmarks declaring each of benchmarkScreens anew, in a tree

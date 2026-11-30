@@ -24,12 +24,13 @@ type declarer[ID comparable] struct {
 	// floatingPointPosition is Config's.
 	floatingPointPosition bool
 	// outsideEvent is its report of what it declares outside DeclareEvent, unevenCamera
-	// of a camera that keeps no whole pixels and focusOnTexture of focus asked for in it
-	// while it is drawn into a texture, each made once so that a mistake made each update
-	// allocates nothing.
-	outsideEvent   error
-	unevenCamera   error
-	focusOnTexture error
+	// of a camera that keeps no whole pixels, focusOnTexture of focus asked for in it
+	// while it is drawn into a texture and scrollAreaWithoutID of what scrolls with no ID,
+	// each made once so that a mistake made each update allocates nothing.
+	outsideEvent        error
+	unevenCamera        error
+	focusOnTexture      error
+	scrollAreaWithoutID error
 }
 
 // newDeclarer answers the declarer of the tree numbered number, in registration order,
@@ -40,11 +41,15 @@ func newDeclarer[ID comparable](number, elementCount int, floatingPointPosition 
 		floatingPointPosition: floatingPointPosition,
 		outsideEvent: Report{
 			Kind: ReportKindDeclaredOutsideEvent,
-			Err:  fmt.Errorf("ui: tree %d was given a root or a camera, or asked of focus, outside DeclareEvent: not by a job scheduled after its Ready and joined to it", number),
+			Err:  fmt.Errorf("ui: tree %d was given a root or a camera, asked of focus or told to scroll, outside DeclareEvent: not by a job scheduled after its Ready and joined to it", number),
 		},
 		unevenCamera: Report{
 			Kind: ReportKindCameraUneven,
 			Err:  fmt.Errorf("ui: the camera of tree %d is turned, mirrored or shows different pixels to a unit on X and Y, so what it shows is laid out at the X scale in floating point", number),
+		},
+		scrollAreaWithoutID: Report{
+			Kind: ReportKindScrollAreaWithoutID,
+			Err:  fmt.Errorf("ui: tree %d: %w", number, engine.ErrScrollAreaWithoutID),
 		},
 		focusOnTexture: Report{
 			Kind: ReportKindFocusOnTexture,

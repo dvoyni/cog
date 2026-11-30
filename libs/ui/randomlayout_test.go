@@ -87,11 +87,8 @@ func TestNoStateMovesOrResizesAnElementOfARandomTree(t *testing.T) {
 
 func TestAnElementOfARandomTreeIsInItsParentsStatesAsItChangesThem(t *testing.T) {
 	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, _ []landing) {
-		parents := make(map[int]int)
+		parents := random.findParents()
 		for index, declared := range random.elements {
-			for _, child := range declared.children {
-				parents[child] = index
-			}
 			if !declared.isZero {
 				// Its picture tells which it is.
 				declared.declared.Visual(pictureVisual{}, pictureParams{name: fmt.Sprint(index), width: 1, height: 1})
@@ -179,6 +176,8 @@ func checkLines(t *testing.T, random *randomTree, landings []landing, index int,
 	content := random.findContentSpan(index, landings[index].boxes[mainAxis], mainAxis)
 	contentAcross := random.findContentSpan(index, landings[index].boxes[crossAxis], crossAxis)
 	gap := random.roundUp(declared.gap[mainAxis].resolve(content.length(), random.pixelsPerUnit))
+	content = random.findScrolledSpan(index, content, mainAxis)
+	contentAcross = random.findScrolledSpan(index, contentAcross, crossAxis)
 	isKnown := gap >= 0
 	// line is the children of the last line so far, which ends at lineEnd.
 	var line []int
@@ -293,6 +292,7 @@ func TestChildrenOfALooseRandomTreeLieInsideTheirParents(t *testing.T) {
 					continue
 				}
 				content := random.findContentSpan(index, landings[index].boxes[axis], axis)
+				content = random.findScrolledSpan(index, content, axis)
 				for _, child := range declared.children {
 					if box := landings[child].boxes[axis]; landings[child].isLaidOut && !content.holds(box) {
 						t.Errorf("child %d of element %d lies at %v along axis %d, want inside %v",
@@ -301,5 +301,97 @@ func TestChildrenOfALooseRandomTreeLieInsideTheirParents(t *testing.T) {
 				}
 			}
 		}
+	})
+}
+
+// Scrolling moves what an area holds by its position, with what is inside that, and changes
+// no size, wherever the areas were asked to be.
+func TestScrollingARandomTreeMovesWhatItsAreasHoldAndResizesNothing(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
+		unscrolled := newRandomTree(random.number, false)
+		unscrolled.positions = ui.ScrollPositions[gameID]{}
+		unscrolled.layOut()
+		unscrolledLandings := unscrolled.findLandings()
+		parents := random.findParents()
+		// findMovement answers how far the element at index is moved, and false where it, or
+		// what it is inside, is put back onto the screen, wherever it is moved to.
+		var findMovement func(index int, axis screenAxis) (float64, bool)
+		findMovement = func(index int, axis screenAxis) (float64, bool) {
+			parent, hasParent := parents[index]
+			switch {
+			case random.elements[index].staysOnScreen:
+				return 0, false
+			case !hasParent:
+				return 0, true
+			}
+			movement, isKnown := findMovement(parent, axis)
+			if !random.elements[index].ignoresLayout {
+				moved, _ := random.findScroll(parent, axis)
+				movement += moved
+			}
+			return movement, isKnown
+		}
+		for index, found := range landings {
+			if !found.isLaidOut {
+				continue
+			}
+			for _, axis := range [...]screenAxis{alongX, alongY} {
+				box := found.boxes[axis]
+				want := unscrolledLandings[index].boxes[axis]
+				movement, isKnown := findMovement(index, axis)
+				want.start -= movement
+				want.end -= movement
+				if math.Abs(box.length()-want.length()) > findTolerance(want.end) ||
+					isKnown && math.Abs(box.start-want.start) > findTolerance(want.start)+findTolerance(movement) {
+					t.Errorf("element %d lies at %v along axis %d, want at %v", index, box, axis, want)
+				}
+			}
+		}
+	})
+}
+
+// A scroll area's content ends where the last of what it holds does, and its position lies
+// within it.
+func TestAScrollAreaOfARandomTreeReachesAsFarAsWhatItHolds(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
+		for index, declared := range random.elements {
+			for _, axis := range [...]screenAxis{alongX, alongY} {
+				moved, furthest := random.findScroll(index, axis)
+				if moved < 0 || moved > furthest || furthest > 0 && !declared.scrolls[axis] {
+					t.Errorf("element %d is scrolled by %v of %v along axis %d", index, moved, furthest, axis)
+				}
+				if !declared.scrolls[axis] || !declared.isContainer || declared.layout == ui.LayoutGrid || !landings[index].isLaidOut {
+					continue
+				}
+				content := random.findContentSpan(index, landings[index].boxes[axis], axis)
+				scrolled := random.findScrolledSpan(index, content, axis)
+				end := scrolled.start + content.length()
+				isKnown := true
+				for _, child := range declared.children {
+					isKnown = isKnown && !random.elements[child].isZero
+					if !random.elements[child].ignoresLayout {
+						end = max(end, landings[child].boxes[axis].end)
+					}
+				}
+				if isKnown && math.Abs(scrolled.end-end) > 2*findTolerance(scrolled.end) {
+					t.Errorf("the content of element %d lies at %v along axis %d, want its end at %v", index, scrolled, axis, end)
+				}
+			}
+		}
+	})
+}
+
+// What ScrollIntoView moved lands where a layout by the positions it left puts it.
+func TestScrollIntoViewOfARandomTreeLandsAsALayoutDoes(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, _ []landing) {
+		for index := range random.elements {
+			if index%5 == int(random.number%5) {
+				random.tree.ScrollIntoView(gameID(index))
+			}
+		}
+		placedTrees{{Tree: random.tree}}.SettleScrollPositions(&random.positions)
+		landings := random.findLandings()
+		random.layOut()
+		expectLandings(t, "laid out after what was scrolled into view", landings, random.findLandings())
 	})
 }

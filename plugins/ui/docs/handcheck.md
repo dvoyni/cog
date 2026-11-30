@@ -202,6 +202,35 @@ add `-tags nofakecgo` to the command.
     `fuse: cancel`. Release it. No line comes. After another second it is blue again.
 13. Click the fuse faster than that. Lines say `down`, `up` and `click`.
 
+## Scrolling
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen scrolling`. A dark window
+   opens. At its left is a column of ten blue buttons. Right of it are a list of grey rows
+   between `a header` and `at 0.0 of` a number, a strip of blue and yellow squares over a text
+   in a lighter box over a part of a large arrow, and a lighter box showing a red panel.
+2. Look at the list. It starts with `row 1` and its last row is cut off at the box's bottom
+   edge. The header and the line below it are whole.
+3. Press `list: end`. At once the list ends with a whole `row 20`, as far from the box's edge as
+   `row 1` was at the other end, and the line below says twice the same number.
+4. Press `list: start` and then `list: show row 15`. The list moves only so far that `row 15` is
+   whole, at its end. Press it again: nothing moves.
+5. Press `list: add a row` three times. Each time the list ends with a row of the next number.
+6. Press `list: hide`, and again. The list goes, the header and the line below closing up, and
+   comes back where it was.
+7. Press `list: disable` and then `list: start`. The rows are darker, and the list stays where it
+   is. Press `list: disable` again: the rows are light, and the list is still where it was.
+8. Press `strip: end`. The strip ends with a whole yellow square, as far from its box's edge as
+   the first one was.
+9. Press `text: end`. The text's last line is whole and above the box's bottom edge, what is above
+   is cut at the box's top edge and not at its padding, and the box has not moved.
+10. Press `picture: middle`. The middle of the arrow shows, cut to the same rectangle as before.
+11. Press `page: show nested row 8`. The box at the right moves down past the red panel to a dark
+    list inside it, which ends with a whole `row 8`, and the whole of that list's rows is inside
+    the box.
+12. Drag the window's bottom edge up until the list is half as tall, and back. The line below it
+    stays whole, its second number growing and falling again, and nothing in the list flickers.
+13. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Inspection
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen inspection`. A window

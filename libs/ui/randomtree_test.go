@@ -95,6 +95,9 @@ type randomElement struct {
 	gap                [2]randomLength
 	alignmentY         m.Maybe[ui.Alignment]
 	childrenAlignmentY ui.Alignment
+	// scrolls is whether it scrolls along each axis.
+	scrolls       [2]bool
+	staysOnScreen bool
 }
 
 // landing is what LayOut found of one element.
@@ -138,6 +141,8 @@ type randomTree struct {
 	screen        m.Rect
 	pixelsPerUnit float32
 	floatingPoint bool
+	// positions are the scroll positions it is laid out by.
+	positions ui.ScrollPositions[gameID]
 }
 
 // newRandomTree declares the random tree of a number. A loose one sets nothing
@@ -184,11 +189,37 @@ func newRandomTree(number uint64, isLoose bool) *randomTree {
 		random.declareSqueezedLines()
 		random.declareNestedColumns()
 	}
+	random.tree.SetScrollPositions(&random.positions)
 	return random
 }
 
-// layOut lays the tree out on its screen.
+// layOut lays the tree out on its screen, its scroll areas where they were asked to be.
 func (random *randomTree) layOut() { random.tree.LayOut(random.screen, measurer{}) }
+
+// findScroll answers how far the content of the element at index is moved along an axis, and
+// how far it can be, in pixels: not at all where it does not scroll there.
+func (random *randomTree) findScroll(index int, axis screenAxis) (moved, furthest float64) {
+	positionInUnits, furthestInUnits, _ := random.tree.ScrollPosition(gameID(index))
+	moved = float64(positionInUnits.X * random.pixelsPerUnit)
+	furthest = float64(furthestInUnits.X * random.pixelsPerUnit)
+	if axis == alongY {
+		moved = float64(positionInUnits.Y * random.pixelsPerUnit)
+		furthest = float64(furthestInUnits.Y * random.pixelsPerUnit)
+	}
+	if !random.floatingPoint {
+		moved = math.Round(moved)
+		furthest = math.Round(furthest)
+	}
+	return moved, furthest
+}
+
+// findScrolledSpan answers where the content the element at index shows lies along an axis,
+// its content box there lying at content: content itself where it does not scroll there,
+// and all it scrolls, where that has been moved to, where it does.
+func (random *randomTree) findScrolledSpan(index int, content span, axis screenAxis) span {
+	moved, furthest := random.findScroll(index, axis)
+	return span{start: content.start - moved, end: content.end + furthest - moved}
+}
 
 // layOutOtherwise lays the tree out with every element's layout changed to a
 // random one, and then changes them back.
@@ -221,6 +252,17 @@ func (random *randomTree) findLandings() []landing {
 		}
 	}
 	return landings
+}
+
+// findParents answers the index of the element each is inside, by its own.
+func (random *randomTree) findParents() map[int]int {
+	parents := make(map[int]int)
+	for index, declared := range random.elements {
+		for _, child := range declared.children {
+			parents[child] = index
+		}
+	}
+	return parents
 }
 
 // scaleToPixels answers where rect lies along an axis, as layout held it: on
@@ -355,6 +397,7 @@ func (random *randomTree) declareElement(depth int) element {
 	random.setWeights(declared, index)
 	random.setMaterials(declared)
 	random.setStates(declared, index)
+	random.setScrolling(declared, index)
 	if random.drawChance(6) {
 		random.elements[index].ignoresHitTest = true
 		declared.IgnoreHitTest()
@@ -629,6 +672,22 @@ func (random *randomTree) setWeights(declared element, index int) {
 	}
 }
 
+// setScrolling makes some of the elements scroll areas, declared being the one at index, and
+// asks for some of those to be somewhere, past either end too.
+func (random *randomTree) setScrolling(declared element, index int) {
+	noted := &random.elements[index]
+	setScroll := [2]func(element) element{element.ScrollX, element.ScrollY}
+	for axis := range 2 {
+		if random.drawChance(8) {
+			noted.scrolls[axis] = true
+			setScroll[axis](declared)
+		}
+	}
+	if noted.scrolls != [2]bool{} && !random.drawChance(4) {
+		random.tree.ScrollTo(gameID(index), m.Vec2{X: random.makeSignedLength(300), Y: random.makeSignedLength(300)})
+	}
+}
+
 // setSizes sets some of what else sizes declared, the element at index.
 func (random *randomTree) setSizes(declared element, index int) {
 	setLengths := [...]func(element, float32) element{
@@ -712,6 +771,7 @@ func (random *randomTree) setPlacement(declared element, index int) {
 	if random.drawChance(25) {
 		declared.StayOnScreen()
 		random.elements[index].ignoresLayout = true
+		random.elements[index].staysOnScreen = true
 	}
 	if random.drawChance(20) {
 		declared.IgnoreClip()

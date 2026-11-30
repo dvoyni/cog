@@ -134,6 +134,15 @@ func (line *line) shrink(room float64) {
 	line.moveTowardsLimits(line.sumSizes() - room)
 }
 
+// holdSizes keeps the items from being shrunk or narrowed, as what a scroll area holds along an
+// axis it scrolls is.
+func (line *line) holdSizes() {
+	for index := range line.items {
+		item := &line.items[index]
+		item.minimum = item.size
+	}
+}
+
 // sumSizes answers how long the items are together.
 func (line *line) sumSizes() float64 {
 	var sum float64

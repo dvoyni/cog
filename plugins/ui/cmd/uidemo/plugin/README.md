@@ -19,8 +19,8 @@ beside it made with `go generate`.
   - `Handlers`: `Update`, `React`, `Declare`, `DeclareInspection`, `ReadInspection`,
     `BindKeys`, `CloseWindow` and `Quit`, to order handlers around.
   - a private resource of the screen shown, and one of what the screens are declared with:
-    the demo's own 2D materials, what the player did on the buttons, drags and focus screens,
-    and the inspection screen's text.
+    the demo's own 2D materials, what the player did on the buttons, drags, focus and
+    scrolling screens, and the inspection screen's text.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks` and
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;
   `input.KeyboardGamepad` and `ui.FocusKeys`, for write, to bind keys;

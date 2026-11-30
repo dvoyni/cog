@@ -27,8 +27,8 @@ import (
 // for one job at a time, so a task scheduled twice in an update orders its jobs. It is
 // valid only while the task's job runs.
 //
-// Roots are added, the camera set and focus moved from DeclareEvent's Ready until ui lays out,
-// and at any other time refused and reported once for the tree, as
+// Roots are added, the camera set, and focus and scroll areas moved from DeclareEvent's Ready
+// until ui lays out, and at any other time refused and reported once for the tree, as
 // ReportKindDeclaredOutsideEvent. Measure works in any job.
 type Tree[ID comparable] struct {
 	declaring kernel.Read[*declaringState[ID]]
@@ -206,6 +206,31 @@ func (t Tree[ID]) ClearFocus() { t.requestFocus(m.Maybe[ID]{}) }
 // updates by those the tree was last laid out by. The zero Element measures nothing.
 func (t Tree[ID]) Measure(element Element[ID], available m.Vec2) m.Vec2 {
 	return t.declarer.elements.Measure(element, available, Measurer{fonts: t.fonts.Get(), assets: t.assets})
+}
+
+// ScrollTo has the scroll area with id be at position from this update's layout on: how far
+// its content is moved along each axis it scrolls, in its screen's units, from zero to the end
+// of the content, which a position past it stands for. The last call for an ID wins, the trees
+// taken in their order.
+//
+// The area may be declared in any tree. One that is not declared is at position once it is,
+// however much later, and one that is disabled does not move, then or later. A number that is
+// infinite or NaN panics.
+func (t Tree[ID]) ScrollTo(id ID, position m.Vec2) {
+	if t.checkDeclaring() {
+		t.declarer.elements.ScrollTo(id, position)
+	}
+}
+
+// ScrollIntoView moves each scroll area around the element with id just far enough to show it,
+// in this update's layout, after every ScrollTo: the element may be declared in any tree, and
+// for the first time. One larger than what shows of its area's content is shown from its
+// start. An area that is disabled stays where it is, and an element not declared moves
+// nothing.
+func (t Tree[ID]) ScrollIntoView(id ID) {
+	if t.checkDeclaring() {
+		t.declarer.elements.ScrollIntoView(id)
+	}
 }
 
 // requestFocus asks for focus as request says, as the layout meets it.

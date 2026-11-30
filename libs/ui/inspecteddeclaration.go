@@ -79,6 +79,8 @@ type InspectedDeclaration[I comparable, T any] struct {
 	IgnoreClip          bool
 	IgnoreHitTest       bool
 	StayOnScreen        bool
+	ScrollX             bool
+	ScrollY             bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
 	Draggable  bool
@@ -129,8 +131,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		ChildrenAlignmentX: declared.childrenAlignment[axisX],
 		ChildrenAlignmentY: declared.childrenAlignment[axisY],
 
-		Columns:       makeMaybe(declared.authorStripCount[axisX], declared.authorStripCount[axisX] != 0),
-		Rows:          makeMaybe(declared.authorStripCount[axisY], declared.authorStripCount[axisY] != 0),
+		Columns:       makeMaybe(int(declared.authorStripCount[axisX]), declared.authorStripCount[axisX] != 0),
+		Rows:          makeMaybe(int(declared.authorStripCount[axisY]), declared.authorStripCount[axisY] != 0),
 		Layer:         declared.layerOffset,
 		AddedStates:   declared.addedStates,
 		RemovedStates: declared.removedStates,
@@ -148,6 +150,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		IgnoreClip:          declared.ignoresClip,
 		IgnoreHitTest:       declared.ignoresHitTest,
 		StayOnScreen:        declared.staysOnScreen,
+		ScrollX:             declared.scrollsAlong(axisX),
+		ScrollY:             declared.scrollsAlong(axisY),
 		IsFloating:          declared.isFloating,
 		Draggable:           declared.isDraggable,
 
@@ -232,6 +236,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addFlag("IgnoreClip", declaration.IgnoreClip)
 	calls.addFlag("IgnoreHitTest", declaration.IgnoreHitTest)
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
+	calls.addFlag("ScrollX", declaration.ScrollX)
+	calls.addFlag("ScrollY", declaration.ScrollY)
 	calls.addFlag("WithFloating", declaration.IsFloating)
 	calls.addFlag("Draggable", declaration.Draggable)
 

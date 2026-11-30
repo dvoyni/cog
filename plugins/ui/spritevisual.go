@@ -48,7 +48,13 @@ func (spriteVisual) DefaultSize(measurer Measurer, params SpriteParams) m.Vec2 {
 
 // Draw draws the picture in the element's content box.
 func (spriteVisual) Draw(list canvas.CommandList, element DrawnElement, params SpriteParams) {
-	sprite := canvas.Sprite{Image: params.Image, Frame: params.Frame, Tint: params.Tint, Filter: params.Filter}
+	sprite := canvas.Sprite{
+		Image:  params.Image,
+		Frame:  params.Frame,
+		Tint:   params.Tint,
+		Filter: params.Filter,
+		Clip:   element.ContentClip.Or(m.Rect{}),
+	}
 	bounds := element.ContentBox
 	if params.Fit != SpriteStretch {
 		bounds, sprite.Crop = params.Fit.fitPicture(bounds, element.Measurer.ImageSize(params.Image))

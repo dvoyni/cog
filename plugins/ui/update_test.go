@@ -170,6 +170,10 @@ func TestWhatIsDeclaredOutsideTheEventIsRefusedAndReportedOnce(t *testing.T) {
 		{"focus cleared once layout has begun", true, func(tree tree) { tree.ClearFocus() }},
 		{"a camera before the event", false, func(tree tree) { tree.SetCamera(canvas.Camera{Clear: true}) }},
 		{"a camera once layout has begun", true, func(tree tree) { tree.SetCamera(canvas.Camera{Clear: true}) }},
+		{"a scroll position before the event", false, func(tree tree) { tree.ScrollTo(1, m.Vec2{}) }},
+		{"a scroll position once layout has begun", true, func(tree tree) { tree.ScrollTo(1, m.Vec2{}) }},
+		{"an element to show before the event", false, func(tree tree) { tree.ScrollIntoView(1) }},
+		{"an element to show once layout has begun", true, func(tree tree) { tree.ScrollIntoView(1) }},
 	} {
 		t.Run(outside.name, func(t *testing.T) {
 			h := newHarness(t, makeStrayDeclarer(outside.isAfter, outside.declare))

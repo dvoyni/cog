@@ -60,3 +60,12 @@ func (scale pixelScale) scaleLengthToUnits(pixels float32) float32 {
 	}
 	return float32((float64(pixels) + roundingTolerance) / float64(scale.pixelsPerUnit))
 }
+
+// roundToNearest makes a length in pixels whole, rounding it to the nearest, as how far
+// content is scrolled is.
+func (scale pixelScale) roundToNearest(length float32) float32 {
+	if scale.floatingPoint {
+		return length
+	}
+	return float32(math.Round(float64(length)))
+}

@@ -119,6 +119,7 @@ func (textVisual) Draw(list canvas.CommandList, element DrawnElement, params Tex
 	}
 	text := makeTextAtWidth(params, element.MeasuredWidth)
 	text.Material = element.TextMaterial
+	text.Clip = element.ContentClip.Or(m.Rect{})
 	text.Pivot = leftPivot
 	if !params.WordWrapping {
 		text.WrapWidth, text.Pivot = placeUnwrapped(text, element)

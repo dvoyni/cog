@@ -24,12 +24,15 @@ const (
 // TakeFocus with what the second settled.
 //
 // I is the game's ID type, W what the caller names a window by, and the rest are its
-// trees'. The zero Interface is ready. Only ApplyInput, TakeFocus and the setters change it,
-// so the rest may be called beside each other.
+// trees'. The zero Interface is ready. Only ApplyInput, TakeFocus, KeepScrollPositions and the
+// setters change it, so the rest may be called beside each other.
 type Interface[I, W comparable, M, D, T any] struct {
 	pointers []pointer[W]
 	// holds are the buttons held, each by one target, the first pressed first.
 	holds []hold[I, W]
+	// scrollPositions are where the scroll areas not at their start are, in the units of
+	// their screens, whether declared or not.
+	scrollPositions map[I]m.Vec2
 	// time is the input's time passed altogether, and lastClick the hold whose release
 	// was the last click, until the next press.
 	time      time.Duration
@@ -234,6 +237,27 @@ func (state *Interface[I, W, M, D, T]) IsPointerTaken(window W) bool {
 	return slices.ContainsFunc(state.pointers, func(pointer pointer[W]) bool {
 		return pointer.window == window && pointer.isOverElement
 	}) || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool { return hold.window == window })
+}
+
+// ReadScrollPositions has positions be where the scroll areas are, for the trees declared next
+// to be laid out by. It changes nothing of the Interface, as laying out by them does not.
+func (state *Interface[I, W, M, D, T]) ReadScrollPositions(positions *ScrollPositions[I]) {
+	positions.readFrom(state.scrollPositions)
+}
+
+// KeepScrollPositions keeps what a layout by positions, which ReadScrollPositions filled,
+// changed of where the scroll areas are.
+func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPositions[I]) {
+	for id, position := range positions.changed {
+		if position == (m.Vec2{}) {
+			delete(state.scrollPositions, id)
+			continue
+		}
+		if state.scrollPositions == nil {
+			state.scrollPositions = make(map[I]m.Vec2)
+		}
+		state.scrollPositions[id] = position
+	}
 }
 
 // FindCursorShape answers the shape Element.Cursor gives window's pointer over trees, just

@@ -70,6 +70,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			// Its width changes, so it is laid out anew while the last is drawn.
 			width := 60 + float32(updateCount.Add(1)%40)
 			list.Children(tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(width))
+			// Its content's length changes, and it is at its end.
+			tree.ScrollTo(2000+declarer, m.Vec2{Y: 1000})
+			tree.Add(int32(declarer), tree.Vertical(tree.NewElement().Height(width)).ID(2000+declarer).ScrollY().Height(10))
 			tree.Add(int32(declarer), list, tree.Image(ui.SpriteParams{Image: wideImage, Fit: ui.SpriteContain}))
 		})
 	}
@@ -84,6 +87,11 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		}
 		if _, found := interactions.Focused(platform.Window{}); found {
 			focusedCount.Add(1)
+		}
+		for declarer := range gameID(4) {
+			if position, furthest, ok := interactions.ScrollPosition(2000 + declarer); ok && (position != furthest || position.Y < 50) {
+				t.Errorf("an area is at %v of %v, want its end", position, furthest)
+			}
 		}
 		for id := range gameID(400) {
 			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {

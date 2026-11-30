@@ -26,6 +26,9 @@ const (
 	gateDraggedID gameID = 3
 )
 
+// gateUndeclaredListID is the ID of a scroll area the gate moves and never declares.
+const gateUndeclaredListID gameID = 300
+
 // gateFocusedID is the ID of what focus moves to from the gate's button.
 const gateFocusedID gameID = 4
 
@@ -50,8 +53,8 @@ func declareGateLabels(tree tree) element {
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
 // game's own visual, panels and labels in states, a button that is asked to be focused and
-// what is dragged, each with a cursor, a panel focus moves to, and an element measured before
-// it is added.
+// what is dragged, each with a cursor, a panel focus moves to, scroll areas moved and shown,
+// and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -80,6 +83,13 @@ func declareGateScreen(tree tree) {
 		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
+	tree.Add(5, declareScrollList(tree), tree.Vertical(
+		tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).ScrollY().Width(80).MaxHeight(20),
+		tree.Image(ui.SpriteParams{Image: wideImage}).ScrollX().Width(10),
+	))
+	tree.ScrollTo(scrollListID, m.Vec2{Y: 10})
+	tree.ScrollTo(gateUndeclaredListID, m.Vec2{Y: 10})
+	tree.ScrollIntoView(firstScrollRowID + 9)
 	tree.Add(100,
 		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
 			Focusable().FocusUp(gateFocusedID),
@@ -94,9 +104,11 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.RecordNothing()
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
+	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
 	var rect m.Rect
 	var clickCount, dragCount, interactionCount, focusCount int
 	var isTaken bool
+	var scrollPosition m.Vec2
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true},
 		makePicturePlugin(t),
 		makeDeclaringPlugin(
@@ -124,6 +136,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				dragCount++
 			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
+			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
 			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
 				focusCount++
 			}
@@ -172,5 +185,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	}
 	if rect == (m.Rect{}) {
 		t.Error("the list's last row was not laid out")
+	}
+	if scrollPosition != (m.Vec2{Y: 100}) {
+		t.Errorf("the scrolled list is at %v, want its end", scrollPosition)
 	}
 }
