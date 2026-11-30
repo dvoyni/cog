@@ -184,11 +184,13 @@ func TestAMoveOfFocusScrollsNoAreaThePlayerMayNot(t *testing.T) {
 				setUp(list)
 				tree.Add(0, tree.Vertical(declareBox(tree, 20, 20, 90), list, declareBox(tree, 21, 20, 300)).
 					ID(pageID).ScrollY().Height(100))
+				// It has the zero ID, which one with none is not.
+				tree.Add(0, tree.Vertical(declareBox(tree, 22, 20, 200)).ID(stripID).ScrollY().Height(20).Left(300))
 			})
 			player.state.SetInstantScroll(true)
 			player.tapAndFinish(ui.NavigationDown)
 			player.expectFocused(2)
-			player.expectAt(map[gameID]m.Vec2{pageID: {Y: 10}})
+			player.expectAt(map[gameID]m.Vec2{pageID: {Y: 10}, stripID: {}})
 			if name == "disabled" {
 				player.expectAt(map[gameID]m.Vec2{listID: {}})
 			}
@@ -210,6 +212,50 @@ func TestAClickAndTheGameBringNothingIntoView(t *testing.T) {
 	player.finish()
 	player.expectFocused(1)
 	player.expectAt(map[gameID]m.Vec2{listID: {Y: 10}})
+}
+
+// newCoastingNavigator answers a player who has focus on the fifth row of a focusable list whose
+// content was dragged by 30 and coasts on from there.
+func newCoastingNavigator(t *testing.T) *wheelPlayer {
+	t.Helper()
+	player := newScrollNavigator(t, 5, func(tree *tree) {
+		tree.Add(0, tree.Vertical(declareFocusableRows(tree, 10)...).ID(listID).ScrollY().DragScroll().MaxHeight(100))
+	})
+	player.press(ui.ButtonLeft, 5, 90)
+	player.update(100 * time.Millisecond)
+	player.moveTo(5, 60)
+	player.update(100 * time.Millisecond)
+	player.release(ui.ButtonLeft, 5, 60)
+	player.update(0)
+	player.expectAt(map[gameID]m.Vec2{listID: {Y: 30}})
+	return player
+}
+
+// The coast goes on to the content's end, where the first five rows are out of sight.
+func TestAMoveOfFocusGoesByWhereACoastEnds(t *testing.T) {
+	player := newCoastingNavigator(t)
+	player.tapAndFinish(ui.NavigationUp)
+	player.expectFocused(4)
+	player.expectAt(map[gameID]m.Vec2{listID: {Y: 60}})
+
+	player = newCoastingNavigator(t)
+	for range 2 {
+		player.tap(ui.NavigationDown)
+	}
+	player.finish()
+	player.expectFocused(7)
+	player.expectAt(map[gameID]m.Vec2{listID: {Y: 100}})
+}
+
+func TestAStickAPageAndAStepEndACoast(t *testing.T) {
+	player := newCoastingNavigator(t)
+	player.pushStick(m.Vec2{Y: 5})
+	player.finish()
+	player.expectAt(map[gameID]m.Vec2{listID: {Y: 35}})
+
+	player = newCoastingNavigator(t)
+	player.tapAndFinish(ui.NavigationPageUp)
+	player.expectAt(map[gameID]m.Vec2{listID: {}})
 }
 
 // declareStickPage declares a page 100 by 100, 400 high inside, of a focusable box, a list of

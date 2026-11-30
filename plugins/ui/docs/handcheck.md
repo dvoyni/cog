@@ -373,6 +373,33 @@ triggers. A gamepad, where there is one, does the same with its own.
     stays whole, its second number growing and falling again, and nothing in the list flickers.
 20. Close the window. The command ends by itself within a second, having logged no error.
 
+## Dragging content
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen coasting`. At the left is a
+   list of blue buttons with a red `draggable` panel after `button 2` and a strip of squares after
+   `button 5`, and under it `at 0.0`. In the middle is a part of a large arrow, and at the right a
+   box that says what the game is told.
+2. Press `button 4` and, holding the button, move the pointer up slowly. `button 4` is lighter
+   at first. After a few points the list follows the pointer, `button 4` staying under it and no
+   longer light, and the box says `button 4: cancel`.
+3. Move it out of the list's top, and to the side. The list follows on. Hold it still for a
+   second and let go. The list stays, and the box tells of nothing more.
+4. Press a button and move the pointer up fast, letting go as it moves. The list goes on, slows
+   down and stops within half a second.
+5. Flick it again and press a button while the list moves. It stops at once, and the box tells of
+   nothing. Press the button again: it is clicked.
+6. Flick it down hard until it moves past its start: it stops dead with `button 1` whole, and the
+   line below says `at 0.0`. Click a button straight away: it is clicked.
+7. Press a button and let go without moving: it is clicked, and the list stays.
+8. Drag the red panel. The list stays, and the box says `draggable: drag start` and `drag`.
+9. Drag the strip sideways: it moves, and the list stays. Drag it up or down: the list moves.
+10. Drag the arrow about. It follows the pointer both ways, and flicked it coasts both ways.
+11. Press the right button on a button and move: the list stays.
+12. Flick the list, and turn the wheel over it as it moves: it stops and glides by the notch.
+13. Run it again with `-screen scrolling`, put the pointer on the list at the left and drag it:
+    nothing moves, as it does not ask for that.
+14. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Inspection
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen inspection`. A window

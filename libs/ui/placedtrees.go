@@ -72,7 +72,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerH
 		if found.placed != nil && placed.Screen != found.placed.Screen {
 			break
 		}
-		if !placed.TakesPointer || placed.Window != window || !holdsPoint(placed.Area, point) {
+		if !placed.takesPointerOf(window) || !holdsPoint(placed.Area, point) {
 			continue
 		}
 		position := placed.PointsToUnits.TransformPoint(point)
@@ -91,7 +91,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findElement(
 ) (*declaredElement[I, M, D, T], *PlacedTree[I, W, M, D, T]) {
 	for index := range trees {
 		placed := &trees[index]
-		if !placed.TakesPointer || placed.Window != window {
+		if !placed.takesPointerOf(window) {
 			continue
 		}
 		if found, ok := placed.Tree.elementsByID[id]; ok {
@@ -115,7 +115,7 @@ func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I) bool {
 	isFound := false
 	for index := range trees {
 		placed := &trees[index]
-		if !placed.TakesPointer || placed.Window != window {
+		if !placed.takesPointerOf(window) {
 			continue
 		}
 		for found := placed.Tree.elementsByID[id]; found != nil; found = found.nextSharingID {
@@ -136,6 +136,21 @@ func (trees PlacedTrees[I, W, M, D, T]) haveScrollArea(id I) bool {
 		}
 	}
 	return false
+}
+
+// findScrollArea answers the first scroll area with id in the trees that take window's pointer,
+// after the tree it is in, both nil where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findScrollArea(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	for index := range trees {
+		placed := &trees[index]
+		if !placed.takesPointerOf(window) {
+			continue
+		}
+		if found := placed.Tree.findScrollArea(id); found != nil {
+			return placed, found
+		}
+	}
+	return nil, nil
 }
 
 // isScrollAreaDisabled is whether the trees have scroll areas with id, and all of them are

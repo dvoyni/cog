@@ -140,6 +140,7 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"Rows":            func(given element) { given.Rows(1) },
 		"ScrollX":         func(given element) { given.ScrollX() },
 		"ScrollY":         func(given element) { given.ScrollY() },
+		"DragScroll":      func(given element) { given.DragScroll() },
 	}
 	for _, numberSetters := range []map[string]func(element, float32) element{finiteNumberSetters, maximumSetters} {
 		for name, set := range numberSetters {

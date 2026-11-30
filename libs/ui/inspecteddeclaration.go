@@ -81,6 +81,7 @@ type InspectedDeclaration[I comparable, T any] struct {
 	StayOnScreen        bool
 	ScrollX             bool
 	ScrollY             bool
+	DragScroll          bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
 	Draggable  bool
@@ -158,6 +159,7 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		StayOnScreen:        declared.staysOnScreen,
 		ScrollX:             declared.scrollsAlong(axisX),
 		ScrollY:             declared.scrollsAlong(axisY),
+		DragScroll:          declared.scrollsByDrag,
 		IsFloating:          declared.isFloating,
 		Draggable:           declared.isDraggable,
 
@@ -248,6 +250,7 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
 	calls.addFlag("ScrollX", declaration.ScrollX)
 	calls.addFlag("ScrollY", declaration.ScrollY)
+	calls.addFlag("DragScroll", declaration.DragScroll)
 	calls.addFlag("WithFloating", declaration.IsFloating)
 	calls.addFlag("Draggable", declaration.Draggable)
 

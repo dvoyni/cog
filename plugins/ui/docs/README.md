@@ -162,9 +162,11 @@ var uiConfig = map[kernel.PluginName]any{
 		// Two clicks within 300 ms are a double click; zero means 500 ms.
 		DoubleClickTime: 300 * time.Millisecond,
 		// A wheel's notch scrolls 90 window points, zero meaning 60, gliding there over
-		// 150 ms, zero meaning 100. InstantScroll turns the gliding off.
+		// 150 ms, zero meaning 100, and content released as it is dragged coasts for 300 ms,
+		// zero meaning 500. InstantScroll turns gliding and coasting off.
 		ScrollStep:  90,
 		ScrollGlide: 150 * time.Millisecond,
+		ScrollCoast: 300 * time.Millisecond,
 		// The focused look shows while the pointer is in use too.
 		AlwaysShowFocus: true,
 		// A gamepad direction held moves focus again after 300 ms, zero meaning 400, and
@@ -977,11 +979,17 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   corner. A game's own visual that draws in `ContentBox` gives its entries
   `element.ContentClip.Or(m.Rect{})` as their clip.
 - The wheel and a touchpad scroll the area under the pointer, or, where it is at its end, the
-  one around it. Shift turns the wheel sideways, and so does an area that scrolls sideways with
-  nothing around it to scroll vertically. The wheel over any element is the interface's, so a
-  game that zooms by it asks `IsPointerTaken` first. Notches glide over `Config.ScrollGlide`.
+  one around it. Shift turns the wheel sideways, and so does an area that scrolls sideways where
+  no area under the pointer has anything to scroll vertically, in it or around it. The wheel
+  over any element is the interface's, so a game that zooms by it asks `IsPointerTaken` first.
+  Notches glide over `Config.ScrollGlide`.
+- `DragScroll` has the left button drag its content, as on a touch screen, from a button in it
+  too, which is told of `InteractionCancel` in place of the click. What is `Draggable` in it is
+  dragged itself instead. Content released as it moves coasts for `Config.ScrollCoast`, and a
+  press that stops it clicks nothing.
 - The right stick scrolls the area around what has [focus](#focus), each axis the innermost that
-  has anything to scroll along it, the area with focus itself included, and nothing at its end.
+  has anything to scroll along it, the area with focus itself included. At its end it passes
+  nothing on.
   `NavigationPageUp` and `NavigationPageDown`, which the game binds in `ui.FocusKeys`, scroll it
   by as much as shows.
 - A `Focusable` area with nothing inside that focus could move onto, such as a long text, is

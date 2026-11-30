@@ -17,7 +17,12 @@ const (
 	defaultFocusRepeatInterval         = 100 * time.Millisecond
 	defaultScrollStep          float32 = 60
 	defaultScrollGlide                 = 100 * time.Millisecond
+	defaultScrollCoast                 = 500 * time.Millisecond
 )
+
+// shortestCoast is how far a coast goes at least, in the window's points, since a press stops it
+// and does nothing else: one nobody sees is none.
+const shortestCoast float32 = 1
 
 // Interface is what of an interface lasts from one update to the next, whatever is
 // declared: where each window's pointer is and what it hovers, which elements hold its
@@ -32,8 +37,10 @@ type Interface[I, W comparable, M, D, T any] struct {
 	pointers []pointer[I, W]
 	// holds are the buttons held, each by one target, the first pressed first.
 	holds []hold[I, W]
-	// scrolling is where the scroll areas are and glide to.
-	scrolling scrollState[I]
+	// scrolling is where the scroll areas are and glide to, and contentDrag what the left
+	// button does to one of them.
+	scrolling   scrollState[I]
+	contentDrag contentDrag[I, W]
 	// time is the input's time passed altogether, and lastClick the hold whose release
 	// was the last click, until the next press.
 	time      time.Duration
@@ -55,16 +62,17 @@ type Interface[I, W comparable, M, D, T any] struct {
 	alwaysShowsFocus    bool
 	focusRepeatDelay    time.Duration
 	focusRepeatInterval time.Duration
-	// scrollStep, scrollGlide and scrollsInstantly are what the setters were given, zero for
-	// the defaults.
+	// scrollStep, scrollGlide, scrollCoast and scrollsInstantly are what the setters were
+	// given, zero for the defaults.
 	scrollStep       float32
 	scrollGlide      time.Duration
+	scrollCoast      time.Duration
 	scrollsInstantly bool
 }
 
 // SetDragThreshold sets how far the pointer moves from where a button was pressed, in the
-// window's points, before it drags, and how far apart the presses of a double click may be.
-// Zero is 4. A threshold below zero, infinite or NaN panics.
+// window's points, before it drags an element or content, and how far apart the presses of
+// a double click may be. Zero is 4. A threshold below zero, infinite or NaN panics.
 func (state *Interface[I, W, M, D, T]) SetDragThreshold(points float32) {
 	if points < 0 {
 		panic(fmt.Sprintf("ui: a drag cannot start %v points from its press", points))
@@ -123,7 +131,17 @@ func (state *Interface[I, W, M, D, T]) SetScrollGlide(duration time.Duration) {
 	state.scrollGlide = duration
 }
 
-// SetInstantScroll has a scroll area, with true, be at once where it would otherwise glide to.
+// SetScrollCoast sets how long content coasts once a drag of it is released. Zero is 500 ms. A
+// time below zero panics.
+func (state *Interface[I, W, M, D, T]) SetScrollCoast(duration time.Duration) {
+	if duration < 0 {
+		panic(fmt.Sprintf("ui: content cannot coast for %v", duration))
+	}
+	state.scrollCoast = duration
+}
+
+// SetInstantScroll has a scroll area, with true, be at once where it would otherwise glide to,
+// and stay where a drag of its content is released.
 func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
 	state.scrollsInstantly = scrollsInstantly
 }
@@ -158,8 +176,13 @@ func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
 // the first that scrolls that way, is not disabled and has somewhere to go, from where a glide
 // of it is headed, along each axis on its own. Notches glide to where they lead, and points are
 // there at once, ending a glide where it is. A notch down or up that no element scrolls along Y
-// for goes to the first that scrolls along X and has nothing to scroll along Y, nor anything
-// around it. Glides go on by the time that passed, before anything else of the update happens.
+// for goes to the first that scrolls along X, unless any from the topmost upwards that is not
+// disabled has something to scroll along Y. Both end a coast where it is. Glides and coasts go on
+// by the time that passed, before anything else of the update happens.
+//
+// The left button pressed on what an element of DragScroll scrolls has the pointer until its
+// release, and drags the content as that says, its movement handled as any drag's. One lost, as a
+// hold is, ends with no coast.
 func (state *Interface[I, W, M, D, T]) ApplyInput(
 	trees PlacedTrees[I, W, M, D, T], input Input[W], interactions []Interaction[I],
 ) []Interaction[I] {
@@ -183,6 +206,10 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		isPointerLocked := !held.isByNavigation && slices.Contains(input.LockedWindows, held.window)
 		return isPointerLocked || trees.isDisabled(held.window, held.down.ID)
 	}, interactions)
+	isLocked := slices.ContainsFunc(input.LockedWindows, state.contentDrag.isHeldIn)
+	if id, ok := state.contentDrag.draggedID.Get(); isLocked || ok && trees.isScrollAreaDisabled(id) {
+		state.contentDrag.end()
+	}
 	for _, event := range input.Events {
 		switch event.Kind {
 		case InputEventWindowClose:
@@ -190,6 +217,7 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			continue
 		case InputEventFocusLoss:
 			interactions = state.cancelHolds(func(hold[I, W]) bool { return true }, interactions)
+			state.contentDrag.end()
 			state.navigationHolds = state.navigationHolds[:0]
 			continue
 		}
@@ -210,6 +238,9 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			interactions = state.press(event, pointer.findHit(trees), interactions)
 		case InputEventRelease:
 			pointer.position = event.Position
+			if event.Button == ButtonLeft {
+				interactions = state.releaseContent(trees, input.TimePassed, interactions)
+			}
 			interactions = state.release(trees, event, pointer.findHit(trees), interactions)
 		case InputEventNavigationPress:
 			interactions = state.pressNavigation(trees, event, input.TimePassed, interactions)
@@ -232,6 +263,9 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		pointer.isOverElement = hit.placed != nil
 		target := hit.describeTarget()
 		interactions = pointer.hover(&hit, target, trees, interactions)
+		if state.contentDrag.isHeldIn(pointer.window) {
+			interactions = state.dragContent(trees, pointer.position, input.TimePassed, interactions)
+		}
 		interactions = state.dragHolds(pointer.window, pointer.position, target.ID, interactions)
 	}
 	state.pointers = slices.DeleteFunc(state.pointers, func(pointer pointer[I, W]) bool { return pointer.isClosed })
@@ -333,14 +367,14 @@ func (state *Interface[I, W, M, D, T]) FocusInUse() (I, bool) {
 }
 
 // IsPointerTaken answers whether the interface has window's pointer as the last ApplyInput
-// left it: over an element, or holding a button for one. What NavigationPress holds takes
-// no pointer.
+// left it: over an element, holding a button for one, or with the left button pressed on what
+// one of DragScroll scrolls. What NavigationPress holds takes no pointer.
 func (state *Interface[I, W, M, D, T]) IsPointerTaken(window W) bool {
 	return slices.ContainsFunc(state.pointers, func(pointer pointer[I, W]) bool {
 		return pointer.window == window && pointer.isOverElement
 	}) || slices.ContainsFunc(state.holds, func(hold hold[I, W]) bool {
 		return hold.window == window && !hold.isByNavigation
-	})
+	}) || state.contentDrag.isHeldIn(window)
 }
 
 // ReadScrollPositions has positions be where the scroll areas are, for the trees declared next
@@ -360,20 +394,25 @@ func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPosi
 	positions.glides = earlier
 }
 
-// press has the target of hit hold the button event presses, unless there is none or it is
-// disabled, and appends the interaction.
+// press has the target of hit hold the button event presses, unless there is none, it is
+// disabled or the press stops a coast, and appends the interaction.
 func (state *Interface[I, W, M, D, T]) press(
 	event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
 	// A button pressed again was released unseen.
-	interactions = state.cancelHolds(func(held hold[I, W]) bool {
-		return held.down.Button == event.Button && !held.isByNavigation
-	}, interactions)
+	interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.isOfButton(event.Button) }, interactions)
 	earlierClick := state.lastClick
 	state.lastClick = m.Maybe[hold[I, W]]{}
 	target := hit.describeTarget()
 	id, ok := target.findEnabledID()
-	if !ok {
+	isHeld := !state.stopCoasts(hit.topmost) && ok
+	if event.Button == ButtonLeft {
+		state.contentDrag.end()
+		if !isHeld || !hit.target.isDraggable {
+			state.contentDrag.press(event.Window, event.Position, hit.topmost)
+		}
+	}
+	if !isHeld {
 		return interactions
 	}
 	down := Interaction[I]{
@@ -415,9 +454,7 @@ func (state *Interface[I, W, M, D, T]) addHold(
 func (state *Interface[I, W, M, D, T]) release(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
-	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool {
-		return hold.down.Button == event.Button && !hold.isByNavigation
-	})
+	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.isOfButton(event.Button) })
 	if index < 0 {
 		return interactions
 	}
@@ -491,6 +528,99 @@ func (state *Interface[I, W, M, D, T]) cancelHolds(
 	return interactions
 }
 
+// dragContent has the left button, pressed on content, drag it to the pointer, at point of the
+// window timePassed later, once there is content it can drag, and appends the interactions of
+// what held the button until then.
+func (state *Interface[I, W, M, D, T]) dragContent(
+	trees PlacedTrees[I, W, M, D, T], point m.Vec2, timePassed time.Duration, interactions []Interaction[I],
+) []Interaction[I] {
+	drag := &state.contentDrag
+	earlierPoint := drag.speed.point
+	drag.speed.follow(point, timePassed)
+	if !drag.draggedID.Present() {
+		drag.draggedID = state.findDraggedArea(trees, point)
+		if !drag.draggedID.Present() {
+			return interactions
+		}
+		earlierPoint = drag.pressPoint
+		interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.isOfButton(ButtonLeft) }, interactions)
+	}
+	id, _ := drag.draggedID.Get()
+	if placed, declared := trees.findScrollArea(drag.window, id); declared != nil {
+		movement := placed.findMovement(earlierPoint, point)
+		for _, axis := range [2]axis{axisX, axisY} {
+			state.scrolling.moveBy(id, axis, -movement[axis], declared.scrollArea().furthest[axis])
+		}
+	}
+	return interactions
+}
+
+// findDraggedArea answers the ID of the area whose content the left button, pressed on that of
+// several, begins to drag with the pointer at point of the window, absent where it drags none yet.
+func (state *Interface[I, W, M, D, T]) findDraggedArea(trees PlacedTrees[I, W, M, D, T], point m.Vec2) m.Maybe[I] {
+	drag := &state.contentDrag
+	for _, isLesserAxis := range [2]bool{false, true} {
+		for _, id := range drag.areaIDs {
+			placed, declared := trees.findScrollArea(drag.window, id)
+			if declared == nil || trees.isScrollAreaDisabled(id) {
+				continue
+			}
+			points := placed.findMovement(drag.pressPoint, point)
+			points[axisX] /= placed.findUnitsPerPoint(axisX)
+			points[axisY] /= placed.findUnitsPerPoint(axisY)
+			axis := axisX
+			if (findAbsolute(points[axisY]) > findAbsolute(points[axisX])) != isLesserAxis {
+				axis = axisY
+			}
+			isPast := findAbsolute(points[axis]) > state.findDragThreshold()
+			if isPast && declared.scrollArea().canMove(axis, state.scrolling.positions[id][axis], -points[axis]) {
+				return m.Some(id)
+			}
+		}
+	}
+	return m.Maybe[I]{}
+}
+
+// releaseContent ends the left button's press on content, if it is pressed on any, where the
+// pointer is timePassed later, with content it drags coasting on, and appends the interactions.
+func (state *Interface[I, W, M, D, T]) releaseContent(
+	trees PlacedTrees[I, W, M, D, T], timePassed time.Duration, interactions []Interaction[I],
+) []Interaction[I] {
+	drag := &state.contentDrag
+	if !drag.isHeldIn(drag.window) {
+		return interactions
+	}
+	// A release a system makes up names whichever window it does.
+	interactions = state.dragContent(trees, state.findPointer(drag.window).position, timePassed, interactions)
+	if id, ok := drag.draggedID.Get(); ok {
+		state.startCoast(trees, id)
+	}
+	drag.end()
+	return interactions
+}
+
+// startCoast has the content of the area with id, which is dragged, go on as fast as the pointer
+// moves, slowing down evenly, along each axis along which it can.
+func (state *Interface[I, W, M, D, T]) startCoast(trees PlacedTrees[I, W, M, D, T], id I) {
+	placed, declared := trees.findScrollArea(state.contentDrag.window, id)
+	if declared == nil {
+		return
+	}
+	duration := state.findCoastTime()
+	position := state.scrolling.positions[id]
+	speed := placed.findMovement(m.Vec2{}, state.contentDrag.speed.perSecond())
+	for _, axis := range [2]axis{axisX, axisY} {
+		// What slows down evenly goes half as far as at the speed it has at first.
+		distance := -speed[axis] * float32(duration.Seconds()) / 2
+		isSeen := findAbsolute(distance) >= shortestCoast*placed.findUnitsPerPoint(axis)
+		if isSeen && declared.scrollArea().canMove(axis, position[axis], distance) {
+			state.scrolling.glides.start(scrollGlide[I]{
+				id: id, axis: axis, destination: position[axis] + distance, timeLeft: duration, isPlayers: true, isCoast: true,
+			})
+		}
+	}
+}
+
 // scroll has what scrolls by event, along each axis, from hit's topmost element upwards, do so.
 func (state *Interface[I, W, M, D, T]) scroll(event InputEvent[W], hit pointerHit[I, W, M, D, T]) {
 	delta := [2]float32{event.ScrollDelta.X, event.ScrollDelta.Y}
@@ -516,7 +646,7 @@ func (state *Interface[I, W, M, D, T]) scrollBy(declared *declaredElement[I, M, 
 		state.scrolling.moveBy(id, axis, distance, furthest)
 		return
 	}
-	destination := m.Clamp(state.scrolling.findDestination(id, axis, furthest)+distance, 0, furthest)
+	destination := m.Clamp(state.scrolling.findScrollStart(id, axis, furthest)+distance, 0, furthest)
 	state.scrollTo(id, axis, destination)
 }
 
@@ -535,12 +665,13 @@ func (state *Interface[I, W, M, D, T]) scrollTo(id I, axis axis, destination flo
 // just far enough for declared to show.
 func (state *Interface[I, W, M, D, T]) scrollIntoView(declared *declaredElement[I, M, D, T]) {
 	declared.scrollAreasAround(func(area *declaredElement[I, M, D, T], start, length [2]float32) (movement [2]float32) {
-		if !area.isScrolledByPlayer() {
+		id, hasID := area.id.Get()
+		if !hasID || area.isDisabled() {
 			return movement
 		}
-		id, _ := area.id.Get()
+		position := state.scrolling.positions[id]
 		for _, axis := range [2]axis{axisX, axisY} {
-			earlier := state.scrolling.findDestination(id, axis, area.scrollArea().furthest[axis])
+			earlier := state.scrolling.glides.findDestination(id, axis, position[axis], area.scrollArea().furthest[axis])
 			destination := area.findDestinationToShow(axis, earlier, start[axis], length[axis])
 			movement[axis] = area.findMovement(axis, destination)
 			if destination != earlier {
@@ -565,7 +696,7 @@ func (state *Interface[I, W, M, D, T]) scrollAroundFocus(trees PlacedTrees[I, W,
 		if delta[axis] == 0 {
 			continue
 		}
-		if area := declared.findAreaAround(axis); area != nil {
+		if area := declared.findMovableArea(axis); area != nil {
 			state.scrollBy(area, axis, delta[axis]*placed.findUnitsPerPoint(axis), false)
 		}
 	}
@@ -577,7 +708,7 @@ func (state *Interface[I, W, M, D, T]) scrollByPage(
 ) {
 	_, declared := trees.findShownFocus(focus)
 	for _, axis := range [2]axis{axisY, axisX} {
-		area := declared.findAreaAround(axis)
+		area := declared.findMovableArea(axis)
 		if area == nil {
 			continue
 		}
@@ -614,8 +745,8 @@ func (state *Interface[I, W, M, D, T]) findScrolled(
 	topmost *declaredElement[I, M, D, T], wanted axis, delta float32, inNotches bool,
 ) (*declaredElement[I, M, D, T], axis) {
 	var sideways *declaredElement[I, M, D, T]
-	for declared := topmost; declared != nil; declared = declared.parent {
-		if !declared.isScrolledByPlayer() {
+	for declared := topmost.findAreaAround(); declared != nil; declared = declared.parent.findAreaAround() {
+		if declared.isDisabled() {
 			continue
 		}
 		switch {
@@ -623,8 +754,9 @@ func (state *Interface[I, W, M, D, T]) findScrolled(
 			return declared, wanted
 		case !inNotches:
 		case declared.scrollArea().furthest[axisY] > 0:
-			// It keeps a notch from itself and from what it is around.
+			// It keeps a notch from turning sideways.
 			sideways = nil
+			inNotches = false
 		case sideways == nil && state.canScroll(declared, axisX, delta):
 			sideways = declared
 		}
@@ -635,20 +767,29 @@ func (state *Interface[I, W, M, D, T]) findScrolled(
 // canScroll is whether declared, a scroll area with an ID, has somewhere to go along an axis in
 // the direction of delta's sign, from where it is headed.
 func (state *Interface[I, W, M, D, T]) canScroll(declared *declaredElement[I, M, D, T], axis axis, delta float32) bool {
-	furthest := declared.scrollArea().furthest[axis]
-	if furthest == 0 {
-		return false
-	}
+	area := declared.scrollArea()
 	id, _ := declared.id.Get()
-	destination := state.scrolling.findDestination(id, axis, furthest)
-	return delta < 0 && destination > 0 || delta > 0 && destination < furthest
+	return area.canMove(axis, state.scrolling.findScrollStart(id, axis, area.furthest[axis]), delta)
 }
 
-// stepGlides has the scroll areas that glide do so for timePassed, but for those the player
-// set off that are disabled in trees, which stop.
+// stopCoasts ends the coasts of the areas from topmost, which may be nil, upwards, and answers
+// whether there were any.
+func (state *Interface[I, W, M, D, T]) stopCoasts(topmost *declaredElement[I, M, D, T]) bool {
+	isAnyStopped := false
+	for area := topmost.findAreaAround(); area != nil; area = area.parent.findAreaAround() {
+		id, _ := area.id.Get()
+		if state.scrolling.glides.stopCoasts(id, axisFlagX|axisFlagY) {
+			isAnyStopped = true
+		}
+	}
+	return isAnyStopped
+}
+
+// stepGlides has the scroll areas that glide and coast do so for timePassed, but for those the
+// player set off that are disabled in trees, and the one whose content is dragged, which stop.
 func (state *Interface[I, W, M, D, T]) stepGlides(trees PlacedTrees[I, W, M, D, T], timePassed time.Duration) {
 	state.scrolling.glides = slices.DeleteFunc(state.scrolling.glides, func(glide scrollGlide[I]) bool {
-		return glide.isPlayers && trees.isScrollAreaDisabled(glide.id)
+		return glide.isPlayers && trees.isScrollAreaDisabled(glide.id) || state.contentDrag.draggedID == m.Some(glide.id)
 	})
 	state.scrolling.step(timePassed)
 }
@@ -664,6 +805,14 @@ func (state *Interface[I, W, M, D, T]) findGlideTime() time.Duration {
 		return 0
 	}
 	return cmp.Or(state.scrollGlide, defaultScrollGlide)
+}
+
+// findCoastTime answers how long a coast takes, zero where nothing coasts.
+func (state *Interface[I, W, M, D, T]) findCoastTime() time.Duration {
+	if state.scrollsInstantly {
+		return 0
+	}
+	return cmp.Or(state.scrollCoast, defaultScrollCoast)
 }
 
 // findCursorShape answers the shape the elements of trees give window's pointer, over
@@ -704,6 +853,9 @@ func (state *Interface[I, W, M, D, T]) closeWindow(
 	trees PlacedTrees[I, W, M, D, T], window W, interactions []Interaction[I],
 ) []Interaction[I] {
 	interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.window == window }, interactions)
+	if state.contentDrag.isHeldIn(window) {
+		state.contentDrag.end()
+	}
 	if focus := findWindowFocus(state.focuses, window); focus != nil {
 		focus.focused = m.Maybe[followedElement[I]]{}
 		interactions = state.tellFocus(trees, focus, interactions)

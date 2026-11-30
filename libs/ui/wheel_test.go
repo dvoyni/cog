@@ -36,14 +36,16 @@ func newWheelPlayer(t *testing.T, declare func(tree *tree)) *wheelPlayer {
 }
 
 // update applies what the player did, timePassed after the last update, declares and lays out
-// the screen anew, and settles focus in it.
-func (p *wheelPlayer) update(timePassed time.Duration) {
+// the screen anew, and settles focus in it. It answers the interactions but for those of
+// hovering.
+func (p *wheelPlayer) update(timePassed time.Duration) []interaction {
 	p.timePassed = timePassed
-	p.player.update(p.trees...)
+	told := p.player.update(p.trees...)
 	p.tree.Reset()
 	p.declare(p.tree)
 	p.trees = updateBy(&p.positions, &p.state, p.tree)
 	p.settleFocus(nil, p.trees...)
+	return told
 }
 
 // finish updates until everything that glides is where it is headed.
@@ -72,13 +74,13 @@ func declareStrip(tree *tree) element {
 }
 
 // declareWheelPage declares a page 100 by 100, 400 high inside, that starts with the list, 200
-// high inside, of which 50 show, and then has the strip.
+// high inside, of which 50 show, and then has the strip, the content of all three dragged.
 func declareWheelPage(tree *tree) {
 	tree.Add(0, tree.Vertical(
-		declareList(tree, 10, 50).ShrinkY(0),
-		declareStrip(tree),
+		declareList(tree, 10, 50).ShrinkY(0).DragScroll(),
+		declareStrip(tree).DragScroll(),
 		declareBox(tree, 22, 20, 320),
-	).ID(pageID).ScrollY().Width(100).Height(100))
+	).ID(pageID).ScrollY().DragScroll().Width(100).Height(100))
 }
 
 func TestANotchGlidesAStepAndSlowsDown(t *testing.T) {
@@ -283,7 +285,7 @@ func TestAnAreaWithNoIDPassesTheWheelUp(t *testing.T) {
 	player.expectAt(map[gameID]m.Vec2{pageID: {Y: 60}})
 }
 
-func TestAVerticalWheelMovesASidewaysAreaWhereNothingAroundItScrollsVertically(t *testing.T) {
+func TestAVerticalWheelMovesASidewaysAreaWhereNothingUnderThePointerScrollsVertically(t *testing.T) {
 	cases := []struct {
 		name    string
 		declare func(tree *tree)
@@ -307,12 +309,21 @@ func TestAVerticalWheelMovesASidewaysAreaWhereNothingAroundItScrollsVertically(t
 		{"that scrolls vertically too", func(tree *tree) {
 			tree.Add(0, tree.Overlay(declareBox(tree, 20, 200, 110)).ID(stripID).ScrollX().ScrollY().Width(100).Height(100))
 		}, []float32{1, 1}, map[gameID]m.Vec2{stripID: {Y: 10}}},
-		// The list is in the strip, not around it.
 		{"around a list at its end", func(tree *tree) {
 			tree.Add(0, tree.Horizontal(
 				declareList(tree, 10, 100), declareBox(tree, 21, 100, 30),
 			).ID(stripID).ScrollX().Width(100))
-		}, []float32{2, 1}, map[gameID]m.Vec2{listID: {Y: 100}, stripID: {X: 20}}},
+		}, []float32{2, 1}, map[gameID]m.Vec2{listID: {Y: 100}, stripID: {}}},
+		{"around a list that fits", func(tree *tree) {
+			tree.Add(0, tree.Horizontal(
+				declareList(tree, 3, 100), declareBox(tree, 21, 100, 30),
+			).ID(stripID).ScrollX().Width(100))
+		}, []float32{0.25}, map[gameID]m.Vec2{listID: {}, stripID: {X: 15}}},
+		{"around a disabled list", func(tree *tree) {
+			tree.Add(0, tree.Horizontal(
+				declareList(tree, 10, 100).State(ui.VisualStateFlagDisabled, 0), declareBox(tree, 21, 100, 30),
+			).ID(stripID).ScrollX().Width(100))
+		}, []float32{0.25}, map[gameID]m.Vec2{listID: {}, stripID: {X: 15}}},
 		{"around another at its end", func(tree *tree) {
 			tree.Add(0, tree.Horizontal(
 				tree.Horizontal(declareBox(tree, 20, 100, 30)).ID(listID).ScrollX().Width(90).ShrinkX(0), declareBox(tree, 21, 100, 30),
@@ -652,7 +663,7 @@ func TestAnAreaIsNeverPastAnEndWhateverMovesIt(t *testing.T) {
 		delta := m.Vec2{X: float32(random.IntN(9) - 4), Y: float32(random.IntN(9) - 4)}
 		x := float32(random.IntN(100))
 		y := float32(random.IntN(100))
-		switch random.IntN(5) {
+		switch random.IntN(8) {
 		case 0:
 			player.wheel(x, y, delta)
 		case 1:
@@ -661,6 +672,12 @@ func TestAnAreaIsNeverPastAnEndWhateverMovesIt(t *testing.T) {
 			asked = append(asked, func(tree *tree) { tree.ScrollTo(ids[random.IntN(len(ids))], delta.MulS(50)) })
 		case 3:
 			asked = append(asked, func(tree *tree) { tree.ScrollIntoView(gameID(1 + random.IntN(22))) })
+		case 4:
+			player.press(ui.ButtonLeft, x, y)
+		case 5:
+			player.moveTo(x, y)
+		case 6:
+			player.release(ui.ButtonLeft, x, y)
 		}
 		player.update(time.Duration(random.IntN(60)) * time.Millisecond)
 		for _, id := range ids {

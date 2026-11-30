@@ -25,6 +25,7 @@ type demoState struct {
 	hovers    hoversState
 	tooltips  tooltipsState
 	scrolling scrollingState
+	coasting  coastingState
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 	focus         focusState
@@ -55,6 +56,9 @@ var screens = []screen{
 	}},
 	{name: "scrolling", declare: declareScrolling, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.scrolling.react(interactions)
+	}},
+	{name: "coasting", declare: declareCoasting, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.coasting.react(interactions)
 	}},
 	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {

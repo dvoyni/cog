@@ -63,6 +63,17 @@ func (positions *ScrollPositions[I]) findPosition(id I) [2]float32 {
 	return positions.kept[id]
 }
 
+// holdPosition has the area with id, whose position was earlier, be at position, within its
+// content, and ends its coasts along the axes along which that held it.
+func (positions *ScrollPositions[I]) holdPosition(id I, earlier, position [2]float32) {
+	for _, axis := range [2]axis{axisX, axisY} {
+		if position[axis] != earlier[axis] {
+			positions.glides.stopCoasts(id, 1<<axis)
+		}
+	}
+	positions.keepPosition(id, position)
+}
+
 // keepPosition has the area with id be at position.
 func (positions *ScrollPositions[I]) keepPosition(id I, position [2]float32) {
 	if _, isChanged := positions.changed[id]; !isChanged && position == positions.kept[id] {

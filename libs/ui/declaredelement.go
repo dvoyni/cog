@@ -181,13 +181,15 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// a horizontal has asked, which baselineFound says.
 	baseline      m.Maybe[float32]
 	baselineFound bool
-	// isDraggable is whether a button held on the element drags it, and cursor the
-	// pointer's shape over it, where Cursor set one. keepsFocusInside is whether the element
-	// keeps its window's focus inside it, where it has an ID, and isFocusedFirst whether it
-	// has focus first of what is inside one. adjustedAxes are those whose directions it takes
-	// for itself while it has focus. They lie where the fields around them leave room, so that
-	// the element stays small.
+	// isDraggable is whether a button held on the element drags it, scrollsByDrag whether
+	// the left one held on what it scrolls drags that, and cursor the pointer's shape over
+	// it, where Cursor set one. keepsFocusInside is whether the element keeps its window's
+	// focus inside it, where it has an ID, and isFocusedFirst whether it has focus first of
+	// what is inside one. adjustedAxes are those whose directions it takes for itself while
+	// it has focus. They lie where the fields around them leave room, so that the element
+	// stays small.
 	isDraggable      bool
+	scrollsByDrag    bool
 	keepsFocusInside bool
 	isFocusedFirst   bool
 	adjustedAxes     axisFlags
@@ -1743,27 +1745,29 @@ func (declared *declaredElement[I, M, D, T]) isAdjustableAlong(axis axis) bool {
 // isScrollArea is whether declared scrolls its content along any axis.
 func (declared *declaredElement[I, M, D, T]) isScrollArea() bool { return declared.scrolledAxes != 0 }
 
+// findAreaAround answers the first of declared, which may be nil, and the elements around it that
+// scrolls and has an ID, nil where there is none. One with no ID stays at its start.
+func (declared *declaredElement[I, M, D, T]) findAreaAround() *declaredElement[I, M, D, T] {
+	for declared != nil && !(declared.isScrollArea() && declared.id.Present()) {
+		declared = declared.parent
+	}
+	return declared
+}
+
 // scrollsAlong is whether declared scrolls its content along an axis.
 func (declared *declaredElement[I, M, D, T]) scrollsAlong(axis axis) bool {
 	return declared.scrolledAxes&(1<<axis) != 0
 }
 
-// isScrolledByPlayer is whether declared is a scroll area the player may move, as one with no
-// ID, which stays at its start, and a disabled one are not.
-func (declared *declaredElement[I, M, D, T]) isScrolledByPlayer() bool {
-	return declared.isScrollArea() && declared.id.Present() && !declared.isDisabled()
-}
-
-// findAreaAround answers the innermost scroll area the player may move that declared, which may
-// be nil, is or is in, with any content along an axis that does not show. It answers nil where
-// there is none.
-func (declared *declaredElement[I, M, D, T]) findAreaAround(axis axis) *declaredElement[I, M, D, T] {
-	for area := declared; area != nil; area = area.parent {
-		if area.isScrolledByPlayer() && area.scrollArea().furthest[axis] > 0 {
-			return area
-		}
+// findMovableArea answers the first of declared, which may be nil, and the elements around it
+// that the player can scroll along an axis, as one that is disabled, or all of whose content
+// shows, cannot be. It answers nil where there is none.
+func (declared *declaredElement[I, M, D, T]) findMovableArea(axis axis) *declaredElement[I, M, D, T] {
+	area := declared.findAreaAround()
+	for area != nil && (area.isDisabled() || area.scrollArea().furthest[axis] == 0) {
+		area = area.parent.findAreaAround()
 	}
-	return nil
+	return area
 }
 
 // scrollArea is what declared, which scrolls, does it by, good until another element is made to
@@ -1823,7 +1827,7 @@ func (declared *declaredElement[I, M, D, T]) scrollContent() {
 		area.settlePosition(axis, kept[axis], visibleLength, tree.scale)
 	}
 	if hasID && tree.scrollPositions != nil {
-		tree.scrollPositions.keepPosition(id, area.position)
+		tree.scrollPositions.holdPosition(id, kept, area.position)
 	}
 	if area.drawnPosition == [2]float32{} {
 		return
