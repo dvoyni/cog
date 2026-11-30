@@ -214,15 +214,16 @@ alone.
   v1's keyboard gamepad was fed by the game itself, which here would bring every
   press one run late.
 - **Its OK is South** and its cancel East.
-- **The keys are still keys:** each publishes its own `KeyEvent` too.
+- **The keys are still keys:** each publishes its own `KeyEvent` too, before its
+  button's.
 - **Rebinding is a write to the map.**
-- **Typing holds it off in part.** While ui says a text field is being edited,
-  writing `KeyboardGamepad`, the keys that type or edit press nothing, for the
-  game as for ui: those that produce a character, Space, Enter, Backspace,
-  Delete, the arrows, Home and End. The rest, Escape and Tab among them, still
-  do. A button such a key was holding is released as editing starts, and a key
-  that went down while held off presses nothing until it is released, so the
-  Enter that submits a field does not go on to press South.
+- **Typing holds it off.** While ui says a text field of the focused window is
+  being edited, every keyboard key but Escape and Tab presses nothing, for the
+  game as for ui: naming those that type or edit would leave out Shift, the
+  keypad's Enter and whatever a layout types with. A button a key was holding is
+  released as editing starts, and a key that went down while held off presses
+  nothing until it is released, so the Enter that submits a field does not go on
+  to press South.
   ([ui: text fields](https://github.com/dvoyni/cog/issues/988))
 
 ## Hiding the pointer
