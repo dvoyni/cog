@@ -29,6 +29,12 @@
 // given the zero one, for any. While there are windows and none has the focus,
 // gamepad buttons are released and axes read at rest.
 //
+// KeyGamepadOK and KeyGamepadCancel are held along with the button that means yes
+// or no on that gamepad. The KeyboardGamepad resource maps keys to gamepad buttons
+// and stick directions, which input presents as a gamepad of GamepadTypeKeyboard,
+// so a game binds gamepad buttons alone; the EditedTextFields resource holds it off
+// while the player types.
+//
 // A game takes a window's pointer out of play through the *HiddenPointers
 // resource: it then counts as outside the window, and publishes no pointer
 // event until it is shown, while the mouse is still followed.

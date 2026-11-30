@@ -16,8 +16,29 @@ const (
 	GamepadTypeSwitch
 	// GamepadTypeSteamDeck is a Steam Deck's own: A is KeyGamepadSouth.
 	GamepadTypeSteamDeck
+	// GamepadTypeKeyboard is the keyboard gamepad alone, which input presents
+	// from the KeyboardGamepad: its hints are the keys the game mapped. No
+	// GamepadSocket reports it.
+	GamepadTypeKeyboard
 
 	// gamepadTypeCount is how many GamepadType values there are: one past the
 	// last.
 	gamepadTypeCount
 )
+
+// keyMeantBy answers the key that is held along with button on a gamepad of the
+// type, KeyGamepadOK or KeyGamepadCancel, and KeyUnknown for a button that means
+// neither.
+func (t GamepadType) keyMeantBy(button Key) Key {
+	ok, cancel := KeyGamepadSouth, KeyGamepadEast
+	if t == GamepadTypeSwitch {
+		ok, cancel = cancel, ok
+	}
+	switch button {
+	case ok:
+		return KeyGamepadOK
+	case cancel:
+		return KeyGamepadCancel
+	}
+	return KeyUnknown
+}

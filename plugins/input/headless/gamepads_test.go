@@ -25,12 +25,12 @@ func TestGamepadsAreConnectedPressedMovedAndDisconnected(t *testing.T) {
 		t.Errorf("the gamepads are named %q and %q", h.state.GamepadName(connected[0]), h.state.GamepadName(connected[1]))
 	}
 
-	h.gamepads.PressButton(slot, input.KeyGamepadSouth)
+	h.gamepads.PressButton(slot, input.KeyGamepadLeftShoulder)
 	h.gamepads.MoveAxis(slot, input.GamepadAxisLeftX, -0.5)
 	h.gamepads.PressButton(other, input.KeyGamepadStart)
 	h.gamepads.ReleaseButton(other, input.KeyGamepadStart)
 	h.expectPublished(
-		input.KeyEvent{Window: h.second, Gamepad: connected[0], Key: input.KeyGamepadSouth, Pressed: true},
+		input.KeyEvent{Window: h.second, Gamepad: connected[0], Key: input.KeyGamepadLeftShoulder, Pressed: true},
 		input.KeyEvent{Window: h.second, Gamepad: connected[1], Key: input.KeyGamepadStart, Pressed: true},
 		input.KeyEvent{Window: h.second, Gamepad: connected[1], Key: input.KeyGamepadStart},
 	)
@@ -48,7 +48,7 @@ func TestGamepadsAreConnectedPressedMovedAndDisconnected(t *testing.T) {
 		t.Fatalf("the gamepads are %v, want %v and a new one", now, connected[1])
 	}
 	h.expectPublished(
-		input.KeyEvent{Window: h.second, Gamepad: connected[0], Key: input.KeyGamepadSouth},
+		input.KeyEvent{Window: h.second, Gamepad: connected[0], Key: input.KeyGamepadLeftShoulder},
 		input.GamepadDisconnectedEvent{Gamepad: connected[0]},
 		input.GamepadConnectedEvent{Gamepad: now[1], Type: input.GamepadTypePlayStation},
 	)
@@ -57,22 +57,22 @@ func TestGamepadsAreConnectedPressedMovedAndDisconnected(t *testing.T) {
 func TestNoWindowWithTheFocusPutsGamepadsAtRest(t *testing.T) {
 	h := newHarness(t)
 	slot := h.gamepads.Connect(input.GamepadTypeXbox, "")
-	h.gamepads.PressButton(slot, input.KeyGamepadSouth)
+	h.gamepads.PressButton(slot, input.KeyGamepadLeftShoulder)
 	h.gamepads.MoveAxis(slot, input.GamepadAxisLeftX, 1)
 	h.pump()
-	if !h.state.IsHeld(input.KeyGamepadSouth) {
+	if !h.state.IsHeld(input.KeyGamepadLeftShoulder) {
 		t.Fatal("the button is not held")
 	}
 
 	h.windows.SetFocused(h.second, false)
 	h.pump()
-	if h.state.IsHeld(input.KeyGamepadSouth) || h.state.GamepadAxis(input.Gamepad{}, input.GamepadAxisLeftX) != 0 {
+	if h.state.IsHeld(input.KeyGamepadLeftShoulder) || h.state.GamepadAxis(input.Gamepad{}, input.GamepadAxisLeftX) != 0 {
 		t.Error("the gamepad is played with no window focused")
 	}
 
 	h.windows.SetFocused(h.first, true)
 	h.pump()
-	if h.state.IsHeld(input.KeyGamepadSouth) || h.state.GamepadAxis(input.Gamepad{}, input.GamepadAxisLeftX) != 1 {
+	if h.state.IsHeld(input.KeyGamepadLeftShoulder) || h.state.GamepadAxis(input.Gamepad{}, input.GamepadAxisLeftX) != 1 {
 		t.Error("the focus returned, and the button is held or the axis at rest")
 	}
 }
@@ -82,8 +82,8 @@ func TestPlayingAGamepadNotConnectedPanics(t *testing.T) {
 	slot := gamepads.Connect(input.GamepadTypeXbox, "")
 	gamepads.Disconnect(slot)
 	for name, play := range map[string]func(){
-		"PressButton":   func() { gamepads.PressButton(slot, input.KeyGamepadSouth) },
-		"ReleaseButton": func() { gamepads.ReleaseButton(slot, input.KeyGamepadSouth) },
+		"PressButton":   func() { gamepads.PressButton(slot, input.KeyGamepadLeftShoulder) },
+		"ReleaseButton": func() { gamepads.ReleaseButton(slot, input.KeyGamepadLeftShoulder) },
 		"MoveAxis":      func() { gamepads.MoveAxis(slot, input.GamepadAxisLeftX, 1) },
 		"Disconnect":    func() { gamepads.Disconnect(slot) },
 	} {
@@ -104,9 +104,9 @@ func TestGamepadCallsFromAnotherGoroutineReachTheRunsInOrder(t *testing.T) {
 	h.pumpWhile(func() {
 		for range tapCount {
 			slot := h.gamepads.Connect(input.GamepadTypeXbox, "Xbox Controller")
-			h.gamepads.PressButton(slot, input.KeyGamepadSouth)
+			h.gamepads.PressButton(slot, input.KeyGamepadLeftShoulder)
 			h.gamepads.MoveAxis(slot, input.GamepadAxisLeftX, 1)
-			h.gamepads.ReleaseButton(slot, input.KeyGamepadSouth)
+			h.gamepads.ReleaseButton(slot, input.KeyGamepadLeftShoulder)
 			h.gamepads.Disconnect(slot)
 		}
 	})
@@ -117,8 +117,8 @@ func TestGamepadCallsFromAnotherGoroutineReachTheRunsInOrder(t *testing.T) {
 			gamepad = event.Gamepad
 			want = append(want,
 				input.GamepadConnectedEvent{Gamepad: gamepad, Type: input.GamepadTypeXbox},
-				input.KeyEvent{Window: h.second, Gamepad: gamepad, Key: input.KeyGamepadSouth, Pressed: true},
-				input.KeyEvent{Window: h.second, Gamepad: gamepad, Key: input.KeyGamepadSouth},
+				input.KeyEvent{Window: h.second, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, Pressed: true},
+				input.KeyEvent{Window: h.second, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
 				input.GamepadDisconnectedEvent{Gamepad: gamepad},
 			)
 		}

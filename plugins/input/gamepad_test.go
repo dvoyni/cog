@@ -101,12 +101,12 @@ func TestAGamepadHandleIsNeverReused(t *testing.T) {
 		seen = append(seen, again)
 	}
 
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadSouth, true), makeAxisChange(0, input.GamepadAxisLeftX, 1))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadLeftShoulder, true), makeAxisChange(0, input.GamepadAxisLeftX, 1))
 	h.pump()
 	if h.state.IsGamepadConnected(first) || h.state.GamepadName(first) != "" || h.state.GamepadType(first) != input.GamepadTypeUnknown {
 		t.Error("the first handle still names a gamepad")
 	}
-	h.expectButton(first, input.KeyGamepadSouth, false, false, false)
+	h.expectButton(first, input.KeyGamepadLeftShoulder, false, false, false)
 	h.expectAxis(first, input.GamepadAxisLeftX, 0)
 }
 
@@ -117,8 +117,8 @@ func TestADisconnectionReleasesTheButtonsHeldFirst(t *testing.T) {
 	other := h.connect(1, input.GamepadTypeXbox, "")
 	h.fake.gamepads.report(
 		makeButtonChange(0, input.KeyGamepadGuide, true),
-		makeButtonChange(0, input.KeyGamepadSouth, true),
-		makeButtonChange(1, input.KeyGamepadEast, true),
+		makeButtonChange(0, input.KeyGamepadLeftShoulder, true),
+		makeButtonChange(1, input.KeyGamepadRightShoulder, true),
 		makeAxisChange(0, input.GamepadAxisRightY, -0.5),
 		makeAxisChange(1, input.GamepadAxisRightY, 0.25),
 	)
@@ -130,22 +130,22 @@ func TestADisconnectionReleasesTheButtonsHeldFirst(t *testing.T) {
 	h.pump()
 
 	h.expectPublished("the disconnection",
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
 		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadGuide},
 		input.GamepadDisconnectedEvent{Gamepad: gamepad},
 	)
 	h.expectGamepads(other)
-	h.expectButton(gamepad, input.KeyGamepadSouth, false, false, true)
-	h.expectButton(input.Gamepad{}, input.KeyGamepadSouth, false, false, true)
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: false, input.KeyGamepadGuide: false, input.KeyGamepadEast: true})
-	h.expectEdges("the disconnection", map[input.Key][2]bool{input.KeyGamepadSouth: {false, true}, input.KeyGamepadEast: {false, false}})
+	h.expectButton(gamepad, input.KeyGamepadLeftShoulder, false, false, true)
+	h.expectButton(input.Gamepad{}, input.KeyGamepadLeftShoulder, false, false, true)
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: false, input.KeyGamepadGuide: false, input.KeyGamepadRightShoulder: true})
+	h.expectEdges("the disconnection", map[input.Key][2]bool{input.KeyGamepadLeftShoulder: {false, true}, input.KeyGamepadRightShoulder: {false, false}})
 	h.expectAxis(gamepad, input.GamepadAxisRightY, 0)
 	h.expectAxis(input.Gamepad{}, input.GamepadAxisRightY, 0.25)
 
 	h.pump()
 	h.expectPublished("a run of nothing")
-	h.expectButton(gamepad, input.KeyGamepadSouth, false, false, false)
-	h.expectEdges("a run of nothing", map[input.Key][2]bool{input.KeyGamepadSouth: {false, false}})
+	h.expectButton(gamepad, input.KeyGamepadLeftShoulder, false, false, false)
+	h.expectEdges("a run of nothing", map[input.Key][2]bool{input.KeyGamepadLeftShoulder: {false, false}})
 }
 
 func TestAnotherGamepadInTheSlotIsADisconnectionAndAConnection(t *testing.T) {
@@ -195,7 +195,7 @@ func TestAChangeOfASlotWithNoGamepadIsDropped(t *testing.T) {
 	gamepad := h.connect(0, input.GamepadTypeXbox, "")
 
 	h.fake.gamepads.report(
-		makeButtonChange(1, input.KeyGamepadSouth, true),
+		makeButtonChange(1, input.KeyGamepadLeftShoulder, true),
 		makeAxisChange(1, input.GamepadAxisLeftX, 1),
 		makeDisconnection(1),
 		makeDisconnection(-1),
@@ -204,7 +204,7 @@ func TestAChangeOfASlotWithNoGamepadIsDropped(t *testing.T) {
 
 	h.expectPublished("the changes")
 	h.expectGamepads(gamepad)
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: false})
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: false})
 	h.expectAxis(input.Gamepad{}, input.GamepadAxisLeftX, 0)
 }
 
@@ -214,36 +214,38 @@ func TestAButtonIsAKeyWithItsGamepad(t *testing.T) {
 	gamepad := h.connect(0, input.GamepadTypeXbox, "")
 
 	h.fake.report(keyChange(window, input.KeyLeftShift, true, input.ModifierShift))
-	press := makeButtonChange(0, input.KeyGamepadSouth, true)
+	press := makeButtonChange(0, input.KeyGamepadLeftShoulder, true)
 	press.Modifiers = input.ModifierShift
 	press.Position = platform.Point{X: 1, Y: 1}
 	h.fake.gamepads.report(
 		press,
 		press,
-		makeButtonChange(0, input.KeyGamepadEast, true),
-		makeButtonChange(0, input.KeyGamepadEast, false),
-		makeButtonChange(0, input.KeyGamepadEast, false),
+		makeButtonChange(0, input.KeyGamepadRightShoulder, true),
+		makeButtonChange(0, input.KeyGamepadRightShoulder, false),
+		makeButtonChange(0, input.KeyGamepadRightShoulder, false),
 	)
 	h.pump()
 
 	h.expectPublished("the buttons, after the keyboard's keys",
 		input.KeyEvent{Window: window, Key: input.KeyLeftShift, Pressed: true, Modifiers: input.ModifierShift},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth, Pressed: true},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadEast, Pressed: true},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadEast},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, Pressed: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadRightShoulder, Pressed: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadRightShoulder},
 	)
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: true, input.KeyGamepadEast: false})
-	h.expectEdges("the run", map[input.Key][2]bool{input.KeyGamepadSouth: {true, false}, input.KeyGamepadEast: {true, true}})
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: true, input.KeyGamepadRightShoulder: false})
+	h.expectEdges("the run", map[input.Key][2]bool{input.KeyGamepadLeftShoulder: {true, false}, input.KeyGamepadRightShoulder: {true, true}})
 	h.expectButton(gamepad, input.KeyLeftShift, false, false, false)
 	h.expectButton(input.Gamepad{}, input.KeyLeftShift, false, false, false)
 }
 
 func TestGamepadButtonsAreToldFromMouseButtonsAndKeyboardKeys(t *testing.T) {
 	for key, want := range map[input.Key][2]bool{
-		input.KeyContextMenu:  {false, false},
-		input.KeyMouse5:       {true, false},
-		input.KeyGamepadSouth: {false, true},
-		input.KeyGamepadGuide: {false, true},
+		input.KeyContextMenu:   {false, false},
+		input.KeyMouse5:        {true, false},
+		input.KeyGamepadSouth:  {false, true},
+		input.KeyGamepadGuide:  {false, true},
+		input.KeyGamepadOK:     {false, true},
+		input.KeyGamepadCancel: {false, true},
 	} {
 		if got := [2]bool{key.IsMouseButton(), key.IsGamepadButton()}; got != want {
 			t.Errorf("%v is a mouse and a gamepad button %v, want %v", key, got, want)
@@ -257,7 +259,7 @@ func TestStateAnswersForOneGamepadOrAny(t *testing.T) {
 	first := h.connect(0, input.GamepadTypeXbox, "")
 	second := h.connect(1, input.GamepadTypeXbox, "")
 	h.fake.gamepads.report(
-		makeButtonChange(0, input.KeyGamepadSouth, true),
+		makeButtonChange(0, input.KeyGamepadLeftShoulder, true),
 		makeAxisChange(0, input.GamepadAxisLeftX, 0.5),
 		makeAxisChange(1, input.GamepadAxisLeftX, -0.75),
 	)
@@ -269,16 +271,16 @@ func TestStateAnswersForOneGamepadOrAny(t *testing.T) {
 	h.expectAxis(input.Gamepad{}, input.GamepadAxis(200), 0)
 
 	h.fake.gamepads.report(
-		makeButtonChange(1, input.KeyGamepadSouth, true),
-		makeButtonChange(1, input.KeyGamepadSouth, false),
+		makeButtonChange(1, input.KeyGamepadLeftShoulder, true),
+		makeButtonChange(1, input.KeyGamepadLeftShoulder, false),
 	)
 	h.pump()
 
-	h.expectButton(first, input.KeyGamepadSouth, true, false, false)
-	h.expectButton(second, input.KeyGamepadSouth, false, true, true)
-	h.expectButton(input.Gamepad{}, input.KeyGamepadSouth, true, true, true)
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: true})
-	h.expectEdges("a tap while another gamepad holds the button", map[input.Key][2]bool{input.KeyGamepadSouth: {true, true}})
+	h.expectButton(first, input.KeyGamepadLeftShoulder, true, false, false)
+	h.expectButton(second, input.KeyGamepadLeftShoulder, false, true, true)
+	h.expectButton(input.Gamepad{}, input.KeyGamepadLeftShoulder, true, true, true)
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: true})
+	h.expectEdges("a tap while another gamepad holds the button", map[input.Key][2]bool{input.KeyGamepadLeftShoulder: {true, true}})
 }
 
 func TestWhileNoWindowHasTheFocusButtonsAreReleasedAndAxesAtRest(t *testing.T) {
@@ -286,21 +288,21 @@ func TestWhileNoWindowHasTheFocusButtonsAreReleasedAndAxesAtRest(t *testing.T) {
 	window := h.openFocused()
 	gamepad := h.connect(0, input.GamepadTypeXbox, "")
 	h.fake.gamepads.report(
-		makeButtonChange(0, input.KeyGamepadSouth, true),
+		makeButtonChange(0, input.KeyGamepadLeftShoulder, true),
 		makeAxisChange(0, input.GamepadAxisLeftX, 0.5),
 	)
 	h.pump()
 	h.takePublished()
 
 	h.fake.reportFocus(window, false)
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadEast, true))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadRightShoulder, true))
 	h.pump()
 	h.expectPublished("the focus loss",
 		platform.FocusEvent{Window: window},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
 	)
-	h.expectButton(gamepad, input.KeyGamepadSouth, false, false, true)
-	h.expectButton(gamepad, input.KeyGamepadEast, false, false, false)
+	h.expectButton(gamepad, input.KeyGamepadLeftShoulder, false, false, true)
+	h.expectButton(gamepad, input.KeyGamepadRightShoulder, false, false, false)
 	h.expectAxis(gamepad, input.GamepadAxisLeftX, 0)
 	h.expectAxis(input.Gamepad{}, input.GamepadAxisLeftX, 0)
 
@@ -321,9 +323,9 @@ func TestWhileNoWindowHasTheFocusButtonsAreReleasedAndAxesAtRest(t *testing.T) {
 		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, Pressed: true},
 	)
 	h.expectAxis(gamepad, input.GamepadAxisLeftX, -1)
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: false, input.KeyGamepadEast: false, input.KeyGamepadWest: true})
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: false, input.KeyGamepadRightShoulder: false, input.KeyGamepadWest: true})
 
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadSouth, false))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadLeftShoulder, false))
 	h.pump()
 	h.expectPublished("releasing a button the focus loss released")
 }
@@ -334,22 +336,22 @@ func TestTheFocusMovingBetweenWindowsReleasesNoButton(t *testing.T) {
 	first := h.openFocused()
 	gamepad := h.connect(0, input.GamepadTypeXbox, "")
 	h.fake.report(keyChange(first, input.KeyA, true, 0))
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadSouth, true))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadLeftShoulder, true))
 	h.pump()
 	h.takePublished()
 
 	h.fake.reportFocus(first, false)
 	h.fake.reportFocus(second, true)
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadEast, true))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadRightShoulder, true))
 	h.pump()
 
 	h.expectPublished("the focus moving",
 		platform.FocusEvent{Window: first},
 		platform.FocusEvent{Window: second, Focused: true},
 		input.KeyEvent{Window: first, Key: input.KeyA},
-		input.KeyEvent{Window: second, Gamepad: gamepad, Key: input.KeyGamepadEast, Pressed: true},
+		input.KeyEvent{Window: second, Gamepad: gamepad, Key: input.KeyGamepadRightShoulder, Pressed: true},
 	)
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: true, input.KeyGamepadEast: true})
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: true, input.KeyGamepadRightShoulder: true})
 }
 
 func TestTheFocusedWindowGoingAwayReleasesButtonsWhenNoOtherHasTheFocus(t *testing.T) {
@@ -357,7 +359,7 @@ func TestTheFocusedWindowGoingAwayReleasesButtonsWhenNoOtherHasTheFocus(t *testi
 	h.open()
 	window := h.openFocused()
 	gamepad := h.connect(0, input.GamepadTypeXbox, "")
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadSouth, true))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadLeftShoulder, true))
 	h.pump()
 	h.takePublished()
 
@@ -365,23 +367,23 @@ func TestTheFocusedWindowGoingAwayReleasesButtonsWhenNoOtherHasTheFocus(t *testi
 
 	h.expectPublished("the close",
 		platform.WindowClosedEvent{Window: window},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
 	)
 }
 
 func TestARunWithNoWindowIsLeftAlone(t *testing.T) {
 	h := spawn(t, newFake())
 	gamepad := h.connect(0, input.GamepadTypeXbox, "")
-	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadSouth, true), makeAxisChange(0, input.GamepadAxisLeftX, 1))
+	h.fake.gamepads.report(makeButtonChange(0, input.KeyGamepadLeftShoulder, true), makeAxisChange(0, input.GamepadAxisLeftX, 1))
 	h.pump()
-	h.expectPublished("a press with no window", input.KeyEvent{Gamepad: gamepad, Key: input.KeyGamepadSouth, Pressed: true})
+	h.expectPublished("a press with no window", input.KeyEvent{Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, Pressed: true})
 	h.expectAxis(gamepad, input.GamepadAxisLeftX, 1)
 
 	window := h.open()
 	h.takePublished()
 	h.close(window)
 	h.expectPublished("the last window closing", platform.WindowClosedEvent{Window: window})
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: true})
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: true})
 	h.expectAxis(gamepad, input.GamepadAxisLeftX, 1)
 
 	h.pumpAfter(func(manager *platform.WindowManager, _ *input.HiddenPointers) {
@@ -391,8 +393,8 @@ func TestARunWithNoWindowIsLeftAlone(t *testing.T) {
 	if h.manager.IsFocused(window) {
 		t.Fatal("the window opened with the focus")
 	}
-	h.expectHeld(map[input.Key]bool{input.KeyGamepadSouth: false})
-	if published := h.takePublished(); !slices.Contains(published, any(input.KeyEvent{Gamepad: gamepad, Key: input.KeyGamepadSouth})) {
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: false})
+	if published := h.takePublished(); !slices.Contains(published, any(input.KeyEvent{Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder})) {
 		t.Errorf("a window opening without the focus published %v, want the button's release, naming no window", published)
 	}
 }

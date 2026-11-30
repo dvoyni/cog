@@ -7,9 +7,10 @@ import (
 
 // Key is anything that can be held down: a keyboard key, named by its
 // position on a US keyboard whatever the layout, a mouse button, or a gamepad
-// button, named by its position on the gamepad whatever is printed on it. KeyW
-// is the key above KeyS on every keyboard; the character a layout prints on it
-// is its label. All three share the one space, so a binding is a single lookup.
+// button, named by its position on the gamepad whatever is printed on it, or,
+// for KeyGamepadOK and KeyGamepadCancel, by what it means. KeyW is the key above
+// KeyS on every keyboard; the character a layout prints on it is its label. All
+// three share the one space, so a binding is a single lookup.
 //
 // A Key prints as its name and parses back, also as JSON or any text, so
 // bindings in config files and values read "KeyW". The zero Key is
@@ -185,6 +186,15 @@ const (
 	KeyGamepadDpadRight
 	KeyGamepadGuide
 
+	// The gamepad buttons that mean yes and no, each held along with the
+	// positional button that means it on that gamepad: KeyGamepadOK with
+	// KeyGamepadEast and KeyGamepadCancel with KeyGamepadSouth on a
+	// GamepadTypeSwitch, and with KeyGamepadSouth and KeyGamepadEast on every
+	// other. One press of such a button is so two keys, each with its KeyEvent,
+	// the positional one's first.
+	KeyGamepadOK
+	KeyGamepadCancel
+
 	// keyCount is how many Keys there are: one past the last.
 	keyCount
 )
@@ -334,6 +344,8 @@ var keyNames = [keyCount]string{
 	KeyGamepadDpadLeft:      "KeyGamepadDpadLeft",
 	KeyGamepadDpadRight:     "KeyGamepadDpadRight",
 	KeyGamepadGuide:         "KeyGamepadGuide",
+	KeyGamepadOK:            "KeyGamepadOK",
+	KeyGamepadCancel:        "KeyGamepadCancel",
 }
 
 // keysByName is every Key by its name.
@@ -361,8 +373,9 @@ func (k Key) String() string {
 // IsMouseButton answers whether k is a mouse button.
 func (k Key) IsMouseButton() bool { return k >= KeyMouseLeft && k <= KeyMouse5 }
 
-// IsGamepadButton answers whether k is a gamepad button.
-func (k Key) IsGamepadButton() bool { return k >= KeyGamepadSouth && k <= KeyGamepadGuide }
+// IsGamepadButton answers whether k is a gamepad button, KeyGamepadOK and
+// KeyGamepadCancel included.
+func (k Key) IsGamepadButton() bool { return k >= KeyGamepadSouth && k <= KeyGamepadCancel }
 
 // MarshalText answers k's name, so a Key is its name in JSON and any text.
 func (k Key) MarshalText() ([]byte, error) {

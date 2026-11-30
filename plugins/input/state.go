@@ -16,7 +16,8 @@ type state struct {
 	// during the last run, in the order they connected.
 	gamepads []gamepadState
 	// gamepadsAtRest is whether the last run had windows and none with the
-	// focus, so no gamepad button is held and the axes read at rest.
+	// focus, so no gamepad button is held and the axes read at rest, but the
+	// keyboard gamepad's, which follow its keys.
 	gamepadsAtRest bool
 	// pointers holds the pointer of every window platform's window state knew
 	// at the last run, in the order they were opened.
@@ -121,7 +122,8 @@ func (s *state) GamepadType(gamepad Gamepad) GamepadType {
 // IsGamepadHeld answers whether gamepad, or, for the zero Gamepad, any, holds
 // key, a gamepad button, down. None is held while there are windows and none has
 // the focus, and one still down when the focus returns stays released until it
-// is pressed again.
+// is pressed again. The keyboard gamepad's are held as its keys are, which a loss
+// of the focus releases.
 func (s *state) IsGamepadHeld(gamepad Gamepad, key Key) bool {
 	return s.containsGamepad(gamepad, func(candidate *gamepadState) bool { return candidate.buttons.held.has(key) })
 }
@@ -146,15 +148,18 @@ func (s *state) GamepadJustReleased(gamepad Gamepad, key Key) bool {
 // GamepadAxis answers where axis is on gamepad, or, for the zero Gamepad, the
 // value furthest from rest of any, and 0 for one not connected. The value is as
 // its source reports it: a stick let go rarely reads exactly 0, and the dead
-// zone is the game's to choose. Every axis reads 0 while there are windows and
-// none has the focus.
+// zone is the game's to choose. Every axis but the keyboard gamepad's reads 0
+// while there are windows and none has the focus.
 func (s *state) GamepadAxis(gamepad Gamepad, axis GamepadAxis) float32 {
 	var furthest float32
-	if s.gamepadsAtRest || axis >= gamepadAxisCount {
+	if axis >= gamepadAxisCount {
 		return furthest
 	}
 	for index := range s.gamepads {
 		candidate := &s.gamepads[index]
+		if s.gamepadsAtRest && !candidate.isKeyboard() {
+			continue
+		}
 		if value := candidate.axes[axis]; (gamepad == Gamepad{} || gamepad == candidate.gamepad) && max(value, -value) > max(furthest, -furthest) {
 			furthest = value
 		}
@@ -215,19 +220,26 @@ func (s *state) containsGamepad(gamepad Gamepad, matches func(candidate *gamepad
 // findGamepad answers the one gamepad names, or nil if it is not connected, as
 // the zero Gamepad never is.
 func (s *state) findGamepad(gamepad Gamepad) *gamepadState {
-	for index := range s.gamepads {
-		if candidate := &s.gamepads[index]; candidate.connected && candidate.gamepad == gamepad {
-			return candidate
-		}
-	}
-	return nil
+	return s.findConnected(func(candidate *gamepadState) bool { return candidate.gamepad == gamepad })
 }
 
-// findGamepadInSlot answers the gamepad connected in slot, or nil for none. It
-// is valid until a gamepad connects.
+// findKeyboardGamepad answers the keyboard gamepad, or nil if it is not connected.
+// It is valid until a gamepad connects.
+func (s *state) findKeyboardGamepad() *gamepadState {
+	return s.findConnected((*gamepadState).isKeyboard)
+}
+
+// findGamepadInSlot answers the gamepad the GamepadSocket reports connected in
+// slot, or nil for none. It is valid until a gamepad connects.
 func (s *state) findGamepadInSlot(slot int) *gamepadState {
+	return s.findConnected(func(candidate *gamepadState) bool { return !candidate.isKeyboard() && candidate.slot == slot })
+}
+
+// findConnected answers the first gamepad connected that matches is true of, or
+// nil for none. It is valid until a gamepad connects.
+func (s *state) findConnected(matches func(candidate *gamepadState) bool) *gamepadState {
 	for index := range s.gamepads {
-		if candidate := &s.gamepads[index]; candidate.connected && candidate.slot == slot {
+		if candidate := &s.gamepads[index]; candidate.connected && matches(candidate) {
 			return candidate
 		}
 	}

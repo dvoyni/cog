@@ -7,10 +7,8 @@ gogpu plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
-Status: the keyboard, the mouse, hidden pointers and gamepads are built, with
-`headless.NewKeyboardMouse` and `headless.NewGamepads`; `KeyGamepadOK` and
-`KeyGamepadCancel`, and the keyboard gamepad with its `GamepadType`, are not.
-Decided in
+Status: built, with `headless.NewKeyboardMouse` and `headless.NewGamepads`; no
+plugin reports gamepads from devices yet. Decided in
 [platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
 gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
@@ -39,7 +37,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 | `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
-| `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game. |
+| `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game through `ElevateKeyboardGamepad`. |
+| `EditedTextFields` | resource | The windows in which a text field is being edited, written by ui through `ElevateEditedTextFields`. |
 | `HiddenPointers` | resource | The windows whose pointer the game hides. |
 | `Change` | value | One raw change a socket reports, pointer-free. |
 | `Tasks` | resource | `ProcessInput`. |
@@ -55,10 +54,12 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 - **One run:**
   1. collect the keyboard and mouse changes, then the gamepads';
   2. bring `State` in step with platform's window state and with
-     `HiddenPointers`, under its write lock: release the keys held when the
-     focused window is gone, forget and track the pointers of windows gone and
-     new, put each pointer where the pump moved its cursor, hide and show, and
-     put the gamepads at rest when no window has the focus;
+     `HiddenPointers`, `KeyboardGamepad` and `EditedTextFields`, under its write
+     lock: release the keys held when the focused window is gone, forget and
+     track the pointers of windows gone and new, put each pointer where the pump
+     moved its cursor, hide and show, put the gamepads at rest when no window has
+     the focus, and connect, disconnect and release the keyboard gamepad as its
+     map and typing say;
   3. fold the changes in the order they arrived;
   4. publish the events of both, in that order.
 
@@ -202,7 +203,8 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   South on a Switch gamepad, South and East on every other. So a game binds them
   where it means yes or no, and a positional key where it means a place, and one
   binding covers a Switch and an Xbox gamepad at once. One press of such a
-  button is two keys, so a screen that lists every pressed key sees both.
+  button is two keys, so a screen that lists every pressed key sees both. The
+  positional key's event is first. A source never reports them.
 
 ## The keyboard gamepad
 
@@ -211,8 +213,13 @@ alone.
 
 - **input presents it.** The game writes `KeyboardGamepad`, a map from keys to
   gamepad buttons and stick directions, one key to one of either. While the map
-  holds anything, a gamepad of the type keyboard is connected, and presses those
-  as the keys go down.
+  holds anything, a gamepad of the type keyboard, named "Keyboard", is connected,
+  and presses those as the keys go down.
+- **A key is the keyboard's or a mouse button.** What a mouse button presses names
+  the focused window, as every gamepad's does, not the one under the pointer.
+- **It is written through `ElevateKeyboardGamepad`,** which answers the writing
+  side from a write handle alone, and `EditedTextFields` through its own, so a
+  job holding a read lock writes neither.
 - **It adds no delay:** input presses its buttons in the run that folds the keys.
   v1's keyboard gamepad was fed by the game itself, which here would bring every
   press one run late.
@@ -220,17 +227,22 @@ alone.
 - **The keys are still keys:** each publishes its own `KeyEvent` too, before its
   button's.
 - **Rebinding is a write to the map.** What is no longer mapped is released in
-  the next run.
+  the next run. A key held as it is mapped presses nothing until it is pressed
+  again, so the key a player presses to bind it does not press what it is bound
+  to.
 - **Stick directions** are `LeftStickUp`, `LeftStickDown`, `LeftStickLeft`,
-  `LeftStickRight` and the right stick's. Two at once make a diagonal, and
-  opposite ones cancel out. A mapped trigger moves its axis too, since a trigger
+  `LeftStickRight` and the right stick's. Two at once make a diagonal, both axes
+  at their ends, and opposite ones cancel out. A mapped trigger moves its axis too, since a trigger
   is both.
 - **Two keys on one button** hold it until the last is released.
 - **OK and cancel cannot be mapped:** they follow South and East, and mapping to
   them panics.
+- **Its buttons and axes follow its keys when the focus is lost,** which releases
+  each key and then what it pressed.
 - **Typing holds it off.** While ui says a text field of the focused window is
-  being edited, by writing a resource of its own, which a game replacing the map
-  does not wipe, every keyboard key but Escape and Tab presses nothing, for the
+  being edited, by writing a resource of its own, `EditedTextFields`, which holds
+  the windows as `HiddenPointers` does and which a game replacing the map does
+  not wipe, every keyboard key but Escape and Tab presses nothing, for the
   game as for ui: naming those that type or edit would leave out Shift, the
   keypad's Enter and whatever a layout types with. A button a key was holding is
   released as editing starts, and a key that went down while held off presses
@@ -295,7 +307,8 @@ learns that the mouse moved, to bring it back. v1 had this.
   focus at the run before, and comes before any change of the run is folded.
   A run with no window at all is left alone. When the focus returns, the axes
   show their positions at once, and a button still held stays released until it
-  is pressed again.
+  is pressed again. The keyboard gamepad is exempt: its keys are released by the
+  keyboard's own rules.
 
 ## Names that moved
 

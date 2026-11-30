@@ -120,25 +120,27 @@ func (g *fakeGamepads) report(changes ...input.Change) {
 	g.changes = append(g.changes, changes...)
 }
 
-// pumpEvent asks the harness to run its edit under the write locks of the
-// WindowManager and HiddenPointers, then ProcessEvents, then ProcessInput.
+// pumpEvent asks the harness to run its edits under the write locks of the
+// WindowManager and HiddenPointers, and of the KeyboardGamepad and
+// EditedTextFields, then ProcessEvents, then ProcessInput.
 type pumpEvent struct{}
 
 // harness is a kernel of the fake, platform, input and a test plugin, which
 // runs ProcessEvents and ProcessInput on demand and records every event they
 // publish.
 type harness struct {
-	t          testing.TB
-	supervisor *kernel.Supervisor
-	kernel     *kernel.Kernel
-	fake       *fake
-	manager    *platform.WindowManager
-	state      *input.State
-	edit       func(manager *platform.WindowManager, hiddenPointers *input.HiddenPointers)
-	finished   *kernel.Signal
-	mutex      sync.Mutex
-	published  []any
-	errors     []error
+	t                   testing.TB
+	supervisor          *kernel.Supervisor
+	kernel              *kernel.Kernel
+	fake                *fake
+	manager             *platform.WindowManager
+	state               *input.State
+	edit                func(manager *platform.WindowManager, hiddenPointers *input.HiddenPointers)
+	editKeyboardGamepad func(keyboardGamepad input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields)
+	finished            *kernel.Signal
+	mutex               sync.Mutex
+	published           []any
+	errors              []error
 }
 
 // spawn spawns the fake, platform, input and the harness. The supervisor
@@ -173,9 +175,16 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 		}
 		return kernel.NoResult{}
 	})
+	editKeyboardGamepad := c.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad], editedTextFields kernel.Write[input.EditedTextFields]) kernel.NoResult {
+		if h.editKeyboardGamepad != nil {
+			h.editKeyboardGamepad(input.ElevateKeyboardGamepad(keyboardGamepad), input.ElevateEditedTextFields(editedTextFields))
+		}
+		return kernel.NoResult{}
+	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
-		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle())
+		keyboardGamepadEdited := ex.Schedule(editKeyboardGamepad, kernel.NoArg{}, edited.Handle())
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, keyboardGamepadEdited.Handle())
 		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
@@ -246,6 +255,14 @@ func (h *harness) pumpAfter(edit func(manager *platform.WindowManager, hiddenPoi
 	h.edit = edit
 	h.pump()
 	h.edit = nil
+}
+
+// pumpAfterKeyboardGamepad runs edit under the write locks, and then pumps.
+func (h *harness) pumpAfterKeyboardGamepad(edit func(keyboardGamepad input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields)) {
+	h.t.Helper()
+	h.editKeyboardGamepad = edit
+	h.pump()
+	h.editKeyboardGamepad = nil
 }
 
 // open opens a window and pumps.
