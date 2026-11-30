@@ -554,15 +554,13 @@ stays canvas's report.
 
 ### What ui needs of others
 
-Each is written into that module's design, decided and not built. input and
-gamepad come from [platform: gamepads](https://github.com/dvoyni/cog/issues/979):
-input has the keyboard, the mouse and gamepads, which no plugin reports from
-devices yet, `KeyGamepadOK` and `KeyGamepadCancel`, and the keyboard gamepad,
-which `input.EditedTextFields` holds off while typing.
+Each is written into that module's design, decided and not built. input has the
+keyboard, the mouse and gamepads, `KeyGamepadOK` and `KeyGamepadCancel`, and the
+keyboard gamepad, which `input.EditedTextFields` holds off while typing, from
+[platform: gamepads](https://github.com/dvoyni/cog/issues/979).
 
 | Module | What |
 |---|---|
-| [gamepad](../../gamepad/docs/design.md) | the plugin itself |
 | [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout` |
 
 ## v1's calls

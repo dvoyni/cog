@@ -7,9 +7,8 @@ gogpu plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
-Status: built, with `headless.NewKeyboardMouse` and `headless.NewGamepads`; no
-plugin reports gamepads from devices yet. Decided in
-[platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
+Status: built, with `headless.NewKeyboardMouse` and `headless.NewGamepads`.
+Decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
 gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
 the pointer after it. Keys, text, the pointer and scroll were built inside

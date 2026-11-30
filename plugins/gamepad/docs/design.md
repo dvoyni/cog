@@ -5,8 +5,8 @@
 gamepads. An application lists it as any plugin; it depends on input and has no
 `Config`. Its words are input's, so it keeps no glossary of its own.
 
-Status: decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979),
-not built.
+Status: built, but for the steady frame that allocates nothing. Decided in
+[platform: gamepads](https://github.com/dvoyni/cog/issues/979).
 
 ## The device code
 
@@ -16,14 +16,21 @@ not built.
   Sony HID on Windows, evdev on Linux, GameController and IOKit on macOS, the
   Gamepad API in the browser.
 - **Taken as it is, changed only as below.** Every change is listed beside the
-  code, so a refresh from upstream can repeat it.
+  code, in [`internal/README.md`](../internal/README.md), so a refresh from
+  upstream can repeat it.
   - **Windows opens a hidden window of its own** to hear devices being plugged
     in. Upstream hooks the first window handle it is given, never restores it,
     stops hearing once that window is destroyed, and reads nothing without one.
-    The build proves that the hidden window hears the message. The first poll
+    The hidden one is a top-level window, never shown, since Windows tells a
+    message-only window nothing. The first poll
     opens it and each poll takes its messages, so no other plugin has to pump
     for it, and it stays for the life of the process: a window may be destroyed
-    only on the thread that opened it.
+    only on the thread that opened it. A poll on another thread than the one
+    before opens another there and looks for devices again.
+  - **One gamepad's failure ends nothing else,** as [Polling](#polling) says:
+    upstream's update fails with it, and its Windows enumeration for good.
+  - **In the browser, another gamepad at an index is another gamepad.** Upstream
+    keeps the one before.
   - **A steady frame allocates nothing on Windows and Linux.** Upstream
     allocates twice per XInput gamepad and once per Sony one each frame, and
     nothing on Linux. Where no hardware is at hand it is checked with the
@@ -42,14 +49,17 @@ not built.
 - **Only a device with the standard layout is reported.**
 - **A slot that holds another device** is a disconnection and a connection: the
   comparison is of the device's identity beside its slot, since one unplugged
-  and another plugged in between two runs may share a slot.
+  and another plugged in between two runs may share a slot. XInput tells the
+  devices of one of its slots apart by nothing, so there one swapped for another
+  between two runs stays the same gamepad.
 - **The type** comes from the USB vendor in the device's id, then from its name;
   on a Steam Deck, an Xbox or unknown one is taken for the Deck's own, as in v1.
 - **If one gamepad fails,** it is dropped, reported disconnected, and the rest go
-  on. **If the device layer fails,** the plugin reports it once, reports every
-  gamepad disconnected, so nothing stays held, and stops polling.
+  on. **If the device layer fails,** the plugin reports it once, as an error,
+  reports every gamepad disconnected, so nothing stays held, and stops polling.
 - **One kernel of a process lists it at a time:** the device code keeps one state
-  for the whole process. One after another is allowed.
+  for the whole process. `Init` fails while another lists it; one after another
+  is allowed.
 
 ## Building
 
@@ -62,6 +72,9 @@ not built.
 - The vendored packages' own tests run without hardware on Windows and Linux. In
   the browser's build under Node, one fails for lack of a global
   `dispatchEvent`.
+- The plugin's own tests play a fake device layer, and poll the machine's with
+  nothing plugged in.
+- The [hand check](handcheck.md) is for what no test without hardware shows.
 - A game's tests need no devices: they bind input's headless gamepads instead.
 
 ## Out of scope
