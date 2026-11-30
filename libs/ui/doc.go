@@ -117,5 +117,10 @@
 // with, what they draw with and the material, which the library only hands on.
 // Declaring, laying out and drawing an unchanged screen allocates nothing.
 //
+// Inspect writes a tree down as it is, what each element was declared as beside what
+// layout made of it, as a value whose String is an indented tree for an agent to log:
+//
+//	log.Print(tree.Inspect(nil))
+//
 // So far there is no input: the rest of the design is not built.
 package ui

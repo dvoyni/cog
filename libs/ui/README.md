@@ -57,6 +57,9 @@ and [libs/m](../m).
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
+- **Inspections.** A tree laid out is written down as a value and as an indented tree of
+  text: what each element was declared as, told from what was not set, and what layout
+  made of it, with the sizes it found on the way.
 - **Checked calls.** An element given a second parent, or used once its
   declaration has ended or its tree was reset, panics, as does a setter given NaN
   or an infinite length.
@@ -98,6 +101,9 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   element landed, `Draw` draws them, on the layers `AppendVisualLayers` answers,
   `EndDeclaration` keeps a tree as it was laid out and `Reset` takes the elements
   back.
+- **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
+  **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
+  **`InspectedSizes`**.
 - `SetPixelsPerUnit` and `SetFloatingPointPosition` say what pixels `LayOut`
   and `Measure` put things on; `Layer`, `Clip` and `DrawOrder` answer how an
   element is drawn.

@@ -59,6 +59,19 @@ const (
 	AlignRight = AlignEnd
 )
 
+// describe answers the name of the alignment's constant.
+func (alignment Alignment) describe() string {
+	return [...]string{
+		AlignStart:        "AlignStart",
+		AlignCenter:       "AlignCenter",
+		AlignEnd:          "AlignEnd",
+		AlignStretch:      "AlignStretch",
+		AlignSpaceBetween: "AlignSpaceBetween",
+		AlignSpaceAround:  "AlignSpaceAround",
+		AlignBaseline:     "AlignBaseline",
+	}[alignment]
+}
+
 // requireKnown panics for a value that is none of the constants.
 func (alignment Alignment) requireKnown() {
 	if alignment > AlignBaseline {
