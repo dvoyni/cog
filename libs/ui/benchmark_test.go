@@ -121,8 +121,8 @@ const (
 )
 
 // BenchmarkLayOutNestedWrapping benchmarks laying out wrapping verticals of a
-// set height, one inside another, each of which measures all that is inside it
-// with nothing wrapped.
+// set height, one inside another, each of which goes by the heights of what is
+// inside it with nothing wrapped.
 func BenchmarkLayOutNestedWrapping(b *testing.B) {
 	tree := newTree()
 	nested := tree.NewElement().Width(10).Height(10)

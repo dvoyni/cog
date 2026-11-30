@@ -317,12 +317,13 @@ leaving it after them.
 | 3 | final heights, places and clips | nothing |
 
 - Drawing is apart, on the render beat.
+- **Heights with nothing wrapped** are found only of what lies in a wrapping vertical or in a grid that chooses its shape, either of a set height, in a walk more of that part of the tree. Each element's are found once and kept through pass 1, however many of these are around it.
 - A layout asks each visual for `DefaultSize`, `MinimumSize` and `HeightForWidth` once, and for `Baseline` only where a row aligns on it.
 - `Baseline` is told the content box's width and the height the element sizes its parent with. An element that ends up another height keeps the baseline answered for that one.
 - libs/ui's `LayOut` and `Measure` are handed the measuring object, and keep it for that call only.
 - **`Measure`** sizes an element as a root on a screen of the size available, whether or not it has a parent yet, and places nothing, so the element can be added or given to a parent afterwards. An element a layout has reached panics.
 - Laying one tree out twice gives the same result.
-- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's lanes, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33, and so they are as relative minimums or maximums.
+- **Rounding.** A share rounds up, as any author's value does. The sizes along a line, and a grid's strips, are rounded together: each down, then the pixels left to those that lost most, the earlier first. Three thirds of 100 are 34, 33 and 33, and so they are as relative minimums or maximums.
 
 ### Containers and placement
 
@@ -465,7 +466,7 @@ Settled after a review of the design, before
 - A disabled area does not scroll, and the wheel passes up from it.
 - An element that ignores layout, hung directly on the area, stays put and adds nothing to the content.
 - **The position** is ui's, kept by ID even while the element is not declared, unless it is zero, within the content with no overscroll. `ScrollPosition(id)` answers it and how far it can go. `tree.ScrollTo(id, position)` jumps; `tree.ScrollIntoView(id)` glides every area around an element just far enough. Both take effect in the same update's layout.
-- **The wheel** goes from the topmost element under the pointer upwards to the first that scrolls that way and has somewhere to go, measured from where a glide is headed. A vertical wheel moves a sideways strip only when nothing around it has anything to scroll vertically. Shift turns it sideways.
+- **The wheel** goes from the topmost element under the pointer upwards to the first that scrolls that way and has somewhere to go, measured from where a glide is headed. A vertical wheel moves a sideways scroll area only when nothing around it has anything to scroll vertically. Shift turns it sideways.
 - A notch moves `ScrollStep` and glides over `ScrollGlide`; touchpad points apply at once. ui adds no coasting to either. A wheel over any ui element is ui's.
 - **`DragScroll`** opts content into dragging by the left button. It takes over a drag from an element inside once past the threshold, which gets `Cancel`; a `Draggable` element keeps its hold. On release it coasts over `ScrollCoast`, stops at the ends, and a press stops it without clicking.
 - `InstantScroll` turns off glide and coast. The wheel, a scrollbar and `ScrollTo` stop either. Both step on updates.

@@ -40,9 +40,9 @@ _Avoid_: Percentage size
 The room a grid gives one child: one column wide and one row tall.
 _Avoid_: Slot, tile
 
-**Lane**:
+**Strip**:
 A grid's column or row.
-_Avoid_: Track, which is a scrollbar's
+_Avoid_: Track, which is a scrollbar's; lane, which is ecs's
 
 **Line**:
 The children an element lays out one after another along its main axis: all of them, or, where the element wraps, one run of them.

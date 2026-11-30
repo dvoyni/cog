@@ -7,10 +7,10 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 )
 
-// maximumLaneCount is the most columns, and the most rows, that may be set on a
+// maximumStripCount is the most columns, and the most rows, that may be set on a
 // grid, far more than a screen shows, so that a count given by mistake panics
 // before it takes the memory.
-const maximumLaneCount = 10000
+const maximumStripCount = 10000
 
 // Element is a checked reference to one element of a Tree, whose constructors
 // answer it. A setter changes the element it is called on and answers the same
@@ -531,7 +531,7 @@ func (element Element[I, M, D, T]) Wrap() Element[I, M, D, T] {
 // draws or clicks it. A count below one is one, and one past 10000 panics. It
 // does nothing on an element that is no grid.
 func (element Element[I, M, D, T]) Columns(count int) Element[I, M, D, T] {
-	element.requireCurrent().authorLaneCount[axisX] = requireLaneCount("Columns", count)
+	element.requireCurrent().authorStripCount[axisX] = requireStripCount("Columns", count)
 	return element
 }
 
@@ -540,7 +540,7 @@ func (element Element[I, M, D, T]) Columns(count int) Element[I, M, D, T] {
 // below one is one, and one past 10000 panics. It does nothing on an element that
 // is no grid.
 func (element Element[I, M, D, T]) Rows(count int) Element[I, M, D, T] {
-	element.requireCurrent().authorLaneCount[axisY] = requireLaneCount("Rows", count)
+	element.requireCurrent().authorStripCount[axisY] = requireStripCount("Rows", count)
 	return element
 }
 
@@ -829,11 +829,11 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 	return element
 }
 
-// requireLaneCount answers the columns or rows a grid has where call was given
-// count, one for a count below it, panicking past maximumLaneCount.
-func requireLaneCount(call string, count int) int {
-	if count > maximumLaneCount {
-		panic(fmt.Sprintf("ui: %s cannot be %d: %d is the most", call, count, maximumLaneCount))
+// requireStripCount answers the columns or rows a grid has where call was given
+// count, one for a count below it, panicking past maximumStripCount.
+func requireStripCount(call string, count int) int {
+	if count > maximumStripCount {
+		panic(fmt.Sprintf("ui: %s cannot be %d: %d is the most", call, count, maximumStripCount))
 	}
 	return max(count, 1)
 }
