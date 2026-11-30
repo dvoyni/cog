@@ -37,6 +37,12 @@ type harness struct {
 	// jobs startRead is.
 	readingAtStart bool
 	startRead      kernel.JobHandle
+	// writingAtStop has the harness's Stop publish a writeEvent, as a game's
+	// Stop may unlock something.
+	writingAtStop bool
+	// initError is what the harness's Init answers, once it has bound the
+	// backend.
+	initError error
 	// mutex guards errorList and warningList, what the kernel logged as
 	// errors and as warnings.
 	mutex       sync.Mutex
@@ -72,7 +78,7 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		return event, ex.Schedule(tasks.Pump, event.delta, in).Handle()
 	})
-	return nil
+	return h.initError
 }
 
 func (h *harness) Start(k *kernel.Kernel) error {
@@ -82,7 +88,12 @@ func (h *harness) Start(k *kernel.Kernel) error {
 	return nil
 }
 
-func (*harness) Stop(*kernel.Kernel) error { return nil }
+func (h *harness) Stop(k *kernel.Kernel) error {
+	if h.writingAtStop {
+		k.Publish(writeEvent{})
+	}
+	return nil
+}
 
 func (*harness) Destroy() error { return nil }
 
@@ -100,19 +111,27 @@ func (h *harness) LogWarn(_ kernel.KernelID, message string, args ...any) {
 
 func (*harness) LogDebug(kernel.KernelID, string, ...any) {}
 
-// spawn spawns storefront, configured with config, and h over backend. The
-// supervisor quits when the test ends.
-func spawn(t *testing.T, h *harness, backend *fakeBackend, config *storefront.Config) {
+// spawn spawns storefront, configured with config, and h over backend, after
+// the plugins before. The supervisor quits when the test ends.
+func spawn(t *testing.T, h *harness, backend *fakeBackend, config *storefront.Config, before ...kernel.Plugin) {
+	t.Helper()
+	if err := trySpawn(t, h, backend, config, before...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// trySpawn is spawn answering the spawn's failure instead of failing the
+// test.
+func trySpawn(t *testing.T, h *harness, backend *fakeBackend, config *storefront.Config, before ...kernel.Plugin) error {
 	t.Helper()
 	h.t = t
 	h.backend = backend
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(map[kernel.PluginName]any{storefront.PluginName: config}, 2, storefront.NewPlugin(), h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	plugins := slices.Concat(before, []kernel.Plugin{storefront.NewPlugin(), h})
+	id, err := h.supervisor.Spawn(map[kernel.PluginName]any{storefront.PluginName: config}, 2, plugins...)
 	h.kernel = h.supervisor.GetKernel(id)
+	return err
 }
 
 // wantCalls fails the test unless the backend's calls so far are want.
@@ -146,15 +165,29 @@ func (h *harness) pump(delta time.Duration) {
 	h.wait(out)
 }
 
+// destroy destroys the kernel, and waits until it is gone.
+func (h *harness) destroy() {
+	h.t.Helper()
+	h.supervisor.Quit()
+	h.waitFor(h.supervisor.Done(), "the kernel was not destroyed")
+}
+
 // wait waits until out has finished.
 func (h *harness) wait(out kernel.JobHandle) {
 	h.t.Helper()
 	signal := kernel.NewSignal()
 	h.kernel.Notify(signal, out)
+	h.waitFor(signal.C(), "a job did not finish")
+}
+
+// waitFor waits until done is closed, and fails the test with failure after
+// 5 s.
+func (h *harness) waitFor(done <-chan struct{}, failure string) {
+	h.t.Helper()
 	select {
-	case <-signal.C():
+	case <-done:
 	case <-time.After(5 * time.Second):
-		h.t.Fatal("a job did not finish in 5s")
+		h.t.Fatal(failure + " in 5s")
 	}
 }
 

@@ -13,7 +13,9 @@
 //
 // The game schedules Tasks.Pump on its update beat. It gives the backend its
 // turn and uploads what is pending, at most once every Config.StoreInterval,
-// trying a failed upload again at the next.
+// trying a failed upload again at the next. When the kernel is destroyed,
+// after its last job, what is still pending goes up once, and then the
+// backend is closed.
 //
 // See docs/design.md.
 package storefront
