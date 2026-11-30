@@ -1,12 +1,16 @@
-// Package headless holds an input.KeyboardMouseSocket without a device, for
-// tests: NewKeyboardMouse answers a keyboard and mouse the test plays, moving
-// the pointer, pressing keys, typing, scrolling and changing the focus, each
-// call queued for the next ProcessInput run. It is an adapter, not a plugin:
-// the test's own plugin makes it and binds it in its Init.
+// Package headless holds an input.KeyboardMouseSocket and an
+// input.GamepadSocket without a device, for tests: NewKeyboardMouse answers a
+// keyboard and mouse the test plays, moving the pointer, pressing keys, typing,
+// scrolling and changing the focus, and NewGamepads gamepads it connects,
+// presses the buttons of and moves the axes of, each call queued for the next
+// ProcessInput run. They are adapters, not plugins: the test's own plugin makes
+// them and binds them in its Init.
 //
 //	func (p *test) Init(c *kernel.Configurator, _ any) error {
 //		p.keyboardMouse = headless.NewKeyboardMouse()
+//		p.gamepads = headless.NewGamepads()
 //		c.BindSocket[input.KeyboardMouseSocket](p.keyboardMouse)
+//		c.BindSocket[input.GamepadSocket](p.gamepads)
 //		return nil
 //	}
 //

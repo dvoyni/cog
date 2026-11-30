@@ -1,17 +1,15 @@
 package input
 
 import (
-	"fmt"
-
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
 // processInput is ProcessInput: it collects the keyboard and mouse changes
-// through the bound KeyboardMouseSocket, brings the state in step with
-// platform's window state and the pointers the game hides, folds the changes
-// into it, then publishes the events in order. Without a KeyboardMouseSocket
-// it collects nothing.
+// through the bound KeyboardMouseSocket and then the gamepads' through the
+// GamepadSocket, brings the state in step with platform's window state and the
+// pointers the game hides, folds the changes into it, then publishes the events
+// in order. From a socket not bound it collects nothing.
 func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers]) kernel.NoResult {
 	processor := processorHandle.Get()
 	state := stateHandle.Get()
@@ -25,12 +23,14 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 			processor.labelled = true
 		}
 	}
-	for _, change := range processor.changes {
-		if change.Kind == ChangeKey && !change.Key.isValid() {
-			panic(fmt.Sprintf("input: a change names %v, which is no key", change.Key))
-		}
+	keyboardMouseCount := len(processor.changes)
+	if gamepads := processor.gamepads.Get(); gamepads != nil {
+		processor.changes = gamepads.AppendChanges(processor.changes)
 	}
-	state.clearEdges()
+	for index := range processor.changes {
+		processor.changes[index].check(index >= keyboardMouseCount)
+	}
+	state.startRun()
 	processor.followWindows(state, manager, hiddenPointersHandle.Get())
 	for _, change := range processor.changes {
 		processor.fold(state, manager, change)
@@ -38,7 +38,7 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 	for _, event := range processor.events {
 		switch event.Kind {
 		case ChangeKey:
-			k.Publish(KeyEvent{Window: event.Window, Key: event.Key, Pressed: event.Pressed, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, Label: event.label})
+			k.Publish(KeyEvent{Window: event.Window, Gamepad: event.gamepad, Key: event.Key, Pressed: event.Pressed, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, Label: event.label})
 		case ChangeText:
 			k.Publish(TextEvent{Window: event.Window, Char: event.Char})
 		case ChangePointerMove:
@@ -51,6 +51,10 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 			k.Publish(PointerLeaveEvent{Window: event.Window})
 		case ChangeLayout:
 			k.Publish(LayoutChangedEvent{})
+		case ChangeGamepadConnected:
+			k.Publish(GamepadConnectedEvent{Gamepad: event.gamepad, Type: event.GamepadType})
+		case ChangeGamepadDisconnected:
+			k.Publish(GamepadDisconnectedEvent{Gamepad: event.gamepad})
 		}
 	}
 	return kernel.NoResult{}

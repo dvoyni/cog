@@ -1,13 +1,13 @@
 # input
 
-`github.com/dvoyni/cog/plugins/input` is what a player does with a keyboard and
-a mouse, as levels a game polls and as events it reads in order. It is its own
-Go module (Go 1.27), importing [kernel](../../kernel),
+`github.com/dvoyni/cog/plugins/input` is what a player does with a keyboard, a
+mouse and gamepads, as levels a game polls and as events it reads in order. It
+is its own Go module (Go 1.27), importing [kernel](../../kernel),
 [platform](../platform) and the standard library only. It holds no device code:
-it declares a socket an implementing plugin binds, [gogpu](../gogpu)'s among
-them, and owns the rules that are the same for every one. Its
-[`headless`](headless) package holds the keyboard and mouse a test plays.
-Gamepads join it later, as its [design](docs/design.md) says.
+it declares sockets that implementing plugins bind, [gogpu](../gogpu) the
+keyboard and mouse's, and owns the rules that are the same for every one. Its
+[`headless`](headless) package holds the keyboard, mouse and gamepads a test
+plays.
 
 ## Shape
 
@@ -18,24 +18,35 @@ Gamepads join it later, as its [design](docs/design.md) says.
   keys held, read with `IsHeld`, the current layout's key labels, `Label`, each
   window's pointer, `PointerPosition` in window space and `IsPointerInside`,
   and that run's edges, `JustPressed` and `JustReleased`, correct only in the
-  update that ran it.
+  update that ran it. For gamepads it answers `Gamepads`, `IsGamepadConnected`,
+  `GamepadName`, `GamepadType`, `IsGamepadHeld`, `GamepadJustPressed`,
+  `GamepadJustReleased` and `GamepadAxis`, for one or, given the zero `Gamepad`,
+  for any.
 - **`*HiddenPointers`** holds the windows whose pointer the game hides,
   with `SetHidden` and `IsHidden`. A hidden pointer is outside its window and
   publishes no pointer event, while the mouse is still followed.
-- **`Key`** names a position on a US keyboard whatever the layout, or a mouse
-  button, in one space; it prints as its name (`"KeyW"`) and `ParseKey` reads it
-  back. **`Modifiers`** is the bitmask a key event carries.
+- **`Key`** names a position on a US keyboard whatever the layout, a mouse
+  button, or a gamepad button by its position, in one space; it prints as its
+  name (`"KeyW"`) and `ParseKey` reads it back. **`Modifiers`** is the bitmask a
+  key event carries.
+- **`Gamepad`** is the handle of one connected gamepad, never reused.
+  **`GamepadType`** says what is printed on its buttons, and **`GamepadAxis`**
+  names its sticks' directions and its triggers.
 - **`KeyEvent`**, **`TextEvent`**, **`LayoutChangedEvent`**,
-  **`PointerMoveEvent`**, **`ScrollEvent`**, **`PointerEnterEvent`** and
-  **`PointerLeaveEvent`** are what a run publishes, in the order the changes
-  happened. A run's pointer moves in one window coalesce into one
-  `PointerMoveEvent`. Losing the focus, or the focused window going away,
-  releases every held key.
-- **`KeyboardMouseSocket`** is the seam, with **`Change`** and
-  **`ChangeKind`**, what it reports.
+  **`PointerMoveEvent`**, **`ScrollEvent`**, **`PointerEnterEvent`**,
+  **`PointerLeaveEvent`**, **`GamepadConnectedEvent`** and
+  **`GamepadDisconnectedEvent`** are what a run publishes, in the order the
+  changes happened, the gamepads' last. A run's pointer moves in one window
+  coalesce into one `PointerMoveEvent`. Losing the focus, or the focused window
+  going away, releases every held key of the keyboard and mouse; a gamepad's
+  are released when it disconnects and when no window has the focus.
+- **`KeyboardMouseSocket`** and **`GamepadSocket`** are the seams, with
+  **`Change`** and **`ChangeKind`**, what they report.
 - **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the
   keyboard and mouse without a device: the test moves the pointer, presses
-  keys, types, scrolls and changes the focus.
+  keys, types, scrolls and changes the focus. **`headless.NewGamepads()`** is
+  gamepads the same way: the test connects them, presses their buttons and moves
+  their axes.
 
 ## Kernel surface
 
@@ -50,16 +61,19 @@ Gamepads join it later, as its [design](docs/design.md) says.
   read, in `ProcessInput`: which windows its window state knows, which has the
   focus, each one's effective cursor mode and the cursor position last applied.
 - **Events it publishes**, from `ProcessInput`: `KeyEvent`, `TextEvent`,
-  `LayoutChangedEvent`, `PointerMoveEvent`, `ScrollEvent`, `PointerEnterEvent`
-  and `PointerLeaveEvent`.
+  `LayoutChangedEvent`, `PointerMoveEvent`, `ScrollEvent`, `PointerEnterEvent`,
+  `PointerLeaveEvent`, `GamepadConnectedEvent` and `GamepadDisconnectedEvent`.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
-- **Sockets it declares:** `KeyboardMouseSocket`, optional and exclusive, for
-  the keyboard and mouse: bound by gogpu, or by a test's plugin with
-  `headless.NewKeyboardMouse`.
+- **Sockets it declares:**
+  - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse:
+    bound by gogpu, or by a test's plugin with `headless.NewKeyboardMouse`.
+  - `GamepadSocket`, optional and exclusive, for the gamepads: bound by a test's
+    plugin with `headless.NewGamepads`. The plugin that binds the machine's is
+    designed, [gamepad](../gamepad/docs/design.md), and not built.
 - **Sockets it binds:** none.
 
 input is listed after platform, and a plugin that reads `Tasks` in its `Init`
-after input. Plugins binding its socket go anywhere. gogpu binds it always, so
+after input. Plugins binding its sockets go anywhere. gogpu binds it always, so
 a kernel that lists gogpu lists input too, whether or not it schedules
 `ProcessInput`.
 

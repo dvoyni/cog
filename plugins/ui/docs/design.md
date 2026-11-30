@@ -556,11 +556,12 @@ stays canvas's report.
 
 Each is written into that module's design, decided and not built. input and
 gamepad come from [platform: gamepads](https://github.com/dvoyni/cog/issues/979):
-input has the keyboard and mouse, and there are no gamepads yet.
+input has the keyboard, the mouse and gamepads, which no plugin reports from
+devices yet.
 
 | Module | What |
 |---|---|
-| [input](../../input/docs/design.md) | gamepads, with `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing, and `headless.NewGamepads` |
+| [input](../../input/docs/design.md) | `KeyGamepadOK` and `KeyGamepadCancel`, the keyboard gamepad and its holding off while typing |
 | [gamepad](../../gamepad/docs/design.md) | the plugin itself |
 | [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout` |
 

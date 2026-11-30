@@ -8,9 +8,9 @@ import (
 // PluginName is input's plugin name.
 const PluginName kernel.PluginName = "input"
 
-// Plugin is input: it declares the socket the keyboard and mouse are bound
-// to, installs the State, HiddenPointers and Tasks, and registers
-// ProcessInput. It subscribes to nothing.
+// Plugin is input: it declares the sockets the keyboard and mouse, and the
+// gamepads, are bound to, installs the State, HiddenPointers and Tasks, and
+// registers ProcessInput. It subscribes to nothing.
 type Plugin struct{}
 
 // NewPlugin returns input.
@@ -25,8 +25,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName}
 }
 
-// Init declares the optional exclusive socket of the keyboard and mouse, and
-// installs *State, *HiddenPointers and Tasks. ProcessInput is registered
+// Init declares the optional exclusive sockets of the keyboard and mouse and of
+// the gamepads, and installs *State, *HiddenPointers and Tasks. ProcessInput is registered
 // pinned to the main thread and scheduled nowhere. The kernel reports a socket
 // bound twice.
 func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
@@ -34,6 +34,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.InitResource(&HiddenPointers{})
 	configurator.InitResource(&changeProcessor{
 		keyboardMouse: configurator.DeclareExclusiveSocket[KeyboardMouseSocket](true),
+		gamepads:      configurator.DeclareExclusiveSocket[GamepadSocket](true),
 	})
 	tasks := Tasks{ProcessInput: configurator.RegisterTask4(processInput)}
 	configurator.PinToMainThread(tasks.ProcessInput)

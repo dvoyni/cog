@@ -1,7 +1,7 @@
-// Package input is what a player does with a keyboard and a mouse, as levels
-// and as events. It holds no device code: an implementing plugin, gogpu's or a
-// test's, binds KeyboardMouseSocket, and input folds what it reports, the same
-// way for every one.
+// Package input is what a player does with a keyboard, a mouse and gamepads, as
+// levels and as events. It holds no device code: implementing plugins, gogpu's
+// or a test's among them, bind KeyboardMouseSocket and GamepadSocket, and input
+// folds what they report, the same way for every one.
 //
 // The *State resource holds the keys held, which gameplay polls with IsHeld
 // under the read lock, the key labels of the current layout, Label, each
@@ -15,11 +15,19 @@
 // While platform's cursor is locked in a window its pointer position stays and
 // PointerMoveEvent's Delta carries the motion.
 //
-// A Key names a position on a US keyboard whatever the layout, or a mouse
-// button, and prints as its name ("KeyW"), which ParseKey reads back. Text is
-// not keys: TextEvent carries each character typed. Losing the focus, or the
-// focused window going away, releases every held key and publishes the
-// releases, after platform's FocusEvent or WindowClosedEvent.
+// A Key names a position on a US keyboard whatever the layout, a mouse button,
+// or a gamepad button by its position, and prints as its name ("KeyW"), which
+// ParseKey reads back. Text is not keys: TextEvent carries each character
+// typed. Losing the focus, or the focused window going away, releases every held
+// key of the keyboard and mouse and publishes the releases, after platform's
+// FocusEvent or WindowClosedEvent.
+//
+// Each gamepad connected is a Gamepad of its own, never used again, as
+// GamepadConnectedEvent and GamepadDisconnectedEvent tell. Its buttons are
+// Keys, whose KeyEvents carry it, and its sticks and triggers are axes, read
+// with State's GamepadAxis. State's gamepad getters answer for one Gamepad or,
+// given the zero one, for any. While there are windows and none has the focus,
+// gamepad buttons are released and axes read at rest.
 //
 // A game takes a window's pointer out of play through the *HiddenPointers
 // resource: it then counts as outside the window, and publishes no pointer
