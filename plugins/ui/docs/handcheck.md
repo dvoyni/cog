@@ -106,3 +106,20 @@ first.
    and fewer, what lies under it moves down and up, no word of it is split or shows past the
    window's edge, and no line flickers between two places.
 10. Close the window. The command ends by itself within a second.
+
+## Inspection
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen inspection`. A window
+   opens, 960 by 640 points. At its left is a box as wide as about a third of it, holding a
+   sentence on several lines and under it a red panel at the left and a green one at the
+   right.
+2. Look at the right. Small text fills the rest of the window and does not flicker. It starts
+   with `laid out in update`, whose number changes many times a second, and names a window, a
+   screen of 960×640 and 1 px/unit, or as many as your display's scale.
+3. Find the line that starts with `vertical id 1`. Below it, `in its window at` gives the box's
+   left and top, 12 and 12, and its width and height in points.
+4. Count the lines that name a visual. Each has a line `drew canvas entry` below it: one for the
+   background, one for the box, one for the label, and one for each of the two panels.
+5. Drag the window's right edge to the left and back. The numbers of the box's line follow its
+   width as it changes, and `screen` follows the window's.
+6. Close the window. The command ends by itself within a second, having logged no error.

@@ -40,20 +40,25 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, render.PluginName, canvas.PluginName}
 }
 
-// Init installs Interactions and Handlers, with the private state of what is
-// being declared, and subscribes to metronome.UpdateEvent and canvas.FrameEvent. A
+// Init installs Interactions, Inspector and Handlers, with the private state of what is
+// being declared, and subscribes to metronome.UpdateEvent, canvas.FrameEvent and
+// canvas.InspectedEvent, and to its own private event delivering inspections. A
 // config of another type than *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
+	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
-		reporter:              reporter{logger: configurator.Logger()},
+		reporter:              reporter{logger: configurator.Logger(), request: request},
 		treeElementCount:      uiConfig.TreeElements,
 		floatingPointPosition: uiConfig.FloatingPointPosition,
 	})
 	configurator.InitResource[Interactions[ID]](&interactions[ID]{})
+	configurator.InitResource(&Inspector[ID]{request: request})
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
-	layOutTask := configurator.RegisterTask6(layOut[ID])
-	drawTask := configurator.RegisterTask4(draw[ID])
+	layOutTask := configurator.RegisterTask7(layOut[ID])
+	drawTask := configurator.RegisterTask5(draw[ID])
+	matchInspectionTask := configurator.RegisterTask2(matchInspection[ID])
+	dropInspectionTask := configurator.RegisterTask1(dropInspection[ID])
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, openTask, layOutTask)
@@ -61,6 +66,12 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, drawTask)
 		}),
+		DeliverInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.InspectedEvent) (canvas.InspectedEvent, kernel.JobHandle) {
+			return deliverInspection(ex, in, event, matchInspectionTask)
+		}),
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent) (inspectionDeliveryEvent, kernel.JobHandle) {
+		return publishInspection(ex, in, event, dropInspectionTask)
 	})
 	return nil
 }

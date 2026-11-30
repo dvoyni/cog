@@ -48,7 +48,9 @@
 //	).Padding(12).Visual(ui.Sprite9Sliced(ui.Sprite9SlicedParams{Image: panel})).Material(faded)
 //
 // Interactions answers where an element with an ID is. A mistake the caller can check
-// panics, and one found while running is a Report, logged once.
+// panics, and one found while running is a Report, logged once. Inspector has a drawn
+// frame written down, whole, beside canvas's and render's accounts of it, which
+// InspectedEvent delivers.
 //
 // A test runs a screen through the uitest package. See docs/README.md for the guide
 // and docs/design.md for the design.

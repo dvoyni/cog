@@ -36,15 +36,15 @@ func NewPlugin() *Plugin { return &Plugin{} }
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
 // Dependencies names platform and input, whose tasks the plugin schedules, canvas, whose
-// Assets it makes its materials through, and ui, whose Tree it takes.
+// Assets it makes its materials through, and ui, whose Tree and Inspector it takes.
 func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, canvas.PluginName, ui.PluginName}
 }
 
-// Init installs the screen shown, the demo's materials and Handlers, mounts its pictures
-// and shaders, and subscribes to
+// Init installs the screen shown, the demo's materials, the inspection screen's text and
+// Handlers, mounts its pictures and shaders, and subscribes to
 // metronome.UpdateEvent, ordered before ui's handler of it, ui.DeclareEvent,
-// platform.CloseRequestedEvent and platform.WindowClosedEvent.
+// ui.InspectedEvent, platform.CloseRequestedEvent and platform.WindowClosedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	demoConfig := kernel.PluginConfigOrDefault[Config](config)
 	shown, ok := findScreen(demoConfig.Screen)
@@ -53,6 +53,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	}
 	configurator.InitResource(&shown)
 	configurator.InitResource(&demoMaterials{})
+	configurator.InitResource(&inspectedText{})
 	shaders, err := makeShaderFS()
 	if err != nil {
 		return err
@@ -68,6 +69,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
 	declareTask := configurator.RegisterTask4(declare)
+	declareInspectionTask := configurator.RegisterTask4(declareInspection)
+	readInspectionTask := configurator.RegisterTask2(readInspection)
 	closeWindowTask := configurator.RegisterTask1(closeWindow)
 	supervisor := demoConfig.Supervisor
 	handlers := Handlers{
@@ -76,6 +79,12 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		Declare: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
 			return declareOnEvent(ex, in, event, declareTask)
+		}),
+		DeclareInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+			return declareOnEvent(ex, in, event, declareInspectionTask)
+		}),
+		ReadInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent) (ui.InspectedEvent, kernel.JobHandle) {
+			return readInspectionOnEvent(ex, in, event, readInspectionTask)
 		}),
 		CloseWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
 			return closeWindowOnRequest(ex, in, event, closeWindowTask)

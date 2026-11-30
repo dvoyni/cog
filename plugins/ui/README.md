@@ -10,8 +10,9 @@ harness also imports [input](../input), and its demo [gfx](../gfx) and
 [gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state. Input, scrolling, focus,
-text fields and inspections are [designed](docs/design.md), not yet built.
+are declared, laid out and drawn, with other params for a state, and a drawn frame is
+inspected. Input, scrolling, focus and text fields are [designed](docs/design.md), not yet
+built.
 
 ## Features
 
@@ -35,6 +36,9 @@ text fields and inspections are [designed](docs/design.md), not yet built.
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
   declared into another set of elements.
+- **Inspected as it was drawn.** Any frame can be written down whole: each element as it
+  was declared, the sizes layout found, where it is in its window and which canvas entries
+  it drew, with canvas's and render's accounts of the same frame.
 - **Tested in a real kernel,** with a screen in a function, through `uitest`.
 - **Zero allocations** for a steady screen, which the tests assert.
 
@@ -65,6 +69,12 @@ text fields and inspections are [designed](docs/design.md), not yet built.
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what there is to know of the interface last
   laid out: `Rect`.
+- **`Inspector[ID]`** is the resource through which a frame is inspected:
+  `RequestInspection` asks, and while the jobs of **`InspectedEvent`** run,
+  `ReadInspection` answers the **`Inspection[ID]`**, of **`InspectedTree[ID]`** and
+  **`InspectedElement[ID]`**, which names its canvas entries by an
+  **`InspectedEntryRange`**. **`InspectedDeclaration`**, **`InspectedLength`**,
+  **`InspectedSizes`** and **`InspectedScrollArea`** are libs/ui's.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
   **`ReportKind`** naming it for tests.
 - **`uitest.Harness[ID]`**, in the `uitest` subpackage, runs ui in a test.
@@ -72,8 +82,9 @@ text fields and inspections are [designed](docs/design.md), not yet built.
 
 ## Kernel surface
 
-- **Resources it installs:** `Handlers` (`Update`, `RecordFrame`), to order handlers
-  around; `Interactions[ID]`, written only by ui's own layout; and a private state of
+- **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `DeliverInspection`), to
+  order handlers around; `Interactions[ID]`, written only by ui's own layout;
+  `Inspector[ID]`, locked for read alone; and a private state of
   what is being declared, which every task with a `Tree` locks for read.
 - **Resources it reads from other plugins:** `platform.WindowManager`, for read, for
   a window's size and scale; `canvas.FontLibrary`, for read, to measure text with;
@@ -83,9 +94,11 @@ text fields and inspections are [designed](docs/design.md), not yet built.
 - **Task parameters it offers:** `Tree[ID]`.
 - **Tasks it offers:** none, so it has no `Tasks` resource.
 - **Events it publishes:** `ReactEvent` and then `DeclareEvent`, inside its handler of
-  `metronome.UpdateEvent`.
+  `metronome.UpdateEvent`; and `InspectedEvent`, once canvas has delivered its inspection of
+  a frame ui was asked to inspect.
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`), whose track
-  the application declares, and `canvas.FrameEvent` (`Handlers.RecordFrame`).
+  the application declares, `canvas.FrameEvent` (`Handlers.RecordFrame`) and
+  `canvas.InspectedEvent` (`Handlers.DeliverInspection`).
 - **Sockets it declares:** none.
 - **Sockets it binds:** none.
 

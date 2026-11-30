@@ -18,6 +18,7 @@ var screens = []screen{
 	{"images", declareImages},
 	{"states", declareStates},
 	{"labels", declareLabels},
+	{inspectionScreenName, declareInspected},
 }
 
 // findScreen answers the screen called name, the first for an empty name, and whether

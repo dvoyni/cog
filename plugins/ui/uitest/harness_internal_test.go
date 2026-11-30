@@ -125,3 +125,53 @@ func (reactingPlugin) Start(*kernel.Kernel) error { return nil }
 func (reactingPlugin) Stop(*kernel.Kernel) error { return nil }
 
 func (reactingPlugin) Destroy() error { return nil }
+
+func TestEachStepsFrameIsInspectedAndRectReadsTheLast(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	declareCount := 0
+	h.Declare(func(tree ui.Tree[itemID]) {
+		declareCount++
+		tree.Add(0,
+			tree.Grid(tree.NewElement(), tree.NewElement().ID(itemID{"panel"})).Columns(1).Rows(1),
+			tree.ColorPanel(ui.ColorParams{}).ID(itemID{"panel"}).Width(float32(10*declareCount)).Height(5),
+			tree.ColorPanel(ui.ColorParams{}).ID(itemID{"panel"}).Width(50),
+		)
+	})
+
+	h.Step()
+	h.Step()
+
+	inspections := h.Inspections()
+	frames := h.Frames()
+	if len(inspections) != 2 || len(frames) != 2 {
+		t.Fatalf("two steps inspected %d frames in ui's words and %d in canvas's", len(inspections), len(frames))
+	}
+	for index, inspection := range inspections {
+		if inspection.Beat != frames[index].Beat || inspection.Canvas.Beat != frames[index].Beat {
+			t.Errorf("step %d inspected frame %+v, with canvas's of %+v, want %+v", index, inspection.Beat, inspection.Canvas.Beat, frames[index].Beat)
+		}
+	}
+	// The first of the ID that was laid out: the one before has no cell.
+	if rect, found := h.Rect(itemID{"panel"}); !found || rect != (m.Rect{Width: 20, Height: 5}) {
+		t.Errorf("the panel lies at %+v, found %v, want the second update's", rect, found)
+	}
+}
+
+func TestAfterRecordNothingNoFrameIsInspectedAndRectStillAnswers(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.RecordNothing()
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(func(tree ui.Tree[itemID]) { tree.Add(0, tree.NewElement().ID(itemID{"panel"}).Width(10).Height(5)) })
+
+	h.Step()
+
+	if inspections := h.Inspections(); len(inspections) != 0 {
+		t.Errorf("%d frames were inspected, want none", len(inspections))
+	}
+	if rect, found := h.Rect(itemID{"panel"}); !found || rect != (m.Rect{Width: 10, Height: 5}) {
+		t.Errorf("the panel lies at %+v, found %v", rect, found)
+	}
+}
