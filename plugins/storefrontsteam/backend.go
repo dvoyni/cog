@@ -4,6 +4,7 @@ package storefrontsteam
 
 import (
 	"bytes"
+	"fmt"
 
 	"github.com/dvoyni/cog/plugins/storefront"
 	"github.com/dvoyni/cog/plugins/storefront/headless"
@@ -13,11 +14,14 @@ import (
 type Config struct {
 	// AppID is the game's Steam app id, which may not be zero. A release
 	// build started outside Steam is started again through Steam under it.
+	// A process is one Steam app: once Steam is open, every later NewBackend
+	// must give the same AppID.
 	AppID uint32
 	// ResetStats clears every stat and achievement the Steam account holds
 	// for the game when Steam opens. It is for development: run it together
 	// with wiping the game's own records, or the game sends everything again
-	// on the same start.
+	// on the same start. It acts only in the NewBackend that opens Steam, so
+	// a later kernel does not wipe what an earlier one unlocked.
 	ResetStats bool
 }
 
@@ -39,11 +43,23 @@ type Config struct {
 //     nowhere, as storefront's headless backend does, and no error: that
 //     backend's first Update answers ErrUnavailable, and later ones nil.
 //
-// A zero config.AppID panics. It never logs, and SteamAPI_Shutdown is never
-// called: Steam stays open until the process ends.
+// Steam is the process's, opened once and shared by every kernel in it, at
+// once or one after another. The NewBackend that opens Steam opens it with
+// its config, and every later one answers a backend over that same Steam,
+// without loading or asking anything again: its ResetStats does nothing, and
+// an AppID other than the one Steam opened for panics. While Steam is not
+// open, because the last attempt could not reach it or Steam was relaunching
+// the game, each NewBackend tries again, and each backend that could not
+// reach Steam says so from its own first Update.
 //
-// The backend over Steam holds no lock: storefront makes its calls one at a
-// time, but for Language and PlayerName.
+// A zero config.AppID panics. It never logs, and SteamAPI_Shutdown is never
+// called: a backend's Close does nothing, and Steam stays open until the
+// process ends, so after one backend's Close every other one still reaches
+// Steam.
+//
+// One package mutex is held by NewBackend and through every call a backend
+// over Steam makes, so the calls of every kernel in the process, Language
+// and PlayerName among them, reach Steam one at a time.
 func NewBackend(config Config) (storefront.BackendSocket, error) {
 	if config.AppID == 0 {
 		panic("storefrontsteam: NewBackend with a zero Config.AppID")
@@ -52,8 +68,18 @@ func NewBackend(config Config) (storefront.BackendSocket, error) {
 }
 
 // openBackend is NewBackend over the api loadSteamAPI answers, so that a test
-// opens a fake Steam.
+// opens a fake Steam. It answers a backend over processSteam when Steam is
+// open, and calls loadSteamAPI and opens Steam otherwise.
 func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.BackendSocket, error) {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
+	if processSteam != nil {
+		if config.AppID != processSteam.appID {
+			panic(fmt.Sprintf("storefrontsteam: NewBackend for app %d after Steam opened for app %d: a process is one Steam app",
+				config.AppID, processSteam.appID))
+		}
+		return &steamBackend{steam: processSteam}, nil
+	}
 	steamAPI, err := loadSteamAPI()
 	if err != nil {
 		return &unavailableBackend{unavailable: ErrUnavailable{Err: err}}, nil
@@ -67,6 +93,7 @@ func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.B
 		return &unavailableBackend{unavailable: ErrUnavailable{Err: ErrInitFailed{Result: result, Message: string(text)}}}, nil
 	}
 	steam := &openedSteam{
+		appID:     config.AppID,
 		api:       steamAPI,
 		userStats: steamAPI.userStats(),
 		apps:      steamAPI.apps(),
@@ -76,6 +103,7 @@ func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.B
 	if config.ResetStats && steamAPI.resetAllStats(steam.userStats, true) {
 		steamAPI.storeStats(steam.userStats)
 	}
+	processSteam = steam
 	return &steamBackend{steam: steam}, nil
 }
 

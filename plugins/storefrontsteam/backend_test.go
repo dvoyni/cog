@@ -4,6 +4,8 @@ package storefrontsteam
 
 import (
 	"errors"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
@@ -11,25 +13,21 @@ import (
 )
 
 func TestOpeningAsksForARelaunchThenOpensSteamAndResetsNothing(t *testing.T) {
+	forgetProcessSteam(t)
 	steam := &fakeSteam{}
-	if _, err := openBackend(Config{AppID: 480}, steam.load); err != nil {
-		t.Fatal(err)
-	}
-	steam.wantCalls(t, "RestartAppIfNecessary 480", "InitFlat",
-		"SteamUserStats", "SteamApps", "SteamFriends", "SteamUtils")
+	mustOpenBackend(t, Config{AppID: 480}, steam)
+	steam.wantCalls(t, openingCalls...)
 }
 
 func TestResetStatsClearsEveryStatAndAchievementAndStoresWhenSteamOpens(t *testing.T) {
+	forgetProcessSteam(t)
 	steam := &fakeSteam{}
-	if _, err := openBackend(Config{AppID: 480, ResetStats: true}, steam.load); err != nil {
-		t.Fatal(err)
-	}
-	steam.wantCalls(t, "RestartAppIfNecessary 480", "InitFlat",
-		"SteamUserStats", "SteamApps", "SteamFriends", "SteamUtils",
-		"ResetAllStats 1 true", "StoreStats 1")
+	mustOpenBackend(t, Config{AppID: 480, ResetStats: true}, steam)
+	steam.wantCalls(t, slices.Concat(openingCalls, []string{"ResetAllStats 1 true", "StoreStats 1"})...)
 }
 
 func TestALibraryThatDoesNotLoadGivesABackendThatAcceptsEverything(t *testing.T) {
+	forgetProcessSteam(t)
 	notLoaded := errors.New("no library")
 	backend, err := openBackend(Config{AppID: 480}, func() (*api, error) { return nil, notLoaded })
 	if err != nil {
@@ -40,6 +38,7 @@ func TestALibraryThatDoesNotLoadGivesABackendThatAcceptsEverything(t *testing.T)
 }
 
 func TestAFailedInitGivesABackendThatAcceptsEverythingAndCallsSteamNoMore(t *testing.T) {
+	forgetProcessSteam(t)
 	steam := &fakeSteam{initResult: 2, initMessage: "no Steam client"}
 	backend, err := openBackend(Config{AppID: 480}, steam.load)
 	if err != nil {
@@ -52,6 +51,7 @@ func TestAFailedInitGivesABackendThatAcceptsEverythingAndCallsSteamNoMore(t *tes
 }
 
 func TestARelaunchReachesWhatSpawnAnswersAndOpensNothing(t *testing.T) {
+	forgetProcessSteam(t)
 	steam := &fakeSteam{relaunches: true}
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
@@ -73,6 +73,122 @@ func TestAZeroAppIDPanics(t *testing.T) {
 		}
 	}()
 	_, _ = NewBackend(Config{})
+}
+
+func TestASecondBackendReusesTheOpenSteamAndLoadsNothing(t *testing.T) {
+	opened := &fakeSteam{}
+	opened.open(t, Config{AppID: 480})
+	unused := &fakeSteam{}
+	backend := mustOpenBackend(t, Config{AppID: 480}, unused)
+	if err := backend.UnlockAchievement("ACH_WIN"); err != nil {
+		t.Fatalf("UnlockAchievement answered %v, want nil", err)
+	}
+	opened.wantCalls(t, "SetAchievement 1 ACH_WIN")
+	unused.wantCalls(t)
+}
+
+func TestABackendConstructedAfterAFailedOpeningTriesAgain(t *testing.T) {
+	forgetProcessSteam(t)
+	failed := &fakeSteam{initResult: 2, initMessage: "no Steam client"}
+	mustOpenBackend(t, Config{AppID: 480}, failed)
+	retried := &fakeSteam{}
+	backend := mustOpenBackend(t, Config{AppID: 480}, retried)
+	retried.wantCalls(t, openingCalls...)
+	if err := backend.UnlockAchievement("ACH_WIN"); err != nil {
+		t.Fatalf("UnlockAchievement answered %v, want nil", err)
+	}
+	retried.wantCalls(t, "SetAchievement 1 ACH_WIN")
+}
+
+func TestAfterOneBackendsCloseAnothersCallsStillReachSteam(t *testing.T) {
+	steam := &fakeSteam{}
+	closed := steam.open(t, Config{AppID: 480})
+	other := mustOpenBackend(t, Config{AppID: 480}, steam)
+	closed.Close()
+	if err := other.Store(); err != nil {
+		t.Fatalf("Store answered %v, want nil", err)
+	}
+	steam.wantCalls(t, "StoreStats 1")
+}
+
+func TestABackendForAnotherAppIDPanicsAndLeavesSteamUsable(t *testing.T) {
+	steam := &fakeSteam{}
+	steam.open(t, Config{AppID: 480})
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("a backend for app 481 after Steam opened for 480 did not panic")
+			}
+		}()
+		_, _ = openBackend(Config{AppID: 481}, (&fakeSteam{}).load)
+	}()
+	if err := mustOpenBackend(t, Config{AppID: 480}, steam).Update(); err != nil {
+		t.Fatalf("Update answered %v, want nil", err)
+	}
+	steam.wantCalls(t, "RunCallbacks")
+}
+
+func TestResetStatsActsOnlyInTheCallThatOpensSteam(t *testing.T) {
+	forgetProcessSteam(t)
+	steam := &fakeSteam{}
+	mustOpenBackend(t, Config{AppID: 480, ResetStats: true}, steam)
+	steam.wantCalls(t, slices.Concat(openingCalls, []string{"ResetAllStats 1 true", "StoreStats 1"})...)
+	mustOpenBackend(t, Config{AppID: 480, ResetStats: true}, steam)
+	steam.wantCalls(t)
+}
+
+func TestTwoKernelsConstructingAtOnceOpenSteamOnce(t *testing.T) {
+	forgetProcessSteam(t)
+	steam := &fakeSteam{}
+	var kernels sync.WaitGroup
+	for range 2 {
+		kernels.Go(func() {
+			if _, err := openBackend(Config{AppID: 480}, steam.load); err != nil {
+				t.Errorf("openBackend answered %v", err)
+			}
+		})
+	}
+	kernels.Wait()
+	steam.wantCalls(t, openingCalls...)
+}
+
+// TestCallsFromTwoKernelsJobsNeverOverlap stands a goroutine in for each job:
+// in each kernel, two read at once, as storefront lets Language and
+// PlayerName be called, and one makes every other call.
+func TestCallsFromTwoKernelsJobsNeverOverlap(t *testing.T) {
+	steam := &fakeSteam{}
+	backendList := []storefront.BackendSocket{
+		steam.open(t, Config{AppID: 480}),
+		mustOpenBackend(t, Config{AppID: 480}, steam),
+	}
+	var jobs sync.WaitGroup
+	for _, backend := range backendList {
+		for range 2 {
+			jobs.Go(func() {
+				for range 100 {
+					backend.Language()
+					backend.PlayerName()
+				}
+			})
+		}
+		jobs.Go(func() {
+			for range 100 {
+				_ = backend.UnlockAchievement("ACH_WIN")
+				_ = backend.SetStat("STAT_WINS", 7)
+				_ = backend.Store()
+				backend.ShowTextInput(storefront.TextFieldBounds{Width: 300, Height: 40})
+				backend.HideTextInput()
+				_ = backend.Update()
+			}
+		})
+	}
+	jobs.Wait()
+	if steam.overlapped.Load() {
+		t.Fatal("two calls reached Steam at the same time")
+	}
+	if got, want := len(steam.callList), 2*(2*100*2+100*6); got != want {
+		t.Fatalf("Steam got %d calls, want %d", got, want)
+	}
 }
 
 func TestUnlockAchievementSetsItOnUserStats(t *testing.T) {

@@ -2,9 +2,25 @@
 
 package storefrontsteam
 
-import "github.com/dvoyni/cog/plugins/storefront"
+import (
+	"sync"
 
-// steamBackend is the storefront.BackendSocket over an open Steam.
+	"github.com/dvoyni/cog/plugins/storefront"
+)
+
+// processSteam is the process's Steam, nil until the first openBackend that
+// reaches Steam opens it, under steamMutex. It is package state because Steam
+// is the process's: every backend after the first shares it, in every kernel,
+// and it is never shut down. steamMutex is also held through every call a
+// steamBackend makes, so that two kernels' calls never reach Steam at once.
+var (
+	steamMutex   sync.Mutex
+	processSteam *openedSteam
+)
+
+// steamBackend is the storefront.BackendSocket over an open Steam. Every
+// method but Close, which calls nothing, holds steamMutex while it calls
+// Steam.
 type steamBackend struct {
 	// steam is the Steam the calls go to.
 	steam *openedSteam
@@ -14,6 +30,8 @@ type steamBackend struct {
 // ErrAchievementRefused when Steam refuses it, the name being missing from
 // the app's published configuration.
 func (b *steamBackend) UnlockAchievement(name string) error {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	if !b.steam.api.setAchievement(b.steam.userStats, name) {
 		return ErrAchievementRefused{Name: name}
 	}
@@ -24,6 +42,8 @@ func (b *steamBackend) UnlockAchievement(name string) error {
 // ErrStatRefused when Steam refuses it: it is unknown, of another type, or
 // not settable by the client.
 func (b *steamBackend) SetStat(name string, value int32) error {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	if !b.steam.api.setStatInt32(b.steam.userStats, name, value) {
 		return ErrStatRefused{Name: name}
 	}
@@ -34,6 +54,8 @@ func (b *steamBackend) SetStat(name string, value int32) error {
 // queue the upload. The outcome of one it queued arrives as a callback
 // nothing reads, since the game's next start sends everything again.
 func (b *steamBackend) Store() error {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	if !b.steam.api.storeStats(b.steam.userStats) {
 		return errStoreFailed
 	}
@@ -45,12 +67,16 @@ func (b *steamBackend) Store() error {
 // after this table was written. Steam answers only languages the app's
 // Steamworks configuration lists, and English when it lists none.
 func (b *steamBackend) Language() string {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	return steamLanguages[b.steam.api.getCurrentGameLanguage(b.steam.apps)]
 }
 
 // PlayerName answers the player's Steam persona name, the one their friends
 // see.
 func (b *steamBackend) PlayerName() string {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	return b.steam.api.getPersonaName(b.steam.friends)
 }
 
@@ -59,28 +85,35 @@ func (b *steamBackend) PlayerName() string {
 // opens it only on a Steam Deck or in Big Picture mode, and answers false
 // everywhere else.
 func (b *steamBackend) ShowTextInput(field storefront.TextFieldBounds) bool {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	return b.steam.api.showFloatingGamepadTextInput(b.steam.utils, floatingTextInputModeSingleLine,
 		int32(field.X), int32(field.Y), int32(field.Width), int32(field.Height))
 }
 
 // HideTextInput dismisses Steam's floating keyboard.
 func (b *steamBackend) HideTextInput() {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	b.steam.api.dismissFloatingGamepadTextInput(b.steam.utils)
 }
 
 // Update runs Steam's callbacks, which nothing reads but Steam needs drained.
 func (b *steamBackend) Update() error {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
 	b.steam.api.runCallbacks()
 	return nil
 }
 
 // Close does nothing: SteamAPI_Shutdown is never called, and Steam stays
-// open until the process ends.
+// open until the process ends, for every other backend over it.
 func (b *steamBackend) Close() {}
 
-// openedSteam is Steam once opened: its bound functions, and the interfaces
-// they are called on.
+// openedSteam is Steam once opened: the app it opened for, its bound
+// functions, and the interfaces they are called on.
 type openedSteam struct {
+	appID     uint32
 	api       *api
 	userStats uintptr
 	apps      uintptr
