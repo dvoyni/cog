@@ -24,7 +24,7 @@ const gateMeasuredRunCount = 10
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
-// are minimums, and what declareGateVisuals, declareGateGrids and
+// are minimums, a grid changed to a horizontal, and what declareGateVisuals, declareGateGrids and
 // declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
@@ -89,6 +89,10 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(27).MinWidthRel(1.0/3).Height(10),
 		tree.NewElement().ID(28).MaxWidthRel(1.0/3).StretchX(1).Height(10),
 	).Width(100))
+	tree.Add(1004, tree.Grid(
+		tree.NewElement().ID(32).Width(10).Height(10),
+		tree.NewElement().ID(33).Width(10).Height(10),
+	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
 	tree.Add(1003, declareGateVisuals(tree))
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
@@ -233,7 +237,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
 	var ids []gameID
-	for id := range gameID(31) {
+	for id := range gameID(33) {
 		ids = append(ids, 1+id)
 	}
 	for row := range gameID(gateRowCount) {

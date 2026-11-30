@@ -474,6 +474,20 @@ func (element Element[I, M, D, T]) GapYRel(share float32) Element[I, M, D, T] {
 	return element
 }
 
+// Layout changes how the element places its children, whatever declared it: it
+// lays out as one declared by Tree.Horizontal, Vertical or Grid does, or, with
+// LayoutNone, by Overlay. The last call holds. An unknown layout panics.
+//
+// All else set on the element stays as it is, and what does nothing under one
+// layout, as Wrap on a grid or Columns on a horizontal, counts again under one it
+// is for. Called after LayOut, it holds from the next.
+func (element Element[I, M, D, T]) Layout(layout Layout) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	layout.requireKnown()
+	declared.layout = layout
+	return element
+}
+
 // Wrap makes a horizontal or vertical element break its children into lines,
 // each as many of them as fit along it with their gaps, and one at least. It
 // does nothing for any other element, a grid among them.

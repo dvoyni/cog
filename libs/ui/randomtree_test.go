@@ -45,17 +45,6 @@ func (span span) holds(inner span) bool {
 // is answered in, may leave it.
 func findTolerance(pixels float64) float64 { return 0.02 + 4e-7*math.Abs(pixels) }
 
-// randomLayout is how a random element lays out its children.
-type randomLayout int
-
-const (
-	randomLeaf randomLayout = iota
-	randomOverlay
-	randomGrid
-	randomHorizontal
-	randomVertical
-)
-
 // randomLength is a length a random element was given, in units, and the share
 // that replaces it once the length it is of is known.
 type randomLength struct {
@@ -74,9 +63,14 @@ func (length randomLength) resolve(containingLength float64, pixelsPerUnit float
 // randomElement is what a random element was declared as, as far as the checks
 // go by it. Its ID is its index among the tree's.
 type randomElement struct {
+	// declared is the element itself, the zero Element where isZero.
+	declared element
 	// children are the indexes of those inside it.
 	children []int
-	layout   randomLayout
+	// isContainer is whether it was declared to hold children, and layout how it
+	// lays them out.
+	isContainer bool
+	layout      ui.Layout
 	// isZero is whether it was given as the zero Element, which no ID finds.
 	isZero        bool
 	ignoresLayout bool
@@ -173,6 +167,22 @@ func newRandomTree(number uint64, isLoose bool) *randomTree {
 // layOut lays the tree out on its screen.
 func (random *randomTree) layOut() { random.tree.LayOut(random.screen, measurer{}) }
 
+// layOutOtherwise lays the tree out with every element's layout changed to a
+// random one, and then changes them back.
+func (random *randomTree) layOutOtherwise() {
+	for _, changed := range random.elements {
+		if !changed.isZero {
+			changed.declared.Layout(random.makeLayout())
+		}
+	}
+	random.layOut()
+	for _, changed := range random.elements {
+		if !changed.isZero {
+			changed.declared.Layout(changed.layout)
+		}
+	}
+}
+
 // findLandings answers what the last LayOut found of every element.
 func (random *randomTree) findLandings() []landing {
 	landings := make([]landing, len(random.elements))
@@ -221,7 +231,7 @@ func (random *randomTree) findContentSpan(index int, box span, axis screenAxis) 
 // above its minimum there and not kept from shrinking to it.
 func (random *randomTree) canShrink(index int, length float64, axis screenAxis) bool {
 	declared := random.elements[index]
-	if declared.layout != randomLeaf || declared.mayNotShrink[axis] {
+	if declared.isContainer || declared.mayNotShrink[axis] {
 		return false
 	}
 	// Such an element's minimum is its padding, or less.
@@ -241,7 +251,7 @@ func (random *randomTree) canShrink(index int, length float64, axis screenAxis) 
 func (random *randomTree) maySitOnBaseline(index, child int) bool {
 	parent := random.elements[index]
 	alignment := random.elements[child].alignmentY.Or(parent.childrenAlignmentY)
-	return parent.layout == randomHorizontal && alignment == ui.AlignBaseline && random.elements[child].mayHaveRowBaseline
+	return parent.layout == ui.LayoutHorizontal && alignment == ui.AlignBaseline && random.elements[child].mayHaveRowBaseline
 }
 
 // roundUp rounds a length in pixels as layout rounds one its author set.
@@ -291,6 +301,11 @@ func (random *randomTree) makeAlignment() ui.Alignment {
 	return ui.Alignment(random.random.IntN(int(ui.AlignBaseline) + 1))
 }
 
+// makeLayout answers any layout.
+func (random *randomTree) makeLayout() ui.Layout {
+	return ui.Layout(random.random.IntN(int(ui.LayoutGrid) + 1))
+}
+
 // makeText answers a text of words of one to seven letters.
 func (random *randomTree) makeText() string {
 	words := make([]string, 1+random.random.IntN(8))
@@ -311,18 +326,19 @@ func (random *randomTree) declareElement(depth int) element {
 		return element{}
 	}
 	declared := random.declareKind(index, depth).ID(gameID(index))
+	random.elements[index].declared = declared
 	random.setSpacing(declared, index)
 	random.setAlignments(declared, index)
 	random.setWeights(declared, index)
 	if !random.isLoose {
 		random.setSizes(declared, index)
 		random.setPlacement(declared, index)
-	} else if random.elements[index].layout == randomLeaf && random.drawChance(4) {
+	} else if !random.elements[index].isContainer && random.drawChance(4) {
 		declared.Width(random.makeLength(100)).Height(random.makeLength(100))
 	}
 
 	childCount := 0
-	if random.elements[index].layout != randomLeaf {
+	if random.elements[index].isContainer {
 		childCount = random.random.IntN(8)
 		// A long line now and then.
 		if random.drawChance(20) {
@@ -358,19 +374,15 @@ func (random *randomTree) declareKind(index, depth int) element {
 	kind := random.random.IntN(kindCount)
 	switch kind {
 	case 0, 1, 2:
-		noted.layout = randomHorizontal
 		noted.mayHaveRowBaseline = true
-		return tree.Horizontal()
+		return random.declareContainer(index, ui.LayoutHorizontal)
 	case 3, 4:
-		noted.layout = randomVertical
 		noted.mayHaveRowBaseline = true
-		return tree.Vertical()
+		return random.declareContainer(index, ui.LayoutVertical)
 	case 5:
-		noted.layout = randomOverlay
-		return tree.Overlay()
+		return random.declareContainer(index, ui.LayoutNone)
 	case 6, 7:
-		noted.layout = randomGrid
-		return random.setLanes(tree.Grid())
+		return random.declareContainer(index, ui.LayoutGrid)
 	case 8:
 		return tree.Spacer()
 	case 9, 10:
@@ -378,6 +390,19 @@ func (random *randomTree) declareKind(index, depth int) element {
 	default:
 		return random.declareVisual(index, kind-11)
 	}
+}
+
+// declareContainer declares the element at index as one that lays out its children
+// as layout, now and then through the constructor of another.
+func (random *randomTree) declareContainer(index int, layout ui.Layout) element {
+	noted := &random.elements[index]
+	noted.isContainer = true
+	noted.layout = layout
+	declaredLayout := layout
+	if random.drawChance(4) {
+		declaredLayout = random.makeLayout()
+	}
+	return random.setLanes(everyContainer[declaredLayout].declare(random.tree).Layout(layout))
 }
 
 // declareVisual declares the element at index, showing a visual of one of four
@@ -410,17 +435,17 @@ func (random *randomTree) declareVisual(index, kind int) element {
 	}
 }
 
-// setLanes gives a grid columns or rows, some of the time, and both, which may
+// setLanes gives a container columns or rows, some of the time, and both, which may
 // leave children without a cell, only where the tree is not loose.
-func (random *randomTree) setLanes(grid element) element {
+func (random *randomTree) setLanes(container element) element {
 	setsColumns := random.drawChance(3)
 	if setsColumns {
-		grid.Columns(random.random.IntN(6))
+		container.Columns(random.random.IntN(6))
 	}
 	if random.drawChance(4) && !(setsColumns && random.isLoose) {
-		grid.Rows(random.random.IntN(6))
+		container.Rows(random.random.IntN(6))
 	}
-	return grid
+	return container
 }
 
 // setSpacing sets some of the padding and the gaps of declared, the element at
@@ -507,7 +532,7 @@ func (random *randomTree) setWeights(declared element, index int) {
 		// Squeezed, what does not shrink outgrows what holds it, and what has a
 		// minimum of its own can be too small for what it holds.
 		isSqueezed := random.isShort && axis == int(alongY)
-		mayHaveMinimum := !isSqueezed || noted.layout == randomLeaf
+		mayHaveMinimum := !isSqueezed || !noted.isContainer
 		if random.drawChance(8) && !isSqueezed {
 			weight := random.makeWeight()
 			setShrink[axis](declared, weight)

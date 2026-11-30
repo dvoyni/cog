@@ -15,22 +15,6 @@ const (
 	axisY
 )
 
-// layout is how an element places its children.
-type layout uint8
-
-const (
-	// layoutNone has no main axis: it places each child in the content box by
-	// that child's alignment on both axes.
-	layoutNone layout = iota
-	// layoutHorizontal places children from left to right.
-	layoutHorizontal
-	// layoutVertical places children from top to bottom.
-	layoutVertical
-	// layoutGrid has no main axis: it places each child in a cell of its columns
-	// and rows.
-	layoutGrid
-)
-
 // declaredElement is one element as declared, with what layout found of it. It
 // lies in one of its tree's chunks, which never move, until a Reset clears it for
 // the tree to hand out again.
@@ -143,7 +127,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// which is out of the grid's layout and is not laid out itself.
 	hasNoCell bool
 
-	layout layout
+	layout Layout
 	// ignoresLayout is whether the element is out of its parent's layout: it is
 	// sized and placed in the parent's whole box, and is no part of what sizes
 	// the parent or what the parent shares among its children.
@@ -219,7 +203,7 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 	declared.startsNewLine = false
 	declared.heightBeforeWidths = declared.findHeightBeforeWidths()
 	if declared.firstChild != nil {
-		if declared.layout == layoutGrid {
+		if declared.layout == LayoutGrid {
 			declared.markChildrenWithoutCells()
 		}
 		var wholeBoxSize, contentBoxSize [2]m.Maybe[float32]
@@ -227,12 +211,16 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 			wholeBoxSize[axis] = declared.sizeBeforeLayout(axis)
 			// A grid's children take their shares of their cells, whose sizes
 			// nothing set on the grid gives.
-			if size, ok := wholeBoxSize[axis].Get(); ok && declared.layout != layoutGrid {
+			if size, ok := wholeBoxSize[axis].Get(); ok && declared.layout != LayoutGrid {
 				start, end := declared.paddingAlong(axis, wholeBoxSize[axis])
 				contentBoxSize[axis] = m.Some(max(size-start-end, 0))
 			}
 		}
 		for child := declared.firstChild; child != nil; child = child.nextSibling {
+			if declared.layout != LayoutGrid {
+				// It may have been a grid until Layout changed it.
+				child.hasNoCell = false
+			}
 			switch {
 			case child.hasNoCell:
 			case child.ignoresLayout:
@@ -243,7 +231,7 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 		}
 	}
 	declared.askVisualSizes()
-	if declared.layout == layoutGrid {
+	if declared.layout == LayoutGrid {
 		declared.gridShape = declared.findGridShape()
 	}
 	if height, ok := declared.findColumnBreakHeight().Get(); ok {
@@ -367,7 +355,7 @@ func (declared *declaredElement[I, M, D, T]) sizeInLine(axis axis, containingLen
 // alignment: nothing on a child of a horizontal, vertical or grid element, where
 // edges and pivots do nothing, unless the child ignores layout.
 func (declared *declaredElement[I, M, D, T]) placementAlong(axis axis) authoredPlacement {
-	if declared.parent != nil && declared.parent.layout != layoutNone && !declared.ignoresLayout {
+	if declared.parent != nil && declared.parent.layout != LayoutNone && !declared.ignoresLayout {
 		return authoredPlacement{}
 	}
 	return declared.placement[axis]
@@ -405,7 +393,7 @@ func (declared *declaredElement[I, M, D, T]) alignmentAcross(axis axis) Alignmen
 		return AlignCenter
 	case AlignBaseline:
 		// Only a horizontal's children share a baseline, along Y.
-		if axis != axisY || declared.parent == nil || declared.parent.layout != layoutHorizontal {
+		if axis != axisY || declared.parent == nil || declared.parent.layout != LayoutHorizontal {
 			return AlignCenter
 		}
 	}
@@ -470,11 +458,11 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 		}
 	}
 	firstChild := declared.firstChild.skipOutOfLayout()
-	if declared.layout == layoutNone || declared.layout == layoutGrid || firstChild == nil {
+	if declared.layout == LayoutNone || declared.layout == LayoutGrid || firstChild == nil {
 		return m.Maybe[float32]{}
 	}
 	var lineEnd *declaredElement[I, M, D, T]
-	if declared.layout == layoutHorizontal {
+	if declared.layout == LayoutHorizontal {
 		lineEnd = firstChild.findNextLine()
 		if extents := firstChild.findBaselineExtents(lineEnd); extents.isShared {
 			return m.Some(top + extents.ascent)
@@ -485,7 +473,7 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 		return m.Maybe[float32]{}
 	}
 	var offset float32
-	if declared.layout == layoutHorizontal {
+	if declared.layout == LayoutHorizontal {
 		// The child is sized and placed across as the third pass will do it, which
 		// gives it its height anew.
 		contentHeight := max(height-top-bottom, 0)
@@ -596,7 +584,7 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 // gives, and across it the lines one after another with their gaps. A grid has
 // no lines: its columns or rows give both.
 func (declared *declaredElement[I, M, D, T]) measureLines(axis axis) (size, minimumSize float32) {
-	if declared.layout == layoutGrid {
+	if declared.layout == LayoutGrid {
 		return declared.sumLanes(axis)
 	}
 	isMainAxis := declared.isMainAxis(axis)
@@ -658,7 +646,7 @@ func (declared *declaredElement[I, M, D, T]) measureLine(
 			minimumSize = widestMinimumSize
 		}
 	}
-	if declared.layout == layoutHorizontal && axis == axisY {
+	if declared.layout == LayoutHorizontal && axis == axisY {
 		extents := firstInLine.findBaselineExtents(lineEnd)
 		size = max(size, extents.ascent+extents.descent)
 		minimumSize = max(minimumSize, extents.ascent+extents.minimumDescent)
@@ -681,7 +669,7 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 		room = parent.heightBeforeWidths
 		// A grid's child is sized in its cell, whose height is not known before
 		// widths.
-		if parent.layout == layoutGrid && !declared.ignoresLayout {
+		if parent.layout == LayoutGrid && !declared.ignoresLayout {
 			room = m.Maybe[float32]{}
 		}
 		if height, ok := room.Get(); ok && !declared.ignoresLayout {
@@ -928,7 +916,7 @@ func (declared *declaredElement[I, M, D, T]) sizeChildren(axis axis) {
 			child.sizeAcross(axis, declared.size[axis])
 		}
 	}
-	if declared.layout == layoutGrid {
+	if declared.layout == LayoutGrid {
 		declared.sizeCells(axis, room)
 		return
 	}
@@ -962,7 +950,7 @@ func (declared *declaredElement[I, M, D, T]) sizeAcrossLine(
 	axis axis, contentLength, room float32, firstInLine, lineEnd *declaredElement[I, M, D, T],
 ) {
 	var extents baselineExtents
-	if declared.layout == layoutHorizontal {
+	if declared.layout == LayoutHorizontal {
 		extents = firstInLine.findBaselineExtents(lineEnd)
 	}
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
@@ -1025,13 +1013,13 @@ func (declared *declaredElement[I, M, D, T]) makeLineItem(axis axis, room float3
 // isWrappingHorizontal is whether declared is a horizontal that wraps, whose
 // lines are broken at its final width.
 func (declared *declaredElement[I, M, D, T]) isWrappingHorizontal() bool {
-	return declared.wraps && declared.layout == layoutHorizontal
+	return declared.wraps && declared.layout == LayoutHorizontal
 }
 
 // findColumnBreakHeight answers the height declared breaks its columns at: a
 // wrapping vertical's, where that is set. No other element has one.
 func (declared *declaredElement[I, M, D, T]) findColumnBreakHeight() m.Maybe[float32] {
-	if !declared.wraps || declared.layout != layoutVertical {
+	if !declared.wraps || declared.layout != LayoutVertical {
 		return m.Maybe[float32]{}
 	}
 	return declared.sizeBeforeLayout(axisY)
@@ -1145,7 +1133,7 @@ func (declared *declaredElement[I, M, D, T]) placeChildren(axis axis) {
 			child.position[axis] = declared.position[axis] + child.offsetAcross(axis, declared.size[axis])
 		}
 	}
-	if declared.layout == layoutGrid {
+	if declared.layout == LayoutGrid {
 		for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 			child.position[axis] = start + child.cellOffset[axis] + child.offsetAcross(axis, child.cellSize[axis])
 		}
@@ -1181,7 +1169,7 @@ func (declared *declaredElement[I, M, D, T]) placeAcrossLine(
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
 		child.position[axis] = start + child.offsetAcross(axis, room)
 	}
-	if declared.layout != layoutHorizontal {
+	if declared.layout != LayoutHorizontal {
 		return
 	}
 	// Across a horizontal, which is along Y, what sits on the baseline goes to
@@ -1241,8 +1229,8 @@ func (declared *declaredElement[I, M, D, T]) placeLine(
 
 // isMainAxis is whether declared lays its children out along an axis.
 func (declared *declaredElement[I, M, D, T]) isMainAxis(axis axis) bool {
-	return declared.layout == layoutHorizontal && axis == axisX ||
-		declared.layout == layoutVertical && axis == axisY
+	return declared.layout == LayoutHorizontal && axis == axisX ||
+		declared.layout == LayoutVertical && axis == axisY
 }
 
 // paddingAlong is the padding at the start and at the end of an axis, a share

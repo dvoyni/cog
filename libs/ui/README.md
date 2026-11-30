@@ -34,6 +34,8 @@ and [libs/m](../m).
   parent.
 - **Out of layout.** `IgnoreLayout` takes an element out of its parent's line
   and size, and places it in the parent's whole box.
+- **Changed layouts.** `Layout` changes how an element places its children,
+  whatever declared it.
 - **Wrapping.** `Wrap` breaks a horizontal into lines at the width it gets, and
   a vertical of a set height into columns, each line stretching and aligning its
   own children.
@@ -69,8 +71,10 @@ built.
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio`,
-  `AspectRatio` and `Wrap`.
+  `AspectRatio`, `Layout` and `Wrap`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
+- **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
+  `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
 - **`Alignment`** is what the four alignment calls take: `AlignStart` and the
   six beside it, with v1's `AlignLeft`, `AlignTop` and their like.
 - **`Visual[M, P]`** is a visual with params of type `P`, measured with the
