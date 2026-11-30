@@ -1,8 +1,8 @@
 # ui guide
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
-the update it is declared in, its layers and cameras, visuals of your own, and testing
-a screen. For the reasons behind each choice, see [design.md](design.md); for the words
+the update it is declared in, its layers and cameras, visuals of your own, their looks
+for a state, and testing a screen. For the reasons behind each choice, see [design.md](design.md); for the words
 it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
@@ -15,6 +15,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Layers](#layers)
 - [Cameras](#cameras)
 - [Visuals](#visuals)
+- [States](#states)
 - [Where an element is](#where-an-element-is)
 - [Reports](#reports)
 - [Testing with uitest](#testing-with-uitest)
@@ -311,6 +312,53 @@ func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
 The command list is narrowed to the element: what is drawn takes the element's layer and
 clip, in the order of the calls, whatever layer and order an entry gives. An entry's own
 clip cuts it further. libs/ui's `Visual` says which methods one may have beside these.
+
+## States
+
+An element is in some **visual states**, such as disabled or active, and a child is in its
+parent's. `State(add, remove)` changes them for the element and all inside it. A floating
+element takes none of its anchor's. `StateParams` gives any visual another whole set of
+params for a state:
+
+```go
+// stateFlagPoisoned is a state of the game's own.
+const stateFlagPoisoned = ui.VisualStateFlagUserDefinedBase
+
+func declareTab(tree ui.Tree[GameID], isOpen, isLocked bool) ui.Element[GameID] {
+	tab := tree.ColorPanel(ui.ColorParams{Color: m.NewColorSrgb8(60, 64, 72, 255)}).Width(120).Height(32).
+		StateParams(ui.VisualStateFlagActive, ui.ColorParams{Color: m.NewColorSrgb8(90, 140, 220, 255)}).
+		StateParams(ui.VisualStateFlagDisabled, ui.ColorParams{Color: m.NewColorSrgb8(40, 42, 46, 255)})
+	if isOpen {
+		tab.State(ui.VisualStateFlagActive, 0)
+	}
+	if isLocked {
+		tab.State(ui.VisualStateFlagDisabled, 0)
+	}
+	return tab
+}
+
+func declareParty(tree ui.Tree[GameID], shares []float32, isPoisoned bool) ui.Element[GameID] {
+	party := tree.Vertical().GapY(4)
+	for _, share := range shares {
+		// A game's own visual takes params for a state as ui's do, with those of what
+		// it is in.
+		party.Children(declareHealth(tree, share).
+			StateParams(stateFlagPoisoned, healthParams{share: share, color: m.Color{R: 0.5, B: 0.5, A: 1}}))
+	}
+	if isPoisoned {
+		party.State(stateFlagPoisoned, 0)
+	}
+	return party
+}
+```
+
+- Of the states an element is in that its visual has params for, the highest decides:
+  disabled, active, focused, hovered, pressed, editing and then the game's own, from
+  `VisualStateFlagUserDefinedBase` up. Params given for several states, joined with `|`,
+  are for each of them.
+- A state changes no size: the visual is measured with its own params.
+- `StateParams` comes after the visual. Params of another type than the visual's panic.
+- A game's visual is told the states in `DrawnElement.VisualStates`.
 
 ## Where an element is
 

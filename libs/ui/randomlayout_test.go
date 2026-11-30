@@ -3,6 +3,7 @@ package ui_test
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -65,6 +66,51 @@ func expectLandings(t *testing.T, situation string, got, want []landing) {
 			t.Errorf("%s, element %d landed as %+v, and before as %+v", situation, index, got[index], want[index])
 		}
 	}
+}
+
+func TestNoStateMovesOrResizesAnElementOfARandomTree(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, landings []landing) {
+		for _, changed := range random.elements {
+			if !changed.isZero {
+				changed.declared.State(allStates, 0)
+			}
+		}
+		random.layOut()
+		expectLandings(t, "in every state", random.findLandings(), landings)
+	})
+}
+
+func TestAnElementOfARandomTreeIsInItsParentsStatesAsItChangesThem(t *testing.T) {
+	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, _ []landing) {
+		parents := make(map[int]int)
+		for index, declared := range random.elements {
+			for _, child := range declared.children {
+				parents[child] = index
+			}
+			if !declared.isZero {
+				// Its picture tells which it is.
+				declared.declared.Visual(pictureVisual{}, pictureParams{name: fmt.Sprint(index), width: 1, height: 1})
+			}
+		}
+		var findStates func(index int) ui.VisualStateFlags
+		findStates = func(index int) ui.VisualStateFlags {
+			declared := random.elements[index]
+			var inherited ui.VisualStateFlags
+			if parent, ok := parents[index]; ok && !declared.isFloating {
+				inherited = findStates(parent)
+			}
+			return inherited&^declared.removedStates | declared.addedStates
+		}
+
+		random.layOut()
+
+		for _, note := range draw(random.tree) {
+			index, _ := strconv.Atoi(note.params.(pictureParams).name)
+			if want := findStates(index); note.element.VisualStates != want {
+				t.Errorf("element %d is in states %b, want %b", index, note.element.VisualStates, want)
+			}
+		}
+	})
 }
 
 func TestNoSizeInARandomTreeIsNegativeOrNotANumber(t *testing.T) {

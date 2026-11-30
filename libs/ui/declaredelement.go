@@ -163,6 +163,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	rootLayer   int32
 	layer       int32
 	layerOffset m.Maybe[int32]
+	// addedStates and removedStates are what State changes the parent's states by,
+	// and visualStates the states LayOut finds the element in.
+	addedStates   VisualStateFlags
+	removedStates VisualStateFlags
+	visualStates  VisualStateFlags
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
@@ -279,15 +284,16 @@ func (declared *declaredElement[I, M, D, T]) layOutWidths() {
 
 // layOutHeights is the third pass. It slides declared, whose own rectangle is
 // otherwise final, back onto the screen where StayOnScreen has it, and going
-// down gives everything inside it its height and its place, and each its layer
-// and its clip. ancestorClip is the rectangle the elements around declared cut
-// it to, nothing where none of them does.
+// down gives everything inside it its height and its place, and each its layer,
+// its clip and its visual states. ancestorClip is the rectangle the elements
+// around declared cut it to, nothing where none of them does.
 func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[m.Rect]) {
 	declared.keepOnScreen()
 	if declared.ignoresClip {
 		ancestorClip = m.Maybe[m.Rect]{}
 	}
 	declared.settleLayerAndClip(ancestorClip)
+	declared.settleVisualStates()
 	if declared.firstChild == nil {
 		return
 	}
@@ -338,6 +344,16 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 		clip, _ := bounds.Intersection(m.Rect{Width: screenSize[axisX], Height: screenSize[axisY]})
 		declared.clip = m.Some(clip)
 	}
+}
+
+// settleVisualStates settles the states declared is in: its parent's, of which a
+// floating element takes none, as State changes them.
+func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
+	var inherited VisualStateFlags
+	if declared.parent != nil && !declared.isFloating {
+		inherited = declared.parent.visualStates
+	}
+	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
 }
 
 // findChildrenClip answers the rectangle declared's children are cut to: its own,

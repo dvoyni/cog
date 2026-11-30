@@ -31,3 +31,25 @@ first.
 11. Close the window. The command ends by itself within a second.
 12. Run the command with `-screen nosuch`. It opens no window, prints that no screen is
     named `nosuch`, with the names there are, and ends.
+
+## States
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen states`. The window
+   holds three lighter rows of cards, one under another, every card of one size: eight in
+   the first two rows and four in the third. Each card holds a dark frame.
+2. Look at the first row. From left to right its cards are grey-blue, dark grey, green,
+   violet, turquoise, blue, near white and orange: the plain card, then one in each state,
+   disabled, active, focused, hovered, pressed, editing and the demo's own. The first
+   card's frame is empty, and each other holds one dark bar, a place further right than
+   the bar of the card before.
+3. Look at the frames of that row. Those of the last three cards, pressed, editing and the
+   demo's own, are thick, and the rest thin. Every frame is as large as the others.
+4. Look at the second row. It has the first row's colours and frames, though each card is
+   in every state the one before it is in: the bars grow from none to seven.
+5. Look at the third row, whose cards inherit hovered and active from it. The first card
+   is turquoise with two bars, the second, without hovered, green with the first of them,
+   and the third, in the demo's own state alone, orange with one bar far right and a thick
+   frame.
+6. Look at the third row's last card. It is turquoise with two bars, and from the middle
+   of its bottom edge another card hangs, sticking out of the row, that is grey-blue with
+   no bar: what floats takes no state of its anchor's.

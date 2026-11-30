@@ -19,15 +19,17 @@ const gateWarmStepCount = 8
 const gateMeasuredStepCount = 10
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
-// layout, on layers, floating and cut, a game's own visual, and an element measured
-// before it is added.
+// layout, on layers, floating and cut, a game's own visual, panels in states, and an
+// element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
 		list.Children(tree.Horizontal(
 			declarePanel(tree, red, 8, 8),
 			tree.Spacer(),
-			tree.Visual(barsVisual{}, barParams{left: green, right: blue}),
+			tree.Visual(barsVisual{}, barParams{left: green, right: blue}).
+				StateParams(ui.VisualStateFlagHovered, barParams{left: blue, right: green}),
+			declareStatePanel(tree).State(ui.VisualStateFlagHovered, 0),
 		).ID(100 + row).Padding(1).Visual(ui.Color(ui.ColorParams{})))
 	}
 	header := tree.Overlay(tree.NewElement().Width(20).Height(20))

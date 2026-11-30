@@ -58,8 +58,8 @@ func (element Element[I, M, D, T]) Children(children ...Element[I, M, D, T]) Ele
 }
 
 // Visual sets what the element shows, visual with this element's params, in
-// place of any it had, and sizes the element by it, as the Visual interface
-// says. A nil visual panics.
+// place of any it had with the params StateParams gave it, and sizes the element
+// by it, as the Visual interface says. A nil visual panics.
 //
 // The tree keeps visual and its own copy of params until its next Reset, which
 // lets go of both. It copies nothing they point to, so none of that may be
@@ -72,6 +72,36 @@ func (element Element[I, M, D, T]) Visual[P any](visual Visual[M, D, T, P], para
 		panic("ui: Visual was given no visual")
 	}
 	declared.visual = declared.tree.storeVisual(visual, params)
+	return element
+}
+
+// State changes the visual states the element is in, and so those of everything
+// inside it but what floats: they are its parent's, without those in remove and with
+// those in add. A state in both is added. Called again, it adds and removes more.
+//
+// An element that cannot be used, with its label and its picture, is
+// State(VisualStateFlagDisabled, 0), and a child that keeps its look whatever its
+// parent is in is State(0, ^VisualStateFlags(0)).
+func (element Element[I, M, D, T]) State(add, remove VisualStateFlags) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	declared.addedStates |= add
+	declared.removedStates |= remove
+	return element
+}
+
+// StateParams sets the params the element's visual draws with, in place of all of its
+// own, while the element is in state or, where that is several, in any of them. Of the
+// states it is in that have params, the highest decides, in the order VisualStateFlags
+// says, and of the params given for that one, the last.
+//
+// A state changes how the element looks and never its size: the visual is measured
+// with its own params alone.
+//
+// Set the visual first: an element that shows none panics, as do no state and params
+// of another type than the visual's. The tree keeps its copy of params as Visual does.
+func (element Element[I, M, D, T]) StateParams[P any](state VisualStateFlags, params P) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	declared.tree.storeStateParams(declared.visual, state, params)
 	return element
 }
 
@@ -746,7 +776,8 @@ func (element Element[I, M, D, T]) IgnoreClip() Element[I, M, D, T] {
 // was. floating becomes the anchor's next child, with IgnoreLayout and
 // IgnoreClip: it takes no place among the anchor's children and gives the anchor
 // no size, it is placed against the anchor's whole box by its edges and
-// alignment, and it shows past the anchor. floating takes its one place, as any
+// alignment, it shows past the anchor, and it takes none of the anchor's visual
+// states. floating takes its one place, as any
 // child does, and the zero Element panics, as it does under the two setters: to
 // hang nothing, make no call.
 //

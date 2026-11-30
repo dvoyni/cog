@@ -10,8 +10,8 @@ harness also imports [input](../input), and its demo [gfx](../gfx) and
 [gogpu](../gogpu).
 
 Status: being built. Colour panels, and a game's own visuals, are declared, laid out
-and drawn. Images, labels, states, input, scrolling, focus, text fields and
-inspections are [designed](docs/design.md), not yet built.
+and drawn, with other params for a state. Images, labels, input, scrolling, focus, text
+fields and inspections are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -26,6 +26,8 @@ inspections are [designed](docs/design.md), not yet built.
   can be given another camera, into part of a window or a texture.
 - **Your own IDs,** of any comparable type, and your own visuals, with typed params
   and no registration.
+- **Looks for a state,** such as hovered or disabled or one of the game's own, by one
+  call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
   declared into another set of elements.
 - **Tested in a real kernel,** with a screen in a function, through `uitest`.
@@ -47,7 +49,8 @@ inspections are [designed](docs/design.md), not yet built.
   **`WithFloating`** what hangs one element on another.
 - **`Visual[P]`** is a visual of params of type `P`, measured with **`Measurer`** and
   drawn into a `canvas.CommandList` narrowed to the element, told the
-  **`DrawnElement`**. **`Color`** answers the colour panel's, with its
+  **`DrawnElement`**, its visual states in it. **`VisualStateFlags`** are the states, for
+  an element's `State` and `StateParams`. **`Color`** answers the colour panel's, with its
   **`ColorParams`**.
 - **`Interactions[ID]`** is the resource of what there is to know of the interface last
   laid out: `Rect`.

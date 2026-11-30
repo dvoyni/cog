@@ -74,6 +74,11 @@ type randomElement struct {
 	// isZero is whether it was given as the zero Element, which no ID finds.
 	isZero        bool
 	ignoresLayout bool
+	// isFloating is whether it hangs on what it is inside, and addedStates and
+	// removedStates what State was given.
+	isFloating    bool
+	addedStates   ui.VisualStateFlags
+	removedStates ui.VisualStateFlags
 	wraps         bool
 	// mayNotShrink is whether a visual, a minimum or its weight may keep it, along
 	// each axis, from shrinking to its padding.
@@ -344,6 +349,7 @@ func (random *randomTree) declareElement(depth int) element {
 	random.setSpacing(declared, index)
 	random.setAlignments(declared, index)
 	random.setWeights(declared, index)
+	random.setStates(declared, index)
 	if !random.isLoose {
 		random.setSizes(declared, index)
 		random.setPlacement(declared, index)
@@ -369,6 +375,7 @@ func (random *randomTree) declareElement(depth int) element {
 		if !random.isLoose && !random.elements[childIndex].isZero && random.drawChance(20) {
 			ui.WithFloating(declared, child)
 			random.elements[childIndex].ignoresLayout = true
+			random.elements[childIndex].isFloating = true
 			continue
 		}
 		declared.Children(child)
@@ -420,7 +427,7 @@ func (random *randomTree) declareContainer(index int, layout ui.Layout) element 
 }
 
 // declareVisual declares the element at index, showing a visual of one of four
-// kinds.
+// kinds, some with other params for some states.
 func (random *randomTree) declareVisual(index, kind int) element {
 	noted := &random.elements[index]
 	tree := random.tree
@@ -428,9 +435,16 @@ func (random *randomTree) declareVisual(index, kind int) element {
 	case 0:
 		noted.mayNotShrink = [2]bool{true, true}
 		noted.mayHaveRowBaseline = true
-		return tree.Visual(textVisual{}, textParams{text: random.makeText(), wraps: !random.drawChance(4)})
+		text := tree.Visual(textVisual{}, textParams{text: random.makeText(), wraps: !random.drawChance(4)})
+		if random.drawChance(3) {
+			text.StateParams(random.makeStates(), textParams{text: random.makeText(), wraps: random.drawChance(2)})
+		}
+		return text
 	case 1:
 		picture := tree.Visual(pictureVisual{}, pictureParams{width: random.makeLength(80), height: random.makeLength(80)})
+		for random.drawChance(2) {
+			picture.StateParams(random.makeStates(), pictureParams{width: random.makeLength(80), height: random.makeLength(80)})
+		}
 		// Stretched across a large screen, a picture outgrows it along the other
 		// axis.
 		if !random.isLoose && random.drawChance(2) {
@@ -447,6 +461,29 @@ func (random *randomTree) declareVisual(index, kind int) element {
 		glyph := glyphParams{width: random.makeLength(20), height: random.makeLength(30), ascent: random.makeSignedLength(30)}
 		return tree.Visual(glyphVisual{}, glyph)
 	}
+}
+
+// makeStates answers one state or a few, the game's own among them.
+func (random *randomTree) makeStates() ui.VisualStateFlags {
+	states := ui.VisualStateFlags(1) << random.random.IntN(8)
+	if random.drawChance(3) {
+		states |= random.makeStates()
+	}
+	return states
+}
+
+// setStates changes the states of some of the elements, declared being the one at
+// index.
+func (random *randomTree) setStates(declared element, index int) {
+	if !random.drawChance(4) {
+		return
+	}
+	noted := &random.elements[index]
+	noted.addedStates = random.makeStates()
+	if random.drawChance(2) {
+		noted.removedStates = random.makeStates()
+	}
+	declared.State(noted.addedStates, noted.removedStates)
 }
 
 // setStrips gives a container columns or rows, some of the time, and both, which may

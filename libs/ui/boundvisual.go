@@ -12,6 +12,7 @@ type elementVisual[M, D, T any] interface {
 	heightForWidth(measurer M, width float32) (float32, bool)
 	// baseline is false for a visual that has none.
 	baseline(measurer M, width, height float32) (float32, bool)
+	// draw draws with the params of the states element is in.
 	draw(drawing D, element DrawnElement[T])
 }
 
@@ -19,6 +20,9 @@ type elementVisual[M, D, T any] interface {
 type boundVisual[M, D, T, P any] struct {
 	visual Visual[M, D, T, P]
 	params P
+	// lastStateParams are those last given for states, which lead to the ones given
+	// before, and nil where none were.
+	lastStateParams *stateParams[P]
 }
 
 func (bound *boundVisual[M, D, T, P]) defaultSize(measurer M) m.Vec2 {
@@ -47,5 +51,28 @@ func (bound *boundVisual[M, D, T, P]) baseline(measurer M, width, height float32
 }
 
 func (bound *boundVisual[M, D, T, P]) draw(drawing D, element DrawnElement[T]) {
-	bound.visual.Draw(drawing, element, bound.params)
+	bound.visual.Draw(drawing, element, *bound.findParams(element.VisualStates))
+}
+
+// findParams answers the params the visual draws with in states: those given last for
+// the highest of them that any were given for, and else the element's own.
+func (bound *boundVisual[M, D, T, P]) findParams(states VisualStateFlags) *P {
+	found := &bound.params
+	highest := 0
+	// None before what was given for the highest state there is can win over it.
+	for candidate := bound.lastStateParams; candidate != nil && highest < states.findHighest(); candidate = candidate.earlier {
+		if state := (candidate.states & states).findHighest(); state > highest {
+			highest = state
+			found = &candidate.params
+		}
+	}
+	return found
+}
+
+// stateParams are the params an element's visual draws with in some states.
+type stateParams[P any] struct {
+	states VisualStateFlags
+	params P
+	// earlier are those given before, nil for the first.
+	earlier *stateParams[P]
 }
