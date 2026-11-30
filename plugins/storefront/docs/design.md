@@ -9,7 +9,10 @@ links the ticket that holds its decisions. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md). The backend over Steam is
 [storefrontsteam](../../storefrontsteam/docs/design.md).
 
-Status: decided, not built.
+Status: built, every section, ticket by ticket on the
+[map](https://github.com/dvoyni/cog/issues/1044), from
+[storefront: unlocks, stats, reads and the keyboard over a bound backend](https://github.com/dvoyni/cog/issues/1060)
+to [storefront: README and AGENTS.md](https://github.com/dvoyni/cog/issues/1064).
 
 ## Problem Statement
 
