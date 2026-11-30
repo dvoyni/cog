@@ -48,6 +48,12 @@ func stepGlide(h *uitest.Harness[plugin.ElementID]) {
 	}
 }
 
+// tapKey presses key in window and releases it, for the next update.
+func tapKey(h *uitest.Harness[plugin.ElementID], window platform.Window, key input.Key) {
+	h.KeyboardMouse().PressKey(window, key)
+	h.KeyboardMouse().ReleaseKey(window, key)
+}
+
 // findScrollPositions answers where the scroll areas of the last frame are.
 func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.ElementID]m.Vec2 {
 	positions := map[plugin.ElementID]m.Vec2{}
@@ -65,7 +71,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "textfields", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -166,8 +172,7 @@ func TestTheFocusScreenMovesFocusByAKey(t *testing.T) {
 	}
 
 	for range 2 {
-		h.KeyboardMouse().PressKey(window, input.KeyDown)
-		h.KeyboardMouse().ReleaseKey(window, input.KeyDown)
+		tapKey(h, window, input.KeyDown)
 		h.Step()
 	}
 
@@ -193,10 +198,7 @@ func TestTheDialogsScreenIsPlayedByKeys(t *testing.T) {
 			t.Errorf("%s: %d has focus (there is one: %v), want %d", doing, id, found, want)
 		}
 	}
-	tap := func(key input.Key) {
-		h.KeyboardMouse().PressKey(window, key)
-		h.KeyboardMouse().ReleaseKey(window, key)
-	}
+	tap := func(key input.Key) { tapKey(h, window, key) }
 	expectFocused("opened", 1)
 	// The first press only shows focus, and counts nothing.
 	tap(input.KeyEnter)
@@ -231,6 +233,46 @@ func TestTheDialogsScreenIsPlayedByKeys(t *testing.T) {
 	}
 	if !slices.Equal(kinds, want) {
 		t.Errorf("the clicks and dismissals are %v, want %v", kinds, want)
+	}
+}
+
+// The IDs are the demo's own: 1 is the name's field, 2 the chat's and 6 the button.
+func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
+	h, window := newScreenHarness(t, "textfields")
+	h.Step()
+	h.Type(1, " and w")
+	h.Step()
+	if shown := findShownTexts(h); !slices.Contains(shown, "Zoë and w") {
+		t.Errorf("the screen shows %q, want the name typed on", shown)
+	}
+	tap := func(key input.Key) { tapKey(h, window, key) }
+	tap(input.KeyTab)
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%d is edited after focus was moved", id)
+	}
+	if id, _ := h.Focused(window); id != 2 {
+		t.Errorf("%d has focus, want the chat", id)
+	}
+	// Enter edits the chat as it is released, and says what is typed.
+	tap(input.KeyEnter)
+	h.Step()
+	h.Type(2, "hi")
+	h.Step()
+	tap(input.KeyEnter)
+	h.Step()
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%d is edited after it was submitted", id)
+	}
+	if shown := findShownTexts(h); !slices.Contains(shown, "hi") || !slices.Contains(shown, "say something") {
+		t.Errorf("the screen shows %q, want what was said, and the placeholder", shown)
+	}
+	tap(input.KeyEnter)
+	tap(input.KeyEscape)
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%d is edited after escape", id)
 	}
 }
 

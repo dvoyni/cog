@@ -206,6 +206,48 @@ Circle on a PlayStation one.
     there and return. The box lists a `cancel` and no `click`.
 16. Close the window. The command ends by itself within a second.
 
+## Text fields
+
+Enter is OK here, Tab moves focus on and Escape is cancel. A gamepad, where there is one, does the
+same with its own.
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen textfields`. At the left are
+   `Name:` beside a dark field that reads `Zoë`, the two sitting on one line, and under some room
+   four more fields: one reading `say something` dimly, one whose text is in its middle, one
+   whose outlined text is cut off at its right edge, and a dim one. Under them are a blue button
+   and two lines, `edited is nothing` and `focus is on nothing`.
+2. Move the pointer over the fields. It is an I-beam over each, the dim one too, and an arrow
+   elsewhere, and all but the dim one turn blue under it.
+3. Press the left button on `Zoë` and hold it. At once the field's colour changes and a thin caret
+   in the text's colour is behind the `ë`, and the line says `edited is the name` while focus is on
+   nothing. Release it: focus is on the name.
+4. Wait. The caret goes out after half a second, and blinks evenly.
+5. Type `!` and go on typing for a while, without a pause of half a second. The caret does not
+   blink, and once the text is wider than the field it moves to the left, the caret staying just
+   inside the field and the text cut at the field's edges, not at its padding.
+6. Hold Backspace until the field is empty. A letter goes at a time, `ë` at once, and the text
+   comes back to the right as it gets shorter, its end staying with the caret.
+7. Type `a` with your keyboard's dead key or input method, such as `é`, or an ideograph. It is in
+   the text once it is committed.
+8. Press Enter. The caret is gone, the colour is back, the lines say nothing is edited and has
+   focus, and the list at the right ends with `the name: submit`, `edit end` and `focus out`.
+9. Click the field that reads `say something` and type `hello`. The dim words go with the first
+   letter. Press Enter: `hello` is over the field, which reads `say something` again.
+10. Click the field in the middle and type. Its text grows to both sides, the caret at its end.
+    Click the empty window beside it: the caret is gone.
+11. Click the field whose text is cut off. Its end comes into view with a green caret four points
+    wide behind it. Press Escape: the text shows its start again.
+12. Click the dim field: nothing happens.
+13. Click the name, press Tab and Enter, and type. Focus moves to the chat, and what you type is
+    in it.
+14. Press Escape. Nothing is edited, and focus stays on the chat. Press Escape again: nothing
+    happens.
+15. Click the name, switch to another application with Alt+Tab or Cmd+Tab and return. The name is
+    still edited: type, and it is in it.
+16. Hold down W, click the name while it is held, and go on holding it for two seconds: no `w` is
+    typed. Release it and press it again: `w` is typed.
+17. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Drags
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a

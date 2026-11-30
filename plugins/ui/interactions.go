@@ -61,6 +61,14 @@ func (i *interactions[ID]) Focused(window platform.Window) (ID, bool) {
 	return i.state.Focused(window)
 }
 
+// Editing answers the ID of the text field edited in window, and whether one is.
+func (i *interactions[ID]) Editing(window platform.Window) (ID, bool) {
+	if window == (platform.Window{}) {
+		window = i.mainWindow
+	}
+	return i.state.Editing(window)
+}
+
 // Rect answers the rectangle of the first element with id in the trees last laid
 // out, and whether there is one.
 func (i *interactions[ID]) Rect(id ID) (m.Rect, bool) {
@@ -83,10 +91,10 @@ func (i *interactions[ID]) ScrollPosition(id ID) (position, furthest m.Vec2, isD
 	return m.Vec2{}, m.Vec2{}, false
 }
 
-// applyInput applies input to the trees drawn, and puts what it did in place of what
-// happened before. mainWindow is the main window now.
-func (i *interactions[ID]) applyInput(input engine.Input[platform.Window], mainWindow platform.Window) {
-	i.happened = i.state.ApplyInput(i.drawing.placed, input, i.happened[:0])
+// applyInput applies input to the trees drawn, text measured with measurer, and puts what it
+// did in place of what happened before. mainWindow is the main window now.
+func (i *interactions[ID]) applyInput(input engine.Input[platform.Window], measurer Measurer, mainWindow platform.Window) {
+	i.happened = i.state.ApplyInput(i.drawing.placed, input, measurer, i.happened[:0])
 	i.mainWindow = mainWindow
 }
 

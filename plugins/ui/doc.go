@@ -57,6 +57,11 @@
 // InteractionDragStart to InteractionDragEnd, or to InteractionCancel where the hold is
 // lost. Element.Cursor gives the cursor a shape over one.
 //
+// Tree.TextField shows a text the game holds, and Interactions tells of what the player makes of
+// it, by InteractionEdit, to declare it with:
+//
+//	tree.TextField(nameID, ui.TextParams{Text: state.Name})
+//
 // The topmost element under the pointer takes it, a layout container too. A container that
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's
 // world included, unless it ignores hit tests; and then a panel in it that must keep them

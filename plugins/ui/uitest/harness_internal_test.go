@@ -130,6 +130,55 @@ func TestAClickByIDIsToldOfInTheNextStepsUpdate(t *testing.T) {
 	}
 }
 
+// The field is clicked only where it is not edited.
+func TestTypingByIDClicksAFieldAndTypesIntoIt(t *testing.T) {
+	h := NewHarness[itemID](t)
+	h.Spawn(nil, nil, nil)
+	window := h.OpenWindow(platform.Size{Width: 320, Height: 240})
+	h.Declare(func(tree ui.Tree[itemID]) {
+		tree.Add(0,
+			tree.TextField(itemID{"field"}, ui.TextParams{Text: "a"}).Width(50),
+			tree.TextField(itemID{"other"}, ui.TextParams{}).Width(50).Top(100),
+		)
+	})
+	h.Step()
+	expectTold := func(want ...ui.InteractionKind) {
+		t.Helper()
+		h.Step()
+		updates := h.Interactions()
+		var kinds []ui.InteractionKind
+		for _, told := range updates[len(updates)-1] {
+			isOther := told.Kind == ui.InteractionIn || told.Kind == ui.InteractionHover || told.Kind == ui.InteractionOut
+			if !isOther {
+				kinds = append(kinds, told.Kind)
+			}
+			if told.Kind == ui.InteractionEdit && told.Text != "ab" && told.Text != "b" {
+				t.Errorf("told of the text %q", told.Text)
+			}
+		}
+		if !slices.Equal(kinds, want) {
+			t.Errorf("told of %v, want %v", kinds, want)
+		}
+	}
+	press := []ui.InteractionKind{ui.InteractionDown, ui.InteractionEditStart, ui.InteractionUp, ui.InteractionClick, ui.InteractionFocusIn}
+
+	h.Type(itemID{"field"}, "b")
+	expectTold(append(press, ui.InteractionEdit)...)
+	if id, isEditing := h.Editing(window); !isEditing || id != (itemID{"field"}) {
+		t.Errorf("%v is edited (one is: %v)", id, isEditing)
+	}
+	h.Type(itemID{"field"}, "b")
+	expectTold(ui.InteractionEdit)
+	h.Type(itemID{"other"}, "b")
+	expectTold(append([]ui.InteractionKind{ui.InteractionEditEnd, ui.InteractionFocusOut}, append(press, ui.InteractionEdit)...)...)
+	h.Declare(nil)
+	h.Step()
+	h.Step()
+	if id, isEditing := h.Editing(window); isEditing {
+		t.Errorf("%v is edited though it is gone", id)
+	}
+}
+
 func TestAHoverByIDIsToldOfUntilThePointerIsElsewhere(t *testing.T) {
 	h := NewHarness[itemID](t)
 	h.Spawn(nil, nil, nil)
@@ -383,6 +432,7 @@ func TestWhatThePlayerDoesByIDThatWouldGoAstrayFailsTheTestAndDoesNothing(t *tes
 		"a drag of nothing":          func() { h.DragOnto(itemID{"nothing"}, itemID{"slot"}) },
 		"a drag onto another window": func() { h.DragOnto(itemID{"dragged"}, itemID{"elsewhere"}) },
 		"a drop":                     func() { h.Drop() },
+		"typing":                     func() { h.Type(itemID{"nothing"}, "text") },
 	} {
 		isFailed := failsTest(h, do)
 

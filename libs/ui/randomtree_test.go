@@ -461,7 +461,7 @@ func (random *randomTree) declareElement(depth int) element {
 func (random *randomTree) declareKind(index, depth int) element {
 	noted := &random.elements[index]
 	tree := random.tree
-	kindCount := 15
+	kindCount := 16
 	if depth < 2 {
 		kindCount = 8
 	}
@@ -481,6 +481,8 @@ func (random *randomTree) declareKind(index, depth int) element {
 		return tree.Spacer()
 	case 9, 10:
 		return tree.NewElement()
+	case 15:
+		return random.declareField(index)
 	default:
 		return random.declareVisual(index, kind-11)
 	}
@@ -501,6 +503,26 @@ func (random *randomTree) declareContainer(index int, layout ui.Layout) element 
 		declaredLayout = random.makeLayout()
 	}
 	return random.setStrips(everyContainer[declaredLayout].declare(random.tree).Layout(layout))
+}
+
+// declareField declares the element at index as a text field, some with a visual of their own,
+// with other params for some states and with a caret of their own.
+func (random *randomTree) declareField(index int) element {
+	noted := &random.elements[index]
+	noted.mayNotShrink = [2]bool{true, true}
+	noted.mayHaveRowBaseline = true
+	field := random.tree.TextField(gameID(index), fieldVisual{}, fieldParams{text: random.makeText(), isAtEnd: random.drawChance(3)})
+	if random.drawChance(2) {
+		field.Visual(pictureVisual{}, pictureParams{width: random.makeLength(40), height: random.makeLength(40)})
+	}
+	if random.drawChance(3) {
+		field.TextStateParams(random.makeStates(), fieldParams{size: random.makeLength(20)})
+	}
+	if random.drawChance(3) {
+		field.Caret(random.makeLength(5), pictureVisual{}, pictureParams{})
+	}
+	noted.cursor = m.Some(ui.CursorShapeText)
+	return field
 }
 
 // declareVisual declares the element at index, showing a visual of one of four

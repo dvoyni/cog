@@ -16,7 +16,10 @@ type InspectedSizes struct {
 	// the width it got, which replaces the other.
 	VisualSize        m.Vec2
 	VisualMinimumSize m.Vec2
-	// ContentSize is the size its visual and its children ask for with its padding,
+	// TextSize is the size a text field's text asked for, not rounded, of which the field takes
+	// the height, zero for any other element.
+	TextSize m.Vec2
+	// ContentSize is the size its visual, its text and its children ask for with its padding,
 	// whatever was set on it, and ContentMinimumSize the least they let it be.
 	ContentSize        m.Vec2
 	ContentMinimumSize m.Vec2
@@ -72,6 +75,9 @@ func inspectedSizesFromDeclaredElement[I comparable, M, D, T any](declared *decl
 		HeightBeforeWidths: scaleLength(declared.heightBeforeWidths),
 		StartsNewLine:      declared.startsNewLine,
 	}
+	if declared.textField != nil {
+		sizes.TextSize = declared.textField.textSize
+	}
 	if declared.baselineFound {
 		sizes.Baseline = scaleLength(declared.baseline)
 	}
@@ -97,6 +103,9 @@ func (sizes InspectedSizes) String() string {
 	var text strings.Builder
 	if sizes.VisualSize != (m.Vec2{}) || sizes.VisualMinimumSize != (m.Vec2{}) {
 		fmt.Fprintf(&text, "visual %s, least %s; ", describeSize(sizes.VisualSize), describeSize(sizes.VisualMinimumSize))
+	}
+	if sizes.TextSize != (m.Vec2{}) {
+		fmt.Fprintf(&text, "text %s; ", describeSize(sizes.TextSize))
 	}
 	fmt.Fprintf(&text, "content %s, least %s", describeSize(sizes.ContentSize), describeSize(sizes.ContentMinimumSize))
 	fmt.Fprintf(&text, "; exact %s, least %s", describeSize(sizes.ExactSize), describeSize(sizes.MinimumSize))

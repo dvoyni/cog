@@ -38,7 +38,8 @@ const (
 	// InputEventWindowClose is the window's end, with which what is held in it is lost.
 	InputEventWindowClose
 	// InputEventFocusLoss is the window's loss of the keys, with which everything held
-	// is lost, in other windows too: the buttons are released for all of them at once.
+	// is lost, in other windows too: the buttons are released for all of them at once. A
+	// text field goes on being edited.
 	InputEventFocusLoss
 	// InputEventNavigationPress is a press of Action, and InputEventNavigationRelease its
 	// release. A press of one held presses it anew.
@@ -47,6 +48,13 @@ const (
 	// InputEventScroll is a wheel's or a touchpad's scroll by ScrollDelta, the pointer at
 	// Position.
 	InputEventScroll
+	// InputEventKeyPress is a press of the keyboard's Key, which does EditingAction in a text
+	// field, and InputEventKeyRelease its release. A press that comes again while the key is
+	// held, as the system has it, IsRepeat.
+	InputEventKeyPress
+	InputEventKeyRelease
+	// InputEventText is Character typed, by the key pressed last if any was.
+	InputEventText
 )
 
 // InputEvent is one thing that happened in a window.
@@ -58,6 +66,13 @@ type InputEvent[W comparable] struct {
 	Position m.Vec2
 	// Button is the one pressed or released.
 	Button PointerButton
+	// Key is the key pressed or released, as its caller numbers the keyboard's, zero standing
+	// for none: of an action's press too, where a key of the keyboard presses it, whose own
+	// press comes first. EditingAction is what it does, if anything, and Character the
+	// character typed.
+	Key           int32
+	EditingAction EditingAction
+	Character     rune
 	// Action is the one pressed or released, and RepeatsItself whether a press of it comes
 	// again by itself while it is held, as the system's do of a key of the keyboard, so
 	// that the interface repeats none. IsRepeat is whether this press is one of those, which

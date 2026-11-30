@@ -27,7 +27,7 @@ const gateMeasuredRunCount = 10
 // screen, takes layers of its own and is clipped or not, a line of thirds that
 // are minimums, a grid changed to a horizontal, a button, with a cursor, and
 // what is dragged in an overlay that keeps focus inside and lets the pointer through, and what declareGateVisuals,
-// declareGateStates, declareGateGrids, declareGateWrapping and declareGateScrolling declare.
+// declareGateStates, declareGateGrids, declareGateWrapping, declareGateScrolling and declareGateFields declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -111,6 +111,61 @@ func declareGateScreen(tree *tree) {
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
 	tree.Add(1005, declareGateScrolling(tree))
+	tree.Add(1005, declareGateFields(tree))
+}
+
+// gateFieldID is the ID of the first of the gate's text fields.
+const gateFieldID gameID = 900
+
+// declareGateFields declares text fields, more than the tree makes places for at once, with
+// visuals, params for states and carets of their own.
+func declareGateFields(tree *tree) element {
+	list := tree.Vertical()
+	for field := range gameID(gateVisualRowCount) {
+		list.Children(declareField(tree, gateFieldID+field, "a text longer than its field").
+			TextStateParams(ui.VisualStateFlagEditing, fieldParams{size: 12}).
+			Caret(2, pictureVisual{}, pictureParams{}).
+			Visual(pictureVisual{}, pictureParams{width: 8, height: 8}))
+	}
+	return list
+}
+
+func TestEditingAFieldAllocatesNothing(t *testing.T) {
+	player := newPlayer(t)
+	tree := newTree()
+	tree.Add(0, declareGateFields(tree))
+	trees := []placedTree{placeTree(tree)}
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(trees...)
+	shownCount := 0
+	var cursorShapes []ui.WindowCursorShape[windowID]
+	update := func() {
+		player.timePassed = 600 * time.Millisecond
+		player.updateAll(trees...)
+		tree.Reset()
+		tree.Add(0, declareGateFields(tree))
+		tree.LayOut(screen, measurer{})
+		cursorShapes = player.state.SettleVisualStates(trees, cursorShapes[:0])
+		player.state.SettleTextFields(trees, measurer{})
+		tree.Draw(measurer{}, func(element ui.DrawnElement[measurer, material]) (drawer, bool) {
+			if element.VisualStates&ui.VisualStateFlagEditing != 0 {
+				shownCount++
+			}
+			return drawer{}, true
+		})
+	}
+	update()
+	update()
+	shownCount = 0
+
+	allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
+
+	if shownCount != gateMeasuredRunCount+1 {
+		t.Errorf("a field was drawn as edited %d times, want each of %d", shownCount, gateMeasuredRunCount+1)
+	}
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("an update of a field being edited allocated %v times, want none", allocations)
+	}
 }
 
 // gateButtonID is the ID of the gate's button, at the screen's top right, and gateDraggedID
@@ -414,7 +469,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			lastMove := &events[10].Position
 			update := func() {
 				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
-				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, interactions[:0])
+				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, measurer{}, interactions[:0])
 				focused, _ := state.Focused(mainWindow)
 				// The drag and the press before end, two clicks come and another press, one is
 				// left for the other, and a drag begins. Focus moves back to the button as it is

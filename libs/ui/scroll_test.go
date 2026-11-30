@@ -486,7 +486,7 @@ func TestTheGameScrollsADisabledArea(t *testing.T) {
 	declare()
 	tree.ScrollIntoView(1)
 	trees := update(state, tree)
-	state.ApplyInput(trees, ui.Input[windowID]{TimePassed: time.Second}, nil)
+	state.ApplyInput(trees, ui.Input[windowID]{TimePassed: time.Second}, measurer{}, nil)
 	declare()
 	update(state, tree)
 	expectPosition(t, tree, listID, m.Vec2{}, m.Vec2{Y: 100})
@@ -629,7 +629,7 @@ func TestScrollIntoViewMovesEveryAreaAround(t *testing.T) {
 			for _, isAskedAgain := range []bool{false, true} {
 				gliding := &interfaceState{}
 				for step := range 10 {
-					gliding.ApplyInput(nil, ui.Input[windowID]{TimePassed: 20 * time.Millisecond}, nil)
+					gliding.ApplyInput(nil, ui.Input[windowID]{TimePassed: 20 * time.Millisecond}, measurer{}, nil)
 					tree.Reset()
 					declare(tree, test.target(tree))
 					if step == 0 || isAskedAgain {
@@ -839,7 +839,7 @@ func TestAScrollAreaLetsGoOfItsIDAtItsStartOnceItIsNotDeclared(t *testing.T) {
 			tree.ScrollIntoView(shownID)
 			layOut()
 		}
-		state.ApplyInput(nil, ui.Input[windowID]{TimePassed: time.Second}, nil)
+		state.ApplyInput(nil, ui.Input[windowID]{TimePassed: time.Second}, measurer{}, nil)
 		tree.Add(0, tree.Vertical(tree.NewElement().Height(100)).ID(droppedID).ScrollY().Height(10))
 		tree.ScrollTo(droppedID, m.Vec2{})
 		tree.ScrollIntoView(droppedID)

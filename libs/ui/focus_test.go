@@ -971,7 +971,7 @@ func TestMovingFocusByAHeldActionAllocatesNothing(t *testing.T) {
 	player.update(trees...)
 	var settled ui.SettledFocus[gameID, windowID]
 	update := func() {
-		player.interactions = player.state.ApplyInput(trees, ui.Input[windowID]{TimePassed: time.Second}, player.interactions[:0])
+		player.interactions = player.state.ApplyInput(trees, ui.Input[windowID]{TimePassed: time.Second}, measurer{}, player.interactions[:0])
 		player.state.SettleFocus(trees, nil, &settled)
 		player.state.TakeFocus(&settled)
 	}

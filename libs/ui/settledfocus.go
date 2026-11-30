@@ -100,12 +100,7 @@ func (settled *SettledFocus[I, W]) findFocusOutside(window W, index int) *m.Mayb
 			return &keeper.earlier
 		}
 	}
-	focus := findWindowFocus(settled.windows, window)
-	if focus == nil {
-		settled.windows = append(settled.windows, windowFocus[I, W]{window: window})
-		focus = &settled.windows[len(settled.windows)-1]
-	}
-	return &focus.focused
+	return &findOrAddWindowFocus(&settled.windows, window).focused
 }
 
 // FocusRequest is one thing the caller asks of focus, for Interface.SettleFocus.

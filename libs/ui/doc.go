@@ -132,10 +132,11 @@
 // in each update applies the player's input to the trees the last one laid out, before it
 // declares, and settles what that makes of the looks of its own, once they are laid out:
 //
-//	interactions = state.ApplyInput(trees, ui.Input[Window]{Events: events}, interactions[:0])
+//	interactions = state.ApplyInput(trees, ui.Input[Window]{Events: events}, measurer, interactions[:0])
 //	// Declare and lay out, and place what was laid out in its windows.
 //	cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])
 //	state.SettleFocus(trees, requests, &settledFocus)
+//	state.SettleTextFields(trees, measurer)
 //	// Exchange the trees with those drawn.
 //	state.TakeFocus(&settledFocus)
 //
@@ -157,6 +158,10 @@
 // KeepFocusInside makes an element a dialog: it takes focus as it appears, keeps navigation
 // inside and gives focus back once it goes, and NavigationDismiss tells InteractionDismiss of
 // it.
+//
+// Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
+// and lets the player edit it, whom ApplyInput tells of by InteractionEdit. SettleTextFields finds
+// where its caret is in the trees laid out with the new text.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.

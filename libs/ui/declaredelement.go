@@ -135,9 +135,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// focusNeighbors are the elements the author named for focus to move to, nil where
 	// none was.
 	focusNeighbors *focusNeighbors[I]
-	authorSize     [2]authoredLength
-	authorMinimum  [2]authoredLength
-	authorMaximum  [2]authoredLength
+	// textField is what makes the element a text field, nil where it is none.
+	textField     *textField[M, D, T]
+	authorSize    [2]authoredLength
+	authorMinimum [2]authoredLength
+	authorMaximum [2]authoredLength
 	// padding is indexed by axis, then by the start or the end of it.
 	padding       [2][2]authoredLength
 	gap           [2]authoredLength
@@ -347,6 +349,9 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 	declared.settleClip(ancestorClip)
 	declared.settleMaterials()
 	declared.interactionStates = 0
+	if declared.textField != nil {
+		declared.textField.edit = m.Maybe[InspectedEdit]{}
+	}
 	declared.settleVisualStates()
 	if declared.firstChild == nil {
 		if declared.isScrollArea() {
@@ -451,6 +456,11 @@ func (declared *declaredElement[I, M, D, T]) settleVisualStatesAnew() {
 			child.settleVisualStatesAnew()
 		}
 	}
+}
+
+// showsAnything is whether declared draws anything, being a text field or having a visual.
+func (declared *declaredElement[I, M, D, T]) showsAnything() bool {
+	return declared.visual != nil || declared.textField != nil
 }
 
 // isDisabled is whether the states declared is in switch it off.
@@ -655,18 +665,22 @@ func (declared *declaredElement[I, M, D, T]) findBaseline() m.Maybe[float32] {
 	return declared.baseline
 }
 
-// measureBaseline is the visual's baseline where it has one, and otherwise a
-// vertical's first child's, or a horizontal's: the one the children of its first
-// line share, and where none sits on one, its first child's. A child that
-// ignores layout is none of these. Any other element, a grid among them, has
-// none.
+// measureBaseline is that of a text field's text, or else the visual's baseline
+// where it has one, and otherwise a vertical's first child's, or a horizontal's:
+// the one the children of its first line share, and where none sits on one, its
+// first child's. A child that ignores layout is none of these. Any other element,
+// a grid among them, has none.
 func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] {
 	height := declared.exactSize[axisY]
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
-	if declared.visual != nil {
+	baselineVisual := declared.visual
+	if declared.textField != nil {
+		baselineVisual = declared.textField.text
+	}
+	if baselineVisual != nil {
 		scale := declared.tree.scale
 		contentHeight := scale.scaleLengthToUnits(declared.findVisualLength(axisY, max(height-top-bottom, 0)))
-		if baseline, ok := declared.visual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
+		if baseline, ok := baselineVisual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
 	}
@@ -778,7 +792,7 @@ func (declared *declaredElement[I, M, D, T]) measuredWidth() float32 {
 // measure finds, along an axis, the size declared gives its parent and what it
 // is held within, its children having found theirs. What the author did not set
 // is the ratio's, where one fills the axis, and otherwise the larger of what the
-// visual and the children give, with the padding.
+// visual, the children and, along Y, a text field's text give, with the padding.
 func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	lengthFromRatio, mostFromRatio := declared.findLengthFromRatio(axis)
 	length := declared.findLengthWhileMeasured(axis, lengthFromRatio)
@@ -794,6 +808,11 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	visualSize, visualMinimumSize := declared.findVisualSizes(axis)
 	contentSize = max(contentSize, visualSize)
 	contentMinimumSize = max(contentMinimumSize, visualMinimumSize)
+	if declared.textField != nil && axis == axisY {
+		textHeight := declared.tree.scale.roundUpToPixels(declared.textField.textSize.Y)
+		contentSize = max(contentSize, textHeight)
+		contentMinimumSize = max(contentMinimumSize, textHeight)
+	}
 	contentSize = max(contentSize, 0) + start + end
 	declared.contentSize[axis] = contentSize
 	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
@@ -960,10 +979,14 @@ func (declared *declaredElement[I, M, D, T]) findRoomBeforeWidths() m.Maybe[floa
 	return m.Some(max(height-start-end, 0))
 }
 
-// askVisualSizes asks the visual for the sizes it needs no width for.
+// askVisualSizes asks the visual for the sizes it needs no width for, and a text field's text
+// for its own.
 func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
 	declared.visualSize = [2]float32{}
 	declared.visualMinimumSize = [2]float32{}
+	if declared.textField != nil {
+		declared.textField.textSize = declared.textField.text.defaultSize(declared.tree.measurer)
+	}
 	if declared.visual == nil {
 		return
 	}
@@ -1954,4 +1977,80 @@ func (declared *declaredElement[I, M, D, T]) findAncestorClip() m.Maybe[m.Rect] 
 		return m.Maybe[m.Rect]{}
 	}
 	return declared.parent.findChildrenClip(declared.parent.findAncestorClip())
+}
+
+// settleEdit finds how declared, a text field laid out and in its states, shows that it is
+// edited with the caret at offset, its text having been moved by scroll: where the text is
+// wider than the field, moved on just far enough to show the caret. unitsPerPoint is the
+// width of a caret that Caret gave none.
+func (declared *declaredElement[I, M, D, T]) settleEdit(
+	measurer M, offset int, scroll, unitsPerPoint float32, isCaretShown bool,
+) {
+	tree := declared.tree
+	scale := tree.scale
+	field := declared.textField
+	contentBox := declared.contentBox()
+	contentWidth := contentBox.Width / scale.pixelsPerUnit
+	size := m.Vec2{X: declared.measuredWidth(), Y: contentBox.Height / scale.pixelsPerUnit}
+	caretRect, textRect := field.text.findCaretRect(measurer, declared.visualStates, size, offset)
+	caretWidth := field.caretWidth
+	if field.caret == nil {
+		caretWidth = unitsPerPoint
+	}
+	caretWidth = scale.roundUpToPixels(caretWidth) / scale.pixelsPerUnit
+	furthestLeft := contentWidth - caretWidth
+	if textRect.Width*scale.pixelsPerUnit <= contentBox.Width+stickOutTolerance {
+		scroll = 0
+	} else {
+		// There is room for a caret after the text's end.
+		scroll = m.Clamp(scroll, min(textRect.X, 0), max(textRect.X+textRect.Width-furthestLeft, 0))
+		scroll = max(scroll, caretRect.X-furthestLeft)
+		scroll = min(scroll, caretRect.X)
+		scroll = scale.roundToNearestPixel(scroll) / scale.pixelsPerUnit
+	}
+	caretBox, isInside := m.Rect{
+		X:      contentBox.X + scale.roundToNearestPixel(max(min(caretRect.X-scroll, furthestLeft), 0)),
+		Y:      contentBox.Y + scale.roundToNearestPixel(caretRect.Y),
+		Width:  scale.roundUpToPixels(caretWidth),
+		Height: scale.roundToNearestPixel(caretRect.Height),
+	}.Intersection(declared.box())
+	field.edit = m.Some(InspectedEdit{
+		CaretOffset:  offset,
+		CaretBox:     tree.scaleToUnits(caretBox),
+		IsCaretShown: isCaretShown && isInside,
+		Scroll:       scroll,
+	})
+}
+
+// drawTextField draws declared, a text field, into drawing, element being told of it: its
+// visual, if it shows one, its text over that, and its caret over both.
+func (declared *declaredElement[I, M, D, T]) drawTextField(drawing D, element DrawnElement[M, T]) {
+	if declared.visual != nil {
+		declared.visual.draw(drawing, element)
+	}
+	field := declared.textField
+	edit := field.edit.Or(InspectedEdit{})
+	text := element
+	text.ContentBox.X -= edit.Scroll
+	textSize := field.text.findTextSize(element.Measurer, element.VisualStates, field.textSize)
+	tolerance := stickOutTolerance / declared.tree.scale.pixelsPerUnit
+	if textSize.X > element.ContentBox.Width+tolerance || textSize.Y > element.ContentBox.Height+tolerance {
+		text.ContentClip = m.Some(element.Box)
+	}
+	// A clip of no area would cut nothing.
+	if !text.ContentClip.Present() || element.Box.Width > 0 && element.Box.Height > 0 {
+		field.text.draw(drawing, text)
+	}
+	if !edit.IsCaretShown {
+		return
+	}
+	caret := element
+	caret.Box = edit.CaretBox
+	caret.ContentBox = edit.CaretBox
+	caret.MeasuredWidth = edit.CaretBox.Width
+	if field.caret != nil {
+		field.caret.draw(drawing, caret)
+	} else {
+		field.text.drawCaret(drawing, caret)
+	}
 }

@@ -61,3 +61,6 @@ type InspectedSizes = engine.InspectedSizes
 
 // InspectedScrollArea is how an InspectedElement is scrolled, as libs/ui's says.
 type InspectedScrollArea = engine.InspectedScrollArea
+
+// InspectedEdit is how an InspectedElement is edited, as libs/ui's says.
+type InspectedEdit = engine.InspectedEdit

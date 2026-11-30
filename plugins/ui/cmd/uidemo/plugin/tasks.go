@@ -47,9 +47,18 @@ func bindKeysOnOpen(ex *kernel.Executor, in kernel.JobHandle, event platform.Win
 
 // bindKeys has the keyboard play as a gamepad, its arrows as the d-pad, W, A, S and D as the
 // left stick, and Enter and Escape as the buttons that mean yes and no, and has Tab and Backspace, and the shoulder buttons, move focus to the
-// next element and the previous.
-func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
+// next element and the previous. On a screen that takes text only Escape does so, and Enter presses
+// what has focus, as Tab moves it.
+func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, shown kernel.Read[*screen], focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
 	keyboard := input.ElevateKeyboardGamepad(keyboardGamepad)
+	keys := ui.ElevateFocusKeys(focusKeys)
+	if shown.Get().takesText {
+		keyboard.MapButton(input.KeyEscape, input.KeyGamepadEast)
+		keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)
+		keys.SetKeys(ui.NavigationPrevious, input.KeyGamepadLeftShoulder)
+		keys.SetKeys(ui.NavigationPress, input.KeyGamepadOK, input.KeyEnter)
+		return kernel.NoResult{}
+	}
 	keyboard.MapButton(input.KeyUp, input.KeyGamepadDpadUp)
 	keyboard.MapButton(input.KeyDown, input.KeyGamepadDpadDown)
 	keyboard.MapButton(input.KeyLeft, input.KeyGamepadDpadLeft)
@@ -60,7 +69,6 @@ func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusK
 	keyboard.MapStick(input.KeyS, input.LeftStickDown)
 	keyboard.MapStick(input.KeyA, input.LeftStickLeft)
 	keyboard.MapStick(input.KeyD, input.LeftStickRight)
-	keys := ui.ElevateFocusKeys(focusKeys)
 	keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadRightShoulder)
 	keys.SetKeys(ui.NavigationPrevious, input.KeyBackspace, input.KeyGamepadLeftShoulder)
 	return kernel.NoResult{}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -22,6 +23,16 @@ type InspectedDeclaration[I comparable, T any] struct {
 	// StateParams are the states StateParams gave its visual params for, in the order
 	// of the calls.
 	StateParams []VisualStateFlags
+	// TextVisualType and TextParamsType are those of a text field's text, empty for any other
+	// element, and TextStateParams the states TextStateParams gave the text params for.
+	TextVisualType  string
+	TextParamsType  string
+	TextStateParams []VisualStateFlags
+	// CaretWidth is the width Caret was given, absent where it was not called, and
+	// CaretVisualType and CaretParamsType the names of the types of its visual and params.
+	CaretWidth      m.Maybe[float32]
+	CaretVisualType string
+	CaretParamsType string
 
 	Width     InspectedLength
 	Height    InspectedLength
@@ -172,6 +183,14 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		declaration.VisualType, declaration.ParamsType = declared.visual.findTypeNames()
 		declaration.StateParams = declared.visual.findParamsStates()
 	}
+	if field := declared.textField; field != nil {
+		declaration.TextVisualType, declaration.TextParamsType = field.text.findTypeNames()
+		declaration.TextStateParams = field.text.findParamsStates()
+		if field.caret != nil {
+			declaration.CaretWidth = m.Some(field.caretWidth)
+			declaration.CaretVisualType, declaration.CaretParamsType = field.caret.findTypeNames()
+		}
+	}
 	return declaration
 }
 
@@ -185,6 +204,15 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	}
 	for _, states := range declaration.StateParams {
 		calls.add("StateParams", states.describe())
+	}
+	if declaration.TextVisualType != "" {
+		calls.add("TextField", declaration.TextVisualType+", "+declaration.TextParamsType)
+	}
+	for _, states := range declaration.TextStateParams {
+		calls.add("TextStateParams", states.describe())
+	}
+	if width, ok := declaration.CaretWidth.Get(); ok {
+		calls.add("Caret", fmt.Sprintf("%g, %s, %s", width, declaration.CaretVisualType, declaration.CaretParamsType))
 	}
 
 	calls.addLength("Width", declaration.Width)

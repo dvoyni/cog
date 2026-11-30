@@ -62,3 +62,34 @@ type HeightForWidthVisual[M, P any] interface {
 type BaselineVisual[M, P any] interface {
 	Baseline(measurer M, params P, width, height float32) (float32, bool)
 }
+
+// TextFieldVisual is a Visual that shows the text of a text field, as Tree.TextField takes
+// one, and answers what the field is edited by. Its DefaultSize is the text's, of which the
+// field takes the height, and which is cut to the field where it is larger. Of the optional
+// methods a Visual may have, a field asks Baseline alone. Its Draw is given the content box
+// moved by how far the text is scrolled.
+//
+// A place in the text is told in bytes of it, and a character is one as the player sees it,
+// a letter with its accents being one. A rectangle is in the screen's units, from the top
+// left of a content box of the size the method is told, whose width is as MeasuredWidth
+// says.
+type TextFieldVisual[M, D, T, P any] interface {
+	Visual[M, D, T, P]
+	// Text answers the text of params, and ReplaceText params with text in place of it.
+	Text(params P) string
+	ReplaceText(params P, text string) P
+	// FindNextCharacter answers where the first character after offset starts in the text
+	// of params, the text's length where there is none, and FindPreviousCharacter where the
+	// last before offset does, zero where there is none. offset may lie inside a character,
+	// which is then the one before it.
+	FindNextCharacter(measurer M, params P, offset int) int
+	FindPreviousCharacter(measurer M, params P, offset int) int
+	// FindCaretRect answers where a caret stands before the character at offset, or at the
+	// text's end, a rectangle of no width, as high as its line, and where the text lies, which
+	// may reach past the content box. An offset inside a character stands for that character's
+	// start.
+	FindCaretRect(measurer M, params P, size m.Vec2, offset int) (caret, text m.Rect)
+	// DrawCaret draws the caret of a field with no Element.Caret of its own, over element's
+	// Box.
+	DrawCaret(drawing D, element DrawnElement[M, T], params P)
+}

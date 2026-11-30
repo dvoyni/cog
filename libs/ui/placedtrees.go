@@ -109,6 +109,16 @@ func (trees PlacedTrees[I, W, M, D, T]) addInteractionStates(id I, states Visual
 	}
 }
 
+// addFocusStates puts every element with id in the trees that take window's focus in states,
+// as addInteractionStates does.
+func (trees PlacedTrees[I, W, M, D, T]) addFocusStates(window W, id I, states VisualStateFlags) {
+	for index := range trees {
+		if placed := &trees[index]; placed.takesFocusOf(window) {
+			placed.Tree.addInteractionStates(id, states)
+		}
+	}
+}
+
 // isDisabled is whether there are elements with id in the trees that take window's
 // pointer, and all of them are disabled.
 func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I) bool {
@@ -178,6 +188,23 @@ func (trees PlacedTrees[I, W, M, D, T]) findFocusable(window W, id I) (*PlacedTr
 		if declared := placed.findFocusable(id); declared != nil {
 			return placed, declared
 		}
+	}
+	return nil, nil
+}
+
+// findTextField answers the element findFocusable does, where it is a text field, after the tree
+// it is in, both nil where it is none.
+func (trees PlacedTrees[I, W, M, D, T]) findTextField(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	if placed, declared := trees.findFocusable(window, id); declared != nil && declared.textField != nil {
+		return placed, declared
+	}
+	return nil, nil
+}
+
+// findEnabledTextField answers the text field findTextField does, unless it is disabled.
+func (trees PlacedTrees[I, W, M, D, T]) findEnabledTextField(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	if placed, declared := trees.findTextField(window, id); declared != nil && !declared.isDisabled() {
+		return placed, declared
 	}
 	return nil, nil
 }

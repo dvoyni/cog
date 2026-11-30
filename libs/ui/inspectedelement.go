@@ -38,6 +38,8 @@ type InspectedElement[I comparable, T any] struct {
 	Sizes InspectedSizes
 	// ScrollArea is how it is scrolled, where it is a scroll area.
 	ScrollArea m.Maybe[InspectedScrollArea]
+	// Edit is how it is edited, where it is a text field that was settled as edited.
+	Edit m.Maybe[InspectedEdit]
 }
 
 // InspectedScrollArea is how a scroll area of an InspectedTree is scrolled.
@@ -48,10 +50,22 @@ type InspectedScrollArea struct {
 	ContentSize m.Vec2
 }
 
+// InspectedEdit is how a text field of an InspectedTree is edited.
+type InspectedEdit struct {
+	// CaretOffset is where in the text the caret is, in bytes, CaretBox where it lies, less
+	// what sticks out of the field, and IsCaretShown whether it shows, as it does not at
+	// every moment while it blinks.
+	CaretOffset  int
+	CaretBox     m.Rect
+	IsCaretShown bool
+	// Scroll is how far the text is moved to the left, to show the caret.
+	Scroll float32
+}
+
 // String writes the element as text. Its first line says how it places its children,
 // its ID, and where it lies and how it is drawn, or that it was not laid out. After it
 // come, each on a line after a ·, what was set on it, as the calls that set it, the
-// sizes layout found and how it is scrolled, without those it has none of.
+// sizes layout found, how it is scrolled and how it is edited, without those it has none of.
 func (element InspectedElement[I, T]) String() string {
 	var text strings.Builder
 	text.WriteString(element.Declaration.Layout.describe())
@@ -82,6 +96,15 @@ func (element InspectedElement[I, T]) String() string {
 	if scrollArea, ok := element.ScrollArea.Get(); ok {
 		fmt.Fprintf(&text, "\n    · scrolled by (%g, %g) of %s", scrollArea.Position.X, scrollArea.Position.Y, describeSize(scrollArea.ContentSize))
 	}
+	if edit, ok := element.Edit.Get(); ok {
+		fmt.Fprintf(&text, "\n    · edited, the caret before byte %d, at %s", edit.CaretOffset, describeRect(edit.CaretBox))
+		if !edit.IsCaretShown {
+			text.WriteString(" and not shown")
+		}
+		if edit.Scroll != 0 {
+			fmt.Fprintf(&text, ", the text moved by %g", edit.Scroll)
+		}
+	}
 	return text.String()
 }
 
@@ -103,6 +126,9 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 			Position:    declared.scrollArea().describePosition(),
 			ContentSize: tree.scaleToUnits(declared.scrolledContentBox()).Size(),
 		})
+	}
+	if declared.textField != nil {
+		element.Edit = declared.textField.edit
 	}
 }
 

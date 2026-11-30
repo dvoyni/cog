@@ -194,6 +194,25 @@ func (h *Harness[ID]) Drop() {
 	h.dragWindow = platform.Window{}
 }
 
+// Type has the player type text into the text field with id, in the update of the next Step:
+// characters alone, which press no key, a key such as Enter being pressed by KeyboardMouse. Where
+// the field is not edited as the last Step left it, the player clicks it first, and the test fails
+// at once where Click would.
+func (h *Harness[ID]) Type(id ID, text string) {
+	h.t.Helper()
+	var window platform.Window
+	var isEdited bool
+	h.readInteractions(func(interactions ui.Interactions[ID], _ *platform.WindowManager) {
+		window, _, _ = interactions.(pointerTargets[ID]).FindPointerPlace(id)
+		edited, isEditing := interactions.Editing(window)
+		isEdited = isEditing && edited == id
+	})
+	if !isEdited {
+		h.Click(id)
+	}
+	h.keyboardMouse.Type(window, text)
+}
+
 // SetFocused gives window the focus, or takes it away, leaving none focused, in the update
 // of the next Step: for its keyboard and mouse, whose held keys a loss releases, as for
 // platform.
@@ -260,6 +279,16 @@ func (h *Harness[ID]) Focused(window platform.Window) (id ID, found bool) {
 	h.t.Helper()
 	h.readInteractions(func(interactions ui.Interactions[ID], _ *platform.WindowManager) {
 		id, found = interactions.Focused(window)
+	})
+	return id, found
+}
+
+// Editing answers the ID of the text field edited in window, as the last Step left it, and
+// whether one is, as ui.Interactions.Editing does.
+func (h *Harness[ID]) Editing(window platform.Window) (id ID, found bool) {
+	h.t.Helper()
+	h.readInteractions(func(interactions ui.Interactions[ID], _ *platform.WindowManager) {
+		id, found = interactions.Editing(window)
 	})
 	return id, found
 }

@@ -133,6 +133,42 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 }
 
+// A field is typed into in each update, its text measured as input is applied, while frames are
+// drawn, the interactions are read and the language changes.
+func TestAFieldIsTypedIntoWhileOthersDrawMeasureAndRead(t *testing.T) {
+	const stepCount = 40
+	var text string
+	var editedCount atomic.Int64
+	h, _ := newWindowHarness(t,
+		makeDeclaringPlugin(func(tree tree) {
+			tree.Add(0, tree.TextField(1, ui.TextParams{Text: text}).Width(50))
+		}),
+		makeReadingPlugin(func(interactions interactions) {
+			for _, told := range interactions.All() {
+				if told.Kind == ui.InteractionEdit {
+					text = told.Text
+				}
+			}
+		}),
+		makePicturePlugin(t),
+		makeOverlappingPlugin(func(interactions interactions) {
+			if _, isEditing := interactions.Editing(platform.Window{}); isEditing {
+				editedCount.Add(1)
+			}
+		}),
+	)
+	h.Step()
+
+	for range stepCount {
+		h.Type(1, "ab")
+		h.Step()
+	}
+
+	if len(text) != 2*stepCount || editedCount.Load() == 0 {
+		t.Errorf("the text is %q, read to be edited %d times", text, editedCount.Load())
+	}
+}
+
 // waitingParams are waitingVisual's: the channels it tells and waits on, each but proceed
 // with room for one.
 type waitingParams struct {

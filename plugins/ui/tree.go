@@ -141,6 +141,29 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 	return t.Visual(Text(params))
 }
 
+// TextField declares an element with id that shows params' Text and lets the player edit it, one
+// line of it, where it has no line breaks of its own. The game holds the text: Interactions tells
+// of each change by InteractionEdit, with the new text, and the game declares the field with it in
+// the same update. A game that does not sees typing do nothing. Of two changes told in two
+// updates before the game has answered the first, only the second is kept, so it answers as
+// ReactEvent's tasks run; changes told in one update are each made to the one before.
+//
+// The text looks as a label's of the params does, in the content box, cut to the field where it
+// is longer, but is plain: Markup, Spans and WordWrapping are not read. It gives the field its
+// height, and no width. Element.TextStateParams gives it params for a state, whose Text is not
+// read either; Element.Visual sets a background, under the text and the caret, with
+// Element.StateParams for its states; and Element.Caret a caret, in place of one a point wide in
+// the text's colour. A placeholder is a child label with IgnoreHitTest, declared while the text is
+// empty.
+//
+// A field can have focus, and is edited apart from that, as libs/ui's Interface.ApplyInput says:
+// from a left press on it, or the gamepad's OK where it has focus, until Enter or OK, which
+// InteractionSubmit tells of, cancel, a press elsewhere, or focus moving. One that cannot be
+// edited is State(VisualStateFlagDisabled, 0).
+func (t Tree[ID]) TextField(id ID, params TextParams) Element[ID] {
+	return t.declarer.elements.TextField(id, textFieldVisual{}, textFieldVisual{}.ReplaceText(params, params.Text))
+}
+
 // Add adds roots on layer, a canvas layer, from which Element.Layer counts. Each is
 // placed on the screen of the tree's camera, as an overlay places a child. A root
 // takes its one place, as a child does, and the zero Element is an empty one.

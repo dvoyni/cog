@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dvoyni/cog/libs/m"
 )
@@ -17,13 +19,15 @@ const (
 	defaultFocusRepeatInterval         = 100 * time.Millisecond
 	defaultScrollStep          float32 = 60
 	defaultScrollGlide                 = 100 * time.Millisecond
+	defaultCaretBlinkTime              = 530 * time.Millisecond
 )
 
 // Interface is what of an interface lasts from one update to the next, whatever is
 // declared: where each window's pointer is and what it hovers, which elements hold its
-// buttons, which has its focus, and where the scroll areas are. An update calls ApplyInput
-// with the trees the last one laid out and, once its own are laid out, SettleVisualStates and
-// SettleFocus with those, and TakeFocus with what the second settled.
+// buttons, which has its focus, which text field is edited and where its caret is, and where
+// the scroll areas are. An update calls ApplyInput with the trees the last one laid out and,
+// once its own are laid out, SettleVisualStates, SettleFocus and SettleTextFields with those,
+// and TakeFocus with what the second settled.
 //
 // I is the game's ID type, W what the caller names a window by, and the rest are its
 // trees'. The zero Interface is ready. Only ApplyInput, TakeFocus, KeepScrollPositions and the
@@ -58,6 +62,16 @@ type Interface[I, W comparable, M, D, T any] struct {
 	scrollStep       float32
 	scrollGlide      time.Duration
 	scrollsInstantly bool
+	// edits are the text fields being edited, one a window at most.
+	edits []textFieldEdit[I, W]
+	// heldKeys are the keyboard's keys held, and pressedKey the one pressed or repeated last,
+	// held or not, zero for none.
+	heldKeys   []heldKey
+	pressedKey int32
+	// caretBlinkTime and hasSteadyCaret are what the setters were given, zero for the
+	// defaults.
+	caretBlinkTime time.Duration
+	hasSteadyCaret bool
 }
 
 // SetDragThreshold sets how far the pointer moves from where a button was pressed, in the
@@ -126,9 +140,24 @@ func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
 	state.scrollsInstantly = scrollsInstantly
 }
 
+// SetCaretBlinkTime sets how long a text field's caret shows, and then hides, in turn. Zero is
+// 530 ms. A time below zero panics.
+func (state *Interface[I, W, M, D, T]) SetCaretBlinkTime(duration time.Duration) {
+	if duration < 0 {
+		panic(fmt.Sprintf("ui: a caret cannot blink every %v", duration))
+	}
+	state.caretBlinkTime = duration
+}
+
+// SetSteadyCaret has a text field's caret show all the time, with true, and not blink.
+func (state *Interface[I, W, M, D, T]) SetSteadyCaret(hasSteadyCaret bool) {
+	state.hasSteadyCaret = hasSteadyCaret
+}
+
 // ApplyInput applies input, all that happened since the last call, to trees, those last
 // laid out, and appends what happened to their elements to interactions, in the order it
-// did, and answers it.
+// did, and answers it. measurer is what text fields measure their text with, which is not kept
+// past the call.
 //
 // A press and a release are each tested where they happened. One whose pointer is in no
 // window, or in one that locks it, is over nothing, and so is one on a target that is
@@ -137,8 +166,8 @@ func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
 // lost without a release ends with InteractionCancel.
 //
 // A press of a navigation action moves the focus of its window, where something has it, and
-// otherwise does nothing. While the focused look is hidden it only shows it, but for
-// NavigationDismiss, which acts at once. An action held moves focus again and again, as
+// otherwise does nothing. While the focused look is hidden it only shows it, unless what has
+// focus is a text field being edited; NavigationDismiss acts at once. An action held moves focus again and again, as
 // SetFocusRepeatDelay and SetFocusRepeatInterval say. NavigationPress is held as a button
 // is, and clicks where what it pressed still has focus as it is released. A click by the
 // pointer moves the window's focus onto what it clicked, where something has it and
@@ -150,14 +179,32 @@ func (state *Interface[I, W, M, D, T]) SetInstantScroll(scrollsInstantly bool) {
 // there at once, ending a glide where it is. A notch down or up that no element scrolls along Y
 // for goes to the first that scrolls along X and has nothing to scroll along Y, nor anything
 // around it. Glides go on by the time that passed, before anything else of the update happens.
+//
+// A text field is edited from a left press on it, or from NavigationPress clicking it, with
+// the caret at the end of its text, until EditingActionEnter, which submits, as does
+// NavigationPress while the field has focus; NavigationDismiss, which then dismisses nothing; a
+// press anywhere else in its window; focus moving in its window; or the field being disabled
+// or no longer in the trees. A loss of the window's keys ends no editing. What is typed goes
+// in at the caret, but for control characters and line breaks, and each change is told of
+// with the new text, the first of an update a change of the text the trees show, and each
+// after it of the one before. A press of NavigationPress or of a key that ends the editing does
+// nothing more until it is released, and a key held as the editing starts neither types nor
+// edits until it is.
+//
+// A click, by any button, puts focus on a text field even where nothing has it. Once editing the
+// field ends, focus a click gave it goes back to what had it before, or to nothing, unless it
+// has moved since or that element is gone.
 func (state *Interface[I, W, M, D, T]) ApplyInput(
-	trees PlacedTrees[I, W, M, D, T], input Input[W], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], input Input[W], measurer M, interactions []Interaction[I],
 ) []Interaction[I] {
 	trees.requireInOrder()
 	state.time += input.TimePassed
 	state.stepGlides(trees, input.TimePassed)
 	for index := range state.holds {
 		state.holds[index].follow(trees)
+	}
+	for index := range state.edits {
+		state.edits[index].follow(trees)
 	}
 	for _, window := range input.LockedWindows {
 		state.findPointer(window)
@@ -173,6 +220,12 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		isPointerLocked := !held.isByNavigation && slices.Contains(input.LockedWindows, held.window)
 		return isPointerLocked || trees.isDisabled(held.window, held.down.ID)
 	}, interactions)
+	for index := len(state.edits) - 1; index >= 0; index-- {
+		edit := &state.edits[index]
+		if _, declared := trees.findEnabledTextField(edit.window, edit.id); declared == nil {
+			interactions = state.endEditing(trees, edit.window, interactions)
+		}
+	}
 	for _, event := range input.Events {
 		switch event.Kind {
 		case InputEventWindowClose:
@@ -181,6 +234,16 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		case InputEventFocusLoss:
 			interactions = state.cancelHolds(func(hold[I, W]) bool { return true }, interactions)
 			state.navigationHolds = state.navigationHolds[:0]
+			state.heldKeys = state.heldKeys[:0]
+			continue
+		case InputEventKeyRelease:
+			state.releaseKey(event.Key)
+			continue
+		case InputEventKeyPress:
+			interactions = state.pressKey(trees, event, measurer, interactions)
+			continue
+		case InputEventText:
+			interactions = state.typeCharacter(trees, event, measurer, interactions)
 			continue
 		}
 		pointer := state.findPointer(event.Window)
@@ -197,7 +260,7 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		case InputEventPress:
 			state.hideFocusedLook(event.Window)
 			pointer.position = event.Position
-			interactions = state.press(event, pointer.findHit(trees), interactions)
+			interactions = state.press(trees, event, pointer.findHit(trees), interactions)
 		case InputEventRelease:
 			pointer.position = event.Position
 			interactions = state.release(trees, event, pointer.findHit(trees), interactions)
@@ -206,7 +269,7 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		case InputEventNavigationRelease:
 			state.releaseNavigation(event.Window, event.Action)
 			if event.Action == NavigationPress {
-				interactions = state.releaseFocused(event.Window, interactions)
+				interactions = state.releaseFocused(trees, event.Window, interactions)
 			}
 		case InputEventScroll:
 			// A move alone tells where the pointer is, and hides the focused look.
@@ -263,7 +326,8 @@ func (state *Interface[I, W, M, D, T]) SettleVisualStates(
 // A request for an element that none of trees that take focus declares focusable does
 // nothing. An element that has focus and is no longer there, or no longer focusable, passes
 // it to the nearest that navigation could move onto, or to nothing but what keeps focus
-// inside it, where there is such an element. One that is disabled keeps it.
+// inside it, where there is such an element; but from a text field that was edited, focus a
+// click gave it goes back, as ApplyInput says. One that is disabled keeps it.
 func (state *Interface[I, W, M, D, T]) SettleFocus(
 	trees PlacedTrees[I, W, M, D, T], requests []FocusRequest[I, W], settled *SettledFocus[I, W],
 ) {
@@ -276,16 +340,40 @@ func (state *Interface[I, W, M, D, T]) SettleFocus(
 	}
 	for index := range settled.windows {
 		focus := &settled.windows[index]
-		focus.follow(trees, findInnermostKeeper(settled.keepers, focus.window))
-		id, ok := focus.findID()
-		if !ok || !state.showsLook(focus) {
-			continue
-		}
-		for index := range trees {
-			if placed := &trees[index]; placed.takesFocusOf(focus.window) {
-				placed.Tree.addInteractionStates(id, VisualStateFlagFocused)
+		if edit := state.findEdit(focus.window); edit != nil {
+			if _, declared := trees.findTextField(focus.window, edit.id); declared == nil {
+				focus.goBackFrom(trees, edit.id)
 			}
 		}
+		focus.follow(trees, findInnermostKeeper(settled.keepers, focus.window))
+		if id, ok := focus.findID(); ok && state.showsLook(focus) {
+			trees.addFocusStates(focus.window, id, VisualStateFlagFocused)
+		}
+	}
+}
+
+// SettleTextFields puts the text fields of trees that are edited, once SettleVisualStates and
+// SettleFocus have settled the states of these, in VisualStateFlagEditing with what is inside
+// them, and finds how each shows its text and its caret, which are measured with measurer. Text
+// that does not fit in the field is moved just far enough from where it was to show the caret,
+// and lies as a label's does once the field is edited no more. The caret blinks as
+// SetCaretBlinkTime says, solid from the moment the player types.
+func (state *Interface[I, W, M, D, T]) SettleTextFields(trees PlacedTrees[I, W, M, D, T], measurer M) {
+	blinkTime := cmp.Or(state.caretBlinkTime, defaultCaretBlinkTime)
+	for index := range state.edits {
+		edit := &state.edits[index]
+		placed, declared := trees.findEnabledTextField(edit.window, edit.id)
+		if declared == nil {
+			continue
+		}
+		trees.addFocusStates(edit.window, edit.id, VisualStateFlagEditing)
+		isCaretShown := state.hasSteadyCaret || (state.time-edit.activeTime)/blinkTime%2 == 0
+		caret := min(edit.caret, len(declared.textField.text.findText()))
+		unitsPerPoint := float32(1)
+		if placed.TakesPointer {
+			unitsPerPoint = placed.findUnitsPerPoint(axisX)
+		}
+		declared.settleEdit(measurer, caret, edit.scroll, unitsPerPoint, isCaretShown)
 	}
 }
 
@@ -306,6 +394,14 @@ func (state *Interface[I, W, M, D, T]) TakeFocus(settled *SettledFocus[I, W]) {
 func (state *Interface[I, W, M, D, T]) Focused(window W) (I, bool) {
 	if focus := findWindowFocus(state.focuses, window); focus != nil {
 		return focus.findID()
+	}
+	return *new(I), false
+}
+
+// Editing answers the ID of the text field of window that is edited, and whether one is.
+func (state *Interface[I, W, M, D, T]) Editing(window W) (I, bool) {
+	if edit := state.findEdit(window); edit != nil {
+		return edit.id, true
 	}
 	return *new(I), false
 }
@@ -339,9 +435,10 @@ func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPosi
 }
 
 // press has the target of hit hold the button event presses, unless there is none or it is
-// disabled, and appends the interaction.
+// disabled, and appends the interaction. Editing a text field elsewhere in the window ends
+// first, and editing the target, if the left button is pressed on one, starts.
 func (state *Interface[I, W, M, D, T]) press(
-	event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
 	// A button pressed again was released unseen.
 	interactions = state.cancelHolds(func(held hold[I, W]) bool {
@@ -351,6 +448,9 @@ func (state *Interface[I, W, M, D, T]) press(
 	state.lastClick = m.Maybe[hold[I, W]]{}
 	target := hit.describeTarget()
 	id, ok := target.findEnabledID()
+	if edit := state.findEdit(event.Window); edit != nil && !(ok && id == edit.id) {
+		interactions = state.endEditing(trees, event.Window, interactions)
+	}
 	if !ok {
 		return interactions
 	}
@@ -366,7 +466,11 @@ func (state *Interface[I, W, M, D, T]) press(
 		isDraggable:     hit.target.isDraggable,
 		cursor:          hit.target.findCursorShape(),
 	}
-	return state.addHold(held, earlierClick, interactions)
+	interactions = state.addHold(held, earlierClick, interactions)
+	if event.Button == ButtonLeft {
+		interactions = state.startEditing(trees, event.Window, id, interactions)
+	}
+	return interactions
 }
 
 // addHold adds held, whose press comes next after earlierClick, if there was one, counts its
@@ -389,7 +493,7 @@ func (state *Interface[I, W, M, D, T]) addHold(
 // release ends the hold of the button event releases, if there is one, and appends the
 // interactions: the end of its drag, or a click, where the target of hit is what holds it,
 // and the second of two is a double one. A click moves focus onto the target, where
-// something has the window's and navigation could.
+// something has the window's, or the target is a text field, and navigation could.
 func (state *Interface[I, W, M, D, T]) release(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
@@ -415,10 +519,18 @@ func (state *Interface[I, W, M, D, T]) release(
 	interaction.Position = target.Position
 	interaction.Rect = target.Rect
 	interactions = state.tellClick(held, interaction, interactions)
-	focus := state.findFocused(hit.placed.Window)
-	if focus != nil && hit.placed.isNavigable(hit.target, findInnermostKeeper(state.focusKeepers, focus.window)) {
-		focus.focused = m.Some(makeFollowedElement(hit.placed, hit.target))
-		interactions = state.tellFocus(trees, focus, interactions)
+	window := hit.placed.Window
+	isTextField := hit.target.textField != nil
+	focus := findOrAddWindowFocus(&state.focuses, window)
+	earlier := focus.focused
+	if !earlier.Present() && !isTextField || !hit.placed.isNavigable(hit.target, findInnermostKeeper(state.focusKeepers, window)) {
+		return interactions
+	}
+	focus.focused = m.Some(makeFollowedElement(hit.placed, hit.target))
+	interactions = state.tellFocus(trees, focus, interactions)
+	if focused, hadFocus := earlier.Get(); !hadFocus || focused.id != id {
+		focus.isByClick = true
+		focus.beforeClick = earlier
 	}
 	return interactions
 }
@@ -579,12 +691,13 @@ func (state *Interface[I, W, M, D, T]) findPointer(window W) *pointer[I, W] {
 	return &state.pointers[index]
 }
 
-// closeWindow lets go of window's focus and of what is held in it, appending the
-// interactions, and takes its pointer out of it for good.
+// closeWindow lets go of window's focus, of what is edited and of what is held in it,
+// appending the interactions, and takes its pointer out of it for good.
 func (state *Interface[I, W, M, D, T]) closeWindow(
 	trees PlacedTrees[I, W, M, D, T], window W, interactions []Interaction[I],
 ) []Interaction[I] {
 	interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.window == window }, interactions)
+	interactions = state.tellEditEnd(window, interactions)
 	if focus := findWindowFocus(state.focuses, window); focus != nil {
 		focus.focused = m.Maybe[followedElement[I]]{}
 		interactions = state.tellFocus(trees, focus, interactions)
@@ -614,11 +727,21 @@ func (state *Interface[I, W, M, D, T]) showsLook(focus *windowFocus[I, W]) bool 
 }
 
 // pressNavigation has the action event presses act, and be held, where something has focus
-// in its window. One that does not move focus acts once.
+// in its window, or, for NavigationDismiss, where a text field of it is edited. One that does
+// not move focus acts once, and one of a key used up does nothing.
 func (state *Interface[I, W, M, D, T]) pressNavigation(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], timePassed time.Duration, interactions []Interaction[I],
 ) []Interaction[I] {
 	focus := state.findFocused(event.Window)
+	if state.isUsedUp(event.Key) {
+		return interactions
+	}
+	if event.Action == NavigationDismiss && !event.IsRepeat && state.findEdit(event.Window) != nil {
+		if focus != nil {
+			state.showLook(focus)
+		}
+		return state.endEditing(trees, event.Window, interactions)
+	}
 	if focus == nil {
 		return interactions
 	}
@@ -642,12 +765,16 @@ func (state *Interface[I, W, M, D, T]) pressNavigation(
 }
 
 // pressFocused has what has focus, unless it is disabled, hold the left button, or only
-// shows the focused look where that is hidden, and appends the interactions.
+// shows the focused look where that is hidden, and appends the interactions. A text field being
+// edited is submitted in place of either.
 func (state *Interface[I, W, M, D, T]) pressFocused(
 	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], interactions []Interaction[I],
 ) []Interaction[I] {
 	if !state.showLook(focus) {
 		return interactions
+	}
+	if focusedID, _ := focus.findID(); state.isEdited(focus.window, focusedID) {
+		return state.submit(trees, focus.window, interactions)
 	}
 	// One pressed again was released unseen.
 	interactions = state.cancelHolds(func(held hold[I, W]) bool {
@@ -672,8 +799,11 @@ func (state *Interface[I, W, M, D, T]) pressFocused(
 }
 
 // releaseFocused ends the hold of what had focus as it was pressed in window, if there is
-// one, and appends the interactions: a click, where it has focus still.
-func (state *Interface[I, W, M, D, T]) releaseFocused(window W, interactions []Interaction[I]) []Interaction[I] {
+// one, and appends the interactions: a click, where it has focus still, which starts the
+// editing of a text field.
+func (state *Interface[I, W, M, D, T]) releaseFocused(
+	trees PlacedTrees[I, W, M, D, T], window W, interactions []Interaction[I],
+) []Interaction[I] {
 	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.isByNavigation && hold.window == window })
 	if index < 0 {
 		return interactions
@@ -684,7 +814,8 @@ func (state *Interface[I, W, M, D, T]) releaseFocused(window W, interactions []I
 	if id, ok := state.Focused(window); !ok || id != held.down.ID {
 		return append(interactions, up)
 	}
-	return state.tellClick(held, up, interactions)
+	interactions = state.tellClick(held, up, interactions)
+	return state.startEditing(trees, window, held.down.ID, interactions)
 }
 
 // dismiss appends the interaction of the innermost element that keeps focus inside it, unless
@@ -753,9 +884,10 @@ func (state *Interface[I, W, M, D, T]) navigate(
 }
 
 // showLook shows the focused look in the window of focus, where navigation is used, and
-// answers whether it showed already.
+// answers whether what has focus showed already: by its look, or as the text field being edited.
 func (state *Interface[I, W, M, D, T]) showLook(focus *windowFocus[I, W]) bool {
-	wasShown := state.showsLook(focus)
+	id, _ := focus.findID()
+	wasShown := state.showsLook(focus) || state.isEdited(focus.window, id)
 	focus.isLookShown = true
 	return wasShown
 }
@@ -767,7 +899,8 @@ func (state *Interface[I, W, M, D, T]) hideFocusedLook(window W) {
 	}
 }
 
-// tellFocus appends the interactions of focus having moved since it was last told of.
+// tellFocus appends the interactions of focus having moved since it was last told of, which
+// ends the editing of a text field it has not moved onto.
 func (state *Interface[I, W, M, D, T]) tellFocus(
 	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], interactions []Interaction[I],
 ) []Interaction[I] {
@@ -776,6 +909,11 @@ func (state *Interface[I, W, M, D, T]) tellFocus(
 	focus.told = focus.focused
 	if hasFocused == hasTold && focused.id == told.id {
 		return interactions
+	}
+	focus.isByClick = false
+	focus.beforeClick = m.Maybe[followedElement[I]]{}
+	if !hasFocused || !state.isEdited(focus.window, focused.id) {
+		interactions = state.tellEditEnd(focus.window, interactions)
 	}
 	position := state.findPointer(focus.window).position
 	if hasTold {
@@ -788,6 +926,159 @@ func (state *Interface[I, W, M, D, T]) tellFocus(
 		interactions = append(interactions, focused.makeInteraction(InteractionFocusIn, ButtonNone, position))
 	}
 	return interactions
+}
+
+// findEdit answers the editing of window's text field, which is valid until the next
+// ApplyInput, nil where none is edited.
+func (state *Interface[I, W, M, D, T]) findEdit(window W) *textFieldEdit[I, W] {
+	index := slices.IndexFunc(state.edits, func(edit textFieldEdit[I, W]) bool { return edit.window == window })
+	if index < 0 {
+		return nil
+	}
+	return &state.edits[index]
+}
+
+// isEdited is whether the text field with id is edited in window.
+func (state *Interface[I, W, M, D, T]) isEdited(window W, id I) bool {
+	edit := state.findEdit(window)
+	return edit != nil && edit.id == id
+}
+
+// startEditing starts the editing of the element with id in window, with the caret at the end
+// of its text, where it is a text field that is not disabled, nor edited already, and appends the
+// interaction. The keys held are used up.
+func (state *Interface[I, W, M, D, T]) startEditing(
+	trees PlacedTrees[I, W, M, D, T], window W, id I, interactions []Interaction[I],
+) []Interaction[I] {
+	_, declared := trees.findEnabledTextField(window, id)
+	if declared == nil || state.isEdited(window, id) {
+		return interactions
+	}
+	interactions = state.tellEditEnd(window, interactions)
+	edit := textFieldEdit[I, W]{window: window, activeTime: state.time}
+	edit.id = id
+	edit.follow(trees)
+	edit.caret = len(edit.text)
+	state.edits = append(state.edits, edit)
+	for index := range state.heldKeys {
+		state.heldKeys[index].isUsedUp = true
+	}
+	return append(interactions, edit.makeInteraction(InteractionEditStart, ButtonNone, state.findPointer(window).position))
+}
+
+// tellEditEnd ends the editing of window's text field, if one is edited, and appends the
+// interaction.
+func (state *Interface[I, W, M, D, T]) tellEditEnd(window W, interactions []Interaction[I]) []Interaction[I] {
+	edit := state.findEdit(window)
+	if edit == nil {
+		return interactions
+	}
+	interactions = append(interactions, edit.makeInteraction(InteractionEditEnd, ButtonNone, state.findPointer(window).position))
+	state.edits = slices.DeleteFunc(state.edits, func(edit textFieldEdit[I, W]) bool { return edit.window == window })
+	return interactions
+}
+
+// endEditing ends the editing of window's text field, which there is, and has focus go back to
+// what had it before a click gave it to the field, where that is still there.
+func (state *Interface[I, W, M, D, T]) endEditing(
+	trees PlacedTrees[I, W, M, D, T], window W, interactions []Interaction[I],
+) []Interaction[I] {
+	id := state.findEdit(window).id
+	interactions = state.tellEditEnd(window, interactions)
+	if focus := state.findFocused(window); focus != nil {
+		focus.goBackFrom(trees, id)
+		interactions = state.tellFocus(trees, focus, interactions)
+	}
+	return interactions
+}
+
+// submit ends the editing of window's text field, which there is, as one whose text is
+// finished, and appends the interactions.
+func (state *Interface[I, W, M, D, T]) submit(
+	trees PlacedTrees[I, W, M, D, T], window W, interactions []Interaction[I],
+) []Interaction[I] {
+	interactions = append(interactions, state.findEdit(window).makeInteraction(InteractionSubmit, ButtonNone, state.findPointer(window).position))
+	return state.endEditing(trees, window, interactions)
+}
+
+// pressKey notes that the key event presses is held, and has it do what it does in the text
+// field edited in its window, if one is, and appends the interactions.
+func (state *Interface[I, W, M, D, T]) pressKey(
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
+) []Interaction[I] {
+	if !event.IsRepeat {
+		// One pressed again was released unseen.
+		state.releaseKey(event.Key)
+	}
+	index := slices.IndexFunc(state.heldKeys, func(held heldKey) bool { return held.key == event.Key })
+	if index < 0 {
+		index = len(state.heldKeys)
+		state.heldKeys = append(state.heldKeys, heldKey{key: event.Key})
+	}
+	held := &state.heldKeys[index]
+	state.pressedKey = event.Key
+	if state.findEdit(event.Window) == nil || held.isUsedUp {
+		return interactions
+	}
+	switch event.EditingAction {
+	case EditingActionEnter:
+		held.isUsedUp = true
+		return state.submit(trees, event.Window, interactions)
+	case EditingActionDeleteBackward, EditingActionDeleteForward:
+		return state.editText(trees, event, measurer, interactions)
+	}
+	return interactions
+}
+
+// releaseKey notes that key is not held.
+func (state *Interface[I, W, M, D, T]) releaseKey(key int32) {
+	state.heldKeys = slices.DeleteFunc(state.heldKeys, func(held heldKey) bool { return held.key == key })
+}
+
+// isUsedUp is whether key, zero for none, is held and used up.
+func (state *Interface[I, W, M, D, T]) isUsedUp(key int32) bool {
+	return key != 0 && slices.Contains(state.heldKeys, heldKey{key: key, isUsedUp: true})
+}
+
+// typeCharacter types event's character into the text field edited in its window, if one is,
+// and appends the interaction.
+func (state *Interface[I, W, M, D, T]) typeCharacter(
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
+) []Interaction[I] {
+	isTyped := utf8.ValidRune(event.Character) && !unicode.In(event.Character, unicode.Cc, unicode.Zl, unicode.Zp)
+	if !isTyped || state.findEdit(event.Window) == nil || state.isUsedUp(state.pressedKey) {
+		return interactions
+	}
+	return state.editText(trees, event, measurer, interactions)
+}
+
+// editText changes the text of the text field edited in event's window, which there is, by
+// what event types or deletes, and appends the interaction of the change, if it is one.
+func (state *Interface[I, W, M, D, T]) editText(
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
+) []Interaction[I] {
+	edit := state.findEdit(event.Window)
+	_, declared := trees.findTextField(edit.window, edit.id)
+	field := declared.textField
+	from := field.findCharacter(measurer, edit.text, edit.caret)
+	to := from
+	var inserted string
+	switch event.EditingAction {
+	case EditingActionDeleteBackward:
+		from = field.text.findPreviousCharacter(measurer, edit.text, from)
+	case EditingActionDeleteForward:
+		to = field.text.findNextCharacter(measurer, edit.text, from)
+	default:
+		inserted = string(event.Character)
+	}
+	edit.activeTime = state.time
+	if from == to && inserted == "" {
+		return interactions
+	}
+	edit.replace(from, to, inserted)
+	interaction := edit.makeInteraction(InteractionEdit, ButtonNone, state.findPointer(event.Window).position)
+	interaction.Text = edit.text
+	return append(interactions, interaction)
 }
 
 // pointer is the pointer of one window.
@@ -844,6 +1135,13 @@ func (pointer *pointer[I, W]) hover[M, D, T any](
 		interactions = append(interactions, hovered.makeInteraction(InteractionIn, ButtonNone, pointer.position))
 	}
 	return append(interactions, hovered.makeInteraction(InteractionHover, ButtonNone, pointer.position))
+}
+
+// heldKey is a key of the keyboard that is held.
+type heldKey struct {
+	key int32
+	// isUsedUp is whether it types nothing and presses no action until it is released.
+	isUsedUp bool
 }
 
 // navigationHold is a navigation action held.

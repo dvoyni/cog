@@ -98,6 +98,7 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 	s.laidOut.cursorShapes = state.SettleVisualStates(s.laidOut.placed, s.laidOut.cursorShapes[:0])
 	s.gatherFocusRequests()
 	state.SettleFocus(s.laidOut.placed, s.focusRequests, &s.settledFocus)
+	state.SettleTextFields(s.laidOut.placed, measurer)
 	s.isLaidOut = true
 }
 

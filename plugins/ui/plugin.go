@@ -56,6 +56,11 @@ type Config struct {
 	// StickThreshold is how far a stick is pushed, 1 being its end, to count as held in a
 	// direction, zero meaning 0.5. Below zero, above 1 and NaN it panics.
 	StickThreshold float32
+	// CaretBlinkTime is how long a text field's caret shows, and then hides, in turn, zero
+	// meaning 530 ms. Below zero it panics.
+	CaretBlinkTime time.Duration
+	// SteadyCaret has the caret show all the time, which otherwise blinks.
+	SteadyCaret bool
 }
 
 // Plugin is ui: on each metronome.UpdateEvent it applies what the player did to the
@@ -79,8 +84,8 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 // Init installs Interactions, FocusKeys and Handlers, with the private state of what is
 // being declared, of what the player did since the last update, of the cursor shapes shown and of
 // the inspection asked for, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
-// input's KeyEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's WindowClosedEvent and
-// FocusEvent, and its own private event delivering inspections. A config of another type than
+// input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's
+// WindowClosedEvent and FocusEvent, and its own private event delivering inspections. A config of another type than
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -96,6 +101,8 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed.state.SetAlwaysShowFocus(uiConfig.AlwaysShowFocus)
 	installed.state.SetFocusRepeatDelay(uiConfig.FocusRepeatDelay)
 	installed.state.SetFocusRepeatInterval(uiConfig.FocusRepeatInterval)
+	installed.state.SetCaretBlinkTime(uiConfig.CaretBlinkTime)
+	installed.state.SetSteadyCaret(uiConfig.SteadyCaret)
 	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},
@@ -108,7 +115,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&inputQueue{navigation: navigationInput{stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold)}})
 	configurator.InitResource(&cursorShower{})
 	collectTask := configurator.RegisterTask1(collectInput)
-	applyInputTask := configurator.RegisterTask5(applyInput[ID])
+	applyInputTask := configurator.RegisterTask6(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
 	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
@@ -125,6 +132,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		CollectKey: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent) (input.KeyEvent, kernel.JobHandle) {
 			return collectKey(ex, in, event, collectTask)
+		}),
+		CollectText: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.TextEvent) (input.TextEvent, kernel.JobHandle) {
+			return collectText(ex, in, event, collectTask)
 		}),
 		CollectScroll: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.ScrollEvent) (input.ScrollEvent, kernel.JobHandle) {
 			return collectScroll(ex, in, event, collectTask)
