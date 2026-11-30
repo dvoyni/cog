@@ -8,8 +8,18 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// errorMessageSize is the size of Steam's SteamErrMsg buffer, k_cchMaxSteamErrMsg.
-const errorMessageSize = 1024
+// The values of Steam's flat API that storefrontsteam passes or compares.
+const (
+	// errorMessageSize is the size of Steam's SteamErrMsg buffer,
+	// k_cchMaxSteamErrMsg.
+	errorMessageSize = 1024
+	// initResultOK is what SteamAPI_InitFlat answers when Steam opened,
+	// k_ESteamAPIInitResult_OK.
+	initResultOK = 0
+	// floatingTextInputModeSingleLine is the floating keyboard of one line,
+	// which Enter closes, k_EFloatingGamepadTextInputModeModeSingleLine.
+	floatingTextInputModeSingleLine = 0
+)
 
 // api is the part of the Steamworks flat API storefrontsteam calls, bound with
 // purego so the build needs no cgo. The interface accessors are versioned
@@ -56,6 +66,15 @@ func newAPI(library uintptr) (*api, error) {
 		purego.RegisterFunc(function.field, symbol)
 	}
 	return steam, nil
+}
+
+// loadAPI opens Steam's library and binds api from it.
+func loadAPI() (*api, error) {
+	library, err := openSteamLibrary()
+	if err != nil {
+		return nil, err
+	}
+	return newAPI(library)
 }
 
 // functions lists every function of a, each with the field it binds into and
