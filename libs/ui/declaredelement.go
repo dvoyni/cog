@@ -119,11 +119,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// clip is what LayOut finds the element is cut to, where it sticks out of
 	// what holds it, in pixels as the rectangle is.
 	clip m.Maybe[m.Rect]
-	// authorLaneCount is the columns, at axisX, and the rows, at axisY, the
+	// authorStripCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
 	// them for a grid, or the second where the grid chooses its shape again.
-	authorLaneCount [2]int
-	gridShape       gridShape
+	authorStripCount [2]int
+	gridShape        gridShape
 	// cellOffset is how far into its grid's content box the element's cell
 	// starts, and cellSize the cell's size.
 	cellOffset [2]float32
@@ -596,7 +596,7 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 // no lines: its columns or rows give both. gap is the one along the axis.
 func (declared *declaredElement[I, M, D, T]) measureLines(axis axis, gap float32) (size, minimumSize float32) {
 	if declared.layout == LayoutGrid {
-		return declared.sumLanes(axis, gap)
+		return declared.sumStrips(axis, gap)
 	}
 	isMainAxis := declared.isMainAxis(axis)
 	lineCount := 0
@@ -1359,8 +1359,8 @@ func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Ma
 // markChildrenWithoutCells marks the children a grid has no cell for: where its
 // columns and its rows are both set, those in its layout past the last cell.
 func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
-	columnCount := declared.authorLaneCount[axisX]
-	rowCount := declared.authorLaneCount[axisY]
+	columnCount := declared.authorStripCount[axisX]
+	rowCount := declared.authorStripCount[axisY]
 	cellIndex := 0
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		// Every child is marked anew, one that has come to ignore layout since a
@@ -1375,7 +1375,7 @@ func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
 // findGridShape answers the columns and rows a grid has for the children in its
 // layout: those set on it, or else those it chooses by what is set on it.
 func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
-	if declared.hasNoAuthorLaneCount() {
+	if declared.hasNoAuthorStripCount() {
 		// Only a grid with a height set goes by its children's heights.
 		if declared.sizeBeforeLayout(axisY).Present() {
 			declared.measureChildrenUnwrapped()
@@ -1386,13 +1386,13 @@ func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		cellCount++
 	}
-	return makeGridShape(declared.authorLaneCount, cellCount)
+	return makeGridShape(declared.authorStripCount, cellCount)
 }
 
-// hasNoAuthorLaneCount is whether neither columns nor rows are set on a grid,
+// hasNoAuthorStripCount is whether neither columns nor rows are set on a grid,
 // which then chooses how many it has of both.
-func (declared *declaredElement[I, M, D, T]) hasNoAuthorLaneCount() bool {
-	return declared.authorLaneCount == [2]int{}
+func (declared *declaredElement[I, M, D, T]) hasNoAuthorStripCount() bool {
+	return declared.authorStripCount == [2]int{}
 }
 
 // chooseGridShape answers the shape a grid that chooses one picks, going by
@@ -1432,40 +1432,40 @@ func (declared *declaredElement[I, M, D, T]) findSetContentSize(axis axis) m.May
 	return m.Some(max(size-start-end, 0))
 }
 
-// fillLanes fills the tree's line with a grid's columns along X, or its rows
+// fillStrips fills the tree's line with a grid's columns along X, or its rows
 // along Y, each as large as the largest child in it and with the largest
 // minimum there.
-func (declared *declaredElement[I, M, D, T]) fillLanes(axis axis) *line {
+func (declared *declaredElement[I, M, D, T]) fillStrips(axis axis) *line {
 	line := &declared.tree.line
 	line.items = line.items[:0]
-	for range declared.gridShape.laneCount[axis] {
+	for range declared.gridShape.stripCount[axis] {
 		line.items = append(line.items, lineItem{})
 	}
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-		lane := &line.items[declared.gridShape.laneOf(axis, cellIndex)]
-		lane.size = max(lane.size, float64(child.exactSize[axis]))
-		lane.minimum = max(lane.minimum, float64(child.minimumSize[axis]))
+		strip := &line.items[declared.gridShape.stripOf(axis, cellIndex)]
+		strip.size = max(strip.size, float64(child.exactSize[axis]))
+		strip.minimum = max(strip.minimum, float64(child.minimumSize[axis]))
 		cellIndex++
 	}
 	return line
 }
 
-// sumLanes answers what a grid's columns along X, or its rows along Y, give its
+// sumStrips answers what a grid's columns along X, or its rows along Y, give its
 // size and that size's minimum: theirs side by side, with the gaps between them.
 // A grid that chooses its shape can be left with one column, so its minimum width
 // is the largest of its children's. gap is as measureLines takes it.
-func (declared *declaredElement[I, M, D, T]) sumLanes(axis axis, gap float32) (size, minimumSize float32) {
-	line := declared.fillLanes(axis)
+func (declared *declaredElement[I, M, D, T]) sumStrips(axis axis, gap float32) (size, minimumSize float32) {
+	line := declared.fillStrips(axis)
 	sizeSum := float64(gap) * float64(len(line.items)-1)
 	minimumSum := sizeSum
 	var widestMinimum float64
-	for _, lane := range line.items {
-		sizeSum += lane.size
-		minimumSum += lane.minimum
-		widestMinimum = max(widestMinimum, lane.minimum)
+	for _, strip := range line.items {
+		sizeSum += strip.size
+		minimumSum += strip.minimum
+		widestMinimum = max(widestMinimum, strip.minimum)
 	}
-	if axis == axisX && declared.hasNoAuthorLaneCount() {
+	if axis == axisX && declared.hasNoAuthorStripCount() {
 		minimumSum = widestMinimum
 	}
 	return float32(sizeSum), float32(minimumSum)
@@ -1478,16 +1478,16 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 	// other than the one it asked for, and then chooses for the width it got.
 	// Its children still have their heights with nothing wrapped.
 	widthChange := max(declared.size[axisX]-declared.exactSize[axisX], declared.exactSize[axisX]-declared.size[axisX])
-	if axis == axisX && declared.hasNoAuthorLaneCount() && widthChange > roundingTolerance {
+	if axis == axisX && declared.hasNoAuthorStripCount() && widthChange > roundingTolerance {
 		declared.gridShape = declared.chooseGridShape(m.Some(room))
 	}
-	line := declared.fillLanes(axis)
-	line.fitLanes(float64(room), float64(declared.gapAt(axis, m.Some(room))), declared.tree.scale)
+	line := declared.fillStrips(axis)
+	line.fitStrips(float64(room), float64(declared.gapAt(axis, m.Some(room))), declared.tree.scale)
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
-		lane := line.items[declared.gridShape.laneOf(axis, cellIndex)]
-		child.cellOffset[axis] = float32(lane.offset)
-		child.cellSize[axis] = float32(lane.size)
+		strip := line.items[declared.gridShape.stripOf(axis, cellIndex)]
+		child.cellOffset[axis] = float32(strip.offset)
+		child.cellSize[axis] = float32(strip.size)
 		child.sizeAcross(axis, child.cellSize[axis])
 		cellIndex++
 	}

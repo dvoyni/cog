@@ -415,7 +415,7 @@ func (random *randomTree) declareContainer(index int, layout ui.Layout) element 
 	if random.drawChance(4) {
 		declaredLayout = random.makeLayout()
 	}
-	return random.setLanes(everyContainer[declaredLayout].declare(random.tree).Layout(layout))
+	return random.setStrips(everyContainer[declaredLayout].declare(random.tree).Layout(layout))
 }
 
 // declareVisual declares the element at index, showing a visual of one of four
@@ -448,9 +448,9 @@ func (random *randomTree) declareVisual(index, kind int) element {
 	}
 }
 
-// setLanes gives a container columns or rows, some of the time, and both, which may
+// setStrips gives a container columns or rows, some of the time, and both, which may
 // leave children without a cell, only where the tree is not loose.
-func (random *randomTree) setLanes(container element) element {
+func (random *randomTree) setStrips(container element) element {
 	setsColumns := random.drawChance(3)
 	if setsColumns {
 		container.Columns(random.random.IntN(6))
