@@ -165,7 +165,45 @@ add `-tags nofakecgo` to the command.
     and focus has not moved.
 14. Push W, A, S and D, or a gamepad's left stick. They move focus as the arrows do, a stick
     once it is pushed half way.
-15. Click `clear the focus`. The line reads `focus is on nothing`, and the arrows do nothing.
+15. Press and hold Enter, or a gamepad's OK. The box lists a `down` of the violet cell, by
+    button 0. Release it: `up` and `click` follow.
+16. Click another cell. The line names it, and no cell is violet. Press Enter: the cell is
+    violet, and the box lists nothing.
+17. Click `clear the focus`. The line reads `focus is on nothing`, and the arrows do nothing.
+18. Close the window. The command ends by itself within a second.
+
+## Dialogs
+
+Enter is OK here and Escape is cancel. A gamepad, where there is one, does the same with its
+own: A and B on an Xbox gamepad, a Nintendo gamepad's A and B where it has them, and Cross and
+Circle on a PlayStation one.
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen dialogs`. At the left are
+   three blue buttons, `count`, `options` and `message`, over `counted: 0` and
+   `focus is on count`, and at the right a box that lists what happens.
+2. Press Enter. `count` turns violet, and the count stays 0.
+3. Press Enter. The count is 1, and the box lists `count: down`, `count: up` and
+   `count: click`.
+4. Press Escape. Nothing happens.
+5. Press Enter and hold it: `count` is darker. Press the down arrow: `options` is violet, and
+   `count` stays darker. Release Enter: `count` is blue, the box lists its `up` and no
+   `click`, and the count is still 1.
+6. Press Enter. A box with `count two`, `reset` and `close` opens over the menu, `close` violet.
+7. Press the arrows every way. The violet moves among the three alone.
+8. Click `count` with the mouse. The count is 2, and focus stays where it was, the violet gone.
+   Press an arrow: it is back.
+9. Put focus on `reset` and press Enter. A second box asks `reset the count?`, `yes` violet,
+   and the arrows move between `yes` and `no` alone.
+10. Press Escape. The question is gone, `reset` is violet, and the box lists
+    `the question: dismiss`.
+11. Press Escape. The options are gone, and `options` in the menu is violet again.
+12. Put focus on `message` and press Enter. A box saying `cancel dismisses this` opens, all of
+    it violet, and the line says `focus is on the message`. The arrows do nothing.
+13. Press Escape. The box is gone, and `message` is violet.
+14. Open the options again and click `close` with the mouse. They are gone, and focus is on
+    `options`.
+15. Press Enter and hold it, switch to another application with Alt+Tab or Cmd+Tab, release it
+    there and return. The box lists a `cancel` and no `click`.
 16. Close the window. The command ends by itself within a second.
 
 ## Drags

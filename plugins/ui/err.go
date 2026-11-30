@@ -25,6 +25,9 @@ const (
 	// ReportKindScrollAreaWithoutID is an element that scrolls and has no ID, which stays
 	// at its start. It is reported once for each tree.
 	ReportKindScrollAreaWithoutID
+	// ReportKindFocusKeeperWithoutID is an element declared with KeepFocusInside and no ID,
+	// which keeps none. It is reported once for each tree.
+	ReportKindFocusKeeperWithoutID
 )
 
 // Report is a mistake ui found while running and carried past, logged through the

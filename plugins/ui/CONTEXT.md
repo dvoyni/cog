@@ -180,8 +180,12 @@ _Avoid_: Link, next element, which is the one that comes next in the tree
 Where focus moves in a direction, an element whose side faces the focused one's, before those beside or below it.
 _Avoid_: Aligned
 
+**Focus keeper**:
+An element that keeps navigation inside it while it is declared, as a dialog does, and gives focus back once it goes. Of several in a window one is the innermost.
+_Avoid_: Modal, focus trap, scope
+
 **Dismiss**:
-The player asking to close or leave the part of the interface that holds focus inside it.
+The player asking to close or leave the innermost focus keeper.
 _Avoid_: Back, cancel
 
 **Adjust**:

@@ -33,8 +33,12 @@ const gateUndeclaredListID gameID = 300
 // gateGlidedListID is the ID of a scroll area the gate glides, at the right of what is dragged.
 const gateGlidedListID gameID = 301
 
-// gateFocusedID is the ID of what focus moves to from the gate's button.
-const gateFocusedID gameID = 4
+// gateFocusedID is the ID of what focus moves to from the gate's button, and gateDialogID of
+// what keeps it inside, around both.
+const (
+	gateFocusedID gameID = 4
+	gateDialogID  gameID = 5
+)
 
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
@@ -96,12 +100,14 @@ func declareGateScreen(tree tree) {
 	tree.Add(100, tree.Vertical(declarePanel(tree, red, 20, 400), declarePanel(tree, red, 20, 20).ID(gateGlidedListID+1)).
 		ID(gateGlidedListID).ScrollY().Height(20).Right(0).Bottom(40))
 	tree.ScrollIntoView(gateGlidedListID + 1)
-	tree.Add(100,
+	tree.Add(100, tree.Overlay(
 		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
-			Focusable().FocusUp(gateFocusedID),
+			FocusUp(gateFocusedID),
 		declarePanel(tree, red, 40, 20).ID(gateDraggedID).Right(0).Bottom(20).Draggable().Cursor(ui.CursorShapeMove),
 		declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0),
-	)
+		// With no ID it keeps nothing.
+		tree.NewElement().KeepFocusInside(),
+	).ID(gateDialogID).Fill().IgnoreHitTest().KeepFocusInside())
 	tree.Focus(gateButtonID)
 }
 
@@ -117,10 +123,11 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
+	h.ExpectReport(ui.ReportKindFocusKeeperWithoutID)
 	var rect m.Rect
 	var tracker ui.HoverTracker[gameID]
 	var tooltipCount, fallbackCount int
-	var clickCount, dragCount, arrivalCount, interactionCount, focusCount int
+	var clickCount, dragCount, arrivalCount, interactionCount, focusCount, dismissCount int
 	var isTaken bool
 	var scrollPosition, glidedPosition m.Vec2
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute},
@@ -173,6 +180,10 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			tracker.SetFallbackTooltip(fallback, m.Vec2{X: 50, Y: 50})
 			tracker.Update(interactions, time.Millisecond)
 			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
+			_, isDismissed := interactions.Has(gateDialogID, ui.InteractionDismiss, ui.ButtonNone)
+			if interactions.Clicked(gateFocusedID) && isDismissed {
+				dismissCount++
+			}
 			glidedPosition, _, _ = interactions.ScrollPosition(gateGlidedListID)
 			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
 				focusCount++
@@ -189,12 +200,17 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	end := platform.Point(glided.Center())
 	nextEnd := platform.Point(button.Center())
 	update := func() {
-		// Focus moves up, to the panel, with the stick pushed or let go of. Both holds are
+		// Focus moves up, to the panel, which is pressed and what is around it dismissed, with
+		// the stick pushed or let go of. Both holds are
 		// lost with the focus. Then the button is clicked, pressed again and held, and what is
 		// dragged is dragged, every other time onto the button. The other times it is over the
 		// list that glides, which is scrolled by a notch and by points.
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
+		for _, key := range [...]input.Key{input.KeyGamepadSouth, input.KeyGamepadEast} {
+			h.Gamepads().PressButton(slot, key)
+			h.Gamepads().ReleaseButton(slot, key)
+		}
 		push = 1 - push
 		h.Gamepads().MoveAxis(slot, input.GamepadAxisLeftX, push)
 		h.SetFocused(window, false)
@@ -216,6 +232,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	dragCount = 0
 	arrivalCount = 0
 	focusCount = 0
+	dismissCount = 0
 	tooltipCount = 0
 	fallbackCount = 0
 
@@ -223,6 +240,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 
 	if focusCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
+	}
+	if dismissCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates told of the panel clicked and what is around it dismissed, want each of %d", dismissCount, gateMeasuredStepCount+1)
 	}
 	if tooltipCount < gateMeasuredStepCount/2 || fallbackCount < gateMeasuredStepCount/2 {
 		t.Errorf("%d updates declared %d tooltips and %d of a fallback", gateMeasuredStepCount+1, tooltipCount, fallbackCount)

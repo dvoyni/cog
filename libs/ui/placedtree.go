@@ -79,15 +79,40 @@ func (placed *PlacedTree[I, W, M, D, T]) isThere(declared *declaredElement[I, M,
 }
 
 // isFocusable is whether declared, which the tree's last LayOut reached, can have focus:
-// one declared focusable, with an ID, that is there.
+// one declared focusable, with an ID, that is there, in a tree that takes focus.
 func (placed *PlacedTree[I, W, M, D, T]) isFocusable(declared *declaredElement[I, M, D, T]) bool {
-	return declared.isFocusable && declared.id.Present() && placed.isThere(declared)
+	return placed.TakesFocus && declared.isFocusable && declared.id.Present() && placed.isThere(declared)
 }
 
-// isNavigable is whether navigation can move focus onto declared: one that can have it, is
-// not disabled, and shows somewhere, whether or not scrolled out of sight.
-func (placed *PlacedTree[I, W, M, D, T]) isNavigable(declared *declaredElement[I, M, D, T]) bool {
-	return placed.TakesPointer && placed.isFocusable(declared) && !declared.isDisabled()
+// isNavigable is whether navigation can move focus onto declared, keeper being the focus
+// keeper it stays inside, if there is one, which is not inside itself: an element that can
+// have focus, is not disabled, and shows somewhere, whether or not scrolled out of sight.
+func (placed *PlacedTree[I, W, M, D, T]) isNavigable(declared *declaredElement[I, M, D, T], keeper m.Maybe[I]) bool {
+	return placed.TakesPointer && placed.isFocusable(declared) && !declared.isDisabled() && declared.isInside(keeper)
+}
+
+// keepsFocus is whether declared, one of the tree's focusKeepers, keeps its window's focus
+// inside it, as it does where it is there, in a tree that takes focus.
+func (placed *PlacedTree[I, W, M, D, T]) keepsFocus(declared *declaredElement[I, M, D, T]) bool {
+	return placed.TakesFocus && placed.isThere(declared)
+}
+
+// findFirstInside answers what inside declared has focus first: of what navigation can move
+// onto, the first in the order of the tree that is marked FocusFirst, or else the first of
+// all. first is what was found before it, nil where nothing was.
+func (placed *PlacedTree[I, W, M, D, T]) findFirstInside(
+	declared, first *declaredElement[I, M, D, T],
+) *declaredElement[I, M, D, T] {
+	for child := declared.firstChild; child != nil && (first == nil || !first.isFocusedFirst); child = child.nextSibling {
+		if child.hasNoCell {
+			continue
+		}
+		if (first == nil || child.isFocusedFirst) && placed.isNavigable(child, m.Maybe[I]{}) {
+			first = child
+		}
+		first = placed.findFirstInside(child, first)
+	}
+	return first
 }
 
 // findFocusable answers the first element with id that can have focus, nil where there is

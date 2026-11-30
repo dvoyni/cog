@@ -1,20 +1,65 @@
 package ui
 
-import "github.com/dvoyni/cog/libs/m"
+import (
+	"slices"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // SettledFocus is where focus is once trees are laid out, which Interface.SettleFocus finds
 // and Interface.TakeFocus takes. The zero SettledFocus is ready, and one used again keeps
 // its capacity.
 type SettledFocus[I, W comparable] struct {
 	windows []windowFocus[I, W]
+	keepers []focusKeeper[I, W]
 }
 
-// meet has focus be where request asks.
+// settleKeepers brings the focus keepers in step with those of trees, just laid out: focus
+// goes back to where it was before one that went, and to one that appeared, inside which it
+// is then to go. Of several that appeared the later is the innermost, but for one around a
+// keeper that is there already, which comes outside that.
+func (settled *SettledFocus[I, W]) settleKeepers[M, D, T any](trees PlacedTrees[I, W, M, D, T]) {
+	for index := 0; index < len(settled.keepers); {
+		keeper := settled.keepers[index]
+		if _, declared := trees.findKeeper(keeper.window, keeper.id); declared != nil {
+			index++
+			continue
+		}
+		settled.keepers = slices.Delete(settled.keepers, index, index+1)
+		*settled.findFocusOutside(keeper.window, index) = keeper.earlier
+	}
+	for treeIndex := range trees {
+		placed := &trees[treeIndex]
+		for _, declared := range placed.Tree.focusKeepers {
+			id, _ := declared.id.Get()
+			isNew := placed.keepsFocus(declared) && !slices.ContainsFunc(settled.keepers, func(keeper focusKeeper[I, W]) bool {
+				return keeper.window == placed.Window && keeper.id == id
+			})
+			if !isNew {
+				continue
+			}
+			index := slices.IndexFunc(settled.keepers, func(keeper focusKeeper[I, W]) bool {
+				_, inner := trees.findKeeper(keeper.window, keeper.id)
+				return declared.holds(inner)
+			})
+			if index < 0 {
+				index = len(settled.keepers)
+			}
+			outside := settled.findFocusOutside(placed.Window, index)
+			keeper := focusKeeper[I, W]{window: placed.Window, id: id, earlier: *outside}
+			*outside = m.Some(makeFollowedElement(placed, declared))
+			settled.keepers = slices.Insert(settled.keepers, index, keeper)
+		}
+	}
+}
+
+// meet has focus be where request asks or, where that is outside a focus keeper, be there
+// once the keeper goes.
 func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, D, T], request FocusRequest[I, W]) {
 	id, ok := request.ID.Get()
 	if !ok {
-		if focus := findWindowFocus(settled.windows, request.Window); focus != nil {
-			focus.focused = m.Maybe[followedElement[I]]{}
+		if findWindowFocus(settled.windows, request.Window) != nil {
+			*settled.findFocusOutside(request.Window, 0) = m.Maybe[followedElement[I]]{}
 		}
 		return
 	}
@@ -36,17 +81,38 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 	if found == nil {
 		return
 	}
-	focus := findWindowFocus(settled.windows, found.Window)
+	keeperCount := len(settled.keepers)
+	for ; keeperCount > 0; keeperCount-- {
+		keeper := settled.keepers[keeperCount-1]
+		if keeper.window == found.Window && declared.isKeptBy(keeper.id) {
+			break
+		}
+	}
+	*settled.findFocusOutside(found.Window, keeperCount) = m.Some(makeFollowedElement(found, declared))
+}
+
+// findFocusOutside answers what has window's focus outside the keepers from index on: what
+// the window's first of them gives it back to or, where there is none, what has it. It is
+// valid until a keeper or a window is added or removed.
+func (settled *SettledFocus[I, W]) findFocusOutside(window W, index int) *m.Maybe[followedElement[I]] {
+	for ; index < len(settled.keepers); index++ {
+		if keeper := &settled.keepers[index]; keeper.window == window {
+			return &keeper.earlier
+		}
+	}
+	focus := findWindowFocus(settled.windows, window)
 	if focus == nil {
-		settled.windows = append(settled.windows, windowFocus[I, W]{window: found.Window})
+		settled.windows = append(settled.windows, windowFocus[I, W]{window: window})
 		focus = &settled.windows[len(settled.windows)-1]
 	}
-	focus.focused = m.Some(makeFollowedElement(found, declared))
+	return &focus.focused
 }
 
 // FocusRequest is one thing the caller asks of focus, for Interface.SettleFocus.
 type FocusRequest[I, W comparable] struct {
-	// ID is that of the element focus goes to, absent where Window's focus is cleared.
+	// ID is that of the element focus goes to, absent where Window's focus is cleared. While
+	// an element keeps focus inside it, a request for one outside, or for none, says what has
+	// focus once that element goes.
 	ID m.Maybe[I]
 	// Window is the one asked in: of elements with ID in several windows, the one in it
 	// takes focus there.

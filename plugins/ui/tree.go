@@ -90,9 +90,9 @@ func (t Tree[ID]) Spacer() Element[ID] {
 }
 
 // Button declares an element with id that places its children from top to bottom,
-// together in the middle of it and each stretched across it, with no look of its own.
-// It is pressed and clicked as any element with an ID is, and one that cannot be used is
-// State(VisualStateFlagDisabled, 0).
+// together in the middle of it and each stretched across it, and that can have focus, with
+// no look of its own. It is pressed and clicked as any element with an ID is, and one that
+// cannot be used is State(VisualStateFlagDisabled, 0).
 func (t Tree[ID]) Button(id ID, children ...Element[ID]) Element[ID] {
 	return t.declarer.elements.Button(id, children...)
 }
@@ -188,14 +188,15 @@ func (t Tree[ID]) SetCamera(camera canvas.Camera) {
 //
 // An element that the update does not declare, or not as Focusable or with no ID, takes no
 // focus, and neither does one whose window has not opened yet: call it again, as while
-// Interactions.Focused answers none. One of a tree drawn into a texture never takes any,
-// which is reported as ReportKindFocusOnTexture.
+// Interactions.Focused answers none. One outside an element that keeps focus inside takes
+// it once that one goes. One of a tree drawn into a texture never takes any, which is reported
+// as ReportKindFocusOnTexture.
 func (t Tree[ID]) Focus(id ID) { t.requestFocus(m.Some(id)) }
 
 // ClearFocus has nothing have focus in the window the tree is seen in, the main one without
 // SetCamera, once the update is laid out, so that what FocusKeys binds is the game's there
-// again. In a tree drawn into a texture it does nothing, and is reported as
-// ReportKindFocusOnTexture.
+// again; while an element keeps focus inside, nothing has it once that one goes. In a tree
+// drawn into a texture it does nothing, and is reported as ReportKindFocusOnTexture.
 func (t Tree[ID]) ClearFocus() { t.requestFocus(m.Maybe[ID]{}) }
 
 // Measure answers the size element would have as a root on a screen of available's

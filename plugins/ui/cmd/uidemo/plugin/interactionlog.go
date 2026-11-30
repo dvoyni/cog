@@ -22,6 +22,7 @@ var interactionNames = map[ui.InteractionKind]string{
 	ui.InteractionOut:         "out",
 	ui.InteractionFocusIn:     "focus in",
 	ui.InteractionFocusOut:    "focus out",
+	ui.InteractionDismiss:     "dismiss",
 }
 
 // maximumLoggedCount is how many interactions a log keeps.

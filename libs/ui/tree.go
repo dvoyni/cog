@@ -38,6 +38,11 @@ type Tree[I comparable, M, D, T any] struct {
 	// elementsByID holds the first in the tree of those the last LayOut reached that
 	// have an ID, which leads to the others of it.
 	elementsByID map[I]*declaredElement[I, M, D, T]
+	// focusKeepers are those the last LayOut reached that have an ID and keep focus inside
+	// them, in the order of the tree, and hasFocusKeeperWithoutID whether it reached one
+	// that is to keep it and has none.
+	focusKeepers            []*declaredElement[I, M, D, T]
+	hasFocusKeeperWithoutID bool
 	// nextScale is what the next LayOut and Measure go by, zero pixels to a unit
 	// standing for one, and scale what the last LayOut did, which what it found is
 	// answered by and Measure puts back once it has run. screenOrigin is the top
@@ -194,15 +199,15 @@ func (tree *Tree[I, M, D, T]) Spacer() Element[I, M, D, T] {
 }
 
 // Button declares an element with id that places its children from top to bottom,
-// together in the middle of it and each stretched across it. What is pressed and
-// clicked is any element with an ID: a button is a vertical with one, so aligned, and
-// shows what its visual and its children do. One that cannot be used is
-// State(VisualStateFlagDisabled, 0).
+// together in the middle of it and each stretched across it, and that can have focus.
+// What is pressed and clicked is any element with an ID: a button is a focusable vertical
+// with one, so aligned, and shows what its visual and its children do. One that cannot be
+// used is State(VisualStateFlagDisabled, 0).
 //
 // Call it directly: picked into a variable first, as in declare := tree.Button, and
 // then called with children, it allocates for them.
 func (tree *Tree[I, M, D, T]) Button(id I, children ...Element[I, M, D, T]) Element[I, M, D, T] {
-	return tree.declare(LayoutVertical).ID(id).Children(children...).
+	return tree.declare(LayoutVertical).ID(id).Focusable().Children(children...).
 		ChildrenAlignmentX(AlignStretch).ChildrenAlignmentY(AlignCenter)
 }
 
@@ -573,10 +578,14 @@ func (tree *Tree[I, M, D, T]) ScrollPosition(id I) (position, furthest m.Vec2, o
 }
 
 // AppendReports appends to reports the mistakes the last LayOut came across and carried past,
-// each once, and answers it: ErrScrollAreaWithoutID is the one there is.
+// each once, and answers it: ErrScrollAreaWithoutID and ErrFocusKeeperWithoutID are those there
+// are.
 func (tree *Tree[I, M, D, T]) AppendReports(reports []error) []error {
 	if tree.hasScrollAreaWithoutID {
 		reports = append(reports, ErrScrollAreaWithoutID)
+	}
+	if tree.hasFocusKeeperWithoutID {
+		reports = append(reports, ErrFocusKeeperWithoutID)
 	}
 	return reports
 }
@@ -586,6 +595,8 @@ func (tree *Tree[I, M, D, T]) clearDrawn() {
 	tree.hasScrollAreaWithoutID = false
 	tree.drawnElements = tree.drawnElements[:0]
 	clear(tree.elementsByID)
+	tree.focusKeepers = tree.focusKeepers[:0]
+	tree.hasFocusKeeperWithoutID = false
 }
 
 // addDrawn adds declared to the elements LayOut reached, after those it reached
@@ -595,7 +606,11 @@ func (tree *Tree[I, M, D, T]) addDrawn(declared *declaredElement[I, M, D, T]) {
 	tree.drawnElements = append(tree.drawnElements, declared)
 	id, hasID := declared.id.Get()
 	if !hasID {
+		tree.hasFocusKeeperWithoutID = tree.hasFocusKeeperWithoutID || declared.keepsFocusInside
 		return
+	}
+	if declared.keepsFocusInside {
+		tree.focusKeepers = append(tree.focusKeepers, declared)
 	}
 	declared.nextSharingID = nil
 	if first, ok := tree.elementsByID[id]; ok {

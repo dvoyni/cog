@@ -69,6 +69,10 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 			tree.Focus(declarer*100 + gameID(updateCount.Load()%60))
 			// Its width changes, so it is laid out anew while the last is drawn.
 			width := 60 + float32(updateCount.Add(1)%40)
+			// It comes and goes as what keeps focus inside.
+			if int(width)%2 == 0 {
+				list.KeepFocusInside()
+			}
 			list.Children(tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(width))
 			// Its content's length changes, and it is at its end.
 			tree.ScrollTo(2000+declarer, m.Vec2{Y: 1000})

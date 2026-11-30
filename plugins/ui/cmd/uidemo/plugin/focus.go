@@ -111,9 +111,11 @@ func declareFocusCell(tree ui.Tree[ElementID], id ElementID) ui.Element[ElementI
 		StateParams(ui.VisualStateFlagFocused, ui.ColorParams{Color: focusedColor})
 }
 
-// declareFocusButton declares the button with id, for the pointer.
+// declareFocusButton declares the button with id, for the pointer alone: it is none of
+// Tree.Button's, which take focus.
 func declareFocusButton(tree ui.Tree[ElementID], id ElementID) ui.Element[ElementID] {
-	return tree.Button(id, tree.Label(ui.TextParams{Text: focusNames[id]})).Height(40).Padding(8).
+	return tree.Vertical(tree.Label(ui.TextParams{Text: focusNames[id]})).ID(id).Height(40).Padding(8).
+		ChildrenAlignmentY(ui.AlignCenter).
 		Visual(ui.Color(ui.ColorParams{Color: greenColor})).
 		StateParams(ui.VisualStateFlagPressed, ui.ColorParams{Color: pressedColor})
 }

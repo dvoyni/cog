@@ -25,12 +25,14 @@ type declarer[ID comparable] struct {
 	floatingPointPosition bool
 	// outsideEvent is its report of what it declares outside DeclareEvent, unevenCamera
 	// of a camera that keeps no whole pixels, focusOnTexture of focus asked for in it
-	// while it is drawn into a texture and scrollAreaWithoutID of what scrolls with no ID,
-	// each made once so that a mistake made each update allocates nothing.
-	outsideEvent        error
-	unevenCamera        error
-	focusOnTexture      error
-	scrollAreaWithoutID error
+	// while it is drawn into a texture, and scrollAreaWithoutID and focusKeeperWithoutID of
+	// what scrolls and what is to keep focus inside it with no ID, each made once so that a
+	// mistake made each update allocates nothing.
+	outsideEvent         error
+	unevenCamera         error
+	focusOnTexture       error
+	scrollAreaWithoutID  error
+	focusKeeperWithoutID error
 }
 
 // newDeclarer answers the declarer of the tree numbered number, in registration order,
@@ -50,6 +52,10 @@ func newDeclarer[ID comparable](number, elementCount int, floatingPointPosition 
 		scrollAreaWithoutID: Report{
 			Kind: ReportKindScrollAreaWithoutID,
 			Err:  fmt.Errorf("ui: tree %d: %w", number, engine.ErrScrollAreaWithoutID),
+		},
+		focusKeeperWithoutID: Report{
+			Kind: ReportKindFocusKeeperWithoutID,
+			Err:  fmt.Errorf("ui: tree %d: %w", number, engine.ErrFocusKeeperWithoutID),
 		},
 		focusOnTexture: Report{
 			Kind: ReportKindFocusOnTexture,

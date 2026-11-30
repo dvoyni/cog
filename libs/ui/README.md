@@ -75,7 +75,11 @@ and [libs/m](../m).
   asks, and navigation moves it: by direction to the nearest in line, by named neighbours,
   and to the next and the previous in the tree. An action held repeats. A focused element
   that goes passes focus to the nearest, and the focused look hides while the pointer is in
-  use.
+  use. What has focus is pressed by navigation as by the left button, and a click moves focus
+  where something has it.
+- **Dialogs.** An element that keeps focus inside takes it as it appears, navigation stays
+  inside it, it is told when the player dismisses it, and what had focus before has it again
+  once it goes. Several stack.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -105,7 +109,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
-  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `ScrollX` and `ScrollY`.
+  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `KeepFocusInside`,
+  `FocusFirst`, `ScrollX` and `ScrollY`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -134,7 +139,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SetDoubleClickTime` say what makes a drag and a double click.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
   leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
-  **`NavigationAction`** is what moves it. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
+  **`NavigationAction`** is what moves it, presses what has it and dismisses what keeps it
+  inside. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
   `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
   `SetScrollStep`, `SetScrollGlide` and `SetInstantScroll` how far a notch scrolls and how long
   it glides.
@@ -144,8 +150,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   tree laid out by them, and `PlacedTrees.SettleScrollPositions` settles what `Tree.ScrollTo` and
   `Tree.ScrollIntoView` asked for. `Tree.ScrollPosition` answers where one is and how far it can
   go.
-- **`ErrScrollAreaWithoutID`** is what `Tree.AppendReports` answers of an element that scrolls
-  and has no ID.
+- **`ErrScrollAreaWithoutID`** and **`ErrFocusKeeperWithoutID`** are what `Tree.AppendReports`
+  answers of an element that scrolls, and of one that is to keep focus inside it, and has no ID.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
   **`InspectedSizes`**, and a scroll area's **`InspectedScrollArea`**.

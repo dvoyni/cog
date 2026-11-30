@@ -45,8 +45,8 @@ func bindKeysOnOpen(ex *kernel.Executor, in kernel.JobHandle, event platform.Win
 	return event, ex.Schedule(bindKeysTask, kernel.NoArg{}, in).Handle()
 }
 
-// bindKeys has the keyboard play as a gamepad, its arrows as the d-pad and W, A, S and D as
-// the left stick, and has Tab and Backspace, and the shoulder buttons, move focus to the
+// bindKeys has the keyboard play as a gamepad, its arrows as the d-pad, W, A, S and D as the
+// left stick, and Enter and Escape as the buttons that mean yes and no, and has Tab and Backspace, and the shoulder buttons, move focus to the
 // next element and the previous.
 func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
 	keyboard := input.ElevateKeyboardGamepad(keyboardGamepad)
@@ -54,6 +54,8 @@ func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusK
 	keyboard.MapButton(input.KeyDown, input.KeyGamepadDpadDown)
 	keyboard.MapButton(input.KeyLeft, input.KeyGamepadDpadLeft)
 	keyboard.MapButton(input.KeyRight, input.KeyGamepadDpadRight)
+	keyboard.MapButton(input.KeyEnter, input.KeyGamepadSouth)
+	keyboard.MapButton(input.KeyEscape, input.KeyGamepadEast)
 	keyboard.MapStick(input.KeyW, input.LeftStickUp)
 	keyboard.MapStick(input.KeyS, input.LeftStickDown)
 	keyboard.MapStick(input.KeyA, input.LeftStickLeft)

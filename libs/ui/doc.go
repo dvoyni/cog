@@ -151,7 +151,12 @@
 //
 // Each window has one focus, which the caller asks for and a player's navigation moves over
 // the laid-out rectangles, among the elements that are Focusable. Laying out only reads an
-// Interface: where that leaves focus is taken as the trees are exchanged.
+// Interface: where that leaves focus is taken as the trees are exchanged. NavigationPress
+// presses what has focus, as a left button held on it does.
+//
+// KeepFocusInside makes an element a dialog: it takes focus as it appears, keeps navigation
+// inside and gives focus back once it goes, and NavigationDismiss tells InteractionDismiss of
+// it.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
@@ -163,6 +168,6 @@
 //
 //	log.Print(tree.Inspect(nil))
 //
-// So far the pointer hovers, presses, clicks and drags and focus is moved: the rest of the
-// design is not built.
+// So far the pointer hovers, presses, clicks and drags, and focus is moved, pressed and kept
+// inside what keeps it: the rest of the design is not built.
 package ui

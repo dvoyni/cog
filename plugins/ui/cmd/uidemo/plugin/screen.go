@@ -28,6 +28,7 @@ type demoState struct {
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 	focus         focusState
+	dialogs       dialogsState
 	// timePassed is the time from the update before to this one.
 	timePassed time.Duration
 }
@@ -57,6 +58,9 @@ var screens = []screen{
 	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.focus.react(interactions)
+	}},
+	{name: "dialogs", declare: declareDialogs, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.dialogs.react(interactions)
 	}},
 }
 

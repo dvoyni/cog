@@ -90,6 +90,9 @@ type InspectedDeclaration[I comparable, T any] struct {
 	FocusDown  m.Maybe[I]
 	FocusLeft  m.Maybe[I]
 	FocusRight m.Maybe[I]
+
+	KeepFocusInside bool
+	FocusFirst      bool
 }
 
 // inspectedDeclarationFromDeclaredElement answers what declared was declared as.
@@ -155,7 +158,9 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		IsFloating:          declared.isFloating,
 		Draggable:           declared.isDraggable,
 
-		Focusable: declared.isFocusable,
+		Focusable:       declared.isFocusable,
+		KeepFocusInside: declared.keepsFocusInside,
+		FocusFirst:      declared.isFocusedFirst,
 	}
 	if neighbors := declared.focusNeighbors; neighbors != nil {
 		declaration.FocusUp = neighbors[NavigationUp]
@@ -246,6 +251,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addID("FocusDown", declaration.FocusDown)
 	calls.addID("FocusLeft", declaration.FocusLeft)
 	calls.addID("FocusRight", declaration.FocusRight)
+	calls.addFlag("KeepFocusInside", declaration.KeepFocusInside)
+	calls.addFlag("FocusFirst", declaration.FocusFirst)
 	return strings.Join(calls.texts, " ")
 }
 

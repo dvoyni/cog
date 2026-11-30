@@ -846,8 +846,8 @@ func (element Element[I, M, D, T]) Cursor(shape CursorShape) Element[I, M, D, T]
 }
 
 // Focusable lets the element have its window's focus, where it has an ID: navigation moves
-// onto it, unless it is disabled, and FocusRequest puts it there. Without an ID it does
-// nothing.
+// onto it, and a click on it where something has focus, unless it is disabled, and
+// FocusRequest puts it there. Without an ID it does nothing.
 func (element Element[I, M, D, T]) Focusable() Element[I, M, D, T] {
 	element.requireCurrent().isFocusable = true
 	return element
@@ -874,6 +874,35 @@ func (element Element[I, M, D, T]) FocusLeft(id I) Element[I, M, D, T] {
 // FocusRight is FocusUp for right.
 func (element Element[I, M, D, T]) FocusRight(id I) Element[I, M, D, T] {
 	return element.setFocusNeighbor(NavigationRight, id)
+}
+
+// KeepFocusInside has the element keep its window's focus inside it while it is declared, as
+// a dialog does. It needs an ID: one without keeps nothing and is reported, as
+// ErrFocusKeeperWithoutID.
+//
+// As it appears, focus moves to the first element inside it that navigation can move onto, or
+// to the one marked FocusFirst, and where there is none the element counts as focused itself,
+// until there is one. Navigation then moves focus inside it alone, and a click outside it
+// takes none. Once the element goes, what had focus before has it again, nothing included, or
+// what a FocusRequest asked for outside it meanwhile. NavigationDismiss tells
+// InteractionDismiss of it, unless it is disabled.
+//
+// Of two in a window the one that appeared later is the innermost, which focus is kept
+// inside, and of those that appear at once the later in the trees; but one inside another
+// always is, whenever the outer one appeared. It does not keep the pointer inside: what is
+// to block that takes it, as any element under the pointer does.
+func (element Element[I, M, D, T]) KeepFocusInside() Element[I, M, D, T] {
+	element.requireCurrent().keepsFocusInside = true
+	return element
+}
+
+// FocusFirst has the element take focus first of those inside one that keeps focus inside, as
+// that one appears, in place of the first of them. It does nothing for one that navigation
+// cannot move onto, as one that is not focusable or is disabled, and of several marked the
+// first in the tree takes it.
+func (element Element[I, M, D, T]) FocusFirst() Element[I, M, D, T] {
+	element.requireCurrent().isFocusedFirst = true
+	return element
 }
 
 // WithFloating hangs floating on anchor, as a tooltip, a dropdown or a badge

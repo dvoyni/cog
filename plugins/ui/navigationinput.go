@@ -44,6 +44,7 @@ func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, key
 			Window:        key.Window,
 			Action:        action,
 			RepeatsItself: !key.Key.IsGamepadButton(),
+			IsRepeat:      key.Repeat,
 		})
 	}
 	return events

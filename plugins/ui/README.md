@@ -12,9 +12,9 @@ through [canvas](../canvas). The layout engine under it is
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
-the wheel and by the game, focus moves by gamepad, and a drawn frame is inspected. Scrollbars,
-scrolling by a drag or a stick, pressing what has focus and text fields are
-[designed](docs/design.md), not yet built.
+the wheel and by the game, focus moves and is pressed by gamepad, dialogs keep it inside, and
+a drawn frame is inspected. Scrollbars, scrolling by a drag or a stick, adjustable elements and
+text fields are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -52,6 +52,10 @@ scrolling by a drag or a stick, pressing what has focus and text fields are
 - **Focus moved by gamepad.** The d-pad and stick move each window's focus over the
   laid-out rectangles, and repeat while held, with bindings the game may write at any time.
   While nothing has focus the buttons are the game's. A keyboard plays as a gamepad.
+- **Pressed and dismissed by gamepad.** A gamepad's own OK clicks what has focus, told as the
+  left button's click, and its cancel tells the innermost dialog.
+- **Dialogs.** An element that keeps focus inside takes it as it appears, keeps navigation from
+  wandering behind it, gives it back once it goes, and stacks.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -96,7 +100,7 @@ scrolling by a drag or a stick, pressing what has focus and text fields are
 - **`HoverTracker[ID]`** is the game's own, fed `Interactions` and the time passed by
   `Update`. It answers what the pointer has rested on for its `Dwell`, `Hovered`, or, of what
   the game says it is on that is no element, by `SetFallbackTooltip`, `FallbackTooltip`.
-- **`FocusKeys`** is the resource of which keys and buttons move focus, read by
+- **`FocusKeys`** is the resource of which keys and buttons move focus, press and dismiss, read by
   `Keys`, `MoveStick` and `Gamepad`. **`ElevateFocusKeys`** answers its
   **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick` and `SetGamepad`.
   **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick moves focus.

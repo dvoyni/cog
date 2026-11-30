@@ -65,7 +65,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -179,6 +179,58 @@ func TestTheFocusScreenMovesFocusByAKey(t *testing.T) {
 	h.Step()
 	if id, found := h.Focused(window); found {
 		t.Errorf("%d has focus, cleared", id)
+	}
+}
+
+// The IDs are the demo's own, those of the dialogs screen in the order of its constants.
+func TestTheDialogsScreenIsPlayedByKeys(t *testing.T) {
+	h, window := newScreenHarness(t, "dialogs")
+	h.Step()
+	expectFocused := func(doing string, want plugin.ElementID) {
+		t.Helper()
+		h.Step()
+		if id, found := h.Focused(window); !found || id != want {
+			t.Errorf("%s: %d has focus (there is one: %v), want %d", doing, id, found, want)
+		}
+	}
+	tap := func(key input.Key) {
+		h.KeyboardMouse().PressKey(window, key)
+		h.KeyboardMouse().ReleaseKey(window, key)
+	}
+	expectFocused("opened", 1)
+	// The first press only shows focus, and counts nothing.
+	tap(input.KeyEnter)
+	tap(input.KeyDown)
+	expectFocused("moved down", 2)
+	tap(input.KeyEnter)
+	expectFocused("options pressed", 7)
+	tap(input.KeyUp)
+	expectFocused("moved up", 6)
+	tap(input.KeyEnter)
+	expectFocused("reset pressed", 9)
+	tap(input.KeyEscape)
+	expectFocused("the question dismissed", 6)
+	tap(input.KeyEscape)
+	expectFocused("the options dismissed", 2)
+	tap(input.KeyEscape)
+	expectFocused("escape on the menu", 2)
+	tap(input.KeyDown)
+	tap(input.KeyEnter)
+	expectFocused("message pressed", 11)
+	tap(input.KeyEscape)
+	expectFocused("the message dismissed", 3)
+
+	var kinds []ui.InteractionKind
+	for _, told := range slices.Concat(h.Interactions()...) {
+		if told.Kind == ui.InteractionClick || told.Kind == ui.InteractionDismiss {
+			kinds = append(kinds, told.Kind)
+		}
+	}
+	want := []ui.InteractionKind{
+		ui.InteractionClick, ui.InteractionClick, ui.InteractionDismiss, ui.InteractionDismiss, ui.InteractionClick, ui.InteractionDismiss,
+	}
+	if !slices.Equal(kinds, want) {
+		t.Errorf("the clicks and dismissals are %v, want %v", kinds, want)
 	}
 }
 

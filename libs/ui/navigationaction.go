@@ -15,6 +15,11 @@ const (
 	// to the first, and NavigationPrevious the other way.
 	NavigationNext
 	NavigationPrevious
+	// NavigationPress presses the element that has focus, as the left button does, until it
+	// is released.
+	NavigationPress
+	// NavigationDismiss asks for what keeps focus inside it to be closed or left.
+	NavigationDismiss
 )
 
 // focusNeighbors are the IDs of the elements an author named for focus to move to, indexed

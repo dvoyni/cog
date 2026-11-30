@@ -2,9 +2,9 @@
 
 How to use `github.com/dvoyni/cog/plugins/ui`, with examples: declaring a screen,
 the update it is declared in, its layers and cameras, visuals of your own, their looks
-for a state, pressing, tooltips, dragging and focus, scrolling, inspecting a drawn frame,
-and testing a screen. For the reasons behind each choice, see [design.md](design.md); for
-the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
+for a state, pressing, tooltips, dragging, focus and dialogs, scrolling, inspecting a drawn
+frame, and testing a screen. For the reasons behind each choice, see [design.md](design.md);
+for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md) and the
 [canvas guide](../../canvas/docs/README.md). What each call on an element does is in
 [libs/ui](../../../libs/ui/README.md)'s documentation.
@@ -26,6 +26,7 @@ the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Dragging](#dragging)
 - [The cursor](#the-cursor)
 - [Focus](#focus)
+- [Dialogs](#dialogs)
 - [Where an element is](#where-an-element-is)
 - [Scrolling](#scrolling)
 - [Inspections](#inspections)
@@ -490,9 +491,10 @@ func declareParty(tree ui.Tree[GameID], shares []float32, isPoisoned bool) ui.El
 
 ## Pressing and clicking
 
-Any element with an ID is pressed and clicked. `tree.Button` is a vertical with one, whose
-children lie together in its middle, each as wide as it is. It has no look of its own: what
-it shows is its visual's and its children's, pressed and disabled as any element is.
+Any element with an ID is pressed and clicked. `tree.Button` is a vertical with one that can
+have [focus](#focus), whose children lie together in its middle, each as wide as it is. It has
+no look of its own: what it shows is its visual's and its children's, pressed and disabled as
+any element is.
 
 ```go
 const startID GameID = 2
@@ -757,8 +759,9 @@ ui shows, which ui cannot tell from its own.
 
 ## Focus
 
-Each window has one focus, on an element with an ID that declares `Focusable`. Nothing has
-it until the game gives it, and until then the buttons that move it are the game's:
+Each window has one focus, on an element with an ID that declares `Focusable`, as a
+`tree.Button` does by itself. Nothing has it until the game gives it or a [dialog](#dialogs)
+takes it, and until then the buttons that move it are the game's:
 
 ```go
 const (
@@ -773,7 +776,7 @@ func declarePause(tree ui.Tree[GameID], isOpened, isClosed bool) {
 	}
 	menu := tree.Vertical().GapY(4).ChildrenAlignmentX(ui.AlignStretch)
 	for _, id := range []GameID{resumeID, quitID} {
-		menu.Children(tree.Button(id).Focusable().Height(32).
+		menu.Children(tree.Button(id).Height(32).
 			Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(60, 64, 72, 255)})).
 			StateParams(ui.VisualStateFlagFocused, ui.ColorParams{Color: m.NewColorSrgb8(90, 140, 220, 255)}))
 	}
@@ -804,10 +807,19 @@ func canMovePlayer(interactions ui.Interactions[GameID]) bool {
   bound to nothing unless the game binds them.
 - **An element that goes,** or is declared without `Focusable`, passes focus to the nearest.
   A disabled one keeps it, and navigation does not move onto one.
+- **A gamepad's OK presses it,** where that gamepad puts OK, as the left button would: it
+  tells `InteractionDown`, `InteractionUp` and `InteractionClick` by `ButtonLeft`, so
+  `Clicked` covers gamepads, and the element looks pressed while OK is held. It clicks only
+  where the element still has focus as OK is released, and ends with `InteractionCancel` as
+  any hold may. A disabled element is not pressed. Two presses soon after each other end in an
+  `InteractionDoubleClick` too. Each `Position` is the pointer's, wherever it is, so a game
+  that shows something at a click goes by `Rect`.
+- **A click moves focus** onto a focusable element, by any button, but only where something
+  has it already.
 - **The focused look** is the state `VisualStateFlagFocused`. It shows once the player has
   used what moves focus, hides while the pointer moves or is pressed, and the first
-  direction then only shows it, so nothing moves unseen. `Config.AlwaysShowFocus` keeps it
-  showing.
+  direction or OK then only shows it, so nothing moves or is pressed unseen.
+  `Config.AlwaysShowFocus` keeps it showing.
 
 What moves focus is in `ui.FocusKeys`, which a task writes at any time:
 
@@ -821,10 +833,66 @@ func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[ui.FocusKeys
 }
 ```
 
-A gamepad direction held repeats as the `Config` says. A key of the keyboard bound here
+`ui.NavigationPress` is bound to `input.KeyGamepadOK`, and `ui.NavigationDismiss` to
+`input.KeyGamepadCancel`, which each gamepad has where it puts them. They act once for each
+press. A gamepad direction held repeats as the `Config` says. A key of the keyboard bound here
 repeats as the system has it; to have the keyboard play as a gamepad instead, map its keys
 in `input.KeyboardGamepad`. Any gamepad drives the interface, unless `SetGamepad` names one,
 in the window that has the keyboard focus.
+
+## Dialogs
+
+`KeepFocusInside`, on an element with an ID, has it keep its window's focus while it is
+declared. It takes it as it appears and gives it back once it goes, and tells the game when the
+player dismisses it with a gamepad's cancel:
+
+```go
+const (
+	quitDialogID GameID = 7
+	staysID      GameID = 8
+	quitsID      GameID = 9
+)
+
+// QuitState is the game's own.
+type QuitState struct {
+	IsAsking bool
+}
+
+func (s *QuitState) react(interactions ui.Interactions[GameID]) {
+	_, isDismissed := interactions.Has(quitDialogID, ui.InteractionDismiss, ui.ButtonNone)
+	if isDismissed || interactions.Clicked(staysID) {
+		s.IsAsking = false
+	}
+	s.IsAsking = s.IsAsking || interactions.Clicked(quitID)
+}
+
+func (s *QuitState) declare(tree ui.Tree[GameID]) {
+	if !s.IsAsking {
+		return
+	}
+	tree.Add(layerMenu+1, tree.Vertical(
+		tree.Label(ui.TextParams{Text: "Quit the game?"}),
+		tree.Button(quitsID, tree.Label(ui.TextParams{Text: "Quit"})),
+		tree.Button(staysID, tree.Label(ui.TextParams{Text: "Stay"})).FocusFirst(),
+	).ID(quitDialogID).KeepFocusInside().Width(240).Padding(16).AlignX(ui.AlignCenter).AlignY(ui.AlignCenter))
+}
+```
+
+- **As it appears,** focus moves to the first element inside that navigation can move onto, or
+  to the one marked `FocusFirst`. Where there is none, as in a message with no button, the
+  dialog itself counts as focused, and looks so, until there is one.
+- **While it is declared,** navigation stays inside, and a click outside takes no focus. It does
+  not block the pointer: for that, declare something under the dialog that takes it, such as
+  an element with no visual that fills the screen. A `tree.Focus` of something inside moves
+  focus there.
+- **Once it goes,** what had focus before has it again, nothing included, or what a
+  `tree.Focus` of something outside, or a `tree.ClearFocus`, asked for meanwhile. So a menu may
+  go on asking for focus under a dialog.
+- **They stack.** The one that appeared last is the innermost, and of those that appear at
+  once the last in the trees, but one inside another is always further in.
+- **Dismissing** tells `InteractionDismiss` of the innermost one, unless it is disabled, and
+  closes nothing: the game stops declaring it. Where there is none, cancel is the game's. It acts at once, whether or not the focused look shows.
+- One with no ID keeps nothing, and is reported as `ReportKindFocusKeeperWithoutID`.
 
 ## Where an element is
 
@@ -942,6 +1010,7 @@ through `LogErr` once and carried past:
 | `ReportKindCameraUneven` | a camera that is turned, mirrored or stretched |
 | `ReportKindFocusOnTexture` | focus asked for, or cleared, in a tree drawn into a texture |
 | `ReportKindScrollAreaWithoutID` | an element that scrolls and has no ID |
+| `ReportKindFocusKeeperWithoutID` | an element declared with `KeepFocusInside` and no ID |
 
 ## Testing with uitest
 

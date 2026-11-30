@@ -182,10 +182,14 @@ type declaredElement[I comparable, M, D, T any] struct {
 	baseline      m.Maybe[float32]
 	baselineFound bool
 	// isDraggable is whether a button held on the element drags it, and cursor the
-	// pointer's shape over it, where Cursor set one. They lie where the fields around them
-	// leave room, so that the element stays small.
-	isDraggable bool
-	cursor      m.Maybe[CursorShape]
+	// pointer's shape over it, where Cursor set one. keepsFocusInside is whether the element
+	// keeps its window's focus inside it, where it has an ID, and isFocusedFirst whether it
+	// has focus first of what is inside one. They lie where the fields around them leave
+	// room, so that the element stays small.
+	isDraggable      bool
+	keepsFocusInside bool
+	isFocusedFirst   bool
+	cursor           m.Maybe[CursorShape]
 	// scrollAreaIndex is where among its tree's that is what the element scrolls by, where
 	// it does. It is no pointer so that the element stays small.
 	scrollAreaIndex int32
@@ -452,6 +456,23 @@ func (declared *declaredElement[I, M, D, T]) settleVisualStatesAnew() {
 // isDisabled is whether the states declared is in switch it off.
 func (declared *declaredElement[I, M, D, T]) isDisabled() bool {
 	return declared.visualStates&VisualStateFlagDisabled != 0
+}
+
+// isInside is whether declared is inside the focus keeper with the ID keeper, as everything
+// is where that is absent.
+func (declared *declaredElement[I, M, D, T]) isInside(keeper m.Maybe[I]) bool {
+	id, ok := keeper.Get()
+	return !ok || declared.id != keeper && declared.isKeptBy(id)
+}
+
+// isKeptBy is whether declared is the focus keeper with id, or inside it.
+func (declared *declaredElement[I, M, D, T]) isKeptBy(id I) bool {
+	for ; declared != nil; declared = declared.parent {
+		if declared.keepsFocusInside && declared.id == m.Some(id) {
+			return true
+		}
+	}
+	return false
 }
 
 // findTarget answers the pointer's target where declared is the topmost element under

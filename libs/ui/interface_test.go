@@ -50,6 +50,12 @@ func (p *player) release(button ui.PointerButton, x, y float32) {
 	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventRelease, Window: p.window, Position: m.Vec2{X: x, Y: y}, Button: button})
 }
 
+// click presses button at (x, y) and releases it there, in one update.
+func (p *player) click(button ui.PointerButton, x, y float32) {
+	p.press(button, x, y)
+	p.release(button, x, y)
+}
+
 // wheel scrolls by delta notches, the pointer at (x, y).
 func (p *player) wheel(x, y float32, delta m.Vec2) { p.scroll(x, y, delta, true) }
 
