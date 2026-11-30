@@ -92,6 +92,7 @@ type InspectedDeclaration[I comparable, T any] struct {
 	StayOnScreen        bool
 	ScrollX             bool
 	ScrollY             bool
+	DragScroll          bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
 	Draggable  bool
@@ -101,6 +102,9 @@ type InspectedDeclaration[I comparable, T any] struct {
 	FocusDown  m.Maybe[I]
 	FocusLeft  m.Maybe[I]
 	FocusRight m.Maybe[I]
+
+	AdjustableX bool
+	AdjustableY bool
 
 	KeepFocusInside bool
 	FocusFirst      bool
@@ -166,10 +170,13 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		StayOnScreen:        declared.staysOnScreen,
 		ScrollX:             declared.scrollsAlong(axisX),
 		ScrollY:             declared.scrollsAlong(axisY),
+		DragScroll:          declared.scrollsByDrag,
 		IsFloating:          declared.isFloating,
 		Draggable:           declared.isDraggable,
 
 		Focusable:       declared.isFocusable,
+		AdjustableX:     declared.isAdjustableAlong(axisX),
+		AdjustableY:     declared.isAdjustableAlong(axisY),
 		KeepFocusInside: declared.keepsFocusInside,
 		FocusFirst:      declared.isFocusedFirst,
 	}
@@ -271,6 +278,7 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
 	calls.addFlag("ScrollX", declaration.ScrollX)
 	calls.addFlag("ScrollY", declaration.ScrollY)
+	calls.addFlag("DragScroll", declaration.DragScroll)
 	calls.addFlag("WithFloating", declaration.IsFloating)
 	calls.addFlag("Draggable", declaration.Draggable)
 
@@ -279,6 +287,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addID("FocusDown", declaration.FocusDown)
 	calls.addID("FocusLeft", declaration.FocusLeft)
 	calls.addID("FocusRight", declaration.FocusRight)
+	calls.addFlag("AdjustableX", declaration.AdjustableX)
+	calls.addFlag("AdjustableY", declaration.AdjustableY)
 	calls.addFlag("KeepFocusInside", declaration.KeepFocusInside)
 	calls.addFlag("FocusFirst", declaration.FocusFirst)
 	return strings.Join(calls.texts, " ")

@@ -206,6 +206,37 @@ Circle on a PlayStation one.
     there and return. The box lists a `cancel` and no `click`.
 16. Close the window. The command ends by itself within a second.
 
+## Settings
+
+The arrows are the d-pad here, I, J, K and L the right stick, and Page Up and Page Down the
+triggers. A gamepad, where there is one, does the same with its own.
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen settings`. At the left a
+   lighter box shows four blue settings whole, from `music: 8` to `brightness: 5`, each over a
+   bar, and most of a fifth. Under it another box shows the start of a text, and at the right a
+   box lists what happens.
+2. Press Right. `music` turns violet and stays at 8, and after just over half a second a tooltip
+   shows at its right.
+3. Press Right again: `music: 9`, its bar longer, and the box lists a `music: adjust` that ends
+   with `right`. Hold it: the value stays at 10 while the lines go on, ten a second. Press Left:
+   `music: 9`.
+4. Press Down. `effects` is violet, and its tooltip shows at once. Press Down until `speed` is
+   violet: each time the list glides just far enough to show the violet one whole.
+5. Press Down again, and again. `dead zone` is violet and whole, and then the text's box is
+   violet: the grey `rumble` is passed over.
+6. Press Down again and again. The text glides up a little each time, until its last line shows,
+   and then nothing happens, as nothing is below. Press Up until its first line is back, and once
+   more: `dead zone` is violet.
+7. Hold I. The list moves smoothly to its start, and `dead zone` goes out of sight. Hold K: it
+   moves back to its end. Press Page Up: it glides to its start. Press Up: `speed` is violet, and
+   whole.
+8. On a gamepad, push the right stick down a little past half of its way, and then to its end.
+   The list moves slowly, and then fast. Let it go: it stops. Without one, skip this.
+9. Press Up. `contrast` is violet and whole, with its tooltip. Move the pointer onto another
+   setting and leave it there. The violet goes, with that tooltip, and the other's shows. Press
+   Right: `contrast` is violet, with its tooltip, and the other's is gone, though the pointer is
+   on it still. Move the pointer a little there: it is back, and the violet gone.
+10. Close the window. The command ends by itself within a second, having logged no error.
 ## Text fields
 
 Enter is OK here, Tab moves focus on and Escape is cancel. A gamepad, where there is one, does the
@@ -382,6 +413,33 @@ same with its own.
 19. Drag the window's bottom edge up until the list is half as tall, and back. The line below it
     stays whole, its second number growing and falling again, and nothing in the list flickers.
 20. Close the window. The command ends by itself within a second, having logged no error.
+
+## Dragging content
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen coasting`. At the left is a
+   list of blue buttons with a red `draggable` panel after `button 2` and a strip of squares after
+   `button 5`, and under it `at 0.0`. In the middle is a part of a large arrow, and at the right a
+   box that says what the game is told.
+2. Press `button 4` and, holding the button, move the pointer up slowly. `button 4` is lighter
+   at first. After a few points the list follows the pointer, `button 4` staying under it and no
+   longer light, and the box says `button 4: cancel`.
+3. Move it out of the list's top, and to the side. The list follows on. Hold it still for a
+   second and let go. The list stays, and the box tells of nothing more.
+4. Press a button and move the pointer up fast, letting go as it moves. The list goes on, slows
+   down and stops within half a second.
+5. Flick it again and press a button while the list moves. It stops at once, and the box tells of
+   nothing. Press the button again: it is clicked.
+6. Flick it down hard until it moves past its start: it stops dead with `button 1` whole, and the
+   line below says `at 0.0`. Click a button straight away: it is clicked.
+7. Press a button and let go without moving: it is clicked, and the list stays.
+8. Drag the red panel. The list stays, and the box says `draggable: drag start` and `drag`.
+9. Drag the strip sideways: it moves, and the list stays. Drag it up or down: the list moves.
+10. Drag the arrow about. It follows the pointer both ways, and flicked it coasts both ways.
+11. Press the right button on a button and move: the list stays.
+12. Flick the list, and turn the wheel over it as it moves: it stops and glides by the notch.
+13. Run it again with `-screen scrolling`, put the pointer on the list at the left and drag it:
+    nothing moves, as it does not ask for that.
+14. Close the window. The command ends by itself within a second, having logged no error.
 
 ## Inspection
 

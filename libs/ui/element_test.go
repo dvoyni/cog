@@ -135,12 +135,15 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"FocusDown":       func(given element) { given.FocusDown(1) },
 		"FocusLeft":       func(given element) { given.FocusLeft(1) },
 		"FocusRight":      func(given element) { given.FocusRight(1) },
+		"AdjustableX":     func(given element) { given.AdjustableX() },
+		"AdjustableY":     func(given element) { given.AdjustableY() },
 		"KeepFocusInside": func(given element) { given.KeepFocusInside() },
 		"FocusFirst":      func(given element) { given.FocusFirst() },
 		"Columns":         func(given element) { given.Columns(1) },
 		"Rows":            func(given element) { given.Rows(1) },
 		"ScrollX":         func(given element) { given.ScrollX() },
 		"ScrollY":         func(given element) { given.ScrollY() },
+		"DragScroll":      func(given element) { given.DragScroll() },
 	}
 	for _, numberSetters := range []map[string]func(element, float32) element{finiteNumberSetters, maximumSetters} {
 		for name, set := range numberSetters {

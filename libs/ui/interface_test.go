@@ -68,6 +68,11 @@ func (p *player) scroll(x, y float32, delta m.Vec2, inNotches bool) {
 	})
 }
 
+// pushStick scrolls by delta points by navigation.
+func (p *player) pushStick(delta m.Vec2) {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventNavigationScroll, Window: p.window, ScrollDelta: delta})
+}
+
 // pressAndMoveOff presses button at (x, y) and moves over nothing, so that what is pressed is
 // not hovered too.
 func (p *player) pressAndMoveOff(button ui.PointerButton, x, y float32) {

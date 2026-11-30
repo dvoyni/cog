@@ -406,12 +406,21 @@ func (random *randomTree) declareElement(depth int) element {
 		declared.Draggable()
 	}
 	if random.drawChance(4) {
+		declared.DragScroll()
+	}
+	if random.drawChance(4) {
 		shape := ui.CursorShape(random.random.IntN(int(ui.CursorShapeWait) + 1))
 		random.elements[index].cursor = m.Some(shape)
 		declared.Cursor(shape)
 	}
 	if random.drawChance(2) {
 		declared.Focusable()
+	}
+	if random.drawChance(6) {
+		declared.AdjustableX()
+	}
+	if random.drawChance(6) {
+		declared.AdjustableY()
 	}
 	if random.drawChance(6) {
 		declared.KeepFocusInside()

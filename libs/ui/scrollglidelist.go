@@ -6,8 +6,8 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 )
 
-// scrollGlideList are the glides that are on, each a scroll area's along one axis, along which
-// it has no other.
+// scrollGlideList are the glides and coasts that are on, each a scroll area's along one axis,
+// along which it has no other.
 type scrollGlideList[I comparable] []scrollGlide[I]
 
 // find answers the glide of the area with id along an axis, valid as long as its place, nil
@@ -38,9 +38,19 @@ func (glides *scrollGlideList[I]) start(glide scrollGlide[I]) {
 	*glides = append(*glides, glide)
 }
 
-// stop ends the glides of the area with id along axes, where it has got to.
+// stop ends the glides and coasts of the area with id along axes, where they have got to.
 func (glides *scrollGlideList[I]) stop(id I, axes axisFlags) {
 	*glides = slices.DeleteFunc(*glides, func(glide scrollGlide[I]) bool {
 		return glide.id == id && axes&(1<<glide.axis) != 0
 	})
+}
+
+// stopCoasts ends the coasts of the area with id along axes, where they have got to, and answers
+// whether there were any.
+func (glides *scrollGlideList[I]) stopCoasts(id I, axes axisFlags) bool {
+	earlierCount := len(*glides)
+	*glides = slices.DeleteFunc(*glides, func(glide scrollGlide[I]) bool {
+		return glide.isCoast && glide.id == id && axes&(1<<glide.axis) != 0
+	})
+	return len(*glides) < earlierCount
 }

@@ -38,6 +38,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 		})
 		bind := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[ui.FocusKeys]) kernel.NoResult {
 			ui.ElevateFocusKeys(handle).SetKeys(ui.NavigationNext, input.KeyTab)
+			ui.ElevateFocusKeys(handle).SetScrollStick(ui.StickLeft)
 			return kernel.NoResult{}
 		})
 		readTask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
@@ -94,6 +95,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		}
 		if _, found := interactions.Focused(platform.Window{}); found {
 			focusedCount.Add(1)
+		}
+		if _, isInUse := interactions.FocusInUse(); isInUse {
+			t.Error("focus was in use with no input")
 		}
 		for declarer := range gameID(4) {
 			if position, furthest, ok := interactions.ScrollPosition(2000 + declarer); ok && (position != furthest || position.Y < 50) {

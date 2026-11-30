@@ -63,6 +63,18 @@ func (placed *PlacedTree[I, W, M, D, T]) findUnitsPerPoint(axis axis) float32 {
 	return 1 / unitsToPoints.TransformPoint(unit).Distance(unitsToPoints.TransformPoint(m.Vec2{}))
 }
 
+// findMovement answers how far it is between two points of the window along each axis of the
+// screen, in its units.
+func (placed *PlacedTree[I, W, M, D, T]) findMovement(from, to m.Vec2) [2]float32 {
+	movement := placed.PointsToUnits.TransformPoint(to).Sub(placed.PointsToUnits.TransformPoint(from))
+	return [2]float32{movement.X, movement.Y}
+}
+
+// takesPointerOf is whether window's pointer reaches the tree.
+func (placed *PlacedTree[I, W, M, D, T]) takesPointerOf(window W) bool {
+	return placed.TakesPointer && placed.Window == window
+}
+
 // takesFocusOf is whether elements of the tree can have window's focus.
 func (placed *PlacedTree[I, W, M, D, T]) takesFocusOf(window W) bool {
 	return placed.TakesFocus && placed.Window == window

@@ -42,25 +42,29 @@ type Handlers struct {
 	DeliverInspection kernel.Sub[canvas.InspectedEvent]
 }
 
-// FocusKeys is the resource of which keys and gamepad buttons move focus, press what has it
-// and dismiss what keeps it inside, as the interface of its reads alone: ElevateFocusKeys
-// answers its writing side from a write handle, and the next update goes by what the game
-// wrote. They do nothing in a window where nothing has focus, so a game leaves them alone
-// there where Interactions.Focused answers one, but for those of NavigationDismiss, which are
-// the game's unless an element keeps focus inside.
+// FocusKeys is the resource of which keys, gamepad buttons and sticks move focus, press what has
+// it, scroll around it and dismiss what keeps it inside, as the interface of its reads alone:
+// ElevateFocusKeys answers its writing side from a write handle, and the next update goes by
+// what the game wrote. They do nothing in a window where nothing has focus, so a game leaves
+// them alone there where Interactions.Focused answers one, but for those of NavigationDismiss,
+// which are the game's unless an element keeps focus inside.
 //
 // Unless the game writes others, the d-pad and the left stick of any gamepad move focus the
-// way they are pushed, the button that means yes on it presses and the one that means no
-// dismisses, as input.KeyGamepadOK and input.KeyGamepadCancel, and nothing moves focus to the
-// next element or the previous. A keyboard plays as a gamepad through input.KeyboardGamepad,
-// so a key of it needs no binding here.
+// way they are pushed, the right stick scrolls, the button that means yes on it presses and the
+// one that means no dismisses, as input.KeyGamepadOK and input.KeyGamepadCancel, and nothing
+// moves focus to the next element or the previous, or scrolls by a page. A keyboard plays as a
+// gamepad through input.KeyboardGamepad, so a key of it needs no binding here.
 type FocusKeys interface {
 	// Keys answers the keys and buttons bound to action, in the order they were given.
 	Keys(action NavigationAction) iter.Seq[input.Key]
 	// MoveStick answers the stick that moves focus, StickNone where none does. Pushed past
 	// Config.StickThreshold it is held in that direction.
 	MoveStick() Stick
-	// Gamepad answers the one gamepad whose buttons and stick drive the interface, the zero
+	// ScrollStick answers the stick that scrolls what is around focus, StickNone where none
+	// does. Pushed past Config.StickThreshold it scrolls, the faster the further it is pushed,
+	// at its end by Config.StickScrollSpeed.
+	ScrollStick() Stick
+	// Gamepad answers the one gamepad whose buttons and sticks drive the interface, the zero
 	// one where any's do.
 	Gamepad() input.Gamepad
 }
@@ -78,15 +82,18 @@ func ElevateFocusKeys(handle kernel.Write[FocusKeys]) WriteFocusKeys {
 type WriteFocusKeys interface {
 	FocusKeys
 	// SetKeys binds keys to action, in place of those bound to it, none unbinding them.
-	// Each is a single key: there are no chords. A gamepad button held moves focus again as
-	// Config says, and a key of the keyboard as the system repeats it; neither presses or
+	// Each is a single key: there are no chords. A gamepad button held moves focus or scrolls
+	// again as Config says, and a key of the keyboard as the system repeats it; neither presses or
 	// dismisses again until it is pressed anew. A mouse's button and an action that is none
 	// panic.
 	SetKeys(action NavigationAction, keys ...input.Key)
 	// SetMoveStick has stick move focus, StickNone for neither. A Stick that is none of
 	// them panics.
 	SetMoveStick(stick Stick)
-	// SetGamepad has gamepad's buttons and stick alone drive the interface, or any's for the
+	// SetScrollStick has stick scroll what is around focus, StickNone for neither. A Stick
+	// that is none of them panics.
+	SetScrollStick(stick Stick)
+	// SetGamepad has gamepad's buttons and sticks alone drive the interface, or any's for the
 	// zero one. A gamepad that disconnects is plugged back in as another. Keys of the
 	// keyboard drive it all the same.
 	SetGamepad(gamepad input.Gamepad)
@@ -121,6 +128,11 @@ type Interactions[ID comparable] interface {
 	// what dismisses where no element keeps focus inside, and otherwise the game's. The zero
 	// Window is the main one, as for IsPointerTaken.
 	Focused(window platform.Window) (ID, bool)
+	// FocusInUse answers the ID of the element that has focus in the window navigation was used
+	// in last, and whether there is one and no pointer was moved or pressed since, in whichever
+	// window. The focused look then shows on it, and a tooltip is for it, as HoverTracker has
+	// it, rather than for what the pointer is on.
+	FocusInUse() (ID, bool)
 	// Editing answers the ID of the text field edited in window, and whether one is, as the
 	// update's input left it. While one is, what the player types in the window is the
 	// interface's, so a game that reads keys leaves them alone there. The zero Window is the

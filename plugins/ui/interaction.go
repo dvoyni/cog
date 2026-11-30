@@ -24,6 +24,7 @@ const (
 	InteractionFocusIn     = engine.InteractionFocusIn
 	InteractionFocusOut    = engine.InteractionFocusOut
 	InteractionDismiss     = engine.InteractionDismiss
+	InteractionAdjust      = engine.InteractionAdjust
 	InteractionEditStart   = engine.InteractionEditStart
 	InteractionEdit        = engine.InteractionEdit
 	InteractionSubmit      = engine.InteractionSubmit

@@ -13,7 +13,7 @@ type focusKeysWriter struct{ *focusKeys }
 
 // SetKeys binds keys to action, in place of those bound to it.
 func (w focusKeysWriter) SetKeys(action NavigationAction, keys ...input.Key) {
-	if action < NavigationUp || action > NavigationDismiss {
+	if action < NavigationUp || int(action) >= len(w.keys) {
 		panic(fmt.Sprintf("ui: keys were bound to navigation action %d, which is none", action))
 	}
 	for _, key := range keys {
@@ -35,6 +35,14 @@ func (w focusKeysWriter) SetMoveStick(stick Stick) {
 		panic(fmt.Sprintf("ui: stick %d was to move focus, which is none", stick))
 	}
 	w.moveStick = stick
+}
+
+// SetScrollStick has stick scroll around focus.
+func (w focusKeysWriter) SetScrollStick(stick Stick) {
+	if !stick.isValid() {
+		panic(fmt.Sprintf("ui: stick %d was to scroll, which is none", stick))
+	}
+	w.scrollStick = stick
 }
 
 // SetGamepad has gamepad alone drive the interface, or any for the zero one.

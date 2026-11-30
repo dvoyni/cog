@@ -61,6 +61,9 @@ func (i *interactions[ID]) Focused(window platform.Window) (ID, bool) {
 	return i.state.Focused(window)
 }
 
+// FocusInUse answers the ID of the element that has focus, where navigation was used last.
+func (i *interactions[ID]) FocusInUse() (ID, bool) { return i.state.FocusInUse() }
+
 // Editing answers the ID of the text field edited in window, and whether one is.
 func (i *interactions[ID]) Editing(window platform.Window) (ID, bool) {
 	if window == (platform.Window{}) {

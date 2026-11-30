@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
@@ -17,8 +18,11 @@ import (
 // PluginName is ui's plugin name.
 const PluginName kernel.PluginName = "ui"
 
-// defaultStickThreshold is what a Config.StickThreshold of zero stands for.
-const defaultStickThreshold = 0.5
+// The defaults are what a Config's StickThreshold and StickScrollSpeed of zero stand for.
+const (
+	defaultStickThreshold   = 0.5
+	defaultStickScrollSpeed = 800
+)
 
 // Config is ui's part of the kernel's config, under PluginName.
 type Config struct {
@@ -30,7 +34,7 @@ type Config struct {
 	// pixels.
 	FloatingPointPosition bool
 	// DragThreshold is how far the pointer moves from where a button was pressed, in
-	// the window's points, before it drags a draggable element, and how far apart the
+	// the window's points, before it drags a draggable element or content, and how far apart the
 	// presses of a double click may be, zero meaning 4. Below zero it panics.
 	DragThreshold float32
 	// DoubleClickTime is how long after the press of a click the press of another makes
@@ -42,7 +46,11 @@ type Config struct {
 	// ScrollGlide is how long a scroll area glides to where a notch or ScrollIntoView sends
 	// it, zero meaning 100 ms. Below zero it panics.
 	ScrollGlide time.Duration
-	// InstantScroll has a scroll area be at once where it would otherwise glide to.
+	// ScrollCoast is how long content coasts once a drag of it is released, zero meaning 500 ms.
+	// Below zero it panics.
+	ScrollCoast time.Duration
+	// InstantScroll has a scroll area be at once where it would otherwise glide to, and stay
+	// where a drag of its content is released.
 	InstantScroll bool
 	// AlwaysShowFocus keeps the focused look showing, which otherwise hides while the
 	// pointer is in use.
@@ -54,8 +62,12 @@ type Config struct {
 	FocusRepeatDelay    time.Duration
 	FocusRepeatInterval time.Duration
 	// StickThreshold is how far a stick is pushed, 1 being its end, to count as held in a
-	// direction, zero meaning 0.5. Below zero, above 1 and NaN it panics.
+	// direction, and to begin to scroll, zero meaning 0.5. Below zero, above 1 and NaN it
+	// panics.
 	StickThreshold float32
+	// StickScrollSpeed is how far the stick that scrolls does so in a second, pushed to its
+	// end, in the window's points, zero meaning 800. Below zero, infinite and NaN it panics.
+	StickScrollSpeed float32
 	// CaretBlinkTime is how long a text field's caret shows, and then hides, in turn, zero
 	// meaning 530 ms. Below zero it panics.
 	CaretBlinkTime time.Duration
@@ -92,11 +104,15 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	if !(uiConfig.StickThreshold >= 0 && uiConfig.StickThreshold <= 1) {
 		panic(fmt.Sprintf("ui: Config's StickThreshold is %v, not from 0 to 1", uiConfig.StickThreshold))
 	}
+	if !(uiConfig.StickScrollSpeed >= 0 && uiConfig.StickScrollSpeed <= math.MaxFloat32) {
+		panic(fmt.Sprintf("ui: Config's StickScrollSpeed is %v, not a finite number from 0 up", uiConfig.StickScrollSpeed))
+	}
 	installed := &interactions[ID]{}
 	installed.state.SetDragThreshold(uiConfig.DragThreshold)
 	installed.state.SetDoubleClickTime(uiConfig.DoubleClickTime)
 	installed.state.SetScrollStep(uiConfig.ScrollStep)
 	installed.state.SetScrollGlide(uiConfig.ScrollGlide)
+	installed.state.SetScrollCoast(uiConfig.ScrollCoast)
 	installed.state.SetInstantScroll(uiConfig.InstantScroll)
 	installed.state.SetAlwaysShowFocus(uiConfig.AlwaysShowFocus)
 	installed.state.SetFocusRepeatDelay(uiConfig.FocusRepeatDelay)
@@ -112,7 +128,10 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource[Interactions[ID]](installed)
 	configurator.InitResource(&inspectionState[ID]{request: request})
 	configurator.InitResource[FocusKeys](newFocusKeys())
-	configurator.InitResource(&inputQueue{navigation: navigationInput{stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold)}})
+	configurator.InitResource(&inputQueue{navigation: navigationInput{
+		stickThreshold: cmp.Or(uiConfig.StickThreshold, defaultStickThreshold),
+		scrollSpeed:    cmp.Or(uiConfig.StickScrollSpeed, defaultStickScrollSpeed),
+	}})
 	configurator.InitResource(&cursorShower{})
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask6(applyInput[ID])

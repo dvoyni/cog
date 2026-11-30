@@ -328,6 +328,32 @@ func TestAPressElsewhereEndsEditing(t *testing.T) {
 	}
 }
 
+// It ends the editing of another field all the same.
+func TestAPressThatStopsACoastEditsNoField(t *testing.T) {
+	player := newWheelPlayer(t, func(tree *tree) {
+		tree.Add(0,
+			tree.Vertical(declareField(tree, 1, "a"), declareBox(tree, 2, 20, 2000)).ID(listID).ScrollY().DragScroll().Width(100).Height(100),
+			declareField(tree, 3, "").Left(200),
+		)
+	})
+	player.press(ui.ButtonLeft, 205, 5)
+	player.release(ui.ButtonLeft, 500, 500)
+	player.update(0)
+	player.expectEditing(3)
+	player.drag(5, 85, m.Vec2{Y: -10})
+	player.expectEditing(0)
+	player.release(ui.ButtonLeft, 5, 75)
+	player.update(0)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(0)
+	player.expectEditing(0)
+	player.release(ui.ButtonLeft, 5, 5)
+	player.update(0)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(0)
+	player.expectEditing(1)
+}
+
 func TestAPressInAnotherWindowLeavesAFieldEdited(t *testing.T) {
 	typist := newFieldTypist(t, "a")
 	typist.press(ui.ButtonLeft, 5, 5)

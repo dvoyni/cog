@@ -71,7 +71,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "textfields", "scrolling", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "scrolling", "coasting", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -159,6 +159,45 @@ func TestTheScrollingScreensPageTakesTheWheelOfTheListInIt(t *testing.T) {
 	expectMoved(nestedID, 0.5, pageID)
 	expectMoved(pageStripID, 100, pageID)
 	expectMoved(pageStripID, 1)
+}
+
+// Each coasts on once dragged, and a press then stops it. The draggable panel and the strip
+// keep theirs from the list they are in.
+func TestTheCoastingScreensContentIsDragged(t *testing.T) {
+	const listID, stripID, pictureID, draggedID, buttonID = 1, 2, 3, 4, 5
+	for _, test := range []struct {
+		id       plugin.ElementID
+		movement platform.Point
+		// moved is the area that is, zero for none.
+		moved plugin.ElementID
+	}{
+		{draggedID, platform.Point{Y: -10}, 0},
+		{stripID, platform.Point{X: -10}, stripID},
+		{pictureID, platform.Point{X: -10, Y: -10}, pictureID},
+		{buttonID, platform.Point{Y: -10}, listID},
+	} {
+		h, window := newScreenHarness(t, "coasting")
+		h.Step()
+		h.Drag(test.id, test.movement)
+		h.Step()
+		h.Drop()
+		h.Step()
+		dragged := findScrollPositions(h)
+		h.Step()
+		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+		h.Step()
+		stopped := findScrollPositions(h)
+		stepGlide(h)
+		for id, position := range findScrollPositions(h) {
+			if isMoved := position != (m.Vec2{}); isMoved != (id == test.moved) {
+				t.Errorf("a drag of %d moved %d to %v", test.id, id, position)
+			}
+			if id == test.moved && (stopped[id] == dragged[id] || position != stopped[id]) {
+				t.Errorf("%d was dragged to %v, stopped at %v and is at %v", id, dragged[id], stopped[id], position)
+			}
+		}
+	}
 }
 
 // The button that focuses a cell is clicked, and the keyboard's arrow moves focus on.
@@ -273,6 +312,56 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 	h.Step()
 	if id, isEditing := h.Editing(window); isEditing {
 		t.Errorf("%d is edited after escape", id)
+	}
+}
+
+// The IDs are the demo's own: the settings' from 1 up, the last disabled, 100 the list they are
+// in and 101 the credits under it. The keys play as a gamepad.
+func TestTheSettingsScreenIsPlayedByKeys(t *testing.T) {
+	h, window := newScreenHarness(t, "settings")
+	h.Step()
+	tap := func(keys ...input.Key) {
+		for _, key := range keys {
+			tapKey(h, window, key)
+		}
+		stepGlide(h)
+	}
+	expect := func(doing string, focused plugin.ElementID, shown string) {
+		t.Helper()
+		if id, _ := h.Focused(window); id != focused {
+			t.Errorf("%s: %d has focus, want %d", doing, id, focused)
+		}
+		if texts := findShownTexts(h); !slices.Contains(texts, shown) {
+			t.Errorf("%s: the texts are %q, want %q among them", doing, texts, shown)
+		}
+	}
+	// The first press only shows focus.
+	tap(input.KeyRight, input.KeyRight, input.KeyRight, input.KeyRight)
+	expect("adjusted to its end", 1, "music: 10")
+	tap(input.KeyLeft)
+	expect("adjusted back", 1, "music: 9")
+	for range 40 {
+		h.Step()
+	}
+	expect("resting on it", 1, "How loud the music is.")
+	tap(input.KeyDown, input.KeyDown)
+	expect("moved down", 3, "How loud those who speak are.")
+	tap(input.KeyPageDown)
+	expect("paged down", 3, "dead zone: 2")
+	if list := findScrollPositions(h)[100]; list.Y < 100 {
+		t.Errorf("paged down, the list is at %v", list)
+	}
+	tap(input.KeyDown, input.KeyDown, input.KeyDown, input.KeyDown)
+	expect("moved to the last enabled", 7, "dead zone: 2")
+	tap(input.KeyDown, input.KeyDown)
+	expect("moved to the credits and down there", 101, "dead zone: 2")
+	if credits := findScrollPositions(h)[101]; credits.Y != 60 {
+		t.Errorf("the credits are at %v, want a step down", credits)
+	}
+	h.KeyboardMouse().PressKey(window, input.KeyI)
+	stepGlide(h)
+	if credits := findScrollPositions(h)[101]; credits.Y != 0 {
+		t.Errorf("with the stick pushed up the credits are at %v", credits)
 	}
 }
 

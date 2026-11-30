@@ -28,11 +28,13 @@ type demoState struct {
 	hovers    hoversState
 	tooltips  tooltipsState
 	scrolling scrollingState
+	coasting  coastingState
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
 	focus         focusState
 	dialogs       dialogsState
 	textFields    textFieldsState
+	settings      settingsState
 	// timePassed is the time from the update before to this one.
 	timePassed time.Duration
 }
@@ -59,6 +61,9 @@ var screens = []screen{
 	{name: "scrolling", declare: declareScrolling, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.scrolling.react(interactions)
 	}},
+	{name: "coasting", declare: declareCoasting, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.coasting.react(interactions)
+	}},
 	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.focus.react(interactions)
@@ -68,6 +73,9 @@ var screens = []screen{
 	}},
 	{name: "textfields", declare: declareTextFields, takesText: true, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.textFields.react(interactions)
+	}},
+	{name: "settings", declare: declareSettings, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.settings.react(interactions, state.timePassed)
 	}},
 }
 

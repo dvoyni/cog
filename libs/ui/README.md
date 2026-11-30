@@ -60,6 +60,10 @@ and [libs/m](../m).
 - **Scrolled by the wheel and a touchpad,** from the topmost element under the pointer upwards
   to the first area that has somewhere to go that way. Notches glide, and so does what
   `ScrollIntoView` shows.
+- **Content dragged and coasting,** where `DragScroll` asks for it, as on a touch screen: the left
+  button drags the innermost area that can still move that way, from a button in it too, and the
+  content released as it moves slows down to a stop, or is stopped by a press that does nothing
+  else.
 - **Pressed and clicked by your IDs.** An `Interface` takes what the player did, as plain
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
@@ -76,7 +80,11 @@ and [libs/m](../m).
   and to the next and the previous in the tree. An action held repeats. A focused element
   that goes passes focus to the nearest, and the focused look hides while the pointer is in
   use. What has focus is pressed by navigation as by the left button, and a click moves focus
-  where something has it.
+  where something has it. What focus moves onto is brought into view.
+- **Adjusted by navigation.** An adjustable element that has focus is told of the directions
+  along its axes, which then move focus nowhere, as a slider's do.
+- **Scrolled by navigation.** A stick and the page actions scroll the area around focus, and
+  the directions a focused area with nothing inside that focus could move onto.
 - **Dialogs.** An element that keeps focus inside takes it as it appears, navigation stays
   inside it, it is told when the player dismisses it, and what had focus before has it again
   once it goes. Several stack.
@@ -113,8 +121,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Caret`, `IgnoreVisualSize`,
   `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
-  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `KeepFocusInside`,
-  `FocusFirst`, `ScrollX` and `ScrollY`.
+  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
+  `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX`, `ScrollY` and `DragScroll`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -143,14 +151,15 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   **`CursorShape`**. `IsPointerTaken` answers whether the interface has a pointer. `SetDragThreshold` and
   `SetDoubleClickTime` say what makes a drag and a double click.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
-  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
-  **`NavigationAction`** is what moves it, presses what has it and dismisses what keeps it
-  inside. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
-  `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
-  `SetScrollStep`, `SetScrollGlide` and `SetInstantScroll` how far a notch scrolls and how long
-  it glides. `SettleTextFields` finds how the text fields edited show it in trees just laid out,
-  `Editing` answers which is, **`EditingAction`** is what a key does in one, and
-  `SetCaretBlinkTime` and `SetSteadyCaret` say how its caret blinks.
+  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, `FocusInUse`
+  what has it where navigation was used after the pointer, and **`NavigationAction`** is what
+  moves it, adjusts, presses and scrolls what has it and dismisses what keeps it inside.
+  `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
+  `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
+  scrolls, and how long it glides and content that was dragged coasts.
+  `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
+  answers which is, **`EditingAction`** is what a key does in one, and `SetCaretBlinkTime` and
+  `SetSteadyCaret` say how its caret blinks.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
   between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a

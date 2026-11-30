@@ -54,7 +54,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return fmt.Errorf("uidemo: no screen is named %q: there are %v", demoConfig.Screen, listScreenNames())
 	}
 	configurator.InitResource(&shown)
-	configurator.InitResource(&demoState{drags: makeDragsState(), tooltips: makeTooltipsState(), textFields: makeTextFieldsState()})
+	configurator.InitResource(&demoState{drags: makeDragsState(), tooltips: makeTooltipsState(), settings: makeSettingsState(), textFields: makeTextFieldsState()})
 	shaders, err := makeShaderFS()
 	if err != nil {
 		return err

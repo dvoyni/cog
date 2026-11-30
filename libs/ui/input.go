@@ -48,6 +48,9 @@ const (
 	// InputEventScroll is a wheel's or a touchpad's scroll by ScrollDelta, the pointer at
 	// Position.
 	InputEventScroll
+	// InputEventNavigationScroll is a scroll of what is around the window's focus by
+	// ScrollDelta, in the window's points, as a stick's is.
+	InputEventNavigationScroll
 	// InputEventKeyPress is a press of the keyboard's Key, which does EditingAction in a text
 	// field, and InputEventKeyRelease its release. A press that comes again while the key is
 	// held, as the system has it, IsRepeat.

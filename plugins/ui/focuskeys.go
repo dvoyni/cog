@@ -11,15 +11,16 @@ import (
 // the writes to.
 type focusKeys struct {
 	// keys are those bound to each action, indexed by it.
-	keys      [NavigationDismiss + 1][]input.Key
-	moveStick Stick
-	gamepad   input.Gamepad
+	keys        [NavigationPageDown + 1][]input.Key
+	moveStick   Stick
+	scrollStick Stick
+	gamepad     input.Gamepad
 }
 
 // newFocusKeys answers the bindings there are unless the game writes others.
 func newFocusKeys() *focusKeys {
 	return &focusKeys{
-		keys: [...][]input.Key{
+		keys: [NavigationPageDown + 1][]input.Key{
 			NavigationUp:      {input.KeyGamepadDpadUp},
 			NavigationDown:    {input.KeyGamepadDpadDown},
 			NavigationLeft:    {input.KeyGamepadDpadLeft},
@@ -27,7 +28,8 @@ func newFocusKeys() *focusKeys {
 			NavigationPress:   {input.KeyGamepadOK},
 			NavigationDismiss: {input.KeyGamepadCancel},
 		},
-		moveStick: StickLeft,
+		moveStick:   StickLeft,
+		scrollStick: StickRight,
 	}
 }
 
@@ -41,6 +43,9 @@ func (k *focusKeys) Keys(action NavigationAction) iter.Seq[input.Key] {
 
 // MoveStick answers the stick that moves focus.
 func (k *focusKeys) MoveStick() Stick { return k.moveStick }
+
+// ScrollStick answers the stick that scrolls around focus.
+func (k *focusKeys) ScrollStick() Stick { return k.scrollStick }
 
 // Gamepad answers the one gamepad that drives the interface, zero for any.
 func (k *focusKeys) Gamepad() input.Gamepad { return k.gamepad }

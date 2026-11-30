@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -27,27 +28,64 @@ const trackedPanelCount gameID = 5
 // sceneID is the ID of a trackedScreen's scene.
 const sceneID gameID = 20
 
-// trackedScreen is a screen of a row of panels that touch each other and, apart from them, a
-// scene, whose tracker is told of every update.
-type trackedScreen struct {
-	*uitest.Harness[gameID]
+// hoverTracking is a tracker that is told of every update.
+type hoverTracking struct {
 	t       *testing.T
-	window  platform.Window
 	tracker ui.HoverTracker[gameID]
 	// fallback and fallbackPosition are what the tracker is given before each update.
 	fallback         string
 	fallbackPosition m.Vec2
 }
 
+// makePlugin answers the plugin that tells the tracker.
+func (h *hoverTracking) makePlugin() kernel.Plugin {
+	return makeReadingPlugin(func(interactions interactions) {
+		h.tracker.SetFallbackTooltip(h.fallback, h.fallbackPosition)
+		h.tracker.Update(interactions, trackedUpdateTime)
+	})
+}
+
+// expectHovered fails the test unless the elements hovered are those with the IDs want.
+func (h *hoverTracking) expectHovered(situation string, want ...gameID) {
+	h.t.Helper()
+	var hovered []gameID
+	for id := range sceneID + 1 {
+		if h.tracker.Hovered(id) {
+			hovered = append(hovered, id)
+		}
+	}
+	if !slices.Equal(hovered, want) {
+		h.t.Errorf("%s: %v are hovered, want %v", situation, hovered, want)
+	}
+}
+
+// expectFallback fails the test unless the fallback's tooltip shown is want, where it was
+// set last, or none for an empty want.
+func (h *hoverTracking) expectFallback(situation, want string) {
+	h.t.Helper()
+	wantPosition := h.fallbackPosition
+	if want == "" {
+		wantPosition = m.Vec2{}
+	}
+	if text, position := h.tracker.FallbackTooltip(); text != want || position != wantPosition {
+		h.t.Errorf("%s: the fallback's tooltip is %q at %v, want %q at %v", situation, text, position, want, wantPosition)
+	}
+}
+
+// trackedScreen is a screen of a row of panels that touch each other and, apart from them, a
+// scene, with a tracker.
+type trackedScreen struct {
+	*uitest.Harness[gameID]
+	hoverTracking
+	window platform.Window
+}
+
 // newTrackedScreen answers a trackedScreen laid out, the pointer on nothing and its tracker's
 // dwell set.
 func newTrackedScreen(t *testing.T, dwell time.Duration) *trackedScreen {
 	t.Helper()
-	s := &trackedScreen{t: t, tracker: ui.HoverTracker[gameID]{Dwell: dwell}}
-	s.Harness, s.window = newWindowHarness(t, makeReadingPlugin(func(interactions interactions) {
-		s.tracker.SetFallbackTooltip(s.fallback, s.fallbackPosition)
-		s.tracker.Update(interactions, trackedUpdateTime)
-	}))
+	s := &trackedScreen{hoverTracking: hoverTracking{t: t, tracker: ui.HoverTracker[gameID]{Dwell: dwell}}}
+	s.Harness, s.window = newWindowHarness(t, s.makePlugin())
 	s.Declare(func(tree tree) {
 		row := tree.Horizontal()
 		for id := range trackedPanelCount {
@@ -78,33 +116,6 @@ func (s *trackedScreen) stay(updateCount int) {
 	s.t.Helper()
 	for range updateCount {
 		s.Step()
-	}
-}
-
-// expectHovered fails the test unless the elements hovered are those with the IDs want.
-func (s *trackedScreen) expectHovered(situation string, want ...gameID) {
-	s.t.Helper()
-	var hovered []gameID
-	for id := range sceneID + 1 {
-		if s.tracker.Hovered(id) {
-			hovered = append(hovered, id)
-		}
-	}
-	if !slices.Equal(hovered, want) {
-		s.t.Errorf("%s: %v are hovered, want %v", situation, hovered, want)
-	}
-}
-
-// expectFallback fails the test unless the fallback's tooltip shown is want, where it was
-// set last, or none for an empty want.
-func (s *trackedScreen) expectFallback(situation, want string) {
-	s.t.Helper()
-	wantPosition := s.fallbackPosition
-	if want == "" {
-		wantPosition = m.Vec2{}
-	}
-	if text, position := s.tracker.FallbackTooltip(); text != want || position != wantPosition {
-		s.t.Errorf("%s: the fallback's tooltip is %q at %v, want %q at %v", situation, text, position, want, wantPosition)
 	}
 }
 
@@ -278,10 +289,15 @@ func TestAFallbacksDwellCountsOnlyWhileItsPositionStays(t *testing.T) {
 	s.expectFallback("once it is", "pikeman")
 }
 
+// unusedFocus are interactions of focus not in use.
+type unusedFocus struct{ ui.Interactions[string] }
+
+func (unusedFocus) FocusInUse() (string, bool) { return "", false }
+
 func TestAFallbackIsNotTheElementItsTextNames(t *testing.T) {
 	var tracker ui.HoverTracker[string]
 	tracker.SetFallbackTooltip("button", m.Vec2{})
-	tracker.Update(nil, 0)
+	tracker.Update(unusedFocus{}, 0)
 
 	text, _ := tracker.FallbackTooltip()
 	if isHovered := tracker.Hovered("button"); text != "button" || isHovered {
@@ -289,27 +305,114 @@ func TestAFallbackIsNotTheElementItsTextNames(t *testing.T) {
 	}
 }
 
-// What has focus is another element than the one the pointer is on.
-func TestATrackerCountsOnThePointersElementWhileTheFocusedLookDoesNotShow(t *testing.T) {
-	const focusedID, pointedID gameID = 1, 3
-	tracker := ui.HoverTracker[gameID]{Dwell: trackedDwell}
-	n := newNavigator(t, nil, makeReadingPlugin(func(interactions interactions) {
-		tracker.Update(interactions, trackedUpdateTime)
-	}))
-	// The look shows, and the pointer hides it.
-	n.tap(n.slot, input.KeyGamepadDpadRight)
-	n.stepAndExpect(focusedID)
-	n.Hover(pointedID)
-	for range trackedDwellUpdateCount + 1 {
-		n.stepAndExpect(focusedID)
-	}
+// trackedNavigator is a navigator with a tracker.
+type trackedNavigator struct {
+	*navigator
+	hoverTracking
+}
 
+// newTrackedNavigator answers a trackedNavigator whose tracker's dwell is set.
+func newTrackedNavigator(t *testing.T, uiConfig *ui.Config) *trackedNavigator {
+	t.Helper()
+	n := &trackedNavigator{hoverTracking: hoverTracking{t: t, tracker: ui.HoverTracker[gameID]{Dwell: trackedDwell}}}
+	n.navigator = newNavigator(t, uiConfig, n.makePlugin())
+	return n
+}
+
+// tapRight taps the d-pad's right, and an update passes.
+func (n *trackedNavigator) tapRight() {
+	n.tap(n.slot, input.KeyGamepadDpadRight)
+	n.Step()
+}
+
+// stay has updateCount updates pass.
+func (n *trackedNavigator) stay(updateCount int) {
+	for range updateCount {
+		n.Step()
+	}
+}
+
+// What has focus is another element than the one the pointer is on, all along.
+func TestATrackerCountsOnWhatHasFocusWhileItsLookShowsAndOnThePointersElementOtherwise(t *testing.T) {
+	const pointedID gameID = 6
+	n := newTrackedNavigator(t, nil)
+	n.Hover(pointedID)
+	n.stay(trackedDwellUpdateCount)
+	n.expectHovered("before the dwell is over")
+	n.stay(1)
+	n.expectHovered("on the pointer's", pointedID)
+
+	// The first press only shows the look. Straight from one to the other, the other shows at
+	// once.
+	n.tapRight()
+	n.expectFocused(1)
+	n.expectHovered("as the look shows", 1)
+	n.stay(3)
+	n.expectHovered("the pointer staying", 1)
+	n.tapRight()
+	n.expectHovered("as focus moves", 2)
+
+	n.KeyboardMouse().MovePointer(n.window, platform.Point{X: 10*float32(pointedID) - 4, Y: 5})
+	n.Step()
+	n.expectHovered("as the pointer moves on its element", pointedID)
 	if shown := n.findShown(); len(shown) != 0 {
-		t.Fatalf("focus shows on %v, want it hidden", shown)
+		t.Errorf("focus shows on %v, want it hidden", shown)
 	}
-	if !tracker.Hovered(pointedID) || tracker.Hovered(focusedID) {
-		t.Errorf("the pointer's element is hovered: %v, and the focused one: %v", tracker.Hovered(pointedID), tracker.Hovered(focusedID))
+}
+
+// Though the look always shows.
+func TestWhereTheLookAlwaysShowsATrackerCountsOnWhicheverWasUsedLast(t *testing.T) {
+	const pointedID gameID = 6
+	n := newTrackedNavigator(t, &ui.Config{AlwaysShowFocus: true})
+	n.stay(2 * trackedDwellUpdateCount)
+	n.expectHovered("with neither used")
+	n.Hover(pointedID)
+	n.stay(trackedDwellUpdateCount + 1)
+	n.expectHovered("with the pointer used", pointedID)
+	n.tapRight()
+	n.expectHovered("with navigation used", 2)
+	n.Hover(pointedID + 1)
+	n.Step()
+	n.expectHovered("with the pointer used again", pointedID+1)
+}
+
+func TestATrackerWaitsOutItsDwellOnWhatHasFocus(t *testing.T) {
+	n := newTrackedNavigator(t, &ui.Config{AlwaysShowFocus: true})
+	for range 4 {
+		n.tapRight()
+		n.stay(1)
+		n.expectHovered("in a sweep")
 	}
+	n.stay(trackedDwellUpdateCount - 2)
+	n.expectHovered("before the dwell is over")
+	n.stay(1)
+	n.expectHovered("once it is", 5)
+
+	// Nothing focused is nothing rested on.
+	n.focusing = append(n.focusing, func(tree tree) { tree.ClearFocus() })
+	n.stay(2)
+	n.expectHovered("once nothing has focus")
+}
+
+// A fallback is the pointer's, which is left on it.
+func TestWhatHasFocusGoesBeforeAFallbackWhileItsLookShows(t *testing.T) {
+	n := newTrackedNavigator(t, nil)
+	n.fallback = "pikeman"
+	n.KeyboardMouse().MovePointer(n.window, platform.Point{X: 100, Y: 100})
+	n.stay(trackedDwellUpdateCount + 1)
+	n.expectFallback("with the look hidden", n.fallback)
+
+	n.tapRight()
+	n.stay(trackedDwellUpdateCount - 1)
+	n.expectHovered("before the dwell is over again")
+	n.stay(1)
+	n.expectHovered("once it is", 1)
+	n.expectFallback("once the dwell is over", "")
+
+	n.KeyboardMouse().MovePointer(n.window, platform.Point{X: 101, Y: 100})
+	n.stay(trackedDwellUpdateCount + 1)
+	n.expectHovered("once the pointer moves")
+	n.expectFallback("once the pointer moves", n.fallback)
 }
 
 // An anchor beside a panel, in a box as large as both, has its tooltip lie over the panel
