@@ -27,15 +27,10 @@ const (
 // and answers the picture.
 func captureFontDrawing(t *testing.T, name string, set font.SetDescriptor, language string, record func(list canvas.CommandList)) windowPicture {
 	t.Helper()
-	var picture windowPicture
-	t.Run(name, func(t *testing.T) {
+	return captureInSubtest(t, name, func(t *testing.T) windowPicture {
 		config := &canvas.Config{DefaultFontSet: set, Language: language}
-		picture = captureHarnessDrawing(t, canvastest.NewHarness(t), config, record, &fileMounter{files: os.DirFS("testdata/fonts")})
+		return captureHarnessDrawing(t, canvastest.NewHarness(t), config, record, &fileMounter{files: os.DirFS("testdata/fonts")})
 	})
-	if picture.picture == nil {
-		t.FailNow()
-	}
-	return picture
 }
 
 // countDifferingPixels answers how many pixels of a within bounds differ

@@ -156,6 +156,22 @@ func captureHarnessDrawing(t *testing.T, h *canvastest.Harness, config *canvas.C
 	return windowPicture{}
 }
 
+// captureInSubtest answers the picture capture draws in a subtest of t named
+// name, whose kernel quits before another starts. It fails t when the subtest
+// fails, and skips t when the subtest drew no picture and did not fail, as
+// under -short, which skips every capture.
+func captureInSubtest(t *testing.T, name string, capture func(t *testing.T) windowPicture) windowPicture {
+	t.Helper()
+	var picture windowPicture
+	if !t.Run(name, func(t *testing.T) { picture = capture(t) }) {
+		t.FailNow()
+	}
+	if picture.picture == nil {
+		t.Skipf("the subtest %q drew no picture", name)
+	}
+	return picture
+}
+
 // pixel answers the pixel holding point, a point of the world, whose origin
 // the default camera centres in the window.
 func (p windowPicture) pixel(point m.Vec2) image.Point {
