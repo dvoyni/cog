@@ -20,6 +20,7 @@ const (
 	pictureAreaID
 	pageAreaID
 	nestedAreaID
+	pageStripAreaID
 )
 
 // Two of the areas hold rows, whose IDs are these and the rows' numbers.
@@ -94,9 +95,10 @@ func (s *scrollingState) react(interactions ui.Interactions[ElementID]) {
 	s.position, s.furthest, _ = interactions.ScrollPosition(listAreaID)
 }
 
-// declareScrolling declares a screen of scroll areas, moved by the buttons at its left: a list
-// between a header and a footer it gives its room to, a strip of panels that scrolls
-// sideways, a text, a picture that scrolls both ways, and a page with a list in it.
+// declareScrolling declares a screen of scroll areas, moved by the buttons at its left, the
+// wheel and a touchpad: a list between a header and a footer it gives its room to, a strip of
+// panels that scrolls sideways, a text, a picture that scrolls both ways, and a page with a
+// list and a strip in it.
 func declareScrolling(tree ui.Tree[ElementID], demo *demoState) {
 	state := &demo.scrolling
 	for _, index := range state.clicked {
@@ -115,7 +117,7 @@ func declareScrolling(tree ui.Tree[ElementID], demo *demoState) {
 		buttons,
 		declareScrollingList(tree, state),
 		tree.Vertical(
-			declareStrip(tree),
+			declareStrip(tree, stripAreaID),
 			declareScrollingText(tree),
 			tree.Image(ui.SpriteParams{Image: arrowImage, Scale: 8}).ID(pictureAreaID).ScrollX().ScrollY().Width(200).Height(120),
 		).Width(280).GapY(12).ChildrenAlignmentX(ui.AlignStretch),
@@ -150,9 +152,9 @@ func declareScrollingRow(tree ui.Tree[ElementID], id ElementID, number int) ui.E
 		StateParams(ui.VisualStateFlagDisabled, ui.ColorParams{Color: disabledColor})
 }
 
-// declareStrip declares a strip of panels that scrolls sideways.
-func declareStrip(tree ui.Tree[ElementID]) ui.Element[ElementID] {
-	strip := tree.Horizontal().ID(stripAreaID).ScrollX().Padding(6).GapX(6).
+// declareStrip declares a strip of panels, with id, that scrolls sideways.
+func declareStrip(tree ui.Tree[ElementID], id ElementID) ui.Element[ElementID] {
+	strip := tree.Horizontal().ID(id).ScrollX().Padding(6).GapX(6).
 		Visual(ui.Color(ui.ColorParams{Color: frameColor}))
 	for index := range 12 {
 		color := blueColor
@@ -171,7 +173,8 @@ func declareScrollingText(tree ui.Tree[ElementID]) ui.Element[ElementID] {
 	).Height(96).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
 }
 
-// declarePage declares a page that scrolls, with a list that scrolls in the middle of it.
+// declarePage declares a page that scrolls, with a list that scrolls in the middle of it and a
+// strip that scrolls sideways below that.
 func declarePage(tree ui.Tree[ElementID]) ui.Element[ElementID] {
 	nested := tree.Vertical().ID(nestedAreaID).ScrollY().MaxHeight(110).Padding(6).GapY(4).ShrinkY(0).
 		ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: backgroundColor}))
@@ -181,6 +184,7 @@ func declarePage(tree ui.Tree[ElementID]) ui.Element[ElementID] {
 	return tree.Vertical(
 		declarePanel(tree, redColor).Height(200),
 		nested,
+		declareStrip(tree, pageStripAreaID),
 		declarePanel(tree, greenColor).Height(200),
 	).ID(pageAreaID).ScrollY().Width(180).Height(260).Padding(8).GapY(8).ChildrenAlignmentX(ui.AlignStretch).
 		Visual(ui.Color(ui.ColorParams{Color: frameColor}))

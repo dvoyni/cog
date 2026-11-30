@@ -39,15 +39,24 @@ func (q *inputQueue) collect(event collectedEvent) {
 // and empties the queue, keys saying which keys navigate. Last in it, but for what is held
 // to navigate, is where the pointer is now, as state has it, in each window open in manager:
 // movement is handled once an update, and neither a cursor the
-// game moves nor a pointer that enters a window tells of a move.
+// game moves nor a pointer that enters a window tells of a move. A scroll is there too, as it
+// tells of no place, and sideways where Shift is held now.
 func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager, keys *focusKeys) engine.Input[platform.Window] {
 	q.taken = q.taken[:0]
+	isShiftHeld := state.IsHeld(input.KeyLeftShift) || state.IsHeld(input.KeyRightShift)
 	for _, event := range q.events {
-		if event.key.Key == input.KeyUnknown {
-			q.taken = append(q.taken, event.inputEvent)
-		} else {
+		if event.key.Key != input.KeyUnknown {
 			q.taken = q.navigation.appendKey(q.taken, event.key, keys)
+			continue
 		}
+		taken := event.inputEvent
+		if taken.Kind == engine.InputEventScroll {
+			taken.Position = m.Vec2(state.PointerPosition(taken.Window))
+			if isShiftHeld {
+				taken.ScrollDelta = m.Vec2{X: taken.ScrollDelta.X + taken.ScrollDelta.Y}
+			}
+		}
+		q.taken = append(q.taken, taken)
 	}
 	q.events = q.events[:0]
 	q.focusedWindow = platform.Window{}

@@ -3,7 +3,6 @@ package ui_test
 import (
 	"math"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -429,22 +428,13 @@ func TestBindingWhatCannotBeBoundPanics(t *testing.T) {
 }
 
 func TestAConfigOfFocusThatCannotBePanics(t *testing.T) {
-	for name, config := range map[string]ui.Config{
+	expectConfigPanics(t, map[string]ui.Config{
 		"a delay below zero":      {FocusRepeatDelay: -1},
 		"an interval below zero":  {FocusRepeatInterval: -1},
 		"a threshold below zero":  {StickThreshold: -0.1},
 		"a threshold above 1":     {StickThreshold: 1.1},
 		"a threshold that is NaN": {StickThreshold: float32(math.NaN())},
-	} {
-		t.Run(name, func(t *testing.T) {
-			defer func() {
-				if message, _ := recover().(string); !strings.HasPrefix(message, "ui: ") {
-					t.Errorf("it panicked with %q", message)
-				}
-			}()
-			ui.NewPlugin[gameID]().Init(nil, &config)
-		})
-	}
+	})
 }
 
 func TestTheFocusedLookHidesWhileThePointerIsInUseAndTheNextPressOnlyShowsIt(t *testing.T) {

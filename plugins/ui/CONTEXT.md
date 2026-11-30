@@ -96,8 +96,12 @@ _Avoid_: Viewport, window
 How far a scroll area has moved its content along each axis it scrolls.
 _Avoid_: Offset, scroll offset
 
+**Notch**:
+One step of a mouse's wheel. A touchpad that its system reports as a wheel gives parts of one.
+_Avoid_: Line, click, tick
+
 **Glide**:
-A scroll area's easing to where a wheel notch sent it.
+A scroll area's easing to where a notch, or the game bringing an element into view, sent it.
 _Avoid_: Smooth scrolling, animation
 
 **Coast**:

@@ -266,24 +266,42 @@ add `-tags nofakecgo` to the command.
    edge. The header and the line below it are whole.
 3. Press `list: end`. At once the list ends with a whole `row 20`, as far from the box's edge as
    `row 1` was at the other end, and the line below says twice the same number.
-4. Press `list: start` and then `list: show row 15`. The list moves only so far that `row 15` is
-   whole, at its end. Press it again: nothing moves.
-5. Press `list: add a row` three times. Each time the list ends with a row of the next number.
+4. Press `list: start` and then `list: show row 15`. The list glides only so far that `row 15` is
+   whole, at its end, in a tenth of a second. Press it again: nothing moves.
+5. Press `list: add a row` three times. Each time the list glides until it ends with a row of the
+   next number.
 6. Press `list: hide`, and again. The list goes, the header and the line below closing up, and
    comes back where it was.
-7. Press `list: disable` and then `list: start`. The rows are darker, and the list stays where it
-   is. Press `list: disable` again: the rows are light, and the list is still where it was.
+7. Press `list: disable` and then `list: start`. The rows are darker, and the list starts with
+   `row 1`: the game moves what is disabled. Press `list: disable` again: the rows are light.
 8. Press `strip: end`. The strip ends with a whole yellow square, as far from its box's edge as
    the first one was.
 9. Press `text: end`. The text's last line is whole and above the box's bottom edge, what is above
    is cut at the box's top edge and not at its padding, and the box has not moved.
 10. Press `picture: middle`. The middle of the arrow shows, cut to the same rectangle as before.
-11. Press `page: show nested row 8`. The box at the right moves down past the red panel to a dark
-    list inside it, which ends with a whole `row 8`, and the whole of that list's rows is inside
-    the box.
-12. Drag the window's bottom edge up until the list is half as tall, and back. The line below it
+11. Press `page: show nested row 8`. The box at the right glides down past the red panel to a
+    dark list inside it, which ends with a whole `row 8`, and the whole of that list's rows is
+    inside the box.
+12. Put the pointer on the list at the left and turn the wheel a notch towards you. The list
+    glides down by 60, without a jump, as the line below it tells. Turn it three notches fast:
+    it glides on without stopping between them, 180 further.
+13. Put the pointer on the dark list in the box at the right and turn the wheel towards you,
+    slowly. The dark list moves until its `row 12` is whole, and from then on the box around it
+    moves, until its green panel's end shows.
+14. Put the pointer on the strip of squares above the green panel and turn the wheel towards
+    you: nothing moves. Hold Shift and turn it: the strip moves sideways. Let go of Shift and
+    turn it away from you: the box moves, and the strip stays as it was in it.
+15. Put the pointer on the strip at the top, which is in no box, and turn the wheel: it moves
+    sideways.
+16. Put the pointer on the picture of the arrow. Turn the wheel: the arrow moves up. Hold Shift
+    and turn it: it moves sideways.
+17. On a Mac, or with a touchpad on Linux, move two fingers over the picture: it follows them
+    both ways at once, with no glide of its own. Elsewhere it glides a little.
+18. Press `list: disable`, put the pointer on the list and turn the wheel: nothing moves. Press
+    `list: end` and `list: start`: it goes there. Press `list: disable` again.
+19. Drag the window's bottom edge up until the list is half as tall, and back. The line below it
     stays whole, its second number growing and falling again, and nothing in the list flickers.
-13. Close the window. The command ends by itself within a second, having logged no error.
+20. Close the window. The command ends by itself within a second, having logged no error.
 
 ## Inspection
 

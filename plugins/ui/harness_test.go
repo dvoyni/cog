@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -152,6 +153,21 @@ func makeCanvasPlugin(record func(list canvas.CommandList)) kernel.Plugin {
 			return event, ex.Join(in, ex.Schedule(task, kernel.NoArg{}, event.Ready).Handle())
 		})
 	}}
+}
+
+// expectConfigPanics fails t unless ui refuses each of configs, which are named.
+func expectConfigPanics(t *testing.T, configs map[string]ui.Config) {
+	t.Helper()
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if message, _ := recover().(string); !strings.HasPrefix(message, "ui: ") {
+					t.Errorf("it panicked with %q", message)
+				}
+			}()
+			ui.NewPlugin[gameID]().Init(nil, &config)
+		})
+	}
 }
 
 // lastFrame answers the frame the last Step drew.

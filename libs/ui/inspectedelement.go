@@ -100,7 +100,7 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 	element.Sizes = inspectedSizesFromDeclaredElement(declared)
 	if declared.isScrollArea() {
 		element.ScrollArea = m.Some(InspectedScrollArea{
-			Position:    declared.scrollArea().keptPosition(),
+			Position:    declared.scrollArea().describePosition(),
 			ContentSize: tree.scaleToUnits(declared.scrolledContentBox()).Size(),
 		})
 	}

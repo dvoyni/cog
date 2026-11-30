@@ -30,10 +30,10 @@ func (area *scrollArea) settlePosition(axis axis, kept, visibleLength float32, s
 	}
 	area.furthest[axis] = hiddenLength / scale.pixelsPerUnit
 	area.position[axis] = m.Clamp(kept, 0, area.furthest[axis])
-	area.drawnPosition[axis] = scale.roundToNearest(area.position[axis] * scale.pixelsPerUnit)
+	area.drawnPosition[axis] = scale.roundToNearestPixel(area.position[axis])
 }
 
-// keptPosition answers the position, in units.
-func (area *scrollArea) keptPosition() m.Vec2 {
+// describePosition answers the position, in units.
+func (area *scrollArea) describePosition() m.Vec2 {
 	return m.Vec2{X: area.position[axisX], Y: area.position[axisY]}
 }

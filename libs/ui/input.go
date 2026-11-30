@@ -44,14 +44,17 @@ const (
 	// release. A press of one held presses it anew.
 	InputEventNavigationPress
 	InputEventNavigationRelease
+	// InputEventScroll is a wheel's or a touchpad's scroll by ScrollDelta, the pointer at
+	// Position.
+	InputEventScroll
 )
 
 // InputEvent is one thing that happened in a window.
 type InputEvent[W comparable] struct {
 	Kind   InputEventKind
 	Window W
-	// Position is where the pointer is, in the window's points, for a move, a press
-	// and a release.
+	// Position is where the pointer is, in the window's points, for a move, a press,
+	// a release and a scroll.
 	Position m.Vec2
 	// Button is the one pressed or released.
 	Button PointerButton
@@ -60,4 +63,8 @@ type InputEvent[W comparable] struct {
 	// that the interface repeats none.
 	Action        NavigationAction
 	RepeatsItself bool
+	// ScrollDelta is how far is scrolled, to the right and down where positive: in notches
+	// of a wheel where InNotches, whole or not, and otherwise in the window's points.
+	ScrollDelta m.Vec2
+	InNotches   bool
 }

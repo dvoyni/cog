@@ -159,6 +159,10 @@ var uiConfig = map[kernel.PluginName]any{
 		DragThreshold: 8,
 		// Two clicks within 300 ms are a double click; zero means 500 ms.
 		DoubleClickTime: 300 * time.Millisecond,
+		// A wheel's notch scrolls 90 window points, zero meaning 60, gliding there over
+		// 150 ms, zero meaning 100. InstantScroll turns the gliding off.
+		ScrollStep:  90,
+		ScrollGlide: 150 * time.Millisecond,
 		// The focused look shows while the pointer is in use too.
 		AlwaysShowFocus: true,
 		// A gamepad direction held moves focus again after 300 ms, zero meaning 400, and
@@ -860,13 +864,18 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   padding and all. Its panel stays, and so does a child with `IgnoreLayout`, as a badge at its
   corner. A game's own visual that draws in `ContentBox` gives its entries
   `element.ContentClip.Or(m.Rect{})` as their clip.
+- The wheel and a touchpad scroll the area under the pointer, or, where it is at its end, the
+  one around it. Shift turns the wheel sideways, and so does an area that scrolls sideways with
+  nothing around it to scroll vertically. The wheel over any element is the interface's, so a
+  game that zooms by it asks `IsPointerTaken` first. Notches glide over `Config.ScrollGlide`.
 - `tree.ScrollTo(id, position)` moves it and `tree.ScrollIntoView(id)` has every area around an
-  element show it, both in this update's layout and from any task that takes a tree: what was
-  added just now is shown at once, and an area declared later is moved then. They belong in a
-  job of `DeclareEvent`, as `Add` does.
+  element glide until it shows it, both by this update's layout and from any task that takes a
+  tree: what was added just now can be shown, and an area declared later is moved then. They
+  belong in a job of `DeclareEvent`, as `Add` does.
 - `ScrollPosition` of `ui.Interactions` answers where it is and how far it can go, as the last
   update laid it out. ui keeps where it is while it is not declared.
-- A disabled area does not scroll, and one with no ID stays at its start and is reported.
+- A disabled area is scrolled by the game's calls alone, and one with no ID stays at its start
+  and is reported.
 
 ## Inspections
 

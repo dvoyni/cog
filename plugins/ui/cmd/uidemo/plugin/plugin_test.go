@@ -41,6 +41,29 @@ func newScreenHarness(t *testing.T, screen string) (*uitest.Harness[plugin.Eleme
 	return h, h.OpenWindow(platform.Size{Width: 960, Height: 640})
 }
 
+// stepGlide steps until what glides is where it is headed.
+func stepGlide(h *uitest.Harness[plugin.ElementID]) {
+	for range 10 {
+		h.Step()
+	}
+}
+
+// findScrollPositions answers where the scroll areas of the last frame are.
+func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.ElementID]m.Vec2 {
+	positions := map[plugin.ElementID]m.Vec2{}
+	inspections := h.Inspections()
+	for _, tree := range inspections[len(inspections)-1].Trees {
+		for index := range tree.Elements {
+			element := &tree.Elements[index]
+			if area, ok := element.ScrollArea.Get(); ok {
+				id, _ := element.ID.Get()
+				positions[id] = area.Position
+			}
+		}
+	}
+	return positions
+}
+
 func TestEachScreenShowsWithNoReport(t *testing.T) {
 	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
@@ -82,7 +105,7 @@ func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
 	}
 }
 
-func TestTheScrollingScreensButtonsScrollAtOnce(t *testing.T) {
+func TestTheScrollingScreensButtonsScroll(t *testing.T) {
 	const addButtonID, lastRowID = 103, 321
 	h, _ := newScreenHarness(t, "scrolling")
 	h.Step()
@@ -91,13 +114,45 @@ func TestTheScrollingScreensButtonsScrollAtOnce(t *testing.T) {
 	}
 	h.Click(addButtonID)
 
-	h.Step()
+	stepGlide(h)
 
 	list, _ := h.Rect(200)
 	row, _ := h.Rect(lastRowID)
 	if row.Height == 0 || row.Max().Y > list.Max().Y || row.Max().Y < list.Max().Y-20 {
 		t.Errorf("the row added lies at %+v, and the list at %+v, want it at the list's end", row, list)
 	}
+}
+
+// The list in the page takes the wheel until its end, and then the page does, which keeps it
+// from the strip.
+func TestTheScrollingScreensPageTakesTheWheelOfTheListInIt(t *testing.T) {
+	const pageID, nestedID, pageStripID = 204, 205, 206
+	h, window := newScreenHarness(t, "scrolling")
+	h.Step()
+	expectMoved := func(id plugin.ElementID, notches float32, want ...plugin.ElementID) {
+		t.Helper()
+		earlier := findScrollPositions(h)
+		rect, _ := h.Rect(id)
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: rect.X + 3, Y: rect.Y + 3})
+		h.KeyboardMouse().Scroll(window, platform.Point{Y: notches}, true)
+		stepGlide(h)
+		later := findScrollPositions(h)
+		var moved []plugin.ElementID
+		for _, id := range []plugin.ElementID{pageID, nestedID, pageStripID} {
+			if later[id] != earlier[id] {
+				moved = append(moved, id)
+			}
+		}
+		if !slices.Equal(moved, want) {
+			t.Errorf("the wheel over %d moved %v, want %v", id, moved, want)
+		}
+	}
+	expectMoved(pageID, 2.5, pageID)
+	expectMoved(nestedID, 1, nestedID)
+	expectMoved(nestedID, 100, nestedID)
+	expectMoved(nestedID, 0.5, pageID)
+	expectMoved(pageStripID, 100, pageID)
+	expectMoved(pageStripID, 1)
 }
 
 // The button that focuses a cell is clicked, and the keyboard's arrow moves focus on.

@@ -211,22 +211,24 @@ func (t Tree[ID]) Measure(element Element[ID], available m.Vec2) m.Vec2 {
 // ScrollTo has the scroll area with id be at position from this update's layout on: how far
 // its content is moved along each axis it scrolls, in its screen's units, from zero to the end
 // of the content, which a position past it stands for. The last call for an ID wins, the trees
-// taken in their order.
+// taken in their order, and stops the area where it glides.
 //
-// The area may be declared in any tree. One that is not declared is at position once it is,
-// however much later, and one that is disabled does not move, then or later. A number that is
-// infinite or NaN panics.
+// The area may be declared in any tree, and may be disabled. One that is not declared is at
+// position once it is, however much later. A number that is infinite or NaN panics.
 func (t Tree[ID]) ScrollTo(id ID, position m.Vec2) {
 	if t.checkDeclaring() {
 		t.declarer.elements.ScrollTo(id, position)
 	}
 }
 
-// ScrollIntoView moves each scroll area around the element with id just far enough to show it,
-// in this update's layout, after every ScrollTo: the element may be declared in any tree, and
-// for the first time. One larger than what shows of its area's content is shown from its
-// start. An area that is disabled stays where it is, and an element not declared moves
-// nothing.
+// ScrollIntoView has each scroll area around the element with id glide just far enough from
+// where it is headed to show it, as this update's layout finds it, after every ScrollTo: the
+// element may be declared in any tree, and for the first time. The glide takes
+// Config.ScrollGlide and goes on from the next update, and with Config.InstantScroll the area
+// is there in this one. One larger than what shows of its area's content is shown from its
+// start. An area that is disabled moves all the same, and an element not declared moves
+// nothing. Called for what is shown, or is about to be, it changes nothing, so it may be called
+// in each update.
 func (t Tree[ID]) ScrollIntoView(id ID) {
 	if t.checkDeclaring() {
 		t.declarer.elements.ScrollIntoView(id)

@@ -984,7 +984,8 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 // The content reaches as far as its children do, and as what its visual asks for, unless
 // IgnoreVisualSize drops that.
 //
-// One that is disabled does not scroll: it stays where it is.
+// The player moves it by the wheel, as Interface.ApplyInput says, unless it is disabled, when
+// only the game does.
 func (element Element[I, M, D, T]) ScrollX() Element[I, M, D, T] {
 	return element.scroll(axisFlagX)
 }

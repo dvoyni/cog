@@ -55,6 +55,14 @@ func (placed *PlacedTree[I, W, M, D, T]) findTarget(
 	return nil, nil
 }
 
+// findUnitsPerPoint answers how many of the screen's units a point of the window is along an
+// axis of the screen, however the screen is turned.
+func (placed *PlacedTree[I, W, M, D, T]) findUnitsPerPoint(axis axis) float32 {
+	unitsToPoints, _ := placed.PointsToUnits.Inverse()
+	unit := [2]m.Vec2{{X: 1}, {Y: 1}}[axis]
+	return 1 / unitsToPoints.TransformPoint(unit).Distance(unitsToPoints.TransformPoint(m.Vec2{}))
+}
+
 // takesFocusOf is whether elements of the tree can have window's focus.
 func (placed *PlacedTree[I, W, M, D, T]) takesFocusOf(window W) bool {
 	return placed.TakesFocus && placed.Window == window
