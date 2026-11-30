@@ -20,6 +20,9 @@ and [libs/m](../m).
   registration says what size its look asks for, and may say how small it can
   be, how tall it is at a width, as wrapped text, and where its baseline lies. It
   draws itself, told its element's box and content box, and what to measure with.
+- **Visual states.** An element is in its parent's states, as `State` changes them, and
+  `StateParams` gives its visual other params for one. A floating element takes none of
+  its anchor's, and no state changes a size.
 - **Aspect ratios.** The visual's or the author's ratio of width to height fills
   the axis nothing else sizes.
 - **Stretch and shrink.** Spare room goes to what stretches, by weight, and a
@@ -73,8 +76,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`,
   `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
-  `Children`, `Visual`, `IgnoreVisualSize`, `PreserveAspectRatio`,
-  `AspectRatio`, `Layout` and `Wrap`.
+  `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
+  `PreserveAspectRatio`, `AspectRatio`, `Layout` and `Wrap`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -84,6 +87,9 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   tree's `M` by `DefaultSize` and drawn with its `D` by `Draw`, which is told the
   **`DrawnElement`**. **`MinimumSizeVisual`**, **`HeightForWidthVisual`** and
   **`BaselineVisual`** are what one may implement beside it.
+- **`VisualStateFlags`** are the visual states, which `State` and `StateParams` take and
+  a `DrawnElement` tells: `VisualStateFlagDisabled` and the five above it, and from
+  `VisualStateFlagUserDefinedBase` up the game's own.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Grid`,
   `Spacer`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
   them, `Measure` answers an element's size on its own, `Rect` answers where an

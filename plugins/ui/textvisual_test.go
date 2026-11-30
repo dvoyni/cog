@@ -364,6 +364,48 @@ func TestLabelsInARowSitOnOneBaseline(t *testing.T) {
 	}
 }
 
+// A state changes no size, so the text it draws is placed and wrapped in the box its own
+// params gave: larger than it, or fewer lines.
+func TestALabelIsDrawnWithTheParamsOfItsStateInTheBoxOfItsOwn(t *testing.T) {
+	wrapped := ui.TextParams{Text: sentence, WordWrapping: true}
+	declareRows := func(tree tree) {
+		declare := func(id gameID) element {
+			return tree.Horizontal(
+				tree.Label(ui.TextParams{Text: "Potion"}).ID(id).
+					StateParams(ui.VisualStateFlagHovered, ui.TextParams{Text: "Potion, hovered", Size: 24, Color: red}),
+				tree.Label(wrapped).ID(id+1).MaxWidth(120).
+					StateParams(ui.VisualStateFlagHovered, ui.TextParams{Text: sentence, Size: 12, WordWrapping: true, Alignment: canvas.TextAlignEnd}),
+			)
+		}
+		tree.Add(0, tree.Vertical(declare(1).State(ui.VisualStateFlagHovered, 0), declare(3)))
+	}
+	h := newHarness(t)
+	h.Declare(declareRows)
+
+	h.Step()
+
+	for id := range gameID(2) {
+		hovered, _ := h.Rect(1 + id)
+		idle, _ := h.Rect(3 + id)
+		if hovered.Size() != idle.Size() {
+			t.Errorf("label %d is %v in its state and %v in none", id, hovered.Size(), idle.Size())
+		}
+	}
+	texts := expectTexts(t, h, 4)
+	layouts := layOutTexts(t, texts...)
+	if line := findLines(texts[0], layouts[0]); texts[0].Tint != red || len(line) != 1 || !isNear(line[0].X, 0) || line[0].Width < 100 {
+		t.Errorf("the hovered label drew %+v on the lines %+v, want its state's params on one line from its start", texts[0], line)
+	}
+	if texts[1].Size != 12 || texts[1].WrapWidth != texts[3].WrapWidth || layouts[1].LineCount() >= layouts[3].LineCount() {
+		t.Errorf("the hovered label that wraps drew %+v, want smaller text wrapped at the same width, %v", texts[1], texts[3].WrapWidth)
+	}
+	wrappedRect, _ := h.Rect(2)
+	block := findBlock(texts[1], layouts[1])
+	if !isNear(block.Y+block.Height/2, wrappedRect.Y+wrappedRect.Height/2) {
+		t.Errorf("it lies at %+v, want it centred down %+v", block, wrappedRect)
+	}
+}
+
 // measuringVisual is a game's own visual that shows text at half its own size, measured
 // as it is drawn too.
 type measuringVisual struct{}

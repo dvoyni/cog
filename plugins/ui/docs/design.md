@@ -403,9 +403,12 @@ are inherited down the tree. A replacement `TextMaterial` has to take canvas's
 profile argument. Tint is canvas's multiply, zero leaving the art as painted.
 
 **Visual states.** `Disabled`, `Active`, `Hovered`, `Pressed`, `Focused`,
-`Editing` and the game's own from `VisualUserDefinedBase`. A child is also in
-its parent's. `State(add, remove)` transforms them, and
-`StateParams(state, params)` gives any visual a whole set of params for a state.
+`Editing` and the game's own from `UserDefinedBase`, bits of `VisualStateFlags`. A
+child is also in its parent's, but a floating element takes none of its anchor's, the
+game's own included. `State(add, remove)` transforms them, and
+`StateParams(state, params)` gives any visual a whole set of params for a state,
+or for each of several, the last given for one winning. It is called on an element that
+shows a visual, and another visual set later takes none of it.
 The highest matching state wins, in rising order `Disabled`, `Active`,
 `Focused`, `Hovered`, `Pressed`, `Editing`, then the game's. A state never
 changes size. Params of another type than the visual's panic where declared.
@@ -661,7 +664,7 @@ New: `IgnoreVisualSize`, `IgnoreChildrenSize`, `StateParams`, `Draggable`,
 | `TextParams.Alignment`, `Color` | kept |
 | `${path}` icons | canvas's registered `\i:name` |
 | tint on canvas v1's ramp | canvas's multiply; values need converting |
-| `VisualState`, `Disabled`, `Active`, `Hovered`, `Pressed`, `VisualUserDefinedBase` | kept, with `Focused` and `Editing` |
+| `VisualState`, `VisualDisabled`, `VisualActive`, `VisualHovered`, `VisualPressed`, `VisualUserDefinedBase` | `VisualStateFlags`, `VisualStateFlagDisabled` and so on, with `Focused` and `Editing` |
 
 ### Interactions
 

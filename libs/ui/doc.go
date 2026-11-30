@@ -102,10 +102,18 @@
 // AspectRatio the caller's. Measure answers an element's size with all that
 // counted, before it is added anywhere.
 //
+// An element is in its parent's visual states, as State changes them, but a floating
+// one in none of its anchor's, and StateParams gives its visual another set of params
+// for a state, the highest state deciding. No state changes a size.
+//
+//	tree.Visual(panelVisual, PanelParams{Color: gray}).
+//		StateParams(ui.VisualStateFlagDisabled, PanelParams{Color: dark}).
+//		State(ui.VisualStateFlagDisabled, 0)
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Declaring, laying out and drawing an unchanged screen allocates nothing.
 //
-// So far there is no input, and a visual is given no material and no state: the
-// rest of the design is not built.
+// So far there is no input, and a visual is given no material: the rest of the design
+// is not built.
 package ui

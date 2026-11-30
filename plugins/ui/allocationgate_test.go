@@ -22,12 +22,14 @@ const gateMeasuredStepCount = 10
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
 
 // declareGateLabels declares labels of every kind: wrapped, marked up, of spans, of
-// several lines, aligned and outlined, measured before they are added.
+// several lines, aligned, outlined and in a state, measured before they are added.
 func declareGateLabels(tree tree) element {
 	labels := tree.Vertical(
 		tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).MaxWidth(80),
 		tree.Label(ui.TextParams{Text: `\c:#f00{red} and white`, Markup: true, WordWrapping: true}),
 		tree.Label(ui.TextParams{Spans: gateSpans, Profile: canvas.Outline(2, blue)}),
+		tree.Label(ui.TextParams{Text: "in a state"}).State(ui.VisualStateFlagHovered, 0).
+			StateParams(ui.VisualStateFlagHovered, ui.TextParams{Spans: gateSpans, Size: 20}),
 		tree.Label(ui.TextParams{Text: "one line\n" + rightToLeftMark + "and another", Alignment: canvas.TextAlignEnd}),
 	).ChildrenAlignmentX(ui.AlignStretch)
 	labels.MinWidth(tree.Measure(labels, m.Vec2{X: 100, Y: 100}).X)
@@ -35,15 +37,17 @@ func declareGateLabels(tree tree) element {
 }
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
-// layout, on layers, floating and cut, labels, a game's own visual, and an element
-// measured before it is added.
+// layout, on layers, floating and cut, labels, a game's own visual, panels and labels in
+// states, and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
 		list.Children(tree.Horizontal(
 			declarePanel(tree, red, 8, 8),
 			tree.Spacer(),
-			tree.Visual(barsVisual{}, barParams{left: green, right: blue}),
+			tree.Visual(barsVisual{}, barParams{left: green, right: blue}).
+				StateParams(ui.VisualStateFlagHovered, barParams{left: blue, right: green}),
+			declareStatePanel(tree).State(ui.VisualStateFlagHovered, 0),
 		).ID(100 + row).Padding(1).Visual(ui.Color(ui.ColorParams{})))
 	}
 	header := tree.Overlay(tree.NewElement().Width(20).Height(20))

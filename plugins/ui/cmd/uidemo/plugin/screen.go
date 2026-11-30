@@ -15,6 +15,7 @@ type screen struct {
 // is named.
 var screens = []screen{
 	{"panels", declarePanels},
+	{"states", declareStates},
 	{"labels", declareLabels},
 }
 

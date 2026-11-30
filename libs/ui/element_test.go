@@ -102,6 +102,10 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"Visual": func(given element) {
 			given.Visual(pictureVisual{}, pictureParams{})
 		},
+		"State": func(given element) { given.State(ui.VisualStateFlagHovered, 0) },
+		"StateParams": func(given element) {
+			given.StateParams(ui.VisualStateFlagHovered, pictureParams{})
+		},
 		"IgnoreVisualSize":    func(given element) { given.IgnoreVisualSize() },
 		"PreserveAspectRatio": func(given element) { given.PreserveAspectRatio() },
 		"AspectRatio":         func(given element) { given.AspectRatio(1) },
@@ -310,12 +314,12 @@ func (*heldValue) Draw(drawer, ui.DrawnElement[measurer, material], *heldValue) 
 
 // heldReferences are what a tree was handed with one element.
 type heldReferences struct {
-	id, visual, params weak.Pointer[heldValue]
+	id, visual, params, stateParams weak.Pointer[heldValue]
 }
 
 // declareHeld declares more elements than a tree's first chunks of elements and
-// of visuals hold, each with an ID, a visual and params of its own. It is no part
-// of the test that calls it, whose frame would hold the last of them.
+// of visuals hold, each with an ID, a visual and params of its own, for a state too.
+// It is no part of the test that calls it, whose frame would hold the last of them.
 //
 //go:noinline
 func declareHeld(tree *ui.Tree[*heldValue, measurer, drawer, material]) []heldReferences {
@@ -324,8 +328,10 @@ func declareHeld(tree *ui.Tree[*heldValue, measurer, drawer, material]) []heldRe
 		id := &heldValue{}
 		visual := &heldValue{}
 		params := &heldValue{}
-		references[index] = heldReferences{weak.Make(id), weak.Make(visual), weak.Make(params)}
-		tree.Add(0, tree.Visual(visual, params).ID(id))
+		stateParams := &heldValue{}
+		references[index] = heldReferences{weak.Make(id), weak.Make(visual), weak.Make(params), weak.Make(stateParams)}
+		tree.Add(0, tree.Visual(visual, params).ID(id).
+			State(ui.VisualStateFlagHovered, 0).StateParams(ui.VisualStateFlagHovered, stateParams))
 	}
 	return references
 }
@@ -341,7 +347,7 @@ func TestResetLetsGoOfTheIDsVisualsAndParamsOfWhatIsNoLongerDeclared(t *testing.
 	runtime.GC()
 
 	for index, held := range references {
-		if held.id.Value() != nil || held.visual.Value() != nil || held.params.Value() != nil {
+		if held.id.Value() != nil || held.visual.Value() != nil || held.params.Value() != nil || held.stateParams.Value() != nil {
 			t.Errorf("element %d's ID, visual or params are held: %+v", index, held)
 		}
 	}

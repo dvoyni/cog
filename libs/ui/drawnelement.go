@@ -15,6 +15,9 @@ type DrawnElement[M, T any] struct {
 	// where it is, as Tree.Clip says.
 	Layer int32
 	Clip  m.Maybe[m.Rect]
+	// VisualStates are the states the element is in, by which the params it is drawn
+	// with were chosen.
+	VisualStates VisualStateFlags
 	// Measurer is what Tree.Draw was given to measure with, valid until it returns.
 	Measurer M
 	// MeasuredWidth is the width HeightForWidth and Baseline were told, or would have
