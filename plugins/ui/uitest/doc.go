@@ -21,8 +21,9 @@
 //
 // What the player does waits for the next Step's update. Click clicks an element by its
 // ID, and fails the test where something else would get the click; KeyboardMouse is the
-// rest of what a keyboard and a mouse do. Interactions answers what each update's game
-// was told:
+// rest of what a keyboard and a mouse do. Drag and DragOnto drag one, until Drop, and
+// SetFocused takes the window's focus away. Interactions answers what each update's game
+// was told, and CursorShape the cursor's shape:
 //
 //	h.Click(closeID)
 //	h.Step()

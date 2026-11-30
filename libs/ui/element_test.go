@@ -115,6 +115,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"Wrap":                func(given element) { given.Wrap() },
 		"IgnoreClip":          func(given element) { given.IgnoreClip() },
 		"IgnoreHitTest":       func(given element) { given.IgnoreHitTest() },
+		"Draggable":           func(given element) { given.Draggable() },
+		"Cursor":              func(given element) { given.Cursor(ui.CursorShapeText) },
 		"StayOnScreen":        func(given element) { given.StayOnScreen() },
 		"Layer":               func(given element) { given.Layer(1) },
 		"Material":            func(given element) { given.Material(material{}) },

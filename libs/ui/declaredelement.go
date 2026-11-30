@@ -177,6 +177,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// baseline is how far below the element's top its first baseline lies, once
 	// a horizontal has asked, which baselineFound says.
 	baseline m.Maybe[float32]
+	// isDraggable is whether a button held on the element drags it, and cursor the
+	// pointer's shape over it, where Cursor set one. They lie where the fields around them
+	// leave room, so that the element stays small.
+	isDraggable bool
+	cursor      m.Maybe[CursorShape]
 	// scrollAreaIndex is where among its tree's that is what the element scrolls by, where
 	// it does. It is no pointer so that the element stays small.
 	scrollAreaIndex int32
@@ -212,7 +217,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// authorStripCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
 	// them for a grid, or the second where the grid chooses its shape again.
-	authorStripCount [2]int
+	authorStripCount [2]int32
 	gridShape        gridShape
 	// cellOffset is how far into its grid's content box the element's cell
 	// starts, and cellSize the cell's size.
@@ -454,6 +459,17 @@ func (declared *declaredElement[I, M, D, T]) findTarget() (*declaredElement[I, M
 		}
 	}
 	return nil, true
+}
+
+// findCursorShape answers the pointer's shape over declared: the one set on it, or else on
+// the nearest around it that has one, none where none has.
+func (declared *declaredElement[I, M, D, T]) findCursorShape() m.Maybe[CursorShape] {
+	for ; declared != nil; declared = declared.parent {
+		if declared.cursor.Present() {
+			return declared.cursor
+		}
+	}
+	return m.Maybe[CursorShape]{}
 }
 
 // showsAt is whether pixel, counted from the screen's top left, lies in the part of
@@ -1544,8 +1560,8 @@ func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Ma
 // markChildrenWithoutCells marks the children a grid has no cell for: where its
 // columns and its rows are both set, those in its layout past the last cell.
 func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
-	columnCount := declared.authorStripCount[axisX]
-	rowCount := declared.authorStripCount[axisY]
+	columnCount := int(declared.authorStripCount[axisX])
+	rowCount := int(declared.authorStripCount[axisY])
 	cellIndex := 0
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		// Every child is marked anew, one that has come to ignore layout since a
@@ -1571,13 +1587,13 @@ func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		cellCount++
 	}
-	return makeGridShape(declared.authorStripCount, cellCount)
+	return makeGridShape([2]int{int(declared.authorStripCount[axisX]), int(declared.authorStripCount[axisY])}, cellCount)
 }
 
 // hasNoAuthorStripCount is whether neither columns nor rows are set on a grid,
 // which then chooses how many it has of both.
 func (declared *declaredElement[I, M, D, T]) hasNoAuthorStripCount() bool {
-	return declared.authorStripCount == [2]int{}
+	return declared.authorStripCount == [2]int32{}
 }
 
 // chooseGridShape answers the shape a grid that chooses one picks, going by

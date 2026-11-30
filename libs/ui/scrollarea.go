@@ -37,8 +37,3 @@ func (area *scrollArea) settlePosition(axis axis, kept, visibleLength float32, s
 func (area *scrollArea) keptPosition() m.Vec2 {
 	return m.Vec2{X: area.position[axisX], Y: area.position[axisY]}
 }
-
-// hasHiddenContent is whether there is somewhere to scroll to.
-func (area *scrollArea) hasHiddenContent() bool {
-	return area.furthest != [2]float32{}
-}

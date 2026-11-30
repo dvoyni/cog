@@ -124,12 +124,16 @@ _Avoid_: Capture, grab
 A hold released over the element that holds it.
 _Avoid_: Tap, activation
 
+**Double click**:
+A click soon after another on the same element, with no press between. It is a click too.
+_Avoid_: Double tap
+
 **Drag**:
 A hold on an element that may be dragged, once the pointer has moved far enough from where it was pressed. It ends on release and is never also a click.
 _Avoid_: Swipe
 
 **Drop target**:
-The target under the pointer when a drag ends.
+The target under the pointer during a drag, on which its end drops what is dragged.
 _Avoid_: Drop zone, receiver
 
 **Part**:
@@ -141,7 +145,7 @@ One thing ui tells the game happened to a target, such as a press, a click or th
 _Avoid_: Event, callback, message
 
 **Cancel**:
-The loss of a hold without a release, as when its window loses focus.
+The loss of a hold without a release, as when its window loses focus. A drag's hold lost ends the drag.
 _Avoid_: Abort, release
 
 **Focus**:

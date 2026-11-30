@@ -69,6 +69,8 @@ type InspectedDeclaration[T any] struct {
 	Material     m.Maybe[T]
 	TextMaterial m.Maybe[T]
 
+	Cursor m.Maybe[CursorShape]
+
 	Wrap                bool
 	IgnoreVisualSize    bool
 	IgnoreChildrenSize  bool
@@ -81,6 +83,7 @@ type InspectedDeclaration[T any] struct {
 	ScrollY             bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
+	Draggable  bool
 }
 
 // inspectedDeclarationFromDeclaredElement answers what declared was declared as.
@@ -122,14 +125,16 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		ChildrenAlignmentX: declared.childrenAlignment[axisX],
 		ChildrenAlignmentY: declared.childrenAlignment[axisY],
 
-		Columns:       makeMaybe(declared.authorStripCount[axisX], declared.authorStripCount[axisX] != 0),
-		Rows:          makeMaybe(declared.authorStripCount[axisY], declared.authorStripCount[axisY] != 0),
+		Columns:       makeMaybe(int(declared.authorStripCount[axisX]), declared.authorStripCount[axisX] != 0),
+		Rows:          makeMaybe(int(declared.authorStripCount[axisY]), declared.authorStripCount[axisY] != 0),
 		Layer:         declared.layerOffset,
 		AddedStates:   declared.addedStates,
 		RemovedStates: declared.removedStates,
 
 		Material:     makeMaybe(declared.material, declared.setsMaterial),
 		TextMaterial: makeMaybe(declared.textMaterial, declared.setsTextMaterial),
+
+		Cursor: declared.cursor,
 
 		Wrap:                declared.wraps,
 		IgnoreVisualSize:    declared.ignoresVisualSize,
@@ -142,6 +147,7 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		ScrollX:             declared.scrollsAlong(axisX),
 		ScrollY:             declared.scrollsAlong(axisY),
 		IsFloating:          declared.isFloating,
+		Draggable:           declared.isDraggable,
 	}
 	if declared.visual != nil {
 		declaration.VisualType, declaration.ParamsType = declared.visual.findTypeNames()
@@ -191,10 +197,10 @@ func (declaration InspectedDeclaration[T]) String() string {
 	calls.addValue("ShrinkY", declaration.ShrinkY)
 	calls.addValue("AspectRatio", declaration.AspectRatio)
 
-	calls.addAlignment("AlignX", declaration.AlignX)
-	calls.addAlignment("AlignY", declaration.AlignY)
-	calls.addAlignment("ChildrenAlignmentX", declaration.ChildrenAlignmentX)
-	calls.addAlignment("ChildrenAlignmentY", declaration.ChildrenAlignmentY)
+	calls.addDescribed("AlignX", declaration.AlignX)
+	calls.addDescribed("AlignY", declaration.AlignY)
+	calls.addDescribed("ChildrenAlignmentX", declaration.ChildrenAlignmentX)
+	calls.addDescribed("ChildrenAlignmentY", declaration.ChildrenAlignmentY)
 
 	calls.addValue("Columns", declaration.Columns)
 	calls.addValue("Rows", declaration.Rows)
@@ -205,6 +211,8 @@ func (declaration InspectedDeclaration[T]) String() string {
 
 	calls.addValue("Material", declaration.Material)
 	calls.addValue("TextMaterial", declaration.TextMaterial)
+
+	calls.addDescribed("Cursor", declaration.Cursor)
 
 	calls.addFlag("Wrap", declaration.Wrap)
 	calls.addFlag("IgnoreVisualSize", declaration.IgnoreVisualSize)
@@ -217,6 +225,7 @@ func (declaration InspectedDeclaration[T]) String() string {
 	calls.addFlag("ScrollX", declaration.ScrollX)
 	calls.addFlag("ScrollY", declaration.ScrollY)
 	calls.addFlag("WithFloating", declaration.IsFloating)
+	calls.addFlag("Draggable", declaration.Draggable)
 	return strings.Join(calls.texts, " ")
 }
 

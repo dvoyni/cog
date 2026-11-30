@@ -30,10 +30,10 @@ func (calls *setterCallList) addValue[V any](name string, set m.Maybe[V]) {
 	}
 }
 
-// addAlignment adds the call of name with an alignment, where it was set.
-func (calls *setterCallList) addAlignment(name string, set m.Maybe[Alignment]) {
-	if alignment, ok := set.Get(); ok {
-		calls.add(name, alignment.describe())
+// addDescribed adds the call of name with a constant by its name, where it was set.
+func (calls *setterCallList) addDescribed[V interface{ describe() string }](name string, set m.Maybe[V]) {
+	if value, ok := set.Get(); ok {
+		calls.add(name, value.describe())
 	}
 }
 

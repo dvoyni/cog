@@ -134,6 +134,40 @@ first.
 12. Press a button, hold it, and close the window with Alt+F4 or the like. The command ends
     by itself within a second.
 
+## Drags
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a
+   lighter box holds six blue slots in two rows, the last grey, with a red, a green and a
+   yellow item in the first three; a dark bar that says `slider: 0%`; a blue button that says
+   `fuse: hold for a second`; and two dark panels, `text`, with a red part that says `cross`,
+   and `none`. At the right a box lists what happens.
+2. Move the pointer over the items, the slider, the grey slot, `text`, `cross` and `none`,
+   pressing nothing. The cursor is four arrows over an item, two arrows sideways over the
+   slider, a forbidding sign over the grey slot, an I-beam over `text`, a cross over `cross`,
+   and the arrow over `none`, the fuse, the blue slots and the dark middle.
+3. Press the left button on the red item and move a little, about the width of a letter. The
+   item stays, and a line says `red: down`.
+4. Move on, over the slots. The item follows the pointer, under which it was pressed, the
+   cursor stays four arrows, and lines say `red: drag start` and `red: drag`, the latter
+   naming the slot the pointer is over.
+5. Release it over the fifth slot. It lies there, and lines say `red: drag end` and
+   `red: up`, with no `click`.
+6. Drag it onto the green item. The line says `over green`, and released it goes back to the
+   fifth slot. Drag it onto the grey slot. The line says `over slot 6`, and it goes back too.
+7. Drag it out of the window and release it outside. It goes back.
+8. Double-click it. Lines end in `red: click` and `red: double click`, and it is in the first
+   slot. Click it three times fast elsewhere: one `double click` comes. Click it twice a
+   second apart: none does.
+9. Drag it with the right button. Lines say `button 1`, and it stays in its slot.
+10. Drag it and, holding the button, switch to another application with Alt+Tab or Cmd+Tab.
+    The item goes back, a line says `red: cancel`, and the cursor is the arrow. Release the
+    button and return. No line has come after `cancel`.
+11. Press on the slider and drag along it and past its ends, above and below it too. It
+    follows from the press, stops at `0%` and `100%`, and the cursor stays two arrows.
+12. Press the fuse and hold it. It darkens, after a second it is grey, and a line says
+    `fuse: cancel`. Release it. No line comes. After another second it is blue again.
+13. Click the fuse faster than that. Lines say `down`, `up` and `click`.
+
 ## Scrolling
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen scrolling`. A dark window

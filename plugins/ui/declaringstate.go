@@ -89,6 +89,7 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 	s.laidOut.placeTrees()
 	s.laidOut.placed.SettleScrollPositions(&s.scrollPositions)
 	state.SettleVisualStates(s.laidOut.placed)
+	s.laidOut.findCursorShapes(state, manager)
 	s.isLaidOut = true
 }
 

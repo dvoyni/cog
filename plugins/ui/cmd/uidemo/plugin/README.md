@@ -7,8 +7,8 @@ quits `Config.Supervisor` once one has closed. On the inspection screen it asks 
 inspection of each frame, and shows what the last wrote in a tree of its own.
 
 Each screen shows one feature and is a function of `ui.Tree` in a file of its own, listed
-in `screen.go`. It is given the demo's own materials and what the player did on the buttons
-and the scrolling screens too. The pictures are painted in
+in `screen.go`. It is given the demo's own materials and what the player did on it too, which
+its `react` notes. The pictures are painted in
 `pictures.go`, and a material's shader is in `assets/shaders`, its binding declaration
 beside it made with `go generate`.
 
@@ -18,7 +18,7 @@ beside it made with `go generate`.
   - `Handlers`: `Update`, `React`, `Declare`, `DeclareInspection`, `ReadInspection`,
     `CloseWindow` and `Quit`, to order handlers around.
   - a private resource of the screen shown, and one of what the screens are declared with:
-    the demo's own 2D materials, what the player did on the buttons and the scrolling
+    the demo's own 2D materials, what the player did on the buttons, drags and scrolling
     screens, and the inspection screen's text.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks` and
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;

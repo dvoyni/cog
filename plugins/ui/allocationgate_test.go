@@ -20,8 +20,11 @@ const gateWarmStepCount = 8
 // over them all, made by the runtime or the test framework meanwhile, count none.
 const gateMeasuredStepCount = 10
 
-// gateButtonID is the gate's button's ID.
-const gateButtonID gameID = 2
+// gateButtonID is the gate's button's ID, and gateDraggedID that of what is dragged.
+const (
+	gateButtonID  gameID = 2
+	gateDraggedID gameID = 3
+)
 
 // gateUndeclaredListID is the ID of a scroll area the gate moves and never declares.
 const gateUndeclaredListID gameID = 300
@@ -46,8 +49,8 @@ func declareGateLabels(tree tree) element {
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
-// game's own visual, panels and labels in states, a button, scroll areas moved and shown, and
-// an element measured before it is added.
+// game's own visual, panels and labels in states, a button and what is dragged, each with a
+// cursor, scroll areas moved and shown, and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -83,7 +86,10 @@ func declareGateScreen(tree tree) {
 	tree.ScrollTo(scrollListID, m.Vec2{Y: 10})
 	tree.ScrollTo(gateUndeclaredListID, m.Vec2{Y: 10})
 	tree.ScrollIntoView(firstScrollRowID + 9)
-	tree.Add(100, tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0))
+	tree.Add(100,
+		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer),
+		declarePanel(tree, red, 40, 20).ID(gateDraggedID).Right(0).Bottom(20).Draggable().Cursor(ui.CursorShapeMove),
+	)
 }
 
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
@@ -93,7 +99,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
 	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
 	var rect m.Rect
-	var clickCount, interactionCount int
+	var clickCount, dragCount, interactionCount int
 	var isTaken bool
 	var scrollPosition m.Vec2
 	h.Spawn(nil, nil, nil,
@@ -118,6 +124,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			if interactions.Clicked(gateButtonID) {
 				clickCount++
 			}
+			if _, isDragged := interactions.Has(gateDraggedID, ui.InteractionDrag, ui.ButtonRight); isDragged {
+				dragCount++
+			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
 			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
 		}),
@@ -125,21 +134,29 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	window := h.OpenWindow(windowSize)
 	h.Step()
 	button, _ := h.Rect(gateButtonID)
+	dragged, _ := h.Rect(gateDraggedID)
 	update := func() {
-		// The button is clicked, and then pressed again and held.
+		// Both holds are lost with the focus. Then the button is clicked, pressed again and
+		// held, and what is dragged is dragged.
+		h.SetFocused(window, false)
+		h.SetFocused(window, true)
 		clickAt(h, window, button.Center().X, button.Center().Y)
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+		h.KeyboardMouse().MovePointer(window, platform.Point(dragged.Center()))
+		h.KeyboardMouse().PressKey(window, input.KeyMouseRight)
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
 		h.Step()
 	}
 	for range gateWarmStepCount {
 		update()
 	}
 	clickCount = 0
+	dragCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
-	if clickCount != gateMeasuredStepCount+1 || interactionCount == 0 || !isTaken {
-		t.Errorf("%d updates told of %d clicks, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, isTaken)
+	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || interactionCount == 0 || !isTaken {
+		t.Errorf("%d updates told of %d clicks and %d drags, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, isTaken)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a steady screen allocated %v times, want none", allocations)

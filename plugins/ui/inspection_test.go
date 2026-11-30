@@ -441,6 +441,45 @@ func TestAnInspectionsStringWritesTheTreesWithWhereEachElementIsSeenAndWhatItDre
 
 // Inspecting, like the rest, runs beside the update, which lays out and reports, and
 // beside other tasks that ask.
+func TestAnInspectionShowsWhatIsDraggedAsItIsDragged(t *testing.T) {
+	var position m.Vec2
+	h, window := newWindowHarness(t, makeReadingPlugin(func(interactions interactions) {
+		if drag, ok := interactions.Has(1, ui.InteractionDrag, ui.ButtonLeft); ok {
+			position = position.Add(drag.Movement)
+		}
+	}))
+	h.Declare(func(tree tree) {
+		tree.Add(0, declarePanel(tree, red, 20, 20).ID(1).Draggable().Cursor(ui.CursorShapeMove).Left(position.X).Top(position.Y))
+		tree.Add(0, declarePanel(tree, green, 20, 20).ID(2).Left(100))
+	})
+	h.Step()
+	h.Drag(1, platform.Point{X: 30, Y: 8})
+
+	h.Step()
+
+	written := lastInspection(t, h)
+	dragged := requireInspected(t, written, 1)
+	if !dragged.Declaration.Draggable || dragged.Declaration.Cursor != m.Some(ui.CursorShapeMove) {
+		t.Errorf("the dragged element was declared as %+v, want it draggable with its cursor", dragged.Declaration)
+	}
+	if dragged.VisualStates != ui.VisualStateFlagPressed || dragged.WindowRect != m.Some(m.Rect{X: 30, Y: 8, Width: 20, Height: 20}) {
+		t.Errorf("the dragged element is in states %b at %+v, want it pressed where it was dragged to", dragged.VisualStates, dragged.WindowRect)
+	}
+	if text := written.String(); !strings.Contains(text, "Draggable()") || !strings.Contains(text, "Cursor(CursorShapeMove)") {
+		t.Errorf("the inspection does not write the drag's calls:\n%s", text)
+	}
+	if other := requireInspected(t, written, 2).Declaration; other.Draggable || other.Cursor.Present() {
+		t.Errorf("the other element was declared as %+v, want neither", other)
+	}
+
+	// The frame in which the hold is lost shows it.
+	h.SetFocused(window, false)
+	h.Step()
+	if states := requireInspected(t, lastInspection(t, h), 1).VisualStates; states != 0 {
+		t.Errorf("once the hold is lost the element is in states %b", states)
+	}
+}
+
 func TestInspectionsAreAskedForAndReadWhileTheUpdateAndTheFrameRun(t *testing.T) {
 	var readCount, declareCount atomic.Int64
 	asker := testPlugin{name: "asker", init: func(configurator *kernel.Configurator) {

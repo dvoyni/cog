@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/dvoyni/cog/libs/m"
+import (
+	"time"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // Input is all that happened since the last update, for Interface.ApplyInput. W is
 // what the caller names a window by.
@@ -8,8 +12,11 @@ type Input[W comparable] struct {
 	// Events are what happened, in the order it did.
 	Events []InputEvent[W]
 	// LockedWindows are the windows whose pointer is locked, which give the
-	// interface none: it is over nothing in them.
+	// interface none: it is over nothing in them, and what was held in them is lost.
 	LockedWindows []W
+	// TimePassed is how long ago the last update's input was applied. All that happened
+	// since counts as having happened at one time.
+	TimePassed time.Duration
 }
 
 // InputEventKind is what an InputEvent says happened.
@@ -28,8 +35,11 @@ const (
 	// release there.
 	InputEventPress
 	InputEventRelease
-	// InputEventWindowClose is the window's end.
+	// InputEventWindowClose is the window's end, with which what is held in it is lost.
 	InputEventWindowClose
+	// InputEventFocusLoss is the window's loss of the keys, with which everything held
+	// is lost, in other windows too: the buttons are released for all of them at once.
+	InputEventFocusLoss
 )
 
 // InputEvent is one thing that happened in a window.

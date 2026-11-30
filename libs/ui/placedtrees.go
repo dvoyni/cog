@@ -92,27 +92,48 @@ func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerH
 			continue
 		}
 		position := placed.PointsToUnits.TransformPoint(point)
-		if target, layer, isTaken := placed.Tree.findTarget(position, placed.Layers, lowestLayer); isTaken {
-			found = pointerHit[I, W, M, D, T]{placed: placed, target: target, position: position}
-			lowestLayer = int64(layer) + 1
+		if topmost, target := placed.Tree.findTarget(position, placed.Layers, lowestLayer); topmost != nil {
+			found = pointerHit[I, W, M, D, T]{placed: placed, topmost: topmost, target: target, position: position}
+			lowestLayer = int64(topmost.layer) + 1
 		}
 	}
 	return found
 }
 
-// findElement answers the rectangle of the first element with id in the trees that take
-// window's pointer, in the units of its screen, and its tree, nil where there is none.
-func (trees PlacedTrees[I, W, M, D, T]) findElement(window W, id I) (m.Rect, *PlacedTree[I, W, M, D, T]) {
+// findElement answers the first element with id in the trees that take window's pointer,
+// and its tree, nil where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findElement(
+	window W, id I,
+) (*declaredElement[I, M, D, T], *PlacedTree[I, W, M, D, T]) {
 	for index := range trees {
 		placed := &trees[index]
 		if !placed.TakesPointer || placed.Window != window {
 			continue
 		}
-		if rect, ok := placed.Tree.Rect(id); ok {
-			return rect, placed
+		if found, ok := placed.Tree.elementsByID[id]; ok {
+			return found, placed
 		}
 	}
-	return m.Rect{}, nil
+	return nil, nil
+}
+
+// isDisabled is whether there are elements with id in the trees that take window's
+// pointer, and all of them are disabled.
+func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I) bool {
+	isFound := false
+	for index := range trees {
+		placed := &trees[index]
+		if !placed.TakesPointer || placed.Window != window {
+			continue
+		}
+		for found := placed.Tree.elementsByID[id]; found != nil; found = found.nextSharingID {
+			if !found.isDisabled() {
+				return false
+			}
+			isFound = true
+		}
+	}
+	return isFound
 }
 
 // haveScrollArea is whether any of the trees has a scroll area with id.
