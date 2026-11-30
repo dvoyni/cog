@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -137,9 +138,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 }
 
-// A field is typed into in each update, its text measured as input is applied, while frames are
-// drawn, the interactions are read and the language changes.
-func TestAFieldIsTypedIntoWhileOthersDrawMeasureAndRead(t *testing.T) {
+// A field is typed into in each update, its text measured as input is applied, while the
+// interactions are read and text is measured by jobs that began with the update.
+func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 	const stepCount = 40
 	var text string
 	var editedCount atomic.Int64
@@ -154,12 +155,27 @@ func TestAFieldIsTypedIntoWhileOthersDrawMeasureAndRead(t *testing.T) {
 				}
 			}
 		}),
-		makePicturePlugin(t),
-		makeOverlappingPlugin(func(interactions interactions) {
-			if _, isEditing := interactions.Editing(platform.Window{}); isEditing {
-				editedCount.Add(1)
-			}
-		}),
+		testPlugin{name: "beside", init: func(configurator *kernel.Configurator) {
+			read := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
+				for range 10000 {
+					if _, isEditing := handle.Get().Editing(platform.Window{}); isEditing {
+						editedCount.Add(1)
+					}
+				}
+				return kernel.NoResult{}
+			})
+			measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, fonts kernel.Read[canvas.FontLibrary]) kernel.NoResult {
+				for count := range 100 {
+					fonts.Get().Layout(canvas.Text{String: strings.Repeat("ab", count)})
+				}
+				return kernel.NoResult{}
+			})
+			configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+				ex.Schedule(read, kernel.NoArg{})
+				ex.Schedule(measure, kernel.NoArg{})
+				return event, in
+			})
+		}},
 	)
 	h.Step()
 

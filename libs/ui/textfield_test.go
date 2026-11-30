@@ -539,6 +539,10 @@ func TestFocusClearedEndsEditingAFieldWhoseIDIsZero(t *testing.T) {
 	typist.expectStep("in 2", "start 0")
 	typist.step(typist.requestNoFocus()...)
 	typist.expectStep("end 0", "out 2")
+
+	typist.click(ui.ButtonLeft, 5, 5)
+	typist.tapKey(keyEnter)
+	typist.expectStep("start 0", "click 0", "in 0", "submit 0", "end 0", "out 0")
 }
 
 func TestFocusMovingEndsEditing(t *testing.T) {
@@ -966,7 +970,7 @@ func TestACaretOfItsOwnIsDrawnAsWideAsItIsSet(t *testing.T) {
 func TestADefaultCaretIsAPointWideOnWholePixels(t *testing.T) {
 	tree := newTree()
 	tree.SetPixelsPerUnit(1.5)
-	tree.Add(0, declareField(tree, 1, "a"))
+	tree.Add(0, declareField(tree, 1, "a"), declareField(tree, 2, "0123456789").Top(50))
 	tree.LayOut(m.Rect{X: 10, Width: 800, Height: 600}, measurer{})
 	placed := placeLaidOutTree(tree, screen, tree.AppendVisualLayers(nil))
 	placed.PointsToUnits = m.Translation2x3(10, 0).Mul(m.Scaling2x3(1.5, 1.5))
@@ -979,6 +983,14 @@ func TestADefaultCaretIsAPointWideOnWholePixels(t *testing.T) {
 	// The point is 2.25 pixels.
 	if want := (m.Rect{X: 20, Width: 2, Height: 20}); edit.CaretBox != want {
 		t.Errorf("the caret lies at %v, want %v", edit.CaretBox, want)
+	}
+
+	player.press(ui.ButtonLeft, 5, 35)
+	player.update(placed)
+	player.state.SettleTextFields([]placedTree{placed}, measurer{})
+	edit, _ = findInspected(t, tree.Inspect(nil), 2).Edit.Get()
+	if want := (m.Rect{X: 108, Y: 50, Width: 2, Height: 20}); edit.CaretBox != want {
+		t.Errorf("the caret at the field's end lies at %v, want %v", edit.CaretBox, want)
 	}
 }
 
@@ -1129,6 +1141,17 @@ func TestAFieldLowerThanItsTextCutsItsTextAndItsCaret(t *testing.T) {
 	}
 	if len(notes) != 2 {
 		t.Errorf("a field of no area draws %+v", notes[2:])
+	}
+}
+
+// The text fits with its own params and not with those of its state.
+func TestTextThatDoesNotFitInItsStateIsCut(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, declareField(tree, 1, "012345").State(ui.VisualStateFlagHovered, 0).
+		TextStateParams(ui.VisualStateFlagHovered, fieldParams{size: 20}))
+	tree.LayOut(screen, measurer{})
+	if notes := draw(tree); notes[0].element.ContentClip != m.Some(m.Rect{Width: 100, Height: 20}) {
+		t.Errorf("the text is cut to %v", notes[0].element.ContentClip)
 	}
 }
 

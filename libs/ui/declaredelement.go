@@ -2046,15 +2046,14 @@ func (declared *declaredElement[I, M, D, T]) settleEdit(
 	scale := tree.scale
 	field := declared.textField
 	contentBox := declared.contentBox()
-	contentWidth := contentBox.Width / scale.pixelsPerUnit
 	size := m.Vec2{X: declared.measuredWidth(), Y: contentBox.Height / scale.pixelsPerUnit}
 	caretRect, textRect := field.text.findCaretRect(measurer, declared.visualStates, size, offset)
 	caretWidth := field.caretWidth
 	if field.caret == nil {
 		caretWidth = unitsPerPoint
 	}
-	caretWidth = scale.roundUpToPixels(caretWidth) / scale.pixelsPerUnit
-	furthestLeft := contentWidth - caretWidth
+	caretWidthInPixels := scale.roundUpToPixels(caretWidth)
+	furthestLeft := (contentBox.Width - caretWidthInPixels) / scale.pixelsPerUnit
 	if textRect.Width*scale.pixelsPerUnit <= contentBox.Width+stickOutTolerance {
 		scroll = 0
 	} else {
@@ -2067,7 +2066,7 @@ func (declared *declaredElement[I, M, D, T]) settleEdit(
 	caretBox, isInside := m.Rect{
 		X:      contentBox.X + scale.roundToNearestPixel(max(min(caretRect.X-scroll, furthestLeft), 0)),
 		Y:      contentBox.Y + scale.roundToNearestPixel(caretRect.Y),
-		Width:  scale.roundUpToPixels(caretWidth),
+		Width:  caretWidthInPixels,
 		Height: scale.roundToNearestPixel(caretRect.Height),
 	}.Intersection(declared.box())
 	field.edit = m.Some(InspectedEdit{
