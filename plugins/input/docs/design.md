@@ -64,7 +64,11 @@ The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   has the focus, the effective cursor mode, and the cursor position the pump
   last applied, which moves that window's pointer without a motion.
 - **A change naming a window platform no longer knows is dropped,** where
-  platform panics today: the window may have closed between the two tasks.
+  platform panics today: the window may have closed between the two tasks. A
+  focus loss is the exception: it still releases the keys held.
+- **A focused window that goes away releases the keys held,** each with its
+  `KeyEvent`, as a focus loss does: the application may close it while a key is
+  down, and no focus loss follows.
 - **Releases on focus loss now follow `FocusEvent`,** which platform publishes
   from its own task, where they came before it.
 

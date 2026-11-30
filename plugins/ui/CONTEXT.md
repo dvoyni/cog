@@ -41,7 +41,7 @@ The room a grid gives one child: one column wide and one row tall.
 _Avoid_: Slot, tile
 
 **Line**:
-One run of a wrapping element's children along its main axis.
+The children an element lays out one after another along its main axis: all of them, or, where the element wraps, one run of them.
 _Avoid_: Row, wrap
 
 **Edge**:
