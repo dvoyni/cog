@@ -3,13 +3,16 @@ package ui_test
 import (
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/render/rendertest"
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
@@ -63,6 +66,9 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		})
 	}
 	read := func(interactions interactions) {
+		if len(interactions.All()) > 0 || interactions.IsPointerTaken(platform.Window{}) {
+			t.Error("something happened, or the pointer was taken, with no input")
+		}
 		for id := range gameID(400) {
 			if rect, found := interactions.Rect(id); found && rect.Size() == (m.Vec2{X: 10, Y: 1}) {
 				foundCount.Add(1)
@@ -71,7 +77,7 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 	h := canvastest.NewHarness(t)
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
-	h.Spawn(nil, nil, ui.NewPlugin[gameID](), makePicturePlugin(t), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
+	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), makePicturePlugin(t), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
 	h.OpenWindow(windowSize)
 
 	for range 60 {
@@ -90,4 +96,71 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	if drawnCount == 0 || drawnCount%248 != 0 {
 		t.Errorf("the frames drew %d panels, labels and pictures, want all 248 of a layout or none", drawnCount)
 	}
+}
+
+// waitingParams are waitingVisual's: the channels it tells and waits on, each but proceed
+// with room for one.
+type waitingParams struct {
+	measured chan struct{}
+	proceed  chan struct{}
+	gaveUp   chan struct{}
+}
+
+// waitingVisual is a visual whose layout waits, the first time, until it may proceed, or
+// gives up.
+type waitingVisual struct{}
+
+func (waitingVisual) DefaultSize(_ ui.Measurer, params waitingParams) m.Vec2 {
+	select {
+	case params.measured <- struct{}{}:
+		select {
+		case <-params.proceed:
+		case <-time.After(rendertest.Timeout / 4):
+			params.gaveUp <- struct{}{}
+		}
+	default:
+	}
+	return m.Vec2{X: 10, Y: 10}
+}
+
+func (waitingVisual) Draw(canvas.CommandList, ui.DrawnElement, waitingParams) {}
+
+// The trees are laid out with Interactions unlocked, and only exchanged with those drawn
+// under its lock.
+func TestInteractionsAreReadWhileALayoutRuns(t *testing.T) {
+	params := waitingParams{measured: make(chan struct{}, 1), proceed: make(chan struct{}), gaveUp: make(chan struct{}, 1)}
+	var isFirstDone, wasFoundMeanwhile bool
+	h := newHarness(t, testPlugin{name: "reader", init: func(configurator *kernel.Configurator) {
+		wait := configurator.RegisterTask0(func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {
+			for len(params.measured) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			return kernel.NoResult{}
+		})
+		read := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
+			_, wasFoundMeanwhile = handle.Get().Rect(1)
+			close(params.proceed)
+			return kernel.NoResult{}
+		})
+		configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
+			if isFirstDone {
+				ex.Schedule(read, kernel.NoArg{}, ex.Schedule(wait, kernel.NoArg{}).Handle())
+			}
+			return event, in
+		})
+	}})
+	h.Declare(func(tree tree) { tree.Add(0, tree.NewElement().ID(1)) })
+	h.Step()
+	isFirstDone = true
+	h.Declare(func(tree tree) { tree.Add(0, tree.Visual(waitingVisual{}, params).ID(2)) })
+
+	h.Step()
+
+	if len(params.gaveUp) > 0 {
+		t.Fatal("Interactions could not be read while the second layout ran")
+	}
+	if !wasFoundMeanwhile {
+		t.Error("while the second layout ran, the first one's element was not found")
+	}
+	expectRect(t, h, 2, m.Rect{Width: 10, Height: 10})
 }

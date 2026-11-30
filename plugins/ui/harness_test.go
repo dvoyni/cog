@@ -29,6 +29,9 @@ type interactions = ui.Interactions[gameID]
 // in pixels.
 var windowSize = platform.Size{Width: 320, Height: 240}
 
+// topLeft is the pivot of a camera that shows its world from the top left.
+var topLeft = m.Vec2{X: -0.5, Y: -0.5}
+
 // The colours the tests' panels are told apart by.
 var (
 	red   = m.Color{R: 1, A: 1}
@@ -40,10 +43,16 @@ var (
 // window open.
 func newHarness(t testing.TB, plugins ...kernel.Plugin) *uitest.Harness[gameID] {
 	t.Helper()
+	h, _ := newWindowHarness(t, plugins...)
+	return h
+}
+
+// newWindowHarness answers what newHarness does, with its window.
+func newWindowHarness(t testing.TB, plugins ...kernel.Plugin) (*uitest.Harness[gameID], platform.Window) {
+	t.Helper()
 	h := uitest.NewHarness[gameID](t)
 	h.Spawn(nil, nil, nil, plugins...)
-	h.OpenWindow(windowSize)
-	return h
+	return h, h.OpenWindow(windowSize)
 }
 
 // declarePanel declares a panel of color, width by height.
@@ -105,6 +114,17 @@ func makeReadingPlugin(read func(interactions interactions)) kernel.Plugin {
 	return testPlugin{name: "reading", init: func(configurator *kernel.Configurator) {
 		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
 			read(handle.Get())
+			return kernel.NoResult{}
+		}), kernel.NoArg{})
+	}}
+}
+
+// makeManagerPlugin answers a plugin that does change to the windows as each update
+// reacts.
+func makeManagerPlugin(change func(manager *platform.WindowManager)) kernel.Plugin {
+	return testPlugin{name: "manager", init: func(configurator *kernel.Configurator) {
+		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
+			change(manager.Get())
 			return kernel.NoResult{}
 		}), kernel.NoArg{})
 	}}

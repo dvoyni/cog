@@ -14,6 +14,7 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -309,7 +310,7 @@ func TestAFrameIsInspectedWithNoUpdateBeforeIt(t *testing.T) {
 	h := canvastest.NewHarness(t)
 	h.RecordNothing()
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(20)))
-	h.Spawn(nil, nil, ui.NewPlugin[gameID](), testPlugin{name: "inspection user", init: user.subscribe})
+	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), testPlugin{name: "inspection user", init: user.subscribe})
 	h.OpenWindow(windowSize)
 
 	for range 10 {
@@ -481,7 +482,7 @@ func TestInspectionsAreAskedForAndReadWhileTheUpdateAndTheFrameRun(t *testing.T)
 	h.RecordNothing()
 	h.ExpectError(func(logged error) bool { return strings.Contains(logged.Error(), "which its camera does not take") })
 	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
-	h.Spawn(nil, nil, ui.NewPlugin[gameID](), asker, declaring)
+	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), asker, declaring)
 	h.OpenWindow(windowSize)
 
 	for range 60 {

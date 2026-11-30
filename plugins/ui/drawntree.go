@@ -8,7 +8,7 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 )
 
-// drawnTree is one tree as it was last laid out.
+// drawnTree is one tree as it was laid out.
 type drawnTree[ID comparable] struct {
 	elements *elementTree[ID]
 	// cameraIndex is where its camera lies among the cameras.

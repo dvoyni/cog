@@ -26,9 +26,11 @@ type screenView struct {
 	// no size, or a texture render does not hold.
 	isVisible bool
 	// window is the one the screen is seen in, the zero one for a texture's and where the
-	// camera shows nothing, and cameraView what converts the screen's units to its points.
-	window     platform.Window
-	cameraView canvas.CameraView
+	// camera shows nothing, area the part of it that shows the screen, in its
+	// points, and pointsToUnits what takes such a point to the screen's units.
+	window        platform.Window
+	area          m.Rect
+	pointsToUnits m.Mat2x3
 }
 
 // findScreenView answers the screen camera shows, as large as its window is now in
@@ -59,7 +61,8 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 		isUneven:      !isEven || scale.X < 0 || camera.Rotation != 0,
 		isVisible:     true,
 		window:        window,
-		cameraView:    view,
+		area:          view.DrawnRect(),
+		pointsToUnits: view.ScreenToWorldTransform(),
 	}
 }
 
@@ -69,14 +72,9 @@ func (v *screenView) findWindowRect(rect m.Rect) m.Maybe[m.Rect] {
 	if v.window == (platform.Window{}) {
 		return m.Maybe[m.Rect]{}
 	}
-	lowest, _ := v.cameraView.WorldToScreen(rect.Min())
-	highest := lowest
-	for _, corner := range [...]m.Vec2{{X: rect.X + rect.Width, Y: rect.Y}, {X: rect.X, Y: rect.Y + rect.Height}, rect.Max()} {
-		point, _ := v.cameraView.WorldToScreen(corner)
-		lowest = m.Vec2{X: min(lowest.X, point.X), Y: min(lowest.Y, point.Y)}
-		highest = m.Vec2{X: max(highest.X, point.X), Y: max(highest.Y, point.Y)}
-	}
-	return m.Some(m.Rect{X: lowest.X, Y: lowest.Y, Width: highest.X - lowest.X, Height: highest.Y - lowest.Y})
+	// A camera that shows anything has a transform to invert.
+	unitsToPoints, _ := v.pointsToUnits.Inverse()
+	return m.Some(unitsToPoints.TransformRect(rect))
 }
 
 // findWindow answers window, or for the zero one the main window, as canvas draws

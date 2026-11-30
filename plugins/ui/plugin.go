@@ -2,7 +2,9 @@ package ui
 
 import (
 	"github.com/dvoyni/cog/kernel"
+	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -22,9 +24,9 @@ type Config struct {
 	FloatingPointPosition bool
 }
 
-// Plugin is ui: on each metronome.UpdateEvent it publishes ReactEvent and then
-// DeclareEvent and lays out what was declared, and on each canvas.FrameEvent it
-// draws what was laid out last. ID is the game's own type of element IDs.
+// Plugin is ui: on each metronome.UpdateEvent it applies what the player did to the
+// trees laid out last, publishes ReactEvent and then DeclareEvent and lays out what was
+// declared, and on each canvas.FrameEvent it draws what was laid out last. ID is the game's own type of element IDs.
 type Plugin[ID comparable] struct{}
 
 // NewPlugin returns ui for elements with IDs of type ID.
@@ -33,17 +35,19 @@ func NewPlugin[ID comparable]() *Plugin[ID] { return &Plugin[ID]{} }
 // Name returns PluginName.
 func (*Plugin[ID]) Name() kernel.PluginName { return PluginName }
 
-// Dependencies names canvas, which ui draws through, and platform and render,
-// whose windows and textures its cameras show it on; ui is listed after them, and
-// a plugin that takes a Tree after ui.
+// Dependencies names canvas, which ui draws through, platform and render, whose windows
+// and textures its cameras show it on, and input, whose pointer it follows; ui is listed
+// after them, and a plugin that takes a Tree after ui.
 func (*Plugin[ID]) Dependencies() []kernel.PluginName {
-	return []kernel.PluginName{platform.PluginName, render.PluginName, canvas.PluginName}
+	return []kernel.PluginName{platform.PluginName, input.PluginName, render.PluginName, canvas.PluginName}
 }
 
 // Init installs Interactions, Inspector and Handlers, with the private state of what is
-// being declared, and subscribes to metronome.UpdateEvent, canvas.FrameEvent and
-// canvas.InspectedEvent, and to its own private event delivering inspections. A
-// config of another type than *Config is a composition error, and panics.
+// being declared and of what the player did since the last update, and subscribes to
+// metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent, input's KeyEvent,
+// PointerEnterEvent and PointerLeaveEvent, and platform.WindowClosedEvent, and to its own
+// private event delivering inspections. A config of
+// another type than *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
 	request := &inspectionRequest{}
@@ -54,17 +58,33 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	})
 	configurator.InitResource[Interactions[ID]](&interactions[ID]{})
 	configurator.InitResource(&Inspector[ID]{request: request})
+	configurator.InitResource(&inputQueue{})
+	collectTask := configurator.RegisterTask1(collectInput)
+	applyInputTask := configurator.RegisterTask4(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
 	layOutTask := configurator.RegisterTask7(layOut[ID])
+	exchangeTask := configurator.RegisterTask2(exchange[ID])
 	drawTask := configurator.RegisterTask5(draw[ID])
 	matchInspectionTask := configurator.RegisterTask2(matchInspection[ID])
 	dropInspectionTask := configurator.RegisterTask1(dropInspection[ID])
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
-			return update(ex, in, event, openTask, layOutTask)
+			return update(ex, in, event, applyInputTask, openTask, layOutTask, exchangeTask)
 		}),
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, drawTask)
+		}),
+		CollectKey: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent) (input.KeyEvent, kernel.JobHandle) {
+			return collectKey(ex, in, event, collectTask)
+		}),
+		CollectPointerEnter: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.PointerEnterEvent) (input.PointerEnterEvent, kernel.JobHandle) {
+			return collectWindowEvent(ex, in, event, engine.InputEventPointerEnter, event.Window, collectTask)
+		}),
+		CollectPointerLeave: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event input.PointerLeaveEvent) (input.PointerLeaveEvent, kernel.JobHandle) {
+			return collectWindowEvent(ex, in, event, engine.InputEventPointerLeave, event.Window, collectTask)
+		}),
+		CollectWindowClose: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
+			return collectWindowEvent(ex, in, event, engine.InputEventWindowClose, event.Window, collectTask)
 		}),
 		DeliverInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.InspectedEvent) (canvas.InspectedEvent, kernel.JobHandle) {
 			return deliverInspection(ex, in, event, matchInspectionTask)

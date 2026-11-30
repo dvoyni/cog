@@ -165,6 +165,25 @@ func (v *CameraView) WorldToScreen(point m.Vec2) (m.Vec2, bool) {
 	return pixel.DivS(v.pixelsPerPoint), inside
 }
 
+// DrawnRect answers the part of the camera's target its entries draw into, in
+// a window's points or a texture's pixels: its viewport, but FitInscribe's
+// bars, where ScreenToWorld answers that they do.
+func (v *CameraView) DrawnRect() m.Rect {
+	pixels := v.drawnRect.Float()
+	return m.Rect{
+		X:      pixels.X / v.pixelsPerPoint,
+		Y:      pixels.Y / v.pixelsPerPoint,
+		Width:  pixels.Width / v.pixelsPerPoint,
+		Height: pixels.Height / v.pixelsPerPoint,
+	}
+}
+
+// ScreenToWorldTransform answers the transform ScreenToWorld converts by, for
+// a caller that converts points later, as one hit-testing a UI does.
+func (v *CameraView) ScreenToWorldTransform() m.Mat2x3 {
+	return v.pixelToWorld.Mul(m.Scaling2x3(v.pixelsPerPoint, v.pixelsPerPoint))
+}
+
 // PixelsPerUnit answers the target's pixels to a world unit along each of
 // the view's axes, fit and zoom together, the two apart under FitStretch
 // alone.

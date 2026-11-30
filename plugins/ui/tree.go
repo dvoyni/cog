@@ -89,6 +89,14 @@ func (t Tree[ID]) Spacer() Element[ID] {
 	return t.declarer.elements.Spacer()
 }
 
+// Button declares an element with id that places its children from top to bottom,
+// together in the middle of it and each stretched across it, with no look of its own.
+// It is pressed and clicked as any element with an ID is, and one that cannot be used is
+// State(VisualStateFlagDisabled, 0).
+func (t Tree[ID]) Button(id ID, children ...Element[ID]) Element[ID] {
+	return t.declarer.elements.Button(id, children...)
+}
+
 // Visual declares an element that shows visual with params, as Element.Visual sets
 // them on one declared otherwise.
 //

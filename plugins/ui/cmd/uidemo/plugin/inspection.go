@@ -6,16 +6,10 @@ import "github.com/dvoyni/cog/plugins/ui"
 // declares in a tree of its own.
 const inspectionScreenName = "inspection"
 
-// inspectedText is the inspection screen's tree, as its last inspection wrote it. It is a
-// private resource.
-type inspectedText struct {
-	text string
-}
-
 // declareInspected declares the part of the inspection screen that is inspected: at the
 // left a box as wide as a third of the window, with a label that wraps and a row of two
 // panels apart.
-func declareInspected(tree ui.Tree[ElementID], _ *demoMaterials) {
+func declareInspected(tree ui.Tree[ElementID], _ *demoState) {
 	tree.Add(0, tree.Overlay(
 		tree.Vertical(
 			tree.Label(ui.TextParams{Text: "The text beside this box says what layout made of it.", WordWrapping: true}),

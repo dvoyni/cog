@@ -19,6 +19,14 @@
 // where an element was laid out, from them, and the embedded canvastest harness's
 // Frames what each frame drew, in canvas's words.
 //
+// What the player does waits for the next Step's update. Click clicks an element by its
+// ID, and fails the test where something else would get the click; KeyboardMouse is the
+// rest of what a keyboard and a mouse do. Interactions answers what each update's game
+// was told:
+//
+//	h.Click(closeID)
+//	h.Step()
+//
 // The harness fails the test on any error the kernel logs, unless it is a ui.Report
 // of a kind the test named with ExpectReport, a canvas.Report or a render.Report of a
 // kind named with the embedded harness's, or an error a match given ExpectError

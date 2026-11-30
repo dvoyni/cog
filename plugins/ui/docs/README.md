@@ -19,6 +19,7 @@ it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Visuals](#visuals)
 - [Materials](#materials)
 - [States](#states)
+- [Pressing and clicking](#pressing-and-clicking)
 - [Where an element is](#where-an-element-is)
 - [Inspections](#inspections)
 - [Reports](#reports)
@@ -135,7 +136,7 @@ func main() {
 
 ## The plugin and its Config
 
-ui is listed after platform, render and canvas, and every plugin that takes a `Tree`
+ui is listed after platform, input, render and canvas, and every plugin that takes a `Tree`
 after ui. Its `Config` sits under `ui.PluginName`, and each field has a default when
 zero:
 
@@ -160,6 +161,7 @@ asks about it.
 ```
  metronome.UpdateEvent, after the jobs of the handlers ordered before ui's
         │
+        ├─ what the player did is applied to the trees laid out last
         ├─ ReactEvent ── what happened since the last update changes the game's state
         │      everything joined to it ends
         ├─ DeclareEvent ── tasks declare into trees of their own, beside each other
@@ -463,6 +465,95 @@ func declareParty(tree ui.Tree[GameID], shares []float32, isPoisoned bool) ui.El
 - `StateParams` comes after the visual. Params of another type than the visual's panic.
 - A game's visual is told the states in `DrawnElement.VisualStates`.
 
+## Pressing and clicking
+
+Any element with an ID is pressed and clicked. `tree.Button` is a vertical with one, whose
+children lie together in its middle, each as wide as it is. It has no look of its own: what
+it shows is its visual's and its children's, pressed and disabled as any element is.
+
+```go
+const startID GameID = 2
+
+func declareStart(tree ui.Tree[GameID], canStart bool) ui.Element[GameID] {
+	button := tree.Button(startID, tree.Label(ui.TextParams{Text: "Start"})).Padding(8, 16).
+		Visual(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(90, 140, 220, 255)})).
+		StateParams(ui.VisualStateFlagPressed, ui.ColorParams{Color: m.NewColorSrgb8(60, 100, 170, 255)}).
+		StateParams(ui.VisualStateFlagDisabled, ui.ColorParams{Color: m.NewColorSrgb8(60, 64, 72, 255)})
+	if !canStart {
+		button.State(ui.VisualStateFlagDisabled, 0)
+	}
+	return button
+}
+```
+
+A task of `ui.ReactEvent` reads what happened, and what it changes is declared in the same
+update:
+
+```go
+// GameState is the game's own.
+type GameState struct {
+	IsStarted bool
+}
+
+func reactToMenu(_ *kernel.Kernel, _ kernel.NoArg, interactions kernel.Read[ui.Interactions[GameID]], state kernel.Write[*GameState]) kernel.NoResult {
+	if interactions.Get().Clicked(startID) {
+		state.Get().IsStarted = true
+	}
+	return kernel.NoResult{}
+}
+
+func subscribeReacting(configurator *kernel.Configurator) {
+	reactTask := configurator.RegisterTask2(reactToMenu)
+	configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent) (ui.ReactEvent, kernel.JobHandle) {
+		return event, ex.Join(in, ex.Schedule(reactTask, kernel.NoArg{}, event.Ready).Handle())
+	})
+}
+```
+
+- A press makes the target **hold** the button, and looks pressed, with what is inside it,
+  until the release, wherever the pointer goes meanwhile. A release over the same ID is a
+  click.
+- `Clicked` is the left button's. `Has` tells of any button and kind, with where the pointer
+  was and the element's rectangle, in the units of its screen, and `All` of everything, in
+  the order it happened. None of them takes anything away, so tasks read side by side.
+- Input is applied to what the update before laid out, which is what the player saw.
+- A disabled element takes the pointer and reports nothing.
+
+**Which element gets it.** The pointer goes to the topmost element under it, drawn or not,
+by layers and as far as it shows. If that has an ID, it is the target, and otherwise the
+nearest around it that has one. If none has, nobody is told, and nothing beneath gets the
+pointer either way. Two things follow that are easy to trip over:
+
+- **A layout container blocks too.** The container that covers the screen to lay out a HUD
+  takes every click on the game's world, unless it ignores hit tests. Then a panel in it with
+  no ID lets them through as well, and one that must keep them takes an ID:
+
+```go
+const panelID GameID = 3
+
+func declareHUD(tree ui.Tree[GameID], panel ui.Element[GameID]) {
+	tree.Add(layerMenu, tree.Vertical(tree.Spacer().IgnoreHitTest(), panel.ID(panelID)).Fill().IgnoreHitTest())
+}
+```
+
+- **An ID makes an element a target.** One given only to find where the element is goes with
+  `IgnoreHitTest`.
+
+A game that moves its own world by the pointer asks first whether the interface has it:
+
+```go
+func canClickWorld(interactions ui.Interactions[GameID], window platform.Window) bool {
+	return !interactions.IsPointerTaken(window)
+}
+```
+
+Each window has its own pointer, tried against its cameras from the highest order down. A
+tree on a texture takes none. One outside its window, hidden through
+`input.HiddenPointers` or in a window that locks its cursor, is over nothing.
+
+`ProcessInput` is the application's to run. The track that runs ui's update runs it first, as
+[input's guide](../../input/README.md) says, or a click shows an update later.
+
 ## Where an element is
 
 `ui.Interactions` is a resource of reads, and answers where an element was laid out last,
@@ -559,6 +650,28 @@ func TestTheMenuIsCentred(t *testing.T) {
 
 	if rect, found := h.Rect(menuID); !found || rect != (m.Rect{X: 100, Y: 100, Width: 200, Height: 100}) {
 		t.Errorf("the menu lies at %+v", rect)
+	}
+}
+```
+
+What the player does waits for the next `Step`. `Click` clicks an element by its ID, and
+fails the test where something else would get the click: a panel over it, or nothing, where
+its middle is cut away. `KeyboardMouse` is the rest of what a keyboard and mouse do, and
+`Interactions` what each update's game was told:
+
+```go
+func TestStartIsClicked(t *testing.T) {
+	h := uitest.NewHarness[GameID](t)
+	h.Spawn(nil, nil, nil)
+	h.OpenWindow(platform.Size{Width: 400, Height: 300})
+	h.Declare(func(tree ui.Tree[GameID]) { tree.Add(0, declareStart(tree, true)) })
+	h.Step()
+	h.Click(startID)
+
+	h.Step()
+
+	if told := h.Interactions()[1]; len(told) != 3 || told[2].Kind != ui.InteractionClick {
+		t.Errorf("the click was told of as %+v", told)
 	}
 }
 ```

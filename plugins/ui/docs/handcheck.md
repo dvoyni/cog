@@ -107,6 +107,33 @@ first.
    window's edge, and no line flickers between two places.
 10. Close the window. The command ends by itself within a second.
 
+## Buttons
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen buttons`. The window is
+   dark with a lighter box at the left, holding five buttons one under another, each with a
+   name and `0`, and one at the right that says `the pointer is the interface's:` and `true`
+   or `false`.
+2. Move the pointer over a button, over the left box beside it and over the dark middle. The
+   right box says `true` over the first two and `false` over the middle, and `false` with
+   the pointer outside the window.
+3. Press the left button on `plain` and hold it. The button darkens at once, and a line
+   appears in the right box: `plain: down, button 0`, with where the pointer is.
+4. Move the pointer off the button without releasing. It stays dark, and the right box says
+   `true` over the dark middle too.
+5. Release there. The button is light again, a line says `plain: up`, and its count is still
+   `0`.
+6. Click `plain` three times, fast. Its count is `3`, and each click added three lines, down,
+   up and click, the box keeping the last twelve.
+7. Click `plain` with the right button. Lines say `button 1`, and the count stays.
+8. Click `disabled`, which is grey. Nothing changes, and no line appears.
+9. Click `covered` on its blue part and then on the red square over its right end. The first
+   counts, the second does nothing.
+10. Click `under a film` on the green square over its right end. It counts.
+11. Look at `cut`, which is cut off at the right, in the middle of its box. Click what shows
+    of it, and then just right of where it is cut. The first counts, the second does not.
+12. Press a button, hold it, and close the window with Alt+F4 or the like. The command ends
+    by itself within a second.
+
 ## Inspection
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen inspection`. A window

@@ -113,6 +113,33 @@ func forEachBenchmarkScreen(b *testing.B, measure func(b *testing.B, tree *tree,
 	}
 }
 
+// BenchmarkApplyInput benchmarks clicking what lies at the bottom of a grid that covers
+// the screen, the pointer staying over it, each of its cells having an ID, and settling
+// what a press makes of the next layout.
+func BenchmarkApplyInput(b *testing.B) {
+	for _, elementCount := range benchmarkElementCounts {
+		b.Run(fmt.Sprintf("elements=%d", elementCount), func(b *testing.B) {
+			tree := newTree()
+			grid := tree.Grid(declareBoxes(tree, elementCount, 1, 1)...).Columns(20).Fill()
+			tree.Add(0, grid)
+			trees := placedTrees{placeTree(tree)}
+			events := []ui.InputEvent[windowID]{
+				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
+				{Kind: ui.InputEventPress, Window: mainWindow},
+				{Kind: ui.InputEventRelease, Window: mainWindow},
+				{Kind: ui.InputEventPress, Window: mainWindow},
+			}
+			var state ui.Interface[gameID, windowID, measurer, drawer, material]
+			var interactions []interaction
+			b.ReportAllocs()
+			for b.Loop() {
+				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events}, interactions[:0])
+				state.SettleVisualStates(trees)
+			}
+		})
+	}
+}
+
 // nestedWrapDepth is how deep BenchmarkLayOutNestedWrapping nests verticals, and
 // nestedWrapChildCount how many texts each holds beside the next.
 const (
