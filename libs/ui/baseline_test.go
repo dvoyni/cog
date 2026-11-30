@@ -148,3 +148,73 @@ func TestWhatIgnoresLayoutSitsOnNoBaselineAndGivesNone(t *testing.T) {
 	expectRect(t, tree, 8, m.Rect{X: 10, Y: 3, Width: 10, Height: 20})
 	expectRect(t, tree, 9, m.Rect{X: 20, Width: 10, Height: 20})
 }
+
+// A row squeezed by the column it lies in stops where it still holds what sits
+// on its baseline, so what follows is not overlapped.
+func TestARowsMinimumHeightHoldsItsChildrenOnTheirBaseline(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		tree.Horizontal(
+			declareWrapped(tree, 2, "word"),
+			declareWrapped(tree, 3, "word").Padding(30, 0, 0),
+			declareWrapped(tree, 4, makeWords(14)).Width(40),
+		).ID(1).ChildrenAlignmentY(ui.AlignBaseline),
+		declareBox(tree, 5, 10, 50),
+	).Height(120))
+	tree.LayOut(screen, measurer{})
+
+	// The baseline lies 45 down, and the third text reaches 45 below it.
+	expectRect(t, tree, 1, m.Rect{Width: 120, Height: 90})
+	expectRect(t, tree, 2, m.Rect{Y: 30, Width: 40, Height: 20})
+	expectRect(t, tree, 3, m.Rect{X: 40, Width: 40, Height: 50})
+	expectRect(t, tree, 4, m.Rect{X: 80, Y: 30, Width: 40, Height: 60})
+	expectRect(t, tree, 5, m.Rect{Y: 90, Width: 10, Height: 30})
+}
+
+// What sits lower on the baseline has less room to shrink into.
+func TestAChildOnABaselineShrinksIntoTheRoomBelowItsTop(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Horizontal(
+		declareGlyphs(tree, 1, 40, 35),
+		declareGlyphs(tree, 2, 40, 5),
+		declareGlyphs(tree, 3, 40, 5).ShrinkY(0),
+	).Height(50).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.Add(0, tree.Vertical(
+		tree.Horizontal(
+			declareGlyphs(tree, 4, 40, 35),
+			declareGlyphs(tree, 5, 40, 5).MinHeight(10),
+		).ID(6).ChildrenAlignmentY(ui.AlignBaseline),
+		declareBox(tree, 7, 10, 60).ShrinkY(0),
+	).Height(70).Top(100))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 40})
+	expectRect(t, tree, 2, m.Rect{X: 10, Y: 30, Width: 10, Height: 20})
+	expectRect(t, tree, 3, m.Rect{X: 20, Y: 30, Width: 10, Height: 40})
+	// The row needs the baseline, 35 down, and 5 of the second's least below it.
+	expectRect(t, tree, 6, m.Rect{Y: 100, Width: 20, Height: 40})
+	expectRect(t, tree, 5, m.Rect{X: 10, Y: 130, Width: 10, Height: 10})
+	expectRect(t, tree, 7, m.Rect{Y: 140, Width: 10, Height: 60})
+}
+
+// A child whose height is a share of its row does not sit on the row's baseline,
+// as one StretchY makes fill it does not: it neither moves the others nor grows
+// the row, and is centred.
+func TestAChildOfARelativeHeightDoesNotSitOnItsRowsBaseline(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Horizontal(
+		declareGlyphs(tree, 1, 20, 5),
+		declareGlyphs(tree, 2, 20, 15).HeightRel(0.5),
+	).Height(100).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.Add(0, tree.Horizontal(
+		declareGlyphs(tree, 3, 20, 15),
+		declareGlyphs(tree, 4, 20, 5).HeightRel(1),
+	).ID(5).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 10, Height: 20})
+	expectRect(t, tree, 2, m.Rect{X: 10, Y: 25, Width: 10, Height: 50})
+	expectRect(t, tree, 5, m.Rect{Width: 20, Height: 20})
+	expectRect(t, tree, 3, m.Rect{Width: 10, Height: 20})
+	expectRect(t, tree, 4, m.Rect{X: 10, Width: 10, Height: 20})
+}

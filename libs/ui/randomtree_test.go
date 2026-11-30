@@ -84,6 +84,9 @@ type randomElement struct {
 	// mayNotShrink is whether a visual, a minimum or its weight may keep it, along
 	// each axis, from shrinking to its padding.
 	mayNotShrink [2]bool
+	// mayHaveRowBaseline is whether it may have a baseline, and its height, being
+	// neither a share nor stretched, does not keep it off its row's.
+	mayHaveRowBaseline bool
 	// padding is indexed by axis, then by the start or the end of it.
 	padding            [2][2]randomLength
 	gap                [2]randomLength
@@ -111,10 +114,12 @@ type randomTree struct {
 	elements []randomElement
 	// remainingElementCount is how many elements may still be declared.
 	remainingElementCount int
-	// isLoose is whether nothing set keeps an element from holding its children,
-	// and isNarrow whether the screen does along X.
+	// isLoose is whether nothing set keeps an element from holding its children.
+	// isNarrow is whether the screen does along X, and isShort whether it squeezes
+	// them along Y, where everything then shrinks to its minimum.
 	isLoose  bool
 	isNarrow bool
+	isShort  bool
 	number   uint64
 	// lengthScale is what every length in units is taken times.
 	lengthScale   float32
@@ -125,13 +130,14 @@ type randomTree struct {
 
 // newRandomTree declares the random tree of a number. A loose one sets nothing
 // that could leave an element too small for what it holds, and its screen holds
-// all of it, or, where isNarrow, all but its width.
+// all of it, but for its width where isNarrow and its height where isShort.
 func newRandomTree(number uint64, isLoose bool) *randomTree {
 	random := &randomTree{
 		tree:        newTree(),
 		random:      rand.New(rand.NewPCG(randomTreeSeed, number)),
 		isLoose:     isLoose,
-		isNarrow:    isLoose && number%2 == 0,
+		isNarrow:    isLoose && number%3 == 0,
+		isShort:     isLoose && number%3 == 1,
 		number:      number,
 		lengthScale: 1,
 		screen:      m.Rect{X: 12.5, Y: -30, Width: 20000, Height: 20000},
@@ -146,6 +152,9 @@ func newRandomTree(number uint64, isLoose bool) *randomTree {
 	}
 	if random.isNarrow {
 		random.screen.Width = random.makeLength(400)
+	}
+	if random.isShort {
+		random.screen.Height = random.makeLength(400)
 	}
 	scales := [...]float32{1, 1, 1.5, 1.25, 1.75, 2, 1.1, 0.7, 3}
 	random.pixelsPerUnit = scales[random.random.IntN(len(scales))]
@@ -218,17 +227,21 @@ func (random *randomTree) canShrink(index int, length float64, axis screenAxis) 
 	// Such an element's minimum is its padding, or less.
 	var minimum float64
 	for _, padding := range declared.padding[axis] {
+		// A share of a length known before layout counts towards the minimum.
+		if padding.share.Present() {
+			return false
+		}
 		minimum += max(random.roundUp(float64(padding.exact*random.pixelsPerUnit)), 0)
 	}
 	return length > minimum+findTolerance(length)
 }
 
-// sitsOnBaseline is whether the element at index is a horizontal that aligns its
-// child at the index child on a baseline.
-func (random *randomTree) sitsOnBaseline(index, child int) bool {
+// maySitOnBaseline is whether the element at index is a horizontal that aligns
+// its child at the index child on a baseline, where the child has one.
+func (random *randomTree) maySitOnBaseline(index, child int) bool {
 	parent := random.elements[index]
 	alignment := random.elements[child].alignmentY.Or(parent.childrenAlignmentY)
-	return parent.layout == randomHorizontal && alignment == ui.AlignBaseline
+	return parent.layout == randomHorizontal && alignment == ui.AlignBaseline && random.elements[child].mayHaveRowBaseline
 }
 
 // roundUp rounds a length in pixels as layout rounds one its author set.
@@ -346,9 +359,11 @@ func (random *randomTree) declareKind(index, depth int) element {
 	switch kind {
 	case 0, 1, 2:
 		noted.layout = randomHorizontal
+		noted.mayHaveRowBaseline = true
 		return tree.Horizontal()
 	case 3, 4:
 		noted.layout = randomVertical
+		noted.mayHaveRowBaseline = true
 		return tree.Vertical()
 	case 5:
 		noted.layout = randomOverlay
@@ -361,16 +376,19 @@ func (random *randomTree) declareKind(index, depth int) element {
 	case 9, 10:
 		return tree.NewElement()
 	default:
-		noted.mayNotShrink = [2]bool{true, true}
-		return random.declareVisual(kind - 11)
+		return random.declareVisual(index, kind-11)
 	}
 }
 
-// declareVisual declares an element that shows a visual of one of four kinds.
-func (random *randomTree) declareVisual(kind int) element {
+// declareVisual declares the element at index, showing a visual of one of four
+// kinds.
+func (random *randomTree) declareVisual(index, kind int) element {
+	noted := &random.elements[index]
 	tree := random.tree
 	switch kind {
 	case 0:
+		noted.mayNotShrink = [2]bool{true, true}
+		noted.mayHaveRowBaseline = true
 		return tree.Visual(textVisual{}, textParams{text: random.makeText(), wraps: !random.drawChance(4)})
 	case 1:
 		picture := tree.Visual(pictureVisual{}, pictureParams{width: random.makeLength(80), height: random.makeLength(80)})
@@ -381,10 +399,12 @@ func (random *randomTree) declareVisual(kind int) element {
 		}
 		return picture
 	case 2:
+		noted.mayNotShrink = [2]bool{true, true}
 		minimum := m.Vec2{X: random.makeLength(20), Y: random.makeLength(20)}
 		size := m.Vec2{X: minimum.X + random.makeLength(40), Y: minimum.Y + random.makeLength(40)}
 		return tree.Visual(nineSliceVisual{}, nineSliceParams{size: size, minimum: minimum})
 	default:
+		noted.mayHaveRowBaseline = true
 		glyph := glyphParams{width: random.makeLength(20), height: random.makeLength(30), ascent: random.makeSignedLength(30)}
 		return tree.Visual(glyphVisual{}, glyph)
 	}
@@ -478,14 +498,22 @@ func (random *randomTree) setWeights(declared element, index int) {
 	setMinimum := [2]func(element, float32) element{element.MinWidth, element.MinHeight}
 	for axis := range 2 {
 		if random.drawChance(6) {
-			setStretch[axis](declared, random.makeWeight())
+			weight := random.makeWeight()
+			setStretch[axis](declared, weight)
+			if axis == int(alongY) && weight > 0 {
+				noted.mayHaveRowBaseline = false
+			}
 		}
-		if random.drawChance(8) {
+		// Squeezed, what does not shrink outgrows what holds it, and what has a
+		// minimum of its own can be too small for what it holds.
+		isSqueezed := random.isShort && axis == int(alongY)
+		mayHaveMinimum := !isSqueezed || noted.layout == randomLeaf
+		if random.drawChance(8) && !isSqueezed {
 			weight := random.makeWeight()
 			setShrink[axis](declared, weight)
 			noted.mayNotShrink[axis] = noted.mayNotShrink[axis] || weight <= 0
 		}
-		if random.drawChance(12) {
+		if random.drawChance(12) && mayHaveMinimum {
 			noted.mayNotShrink[axis] = true
 			setMinimum[axis](declared, random.makeSignedLength(100))
 		}
@@ -503,7 +531,11 @@ func (random *randomTree) setSizes(declared element, index int) {
 		}
 	}
 	setShares := [...]func(element, float32) element{
-		element.WidthRel, element.HeightRel, element.MaxWidthRel, element.MaxHeightRel,
+		element.WidthRel, element.MaxWidthRel, element.MaxHeightRel,
+	}
+	if random.drawChance(14) {
+		random.elements[index].mayHaveRowBaseline = false
+		declared.HeightRel(random.makeShare())
 	}
 	for _, setShare := range setShares {
 		if random.drawChance(14) {

@@ -104,9 +104,9 @@ func findBestFitColumnCount(cellCount int, room, largestChildSize [2]float32) in
 // most, one for each child.
 func countFittingTracks(cellCount int, room, length, gap float32) int {
 	// A gap as far below zero as the length is long lets any number fit.
-	fittingCount := float32(cellCount)
+	fittingCount := float64(cellCount)
 	if length+gap > 0 {
-		fittingCount = min((room+gap)/(length+gap)+roundingTolerance, fittingCount)
+		fittingCount = min((float64(room+gap)+stickOutTolerance)/float64(length+gap), fittingCount)
 	}
 	return max(int(fittingCount), 1)
 }

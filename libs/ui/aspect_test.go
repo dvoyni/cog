@@ -262,3 +262,95 @@ func TestALengthGivenByTwoEdgesCountsAsSet(t *testing.T) {
 	expectRect(t, tree, 5, m.Rect{Y: 5, Width: 80, Height: 20})
 	expectRect(t, tree, 7, m.Rect{Width: 100, Height: 10})
 }
+
+// Relative padding counts while the widths are found where the height it is a
+// share of is known by then, as the exact padding does.
+func TestARatioTakesItsWidthInsideRelativePaddingOfAKnownHeight(t *testing.T) {
+	cases := []struct {
+		name    string
+		declare func(tree *tree) element
+		want    m.Rect
+	}{
+		{"stretched in a row of a set height", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 10, 10).StretchY(1)).Height(100).PaddingRel(0.1, 0)
+		}, m.Rect{Y: 10, Width: 80, Height: 80}},
+		{"a share of a row of a set height", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 10, 10).HeightRel(1)).Height(100).PaddingRel(0.1, 0)
+		}, m.Rect{Y: 10, Width: 80, Height: 80}},
+		{"in a row itself stretched", func(tree *tree) element {
+			return tree.Horizontal(
+				tree.Horizontal(declareImage(tree, 1, 10, 10).StretchY(1)).PaddingRel(0.1, 0),
+			).Height(100).ChildrenAlignmentY(ui.AlignStretch)
+		}, m.Rect{Y: 10, Width: 80, Height: 80}},
+		{"the image's own, its height set", func(tree *tree) element {
+			return declareImage(tree, 1, 10, 10).Height(100).PaddingTopRel(0.1).PaddingBottomRel(0.1)
+		}, m.Rect{Width: 80, Height: 100}},
+		{"the image's own, stretched", func(tree *tree) element {
+			return tree.Horizontal(declareImage(tree, 1, 10, 10).StretchY(1).PaddingTopRel(0.2)).Height(100)
+		}, m.Rect{Width: 80, Height: 100}},
+		// The height is what is found, so the exact padding, here none, counts.
+		{"the image's own, its width set", func(tree *tree) element {
+			return declareImage(tree, 1, 10, 10).Width(100).PaddingTopRel(0.1).PaddingBottomRel(0.1)
+		}, m.Rect{Width: 100, Height: 100}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := newTree()
+			tree.Add(0, test.declare(tree))
+			tree.LayOut(screen, measurer{})
+
+			expectRect(t, tree, 1, test.want)
+		})
+	}
+}
+
+// A height a relative limit holds is whole before a width is taken from it.
+func TestARatioTakesItsWidthFromAHeightRoundedUp(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(
+		tree.NewElement().ID(1).AspectRatio(3).Height(10).MinHeightRel(1.0/3),
+	).Height(100))
+	tree.LayOut(screen, measurer{})
+
+	expectRect(t, tree, 1, m.Rect{Width: 102, Height: 34})
+}
+
+// A width taken from a height is no more than the exact maximum height gives it,
+// so the picture keeps its shape.
+func TestAnExactMaximumHeightCapsTheWidthARatioGives(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(image element) element
+		want m.Rect
+	}{
+		{"a maximum height", func(image element) element { return image.MaxHeight(50) }, m.Rect{Width: 100, Height: 50}},
+		{"one it does not reach", func(image element) element { return image.MaxHeight(150) },
+			m.Rect{Width: 200, Height: 100}},
+		{"inside its padding", func(image element) element { return image.MaxHeight(50).Padding(5, 10) },
+			m.Rect{Width: 100, Height: 50}},
+		{"of the author's ratio", func(image element) element { return image.AspectRatio(1).MaxHeight(50) },
+			m.Rect{Width: 50, Height: 50}},
+		{"a minimum height beats it", func(image element) element { return image.MinHeight(80).MaxHeight(50) },
+			m.Rect{Width: 160, Height: 80}},
+		{"a minimum width beats it", func(image element) element { return image.MinWidth(150).MaxHeight(50) },
+			m.Rect{Width: 150, Height: 50}},
+		{"a smaller maximum width", func(image element) element { return image.MaxWidth(40).MaxHeight(50) },
+			m.Rect{Width: 40, Height: 20}},
+		{"a set width wins", func(image element) element { return image.Width(200).MaxHeight(50) },
+			m.Rect{Width: 200, Height: 50}},
+		{"a set height", func(image element) element { return image.Height(80).MaxHeight(50) },
+			m.Rect{Width: 100, Height: 50}},
+		// A relative maximum is not known while the widths are found.
+		{"a relative maximum height", func(image element) element { return image.MaxHeightRel(0.1) },
+			m.Rect{Width: 200, Height: 60}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := newTree()
+			tree.Add(0, test.set(declareImage(tree, 1, 200, 100)))
+			tree.LayOut(screen, measurer{})
+
+			expectRect(t, tree, 1, test.want)
+		})
+	}
+}

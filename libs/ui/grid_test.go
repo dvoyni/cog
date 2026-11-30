@@ -396,3 +396,25 @@ func TestAGridHasNoBaseline(t *testing.T) {
 
 	expectRect(t, tree, 2, m.Rect{Y: 10, Width: 10, Height: 20})
 }
+
+// Columns of texts thousands of pixels long each give by a share of them, and
+// still add up to the grid's width.
+func TestColumnsNarrowedFromFarWiderAddUpToTheGridsWidth(t *testing.T) {
+	for _, columnCount := range []gameID{3, 4} {
+		for characters := 700; characters <= 1400; characters += 7 {
+			tree := newTree()
+			grid := tree.Grid().Columns(int(columnCount)).Width(200).GapX(8)
+			for column := range columnCount {
+				grid.Children(declareWrapped(tree, column, makeWords(characters)).AlignX(ui.AlignStretch))
+			}
+			tree.Add(0, grid)
+			tree.LayOut(screen, measurer{})
+
+			last, _ := tree.Rect(columnCount - 1)
+			if last.Max().X != 200 {
+				t.Errorf("%d columns of %d characters end at %v, want 200", columnCount, characters, last.Max().X)
+			}
+			expectNoClip(t, tree, columnCount-1)
+		}
+	}
+}

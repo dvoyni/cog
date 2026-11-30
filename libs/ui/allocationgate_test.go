@@ -23,8 +23,9 @@ const gateMeasuredRunCount = 10
 // units, an overlay on another layer, a bar of relative sizes aligned every
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
-// screen, takes layers of its own and is clipped or not, and what
-// declareGateVisuals, declareGateGrids and declareGateWrapping declare.
+// screen, takes layers of its own and is clipped or not, a line of thirds that
+// are minimums, and what declareGateVisuals, declareGateGrids and
+// declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -83,6 +84,11 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(24).Width(30).Height(30).Left(40).Layer(-1),
 		tree.NewElement().ID(25).Width(30).Height(30).Left(40).IgnoreClip(),
 	).Width(50).Height(40))
+	tree.Add(1004, tree.Horizontal(
+		tree.NewElement().ID(26).MinWidthRel(1.0/3).Height(10),
+		tree.NewElement().ID(27).MinWidthRel(1.0/3).Height(10),
+		tree.NewElement().ID(28).MaxWidthRel(1.0/3).StretchX(1).Height(10),
+	).Width(100))
 	tree.Add(1003, declareGateVisuals(tree))
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
@@ -185,7 +191,9 @@ const gateVisualRowCount = 100
 // declareGateVisuals declares a list through every call a visual takes part in:
 // rows on baselines of an image keeping its ratio and wrapped text, with one
 // that ignores layout among them, a visual with a minimum, one ignored but for
-// its ratio, an author's ratio, and an image two edges give a height.
+// its ratio, an author's ratio, an image two edges give a height, one capped by a
+// maximum, one inside relative padding of a set height, and a row squeezed to what
+// sits on its baseline.
 func declareGateVisuals(tree *tree) element {
 	list := tree.Vertical().ID(18).MaxWidth(200).Height(300).ChildrenAlignmentX(ui.AlignStretch)
 	for range gateVisualRowCount {
@@ -208,13 +216,26 @@ func declareGateVisuals(tree *tree) element {
 			tree.Visual(pictureVisual{}, pictureParams{width: 40, height: 20}).ID(21).
 				PreserveAspectRatio().Top(5).Bottom(5),
 		).Height(40),
+		declareImage(tree, 29, 40, 20).MaxHeight(10),
+		tree.Horizontal(declareImage(tree, 30, 40, 20).StretchY(1).PaddingRel(0.1)).Height(20).PaddingRel(0.1),
+		tree.Vertical(
+			tree.Horizontal(
+				declareGlyphs(tree, 0, 20, 18),
+				declareGlyphs(tree, 31, 20, 2),
+				declareGlyphs(tree, 0, 20, 2).HeightRel(0.5),
+			).ChildrenAlignmentY(ui.AlignBaseline),
+			declareWrapped(tree, 0, "text"),
+		).Height(45),
 	)
 }
 
 func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	tree := newTree()
 	declareGateScreen(tree)
-	ids := []gameID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25}
+	var ids []gameID
+	for id := range gameID(31) {
+		ids = append(ids, 1+id)
+	}
 	for row := range gameID(gateRowCount) {
 		ids = append(ids, 100+row)
 	}
