@@ -845,6 +845,37 @@ func (element Element[I, M, D, T]) Cursor(shape CursorShape) Element[I, M, D, T]
 	return element
 }
 
+// Focusable lets the element have its window's focus, where it has an ID: navigation moves
+// onto it, unless it is disabled, and FocusRequest puts it there. Without an ID it does
+// nothing.
+func (element Element[I, M, D, T]) Focusable() Element[I, M, D, T] {
+	element.requireCurrent().isFocusable = true
+	return element
+}
+
+// FocusUp names the element focus moves to from this one, when the player moves it up, in
+// place of the nearest that way, as the three after it do for the other directions. Where
+// no element with id can be moved to in the window, as a disabled one, the nearest is after
+// all, and the element's own ID keeps focus where it is.
+func (element Element[I, M, D, T]) FocusUp(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationUp, id)
+}
+
+// FocusDown is FocusUp for down.
+func (element Element[I, M, D, T]) FocusDown(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationDown, id)
+}
+
+// FocusLeft is FocusUp for left.
+func (element Element[I, M, D, T]) FocusLeft(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationLeft, id)
+}
+
+// FocusRight is FocusUp for right.
+func (element Element[I, M, D, T]) FocusRight(id I) Element[I, M, D, T] {
+	return element.setFocusNeighbor(NavigationRight, id)
+}
+
 // WithFloating hangs floating on anchor, as a tooltip, a dropdown or a badge
 // hangs, and answers anchor, so the anchor stays where it was declared, as it
 // was. floating becomes the anchor's next child, with IgnoreLayout and
@@ -934,13 +965,43 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 	return element
 }
 
+// ScrollX makes the element a scroll area along the X axis: what it holds is never shrunk to
+// fit it there, and where that is wider than it, is moved sideways through it. It needs an ID,
+// by which its position is kept, and moved by Tree.ScrollTo and Tree.ScrollIntoView; one
+// without stays at its start and is reported.
+//
+// Along the axis it sizes its parent by its content as any element does, so it grows with
+// that, up to its maximum, and it shrinks to nothing, whatever its content's minimum, unless
+// a minimum is set on it. Its content box as it lies in it, its visible box, is the room of
+// what it holds, as of any element: a child's share is of it, edges count from it, alignment
+// and stretching go by it, Wrap breaks its lines by it and a grid that chooses its shape goes
+// by it. What is larger than it runs past its end.
+//
+// What lies in the content box is moved: the children, and what its visual draws there, such
+// as a label's text or an image's picture. What a visual draws on the whole box, as a colour
+// panel does, stays, and so does a child that ignores layout, which is no part of the content
+// either. What is moved is cut to the element's whole rectangle, so it shows over the padding.
+// The content reaches as far as its children do, and as what its visual asks for, unless
+// IgnoreVisualSize drops that.
+//
+// One that is disabled does not scroll: it stays where it is.
+func (element Element[I, M, D, T]) ScrollX() Element[I, M, D, T] {
+	return element.scroll(axisFlagX)
+}
+
+// ScrollY makes the element a scroll area along the Y axis, as ScrollX does along the X axis:
+// a list of ScrollY and MaxHeight is as tall as what is in it up to that, and then scrolls.
+func (element Element[I, M, D, T]) ScrollY() Element[I, M, D, T] {
+	return element.scroll(axisFlagY)
+}
+
 // requireStripCount answers the columns or rows a grid has where call was given
 // count, one for a count below it, panicking past maximumStripCount.
-func requireStripCount(call string, count int) int {
+func requireStripCount(call string, count int) int32 {
 	if count > maximumStripCount {
 		panic(fmt.Sprintf("ui: %s cannot be %d: %d is the most", call, count, maximumStripCount))
 	}
-	return max(count, 1)
+	return int32(max(count, 1))
 }
 
 // requireFinite answers value, which call was given, panicking where it is
@@ -998,4 +1059,26 @@ func (element Element[I, M, D, T]) requireCurrent() *declaredElement[I, M, D, T]
 		panic("ui: an Element from before its tree's last Reset or EndDeclaration was used")
 	}
 	return element.declared
+}
+
+// scroll makes the element one that scrolls along axes too.
+func (element Element[I, M, D, T]) scroll(axes axisFlags) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	if !declared.isScrollArea() {
+		tree := declared.tree
+		declared.scrollAreaIndex = int32(len(tree.scrollAreas))
+		tree.scrollAreas = append(tree.scrollAreas, scrollArea{})
+	}
+	declared.scrolledAxes |= axes
+	return element
+}
+
+// setFocusNeighbor names the element focus moves to from this one in direction.
+func (element Element[I, M, D, T]) setFocusNeighbor(direction NavigationAction, id I) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	if declared.focusNeighbors == nil {
+		declared.focusNeighbors = declared.tree.focusNeighbors.take()
+	}
+	declared.focusNeighbors[direction] = m.Some(id)
+	return element
 }

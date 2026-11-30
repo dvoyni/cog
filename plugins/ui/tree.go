@@ -27,8 +27,8 @@ import (
 // for one job at a time, so a task scheduled twice in an update orders its jobs. It is
 // valid only while the task's job runs.
 //
-// Roots are added, and the camera set, from DeclareEvent's Ready until ui lays out,
-// and at any other time refused and reported once for the tree, as
+// Roots are added, the camera set, and focus and scroll areas moved from DeclareEvent's Ready
+// until ui lays out, and at any other time refused and reported once for the tree, as
 // ReportKindDeclaredOutsideEvent. Measure works in any job.
 type Tree[ID comparable] struct {
 	declaring kernel.Read[*declaringState[ID]]
@@ -181,6 +181,23 @@ func (t Tree[ID]) SetCamera(camera canvas.Camera) {
 	t.declarer.setPixels(findScreenView(camera, t.manager.Get(), t.inventory))
 }
 
+// Focus moves focus to the Focusable element with id as the update is laid out, of any
+// tree: in the window this one is seen in where it is there, and otherwise in the one it is
+// seen in. ReactEvent's Interactions tell of it in the next update. Of several calls in an
+// update each is met in turn, trees in the order their tasks were registered.
+//
+// An element that the update does not declare, or not as Focusable or with no ID, takes no
+// focus, and neither does one whose window has not opened yet: call it again, as while
+// Interactions.Focused answers none. One of a tree drawn into a texture never takes any,
+// which is reported as ReportKindFocusOnTexture.
+func (t Tree[ID]) Focus(id ID) { t.requestFocus(m.Some(id)) }
+
+// ClearFocus has nothing have focus in the window the tree is seen in, the main one without
+// SetCamera, once the update is laid out, so that what FocusKeys binds is the game's there
+// again. In a tree drawn into a texture it does nothing, and is reported as
+// ReportKindFocusOnTexture.
+func (t Tree[ID]) ClearFocus() { t.requestFocus(m.Maybe[ID]{}) }
+
 // Measure answers the size element would have as a root on a screen of available's
 // size, in the screen's units, its visuals and everything inside it counted. It places
 // nothing and takes no element's one place, so what is measured can be added or given
@@ -189,6 +206,38 @@ func (t Tree[ID]) SetCamera(camera canvas.Camera) {
 // updates by those the tree was last laid out by. The zero Element measures nothing.
 func (t Tree[ID]) Measure(element Element[ID], available m.Vec2) m.Vec2 {
 	return t.declarer.elements.Measure(element, available, Measurer{fonts: t.fonts.Get(), assets: t.assets})
+}
+
+// ScrollTo has the scroll area with id be at position from this update's layout on: how far
+// its content is moved along each axis it scrolls, in its screen's units, from zero to the end
+// of the content, which a position past it stands for. The last call for an ID wins, the trees
+// taken in their order.
+//
+// The area may be declared in any tree. One that is not declared is at position once it is,
+// however much later, and one that is disabled does not move, then or later. A number that is
+// infinite or NaN panics.
+func (t Tree[ID]) ScrollTo(id ID, position m.Vec2) {
+	if t.checkDeclaring() {
+		t.declarer.elements.ScrollTo(id, position)
+	}
+}
+
+// ScrollIntoView moves each scroll area around the element with id just far enough to show it,
+// in this update's layout, after every ScrollTo: the element may be declared in any tree, and
+// for the first time. One larger than what shows of its area's content is shown from its
+// start. An area that is disabled stays where it is, and an element not declared moves
+// nothing.
+func (t Tree[ID]) ScrollIntoView(id ID) {
+	if t.checkDeclaring() {
+		t.declarer.elements.ScrollIntoView(id)
+	}
+}
+
+// requestFocus asks for focus as request says, as the layout meets it.
+func (t Tree[ID]) requestFocus(request m.Maybe[ID]) {
+	if t.checkDeclaring() {
+		t.declarer.focusRequests = append(t.declarer.focusRequests, request)
+	}
 }
 
 // checkDeclaring answers whether an update is declaring, reporting once for the tree

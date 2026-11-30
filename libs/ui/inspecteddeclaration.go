@@ -11,7 +11,7 @@ import (
 // zero: a length, a weight, a count or an alignment not set is absent, and what is only
 // ever turned on is false. What a constructor or a setter sets through another, as
 // Spacer both weights, Fill four edges and WithFloating IgnoreLayout, is set.
-type InspectedDeclaration[T any] struct {
+type InspectedDeclaration[I comparable, T any] struct {
 	// Layout is how it places its children.
 	Layout Layout
 	// VisualType and ParamsType are the names of the types of its visual and of that
@@ -79,14 +79,22 @@ type InspectedDeclaration[T any] struct {
 	IgnoreClip          bool
 	IgnoreHitTest       bool
 	StayOnScreen        bool
+	ScrollX             bool
+	ScrollY             bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
 	Draggable  bool
+
+	Focusable  bool
+	FocusUp    m.Maybe[I]
+	FocusDown  m.Maybe[I]
+	FocusLeft  m.Maybe[I]
+	FocusRight m.Maybe[I]
 }
 
 // inspectedDeclarationFromDeclaredElement answers what declared was declared as.
-func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared *declaredElement[I, M, D, T]) InspectedDeclaration[T] {
-	declaration := InspectedDeclaration[T]{
+func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared *declaredElement[I, M, D, T]) InspectedDeclaration[I, T] {
+	declaration := InspectedDeclaration[I, T]{
 		Layout: declared.layout,
 
 		Width:     inspectedLengthFromAuthoredLength(declared.authorSize[axisX]),
@@ -123,8 +131,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		ChildrenAlignmentX: declared.childrenAlignment[axisX],
 		ChildrenAlignmentY: declared.childrenAlignment[axisY],
 
-		Columns:       makeMaybe(declared.authorStripCount[axisX], declared.authorStripCount[axisX] != 0),
-		Rows:          makeMaybe(declared.authorStripCount[axisY], declared.authorStripCount[axisY] != 0),
+		Columns:       makeMaybe(int(declared.authorStripCount[axisX]), declared.authorStripCount[axisX] != 0),
+		Rows:          makeMaybe(int(declared.authorStripCount[axisY]), declared.authorStripCount[axisY] != 0),
 		Layer:         declared.layerOffset,
 		AddedStates:   declared.addedStates,
 		RemovedStates: declared.removedStates,
@@ -142,8 +150,18 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		IgnoreClip:          declared.ignoresClip,
 		IgnoreHitTest:       declared.ignoresHitTest,
 		StayOnScreen:        declared.staysOnScreen,
+		ScrollX:             declared.scrollsAlong(axisX),
+		ScrollY:             declared.scrollsAlong(axisY),
 		IsFloating:          declared.isFloating,
 		Draggable:           declared.isDraggable,
+
+		Focusable: declared.isFocusable,
+	}
+	if neighbors := declared.focusNeighbors; neighbors != nil {
+		declaration.FocusUp = neighbors[NavigationUp]
+		declaration.FocusDown = neighbors[NavigationDown]
+		declaration.FocusLeft = neighbors[NavigationLeft]
+		declaration.FocusRight = neighbors[NavigationRight]
 	}
 	if declared.visual != nil {
 		declaration.VisualType, declaration.ParamsType = declared.visual.findTypeNames()
@@ -155,7 +173,7 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 // String writes what was set on the element as text, on one line: each as the call
 // that sets it, without what was not set and without Layout. The calls are in the
 // order of the fields, whatever order they were made in.
-func (declaration InspectedDeclaration[T]) String() string {
+func (declaration InspectedDeclaration[I, T]) String() string {
 	var calls setterCallList
 	if declaration.VisualType != "" {
 		calls.add("Visual", declaration.VisualType+", "+declaration.ParamsType)
@@ -218,8 +236,16 @@ func (declaration InspectedDeclaration[T]) String() string {
 	calls.addFlag("IgnoreClip", declaration.IgnoreClip)
 	calls.addFlag("IgnoreHitTest", declaration.IgnoreHitTest)
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
+	calls.addFlag("ScrollX", declaration.ScrollX)
+	calls.addFlag("ScrollY", declaration.ScrollY)
 	calls.addFlag("WithFloating", declaration.IsFloating)
 	calls.addFlag("Draggable", declaration.Draggable)
+
+	calls.addFlag("Focusable", declaration.Focusable)
+	calls.addID("FocusUp", declaration.FocusUp)
+	calls.addID("FocusDown", declaration.FocusDown)
+	calls.addID("FocusLeft", declaration.FocusLeft)
+	calls.addID("FocusRight", declaration.FocusRight)
 	return strings.Join(calls.texts, " ")
 }
 

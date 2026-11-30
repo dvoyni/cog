@@ -113,6 +113,17 @@
 //		StateParams(ui.VisualStateFlagDisabled, PanelParams{Color: dark}).
 //		State(ui.VisualStateFlagDisabled, 0)
 //
+// ScrollX and ScrollY make an element with an ID a scroll area, which shows what it holds
+// through its own box: nothing in it is shrunk along that axis, it grows with it up to its
+// maximum, and then scrolls. Interface keeps where each is, and ScrollPositions, read from it,
+// is what trees are laid out by and what ScrollTo and ScrollIntoView move:
+//
+//	state.ReadScrollPositions(&positions)
+//	tree.SetScrollPositions(&positions)
+//	tree.LayOut(screen, measurer)
+//	trees.SettleScrollPositions(&positions)
+//	state.KeepScrollPositions(&positions)
+//
 // Any element with an ID is pressed and clicked, and Tree.Button declares one as a
 // vertical. A caller keeps one Interface, which lasts while what is declared does not, and
 // in each update applies the player's input to the trees the last one laid out, before it
@@ -121,6 +132,9 @@
 //	interactions = state.ApplyInput(trees, ui.Input[Window]{Events: events}, interactions[:0])
 //	// Declare and lay out, and place what was laid out in its windows.
 //	cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])
+//	state.SettleFocus(trees, requests, &settledFocus)
+//	// Exchange the trees with those drawn.
+//	state.TakeFocus(&settledFocus)
 //
 // The pointer goes to the topmost element under it, drawn or not, and tells the nearest
 // around it that has an ID. A container that covers the screen takes it from everything
@@ -132,6 +146,10 @@
 // loses the focus, ends with InteractionCancel. Cursor gives the pointer a shape over an
 // element and what is inside it, which SettleVisualStates answers.
 //
+// Each window has one focus, which the caller asks for and a player's navigation moves over
+// the laid-out rectangles, among the elements that are Focusable. Laying out only reads an
+// Interface: where that leaves focus is taken as the trees are exchanged.
+//
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
 // Applying input to, declaring, laying out and drawing an unchanged screen allocates
@@ -142,6 +160,6 @@
 //
 //	log.Print(tree.Inspect(nil))
 //
-// So far the pointer hovers, presses, clicks and drags alone: the rest of the design is not
-// built.
+// So far the pointer hovers, presses, clicks and drags and focus is moved: the rest of the
+// design is not built.
 package ui

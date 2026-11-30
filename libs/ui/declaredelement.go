@@ -15,6 +15,14 @@ const (
 	axisY
 )
 
+// axisFlags are none, one or both of the axes.
+type axisFlags uint8
+
+const (
+	axisFlagX axisFlags = 1 << axisX
+	axisFlagY axisFlags = 1 << axisY
+)
+
 // paddingRoundingStepCount is how many times a length around relative padding is
 // grown to make up for the padding rounding up: as many as shares of up to nine
 // tenths of the length take.
@@ -36,8 +44,8 @@ const paddingRoundingStepCount = 8
 //     horizontal element into lines and letting a grid choose its shape again,
 //     and coming up asks a visual for its height at that width and finds the
 //     heights, minimum heights and baselines;
-//   - layOutHeights, going down, gives the final heights, the places and the
-//     clips.
+//   - layOutHeights, going down, gives the final heights, the places, those of a
+//     scroll area's content moved by its position, and the clips.
 //
 // The two axes share their code: measure finds one element's sizes along an
 // axis from its visual's and its children's, sizeChildren gives them their
@@ -101,6 +109,8 @@ type declaredElement[I comparable, M, D, T any] struct {
 	isFloating bool
 	// ignoresHitTest is whether the element lets the pointer through.
 	ignoresHitTest bool
+	// isFocusable is whether the element can have focus, where it has an ID.
+	isFocusable bool
 	// setsMaterial and setsTextMaterial are whether Material and TextMaterial were
 	// called, so that the element takes none of its parent's.
 	setsMaterial     bool
@@ -115,14 +125,19 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// laidOut is whether a layout has reached the element since it was declared,
 	// which an earlier one than the last may have, when its grid had a cell for it.
 	laidOut bool
+	// scrolledAxes are those the element scrolls its content along.
+	scrolledAxes axisFlags
 
 	id m.Maybe[I]
 	// nextSharingID leads to another element the last LayOut reached that has the
 	// same ID, all of them from the one the tree's elementsByID holds.
 	nextSharingID *declaredElement[I, M, D, T]
-	authorSize    [2]authoredLength
-	authorMinimum [2]authoredLength
-	authorMaximum [2]authoredLength
+	// focusNeighbors are the elements the author named for focus to move to, nil where
+	// none was.
+	focusNeighbors *focusNeighbors[I]
+	authorSize     [2]authoredLength
+	authorMinimum  [2]authoredLength
+	authorMaximum  [2]authoredLength
 	// padding is indexed by axis, then by the start or the end of it.
 	padding       [2][2]authoredLength
 	gap           [2]authoredLength
@@ -171,6 +186,9 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// leave room, so that the element stays small.
 	isDraggable bool
 	cursor      m.Maybe[CursorShape]
+	// scrollAreaIndex is where among its tree's that is what the element scrolls by, where
+	// it does. It is no pointer so that the element stays small.
+	scrollAreaIndex int32
 	// size and position are the element's rectangle, in the pixels of the tree's
 	// scale, its position from the screen's top left, as every length layout
 	// finds is in them.
@@ -203,7 +221,7 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// authorStripCount is the columns, at axisX, and the rows, at axisY, the
 	// author set, zero where unset, and gridShape what the first pass makes of
 	// them for a grid, or the second where the grid chooses its shape again.
-	authorStripCount [2]int
+	authorStripCount [2]int32
 	gridShape        gridShape
 	// cellOffset is how far into its grid's content box the element's cell
 	// starts, and cellSize the cell's size.
@@ -256,6 +274,8 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 	declared.startsNewLine = false
 	declared.measuredUnwrapped = false
 	declared.heightBeforeWidths = declared.findHeightBeforeWidths()
+	columnBreakHeight, breaksIntoColumns := declared.findColumnBreakHeight().Get()
+	declared.breaksLines = breaksIntoColumns || declared.isWrappingHorizontal()
 	if declared.firstChild != nil {
 		if declared.layout == LayoutGrid {
 			declared.markChildrenWithoutCells()
@@ -288,11 +308,9 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 	if declared.layout == LayoutGrid {
 		declared.gridShape = declared.findGridShape()
 	}
-	height, breaksIntoColumns := declared.findColumnBreakHeight().Get()
 	if breaksIntoColumns {
-		declared.breakIntoColumns(height)
+		declared.breakIntoColumns(columnBreakHeight)
 	}
-	declared.breaksLines = breaksIntoColumns || declared.isWrappingHorizontal()
 	declared.measure(axisX)
 }
 
@@ -321,17 +339,20 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 	if declared.ignoresClip {
 		ancestorClip = m.Maybe[m.Rect]{}
 	}
-	declared.settleLayerAndClip(ancestorClip)
+	declared.settleLayer()
+	declared.settleClip(ancestorClip)
 	declared.settleMaterials()
 	declared.interactionStates = 0
 	declared.settleVisualStates()
 	if declared.firstChild == nil {
+		if declared.isScrollArea() {
+			declared.scrollContent()
+		}
 		return
 	}
-	childrenClip := declared.findChildrenClip(ancestorClip)
 	declared.sizeChildren(axisY)
-	declared.placeChildren(axisX)
-	declared.placeChildren(axisY)
+	declared.placeContent()
+	childrenClip := declared.findChildrenClip(ancestorClip)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		if !child.hasNoCell {
 			child.layOutHeights(childrenClip)
@@ -354,14 +375,9 @@ func (declared *declaredElement[I, M, D, T]) settleMaterials() {
 	}
 }
 
-// settleLayerAndClip settles, declared's rectangle being final, the layer it
-// is on, which is its parent's unless Layer set it, and what it is cut to, and
-// takes it among those the tree draws.
-//
-// An element is cut only where it sticks out of ancestorClip: to what of that
-// is on the screen. The screen is no part of ancestorClip itself, as nothing
-// shows outside it however an element is cut.
-func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.Maybe[m.Rect]) {
+// settleLayer settles the layer declared is on, which is its parent's unless Layer
+// set it, and takes declared among those the tree draws.
+func (declared *declaredElement[I, M, D, T]) settleLayer() {
 	declared.laidOut = true
 	if parent := declared.parent; parent != nil {
 		declared.rootLayer = parent.rootLayer
@@ -377,7 +393,14 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 		declared.layer = int32(layer)
 	}
 	declared.tree.addDrawn(declared)
+}
 
+// settleClip settles, declared's rectangle being final, what it is cut to.
+//
+// An element is cut only where it sticks out of ancestorClip: to what of that
+// is on the screen. The screen is no part of ancestorClip itself, as nothing
+// shows outside it however an element is cut.
+func (declared *declaredElement[I, M, D, T]) settleClip(ancestorClip m.Maybe[m.Rect]) {
 	declared.clip = m.Maybe[m.Rect]{}
 	bounds, ok := ancestorClip.Get()
 	if !ok {
@@ -393,17 +416,22 @@ func (declared *declaredElement[I, M, D, T]) settleLayerAndClip(ancestorClip m.M
 }
 
 // settleVisualStates settles the states declared is in: its parent's, of which a
-// floating element takes none, and, unless it is disabled, those found for its own ID,
-// as State changes them all.
+// floating element takes none, and those found for its own ID, as State changes them all.
+// One that is disabled takes none of its own but focus, which it keeps.
 func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
 	var inherited VisualStateFlags
 	if declared.parent != nil && !declared.isFloating {
 		inherited = declared.parent.visualStates
 	}
 	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
-	if declared.interactionStates != 0 && !declared.isDisabled() {
-		declared.visualStates |= declared.interactionStates &^ declared.removedStates
+	if declared.interactionStates == 0 {
+		return
 	}
+	found := declared.interactionStates
+	if declared.isDisabled() {
+		found &= VisualStateFlagFocused
+	}
+	declared.visualStates |= found &^ declared.removedStates
 }
 
 // settleVisualStatesAnew settles the states of declared, laid out since its own were last
@@ -486,8 +514,9 @@ func (declared *declaredElement[I, M, D, T]) findChildrenClip(ancestorClip m.May
 // Two opposite edges give the length between them, unless the author set a
 // size. Otherwise stretching, which AlignStretch asks for too, fills the room,
 // unless the author set a size or an edge or pivot places declared there, and
-// shrinking keeps declared within the room; what ignores layout is neither
-// stretched nor shrunk. Its minimum and maximum bound every length.
+// shrinking keeps declared within the room, unless that is a scroll area's visible
+// box; what ignores layout is neither stretched nor shrunk. Its minimum and maximum
+// bound every length.
 func (declared *declaredElement[I, M, D, T]) sizeAcross(axis axis, room float32) {
 	declared.sizeInLine(axis, room, room)
 }
@@ -507,8 +536,9 @@ func (declared *declaredElement[I, M, D, T]) sizeInLine(axis axis, containingLen
 		if stretches && !authored.Present() && !isPlacedByEdgeOrPivot {
 			size = max(size, room)
 		}
-		if declared.shrinkWeight[axis] > 0 {
-			size = min(size, room)
+		// Little outgrows its room, so the parent is seldom looked at.
+		if size > room && declared.shrinkWeight[axis] > 0 && !declared.isScrolledAcross(axis) {
+			size = room
 		}
 	}
 	minimumSize, maximumSize := declared.limits(axis, m.Some(containingLength), authored)
@@ -614,7 +644,7 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	top, bottom := declared.paddingAlong(axisY, m.Some(height))
 	if declared.visual != nil {
 		scale := declared.tree.scale
-		contentHeight := scale.scaleLengthToUnits(max(height-top-bottom, 0))
+		contentHeight := scale.scaleLengthToUnits(declared.findVisualLength(axisY, max(height-top-bottom, 0)))
 		if baseline, ok := declared.visual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
@@ -721,7 +751,7 @@ func (declared *declaredElement[I, M, D, T]) contentRange(axis axis) (start, len
 // told it, its width being final.
 func (declared *declaredElement[I, M, D, T]) measuredWidth() float32 {
 	_, contentWidth := declared.contentRange(axisX)
-	return declared.tree.scale.scaleLengthToUnits(contentWidth)
+	return declared.tree.scale.scaleLengthToUnits(declared.findVisualLength(axisX, contentWidth))
 }
 
 // measure finds, along an axis, the size declared gives its parent and what it
@@ -746,6 +776,10 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	contentSize = max(contentSize, 0) + start + end
 	declared.contentSize[axis] = contentSize
 	declared.contentMinimumSize[axis] = max(contentMinimumSize, 0) + start + end
+	if declared.scrollsAlong(axis) {
+		declared.contentMinimumSize[axis] = 0
+		declared.scrollArea().visualLength[axis] = visualSize
+	}
 
 	authored := declared.authoredSize(axis, declared.containingSize[axis])
 	declared.unlimitedSize[axis] = authored.Or(lengthFromRatio.Or(min(contentSize, mostFromRatio)))
@@ -875,7 +909,7 @@ func (declared *declaredElement[I, M, D, T]) findHeightBeforeWidths() m.Maybe[fl
 		} else {
 			return m.Maybe[float32]{}
 		}
-	} else if isRoomKnown && canStretchAndShrink && declared.shrinkWeight[axisY] > 0 {
+	} else if isRoomKnown && canStretchAndShrink && declared.shrinkWeight[axisY] > 0 && !declared.isScrolledAcross(axisY) {
 		height = min(height, roomHeight)
 	}
 	minimumSize, maximumSize := declared.authoredLimits(axisY, room)
@@ -1215,6 +1249,9 @@ func (declared *declaredElement[I, M, D, T]) sizeLine(
 		child.fillLineItem(line.addItem(), axis, room)
 	}
 	gaps := declared.gapAt(axis, m.Some(room)) * float32(max(len(line.items)-1, 0))
+	if declared.scrollsAlong(axis) {
+		line.holdSizes()
+	}
 	line.fit(float64(room-gaps), declared.tree.scale)
 	index := 0
 	for child := firstInLine; child != lineEnd; child = child.nextSibling.skipOutOfLayout() {
@@ -1347,6 +1384,9 @@ func (declared *declaredElement[I, M, D, T]) fitLinesAcross(axis axis, room floa
 		shortfall := float64(declared.gapAt(axis, m.Some(room)))*float64(max(len(line.items)-1, 0)) - float64(room)
 		for index := range line.items {
 			shortfall += line.items[index].size
+		}
+		if declared.scrollsAlong(axis) {
+			line.holdSizes()
 		}
 		line.narrow(shortfall)
 		line.roundSizes(declared.tree.scale)
@@ -1529,8 +1569,8 @@ func (declared *declaredElement[I, M, D, T]) gapAt(axis axis, contentLength m.Ma
 // markChildrenWithoutCells marks the children a grid has no cell for: where its
 // columns and its rows are both set, those in its layout past the last cell.
 func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
-	columnCount := declared.authorStripCount[axisX]
-	rowCount := declared.authorStripCount[axisY]
+	columnCount := int(declared.authorStripCount[axisX])
+	rowCount := int(declared.authorStripCount[axisY])
 	cellIndex := 0
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		// Every child is marked anew, one that has come to ignore layout since a
@@ -1556,13 +1596,13 @@ func (declared *declaredElement[I, M, D, T]) findGridShape() gridShape {
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		cellCount++
 	}
-	return makeGridShape(declared.authorStripCount, cellCount)
+	return makeGridShape([2]int{int(declared.authorStripCount[axisX]), int(declared.authorStripCount[axisY])}, cellCount)
 }
 
 // hasNoAuthorStripCount is whether neither columns nor rows are set on a grid,
 // which then chooses how many it has of both.
 func (declared *declaredElement[I, M, D, T]) hasNoAuthorStripCount() bool {
-	return declared.authorStripCount == [2]int{}
+	return declared.authorStripCount == [2]int32{}
 }
 
 // chooseGridShape answers the shape a grid that chooses one picks, going by
@@ -1653,7 +1693,14 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 		declared.gridShape = declared.chooseGridShape(m.Some(room))
 	}
 	line := declared.fillStrips(axis)
+	if declared.scrollsAlong(axis) {
+		line.holdSizes()
+	}
 	line.fitStrips(float64(room), float64(declared.gapAt(axis, m.Some(room))), declared.tree.scale)
+	if declared.scrollsAlong(axis) {
+		lastStrip := &line.items[len(line.items)-1]
+		declared.scrollArea().stripsLength[axis] = float32(lastStrip.offset + lastStrip.size)
+	}
 	cellIndex := 0
 	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
 		strip := &line.items[declared.gridShape.stripOf(axis, cellIndex)]
@@ -1662,4 +1709,217 @@ func (declared *declaredElement[I, M, D, T]) sizeCells(axis axis, room float32) 
 		child.sizeAcross(axis, child.cellSize[axis])
 		cellIndex++
 	}
+}
+
+// isScrollArea is whether declared scrolls its content along any axis.
+func (declared *declaredElement[I, M, D, T]) isScrollArea() bool { return declared.scrolledAxes != 0 }
+
+// scrollsAlong is whether declared scrolls its content along an axis.
+func (declared *declaredElement[I, M, D, T]) scrollsAlong(axis axis) bool {
+	return declared.scrolledAxes&(1<<axis) != 0
+}
+
+// scrollArea is what declared, which scrolls, does it by, good until another element is made to
+// scroll.
+func (declared *declaredElement[I, M, D, T]) scrollArea() *scrollArea {
+	return &declared.tree.scrollAreas[declared.scrollAreaIndex]
+}
+
+// isScrolledAcross is whether the room declared is sized in along an axis, along which it
+// shares that with no sibling, is the visible box of a scroll area along that axis, declared
+// being in its layout. A grid's cell and a wrapped line are none.
+func (declared *declaredElement[I, M, D, T]) isScrolledAcross(axis axis) bool {
+	parent := declared.parent
+	return parent != nil && parent.scrollsAlong(axis) && parent.layout != LayoutGrid && !parent.breaksLines
+}
+
+// findVisualLength answers the length along an axis of what declared's visual draws in its
+// content box, which is contentLength there, once the visual has been asked: where declared
+// scrolls it is no less than the visual asked for.
+func (declared *declaredElement[I, M, D, T]) findVisualLength(axis axis, contentLength float32) float32 {
+	if !declared.scrollsAlong(axis) {
+		return contentLength
+	}
+	return max(contentLength, declared.scrollArea().visualLength[axis])
+}
+
+// placeContent puts each child at its place along both axes, and moves what declared
+// scrolls by its position, the sizes of both, and declared's own place, being final.
+func (declared *declaredElement[I, M, D, T]) placeContent() {
+	if declared.firstChild != nil {
+		declared.placeChildren(axisX)
+		declared.placeChildren(axisY)
+	}
+	if declared.isScrollArea() {
+		declared.scrollContent()
+	}
+}
+
+// scrollContent finds how far declared, which scrolls and has just placed its children, can
+// scroll, holds its position within that, and moves the children in its layout by it.
+func (declared *declaredElement[I, M, D, T]) scrollContent() {
+	tree := declared.tree
+	area := declared.scrollArea()
+	var kept m.Vec2
+	id, hasID := declared.id.Get()
+	if !hasID {
+		tree.hasScrollAreaWithoutID = true
+	} else if tree.scrollPositions != nil {
+		kept = tree.scrollPositions.findPosition(id, declared.isDisabled())
+	}
+	keptPosition := [2]float32{kept.X, kept.Y}
+	for _, axis := range [2]axis{axisX, axisY} {
+		_, visibleLength := declared.contentRange(axis)
+		area.contentLength[axis] = visibleLength
+		if declared.scrollsAlong(axis) {
+			area.contentLength[axis] = declared.findContentLength(axis)
+		}
+		area.settlePosition(axis, keptPosition[axis], visibleLength, tree.scale)
+	}
+	if hasID && tree.scrollPositions != nil {
+		tree.scrollPositions.keepPosition(id, area.keptPosition())
+	}
+	if area.drawnPosition == [2]float32{} {
+		return
+	}
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		child.position[axisX] -= area.drawnPosition[axisX]
+		child.position[axisY] -= area.drawnPosition[axisY]
+	}
+}
+
+// findContentLength answers how long what declared, which scrolls along an axis, holds is
+// there, its children being placed as with nothing scrolled: as far as its children, its
+// strips or its visual reach, and the visible box at least.
+func (declared *declaredElement[I, M, D, T]) findContentLength(axis axis) float32 {
+	start, length := declared.contentRange(axis)
+	length = max(declared.findVisualLength(axis, length), declared.findPictureLength(axis))
+	if declared.layout == LayoutGrid {
+		length = max(length, declared.scrollArea().stripsLength[axis])
+	}
+	for child := declared.firstChild.skipOutOfLayout(); child != nil; child = child.nextSibling.skipOutOfLayout() {
+		length = max(length, child.position[axis]+child.size[axis]-start)
+	}
+	return length
+}
+
+// findPictureLength answers the length along an axis the visual's ratio gives the picture
+// from the content box's length along the other, where declared keeps that ratio and does
+// not scroll along the other, and zero anywhere else.
+func (declared *declaredElement[I, M, D, T]) findPictureLength(axis axis) float32 {
+	otherAxis := axisX + axisY - axis
+	ratio, isOfContentBox := declared.findRatio()
+	if ratio == 0 || !isOfContentBox || declared.scrollsAlong(otherAxis) {
+		return 0
+	}
+	// Both lengths are the content box's, so no padding is taken off or added.
+	_, otherLength := declared.contentRange(otherAxis)
+	return declared.applyRatio(axis, otherLength, ratio, false)
+}
+
+// scrolledContentBox is the content box as what lies in it is drawn, in pixels: where
+// declared scrolls, as long as its content and moved by its position.
+func (declared *declaredElement[I, M, D, T]) scrolledContentBox() m.Rect {
+	box := declared.contentBox()
+	if declared.isScrollArea() {
+		area := declared.scrollArea()
+		box.X -= area.drawnPosition[axisX]
+		box.Y -= area.drawnPosition[axisY]
+		box.Width = area.contentLength[axisX]
+		box.Height = area.contentLength[axisY]
+	}
+	return box
+}
+
+// scrollIntoView moves the content of each scroll area around declared, laid out, just far
+// enough to show it there, from its start where it is longer than the visible box, keeping
+// where each then is, and places anew what that moves. One around another is moved to show
+// what the inner one shows of declared. One that is disabled stays as it is.
+func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
+	if declared.tree.scrollPositions == nil {
+		return
+	}
+	start := declared.position
+	length := declared.size
+	var outermostMoved *declaredElement[I, M, D, T]
+	for child := declared; child.parent != nil; child = child.parent {
+		area := child.parent
+		// What ignores layout stays put on an area.
+		if child.ignoresLayout || !area.isScrollArea() {
+			continue
+		}
+		movement := area.scrollToShow(start, length)
+		if movement != [2]float32{} {
+			outermostMoved = area
+		}
+		for _, axis := range [2]axis{axisX, axisY} {
+			start[axis] -= movement[axis]
+			if area.scrollsAlong(axis) {
+				visibleStart, visibleLength := area.contentRange(axis)
+				end := min(start[axis]+length[axis], visibleStart+visibleLength)
+				start[axis] = max(start[axis], visibleStart)
+				length[axis] = max(end-start[axis], 0)
+			}
+		}
+	}
+	if outermostMoved != nil {
+		outermostMoved.placeAnew(outermostMoved.findAncestorClip())
+	}
+}
+
+// scrollToShow moves declared's position, where it has an ID and is not disabled, just far
+// enough for what lies in its content at start, length long, to show, and keeps it. It answers
+// how far the content is to be moved from where it is drawn.
+func (declared *declaredElement[I, M, D, T]) scrollToShow(start, length [2]float32) (movement [2]float32) {
+	id, hasID := declared.id.Get()
+	if !hasID || declared.isDisabled() {
+		return movement
+	}
+	tree := declared.tree
+	area := declared.scrollArea()
+	for _, axis := range [2]axis{axisX, axisY} {
+		visibleStart, visibleLength := declared.contentRange(axis)
+		var distance float32
+		switch {
+		case start[axis] < visibleStart || length[axis] > visibleLength:
+			distance = start[axis] - visibleStart
+		case start[axis]+length[axis] > visibleStart+visibleLength:
+			distance = start[axis] + length[axis] - (visibleStart + visibleLength)
+		}
+		if distance == 0 {
+			continue
+		}
+		earlier := area.drawnPosition[axis]
+		area.settlePosition(axis, (earlier+distance)/tree.scale.pixelsPerUnit, visibleLength, tree.scale)
+		movement[axis] = area.drawnPosition[axis] - earlier
+	}
+	tree.scrollPositions.keepPosition(id, area.keptPosition())
+	return movement
+}
+
+// placeAnew puts declared, laid out and moved since with what holds it, back onto the screen
+// where it stays there, settles its clip, and places everything inside it. Nothing else a
+// layout finds changes by where an element is.
+func (declared *declaredElement[I, M, D, T]) placeAnew(ancestorClip m.Maybe[m.Rect]) {
+	declared.keepOnScreen()
+	if declared.ignoresClip {
+		ancestorClip = m.Maybe[m.Rect]{}
+	}
+	declared.settleClip(ancestorClip)
+	declared.placeContent()
+	childrenClip := declared.findChildrenClip(ancestorClip)
+	for child := declared.firstChild; child != nil; child = child.nextSibling {
+		if !child.hasNoCell {
+			child.placeAnew(childrenClip)
+		}
+	}
+}
+
+// findAncestorClip answers the rectangle the elements around declared, laid out, cut it to,
+// as layOutHeights is told it, or nothing where none of them does.
+func (declared *declaredElement[I, M, D, T]) findAncestorClip() m.Maybe[m.Rect] {
+	if declared.ignoresClip || declared.parent == nil {
+		return m.Maybe[m.Rect]{}
+	}
+	return declared.parent.findChildrenClip(declared.parent.findAncestorClip())
 }

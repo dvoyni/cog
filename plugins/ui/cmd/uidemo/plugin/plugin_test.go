@@ -7,6 +7,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
@@ -40,7 +41,7 @@ func newScreenHarness(t *testing.T, screen string) (*uitest.Harness[plugin.Eleme
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "focus", "scrolling", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -77,6 +78,51 @@ func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
 	// What was told is listed at once.
 	if count := countDrawnEntries(h); count <= countBefore {
 		t.Errorf("the frame of the click drew %d entries, and the one before %d", count, countBefore)
+	}
+}
+
+func TestTheScrollingScreensButtonsScrollAtOnce(t *testing.T) {
+	const addButtonID, lastRowID = 103, 321
+	h, _ := newScreenHarness(t, "scrolling")
+	h.Step()
+	if _, found := h.Rect(lastRowID); found {
+		t.Fatal("the row is there before it is added")
+	}
+	h.Click(addButtonID)
+
+	h.Step()
+
+	list, _ := h.Rect(200)
+	row, _ := h.Rect(lastRowID)
+	if row.Height == 0 || row.Max().Y > list.Max().Y || row.Max().Y < list.Max().Y-20 {
+		t.Errorf("the row added lies at %+v, and the list at %+v, want it at the list's end", row, list)
+	}
+}
+
+// The button that focuses a cell is clicked, and the keyboard's arrow moves focus on.
+func TestTheFocusScreenMovesFocusByAKey(t *testing.T) {
+	h, window := newScreenHarness(t, "focus")
+	h.Step()
+	h.Click(130)
+	h.Step()
+	if id, found := h.Focused(window); !found || id != 100 {
+		t.Fatalf("%d has focus (there is one: %v), want the first cell", id, found)
+	}
+
+	for range 2 {
+		h.KeyboardMouse().PressKey(window, input.KeyDown)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyDown)
+		h.Step()
+	}
+
+	// The first press only shows focus.
+	if id, _ := h.Focused(window); id != 103 {
+		t.Errorf("%d has focus, want the cell under the first", id)
+	}
+	h.Click(131)
+	h.Step()
+	if id, found := h.Focused(window); found {
+		t.Errorf("%d has focus, cleared", id)
 	}
 }
 

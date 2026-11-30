@@ -18,13 +18,13 @@ type InspectedElement[I comparable, T any] struct {
 	// ID is the game's, where it has one.
 	ID m.Maybe[I]
 	// Declaration is what it was declared as.
-	Declaration InspectedDeclaration[T]
+	Declaration InspectedDeclaration[I, T]
 	// Active is whether the last LayOut reached it. One that did not, as a child its
 	// grid has no cell for and what is inside that child, has nothing of what follows,
 	// even where an earlier LayOut did: all of it is zero.
 	Active bool
-	// Box is its rectangle, ContentBox that inside its padding, and Clip what it is cut
-	// to, where it is.
+	// Box is its rectangle, ContentBox that inside its padding, a scroll area's content
+	// showing through it, and Clip what it is cut to, where it is.
 	Box        m.Rect
 	ContentBox m.Rect
 	Clip       m.Maybe[m.Rect]
@@ -36,15 +36,14 @@ type InspectedElement[I comparable, T any] struct {
 	VisualStates VisualStateFlags
 	// Sizes are those layout found on the way to Box.
 	Sizes InspectedSizes
-	// ScrollArea is how it is scrolled, where it is a scroll area. No element is one
-	// yet.
+	// ScrollArea is how it is scrolled, where it is a scroll area.
 	ScrollArea m.Maybe[InspectedScrollArea]
 }
 
 // InspectedScrollArea is how a scroll area of an InspectedTree is scrolled.
 type InspectedScrollArea struct {
-	// Position is how far it has moved its content along each axis, and ContentSize
-	// how large that content is.
+	// Position is how far it has moved its content along each axis, as it is kept, and
+	// ContentSize how large that content is, ContentBox's size at least.
 	Position    m.Vec2
 	ContentSize m.Vec2
 }
@@ -57,11 +56,7 @@ func (element InspectedElement[I, T]) String() string {
 	var text strings.Builder
 	text.WriteString(element.Declaration.Layout.describe())
 	if id, ok := element.ID.Get(); ok {
-		description := fmt.Sprintf("%+v", id)
-		if reflect.ValueOf(id).Kind() == reflect.String {
-			description = strconv.Quote(description)
-		}
-		fmt.Fprintf(&text, " id %s", description)
+		fmt.Fprintf(&text, " id %s", describeID(id))
 	}
 	if element.Active {
 		fmt.Fprintf(&text, " at %s", describeRect(element.Box))
@@ -103,4 +98,19 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 	element.DrawOrder = drawOrder
 	element.VisualStates = declared.visualStates
 	element.Sizes = inspectedSizesFromDeclaredElement(declared)
+	if declared.isScrollArea() {
+		element.ScrollArea = m.Some(InspectedScrollArea{
+			Position:    declared.scrollArea().keptPosition(),
+			ContentSize: tree.scaleToUnits(declared.scrolledContentBox()).Size(),
+		})
+	}
+}
+
+// describeID answers an ID of the game's, quoted where it is a string.
+func describeID[I comparable](id I) string {
+	description := fmt.Sprintf("%+v", id)
+	if reflect.ValueOf(id).Kind() == reflect.String {
+		return strconv.Quote(description)
+	}
+	return description
 }

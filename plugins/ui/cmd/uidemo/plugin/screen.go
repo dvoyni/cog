@@ -19,8 +19,10 @@ type demoState struct {
 	buttons   buttonsState
 	drags     dragsState
 	hovers    hoversState
+	scrolling scrollingState
 	// inspectedText is the inspection screen's tree, as its last inspection wrote it.
 	inspectedText string
+	focus         focusState
 }
 
 // screens are the demo's screens, one for each feature. The first is shown where none
@@ -39,7 +41,13 @@ var screens = []screen{
 	{name: "hovers", declare: declareHovers, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.hovers.react(interactions)
 	}},
+	{name: "scrolling", declare: declareScrolling, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.scrolling.react(interactions)
+	}},
 	{name: inspectionScreenName, declare: declareInspected},
+	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.focus.react(interactions)
+	}},
 }
 
 // findScreen answers the screen called name, the first for an empty name, and whether

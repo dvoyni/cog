@@ -1,6 +1,7 @@
 // Package plugin is cmd/uidemo's own plugin, listed after ui: on each update it pumps
 // platform and processes input before ui, notes what the player did, and declares the
-// screen its Config names; it closes the window when asked to, and quits once it has closed.
+// screen its Config names; it binds the keys that navigate as the window opens, closes the
+// window when asked to, and quits once it has closed.
 package plugin
 
 import (
@@ -35,16 +36,16 @@ func NewPlugin() *Plugin { return &Plugin{} }
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
-// Dependencies names platform and input, whose tasks the plugin schedules, canvas, whose
-// Assets it makes its materials through, and ui, whose Tree, Interactions and Inspector it
-// takes.
+// Dependencies names platform and input, whose tasks the plugin schedules and whose
+// keyboard gamepad it maps, canvas, whose Assets it makes its materials through, and ui,
+// whose Tree, Interactions and Inspector it takes.
 func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, canvas.PluginName, ui.PluginName}
 }
 
 // Init installs the screen shown, what the screens are declared with and Handlers, mounts
 // its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
-// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, ui.InspectedEvent,
+// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, ui.InspectedEvent, platform.WindowOpenedEvent,
 // platform.CloseRequestedEvent and platform.WindowClosedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	demoConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -69,6 +70,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
 	reactTask := configurator.RegisterTask3(react)
+	bindKeysTask := configurator.RegisterTask2(bindKeys)
 	declareTask := configurator.RegisterTask4(declare)
 	declareInspectionTask := configurator.RegisterTask4(declareInspection)
 	readInspectionTask := configurator.RegisterTask2(readInspection)
@@ -83,6 +85,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		Declare: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
 			return declareOnEvent(ex, in, event, declareTask)
+		}),
+		BindKeys: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent) (platform.WindowOpenedEvent, kernel.JobHandle) {
+			return bindKeysOnOpen(ex, in, event, bindKeysTask)
 		}),
 		DeclareInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.DeclareEvent) (ui.DeclareEvent, kernel.JobHandle) {
 			return declareOnEvent(ex, in, event, declareInspectionTask)

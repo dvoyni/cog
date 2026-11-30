@@ -8,10 +8,11 @@ import (
 
 // hold is a target's claim on a button pressed on it.
 type hold[I, W comparable] struct {
-	// followedTarget is the holder, in the window the button was pressed in.
-	followedTarget[I, W]
-	// down is the press, as it was told.
-	down Interaction[I]
+	// followedElement is the holder.
+	followedElement[I]
+	// down is the press, as it was told, and window the one the button was pressed in.
+	down   Interaction[I]
+	window W
 	// pressPoint is where the button was pressed, in the window's points, and pressTime
 	// when, as the Interface counts time.
 	pressPoint m.Vec2
@@ -31,14 +32,14 @@ type hold[I, W comparable] struct {
 // follow takes what trees, just laid out, make of the target, which stays as it was where
 // they have none.
 func (held *hold[I, W]) follow[M, D, T any](trees PlacedTrees[I, W, M, D, T]) {
-	if found := held.followedTarget.follow(trees); found != nil {
+	if found := held.followedElement.follow(trees, held.window); found != nil {
 		held.cursor = found.findCursorShape()
 	}
 }
 
 // makeInteraction answers the interaction of kind, the pointer at point of the window.
 func (held *hold[I, W]) makeInteraction(kind InteractionKind, point m.Vec2) Interaction[I] {
-	return held.followedTarget.makeInteraction(kind, held.down.Button, point)
+	return held.followedElement.makeInteraction(kind, held.down.Button, point)
 }
 
 // startDrag begins the drag of a draggable target, the pointer at point of the window, once

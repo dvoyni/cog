@@ -21,4 +21,6 @@ const (
 	InteractionIn          = engine.InteractionIn
 	InteractionHover       = engine.InteractionHover
 	InteractionOut         = engine.InteractionOut
+	InteractionFocusIn     = engine.InteractionFocusIn
+	InteractionFocusOut    = engine.InteractionFocusOut
 )

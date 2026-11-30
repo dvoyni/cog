@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"iter"
+
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
@@ -38,6 +40,51 @@ type Handlers struct {
 	DeliverInspection kernel.Sub[canvas.InspectedEvent]
 }
 
+// FocusKeys is the resource of which keys and gamepad buttons move focus, as the interface
+// of its reads alone: ElevateFocusKeys answers its writing side from a write handle, and
+// the next update goes by what the game wrote. They do nothing in a window where nothing
+// has focus, so a game leaves them alone there where Interactions.Focused answers one.
+//
+// Unless the game writes others, the d-pad and the left stick of any gamepad move focus the
+// way they are pushed, and nothing moves it to the next element or the previous. A keyboard
+// plays as a gamepad through input.KeyboardGamepad, so a key of it needs no binding here.
+type FocusKeys interface {
+	// Keys answers the keys and buttons bound to action, in the order they were given.
+	Keys(action NavigationAction) iter.Seq[input.Key]
+	// MoveStick answers the stick that moves focus, StickNone where none does. Pushed past
+	// Config.StickThreshold it is held in that direction.
+	MoveStick() Stick
+	// Gamepad answers the one gamepad whose buttons and stick move focus, the zero one
+	// where any's do.
+	Gamepad() input.Gamepad
+}
+
+// ElevateFocusKeys answers the FocusKeys a job holds the write lock on as a
+// WriteFocusKeys. Only the write handle gives it, so a job holding the read lock cannot
+// change a binding.
+func ElevateFocusKeys(handle kernel.Write[FocusKeys]) WriteFocusKeys {
+	return focusKeysWriter{focusKeys: handle.Get().(*focusKeys)}
+}
+
+// WriteFocusKeys is FocusKeys's writing side, which ElevateFocusKeys answers; it is no
+// resource. It is valid only while the job that elevated it runs. A key held as its
+// binding changes stays held until it is let go of.
+type WriteFocusKeys interface {
+	FocusKeys
+	// SetKeys binds keys to action, in place of those bound to it, none unbinding them.
+	// Each is a single key: there are no chords. A gamepad button held acts again as
+	// Config says, and a key of the keyboard as the system repeats it. A mouse's button
+	// and an action that is none panic.
+	SetKeys(action NavigationAction, keys ...input.Key)
+	// SetMoveStick has stick move focus, StickNone for neither. A Stick that is none of
+	// them panics.
+	SetMoveStick(stick Stick)
+	// SetGamepad has gamepad's buttons and stick alone move focus, or any's for the zero
+	// one. A gamepad that disconnects is plugged back in as another. Keys of the keyboard
+	// move it all the same.
+	SetGamepad(gamepad input.Gamepad)
+}
+
 // Interactions is the resource of what the player did to the interface and of where it
 // is, as the interface of its reads alone: read it under
 // kernel.Read[ui.Interactions[ID]]. ID is the game's, as NewPlugin was given it.
@@ -60,6 +107,11 @@ type Interactions[ID comparable] interface {
 	// a button for one. The zero Window is the main one, the first opened of those
 	// open.
 	IsPointerTaken(window platform.Window) bool
+	// Focused answers the ID of the element that has window's focus, and whether one does.
+	// It is as the last layout left it or, where the update's input moved it since, as that
+	// did. Where one does, what FocusKeys binds is the interface's in that window, and
+	// otherwise the game's. The zero Window is the main one, as for IsPointerTaken.
+	Focused(window platform.Window) (ID, bool)
 	// Rect answers the rectangle of the element with id, in its screen's units,
 	// and whether there is one: the whole rectangle, even where it is cut, and
 	// the first declared's where several share the ID, trees in the order their
@@ -70,6 +122,11 @@ type Interactions[ID comparable] interface {
 	// An ID makes an element a target, so one given for this alone goes with
 	// IgnoreHitTest.
 	Rect(id ID) (m.Rect, bool)
+	// ScrollPosition answers how far the scroll area with id has moved its content along
+	// each axis and how far it can, in its screen's units, as it was last laid out, and
+	// whether there is one. Where several share the ID it is the first declared, as for
+	// Rect, that scrolls.
+	ScrollPosition(id ID) (position, furthest m.Vec2, isDeclared bool)
 }
 
 // Inspector is the resource through which a frame is inspected, for an agent's tool or a

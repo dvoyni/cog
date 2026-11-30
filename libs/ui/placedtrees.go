@@ -1,35 +1,13 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
 
 	"github.com/dvoyni/cog/libs/m"
 )
-
-// PlacedTree is a tree that was laid out, with where its screen lies in a window. W is
-// what the caller names a window by.
-type PlacedTree[I, W comparable, M, D, T any] struct {
-	Tree *Tree[I, M, D, T]
-	// Screen tells the trees seen through one camera, which are next to each other
-	// among the PlacedTrees, from those seen through another: their elements are
-	// drawn by layer together.
-	Screen int
-	// Layers are those the tree's visuals are drawn on, the lowest first, all or
-	// some of what AppendVisualLayers answers. An element with a visual on another
-	// is to the pointer as it is to the eye: not there.
-	Layers []int32
-	// Window is the one the screen is seen in, Area the part of it that shows the
-	// screen, in the window's points, and PointsToUnits what takes such a point to
-	// one of the screen.
-	Window        W
-	Area          m.Rect
-	PointsToUnits m.Mat2x3
-	// TakesPointer is whether the pointer reaches the tree, as it does not where the
-	// tree is drawn into a texture or not at all.
-	TakesPointer bool
-}
 
 // PlacedTrees are trees that were laid out, in the order they are drawn: of the trees of
 // one screen a later one's elements lie over an earlier one's within a layer, and of two
@@ -67,6 +45,24 @@ func (trees PlacedTrees[I, W, M, D, T]) FindTarget(window W, point m.Vec2) (Targ
 	return hit.describeTarget(), hit.placed != nil
 }
 
+// SettleScrollPositions settles in positions, which the trees, just laid out, were given, what
+// is left of what they were asked to scroll: each element ScrollIntoView named is shown, the
+// first in the trees, in their order, and where ScrollTo asked an area no tree has to be, is
+// kept until one does.
+func (trees PlacedTrees[I, W, M, D, T]) SettleScrollPositions(positions *ScrollPositions[I]) {
+	for id, position := range positions.requested {
+		if !trees.haveScrollArea(id) {
+			positions.keepPosition(id, position)
+		}
+	}
+	clear(positions.requested)
+	for index := range trees {
+		for _, id := range trees[index].Tree.idsToShow {
+			trees.scrollIntoView(id)
+		}
+	}
+}
+
 // findHit answers what a pointer at point of window is over, as FindTarget does.
 func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerHit[I, W, M, D, T] {
 	var found pointerHit[I, W, M, D, T]
@@ -80,7 +76,7 @@ func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerH
 			continue
 		}
 		position := placed.PointsToUnits.TransformPoint(point)
-		if topmost, target := placed.Tree.findTarget(position, placed.Layers, lowestLayer); topmost != nil {
+		if topmost, target := placed.findTarget(position, lowestLayer); topmost != nil {
 			found = pointerHit[I, W, M, D, T]{placed: placed, topmost: topmost, target: target, position: position}
 			lowestLayer = int64(topmost.layer) + 1
 		}
@@ -130,6 +126,162 @@ func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I) bool {
 		}
 	}
 	return isFound
+}
+
+// haveScrollArea is whether any of the trees has a scroll area with id.
+func (trees PlacedTrees[I, W, M, D, T]) haveScrollArea(id I) bool {
+	for index := range trees {
+		if trees[index].Tree.findScrollArea(id) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// scrollIntoView shows the first element with id, if there is one, by the scroll areas around
+// it.
+func (trees PlacedTrees[I, W, M, D, T]) scrollIntoView(id I) {
+	for index := range trees {
+		if found := trees[index].Tree.elementsByID[id]; found != nil {
+			found.scrollIntoView()
+			return
+		}
+	}
+}
+
+// findFocusable answers the first element with id that can have window's focus, disabled or
+// not, after the tree it is in, both nil where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findFocusable(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	for index := range trees {
+		placed := &trees[index]
+		if !placed.takesFocusOf(window) {
+			continue
+		}
+		if declared := placed.findFocusable(id); declared != nil {
+			return placed, declared
+		}
+	}
+	return nil, nil
+}
+
+// findNavigated answers the element action moves window's focus onto from focused, absent
+// where it moves it nowhere.
+func (trees PlacedTrees[I, W, M, D, T]) findNavigated(
+	window W, focused followedElement[I], action NavigationAction,
+) m.Maybe[followedElement[I]] {
+	focusedTree, declared := trees.findFocusable(window, focused.id)
+	if declared == nil {
+		return m.Maybe[followedElement[I]]{}
+	}
+	if !action.isDirection() {
+		return trees.findFollowing(focusedTree, declared, action == NavigationPrevious)
+	}
+	if declared.focusNeighbors != nil {
+		if id, ok := declared.focusNeighbors[action].Get(); ok {
+			placed, neighbor := trees.findFocusable(window, id)
+			if neighbor != nil && placed.isNavigable(neighbor) {
+				return m.Some(makeFollowedElement(placed, neighbor))
+			}
+		}
+	}
+	from := focused.findRectInPoints()
+	return trees.findNearest(window, func(id m.Maybe[I], to m.Rect) (directedDistance, bool) {
+		distance, isThatWay := measureDirectedDistance(from, to, action)
+		return distance, isThatWay && id != declared.id
+	})
+}
+
+// findNearestNavigable answers the element nearest to rectInPoints that navigation could
+// move window's focus onto, absent where there is none.
+func (trees PlacedTrees[I, W, M, D, T]) findNearestNavigable(window W, rectInPoints m.Rect) m.Maybe[followedElement[I]] {
+	return trees.findNearest(window, func(_ m.Maybe[I], to m.Rect) (directedDistance, bool) {
+		return measureStraightDistance(rectInPoints, to), true
+	})
+}
+
+// findNearest answers the element navigation can move window's focus onto that measure
+// answers the least distance of, the first drawn of those as near, absent where it answers
+// false of all. measure is called with an element's ID and its rectangle in window's
+// points.
+func (trees PlacedTrees[I, W, M, D, T]) findNearest(
+	window W, measure func(id m.Maybe[I], rectInPoints m.Rect) (directedDistance, bool),
+) m.Maybe[followedElement[I]] {
+	var nearest *declaredElement[I, M, D, T]
+	var nearestTree *PlacedTree[I, W, M, D, T]
+	var least directedDistance
+	for index := range trees {
+		placed := &trees[index]
+		if !placed.takesFocusOf(window) {
+			continue
+		}
+		unitsToPoints, _ := placed.PointsToUnits.Inverse()
+		for _, declared := range placed.Tree.drawnElements {
+			if !placed.isNavigable(declared) {
+				continue
+			}
+			distance, ok := measure(declared.id, unitsToPoints.TransformRect(placed.Tree.scaleToUnits(declared.box())))
+			if ok && (nearest == nil || distance.isNearerThan(least)) {
+				nearest = declared
+				nearestTree = placed
+				least = distance
+			}
+		}
+	}
+	if nearest == nil {
+		return m.Maybe[followedElement[I]]{}
+	}
+	return m.Some(makeFollowedElement(nearestTree, nearest))
+}
+
+// findFollowing answers the element navigation moves focus onto after focused, which is in
+// focusedTree, or before it where isBackwards: in the order of the trees and within one in
+// the tree's own, the first coming after the last. It is absent where there is no other.
+func (trees PlacedTrees[I, W, M, D, T]) findFollowing(
+	focusedTree *PlacedTree[I, W, M, D, T], focused *declaredElement[I, M, D, T], isBackwards bool,
+) m.Maybe[followedElement[I]] {
+	type place struct {
+		treeIndex   int
+		orderInTree int32
+	}
+	isBefore := func(earlier, later place) bool {
+		order := cmp.Or(cmp.Compare(earlier.treeIndex, later.treeIndex), cmp.Compare(earlier.orderInTree, later.orderInTree))
+		return order < 0 != isBackwards
+	}
+	var start place
+	for index := range trees {
+		if &trees[index] == focusedTree {
+			start = place{index, focused.orderInTree}
+		}
+	}
+	var following *declaredElement[I, M, D, T]
+	var followingPlace place
+	var isFollowingWrapped bool
+	for index := range trees {
+		placed := &trees[index]
+		if !placed.takesFocusOf(focusedTree.Window) {
+			continue
+		}
+		for _, declared := range placed.Tree.drawnElements {
+			if !placed.isNavigable(declared) || declared.id == focused.id {
+				continue
+			}
+			candidate := place{index, declared.orderInTree}
+			isWrapped := isBefore(candidate, start)
+			isSooner := isBefore(candidate, followingPlace)
+			if isWrapped != isFollowingWrapped {
+				isSooner = isFollowingWrapped
+			}
+			if following == nil || isSooner {
+				following = declared
+				followingPlace = candidate
+				isFollowingWrapped = isWrapped
+			}
+		}
+	}
+	if following == nil {
+		return m.Maybe[followedElement[I]]{}
+	}
+	return m.Some(makeFollowedElement(&trees[followingPlace.treeIndex], following))
 }
 
 // requireInOrder panics for trees of one screen that are not next to each other, and for

@@ -54,6 +54,9 @@ and [libs/m](../m).
   scale, with a switch to turn that off.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, layer,
   clip and place in the order of drawing, read back by an ID of your own type.
+- **Scroll areas.** Any element with an ID moves what it holds through it, along either axis,
+  its content never shrunk there and cut to it. Where each is scrolled to is kept by its ID,
+  while it is not declared too, and moved by `ScrollTo` and `ScrollIntoView` in the same layout.
 - **Pressed and clicked by your IDs.** An `Interface` takes what the player did, as plain
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
@@ -65,6 +68,11 @@ and [libs/m](../m).
   one, as with its window's focus, ends with one cancel.
 - **The cursor's shape** over an element and what is inside it, the holder's while a button
   is held, answered for the caller to show.
+- **Focus by window.** An element made focusable takes its window's focus when the caller
+  asks, and navigation moves it: by direction to the nearest in line, by named neighbours,
+  and to the next and the previous in the tree. An action held repeats. A focused element
+  that goes passes focus to the nearest, and the focused look hides while the pointer is in
+  use.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -93,7 +101,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `IgnoreVisualSize`,
-  `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material` and `TextMaterial`.
+  `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
+  `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `ScrollX` and `ScrollY`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -120,10 +129,21 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   input, and answers the **`WindowCursorShape`** they give each window's pointer, of a
   **`CursorShape`**. `IsPointerTaken` answers whether the interface has a pointer. `SetDragThreshold` and
   `SetDoubleClickTime` say what makes a drag and a double click.
+  `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
+  leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, and
+  **`NavigationAction`** is what moves it. `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and
+  `SetFocusRepeatInterval` say when its look shows and how what is held repeats.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
+- **`ScrollPositions[I]`** are where the scroll areas are while trees are laid out, between
+  `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a
+  tree laid out by them, and `PlacedTrees.SettleScrollPositions` settles what `Tree.ScrollTo` and
+  `Tree.ScrollIntoView` asked for. `Tree.ScrollPosition` answers where one is and how far it can
+  go.
+- **`ErrScrollAreaWithoutID`** is what `Tree.AppendReports` answers of an element that scrolls
+  and has no ID.
 - **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
-  **`InspectedSizes`**.
+  **`InspectedSizes`**, and a scroll area's **`InspectedScrollArea`**.
 - `SetPixelsPerUnit` and `SetFloatingPointPosition` say what pixels `LayOut`
   and `Measure` put things on; `Layer`, `Clip` and `DrawOrder` answer how an
   element is drawn.

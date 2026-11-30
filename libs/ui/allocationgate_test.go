@@ -26,8 +26,8 @@ const gateMeasuredRunCount = 10
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
 // are minimums, a grid changed to a horizontal, a button, with a cursor, and
-// what is dragged in an overlay that lets the pointer through, and what declareGateVisuals, declareGateStates, declareGateGrids and
-// declareGateWrapping declare.
+// what is dragged in an overlay that lets the pointer through, and what declareGateVisuals,
+// declareGateStates, declareGateGrids, declareGateWrapping and declareGateScrolling declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
 	for row := range gameID(gateRowCount) {
@@ -36,7 +36,7 @@ func declareGateScreen(tree *tree) {
 			tree.Spacer().Width(8),
 			tree.NewElement().Width(100).Height(16).MaxHeight(18),
 			element{},
-		).ID(100 + row).Height(20).MinHeight(float32(row % 3)).GapX(4).Padding(2))
+		).ID(100 + row).FocusUp(99 + row).Height(20).MinHeight(float32(row % 3)).GapX(4).Padding(2))
 	}
 	tree.Add(0, tree.Vertical(
 		tree.Horizontal(tree.Overlay().Width(40).Height(40)).ID(1).Height(48).
@@ -97,8 +97,10 @@ func declareGateScreen(tree *tree) {
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
 	tree.Add(1006, tree.Overlay(
 		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20).
-			Cursor(ui.CursorShapePointer),
+			Cursor(ui.CursorShapePointer).
+			Focusable().FocusLeft(gateButtonID).FocusRight(gateButtonID).FocusUp(99).FocusDown(99),
 		tree.NewElement().ID(gateDraggedID).Right(0).Top(20).Width(40).Height(20).Draggable(),
+		tree.NewElement().ID(gateFocusedID).Right(0).Top(50).Width(40).Height(20).Focusable(),
 	).Fill().IgnoreHitTest())
 	tree.Add(1003,
 		declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}),
@@ -106,6 +108,7 @@ func declareGateScreen(tree *tree) {
 	)
 	tree.Add(1004, declareGateGrids(tree))
 	tree.Add(1005, declareGateWrapping(tree))
+	tree.Add(1005, declareGateScrolling(tree))
 }
 
 // gateButtonID is the ID of the gate's button, at the screen's top right, and gateDraggedID
@@ -114,6 +117,9 @@ const (
 	gateButtonID  gameID = 34
 	gateDraggedID gameID = 35
 )
+
+// gateFocusedID is the ID of what lies under the gate's button, to be focused too.
+const gateFocusedID gameID = 36
 
 // declareGateStates declares visuals in states, some inherited and some their own,
 // with params for them, more than the tree makes places for at once, and one that
@@ -170,6 +176,40 @@ func declareGateWrapping(tree *tree) element {
 			declareBox(tree, 0, 30, 10),
 		).Wrap().Height(35),
 	).Width(300)
+}
+
+// gateScrollAreaCount is how many scroll areas the gate lists, more than the tree makes
+// places for at once, and gateScrollAreaID the ID of the first.
+const (
+	gateScrollAreaCount        = 100
+	gateScrollAreaID    gameID = 700
+)
+
+// gateScrollingIDs are the IDs of what declareGateScrolling declares.
+var gateScrollingIDs = []gameID{
+	gateScrollAreaID, gateScrollAreaID + 1, gateScrollAreaID + gateScrollAreaCount, gateScrollAreaID + gateScrollAreaCount + 1,
+}
+
+// declareGateScrolling declares a scroll area of scroll areas, of a label, a picture, a grid,
+// a wrapping vertical and an overlay with an element hung on it, one with no ID, and asks for
+// each to be somewhere, one that is not declared too, and for what some hold to be shown.
+func declareGateScrolling(tree *tree) element {
+	list := tree.Vertical().ID(gateScrollAreaID + gateScrollAreaCount).ScrollX().ScrollY().MaxHeight(80).MaxWidth(30)
+	for area := range gameID(gateScrollAreaCount) {
+		list.Children(declareWrapped(tree, gateScrollAreaID+area, "a label that scrolls").ScrollY().Width(80).MaxHeight(25))
+		tree.ScrollTo(gateScrollAreaID+area, m.Vec2{Y: float32(area)})
+	}
+	list.Children(
+		declareImage(tree, 0, 20, 40).ScrollY().MaxHeight(10),
+		tree.Grid(declareBox(tree, 0, 20, 20), declareBox(tree, 0, 20, 20)).ScrollX().ScrollY().Width(20).Height(20),
+		tree.Vertical(declareBox(tree, 0, 20, 20), declareBox(tree, 0, 20, 20)).ScrollX().Wrap().Width(10).Height(30),
+		tree.Overlay(declareBox(tree, gateScrollAreaID+gateScrollAreaCount+1, 20, 20).Left(90),
+			tree.NewElement().IgnoreLayout()).ID(gateScrollAreaID+gateScrollAreaCount+2).ScrollX().Width(50),
+	)
+	tree.ScrollTo(gateScrollAreaID+gateScrollAreaCount+3, m.Vec2{X: 10, Y: 10})
+	tree.ScrollIntoView(gateScrollAreaID + gateScrollAreaCount/2)
+	tree.ScrollIntoView(gateScrollAreaID + gateScrollAreaCount + 1)
+	return list
 }
 
 // gateGridChildCount is how many children the gate's largest grid has.
@@ -294,6 +334,7 @@ func TestLayingATreeOutTwiceGivesTheSameResult(t *testing.T) {
 	}
 	ids = append(ids, gateGridIDs...)
 	ids = append(ids, gateWrappingIDs...)
+	ids = append(ids, gateScrollingIDs...)
 
 	tree.LayOut(screen, measurer{})
 	first := make([]m.Rect, len(ids))
@@ -323,11 +364,17 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var layers []int32
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var trees placedTrees
+			var settledFocus ui.SettledFocus[gameID, windowID]
+			var requests []ui.FocusRequest[gameID, windowID]
 			var interactions []interaction
 			var cursorShapes []ui.WindowCursorShape[windowID]
-			// The button is clicked twice, and then pressed again and held until the focus
-			// is lost, and what is below it dragged to where it was dragged from, or onto the
-			// button, every other time, so that each update the pointer leaves one for the other.
+			var positions scrollPositions
+			var reports []error
+			state.SetAlwaysShowFocus(true)
+			// Focus moves to what is below and back, and there again. The button is clicked
+			// twice, and then pressed again and held until the focus is lost, and what is below
+			// it dragged to where it was dragged from, or onto the button, every other time, so
+			// that each update the pointer leaves one for the other.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
@@ -342,15 +389,23 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: draggedY - 10}},
+				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
+				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationDown},
+				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationNext},
+				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationNext},
+				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
 			}
 			isWarm := false
-			lastMove := &events[len(events)-1].Position
+			lastMove := &events[len(events)-6].Position
 			update := func() {
 				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, interactions[:0])
+				focused, _ := state.Focused(mainWindow)
 				// The drag and the press before end, two clicks come and another press, one is
-				// left for the other, and a drag begins.
-				if isWarm && (len(interactions) != 17 || interactions[12].Kind != ui.InteractionOut || !state.IsPointerTaken(mainWindow)) {
+				// left for the other, and a drag begins. Focus moves back to the button as it is
+				// laid out, and then three times.
+				isLeft := len(interactions) == 17+8 && interactions[20].Kind == ui.InteractionOut
+				if isWarm && (!isLeft || focused != gateFocusedID || !state.IsPointerTaken(mainWindow)) {
 					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))
 				}
 				tree.Reset()
@@ -361,6 +416,8 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				if size := tree.Measure(measured, m.Vec2{X: 100, Y: 100}, measurer{}); size.Y == 0 {
 					t.Fatal("the element measured alone has no height")
 				}
+				state.ReadScrollPositions(&positions)
+				tree.SetScrollPositions(&positions)
 				tree.LayOut(screen, measurer{})
 				if _, ok := tree.Rect(100 + gateRowCount - 1); !ok {
 					t.Fatal("the list's last row was not laid out")
@@ -374,7 +431,16 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				tree.EndDeclaration()
 				layers = tree.AppendVisualLayers(layers[:0])
 				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
+				trees.SettleScrollPositions(&positions)
+				state.KeepScrollPositions(&positions)
+				position, _, _ := tree.ScrollPosition(gateScrollAreaID + gateScrollAreaCount)
+				if reports = tree.AppendReports(reports[:0]); position.X == 0 || position.Y == 0 || len(reports) != 1 {
+					t.Fatalf("the list of scroll areas is at %v, with reports %v", position, reports)
+				}
 				cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])
+				requests = append(requests[:0], ui.FocusRequest[gameID, windowID]{ID: m.Some(gateButtonID), Window: mainWindow})
+				state.SettleFocus(trees, requests, &settledFocus)
+				state.TakeFocus(&settledFocus)
 				if isWarm && (len(cursorShapes) != 1 || cursorShapes[0].Shape != ui.CursorShapePointer) {
 					t.Fatalf("the cursors' shapes are %+v", cursorShapes)
 				}

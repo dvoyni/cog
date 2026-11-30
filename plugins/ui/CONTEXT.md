@@ -88,6 +88,10 @@ _Avoid_: Arrangement, justification
 An element that shows its content through its own box and moves it along one or both axes.
 _Avoid_: Scroll view, viewport
 
+**Visible box**:
+A scroll area's content box as it lies in the area, through which its content shows. It is the room of everything in the area.
+_Avoid_: Viewport, window
+
 **Scroll position**:
 How far a scroll area has moved its content along each axis it scrolls.
 _Avoid_: Offset, scroll offset
@@ -155,6 +159,14 @@ _Avoid_: Selection, highlight
 **Navigation**:
 Moving focus from one element to another with keys or a gamepad.
 _Avoid_: Traversal
+
+**Focus neighbour**:
+The element an author names for focus to move to from another in a direction, in place of the nearest that way.
+_Avoid_: Link, next element, which is the one that comes next in the tree
+
+**In line**:
+Where focus moves in a direction, an element whose side faces the focused one's, before those beside or below it.
+_Avoid_: Aligned
 
 **Dismiss**:
 The player asking to close or leave the part of the interface that holds focus inside it.

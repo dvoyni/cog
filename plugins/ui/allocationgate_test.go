@@ -26,6 +26,12 @@ const (
 	gateDraggedID gameID = 3
 )
 
+// gateUndeclaredListID is the ID of a scroll area the gate moves and never declares.
+const gateUndeclaredListID gameID = 300
+
+// gateFocusedID is the ID of what focus moves to from the gate's button.
+const gateFocusedID gameID = 4
+
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
 
@@ -46,8 +52,9 @@ func declareGateLabels(tree tree) element {
 
 // declareGateScreen declares a screen of everything ui declares: panels in every
 // layout, on layers, floating and cut, pictures of every kind under a material, labels, a
-// game's own visual, panels and labels in states, a button and what is dragged, each with a
-// cursor, and an element measured before it is added.
+// game's own visual, panels and labels in states, a button that is asked to be focused and
+// what is dragged, each with a cursor, a panel focus moves to, scroll areas moved and shown,
+// and an element measured before it is added.
 func declareGateScreen(tree tree) {
 	list := tree.Vertical().ID(1).MaxHeight(100).GapY(2)
 	for row := range gameID(40) {
@@ -76,10 +83,20 @@ func declareGateScreen(tree tree) {
 		).Material(canvas.SDFMaterial).TextMaterial(canvas.TextMaterial),
 		tree.Grid(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5), element{}).Columns(2),
 	).Width(200))
+	tree.Add(5, declareScrollList(tree), tree.Vertical(
+		tree.Label(ui.TextParams{Text: sentence, WordWrapping: true}).ScrollY().Width(80).MaxHeight(20),
+		tree.Image(ui.SpriteParams{Image: wideImage}).ScrollX().Width(10),
+	))
+	tree.ScrollTo(scrollListID, m.Vec2{Y: 10})
+	tree.ScrollTo(gateUndeclaredListID, m.Vec2{Y: 10})
+	tree.ScrollIntoView(firstScrollRowID + 9)
 	tree.Add(100,
-		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer),
+		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
+			Focusable().FocusUp(gateFocusedID),
 		declarePanel(tree, red, 40, 20).ID(gateDraggedID).Right(0).Bottom(20).Draggable().Cursor(ui.CursorShapeMove),
+		declareStatePanel(tree).ID(gateFocusedID).Focusable().Width(10).Height(10).Right(0).Top(0),
 	)
+	tree.Focus(gateButtonID)
 }
 
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
@@ -87,10 +104,12 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	h.RecordNothing()
 	h.ExpectReport(ui.ReportKindCameraUneven)
 	h.ExpectReport(ui.ReportKindLayerNotTaken)
+	h.ExpectReport(ui.ReportKindScrollAreaWithoutID)
 	var rect m.Rect
-	var clickCount, dragCount, arrivalCount, interactionCount int
+	var clickCount, dragCount, arrivalCount, interactionCount, focusCount int
 	var isTaken bool
-	h.Spawn(nil, nil, nil,
+	var scrollPosition m.Vec2
+	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true},
 		makePicturePlugin(t),
 		makeDeclaringPlugin(
 			declareGateScreen,
@@ -102,6 +121,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				// A mistake carried past is no less steady.
 				tree.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(8), Rotation: 1})
 				tree.Add(9, declarePanel(tree, green, 10, 10))
+				tree.Focus(gateButtonID)
 			},
 		),
 		makeReadingPlugin(func(interactions interactions) {
@@ -119,17 +139,28 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				arrivalCount++
 			}
 			isTaken = interactions.IsPointerTaken(platform.Window{})
+			scrollPosition, _, _ = interactions.ScrollPosition(scrollListID)
+			if focused, _ := interactions.Focused(platform.Window{}); focused == gateFocusedID {
+				focusCount++
+			}
 		}),
 	)
 	window := h.OpenWindow(windowSize)
+	slot := h.Gamepads().Connect(input.GamepadTypeXbox, "gamepad")
+	push := float32(0)
 	h.Step()
 	button, _ := h.Rect(gateButtonID)
 	dragged, _ := h.Rect(gateDraggedID)
 	end := platform.Point{X: 5, Y: 5}
 	nextEnd := platform.Point(button.Center())
 	update := func() {
-		// Both holds are lost with the focus. Then the button is clicked, pressed again and
-		// held, and what is dragged is dragged, every other time onto the button.
+		// Focus moves up, to the panel, with the stick pushed or let go of. Both holds are
+		// lost with the focus. Then the button is clicked, pressed again and held, and what is
+		// dragged is dragged, every other time onto the button.
+		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
+		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
+		push = 1 - push
+		h.Gamepads().MoveAxis(slot, input.GamepadAxisLeftX, push)
 		h.SetFocused(window, false)
 		h.SetFocused(window, true)
 		clickAt(h, window, button.Center().X, button.Center().Y)
@@ -146,9 +177,13 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	clickCount = 0
 	dragCount = 0
 	arrivalCount = 0
+	focusCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
+	if focusCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates found focus on the panel, want each of %d", focusCount, gateMeasuredStepCount+1)
+	}
 	if clickCount != gateMeasuredStepCount+1 || dragCount != clickCount || arrivalCount < gateMeasuredStepCount/2 || interactionCount == 0 || !isTaken {
 		t.Errorf("%d updates told of %d clicks, %d drags and %d arrivals, the pointer taken: %v", gateMeasuredStepCount+1, clickCount, dragCount, arrivalCount, isTaken)
 	}
@@ -157,5 +192,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	}
 	if rect == (m.Rect{}) {
 		t.Error("the list's last row was not laid out")
+	}
+	if scrollPosition != (m.Vec2{Y: 100}) {
+		t.Errorf("the scrolled list is at %v, want its end", scrollPosition)
 	}
 }
