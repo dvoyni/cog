@@ -10,6 +10,9 @@ import "github.com/dvoyni/cog/plugins/platform"
 // A gamepad button carries its Gamepad, and no modifiers, label or position. It
 // is released when its gamepad disconnects, and when no window has the focus,
 // naming the one that had it. In a run with no window it names the zero Window.
+// KeyGamepadOK and KeyGamepadCancel follow the KeyEvent of the button that means
+// them, and the keyboard gamepad's buttons that of the key mapped to them, whose
+// release releases them too.
 type KeyEvent struct {
 	Window platform.Window
 	// Gamepad is the one whose button Key is, zero for a key of the keyboard

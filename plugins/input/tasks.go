@@ -8,12 +8,14 @@ import (
 // processInput is ProcessInput: it collects the keyboard and mouse changes
 // through the bound KeyboardMouseSocket and then the gamepads' through the
 // GamepadSocket, brings the state in step with platform's window state and the
-// pointers the game hides, folds the changes into it, then publishes the events
-// in order. From a socket not bound it collects nothing.
-func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers]) kernel.NoResult {
+// pointers the game hides, the keyboard gamepad it maps and the text fields being
+// edited, folds the changes into it, then publishes the events in order. From a socket not bound it collects nothing.
+func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers], keyboardGamepadHandle kernel.Read[KeyboardGamepad], editedTextFieldsHandle kernel.Write[EditedTextFields]) kernel.NoResult {
 	processor := processorHandle.Get()
 	state := stateHandle.Get()
 	manager := managerHandle.Get()
+	keyboardGamepad := keyboardGamepadHandle.Get().(*keyboardGamepad)
+	editedTextFields := editedTextFieldsHandle.Get().(*editedTextFields)
 	processor.changes = processor.changes[:0]
 	processor.events = processor.events[:0]
 	if keyboardMouse := processor.keyboardMouse.Get(); keyboardMouse != nil {
@@ -31,9 +33,9 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 		processor.changes[index].check(index >= keyboardMouseCount)
 	}
 	state.startRun()
-	processor.followWindows(state, manager, hiddenPointersHandle.Get())
+	processor.followWindows(state, manager, hiddenPointersHandle.Get(), keyboardGamepad, editedTextFields)
 	for _, change := range processor.changes {
-		processor.fold(state, manager, change)
+		processor.fold(state, manager, keyboardGamepad, editedTextFields, change)
 	}
 	for _, event := range processor.events {
 		switch event.Kind {

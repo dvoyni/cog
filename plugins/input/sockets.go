@@ -23,7 +23,8 @@ type KeyboardMouseSocket interface {
 // each gamepad connected, which a later one may take once it disconnects. At
 // most one plugin binds it, in its Init, with
 // configurator.BindSocket[input.GamepadSocket]; a kernel with none has no
-// gamepad. Only ProcessInput calls it, on the main thread.
+// gamepad but the keyboard gamepad, which input presents itself. Only
+// ProcessInput calls it, on the main thread.
 type GamepadSocket interface {
 	// AppendChanges appends the changes since its last call to changes, in the
 	// order they happened, and answers it. Its first call reports the gamepads

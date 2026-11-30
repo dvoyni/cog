@@ -25,13 +25,26 @@ plays.
 - **`*HiddenPointers`** holds the windows whose pointer the game hides,
   with `SetHidden` and `IsHidden`. A hidden pointer is outside its window and
   publishes no pointer event, while the mouse is still followed.
+- **`KeyboardGamepad`** is the map from keys to the keyboard gamepad's buttons
+  and stick directions, read with `Buttons` and `StickDirections`.
+  **`ElevateKeyboardGamepad`** answers a **`WriteKeyboardGamepad`** from a write
+  handle, with `MapButton`, `MapStick`, `Unmap` and `Clear`. While it maps
+  anything, a gamepad of `GamepadTypeKeyboard` is connected, which presses what
+  a key is mapped to in the run the key goes down.
+- **`EditedTextFields`** is the windows in which a text field is being edited,
+  read with `IsEdited`. **`ElevateEditedTextFields`** answers a
+  **`WriteEditedTextFields`** from a write handle, with `SetEdited`. While it
+  holds the focused window, no keyboard key but Escape and Tab presses anything
+  on the keyboard gamepad.
 - **`Key`** names a position on a US keyboard whatever the layout, a mouse
-  button, or a gamepad button by its position, in one space; it prints as its
-  name (`"KeyW"`) and `ParseKey` reads it back. **`Modifiers`** is the bitmask a
+  button, or a gamepad button by its position, in one space; `KeyGamepadOK` and
+  `KeyGamepadCancel` are held along with the button that means yes or no on that
+  gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back. **`Modifiers`** is the bitmask a
   key event carries.
 - **`Gamepad`** is the handle of one connected gamepad, never reused.
   **`GamepadType`** says what is printed on its buttons, and **`GamepadAxis`**
-  names its sticks' directions and its triggers.
+  names its sticks' directions and its triggers. **`StickDirection`** is one way
+  a stick is pushed, `LeftStickUp` and the rest, for the keyboard gamepad.
 - **`KeyEvent`**, **`TextEvent`**, **`LayoutChangedEvent`**,
   **`PointerMoveEvent`**, **`ScrollEvent`**, **`PointerEnterEvent`**,
   **`PointerLeaveEvent`**, **`GamepadConnectedEvent`** and
@@ -56,6 +69,11 @@ plays.
     lock and written by `ProcessInput` alone.
   - `*HiddenPointers`: the windows whose pointer is hidden, written by the game
     under its write lock; `ProcessInput` takes out those that closed.
+  - `KeyboardGamepad`: the keys mapped to the keyboard gamepad's buttons and
+    stick directions, written by the game under its write lock.
+  - `EditedTextFields`: the windows in which a text field is being edited,
+    written under its write lock by whoever edits text; `ProcessInput` takes out
+    those that closed.
   - a private resource of what `ProcessInput` keeps between runs.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
   read, in `ProcessInput`: which windows its window state knows, which has the

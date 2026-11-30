@@ -13,7 +13,7 @@ One change of input, published in the order it was reported.
 _Avoid_: Input message, raw event
 
 **Key**:
-Anything that can be held down: a keyboard key, named by its position on a US keyboard whatever the layout, a mouse button, or a gamepad button, named by its position on the gamepad whatever is printed on it.
+Anything that can be held down: a keyboard key, named by its position on a US keyboard whatever the layout, a mouse button, or a gamepad button, named by its position on the gamepad whatever is printed on it, or, for OK and cancel, by what it means.
 _Avoid_: Button, scancode, key code
 
 **Key label**:
@@ -39,6 +39,14 @@ _Avoid_: Confirm, accept, back
 **Hidden pointer**:
 A window's pointer the game has taken out of play: it counts as outside its window while the mouse is still followed. The cursor, which is what is drawn at the pointer, is hidden apart from it.
 _Avoid_: Disabled pointer, hidden cursor
+
+**Stick direction**:
+One of the four ways a stick is pushed, which the keyboard gamepad's keys may push it.
+_Avoid_: Virtual axis, stick button
+
+**Edited text field**:
+A text field the player is typing in, which holds the keyboard gamepad off while its window has the focus.
+_Avoid_: Active field, text focus
 
 **Standard layout**:
 The arrangement every gamepad is read in: its buttons named by position, two sticks and two triggers.

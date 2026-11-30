@@ -1,6 +1,11 @@
 package input
 
-import "github.com/dvoyni/cog/kernel"
+import (
+	"iter"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
+)
 
 // Tasks is the resource holding every task input offers others to schedule.
 type Tasks struct {
@@ -48,3 +53,91 @@ type State = state
 // whether the pointer is inside. Hiding the pointer leaves the cursor, what
 // is drawn at it, as it is: platform's WindowManager hides that.
 type HiddenPointers = hiddenPointers
+
+// KeyboardGamepad is the resource of the map from keys to the keyboard gamepad's
+// buttons and stick directions, as the interface of its reads alone:
+// ElevateKeyboardGamepad answers its writing side from a write handle, and the
+// next ProcessInput run applies what the game wrote.
+//
+// While it maps anything, a gamepad of GamepadTypeKeyboard is connected, which
+// presses what a key is mapped to as the key goes down, in the same run. Its OK is
+// KeyGamepadSouth and its cancel KeyGamepadEast. The key still publishes its own
+// KeyEvent, before its button's, and what releases the key, such as losing the
+// focus, releases the button. A stick pushed two ways at once is at the end of both
+// axes, or, the ways opposite, at rest between them; a mapped trigger moves its
+// axis to its end. Two keys on one button hold it until the last is released. A key
+// no longer mapped to what it holds releases it, and a key held as it is mapped
+// presses nothing until it is pressed again.
+//
+// While EditedTextFields holds the focused window, every keyboard key but KeyEscape
+// and KeyTab presses nothing on it.
+type KeyboardGamepad interface {
+	// Buttons answers each key mapped to a button, in Key order, with the
+	// button. It is iterated under the lock the KeyboardGamepad is read under.
+	Buttons() iter.Seq2[Key, Key]
+	// StickDirections answers each key mapped to a stick direction, in Key
+	// order, with the direction. It is iterated under the lock the
+	// KeyboardGamepad is read under.
+	StickDirections() iter.Seq2[Key, StickDirection]
+}
+
+// ElevateKeyboardGamepad answers the KeyboardGamepad a job holds the write lock on
+// as a WriteKeyboardGamepad. Only the write handle gives it, so a job holding the
+// read lock cannot map a key.
+func ElevateKeyboardGamepad(handle kernel.Write[KeyboardGamepad]) WriteKeyboardGamepad {
+	return keyboardGamepadWriter{keyboardGamepad: handle.Get().(*keyboardGamepad)}
+}
+
+// WriteKeyboardGamepad is KeyboardGamepad's writing side, which
+// ElevateKeyboardGamepad answers; it is no resource. It is valid only while the job
+// that elevated it runs. The keys it maps are the keyboard's and mouse's; any other
+// panics.
+type WriteKeyboardGamepad interface {
+	KeyboardGamepad
+	// MapButton maps key to button, a gamepad button, in place of what key was
+	// mapped to. A button that is none panics, and so do KeyGamepadOK and
+	// KeyGamepadCancel, which follow KeyGamepadSouth and KeyGamepadEast. A key
+	// already held presses its button from its next press.
+	MapButton(key, button Key)
+	// MapStick maps key to direction, in place of what key was mapped to. A
+	// direction that is none, as the zero one is, panics. A key already held
+	// pushes the stick from its next press.
+	MapStick(key Key, direction StickDirection)
+	// Unmap maps key to nothing, releasing what it holds.
+	Unmap(key Key)
+	// Clear maps every key to nothing. A key mapped again to what it holds
+	// before the next run goes on holding it.
+	Clear()
+}
+
+// EditedTextFields is the resource of the windows in which a text field is being
+// edited, as the interface of its reads alone: ElevateEditedTextFields answers its
+// writing side from a write handle, to whoever edits text, such as ui, and the next
+// ProcessInput run applies it. A window that closes is taken out of it.
+//
+// While it holds the focused window, typing holds the keyboard gamepad off, for
+// everyone who reads it: every keyboard key but KeyEscape and KeyTab presses
+// nothing, and what one held is released. A key down then presses nothing until it
+// is released and pressed again, so the Enter that submits a field does not go on to
+// press a button. The keys' own events and levels are as ever.
+type EditedTextFields interface {
+	// IsEdited answers whether a text field is being edited in window.
+	IsEdited(window platform.Window) bool
+}
+
+// ElevateEditedTextFields answers the EditedTextFields a job holds the write lock
+// on as a WriteEditedTextFields. Only the write handle gives it, so a job holding
+// the read lock cannot change it.
+func ElevateEditedTextFields(handle kernel.Write[EditedTextFields]) WriteEditedTextFields {
+	return editedTextFieldsWriter{editedTextFields: handle.Get().(*editedTextFields)}
+}
+
+// WriteEditedTextFields is EditedTextFields's writing side, which
+// ElevateEditedTextFields answers; it is no resource. It is valid only while the
+// job that elevated it runs.
+type WriteEditedTextFields interface {
+	EditedTextFields
+	// SetEdited sets whether a text field is being edited in window, from the
+	// next ProcessInput run. The zero Window, which names none here, panics.
+	SetEdited(window platform.Window, edited bool)
+}

@@ -51,7 +51,8 @@ const (
 	ChangeGamepadDisconnected
 	// ChangeGamepadButton reports a button of the gamepad in Slot pressed or
 	// released: Key and Pressed. A press of one held is dropped: no gamepad
-	// button repeats.
+	// button repeats. It never names KeyGamepadOK or KeyGamepadCancel: input
+	// presses them with the button that means them.
 	ChangeGamepadButton
 	// ChangeGamepadAxis reports where an axis of the gamepad in Slot is: Axis
 	// and AxisValue. It publishes no event.
@@ -71,7 +72,8 @@ const (
 //
 // Every change of the GamepadSocket's names a Slot, and no Window: input takes
 // the focused one. One naming a slot with no gamepad connected, but for the
-// connection, is dropped. A button, axis or type that is none panics.
+// connection, is dropped. A button, axis or type that is none panics, and so do
+// KeyGamepadOK, KeyGamepadCancel and GamepadTypeKeyboard, which are input's own.
 type Change struct {
 	Kind   ChangeKind
 	Window platform.Window
@@ -118,10 +120,14 @@ func (c *Change) check(fromGamepads bool) {
 		panic(fmt.Sprintf("input: a change of kind %d is not its socket's to report", c.Kind))
 	case c.Kind == ChangeKey && (!c.Key.isValid() || c.Key.IsGamepadButton()):
 		panic(fmt.Sprintf("input: a change names %v, which is no key of the keyboard or mouse", c.Key))
+	case c.Kind == ChangeGamepadButton && (c.Key == KeyGamepadOK || c.Key == KeyGamepadCancel):
+		panic(fmt.Sprintf("input: a change names %v, which follows the button that means it", c.Key))
 	case c.Kind == ChangeGamepadButton && !c.Key.IsGamepadButton():
 		panic(fmt.Sprintf("input: a change names %v, which is no gamepad button", c.Key))
 	case c.Kind == ChangeGamepadAxis && c.Axis >= gamepadAxisCount:
 		panic(fmt.Sprintf("input: a change names axis %d, which no gamepad has", c.Axis))
+	case c.Kind == ChangeGamepadConnected && c.GamepadType == GamepadTypeKeyboard:
+		panic("input: a change names the keyboard's gamepad type, which is the keyboard gamepad's alone")
 	case c.Kind == ChangeGamepadConnected && c.GamepadType >= gamepadTypeCount:
 		panic(fmt.Sprintf("input: a change names gamepad type %d, which is none", c.GamepadType))
 	}

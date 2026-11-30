@@ -11,6 +11,8 @@ behind each choice, see [design.md](design.md). It assumes the
 - [The pointer](#the-pointer)
 - [Hiding the pointer](#hiding-the-pointer)
 - [Gamepads](#gamepads)
+- [OK and cancel](#ok-and-cancel)
+- [The keyboard gamepad](#the-keyboard-gamepad)
 - [Implementing the keyboard and mouse seam](#implementing-the-keyboard-and-mouse-seam)
 - [Implementing the gamepad seam](#implementing-the-gamepad-seam)
 - [Testing](#testing)
@@ -191,6 +193,72 @@ func movePlayers(k *kernel.Kernel, beat metronome.UpdateEvent, state kernel.Read
   axes read 0. When the focus returns the axes show their positions at once, and
   a button still down stays released until it is pressed again.
 
+## OK and cancel
+
+`KeyGamepadOK` and `KeyGamepadCancel` are keys of their own, held along with the
+button that means yes or no on that gamepad: East and South on a Switch gamepad,
+South and East on every other. Bind them where a button means yes or no, and a
+positional key where it means a place:
+
+```go
+if state.Get().JustPressed(input.KeyGamepadOK) {
+	menu.Accept()
+}
+```
+
+One press of such a button is two keys, so it publishes two `KeyEvent`s, the
+positional one's first, and a screen that shows every key pressed shows both.
+
+## The keyboard gamepad
+
+A game binds gamepad buttons alone and maps keys to them, and a keyboard plays as
+a gamepad does:
+
+```go
+func mapKeys(k *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
+	keys := input.ElevateKeyboardGamepad(keyboardGamepad)
+	keys.Clear()
+	keys.MapButton(input.KeySpace, input.KeyGamepadSouth) // OK too
+	keys.MapButton(input.KeyEscape, input.KeyGamepadEast) // cancel too
+	keys.MapStick(input.KeyW, input.LeftStickUp)
+	keys.MapStick(input.KeyA, input.LeftStickLeft)
+	return kernel.NoResult{}
+}
+```
+
+- **The next run applies what is written.** While anything is mapped, a gamepad
+  of `GamepadTypeKeyboard`, named "Keyboard", is connected, with its events and
+  its place in `Gamepads`.
+- **A key presses its button in the run it goes down,** and still publishes its
+  own `KeyEvent`, before its button's. Its OK is South.
+- **A key is mapped to one thing,** a button or a stick direction; mapping it
+  again replaces that. Several keys may share one, and hold it until the last is
+  released. A mouse button may be mapped as a keyboard key is.
+- **Sticks:** two directions at once put both axes at their ends, and opposite
+  ones cancel out. A mapped trigger moves its axis to 1.
+- **Rebinding** releases what is no longer mapped. A key held as it is mapped
+  presses nothing until it is pressed again, so binding the key a player just
+  pressed does not press it.
+- **OK and cancel cannot be mapped,** and panic: map South and East.
+- **The focus:** its buttons and axes follow its keys, which a loss of the focus
+  releases.
+- **Hints:** `Buttons` and `StickDirections` answer what each key is mapped to.
+
+While the player types, `EditedTextFields` holds it off:
+
+```go
+func startEditing(k *kernel.Kernel, window platform.Window, editedTextFields kernel.Write[input.EditedTextFields]) kernel.NoResult {
+	input.ElevateEditedTextFields(editedTextFields).SetEdited(window, true)
+	return kernel.NoResult{}
+}
+```
+
+While it holds the focused window, every keyboard key but Escape and Tab presses
+nothing on the keyboard gamepad, and what one held is released. A key down then
+presses nothing until it is released and pressed again, so the Enter that submits
+a field presses no button. The keys' own events and levels, and mapped mouse
+buttons, are as ever. A window that closes is taken out of it.
+
 ## Implementing the keyboard and mouse seam
 
 A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
@@ -232,7 +300,8 @@ devices as it is asked:
   they held.
 
 A change naming a slot with no gamepad is dropped. One naming a key that is no
-gamepad button, or no axis or type, panics, and so does a gamepad's change from
+gamepad button, or no axis or type, panics, as do `KeyGamepadOK`,
+`KeyGamepadCancel` and `GamepadTypeKeyboard`, which are input's own, and so does a gamepad's change from
 the keyboard and mouse or theirs from a gamepad.
 
 ## Testing
@@ -285,4 +354,6 @@ follows the windows' focus alone. The test reads its `Gamepad` from
 - **A `Gamepad` is one connection.** Plugged back in, it is a new one.
 - **Composition errors panic** at `Spawn`: two bindings of the
   `KeyboardMouseSocket` or of the `GamepadSocket`, or gogpu listed without input. Hiding the pointer of
-  the zero `Window` panics too.
+  the zero `Window`, and setting its text field edited, panics too.
+- **Mapping wrongly panics:** a key that is not the keyboard's or mouse's, OK or
+  cancel, or a button or stick direction that is none.
