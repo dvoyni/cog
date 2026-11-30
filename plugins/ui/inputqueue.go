@@ -14,9 +14,22 @@ type inputEvent = engine.InputEvent[platform.Window]
 // and platform's events told it, in the order they came.
 type inputQueue struct {
 	events []inputEvent
+	// focusedWindow is the window that had the focus as the input was last taken, zero for
+	// none.
+	focusedWindow platform.Window
 	// lockedWindows and windows are takeInput's, kept for their capacity.
 	lockedWindows []platform.Window
 	windows       []platform.Window
+}
+
+// collect puts event behind those collected since the last update. The end of the focused
+// window is a loss of the focus too, which platform tells of in no event of its own: input
+// releases every button then.
+func (q *inputQueue) collect(event inputEvent) {
+	q.events = append(q.events, event)
+	if event.Kind == engine.InputEventWindowClose && event.Window == q.focusedWindow {
+		q.events = append(q.events, inputEvent{Kind: engine.InputEventFocusLoss, Window: event.Window})
+	}
 }
 
 // takeInput answers what happened, which is valid until the queue's lock is let go of,
@@ -24,6 +37,7 @@ type inputQueue struct {
 // window open in manager: movement is handled once an update, and neither a cursor the
 // game moves nor a pointer that enters a window tells of a move.
 func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager) engine.Input[platform.Window] {
+	q.focusedWindow = platform.Window{}
 	q.lockedWindows = q.lockedWindows[:0]
 	q.windows = manager.AppendWindows(q.windows[:0])
 	for _, window := range q.windows {
@@ -35,6 +49,9 @@ func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManag
 			Window:   window,
 			Position: m.Vec2(state.PointerPosition(window)),
 		})
+		if manager.IsFocused(window) {
+			q.focusedWindow = window
+		}
 		if manager.EffectiveCursorMode(window) == platform.CursorModeLocked {
 			q.lockedWindows = append(q.lockedWindows, window)
 		}

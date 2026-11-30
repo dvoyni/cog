@@ -302,6 +302,15 @@ func TestTheTargetOfARandomTreeIsTheOneDrawnLastThatShowsThere(t *testing.T) {
 			return
 		}
 		trees := placedTrees{placeLaidOutTree(random.tree, random.screen, random.tree.AppendVisualLayers(nil))}
+		parents := make([]int, len(random.elements))
+		for index := range parents {
+			parents[index] = -1
+		}
+		for index, declared := range random.elements {
+			for _, child := range declared.children {
+				parents[child] = index
+			}
+		}
 		holds := func(rect m.Rect, point m.Vec2) bool {
 			return point.X >= rect.X && point.X < rect.X+rect.Width && point.Y >= rect.Y && point.Y < rect.Y+rect.Height
 		}
@@ -339,6 +348,15 @@ func TestTheTargetOfARandomTreeIsTheOneDrawnLastThatShowsThere(t *testing.T) {
 			if isTaken != (want >= 0) || want >= 0 && (!ok || id != gameID(want)) {
 				t.Errorf("at %v the target is %d (%v, %v), want %d", point, id, ok, isTaken, want)
 			}
+			player := newPlayer(t)
+			player.moveTo(point.X, point.Y)
+			player.update(trees...)
+			wantShape := noCursorShape
+			// The shape is its own or the nearest's around it.
+			for around := want; around >= 0 && !wantShape.Present(); around = parents[around] {
+				wantShape = random.elements[around].cursor
+			}
+			player.expectCursorShape(wantShape, trees...)
 		}
 	})
 }

@@ -47,6 +47,8 @@ type Tree[I comparable, M, D, T any] struct {
 	scale        pixelScale
 	screenOrigin [2]float32
 	screenSize   [2]float32
+	// hasCursors is whether Cursor was called on an element since the last Reset.
+	hasCursors bool
 	// line is what layout shares a main axis in, one line at a time, fits a
 	// grid's columns or rows in and keeps the lengths of lines across in.
 	line line
@@ -233,6 +235,7 @@ func (tree *Tree[I, M, D, T]) Reset() {
 		store.clear()
 	}
 	tree.roots = tree.roots[:0]
+	tree.hasCursors = false
 	tree.clearDrawn()
 }
 
@@ -532,13 +535,12 @@ func compareDrawOrders[I comparable, M, D, T any](earlier, later *declaredElemen
 	return cmp.Compare(earlier.orderInTree, later.orderInTree)
 }
 
-// findTarget answers the pointer's target at point, in the screen's units, nil where
-// what takes the pointer there has none, and the layer of the element that takes it.
-// It answers false where nothing on lowestLayer or above does. layers are those the
-// tree's visuals are seen on, the lowest first.
+// findTarget answers the element that takes the pointer at point, in the screen's units,
+// nil where nothing on lowestLayer or above does, and the pointer's target, nil where that
+// has none. layers are those the tree's visuals are seen on, the lowest first.
 func (tree *Tree[I, M, D, T]) findTarget(
 	point m.Vec2, layers []int32, lowestLayer int64,
-) (target *declaredElement[I, M, D, T], layer int32, isTaken bool) {
+) (topmost, target *declaredElement[I, M, D, T]) {
 	pixel := point.Sub(m.Vec2{X: tree.screenOrigin[axisX], Y: tree.screenOrigin[axisY]}).MulS(tree.scale.pixelsPerUnit)
 	for _, declared := range slices.Backward(tree.drawnElements) {
 		if int64(declared.layer) < lowestLayer {
@@ -553,10 +555,10 @@ func (tree *Tree[I, M, D, T]) findTarget(
 			}
 		}
 		if target, isTaken := declared.findTarget(); isTaken {
-			return target, declared.layer, true
+			return declared, target
 		}
 	}
-	return nil, 0, false
+	return nil, nil
 }
 
 // addInteractionStates puts every element with id, unless it is disabled, in states,

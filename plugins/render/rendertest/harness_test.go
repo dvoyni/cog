@@ -3,10 +3,13 @@ package rendertest_test
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 )
@@ -69,6 +72,57 @@ func TestAnErrorTheTestExpectsFailsNothingAndAnotherStillFailsIt(t *testing.T) {
 
 	if failures := fake.takeFailures(); len(failures) != 1 {
 		t.Errorf("the harness failed the test with %q, want one failure, for the error the test did not expect", failures)
+	}
+}
+
+// focusNotingPlugin is the test's plugin: it notes each platform.FocusEvent.
+type focusNotingPlugin struct {
+	mutex  sync.Mutex
+	events []platform.FocusEvent
+}
+
+func (*focusNotingPlugin) Name() kernel.PluginName { return "focus noting" }
+
+func (*focusNotingPlugin) Dependencies() []kernel.PluginName {
+	return []kernel.PluginName{platform.PluginName}
+}
+
+func (p *focusNotingPlugin) Init(configurator *kernel.Configurator, _ any) error {
+	configurator.Subscribe(func(_ *kernel.Kernel, _ *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent) (platform.FocusEvent, kernel.JobHandle) {
+		p.mutex.Lock()
+		defer p.mutex.Unlock()
+		p.events = append(p.events, event)
+		return event, in
+	})
+	return nil
+}
+
+func (*focusNotingPlugin) Start(*kernel.Kernel) error { return nil }
+
+func (*focusNotingPlugin) Stop(*kernel.Kernel) error { return nil }
+
+func (*focusNotingPlugin) Destroy() error { return nil }
+
+// Opening a window pumps.
+func TestTheFocusSetIsReportedByTheNextPump(t *testing.T) {
+	focus := &focusNotingPlugin{}
+	h := rendertest.NewHarness(t)
+	h.Spawn(nil, focus)
+	first := h.OpenWindow(platform.Size{Width: 8, Height: 8})
+	second := h.OpenWindow(platform.Size{Width: 8, Height: 8})
+
+	h.SetFocused(second, false)
+	h.SetFocused(first, true)
+	h.OpenWindow(platform.Size{Width: 8, Height: 8})
+
+	focus.mutex.Lock()
+	defer focus.mutex.Unlock()
+	want := []platform.FocusEvent{
+		{Window: first, Focused: true}, {Window: first}, {Window: second, Focused: true},
+		{Window: second}, {Window: first, Focused: true}, {Window: first},
+	}
+	if len(focus.events) < len(want) || !slices.Equal(focus.events[:len(want)], want) {
+		t.Errorf("the focus changed as %+v, want %+v first", focus.events, want)
 	}
 }
 

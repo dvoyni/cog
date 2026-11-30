@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -24,8 +25,8 @@ const gateMeasuredRunCount = 10
 // way, the zero Element as a child and a root, elements placed by edges and
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
-// are minimums, a grid changed to a horizontal, a button in an overlay that lets the
-// pointer through, and what declareGateVisuals, declareGateStates, declareGateGrids and
+// are minimums, a grid changed to a horizontal, a button, with a cursor, and
+// what is dragged in an overlay that lets the pointer through, and what declareGateVisuals, declareGateStates, declareGateGrids and
 // declareGateWrapping declare.
 func declareGateScreen(tree *tree) {
 	list := tree.Vertical().Width(300).Height(400).GapY(2).ShrinkY(2)
@@ -95,7 +96,9 @@ func declareGateScreen(tree *tree) {
 		tree.NewElement().ID(33).Width(10).Height(10),
 	).Columns(1).Rows(1).Layout(ui.LayoutHorizontal))
 	tree.Add(1006, tree.Overlay(
-		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20),
+		tree.Button(gateButtonID, tree.NewElement().Height(10)).Right(0).Top(0).Width(40).Height(20).
+			Cursor(ui.CursorShapePointer),
+		tree.NewElement().ID(gateDraggedID).Right(0).Top(20).Width(40).Height(20).Draggable(),
 	).Fill().IgnoreHitTest())
 	tree.Add(1003,
 		declareGateVisuals(tree).Material(material{name: "picture"}).TextMaterial(material{name: "text"}),
@@ -105,8 +108,12 @@ func declareGateScreen(tree *tree) {
 	tree.Add(1005, declareGateWrapping(tree))
 }
 
-// gateButtonID is the ID of the gate's button, at the screen's top right.
-const gateButtonID gameID = 34
+// gateButtonID is the ID of the gate's button, at the screen's top right, and gateDraggedID
+// of what is dragged, below it.
+const (
+	gateButtonID  gameID = 34
+	gateDraggedID gameID = 35
+)
 
 // declareGateStates declares visuals in states, some inherited and some their own,
 // with params for them, more than the tree makes places for at once, and one that
@@ -317,18 +324,29 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var state ui.Interface[gameID, windowID, measurer, drawer, material]
 			var trees placedTrees
 			var interactions []interaction
-			// The button is clicked, and then pressed again and held.
+			// The button is clicked twice, and then pressed again and held until the focus
+			// is lost, and what is below it dragged to where it was dragged from.
 			const buttonX, buttonY = 790, 5
+			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
 				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventRelease, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
+				{Kind: ui.InputEventFocusLoss, Window: mainWindow},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventPress, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
+				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: draggedY - 10}},
 			}
+			isWarm := false
 			update := func() {
-				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events}, interactions[:0])
-				if len(trees) > 0 && (len(interactions) != 4 || !state.IsPointerTaken(mainWindow)) {
+				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, interactions[:0])
+				// The drag and the press before end, two clicks come and another press, and
+				// a drag begins.
+				if isWarm && (len(interactions) != 14 || !state.IsPointerTaken(mainWindow)) {
 					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))
 				}
 				tree.Reset()
@@ -353,6 +371,9 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				layers = tree.AppendVisualLayers(layers[:0])
 				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
 				state.SettleVisualStates(trees)
+				if shape, ok := state.FindCursorShape(trees, mainWindow); isWarm && (!ok || shape != ui.CursorShapePointer) {
+					t.Fatalf("the cursor's shape is %d, %v", shape, ok)
+				}
 				drawnCount := 0
 				tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) {
 					drawnCount++
@@ -364,6 +385,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			}
 			update()
 			update()
+			isWarm = true
 
 			allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
 			if allocations != 0 && !raceEnabled {

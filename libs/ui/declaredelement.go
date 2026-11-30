@@ -166,6 +166,11 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// a horizontal has asked, which baselineFound says.
 	baseline      m.Maybe[float32]
 	baselineFound bool
+	// isDraggable is whether a button held on the element drags it, and cursor the
+	// pointer's shape over it, where Cursor set one. They lie where the fields around them
+	// leave room, so that the element stays small.
+	isDraggable bool
+	cursor      m.Maybe[CursorShape]
 	// size and position are the element's rectangle, in the pixels of the tree's
 	// scale, its position from the screen's top left, as every length layout
 	// finds is in them.
@@ -435,6 +440,17 @@ func (declared *declaredElement[I, M, D, T]) findTarget() (*declaredElement[I, M
 		}
 	}
 	return nil, true
+}
+
+// findCursorShape answers the pointer's shape over declared: the one set on it, or else on
+// the nearest around it that has one, none where none has.
+func (declared *declaredElement[I, M, D, T]) findCursorShape() m.Maybe[CursorShape] {
+	for ; declared != nil; declared = declared.parent {
+		if declared.cursor.Present() {
+			return declared.cursor
+		}
+	}
+	return m.Maybe[CursorShape]{}
 }
 
 // showsAt is whether pixel, counted from the screen's top left, lies in the part of

@@ -1,12 +1,14 @@
 package plugin_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
 )
@@ -29,12 +31,18 @@ func (p configuredPlugin) Init(configurator *kernel.Configurator, _ any) error {
 	return err
 }
 
+// newScreenHarness answers a harness showing screen, its window open.
+func newScreenHarness(t *testing.T, screen string) (*uitest.Harness[plugin.ElementID], platform.Window) {
+	t.Helper()
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})
+	return h, h.OpenWindow(platform.Size{Width: 960, Height: 640})
+}
+
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
-			h := uitest.NewHarness[plugin.ElementID](t)
-			h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: screen}})
-			h.OpenWindow(platform.Size{Width: 960, Height: 640})
+			h, _ := newScreenHarness(t, screen)
 
 			h.Step()
 			h.Step()
@@ -59,9 +67,7 @@ func TestAScreenThereIsNotFailsInit(t *testing.T) {
 }
 
 func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
-	h := uitest.NewHarness[plugin.ElementID](t)
-	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "buttons"}})
-	h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	h, _ := newScreenHarness(t, "buttons")
 	h.Step()
 	countBefore := countDrawnEntries(h)
 	h.Click(1)
@@ -71,6 +77,62 @@ func TestTheButtonsScreenShowsAClickAtOnce(t *testing.T) {
 	// What was told is listed at once.
 	if count := countDrawnEntries(h); count <= countBefore {
 		t.Errorf("the frame of the click drew %d entries, and the one before %d", count, countBefore)
+	}
+}
+
+// The IDs are the demo's own: 3 is the red item's, and 6 and up the slots'.
+func TestAnItemOfTheDragsScreenIsDroppedOnASlot(t *testing.T) {
+	h, window := newScreenHarness(t, "drags")
+	h.Step()
+	home, _ := h.Rect(3)
+	h.DragOnto(3, 10)
+	h.Step()
+	if shape := h.CursorShape(window); shape != platform.CursorShapeMove {
+		t.Errorf("while it is dragged the cursor's shape is %d", shape)
+	}
+	h.Drop()
+	h.Step()
+
+	slot, _ := h.Rect(10)
+	if item, _ := h.Rect(3); item == home || !slot.Contains(item.Center()) {
+		t.Errorf("the item lies at %+v, want it in the slot at %+v", item, slot)
+	}
+
+	h.Click(3)
+	h.Click(3)
+	h.Step()
+	if item, _ := h.Rect(3); item != home {
+		t.Errorf("clicked twice the item lies at %+v, want it back at %+v", item, home)
+	}
+
+	// The last slot takes none, and a hold lost puts it back.
+	h.DragOnto(3, 11)
+	h.Step()
+	h.Drop()
+	h.Step()
+	if item, _ := h.Rect(3); item != home {
+		t.Errorf("dropped on the disabled slot the item lies at %+v, want it back at %+v", item, home)
+	}
+	h.DragOnto(3, 10)
+	h.Step()
+	h.SetFocused(window, false)
+	h.Step()
+	if item, _ := h.Rect(3); item != home {
+		t.Errorf("the focus lost, the item lies at %+v, want it back at %+v", item, home)
+	}
+}
+
+func TestTheDragsScreensFuseIsDisabledWhileItIsHeld(t *testing.T) {
+	h, _ := newScreenHarness(t, "drags")
+	h.Step()
+	h.Drag(2, platform.Point{})
+
+	for range 70 {
+		h.Step()
+	}
+
+	if told := slices.Concat(h.Interactions()...); len(told) != 2 || told[1].Kind != ui.InteractionCancel {
+		t.Errorf("the fuse held tells of %+v, want its press and a cancel", told)
 	}
 }
 

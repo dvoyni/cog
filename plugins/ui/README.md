@@ -9,9 +9,9 @@ through [canvas](../canvas). The layout engine under it is
 [render](../render); its demo also imports [gfx](../gfx) and [gogpu](../gogpu).
 
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state, any element is pressed
-and clicked, and a drawn frame is inspected. Hover, drags, scrolling, focus and text fields
-are [designed](docs/design.md), not yet built.
+are declared, laid out and drawn, with other params for a state, any element is pressed,
+clicked and dragged and gives the cursor a shape, and a drawn frame is inspected. Hover,
+scrolling, focus and text fields are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -34,6 +34,9 @@ are [designed](docs/design.md), not yet built.
 - **Pressed and clicked by ID,** the topmost element taking the pointer in each window,
   through any camera, with no hit test of the game's. A click is handled and shown in the
   same update, and no tap between two updates is lost.
+- **Dragged and double-clicked by ID,** with the movement and what it is over told in every
+  update of the drag, and an end told of every hold, its window's focus lost included.
+- **The cursor's shape** over any element, the game's own put back after.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -47,8 +50,8 @@ are [designed](docs/design.md), not yet built.
 ## Shape
 
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
-  **`Config`** is its part of the kernel's config: `TreeElements` and
-  `FloatingPointPosition`.
+  **`Config`** is its part of the kernel's config: `TreeElements`,
+  `FloatingPointPosition`, `DragThreshold` and `DoubleClickTime`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
@@ -57,7 +60,7 @@ are [designed](docs/design.md), not yet built.
   `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel` and `Label`; `Add`,
   `SetCamera` and `Measure`.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
-  **`Alignment`** and **`Layout`** what those of the names take, and
+  **`Alignment`**, **`Layout`** and **`CursorShape`** what those of the names take, and
   **`WithFloating`** what hangs one element on another.
 - **`Visual[P]`** is a visual of params of type `P`, measured with **`Measurer`**, which
   answers an image's size, slice insets and pivot, and lays text out by `LayOutText`, and
@@ -86,15 +89,16 @@ are [designed](docs/design.md), not yet built.
 ## Kernel surface
 
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
-  `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`,
-  `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update applies input and as its layout is
-  exchanged with the one drawn, and locked for read while it lays out; `Inspector[ID]`,
-  locked for read alone; a private state of
-  what is being declared, which every task with a `Tree` locks for read; and one of what
-  the player did since the last update.
+  `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`, `CollectFocus`,
+  `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
+  applies input and as its layout is exchanged with the one drawn, and locked for read while
+  it lays out; `Inspector[ID]`, locked for read alone; a private state of
+  what is being declared, which every task with a `Tree` locks for read; one of what
+  the player did since the last update; and one of the cursor shapes it shows.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
   pointer is; `platform.WindowManager`, for read, for a window's size and scale, and
-  whether its cursor is locked; `canvas.FontLibrary`, for read, to measure text with;
+  whether it has the focus and its cursor is locked, and for write, as an update ends, to set
+  a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
   locks these too, for read.
@@ -108,8 +112,8 @@ are [designed](docs/design.md), not yet built.
   `canvas.InspectedEvent` (`Handlers.DeliverInspection`); and what the
   player does, `input.KeyEvent` (`Handlers.CollectKey`), `input.PointerEnterEvent`
   (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
-  (`Handlers.CollectPointerLeave`) and `platform.WindowClosedEvent`
-  (`Handlers.CollectWindowClose`). It processes no input: the application runs
+  (`Handlers.CollectPointerLeave`), `platform.WindowClosedEvent`
+  (`Handlers.CollectWindowClose`) and `platform.FocusEvent` (`Handlers.CollectFocus`). It processes no input: the application runs
   `ProcessInput`, on the track that runs ui's update, before it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** none.

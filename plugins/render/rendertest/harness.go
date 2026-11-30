@@ -228,6 +228,17 @@ func (h *Harness) OpenWindow(size platform.Size) platform.Window {
 	return h.opened
 }
 
+// SetFocused gives window the focus, taking it from the window that had it, or takes it
+// away, leaving none focused, as the next pump reports. A window opened has the focus.
+// It fails the test on the software adapter, whose windows are the system's.
+func (h *Harness) SetFocused(window platform.Window, focused bool) {
+	h.t.Helper()
+	if h.softwareAdapter {
+		h.t.Fatal("rendertest: setting the focus of a window that is not headless")
+	}
+	h.windows.SetFocused(window, focused)
+}
+
 // EnableTimestamps gives the fake GPU timestamp queries, which no real
 // backend has until the wgpu fork exposes them, so a test turns render's
 // pass timings on: gfx requires FeatureFlagTimestampQuery, and gfx's
