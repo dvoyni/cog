@@ -59,6 +59,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		tooltips:   makeTooltipsState(),
 		settings:   makeSettingsState(),
 		textFields: makeTextFieldsState(),
+		passwords:  makePasswordsState(),
 		multiline:  makeMultilineState(),
 	})
 	shaders, err := makeShaderFS()

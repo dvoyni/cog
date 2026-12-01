@@ -31,6 +31,7 @@ type demoState struct {
 	focus         focusState
 	dialogs       dialogsState
 	textFields    textFieldsState
+	passwords     passwordsState
 	multiline     multilineState
 	settings      settingsState
 	scrollbars    scrollbarsState
@@ -75,6 +76,9 @@ var screens = []screen{
 	}},
 	{name: "textfields", declare: declareTextFields, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.textFields.react(interactions)
+	}},
+	{name: "passwords", declare: declarePasswords, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.passwords.react(interactions)
 	}},
 	{name: "multiline", declare: declareMultiline, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.multiline.react(interactions)

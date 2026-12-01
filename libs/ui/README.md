@@ -98,8 +98,9 @@ and [libs/m](../m).
   view, and the caret blinks. The caret is moved, and the text selected and removed, by character,
   word and line, arrows being mirrored where a paragraph reads right to left. The pointer places the
   caret and selects, by a drag, with Shift, and by two and three clicks. A multi-line field wraps, has
-  its lines broken, and grows up to a maximum height and then scrolls. A field's visual
-  answers what it is edited by.
+  its lines broken, and grows up to a maximum height and then scrolls. A field may hide its text and
+  limit what it takes, and the caller edits it as the player does. A field's visual answers what it is
+  edited by.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -128,6 +129,7 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Multiline`, `SubmitOnEnter`,
+  `Mask`, `MaxLength`, `AllowRunes`,
   `Caret`, `CaretWidth`, `Selection`,
   `IgnoreVisualSize`, `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
@@ -151,7 +153,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   them, `Measure` answers an element's size on its own, `Rect` answers where an
   element landed, `Draw` draws them, on the layers `AppendVisualLayers` answers,
   `EndDeclaration` keeps a tree as it was laid out and `Reset` takes the elements
-  back.
+  back. `StartEditing`, `StopEditing`, `SetSelection`, `InsertText` and `DeleteBackward` ask of a
+  text field what the next `ApplyInput` does.
 - **`Interface[I, W, M, D, T]`** is what of an interface lasts between updates, `W` being
   what its caller names a window by: `ApplyInput` takes the **`PlacedTrees`** last laid
   out, each **`PlacedTree`** saying where it lies in its window, and an **`Input`** of

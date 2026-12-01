@@ -4,6 +4,7 @@ import (
 	"math"
 	"runtime"
 	"testing"
+	"unicode"
 	"weak"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -109,6 +110,9 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"TextStateParams": func(given element) {
 			given.TextStateParams(ui.VisualStateFlagHovered, fieldParams{})
 		},
+		"Mask":                func(given element) { given.Mask('*') },
+		"MaxLength":           func(given element) { given.MaxLength(1) },
+		"AllowRunes":          func(given element) { given.AllowRunes(unicode.IsDigit) },
 		"Caret":               func(given element) { given.Caret(pictureVisual{}, pictureParams{}) },
 		"Multiline":           func(given element) { given.Multiline() },
 		"SubmitOnEnter":       func(given element) { given.SubmitOnEnter() },

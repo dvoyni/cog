@@ -3,6 +3,7 @@ package ui_test
 import (
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
@@ -49,10 +50,13 @@ const (
 )
 
 // gateMultilineFieldID is the ID of a multi-line text field the gate declares.
-const gateMultilineFieldID gameID = 305
+const gateMultilineFieldID gameID = 306
 
 // gateFieldID is the ID of a text field the gate declares.
 const gateFieldID gameID = 302
+
+// gateMaskedFieldID is the ID of one that hides its text.
+const gateMaskedFieldID gameID = 305
 
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
@@ -114,7 +118,7 @@ func declareGateScreen(tree tree) {
 	tree.Add(100, tree.Vertical(declarePanel(tree, red, 20, 400), declarePanel(tree, red, 20, 20).ID(gateGlidedListID+1)).
 		ID(gateGlidedListID).ScrollY().Height(20).Right(0).Bottom(40))
 	tree.ScrollIntoView(gateGlidedListID + 1)
-	tree.Add(5, declareGateField(tree).Left(150))
+	tree.Add(5, declareGateField(tree).Left(150), declareGateMaskedField(tree).Left(150).Top(60))
 	tree.Add(5, declareGateMultilineField(tree).Left(250))
 	tree.Add(100, tree.Vertical(declarePanel(tree, green, 20, 1e6)).
 		ID(gateDraggedListID).ScrollY().DragScroll().Height(20).Right(0).Bottom(60))
@@ -158,11 +162,17 @@ func declareGateMultilineField(tree tree) element {
 		ScrollbarY(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5))
 }
 
-// The caret blinks with each update, and is moved and selects, by the keyboard and by the mouse, and
-// a key is pressed that is mapped to the keyboard gamepad and bound straight to an action, and presses
-// neither.
+// declareGateMaskedField declares a text field that hides its text and takes little more.
+func declareGateMaskedField(tree tree) element {
+	return tree.TextField(gateMaskedFieldID, ui.TextParams{Text: "pass wörd"}).Width(60).
+		Mask('•').MaxLength(10).AllowRunes(unicode.IsLetter)
+}
+
+// The caret blinks with each update, the game drives the field and so does the player, who moves the
+// caret and selects, by the keyboard and by the mouse, and a key is pressed that is mapped to the
+// keyboard gamepad and bound straight to an action, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
-	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "multi-line": gateMultilineFieldID} {
+	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
 	}
 }
@@ -190,12 +200,23 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 			tree.Add(0,
 				declareGateField(tree),
 				tree.TextField(gateFieldID+1, ui.TextParams{Text: "plain and simple"}).Top(50).Width(60),
-				declareGateMultilineField(tree),
+				declareGateMultilineField(tree).Top(150),
+				declareGateMaskedField(tree).Top(100),
 			)
+			tree.StartEditing(id)
+			tree.SetSelection(id, 3, 1)
+			tree.InsertText(id, "")
+			// Nothing is before the caret of one that is not edited.
+			other := gateMaskedFieldID
+			if id == other {
+				other = gateFieldID
+			}
+			tree.SetSelection(other, 0, 0)
+			tree.DeleteBackward(other)
 		}),
 		makeReadingPlugin(func(interactions interactions) {
 			edited, _ := interactions.Editing(platform.Window{})
-			if from, to, _ := interactions.Selection(id); edited == id && from < to {
+			if from, to, _ := interactions.Selection(id); edited == id && from != to {
 				editedCount++
 			}
 		}),
@@ -224,6 +245,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		tap(input.KeyEnd)
 		tap(wordKey, input.KeyLeft)
 		tap(input.KeyLeftShift, wordKey, input.KeyLeft)
+		tap(input.KeyLeftShift, input.KeyRight)
 		h.KeyboardMouse().PressKey(window, input.KeyF1)
 		h.KeyboardMouse().ReleaseKey(window, input.KeyF1)
 		// The right button makes the click after it a first one. The caret is placed, a word

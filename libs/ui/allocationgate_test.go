@@ -3,6 +3,7 @@ package ui_test
 import (
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -127,12 +128,16 @@ func declareGateScreen(tree *tree) {
 // gateFieldID is the ID of the first of the gate's text fields.
 const gateFieldID gameID = 900
 
-// declareGateFields declares text fields, more than the tree makes places for at once, with
-// visuals, params for states, carets and selections of their own.
+// declareGateFields declares text fields, more than the tree makes places for at once, every second
+// masked, limited, with visuals, params for states, carets and selections of their own.
 func declareGateFields(tree *tree) element {
 	list := tree.Vertical()
 	for field := range gameID(gateVisualRowCount) {
-		list.Children(declareField(tree, gateFieldID+field, "a text longer than its field").
+		declared := declareField(tree, gateFieldID+field, "a text longer than its field")
+		if field%2 == 1 {
+			declared.Mask('•')
+		}
+		list.Children(declared.MaxLength(40).AllowRunes(unicode.IsLetter).
 			TextStateParams(ui.VisualStateFlagEditing, fieldParams{size: 12}).
 			Caret(pictureVisual{}, pictureParams{}).CaretWidth(2).Selection(pictureVisual{}, pictureParams{}).
 			Visual(pictureVisual{}, pictureParams{width: 8, height: 8}))
@@ -199,11 +204,18 @@ func TestEditingAMultilineFieldAllocatesNothing(t *testing.T) {
 }
 
 func TestEditingAFieldAllocatesNothing(t *testing.T) {
+	for index, name := range []string{"as it is", "masked"} {
+		t.Run(name, func(t *testing.T) { testEditingAllocatesNothing(t, gateFieldID+gameID(index), 5+float32(index)*20) })
+	}
+}
+
+// testEditingAllocatesNothing edits the gate's field with id, at y, which the game drives too.
+func testEditingAllocatesNothing(t *testing.T, id gameID, y float32) {
 	player := newPlayer(t)
 	tree := newTree()
 	tree.Add(0, declareGateFields(tree))
 	trees := []placedTree{placeTree(tree)}
-	player.press(ui.ButtonLeft, 5, 5)
+	player.press(ui.ButtonLeft, 5, y)
 	player.update(trees...)
 	shownCount := 0
 	selectedCount := 0
@@ -217,17 +229,23 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 		player.pressBoundKey(keyW, true, ui.NavigationDismiss, false)
 		player.releaseBoundKey(keyW, ui.NavigationDismiss)
 		// The caret is placed, a word and then a line selected, extended and dragged past the side.
-		player.clickTimes(3, 25, 5)
-		player.release(ui.ButtonLeft, 35, 5)
-		player.pressWithShift(55, 5)
-		player.moveTo(130, 5)
+		player.clickTimes(3, 25, y)
+		player.release(ui.ButtonLeft, 35, y)
+		player.pressWithShift(55, y)
+		player.moveTo(130, y)
 		player.updateAll(trees...)
 		windows = player.state.AppendEditedWindows(windows[:0])
-		if from, to, _ := player.state.Selection(gateFieldID); from < to {
+		if from, to, _ := player.state.Selection(id); from != to {
 			selectedCount++
 		}
 		tree.Reset()
 		tree.Add(0, declareGateFields(tree))
+		tree.StartEditing(id)
+		tree.SetSelection(id, 3, 1)
+		tree.InsertText(id, "")
+		// Nothing is before the caret.
+		tree.SetSelection(gateFieldID+2, 0, 0)
+		tree.DeleteBackward(gateFieldID + 2)
 		tree.LayOut(screen, measurer{})
 		cursorShapes = player.state.SettleVisualStates(trees, cursorShapes[:0])
 		player.state.SettleTextFields(trees, measurer{})

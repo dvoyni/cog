@@ -2,10 +2,12 @@ package ui_test
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -1458,9 +1460,17 @@ func TestWhatATextFieldCannotTakePanics(t *testing.T) {
 	expectPanic(t, "with no state", func() { field.TextStateParams(0, fieldParams{}) })
 	expectPanic(t, "are of type ui_test.pictureParams", func() { field.TextStateParams(ui.VisualStateFlagHovered, pictureParams{}) })
 	expectPanic(t, "shows no visual", func() { field.StateParams(ui.VisualStateFlagHovered, fieldParams{}) })
+	for _, mask := range []rune{0, '\n', '\u2028', -1, 0xD800} {
+		expectPanic(t, "ui: a text field's characters cannot show as ", func() { field.Mask(mask) })
+	}
+	expectPanic(t, "ui: a text field cannot be limited to -1 characters", func() { field.MaxLength(-1) })
+	expectPanic(t, "ui: AllowRunes was given no function", func() { field.AllowRunes(nil) })
 	other := tree.NewElement()
 	expectPanic(t, "ui: Multiline was called on an element that is no text field", func() { other.Multiline() })
 	expectPanic(t, "ui: SubmitOnEnter was called on an element that is no text field", func() { other.SubmitOnEnter() })
+	expectPanic(t, "ui: Mask was called on an element that is no text field", func() { other.Mask('*') })
+	expectPanic(t, "ui: MaxLength was called on an element that is no text field", func() { other.MaxLength(1) })
+	expectPanic(t, "ui: AllowRunes was called on an element that is no text field", func() { other.AllowRunes(unicode.IsDigit) })
 	expectPanic(t, "ui: Caret was called on an element that is no text field", func() { other.Caret(pictureVisual{}, pictureParams{}) })
 	expectPanic(t, "ui: TextStateParams was called on an element that is no text field", func() {
 		other.TextStateParams(ui.VisualStateFlagHovered, fieldParams{})
@@ -1472,6 +1482,7 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 		return []element{
 			declareField(tree, 1, strings.Repeat("x", 15)).
 				TextStateParams(ui.VisualStateFlagHovered, fieldParams{}).
+				Mask('•').MaxLength(20).AllowRunes(unicode.IsLetter).
 				Caret(pictureVisual{}, pictureParams{}).CaretWidth(2).Selection(pictureVisual{}, pictureParams{}),
 			declareField(tree, 2, "").Top(50),
 		}
@@ -1480,11 +1491,12 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 		return findInspected(t, typist.trees[0].Tree.Inspect(nil), id).String()
 	}
 	const declared = "TextField(ui_test.fieldVisual, ui_test.fieldParams) TextStateParams(hovered) " +
+		"Mask('•') MaxLength(20) AllowRunes() " +
 		"Caret(ui_test.pictureVisual, ui_test.pictureParams) CaretWidth(2) Selection(ui_test.pictureVisual, ui_test.pictureParams) Width(100) Cursor(CursorShapeText) Focusable()\n"
-	if text := inspect(1); !strings.Contains(text, declared) || !strings.Contains(text, "text 150×20; content ") || strings.Contains(text, "edited") {
+	if text := inspect(1); !strings.Contains(text, declared) || !strings.Contains(text, "text 150×20; 15 characters masked; content ") || strings.Contains(text, "edited") {
 		t.Errorf("the field is inspected as\n%s", text)
 	}
-	if text := inspect(2); strings.Contains(text, "Caret") || strings.Contains(text, "TextStateParams") {
+	if text := inspect(2); regexp.MustCompile("Caret|TextStateParams|Mask|masked|MaxLength|AllowRunes").MatchString(text) {
 		t.Errorf("the plain field is inspected as\n%s", text)
 	}
 	typist.pressAndGoToTextEnd(5, 5)

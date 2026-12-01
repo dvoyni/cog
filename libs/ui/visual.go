@@ -65,10 +65,11 @@ type BaselineVisual[M, P any] interface {
 
 // TextFieldVisual is a Visual that shows the text of a text field, as Tree.TextField takes
 // one, and answers what the field is edited by. Its DefaultSize is the text's, of which the
-// field takes the height, and which is cut to the field where it is larger. Of the optional
-// methods a Visual may have, a field asks Baseline, and one that is Element.Multiline, whose text
-// wraps at the width told, HeightForWidth in place of DefaultSize. Its Draw is given the content box
-// moved by how far the text is scrolled. The content box of one that is Multiline is as high as
+// field takes the height, and which is cut to the field where it is larger. Under Element.Mask
+// the params it measures, draws and finds words and lines by have the text as it shows. Of the
+// optional methods a Visual may have, a field asks Baseline, and one that is Element.Multiline, whose
+// text wraps at the width told, HeightForWidth in place of DefaultSize. Its Draw is given the content
+// box moved by how far the text is scrolled. The content box of one that is Multiline is as high as
 // HeightForWidth answered wherever a method is told of it, and lies at the top of the field's.
 //
 // A place in the text is told in bytes of it, and a character is one as the player sees it,
@@ -87,6 +88,10 @@ type TextFieldVisual[M, D, T, P any] interface {
 	// which is then the one before it.
 	FindNextCharacter(measurer M, params P, offset int) int
 	FindPreviousCharacter(measurer M, params P, offset int) int
+	// AppendCharacterStarts appends to starts where each character of the text of params starts,
+	// the first first, and answers it. The text alone decides it, whatever else is in params: it
+	// is asked once of a text Element.Mask hides that stays as it is.
+	AppendCharacterStarts(measurer M, params P, starts []int) []int
 	// FindNextWordStart answers where the first word after offset starts in the text of params,
 	// and FindNextWordEnd where the first that ends after it does, the text's length where none
 	// does. FindPreviousWordStart answers where the last word before offset starts, zero where

@@ -28,12 +28,15 @@ type fieldHarness struct {
 	// params are what the field is declared with, and set sets it up.
 	params ui.TextParams
 	set    func(field element) element
+	// request asks something of the field's tree in the next update alone.
+	request func(tree tree)
 	// told are what was told of editing and focus, as far as drainTold has not answered it.
 	told []string
 	// editedID is what Interactions answered last of the main window's edited field.
 	editedID  gameID
 	isEditing bool
-	// selection is what it did of the field's selection, "none" where the field was not edited.
+	// selection is what it did of the field's selection, the caret's place last, "none" where the
+	// field was not edited.
 	selection string
 }
 
@@ -50,6 +53,10 @@ func newFieldHarness(t *testing.T, uiConfig *ui.Config, params ui.TextParams, se
 			field = h.set(field)
 		}
 		tree.Add(0, field, tree.Button(2).Width(20).Height(20))
+		if h.request != nil {
+			h.request(tree)
+			h.request = nil
+		}
 	})
 	h.Step()
 	return h

@@ -72,7 +72,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "multiline", "scrolling", "coasting", "scrollbars", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "passwords", "multiline", "scrolling", "coasting", "scrollbars", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -435,6 +435,57 @@ func TestTheTextFieldsScreensFieldsAreSelectedInByTheMouse(t *testing.T) {
 		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
 		expectSelected("clicked", want)
 	}
+}
+
+// The IDs are the demo's own: 1 is the password, 2 the button that shows it, 3 the PIN, 4 the field
+// answered late, 6 the button that selects the PIN, 7 the one that deletes, and 8 and up the digits.
+func TestThePasswordsScreenIsTypedIntoAndDriven(t *testing.T) {
+	h, _ := newScreenHarness(t, "passwords")
+	h.Step()
+	expect := func(doing string, want ...string) {
+		t.Helper()
+		// What was clicked is done in the next update.
+		h.Step()
+		shown := findShownTexts(h)
+		for _, text := range want {
+			if !slices.Contains(shown, text) {
+				t.Errorf("%s: the screen shows %q, want %q", doing, shown, text)
+			}
+		}
+	}
+	click := func(id plugin.ElementID) {
+		h.Click(id)
+		h.Step()
+	}
+	expect("opened", "•••••••••••", "show")
+	h.Type(1, "! and more")
+	expect("typed", "••••••••••••••••", "edited is the password")
+	click(2)
+	expect("shown", "open sésame! and", "hide", "edited is nothing")
+
+	for digit := range plugin.ElementID(3) {
+		click(8 + digit)
+	}
+	expect("entered by buttons", "***", "edited is nothing")
+	click(7)
+	expect("deleted by a button", "**")
+	h.Type(3, "x5")
+	expect("typed", "***", "edited is the PIN")
+	h.Type(3, "67")
+	h.Step()
+	expect("entered", "****", "edited is nothing")
+	click(6)
+	expect("selected", "****", "edited is the PIN")
+	h.Type(3, "9")
+	expect("typed over", "*")
+
+	// Each is put behind the one before, once that is answered.
+	for _, character := range []string{"a", "b", "c"} {
+		h.Type(4, character)
+		h.Step()
+		h.Step()
+	}
+	expect("typed", "abc")
 }
 
 // The IDs are the demo's own: the settings' from 1 up, the last disabled, 100 the list they are

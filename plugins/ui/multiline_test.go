@@ -184,8 +184,8 @@ func TestTheKeyboardMovesByTheLinesOfAMultilineField(t *testing.T) {
 		{"up from the end", func() { h.tap(input.KeyUp) }, "7-7"},
 		{"end there", func() { h.tap(input.KeyEnd) }, "7-7"},
 		{"down to a short line", func() { h.tap(input.KeyDown); h.tap(input.KeyDown) }, "17-17"},
-		{"with Shift to its place", func() { h.tapWith(input.KeyUp, input.KeyLeftShift) }, "15-17"},
-		{"home with Shift", func() { h.tapWith(input.KeyHome, input.KeyLeftShift) }, "8-17"},
+		{"with Shift to its place", func() { h.tapWith(input.KeyUp, input.KeyLeftShift) }, "17-15"},
+		{"home with Shift", func() { h.tapWith(input.KeyHome, input.KeyLeftShift) }, "17-8"},
 	} {
 		move.do()
 		if got := h.findSelection(); got != move.want {

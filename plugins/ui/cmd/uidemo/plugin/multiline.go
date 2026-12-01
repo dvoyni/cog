@@ -114,9 +114,5 @@ func declareMultiline(tree ui.Tree[ElementID], demo *demoState) {
 // declareMultilineField declares the field with id, its text looking as params have it.
 func declareMultilineField(tree ui.Tree[ElementID], state *multilineState, id ElementID, params ui.TextParams) ui.Element[ElementID] {
 	params.Text = state.texts[id]
-	return tree.TextField(id, params).Multiline().Padding(6, 10).
-		Visual(ui.Color(ui.ColorParams{Color: frameColor})).
-		StateParams(ui.VisualStateFlagFocused, ui.ColorParams{Color: focusedColor}).
-		StateParams(ui.VisualStateFlagHovered, ui.ColorParams{Color: blueColor}).
-		StateParams(ui.VisualStateFlagEditing, ui.ColorParams{Color: pressedColor})
+	return declareFramedField(tree, id, params).Multiline()
 }

@@ -20,6 +20,8 @@ type InspectedSizes struct {
 	// the height, zero for any other element. Of one that is Multiline it has no width, as the text
 	// wraps at the one the field got.
 	TextSize m.Vec2
+	// MaskedCharacterCount is how many characters Mask hides of a text field's text.
+	MaskedCharacterCount int
 	// ContentSize is the size its visual, its text and its children ask for with its padding,
 	// whatever was set on it, and ContentMinimumSize the least they let it be.
 	ContentSize        m.Vec2
@@ -78,6 +80,9 @@ func inspectedSizesFromDeclaredElement[I comparable, M, D, T any](declared *decl
 	}
 	if declared.textField != nil {
 		sizes.TextSize = declared.textField.textSize
+		if mask := declared.textField.textMask; mask != nil {
+			sizes.MaskedCharacterCount = len(mask.characterStarts) - 1
+		}
 	}
 	if declared.baselineFound {
 		sizes.Baseline = scaleLength(declared.baseline)
@@ -107,6 +112,9 @@ func (sizes InspectedSizes) String() string {
 	}
 	if sizes.TextSize != (m.Vec2{}) {
 		fmt.Fprintf(&text, "text %s; ", describeSize(sizes.TextSize))
+	}
+	if sizes.MaskedCharacterCount > 0 {
+		fmt.Fprintf(&text, "%d characters masked; ", sizes.MaskedCharacterCount)
 	}
 	fmt.Fprintf(&text, "content %s, least %s", describeSize(sizes.ContentSize), describeSize(sizes.ContentMinimumSize))
 	fmt.Fprintf(&text, "; exact %s, least %s", describeSize(sizes.ExactSize), describeSize(sizes.MinimumSize))

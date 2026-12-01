@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/libs/ui"
@@ -689,4 +690,130 @@ func TestADragPastTheSideOfAMultilineFieldStaysOnItsLine(t *testing.T) {
 		typist.expectStep()
 		typist.expectSelection("past the side", 9, 1, 9)
 	}
+}
+
+func TestABreakIsLimitedAsWhatIsTypedIs(t *testing.T) {
+	typist := newMultilineTypist(t, "ab", 1000, func(_ *tree, field element) { field.MaxLength(3) })
+	typist.tapKeys(keyEnter, keyEnter)
+	typist.typeText("c")
+	typist.expectStep("edit 1 ab\n")
+	typist.expectCaretBox("full", 3, 0, 20)
+	typist.tapKeysWithShift(keyLeft)
+	typist.tapKey(keyEnter)
+	typist.expectStep("edit 1 ab\n")
+
+	typist = newMultilineTypist(t, "ab", 1000, func(_ *tree, field element) { field.AllowRunes(unicode.IsLetter) })
+	typist.tapKey(keyEnter)
+	typist.typeText("c")
+	typist.expectStep("edit 1 abc")
+	typist.expectEditing(1)
+}
+
+func TestTheGameInsertsBreaksInAMultilineFieldAlone(t *testing.T) {
+	declare := func(tree *tree, texts map[gameID]string) []element {
+		return []element{
+			declareMultiline(tree, 1, texts[1]),
+			declareField(tree, 2, texts[2]).Top(100),
+			declareMultiline(tree, 3, texts[3]).MaxLength(3).Top(200),
+		}
+	}
+	typist := newTypist(t, map[gameID]string{1: "a", 2: "a", 3: "a"}, declare)
+	typist.ask(func(tree *tree) {
+		for id := range gameID(4) {
+			tree.InsertText(id, "\nb\r\n\u2028c")
+		}
+	})
+	typist.expectStep("edit 1 a\nb\nc", "edit 2 abc", "edit 3 a\nb")
+	typist.ask(func(tree *tree) { tree.DeleteBackward(1) })
+	typist.expectStep("edit 1 a\nb\n")
+	typist.ask(func(tree *tree) { tree.DeleteBackward(1) })
+	typist.expectStep("edit 1 a\nb")
+}
+
+func TestWhatTheGameDoesAtTheCaretBringsItIntoView(t *testing.T) {
+	text := makeLines(5)
+	typist := newMultilineTypist(t, text, 50, nil)
+	// It shows in the update it is asked in, though the caret is put there by the next one's input.
+	typist.ask(func(tree *tree) { tree.SetSelection(1, 9, 0) })
+	typist.expectScroll(0, 50)
+	typist.expectStep()
+	typist.expectSelection("selected backwards", 0, 0, 9)
+	typist.expectScroll(0, 50)
+	scrollToEnd := func() {
+		typist.wheel(5, 5, m.Vec2{Y: 10})
+		typist.expectStep()
+		typist.timePassed = time.Second
+		typist.expectStep()
+		typist.timePassed = 0
+		typist.expectScroll(50, 50)
+	}
+	scrollToEnd()
+	// The same selection once more.
+	typist.ask(func(tree *tree) { tree.SetSelection(1, 9, 0) })
+	typist.expectStep()
+	typist.expectScroll(0, 50)
+	typist.ask(func(tree *tree) { tree.SetSelection(1, 0, 0) })
+	typist.expectStep()
+	scrollToEnd()
+	typist.ask(func(tree *tree) { tree.InsertText(1, "x") })
+	typist.expectStep("edit 1 x" + text)
+	typist.expectScroll(0, 50)
+	scrollToEnd()
+	typist.ask(func(tree *tree) { tree.DeleteBackward(1) })
+	typist.expectStep("edit 1 " + text)
+	typist.expectScroll(0, 50)
+	typist.tapKey(keyEscape)
+	typist.expectStep("end 1", "out 1")
+	scrollToEnd()
+	// The caret of a field not edited shows nowhere.
+	typist.ask(func(tree *tree) { tree.InsertText(1, "y") })
+	typist.expectStep("edit 1 y" + text)
+	typist.expectScroll(50, 50)
+	typist.ask(func(tree *tree) {
+		tree.StartEditing(1)
+		tree.SetSelection(1, 0, 0)
+	})
+	typist.expectStep("start 1")
+	typist.expectScroll(0, 50)
+}
+
+// Its breaks are runes as any, so it wraps as one long word, ten to a line.
+func TestAMaskedMultilineFieldWrapsWhatItShows(t *testing.T) {
+	text := "pé\n" + strings.Repeat("x", 12) + "\nab"
+	typist := newMultilineTypist(t, text, 1000, func(_ *tree, field element) { field.Mask('•') })
+	rect, _ := typist.trees[0].Tree.Rect(1)
+	if rect.Height != 40 {
+		t.Errorf("the field is %v high", rect.Height)
+	}
+	typist.expectDrawnText(strings.Repeat("•", 18))
+	typist.expectCaretBox("at the end", len(text), 80, 20)
+	typist.tapKey(keyUp)
+	typist.expectStep()
+	typist.expectCaretBox("a line up", 9, 80, 0)
+	typist.tapKey(keyHome)
+	typist.expectStep()
+	typist.expectCaretBox("at the first line's start", 0, 0, 0)
+	typist.tapKeysWithShift(keyDown)
+	typist.expectStep()
+	typist.expectSelection("a line down with Shift", 11, 0, 11)
+	if edit, _ := typist.findEdit(1); !slices.Equal(edit.SelectionBoxes, []m.Rect{{Width: 100, Height: 20}}) {
+		t.Errorf("the selection lies at %v", edit.SelectionBoxes)
+	}
+	typist.timePassed = time.Minute
+	typist.press(ui.ButtonLeft, 21, 25)
+	typist.expectStep()
+	typist.expectSelection("pressed on the second line", 13, 13, 13)
+	typist.tapKey(keyEnter)
+	typist.typeText("é")
+	typist.expectStep("edit 1 "+text[:13]+"\n"+text[13:], "edit 1 "+text[:13]+"\né"+text[13:])
+	typist.expectDrawnText(strings.Repeat("•", 20))
+	typist.expectCaretBox("typed behind a break", 16, 40, 20)
+	// A move goes by the text as the update has it.
+	typist.typeText("z")
+	typist.typeText("z")
+	typist.tapKey(keyUp)
+	if told := typist.step(); len(told) != 2 {
+		t.Errorf("told of %q", told)
+	}
+	typist.expectSelection("typed and moved up at once", 7, 7, 7)
 }

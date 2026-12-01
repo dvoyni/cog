@@ -13,8 +13,15 @@ type textField[M, D, T any] struct {
 	caretWidth m.Maybe[float32]
 	// submitsOnEnter is whether SubmitOnEnter was called.
 	submitsOnEnter bool
-	// textSize is the size the text asked for, in units.
+	// mask is what Mask set, maxLength what MaxLength did and allowsRune what AllowRunes did, nil
+	// where it was not called.
+	mask       m.Maybe[rune]
+	maxLength  m.Maybe[int]
+	allowsRune func(character rune) bool
+	// textSize is the size the text asked for, in units, and textMask how it shows, nil where as it
+	// is.
 	textSize m.Vec2
+	textMask *textMask
 	// edit is how SettleTextFields found the field edited, absent where it is not. Its
 	// SelectionBoxes are among the tree's.
 	edit m.Maybe[InspectedEdit]

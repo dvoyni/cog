@@ -222,6 +222,37 @@ func (trees PlacedTrees[I, W, M, D, T]) findTextField(window W, id I) (*PlacedTr
 	return nil, nil
 }
 
+// findTextFieldFrom answers the text field findTextField does in window or else, where it has none,
+// in the first of the trees' windows that has one.
+func (trees PlacedTrees[I, W, M, D, T]) findTextFieldFrom(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
+	if placed, declared := trees.findTextField(window, id); declared != nil {
+		return placed, declared
+	}
+	for index := range trees {
+		if placed, declared := trees.findTextField(trees[index].Window, id); declared != nil {
+			return placed, declared
+		}
+	}
+	return nil, nil
+}
+
+// findRequestedSelection answers what the trees were asked last to have selected in the text field
+// with id in window, absent where they were not.
+func (trees PlacedTrees[I, W, M, D, T]) findRequestedSelection(window W, id I) m.Maybe[textSelection] {
+	var requested m.Maybe[textSelection]
+	for index := range trees {
+		for _, request := range trees[index].Tree.textFieldRequests {
+			if request.kind != textFieldRequestSetSelection || request.id != id {
+				continue
+			}
+			if placed, _ := trees.findTextFieldFrom(trees[index].Window, id); placed != nil && placed.Window == window {
+				requested = m.Some(request.selection)
+			}
+		}
+	}
+	return requested
+}
+
 // findEnabledTextField answers the text field findTextField does, unless it is disabled.
 func (trees PlacedTrees[I, W, M, D, T]) findEnabledTextField(window W, id I) (*PlacedTree[I, W, M, D, T], *declaredElement[I, M, D, T]) {
 	if placed, declared := trees.findTextField(window, id); declared != nil && !declared.isDisabled() {
