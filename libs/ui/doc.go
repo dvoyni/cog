@@ -183,7 +183,4 @@
 // layout made of it, as a value whose String is an indented tree for an agent to log:
 //
 //	log.Print(tree.Inspect(nil))
-//
-// So far the pointer hovers, presses, clicks and drags, and focus is moved, pressed, adjusted,
-// scrolled around and kept inside what keeps it: the rest of the design is not built.
 package ui

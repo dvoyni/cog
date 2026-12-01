@@ -414,12 +414,15 @@ func TestBetweenUpdatesMeasureGoesByThePixelsOfTheLastLayout(t *testing.T) {
 	}
 }
 
-// countingVisual counts how often it is drawn, in the count its params point to.
+// countingVisual is a panel that counts how often it is drawn, in the count its params point to.
 type countingVisual struct{}
 
 func (countingVisual) DefaultSize(ui.Measurer, *int) m.Vec2 { return m.Vec2{X: 10, Y: 10} }
 
-func (countingVisual) Draw(_ canvas.CommandList, _ ui.DrawnElement, drawCount *int) { *drawCount++ }
+func (countingVisual) Draw(list canvas.CommandList, element ui.DrawnElement, drawCount *int) {
+	*drawCount++
+	list.DrawShape(canvas.Shape{Rect: element.Box})
+}
 
 func TestWithNoWindowOrOneOfNoSizeDeclaringAndLayingOutGoOnAndNothingIsDrawn(t *testing.T) {
 	for _, test := range []struct {

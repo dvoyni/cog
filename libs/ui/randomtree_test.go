@@ -197,16 +197,23 @@ func newRandomTree(number uint64, isLoose bool) *randomTree {
 // layOut lays the tree out on its screen, its scroll areas where they were asked to be.
 func (random *randomTree) layOut() { random.tree.LayOut(random.screen, measurer{}) }
 
+// findExactScroll answers how far the element at index has scrolled along an axis, and how far it
+// can, in pixels, whole ones or not: not at all where it does not scroll there.
+func (random *randomTree) findExactScroll(index int, axis screenAxis) (moved, furthest float64) {
+	position, furthestPosition, _ := random.tree.ScrollPosition(gameID(index))
+	moved = float64(position.X * random.pixelsPerUnit)
+	furthest = float64(furthestPosition.X * random.pixelsPerUnit)
+	if axis == alongY {
+		moved = float64(position.Y * random.pixelsPerUnit)
+		furthest = float64(furthestPosition.Y * random.pixelsPerUnit)
+	}
+	return moved, furthest
+}
+
 // findScroll answers how far the content of the element at index is moved along an axis, and
 // how far it can be, in pixels: not at all where it does not scroll there.
 func (random *randomTree) findScroll(index int, axis screenAxis) (moved, furthest float64) {
-	positionInUnits, furthestInUnits, _ := random.tree.ScrollPosition(gameID(index))
-	moved = float64(positionInUnits.X * random.pixelsPerUnit)
-	furthest = float64(furthestInUnits.X * random.pixelsPerUnit)
-	if axis == alongY {
-		moved = float64(positionInUnits.Y * random.pixelsPerUnit)
-		furthest = float64(furthestInUnits.Y * random.pixelsPerUnit)
-	}
+	moved, furthest = random.findExactScroll(index, axis)
 	if !random.floatingPoint {
 		moved = math.Round(moved)
 		furthest = math.Round(furthest)

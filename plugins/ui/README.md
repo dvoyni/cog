@@ -9,14 +9,6 @@ through [canvas](../canvas). The layout engine under it is
 [render](../render); its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 [gogpu](../gogpu).
 
-Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
-are declared, laid out and drawn, with other params for a state, any element is hovered,
-pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
-the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
-adjusted by gamepad, dialogs keep it inside, text fields of one line and of several are typed into,
-limited, hidden, driven by the game and submitted, and a drawn frame is inspected. What else
-the [design](docs/design.md) has is not yet built.
-
 ## Features
 
 - **Declared each update,** by calls on a tree, so what is on screen follows the
@@ -81,7 +73,8 @@ the [design](docs/design.md) has is not yet built.
   was declared, the sizes layout found, where it is in its window and which canvas entries
   it drew, with canvas's and render's accounts of the same frame.
 - **Tested in a real kernel,** with a screen in a function, through `uitest`.
-- **Zero allocations** for a steady screen, which the tests assert.
+- **Zero allocations** for a steady screen, whatever the player does on it but type, which the
+  tests assert.
 
 ## Shape
 

@@ -4,80 +4,14 @@
 plugin, and `github.com/dvoyni/cog/plugins/ui` binds it to cog. Together they
 are v1's `bundles/ui` carried onto the v2 kernel.
 
-Status: being built. [`libs/ui`](../../../libs/ui/README.md) declares and lays
-out horizontals, verticals, overlays and spacers of set sizes, from
-[ui: declaring and laying out containers of set sizes](https://github.com/dvoyni/cog/issues/1007),
-and sizes them from what they hold, within minimum and maximum, with stretch and
-shrink, from
-[ui: exact sizes from content, minimum, maximum, stretch and shrink](https://github.com/dvoyni/cog/issues/1008),
-and gives them relative sizes and alignment, from
-[ui: relative sizes and alignment](https://github.com/dvoyni/cog/issues/1009),
-and places them by edges and pivots and out of layout, from
-[ui: edges, pivots and elements that ignore layout](https://github.com/dvoyni/cog/issues/1011),
-and sizes them by their visuals, wrapped text and aspect ratios, from
-[ui: measured visuals, wrapped text and aspect](https://github.com/dvoyni/cog/issues/1010),
-and lays out grids with their columns or rows set, from
-[ui: a grid with columns or rows set](https://github.com/dvoyni/cog/issues/1014),
-and floats, layers and clips them and puts them on whole pixels, from
-[ui: floating elements, layers, clipping and whole pixels](https://github.com/dvoyni/cog/issues/1012),
-and wraps horizontals and verticals, from
-[ui: wrapping horizontals and verticals](https://github.com/dvoyni/cog/issues/1013),
-and lets a grid with neither choose its shape, from
-[ui: a grid choosing its own shape](https://github.com/dvoyni/cog/issues/1015),
-all of it checked over random trees and benchmarked, from
-[ui: random layout trees and the engine's benchmarks](https://github.com/dvoyni/cog/issues/1016),
-and writes a laid-out tree down, from
-[ui: writing down a laid-out tree](https://github.com/dvoyni/cog/issues/1038).
-[`plugins/ui`](../README.md) declares them on the kernel, draws them and runs them in a
-test, with colour panels, from
-[ui: a declared panel on screen, with the plugin, uitest and uidemo](https://github.com/dvoyni/cog/issues/1017),
-labels, from
-[ui: labels](https://github.com/dvoyni/cog/issues/1019), images, nine-slices and
-materials, from
-[ui: images, nine-slices, materials and tint](https://github.com/dvoyni/cog/issues/1018),
-inspections of a drawn frame, from
-[ui: inspecting a drawn frame beside canvas's](https://github.com/dvoyni/cog/issues/1039),
-and tells the game what is pressed and clicked, from
-[ui: pressing and clicking, and the button](https://github.com/dvoyni/cog/issues/1021),
-what is dragged and double-clicked, with the cursor's shape, from
-[ui: drag, lost holds, double-click and the cursor's shape](https://github.com/dvoyni/cog/issues/1023),
-scrolls what the wheel is over, from
-[ui: the wheel and the glide](https://github.com/dvoyni/cog/issues/1026),
-and what is dragged, from
-[ui: scrolling by dragging the content, and coasting](https://github.com/dvoyni/cog/issues/1027),
-and by scrollbars, from
-[ui: scrollbars](https://github.com/dvoyni/cog/issues/1028),
-moves focus by gamepad, from
-[ui: focus moving by gamepad](https://github.com/dvoyni/cog/issues/1029), tells what
-to show a tooltip of, from
-[ui: the hover tracker and tooltips](https://github.com/dvoyni/cog/issues/1024),
-presses, dismisses and keeps focus inside dialogs by gamepad, from
-[ui: pressing, dismissing and dialogs by gamepad](https://github.com/dvoyni/cog/issues/1030),
-adjusts elements, scrolls around focus and shows tooltips on it, from
-[ui: adjustable elements, scrolling by stick, and tooltips on focus](https://github.com/dvoyni/cog/issues/1031),
-and has text fields of one line typed into and submitted, from
-[ui: a single-line text field: typing and submitting](https://github.com/dvoyni/cog/issues/1032),
-whose caret and selection the keyboard moves, from
-[ui: editing a field by keyboard](https://github.com/dvoyni/cog/issues/1033),
-and tells what the player let go of from what input did, from
-[input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074),
-and holds the keyboard gamepad off while a text field is edited, from
-[ui: typing holds the keyboard gamepad off](https://github.com/dvoyni/cog/issues/1037),
-and has a field's caret placed and its text selected by the pointer, from
-[ui: selecting in a field with the pointer](https://github.com/dvoyni/cog/issues/1034),
-and has fields hidden, limited and driven by the game, from
-[ui: masked and limited fields, and driving a field from code](https://github.com/dvoyni/cog/issues/1036),
-and has text fields of several lines, from
-[ui: multi-line text fields](https://github.com/dvoyni/cog/issues/1035),
-and has the keys that act while a field is edited follow the bindings, from
-[ui: the keys that act while a field is edited follow the bindings](https://github.com/dvoyni/cog/issues/1075):
-of its resources, calls and `Config` fields it has those named in its README;
-the rest is designed, not yet built. Decided on the map
+Status: built, every section, by the tickets of the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
-from. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md). Two throwaway
-prototypes sit beside this document, [declaring](prototype-declaring/README.md)
-and [the layout passes](prototype-passes/README.md), with research on
+from. What it comes to is listed in the READMEs of
+[`libs/ui`](../../../libs/ui/README.md) and [`plugins/ui`](../README.md), and the
+vocabulary is in [`CONTEXT.md`](../CONTEXT.md). Two throwaway prototypes sit
+beside this document, [declaring](prototype-declaring/README.md) and
+[the layout passes](prototype-passes/README.md), with research on
 [v1's ties to v1's plugins](research/v1-port.md) and
 [how other engines size](research/sizing-engines.md).
 
@@ -844,8 +778,8 @@ see: rectangles, interactions and what reached canvas. There are two seams.
 - **`libs/ui` with no kernel:** layout, input behaviour, widgets, focus, scrolling, text fields and inspection, with stand-ins for measuring and drawing private to its tests.
 - **`plugins/ui/uitest`,** public, built on canvas's harness: it starts canvas, input with a fake keyboard, mouse and gamepads, ui and the test's plugins, and fails on any error not expected. It is generic over the ID type, and may be handed a function declaring a screen. Input calls queue; `Step` runs one update and draws one frame. `Click`, hover and drag by ID send real input at the element's middle and **fail if something else would get it**, before the first step, or when it is clipped or scrolled away. It reads layout from the inspection, with `Rect(id)` over it, keeps every update's interactions, reads drawing from canvas's inspection, takes the window's focus away and reads the cursor shape asked for. ui has no pixel tests.
 
-- **Allocation gates,** at both seams: nothing allocated for an unchanged screen, nor while the pointer moves, a drag, glide or coast goes on, focus moves or a caret blinks. Typing is left out. Counts are not checked under `-race`.
-- **Benchmarks:** declaring, laying out and applying input at about 50, 400 and 4,000 elements, wrapped text and a large grid; one update and frame in the plugin. Baselines beside each module's docs, compared with `benchstat`; no speed target.
+- **Allocation gates,** at both seams: nothing allocated for an unchanged screen, nor while the pointer moves, a drag, glide or coast goes on, focus moves, a field is edited or a caret blinks. Typing is left out. Counts are not checked under `-race`.
+- **Benchmarks:** declaring, laying out and applying input at about 50, 400 and 4,000 elements, wrapped text, a large grid, scrollbars and text fields among what is laid out, and clicks, a drag of content, a drag of a thumb and the editing of a field among what is applied; one update and frame in the plugin, left alone, with content dragged and with a field edited. Baselines beside each module's docs, compared with `benchstat`; no speed target.
 - **v1's tests** of behaviour kept are rewritten in v2's calls, asserting the new result where v2 decided otherwise. The passes prototype's acceptance cases become `libs/ui` tests.
 - **Random trees** from a fixed seed: the same result laid out twice, no negative or NaN size, whole pixels, children of a fitting horizontal or vertical inside it.
 - Whatever jobs share is tested under `-race`.
@@ -877,4 +811,5 @@ Limits that come with the design:
 - canvas's text library leaves two faults in how mixed-direction and tracked right-to-left lines are drawn ([wrap bug](https://github.com/dvoyni/cog/issues/991)).
 
 Measured on the passes prototype, with a stand-in for text: 408 elements declare
-in 7.8 µs and lay out in 56 µs, allocating nothing.
+in 7.8 µs and lay out in 56 µs, allocating nothing. What each module takes is in
+its `docs/benchmarks-baseline.txt`.

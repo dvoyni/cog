@@ -56,6 +56,14 @@ func (p *player) click(button ui.PointerButton, x, y float32) {
 	p.release(button, x, y)
 }
 
+// dragBy presses the left button at (x, y), moves the pointer by distance along Y and releases it, in
+// one update.
+func (p *player) dragBy(x, y, distance float32) {
+	p.press(ui.ButtonLeft, x, y)
+	p.moveTo(x, y+distance)
+	p.release(ui.ButtonLeft, x, y+distance)
+}
+
 // wheel scrolls by delta notches, the pointer at (x, y).
 func (p *player) wheel(x, y float32, delta m.Vec2) { p.scroll(x, y, delta, true) }
 

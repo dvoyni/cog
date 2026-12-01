@@ -111,6 +111,7 @@ func declareGateScreen(tree *tree) {
 		tree.Overlay(tree.NewElement().Width(400).Height(400)).ID(gateBarredListID).ScrollX().ScrollY().
 			ScrollbarX(tree.NewElement().Height(5), tree.NewElement()).
 			ScrollbarY(tree.NewElement().Width(5), tree.NewElement()).Right(50).Top(0).Width(40).Height(40),
+		tree.Vertical(tree.NewElement().Height(1e6)).ID(gateWheeledListID).ScrollY().Right(100).Top(0).Width(40).Height(40),
 		// With no ID it keeps nothing.
 		tree.NewElement().KeepFocusInside(),
 	).ID(gateDialogID).Fill().IgnoreHitTest().KeepFocusInside())
@@ -274,6 +275,48 @@ func testEditingAllocatesNothing(t *testing.T, id gameID, y float32) {
 	}
 }
 
+// countingVisual counts how many times it is drawn.
+type countingVisual struct{}
+
+func (countingVisual) DefaultSize(measurer, *int) m.Vec2 { return m.Vec2{} }
+
+func (countingVisual) Draw(_ drawer, _ ui.DrawnElement[measurer, material], count *int) { *count++ }
+
+// Nothing is done in the field, so the caret shows in every second update.
+func TestABlinkingCaretAllocatesNothing(t *testing.T) {
+	shownCount := 0
+	tree := newTree()
+	declare := func() {
+		tree.Reset()
+		tree.Add(0, declareField(tree, gateFieldID, "text").Caret(countingVisual{}, &shownCount))
+		tree.LayOut(screen, measurer{})
+	}
+	declare()
+	trees := []placedTree{placeTree(tree)}
+	player := newPlayer(t)
+	player.state.SetCaretBlinkTime(time.Second)
+	player.timePassed = time.Second
+	player.press(ui.ButtonLeft, 5, 5)
+	update := func() {
+		player.updateAll(trees...)
+		declare()
+		player.state.SettleTextFields(trees, measurer{})
+		tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) { return drawer{}, true })
+	}
+	update()
+	update()
+	shownCount = 0
+
+	allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
+
+	if want := (gateMeasuredRunCount + 1) / 2; shownCount != want && shownCount != want+1 {
+		t.Errorf("the caret showed in %d updates of %d, want every second", shownCount, gateMeasuredRunCount+1)
+	}
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("an update with a blinking caret allocated %v times, want none", allocations)
+	}
+}
+
 // gateButtonID is the ID of the gate's button, at the screen's top right, and gateDraggedID
 // of what is dragged, below it.
 const (
@@ -287,6 +330,9 @@ const (
 	gateDraggedListID gameID = 900
 	gateBarredListID  gameID = 1100
 )
+
+// gateWheeledListID is the ID of the area the wheel and a touchpad scroll, left of that one.
+const gateWheeledListID gameID = 1101
 
 // gateFocusedID is the ID of what lies under the gate's button, to be focused and adjusted too,
 // gateFocusListID of the scroll area it is in, and gateDialogID of what keeps focus inside,
@@ -554,9 +600,10 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			// again, where it is brought into view, adjusted, and scrolled around by a stick and
 			// by a page. The button is clicked twice, and then pressed again and held until its release is made up, and what is below
 			// it dragged to where it was dragged from, or onto the button, every other time, so
-			// that each update the pointer leaves one for the other. The scroll areas are scrolled
-			// by the wheel and a touchpad, and glide on as each update ends, one is dragged, its
-			// coast stopped by the press, and one is scrolled by its thumb and its track.
+			// that each update the pointer leaves one for the other. One scroll area is scrolled
+			// by the wheel and a touchpad and glides on as each update ends, as one does whose content
+			// is asked to be shown, one is dragged, its coast stopped by the press, and one is scrolled
+			// by its thumb and its track.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
@@ -588,12 +635,14 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationRight},
 				{Kind: ui.InputEventNavigationScroll, Window: mainWindow, ScrollDelta: m.Vec2{X: 1, Y: -1}},
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationPageDown},
-				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
-				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}},
-				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 5, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 680, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 680, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}},
+				{Kind: ui.InputEventScroll, Window: mainWindow, Position: m.Vec2{X: 680, Y: 5}, ScrollDelta: m.Vec2{X: 1, Y: 1}, InNotches: true},
 			}
 			isWarm := false
 			var earlierDragged m.Vec2
+			var earlierGlided m.Vec2
+			var earlierWheeled m.Vec2
 			lastMove := &events[16].Position
 			update := func() {
 				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
@@ -634,14 +683,24 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				trees = append(trees[:0], placeLaidOutTree(tree, screen, layers))
 				trees.SettleScrollPositions(&positions)
 				state.KeepScrollPositions(&positions)
-				position, _, _ := tree.ScrollPosition(gateScrollAreaID + gateScrollAreaCount)
+				glided, furthest, _ := tree.ScrollPosition(gateScrollAreaID + gateScrollAreaCount)
+				if isWarm && (glided.X <= earlierGlided.X || glided.X >= furthest.X || glided.Y <= earlierGlided.Y || glided.Y >= furthest.Y) {
+					t.Fatalf("the list of scroll areas went from %v to %v of %v, want it gliding", earlierGlided, glided, furthest)
+				}
+				earlierGlided = glided
 				focusListPosition, _, _ := tree.ScrollPosition(gateFocusListID)
 				if isWarm && focusListPosition.Y == 0 {
 					t.Fatal("what has focus was not scrolled around")
 				}
-				if reports = tree.AppendReports(reports[:0]); isWarm && (position.X == 0 || position.Y == 0) || len(reports) != 2 {
-					t.Fatalf("the list of scroll areas is at %v, with reports %v", position, reports)
+				if reports = tree.AppendReports(reports[:0]); len(reports) != 2 {
+					t.Fatalf("the reports are %v", reports)
 				}
+				// It went further than by the touchpad's point, and not all of a notch.
+				wheeled, _, _ := tree.ScrollPosition(gateWheeledListID)
+				if movement := wheeled.Y - earlierWheeled.Y; isWarm && (movement <= 2 || movement >= 60) {
+					t.Fatalf("the list that is wheeled went from %v to %v, want it gliding", earlierWheeled, wheeled)
+				}
+				earlierWheeled = wheeled
 				dragged, _, _ := tree.ScrollPosition(gateDraggedListID)
 				if isWarm && dragged.Y <= earlierDragged.Y+20 {
 					t.Fatalf("the list whose content is dragged and coasts went from %v to %v", earlierDragged, dragged)
