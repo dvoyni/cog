@@ -158,11 +158,11 @@ and a **test author** testing a plugin that draws.
 
 ## Implementation Decisions
 
-### The module and the plugin
+### The package and the plugin
 
 ([render on the kernel: its resources and tasks, and how its frame hangs off gfx's DrawEvent](https://github.com/dvoyni/cog/issues/811))
 
-- **A module of its own,** `render`, importing kernel, metronome, platform and gfx. It imports no ECS. Its tests and one tool also require gogpu's module; nothing else does.
+- **A package of its own,** `plugins/render`, importing kernel, metronome, platform and gfx. It imports no ECS. Its tests and one tool also import gogpu; nothing else does.
 - **Dependencies:** gfx and platform. render is listed after gfx, so its `RenderEvent` handler runs after gfx's `Draw`.
 - **`Config`:**
   - `TemporaryIdleFrames`, how many frames something pooled may go unused before render frees it; zero means 10.

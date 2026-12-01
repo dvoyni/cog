@@ -196,12 +196,12 @@ backend or a game's sound.
 
 ## Implementation Decisions
 
-### The module and the plugin
+### The package and the plugin
 
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), from v1's [sound: a Slot beneath audio, the way gfx sits beneath canvas](https://github.com/dvoyni/cog/issues/373))
 
-- **A module of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform and libs/m.
-  - It requires no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin's module carries nothing an implementation of its socket needs; the Vorbis decoder, through cog's forks, is otosound's alone.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform and libs/m.
+  - It imports no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin imports nothing an implementation of its socket needs; the Vorbis decoder, through cog's forks, is otosound's alone.
   - Its `loopregion` package reads a clip's `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` comments into a `LoopRegion`, or the `ErrLoopRegionIgnored` of a region dropped whole (see *The loop region*), working on the plain comments and the clip's length in frames. The headless backend and otosound both import it, so they run one arithmetic.
   - Its `sfxtest` package also imports metronome.
   - It imports no ECS, no renderer and no camera.
@@ -1143,7 +1143,7 @@ outcome rather than an exemption.
     **The header's cost is flat,** about 525 µs there whatever the clip's length, which is the property that matters: a test suite's cost stops scaling with the audio it names. `Reader.Length()` matched the decoded frame count exactly on all three, so the duration is exact, not an estimate.
   - **A duration of zero is never silently accepted as a clip's length.** A stream whose last pages will not parse reads zero.
   - **It accepts more than a decoder does:** the setup header and the audio go unread and no checksum is checked, so a clip corrupt there is prepared under the headless backend and fails under otosound. A test that passes here says nothing of a clip's audio.
-  - **The reader is the backend's own,** `readStreamHeader` in `streamheader.go`: the first two packets, the identification header and the comments, each joined from the pages it spans, and the last page's granule position. It was built first on `jfreymuth/oggvorbis`, whose `NewReader` also decodes the setup header and the first audio packet; reading only what is kept took the pianoroll fixture's cost to about 1 µs and the decoder out of sfx's module. It finds the last page as the library's `LastPosition` does, scanning no more than the largest page's 65,307 bytes at the end, so the two agree on every file the library accepts.
+  - **The reader is the backend's own,** `readStreamHeader` in `streamheader.go`: the first two packets, the identification header and the comments, each joined from the pages it spans, and the last page's granule position. It was built first on `jfreymuth/oggvorbis`, whose `NewReader` also decodes the setup header and the first audio packet; reading only what is kept took the pianoroll fixture's cost to about 1 µs and the decoder out of sfx's imports. It finds the last page as the library's `LastPosition` does, scanning no more than the largest page's 65,307 bytes at the end, so the two agree on every file the library accepts.
 - **Its refusals are `Prepare`'s errors,** each terminal like every clip failure, the voices recorded against the clip ending `ReasonFailed`, and sfx reporting them wrapped in `ErrClipFailed`, which carries the path. They stay in the headless backend's `err.go`:
   - `ErrNotOggVorbis{Err}`: bytes whose Ogg Vorbis headers would not parse;
   - `ErrNoStreamFormat{SampleRate, Channels}`: an identification header naming no sample rate or no channels;

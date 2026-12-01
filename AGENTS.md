@@ -2,12 +2,13 @@
 
 Before any work, read and follow submodules/rules/AGENTS.md.
 
-Each module has its own `AGENTS.md` for rules that hold only there: before working in a module, read and follow it too.
+The kernel, each plugin and each library has its own `AGENTS.md` for rules that hold only there: before working in one, read and follow it too.
 
 ## Layout
 
-- A plugin lives under `plugins/`, each in a module of its own named for its path: render is `plugins/render`, `github.com/dvoyni/cog/plugins/render`.
-- A library, code that is no plugin and that plugins import, lives under `libs/`, each in a module of its own, not among the plugins: the math library is `libs/m`, `github.com/dvoyni/cog/libs/m`.
+- The repository is one Go module, `github.com/dvoyni/cog`, its `go.mod` at the root, with no `go.work`. A build carries only the packages it imports, so a plugin needs no module to stay out of a game that does not use it. Our forks of gogpu, wgpu and goffi, and of the Vorbis decoder, are `replace` lines there.
+- A plugin lives under `plugins/`, each in a package of its own named for its path: render is `plugins/render`, `github.com/dvoyni/cog/plugins/render`.
+- A library, code that is no plugin and that plugins import, lives under `libs/`, each in a package of its own, not among the plugins: the math library is `libs/m`, `github.com/dvoyni/cog/libs/m`.
 - The kernel, which runs the plugins and is neither, stays at the repository's root, in `kernel/`.
 
 ## Plugins
@@ -25,7 +26,7 @@ Each module has its own `AGENTS.md` for rules that hold only there: before worki
 - A plugin's `plugin.go` holds the plugin alone, its type, `Config` and lifecycle methods: the event handlers it subscribes in `Init`, named functions such as render's `recordFrame` and `deliverCapture`, are in `tasks.go` beside the task bodies they schedule, not after `Destroy`.
 - A resource type, and the writing side `resources.go` pairs with it, is a private type in a file named after it, and `resources.go` names it with a public alias beside the other resources: `type Timeline[M any, D comparable] = timeline[M, D]`, its methods in `timeline.go`, not `Timeline` declared with its methods in `resources.go` and `timelineSide` in `timeline.go`.
 - A plugin's own type implements `kernel.Plugin` alone, and holds the state its sockets share. Each socket it binds is implemented by a private type of its own, in its own file, which keeps its methods and a back reference to the plugin, bound in `Init`, so no one holding the plugin reaches a socket's methods: gogpu binds `instance{plugin: p}` (`instance.go`), `windowSystem{plugin: p}` (`windowsystem.go`) and `inputSource{plugin: p}` (`inputsource.go`), not `BindSocket[I](p)`. It narrows "What it offers others is an interface it implements".
-- A filesystem, or any other layer a plugin's socket takes, is an adapter, not a plugin: a constructor in a subpackage of the declaring plugin that the application's own plugin calls and binds, so an application mixes them freely. `platform/filesystems.NewDiskWriteFS(directory)` is bound beside an `embed.FS` read mount by the game's plugin, not a `disk` plugin binding every layer from its `Config`. One whose dependencies the declaring plugin's module should not carry is a module of its own: `storefrontsteam`, with purego and Steam's libraries.
+- A filesystem, or any other layer a plugin's socket takes, is an adapter, not a plugin: a constructor in a subpackage of the declaring plugin that the application's own plugin calls and binds, so an application mixes them freely. `platform/filesystems.NewDiskWriteFS(directory)` is bound beside an `embed.FS` read mount by the game's plugin, not a `disk` plugin binding every layer from its `Config`. One that brings dependencies of its own is a package beside the plugins, not a subpackage of the declaring one: `plugins/storefrontsteam`, with purego and Steam's libraries.
 
 ## Upstream forks
 
@@ -45,7 +46,7 @@ Each module has its own `AGENTS.md` for rules that hold only there: before worki
 
 ## Potential rules
 
-- [1] An interface plugin's module stays clean of what implementing its socket takes: a backend it carries for tests reads what it must with plain code of its own, and a library such as a decoder is required by the plugin that implements the socket alone. sfx's headless backend reads an Ogg file's headers in `streamheader.go`, and `jfreymuth/oggvorbis` is otosound's. (Taught when sfx's module required the Vorbis decoder for its headless backend.)
+- [1] An interface plugin stays clean of what implementing its socket takes: a backend it carries for tests reads what it must with plain code of its own, and a library such as a decoder is imported by the plugin that implements the socket alone. sfx's headless backend reads an Ogg file's headers in `streamheader.go`, and `jfreymuth/oggvorbis` is otosound's. (Taught when sfx required the Vorbis decoder for its headless backend.)
 - [1] Code that reads a device to fill a socket is a plugin of its own, listed by the application, not a library under `libs/` with an adapter over it: gamepads are a plugin that binds `input.GamepadSocket`, not `libs/gamepad` wrapped by an adapter subpackage. (Taught when gamepads were proposed as a library and an adapter.)
 - [3] A concept with its own term, setters and seam call is not a field of another value: it sits beside it, set by its own methods, and is read back only where something needs it. The cursor request is kept beside the window entry, set with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, not `WindowEntry.Cursor` read back through `Entry`. (Taught when the cursor request was first a field of `WindowEntry`.)
 - [3] A resource whose writes must not happen under a read lock is an interface of the reads alone (`platform.FS`, an alias of the standard `fs.FS`, for files), its value a private type that cannot be asserted into writing; a function taking `kernel.Write[T]` answers the writing interface, which is no resource: `platform.ElevateFileAccess(kernel.Write[platform.FS]) platform.WriteFS`. The function sits in `resources.go` between the pair it joins, after the reading interface and before the writing one. Nothing that writes it is a resource either. (Taught when `*platform.Files` let a job holding its read lock write.)

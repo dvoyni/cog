@@ -9,7 +9,7 @@ was re-encoded, so the stream is Ogg Vorbis exactly as published.
 
 It is the same file sfx's headless backend holds in
 `plugins/sfx/headless/testdata`, copied rather than shared: a fixture read by
-path from another module's tree would break the moment either package moved.
+path from another plugin's tree would break the moment either package moved.
 Holding both copies is what lets a test assert that the two backends report one
 clip identically, the same duration, channels and rate, which keeps a game
 tested under the headless backend behaving the same under otosound.

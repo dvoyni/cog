@@ -1,8 +1,7 @@
 # ui
 
-`github.com/dvoyni/cog/libs/ui` is the layout engine of Cog's user interface. It
-is its own Go module (Go 1.27) and depends on nothing but the standard library
-and [libs/m](../m).
+`github.com/dvoyni/cog/libs/ui` is the layout engine of Cog's user interface.
+It depends on nothing but the standard library and [libs/m](../m).
 
 ## Features
 

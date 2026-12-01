@@ -13,4 +13,4 @@
 
 ## Docs
 
-- A change to sfx's public API is carried into its doc comments, `doc.go`, the brief `README.md`, the guide `docs/README.md`, `docs/design.md`, and `CONTEXT.md` for a new term. The guide's every Go block compiles beside its quick start, in a package `main` of a scratch module on the workspace, and its tests run green there.
+- A change to sfx's public API is carried into its doc comments, `doc.go`, the brief `README.md`, the guide `docs/README.md`, `docs/design.md`, and `CONTEXT.md` for a new term. The guide's every Go block compiles beside its quick start, in a package `main` of a scratch folder of the repository, and its tests run green there.

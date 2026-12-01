@@ -7,8 +7,8 @@ name, and on a button each unlocks an achievement, sets a stat, and shows and
 hides Steam's keyboard. It checks what no test without Steam can: the overlay
 and its achievement popup, the keyboard, the relaunch, and real uploads.
 
-It is a module of its own, so that gogpu and render stay out of
-storefrontsteam's requirements. Its plugin is in [`plugin`](plugin).
+It is a command of its own, so that storefrontsteam imports neither gogpu nor
+render. Its plugin is in [`plugin`](plugin).
 
 | Button | Key | What it does |
 |---|---|---|

@@ -21,10 +21,9 @@ Given 2026-11-28: the [checked](checked/screen_test.go) shape.
 
 ## Run
 
-The module is outside the workspace, so from this folder:
+It is a module of its own, so from this folder:
 
 ```powershell
-$env:GOWORK = 'off'
 go test -v ./...                                          # trees, allocations, traps
 go test -run '^$' -bench . -benchmem -count 5 -p 1 ./...  # time
 ```

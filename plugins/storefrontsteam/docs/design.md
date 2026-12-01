@@ -61,11 +61,11 @@ The actor is a **game developer** shipping a game on Steam.
 
 ## Implementation Decisions
 
-### The module and its shape
+### The package and its shape
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A module of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, in `go.work`, importing storefront and `ebitengine/purego` v0.11.0, v1's version. It is not a subpackage of storefront, so that purego and Steam's libraries stay out of storefront's module.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront and `ebitengine/purego` v0.11.0, v1's version. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
 - **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
 - **`Config{AppID uint32, ResetStats bool}`,** a plain value given to the constructor.
@@ -158,7 +158,7 @@ A search of v1's libraries for v1's 16 names found every one in each.
 
 ### By hand
 
-The overlay's popup, the keyboard, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through gogpu on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, and shows and hides the keyboard. It is a module of its own, so that gogpu and render stay out of storefrontsteam's, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+The overlay's popup, the keyboard, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through gogpu on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, and shows and hides the keyboard. It is a command of its own, so that storefrontsteam imports neither gogpu nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
 
 ## Out of Scope
 

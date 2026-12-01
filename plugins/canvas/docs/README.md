@@ -1821,11 +1821,11 @@ it. In `main.go`:
 ```
 
 `go generate` expands `$CANVAS_ASSETS` from the environment, the folder of
-canvas's module that `go list` answers, with `/assets` appended; inside this
+canvas's package that `go list` answers, with `/assets` appended; inside this
 repository, a path relative to `main.go` serves as well:
 
 ```
-CANVAS_ASSETS=$(go list -m -f '{{.Dir}}' github.com/dvoyni/cog/plugins/canvas)/assets go generate ./...
+CANVAS_ASSETS=$(go list -f '{{.Dir}}' github.com/dvoyni/cog/plugins/canvas)/assets go generate ./...
 ```
 
 Each declaration is written beside its shader, embedded with it, so the

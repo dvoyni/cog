@@ -2,10 +2,9 @@
 
 `github.com/dvoyni/cog/plugins/canvas` is the plugin on [render](../render)
 that draws 2D: sprites, shapes, text and meshes, recorded as entries every
-frame and drawn through 2D materials. It is its own Go module (Go 1.27),
-importing [kernel](../../kernel), [metronome](../metronome),
-[platform](../platform), render, [libs/m](../../libs/m),
-[libs/meshfile](../../libs/meshfile) and go-text's
+frame and drawn through 2D materials. It imports [kernel](../../kernel),
+[metronome](../metronome), [platform](../platform), render,
+[libs/m](../../libs/m), [libs/meshfile](../../libs/meshfile) and go-text's
 [typesetting](https://github.com/go-text/typesetting), and reaches no gfx.
 
 ## Features

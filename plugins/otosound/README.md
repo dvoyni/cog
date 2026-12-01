@@ -3,11 +3,10 @@
 `github.com/dvoyni/cog/plugins/otosound` is the backend that gives
 [sfx](../sfx) sound on desktop: a plugin binding sfx's socket over
 `ebitengine/oto/v3` v3.5.1, in pure Go, with a software mixer of its own. It
-is its own Go module (Go 1.27), importing [kernel](../../kernel), sfx,
-[libs/m](../../libs/m), oto, `golang.org/x/sys` for the Windows probe, and
-`jfreymuth/oggvorbis`, which its `go.mod` replaces with cog's forks of the
-decoder. A module outside the repository repeats the two `replace` lines,
-since Go ignores `replace` in a dependency.
+imports [kernel](../../kernel), sfx, [libs/m](../../libs/m), oto,
+`golang.org/x/sys` for the Windows probe, and `jfreymuth/oggvorbis`, which
+cog's `go.mod` replaces with cog's forks of the decoder. A game's module
+repeats the two `replace` lines, since Go ignores `replace` in a dependency.
 
 ## Features
 

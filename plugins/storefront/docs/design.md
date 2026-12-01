@@ -82,11 +82,11 @@ a game that uses it.
 
 ## Implementation Decisions
 
-### The module and the plugin
+### The package and the plugin
 
 ([storefront on the kernel: what a game records and reads, its socket and Tasks, and what paces the pump](https://github.com/dvoyni/cog/issues/1045))
 
-- **A module of its own,** `github.com/dvoyni/cog/plugins/storefront`, in `go.work`, importing the kernel alone.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/storefront`, importing the kernel alone.
 - **`storefront.PluginName`** is `"storefront"`. `Dependencies` names none. A plugin that uses storefront is listed after it.
 - **`Config`,** under `PluginName`, given as a pointer and read with `kernel.PluginConfigOrDefault`: `StoreInterval`, the shortest gap between two uploads. Zero means 5 s, and a negative one panics in `Init`.
 - **Kernel surface:**

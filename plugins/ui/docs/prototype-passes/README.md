@@ -22,10 +22,9 @@ Given 2026-11-29, all as recommended:
 
 ## Run
 
-The module is outside the workspace, so from this folder:
+It is a module of its own, so from this folder:
 
 ```powershell
-$env:GOWORK = 'off'
 go run ./build              # writes demo.html: open it by double-click
 go test -v ./cases          # the cases, v1's layout tests, allocations
 go test -run '^$' -bench . -benchmem -count 5 -p 1 ./cases

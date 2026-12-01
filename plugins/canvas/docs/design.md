@@ -213,11 +213,11 @@ author** testing canvas or a plugin on it.
 
 ## Implementation Decisions
 
-### The module and the plugin
+### The package and the plugin
 
 ([canvas: the feature list, where 2D ends and its users begin, and its name](https://github.com/dvoyni/cog/issues/864), [canvas on the kernel: its resources, tasks and parameters, and how its frame hangs off render's](https://github.com/dvoyni/cog/issues/873), with the naming rule from [canvas prototype: the calls a user makes to draw one 2D frame](https://github.com/dvoyni/cog/issues/871))
 
-- **A module of its own,** `canvas`, importing kernel, metronome, platform, render, libs/m and libs/meshfile, and `go-text/typesetting`, pinned in its `go.mod` and imported by its font package alone. It imports no ECS, and reaches no gfx: what canvas needs that render lacks is a delta to render.
+- **A package of its own,** `plugins/canvas`, importing kernel, metronome, platform, render, libs/m and libs/meshfile, and `go-text/typesetting`, imported by its font package alone. It imports no ECS, and reaches no gfx: what canvas needs that render lacks is a delta to render.
 - **The name** is `canvas`. "2D" was its codename while charting, and "2d" cannot be a Go package name. gfx's glossary avoids "canvas" for the Surface, which now points at the plugin; v1's canvas stays under `_legacy`.
 - **`canvas.PluginName`** is `"canvas"`, listed after render, platform and metronome, whose `Clock` times its jobs for the inspection. A plugin that records into canvas is listed after canvas.
 - **An immediate-mode API.** A user records entries every frame, and no sprite object persists. canvas buffers the frame's entries, sorts and batches them, records them into render, and forgets them. It cannot draw each call straight into render, because sorting and batching need the whole frame. Only its atlases, its glyphs and layouts, and the assets it loaded outlive a frame.
@@ -736,7 +736,7 @@ type Converter interface {
 
 ([canvas: fonts and text, from glyph representation to layout](https://github.com/dvoyni/cog/issues/868), spelt in [canvas prototype](https://github.com/dvoyni/cog/issues/871), with `Metrics` from [canvas: what v1 offered that v2's design lacks](https://github.com/dvoyni/cog/issues/878))
 
-- **Shaping is `go-text/typesetting`'s,** pinned in canvas's `go.mod`: HarfBuzz shaping, UAX #9 bidi, and UAX #14 and #29 boundaries. It is the only full pure-Go shaper, used by Gio, Fyne and Ebitengine.
+- **Shaping is `go-text/typesetting`'s,** pinned in cog's `go.mod`: HarfBuzz shaping, UAX #9 bidi, and UAX #14 and #29 boundaries. It is the only full pure-Go shaper, used by Gio, Fyne and Ebitengine.
   - No go-text type is in canvas's API or the font package's, and only the font package imports go-text, so a breaking minor version touches its internals only.
   - The font package skips `fontscan`'s system scan, since fonts come from the FileSystem alone, and implements `shaping.Fontmap` over its sets.
   - v1 laid text out rune by rune with x/image, kerning only.
@@ -920,7 +920,7 @@ type Converter interface {
 
 ([canvas: custom 2D meshes, and how they share the material contract with sprites](https://github.com/dvoyni/cog/issues/870))
 
-- **The mesh file format is a library, `libs/meshfile`, `github.com/dvoyni/cog/libs/meshfile`,** a module of its own that a 3D plugin can share. It imports no render, so an offline exporter writing mesh files needs neither render nor gfx.
+- **The mesh file format is a library, `libs/meshfile`, `github.com/dvoyni/cog/libs/meshfile`,** a package that a 3D plugin can share. It imports no render, so an offline exporter writing mesh files needs neither render nor gfx.
 - **A file holds** a version; the layout in the library's own types, a `Layout{Stride, Attributes}` of `Attribute{Format, Offset, Location}`, its `Format`s mirroring WebGPU's vertex formats as render's do; the `Topology`, zero meaning a triangle list; optional indices, 16 bits while the mesh has at most 65,535 vertices, so no index is 0xFFFF, which a strip reads as a restart, and 32 beyond; the bounds as an `m.Box3`, 2D leaving z at zero; then the vertex bytes and the index bytes.
 - **Its calls:**
   - `Encode[V VertexType](vertices, indices, topology, bounds)` writes typed slices, taking the layout from `V`. It refuses zero bounds, a vertex type whose layout's stride is not its size, and an index past the vertices, which 16 bits could not hold.

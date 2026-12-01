@@ -1,8 +1,8 @@
 // PROTOTYPE for https://github.com/dvoyni/cog/issues/815: the calls a user of
-// render makes to draw one frame. Throwaway, outside go.work.
+// render makes to draw one frame. Throwaway, a module of its own.
 //
-//	GOWORK=off go run .     variant A, a setter per parameter kind
-//	GOWORK=off go run . b   variant B, parameters as values
+//	go run .     variant A, a setter per parameter kind
+//	go run . b   variant B, parameters as values
 //
 // Each function below would be a kernel task of the game's own plugin; the
 // kernel is left out, and a render resource the task would reach through

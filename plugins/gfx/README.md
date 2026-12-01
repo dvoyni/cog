@@ -1,12 +1,12 @@
 # gfx
 
-`github.com/dvoyni/cog/plugins/gfx` is the GPU as a Cog kernel sees it: a super-thin
-mirror of wgpu, in its own types, that draws one frame per beat of the render
-track. It is its own Go module (Go 1.27) and depends on nothing but
-[kernel](../../kernel), [metronome](../metronome) and [platform](../platform).
-A backend implements it: the gogpu plugin over our wgpu fork, or the
-recording adapter in its `recording` package for tests. It knows nothing of
-materials, scenes or the ECS.
+`github.com/dvoyni/cog/plugins/gfx` is the GPU as a Cog kernel sees it: a
+super-thin mirror of wgpu, in its own types, that draws one frame per beat of
+the render track. It depends on nothing but [kernel](../../kernel),
+[metronome](../metronome) and [platform](../platform). A backend implements
+it: the gogpu plugin over our wgpu fork, or the recording adapter in its
+`recording` package for tests. It knows nothing of materials, scenes or the
+ECS.
 
 Status: being built. Every declaration is in this module. The device comes
 up in `Start` and is released by a task `Stop` schedules, every resource

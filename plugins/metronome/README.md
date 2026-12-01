@@ -1,8 +1,7 @@
 # metronome
 
-`github.com/dvoyni/cog/plugins/metronome` paces a Cog kernel over time. It is its own
-Go module (Go 1.27) and depends on nothing but the standard library and
-[kernel](../../kernel).
+`github.com/dvoyni/cog/plugins/metronome` paces a Cog kernel over time. It
+depends on nothing but the standard library and [kernel](../../kernel).
 
 ## Features
 

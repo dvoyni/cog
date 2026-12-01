@@ -1,8 +1,8 @@
 # ecs
 
-`github.com/dvoyni/cog/plugins/ecs` is Cog's entity component system, built on the
-[kernel](../../kernel). It is its own Go module (Go 1.27) and depends on nothing
-but the standard library and the kernel.
+`github.com/dvoyni/cog/plugins/ecs` is Cog's entity component system, built on
+the [kernel](../../kernel). It depends on nothing but the standard library and
+the kernel.
 
 ## Features
 

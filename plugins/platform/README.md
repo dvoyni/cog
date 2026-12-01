@@ -1,13 +1,12 @@
 # platform
 
-`github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
-Cog kernel: windows and filesystems. It is its own Go module
-(Go 1.27) and depends on nothing but the standard library and
-[kernel](../../kernel). It holds no platform code: it declares interfaces that
-implementing plugins fill, and owns the logic that is the same for every
-implementation. Its [`filesystems`](filesystems) package holds the writable
-filesystems an application binds and the memory mount, and its
-[`headless`](headless) package the windows a test binds, without an
+`github.com/dvoyni/cog/plugins/platform` is what the operating system provides
+to a Cog kernel: windows and filesystems. It depends on nothing but the
+standard library and [kernel](../../kernel). It holds no platform code: it
+declares interfaces that implementing plugins fill, and owns the logic that is
+the same for every implementation. Its [`filesystems`](filesystems) package
+holds the writable filesystems an application binds and the memory mount, and
+its [`headless`](headless) package the windows a test binds, without an
 operating system, which take the focus as they open and as the test says.
 
 ## Shape

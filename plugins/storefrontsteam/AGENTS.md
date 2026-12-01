@@ -6,7 +6,7 @@
 - storefrontsteam answers errors, and storefront reports them: nothing here logs, prints or ends the process.
 - A Steam function is a field of `api` and a line of `api.functions`, under the name SDK 1.65's flat library exports, an interface accessor by its versioned name. `TestEveryFunctionBoundIsExportedByEachRedistributable` finds each in all three libraries of `redist/`, which stay SDK 1.65's, byte for byte v1's.
 - No Steam callback is read and no Steam struct's layout is mirrored, so the packing that differs between Windows and the rest never matters.
-- The module builds without cgo for windows, linux and darwin: every file but `doc.go` builds for those three alone, by its tag `windows || linux || darwin` or its name's suffix, and a change is checked with `CGO_ENABLED=0 go vet` for each of them. Its `go.mod` requires kernel, storefront and purego alone, and what needs gogpu or render goes in `cmd/steamcheck`, a module of its own.
+- The package builds without cgo for windows, linux and darwin: every file but `doc.go` builds for those three alone, by its tag `windows || linux || darwin` or its name's suffix, and a change is checked with `CGO_ENABLED=0 go vet` for each of them. It imports kernel, storefront and purego alone, and what needs gogpu or render goes in `cmd/steamcheck`.
 
 ## Tests
 
@@ -14,4 +14,4 @@
 
 ## Docs
 
-- A change to `Config`, `NewBackend`'s answers or the errors is carried into the doc comments, `doc.go`, `README.md` and `docs/design.md` together. The README's every Go block compiles verbatim in a scratch module on the workspace, beside the declarations it leaves out.
+- A change to `Config`, `NewBackend`'s answers or the errors is carried into the doc comments, `doc.go`, `README.md` and `docs/design.md` together. The README's every Go block compiles verbatim in a scratch folder of the repository, beside the declarations it leaves out.

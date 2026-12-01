@@ -4,8 +4,8 @@ Throwaway, for [render prototype: the calls a user makes to draw one frame](http
 
 ```
 cd render/prototype-frame
-GOWORK=off go run .      # variant A: a setter per parameter kind
-GOWORK=off go run . b    # variant B: parameters as values
+go run .      # variant A: a setter per parameter kind
+go run . b    # variant B: parameters as values
 ```
 
 - `render/` holds stubs of render's API. Each body only records what render would do.

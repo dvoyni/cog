@@ -1,12 +1,12 @@
 # ui
 
-`github.com/dvoyni/cog/plugins/ui` is the plugin that shows a game's interface:
-trees of elements the game declares each update, which it sizes, places and draws
-through [canvas](../canvas). The layout engine under it is
-[libs/ui](../../libs/ui). It is its own Go module (Go 1.27), importing
-[kernel](../../kernel), [libs/m](../../libs/m), libs/ui, canvas,
-[input](../input), [metronome](../metronome), [platform](../platform) and
-[render](../render); its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
+`github.com/dvoyni/cog/plugins/ui` is the plugin that shows a game's
+interface: trees of elements the game declares each update, which it sizes,
+places and draws through [canvas](../canvas). The layout engine under it is
+[libs/ui](../../libs/ui). It imports [kernel](../../kernel),
+[libs/m](../../libs/m), libs/ui, canvas, [input](../input),
+[metronome](../metronome), [platform](../platform) and [render](../render);
+its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 [gogpu](../gogpu).
 
 ## Features

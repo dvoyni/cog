@@ -14,4 +14,4 @@
 
 ## Docs
 
-- A change to `Config`, the Kernel surface, the socket's contract or the reports is carried into the doc comments, `doc.go`, `README.md` and `docs/design.md` together, a report into both *Reports* tables. The README's every Go block compiles verbatim in a scratch module on the workspace, beside the declarations it leaves out.
+- A change to `Config`, the Kernel surface, the socket's contract or the reports is carried into the doc comments, `doc.go`, `README.md` and `docs/design.md` together, a report into both *Reports* tables. The README's every Go block compiles verbatim in a scratch folder of the repository, beside the declarations it leaves out.

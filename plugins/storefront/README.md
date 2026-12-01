@@ -6,8 +6,8 @@ player's language, name and on-screen keyboard, without knowing which
 storefront it is. It is an interface plugin, as [sfx](../sfx) is: a backend
 binds its socket, [storefrontsteam](../storefrontsteam) on Steam, or the
 headless backend in `storefront/headless` for a game that ships on none and
-for tests. It is its own Go module (Go 1.27), importing
-[kernel](../../kernel) alone, and knows nothing of windows or input.
+for tests. It imports [kernel](../../kernel) alone, and knows nothing of
+windows or input.
 
 ## Features
 

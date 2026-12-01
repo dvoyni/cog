@@ -70,8 +70,8 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 
-The module is `cog/gogpu`, its own Go module in `go.work`, beside
-`use ./submodules/gogpu` once the module requires the fork.
+The package is `plugins/gogpu`. Cog's `go.mod` replaces gogpu, wgpu and goffi
+with our forks in `submodules/`.
 
 ## Start and the device
 

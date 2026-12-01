@@ -5,12 +5,11 @@ clips played as voices, grouped on buses, positioned in the world and heard
 from one listener, with all of the arithmetic computed in sfx and none of it
 below. It is an interface plugin, as [gfx](../gfx) is: a backend binds its
 socket and mixes what it is handed, [otosound](../otosound) in a game, or the
-headless backend in `sfx/headless` in tests and runs no one hears. It is its
-own Go module (Go 1.27), importing [kernel](../../kernel),
-[platform](../platform) and [libs/m](../../libs/m), with
-[metronome](../metronome) in `sfxtest`. It carries no decoder: the headless
-backend reads a clip's headers itself. It knows nothing of rendering, cameras
-or the ECS.
+headless backend in `sfx/headless` in tests and runs no one hears. It imports
+[kernel](../../kernel), [platform](../platform) and [libs/m](../../libs/m),
+with [metronome](../metronome) in `sfxtest`. It carries no decoder: the
+headless backend reads a clip's headers itself. It knows nothing of rendering,
+cameras or the ECS.
 
 ## Features
 

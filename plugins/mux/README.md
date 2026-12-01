@@ -1,9 +1,9 @@
 # mux
 
-`github.com/dvoyni/cog/plugins/mux` keeps a game's true state apart from what is
-shown of it: the model jumps to each new state at once, and timed overrides
-make what is drawn catch up. It is its own Go module (Go 1.27) and depends on
-nothing but the standard library and the [kernel](../../kernel).
+`github.com/dvoyni/cog/plugins/mux` keeps a game's true state apart from what
+is shown of it: the model jumps to each new state at once, and timed overrides
+make what is drawn catch up. It depends on nothing but the standard library
+and the [kernel](../../kernel).
 
 ## Shape
 

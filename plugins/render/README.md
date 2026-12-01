@@ -1,11 +1,11 @@
 # render
 
-`github.com/dvoyni/cog/plugins/render` is the immediate-mode rendering API between
-[gfx](../gfx) and the plugins that draw: drawbridge, 2D, a debug renderer, an
-immediate-mode UI. It is its own Go module (Go 1.27) and depends on nothing
-but [kernel](../../kernel), [metronome](../metronome), [platform](../platform)
-and gfx. Its users never reach gfx. It knows nothing of cameras, lights,
-culling or the ECS, and ships no materials.
+`github.com/dvoyni/cog/plugins/render` is the immediate-mode rendering API
+between [gfx](../gfx) and the plugins that draw: drawbridge, 2D, a debug
+renderer, an immediate-mode UI. It depends on nothing but
+[kernel](../../kernel), [metronome](../metronome), [platform](../platform) and
+gfx. Its users never reach gfx. It knows nothing of cameras, lights, culling
+or the ECS, and ships no materials.
 
 ## Features
 

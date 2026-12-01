@@ -28,7 +28,7 @@ func build() error {
 
 	binary := filepath.Join(temporary, "demo.wasm")
 	compile := exec.Command("go", "build", "-ldflags=-s -w", "-o", binary, "./demo")
-	compile.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "GOWORK=off")
+	compile.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	compile.Stdout, compile.Stderr = os.Stdout, os.Stderr
 	if err := compile.Run(); err != nil {
 		return err

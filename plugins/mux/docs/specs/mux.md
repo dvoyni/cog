@@ -117,9 +117,9 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 
 ## Implementation Decisions
 
-### The module
+### The package
 
-- mux is its own Go module (Go 1.27) in the workspace, depending on the kernel alone: not on metronome, gfx or ecs. Its context is already in the context map.
+- mux depends on the kernel alone: not on metronome, gfx or ecs. Its context is already in the context map.
 - It has the shared Go rules and the project's plugin rules: `NewPlugin()` with no parameters, a README with a **Kernel surface** section, `resources.go` and the rest.
 - It depends on three parts of the runtime outside Go's compatibility promise:
   - four map accesses, each reached through `//go:linkname` and declared `//go:noescape`: `runtime.mapaccess2_fast32`, `runtime.mapaccess2_fast64` and `runtime.mapaccess2_faststr`, which a typed lookup takes for a map whose keys compare as 4 or 8 bytes of plain memory or as a string and whose elements are 128 bytes or less, and `reflect.mapaccess` for every other map. The runtime keeps each for outside packages and pledges its signature unchanged: "Do not remove or change the type signature. See [go.dev/issue/67401](https://go.dev/issue/67401)." It kept them through the map rewrite of Go 1.24;

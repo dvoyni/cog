@@ -1,7 +1,7 @@
 # kernel
 
-`github.com/dvoyni/cog/kernel` is Cog's plugin microkernel. It is its own Go
-module (Go 1.27) and depends on nothing but the standard library.
+`github.com/dvoyni/cog/kernel` is Cog's plugin microkernel. It depends on
+nothing but the standard library.
 
 ## Features
 

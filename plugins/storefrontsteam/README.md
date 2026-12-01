@@ -4,9 +4,9 @@
 [storefront](../storefront) Steam: an adapter, not a plugin, implementing
 storefront's `BackendSocket` over the Steamworks flat API, which it binds
 through `ebitengine/purego` v0.11.0, without cgo, on Windows, Linux and macOS.
-It is its own Go module (Go 1.27), importing storefront and purego, so that
-neither purego nor Steam's libraries reach storefront's module. Its words are
-storefront's, in [CONTEXT.md](../storefront/CONTEXT.md).
+It imports storefront and purego, and storefront imports neither it nor purego,
+so a game on another storefront builds neither. Its words are storefront's, in
+[CONTEXT.md](../storefront/CONTEXT.md).
 
 ## Features
 

@@ -159,11 +159,11 @@ otosound to a new oto or decoder.
 
 ## Implementation Decisions
 
-### The module and the plugin
+### The package and the plugin
 
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), [sfx research: oto v3 and our Vorbis forks today](https://github.com/dvoyni/cog/issues/947))
 
-- **A module of its own,** `github.com/dvoyni/cog/plugins/otosound`, in `go.work`, importing kernel, sfx, `ebitengine/oto/v3` at v3.5.1, `jfreymuth/oggvorbis` through our forks (see *oto and the Vorbis forks*), and `golang.org/x/sys/windows` for the Windows probe.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/otosound`, importing kernel, sfx, `ebitengine/oto/v3` at v3.5.1, `jfreymuth/oggvorbis` through our forks (see *oto and the Vorbis forks*), and `golang.org/x/sys/windows` for the Windows probe.
 - **Desktop only.** Its files carry `//go:build !js`, so a web build composing otosound fails to compile rather than quietly ship a mixer that starves. Go's wasm target is single-threaded, so the mixer would compete with frame work, and oto requests each chunk by `postMessage` to the main thread and fills silence when the reply is late: v1's spike measured 1.880 s of audio produced for a 4.000 s window at a 20 ms buffer, on an idle page. v2 builds for no browser yet.
 - **`otosound.PluginName`** is `"otosound"`. It is also the name its `Device` reports, so a game or a test reading sfx's `Device` learns which backend it got, and the `ApplicationName` it gives oto.
 - **Its shape:**
@@ -604,7 +604,7 @@ Beside the list, otosound keeps three properties of its own that the seam relies
 ([sfx research: oto v3 and our Vorbis forks today](https://github.com/dvoyni/cog/issues/947), [sfx on the kernel](https://github.com/dvoyni/cog/issues/948), item 12)
 
 - **otosound requires oto v3.5.1,** the current release: v3.5.0, which v1 required, plus one fix, to the unsigned 8-bit conversion, which otosound's float32 output never reaches. The API is v3.5.0's. It requires purego v0.11.0, `jfreymuth/pulse` v0.1.3 and `golang.org/x/sys` v0.47.0.
-- **Ogg Vorbis is decoded through our forks,** `dvoyni/vorbis` and `dvoyni/oggvorbis`, as v1 decoded: otosound's `go.mod` requires `jfreymuth/oggvorbis`, and replaces both `jfreymuth` paths with the forks, for every module in the workspace since Go applies a workspace module's `replace` lines to all of it, at v1's pins on their `cog` branches:
+- **Ogg Vorbis is decoded through our forks,** `dvoyni/vorbis` and `dvoyni/oggvorbis`, as v1 decoded: cog's `go.mod` requires `jfreymuth/oggvorbis`, which otosound alone imports, and replaces both `jfreymuth` paths with the forks, at v1's pins on their `cog` branches:
 
   ```
   replace github.com/jfreymuth/vorbis => github.com/dvoyni/vorbis v1.0.3-0.20260921150454-ab3e6ce988a8
@@ -612,11 +612,11 @@ Beside the list, otosound keeps three properties of its own that the seam relies
   ```
 
   - The forks add the benchmarks, a Huffman builder that assigns codewords as it goes, allocation-free packet decoding, window and IMDCT tables built once per block size, the shared setup cache, pages read into buffers the reader keeps, and a packet table sized once. They add no public API: otosound calls only upstream's `NewReader`, `Reader.Read`, `SetPosition`, `SampleRate`, `Channels`, `Length`, `GetCommentHeader`, `GetLength` and `ReadAll`.
-  - They build and decode on Go 1.27, which `go.work` names, at `CGO_ENABLED=0` for the three targets.
+  - They build and decode on Go 1.27, which cog's `go.mod` names, at `CGO_ENABLED=0` for the three targets.
   - **The forks are permanent.** Upstream declined to review AI-generated code, archived `jfreymuth/vorbis`, moved the decoder into `jfreymuth/oggvorbis/vorbis` in v1.0.6, and its README refuses LLM-generated contributions; our pull requests are closed.
   - **The pair works only while the oggvorbis fork stays on its pre-1.0.6 base.** Rebased onto v1.0.6, the fork would decode with its own `vorbis/` subpackage, the vorbis `replace` would then do nothing, with no error, and the decoder work would have to move into that subpackage. A consumer that requires upstream v1.0.6 without our oggvorbis `replace` gets none of the work. The `replace` lines name no version on the left, so they also cover a build where something else requires oggvorbis v1.0.6.
   - **Upstream's one decoding change since the fork** is a floor 0 fix, an odd order starting at `1 / 4`, an integer zero, now `1. / 4`. Our fork still has the old line. No encoder since Xiph's own beta 4 emits floor 0.
-  - **Two modules in one workspace with differing `replace` lines for the forks fail to build,** with `conflicting replacements for github.com/jfreymuth/oggvorbis`, which is why the pair is held once, in otosound's `go.mod`, the one module that decodes Vorbis, and neither in `go.work` nor in another module's `go.mod`. A module outside the repository repeats it, because Go ignores `replace` in a dependency ([Fork vorbis and oggvorbis to dvoyni and replace them in cog and its three consumers](https://github.com/dvoyni/cog/issues/512)).
+  - **A game's module repeats the pair,** because Go ignores `replace` in a dependency ([Fork vorbis and oggvorbis to dvoyni and replace them in cog and its three consumers](https://github.com/dvoyni/cog/issues/512)).
 
 ### oto's open issues and known risks
 

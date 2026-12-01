@@ -2,13 +2,12 @@
 
 `github.com/dvoyni/cog/plugins/input` is what a player does with a keyboard, a
 mouse and gamepads, as levels a game polls and as events it reads in order. It
-is its own Go module (Go 1.27), importing [kernel](../../kernel),
-[platform](../platform) and the standard library only. It holds no device code:
-it declares sockets that implementing plugins bind, [gogpu](../gogpu) the
-keyboard and mouse's and [gamepad](../gamepad) the gamepads', and owns the rules
-that are the same for every one. Its
-[`headless`](headless) package holds the keyboard, mouse and gamepads a test
-plays.
+imports [kernel](../../kernel), [platform](../platform) and the standard
+library only. It holds no device code: it declares sockets that implementing
+plugins bind, [gogpu](../gogpu) the keyboard and mouse's and
+[gamepad](../gamepad) the gamepads', and owns the rules that are the same for
+every one. Its [`headless`](headless) package holds the keyboard, mouse and
+gamepads a test plays.
 
 ## Shape
 

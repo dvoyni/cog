@@ -1,12 +1,11 @@
 # gamepad
 
 `github.com/dvoyni/cog/plugins/gamepad` is the plugin that fills
-[input](../input)'s `GamepadSocket` with the machine's gamepads. A game lists it
-and reads gamepads through input alone. It is its own Go module (Go 1.27),
-importing [kernel](../../kernel), input, `golang.org/x/sys` and, on macOS,
-`ebitengine/purego`; its command also imports [metronome](../metronome) and
-[platform](../platform). Its words are input's, in
-[CONTEXT.md](../input/CONTEXT.md).
+[input](../input)'s `GamepadSocket` with the machine's gamepads. A game lists
+it and reads gamepads through input alone. It imports [kernel](../../kernel),
+input, `golang.org/x/sys` and, on macOS, `ebitengine/purego`; its command also
+imports [metronome](../metronome) and [platform](../platform). Its words are
+input's, in [CONTEXT.md](../input/CONTEXT.md).
 
 ## Features
 

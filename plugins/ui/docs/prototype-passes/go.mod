@@ -3,6 +3,6 @@ module passes
 
 go 1.27
 
-require github.com/dvoyni/cog/libs/m v0.0.0
+require github.com/dvoyni/cog v0.0.0
 
-replace github.com/dvoyni/cog/libs/m => ../../../../libs/m
+replace github.com/dvoyni/cog => ../../../..
