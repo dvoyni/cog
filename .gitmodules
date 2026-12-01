@@ -1,3 +1,0 @@
-[submodule "rules"]
-	path = submodules/rules
-	url = git@github.com:dvoyni/rules.git

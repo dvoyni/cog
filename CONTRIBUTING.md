@@ -19,7 +19,7 @@ git clone https://github.com/dvoyni/cog
 ```
 
 It builds on forks of gogpu, wgpu and goffi, which Go downloads. To build from
-your own checkout of one, clone it into `submodules/` and copy
+your own checkout of one, clone it into `../cog_locals` and copy
 [go.work.example](go.work.example) to `go.work`, which git ignores.
 
 ## Find your way
@@ -30,6 +30,10 @@ your own checkout of one, clone it into `submodules/` and copy
   as it is.
 - [AGENTS.md](AGENTS.md) and [the shared rules](https://github.com/dvoyni/rules) are the coding
   rules, for people and AI agents alike. A part's own `AGENTS.md` adds to them.
+  To have your agent follow the shared ones, clone them into
+  `../cog_locals/rules` and write
+  `Before any work, read and follow ../cog_locals/rules/AGENTS.md.` in an
+  `AGENTS.local.md` at the root, which git ignores.
 
 ## Make a change
 

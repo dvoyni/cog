@@ -71,7 +71,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 
 The package is `plugins/gogpu`. Cog's `go.mod` replaces gogpu, wgpu and goffi
-with our forks in `submodules/`.
+with our forks, each at a commit pushed to it.
 
 ## Start and the device
 
