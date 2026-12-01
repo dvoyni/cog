@@ -1,13 +1,11 @@
 package headless
 
 import (
-	"bytes"
 	"fmt"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/sfx/loopregion"
-	"github.com/jfreymuth/oggvorbis"
 )
 
 // Backend is an sfx.BackendSocket that plays nothing. It accepts every start,
@@ -59,30 +57,26 @@ func (b *Backend) Device() sfx.Device { return b.device }
 // reads zero ErrNoStreamLength. A malformed loop region costs the clip only
 // its region, answered by the prepared clip's LoopRegionErr.
 //
-// It parses a bytes.Reader over encoded because the length is the last page's
-// granule position, which only a reader that seeks can find. Its cost is flat
-// whatever the clip's length. The reader decodes the first audio packet as
-// well as the three headers, since Vorbis data need not start at position
-// zero, so "decoding no samples" is constant work rather than none.
+// It reads the first two packets and the last page's granule position, so its
+// cost is flat whatever the clip's length. The setup header and the audio go
+// unread and no checksum is checked, so a clip corrupt there is prepared here
+// and may fail under a backend that decodes it.
 func (b *Backend) Prepare(token any, encoded []byte) (sfx.PreparedClip, bool, error) {
-	reader, err := oggvorbis.NewReader(bytes.NewReader(encoded))
+	header, err := readStreamHeader(encoded)
 	if err != nil {
 		return nil, false, ErrNotOggVorbis{Err: err}
 	}
-	sampleRate := reader.SampleRate()
-	channels := reader.Channels()
-	if sampleRate <= 0 || channels <= 0 {
-		return nil, false, ErrNoStreamFormat{SampleRate: sampleRate, Channels: channels}
+	if header.sampleRate <= 0 || header.channels <= 0 {
+		return nil, false, ErrNoStreamFormat{SampleRate: header.sampleRate, Channels: header.channels}
 	}
-	frames := reader.Length()
-	if frames <= 0 {
+	if header.frames <= 0 {
 		return nil, false, ErrNoStreamLength{}
 	}
-	loopRegion, loopRegionErr := loopregion.Read(reader.CommentHeader().Comments, sampleRate, frames)
+	loopRegion, loopRegionErr := loopregion.Read(header.comments, header.sampleRate, header.frames)
 	return preparedClip{
-		duration:      float32(frames) / float32(sampleRate),
-		channels:      channels,
-		sampleRate:    sampleRate,
+		duration:      float32(header.frames) / float32(header.sampleRate),
+		channels:      header.channels,
+		sampleRate:    header.sampleRate,
 		loopRegion:    loopRegion,
 		loopRegionErr: loopRegionErr,
 	}, true, nil

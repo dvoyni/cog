@@ -48,9 +48,8 @@ func TestNewBackendPanicsOnANegativeRate(t *testing.T) {
 }
 
 // Prepare reads the Ogg headers and the stream length and keeps those facts,
-// the whole of what the contract must be able to report. Reader.Length
-// matched the decoded frame count exactly on every clip it was measured
-// against, so the duration is exact and not an estimate.
+// the whole of what the contract must be able to report. The length is the
+// last page's granule position, so the duration is exact and not an estimate.
 func TestPrepareReportsTheHeaderExactly(t *testing.T) {
 	backend := headless.NewBackend(48000)
 
@@ -99,7 +98,7 @@ func TestPrepareRefusesBytesThatAreNotOggVorbis(t *testing.T) {
 		t.Fatalf("bytes that are not Ogg Vorbis were prepared: err = %v", err)
 	}
 	if refused.Unwrap() == nil {
-		t.Fatal("the refusal carries nothing of what the decoder said")
+		t.Fatal("the refusal carries nothing of what would not parse")
 	}
 }
 

@@ -201,7 +201,7 @@ backend or a game's sound.
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), from v1's [sound: a Slot beneath audio, the way gfx sits beneath canvas](https://github.com/dvoyni/cog/issues/373))
 
 - **A module of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform and libs/m.
-  - Its `headless` package also requires the Vorbis decoder, `jfreymuth/oggvorbis`, through cog's forks `dvoyni/vorbis` and `dvoyni/oggvorbis`, by the same `replace` pair otosound carries. The two modules keep identical pins, or `go.work` settles them: two differing replacements in one workspace fail to build. The forks are permanent, since upstream archived `jfreymuth/vorbis` and takes none of cog's changes ([sfx research: oto v3 and our Vorbis forks today](https://github.com/dvoyni/cog/issues/947)).
+  - It requires no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin's module carries nothing an implementation of its socket needs; the Vorbis decoder, through cog's forks, is otosound's alone.
   - Its `loopregion` package reads a clip's `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` comments into a `LoopRegion`, or the `ErrLoopRegionIgnored` of a region dropped whole (see *The loop region*), working on the plain comments and the clip's length in frames. The headless backend and otosound both import it, so they run one arithmetic.
   - Its `sfxtest` package also imports metronome.
   - It imports no ECS, no renderer and no camera.
@@ -1132,7 +1132,7 @@ outcome rather than an exemption.
 - **But it cannot install nothing,** because a voice waiting on its clip starts when the clip installs: if the headless backend installed nothing, no voice under it would ever play.
 - **`Prepare` reads the Ogg headers and the stream's length, and decodes no samples.** It keeps the sample rate, channels, duration and loop region, and nothing else, and answers `done=true`, so nothing ever appears in `TakePrepared`. `Install` mints a non-zero ID from a counter that never repeats; nothing else about a clip is kept.
   - **Without a real duration** `ReasonFinished` never fires, the closure property has a hole, and a test cannot assert that a one-shot ended, which is most of what a test of sound wants to say. A real duration also keeps `ReasonFailed` reachable, a path no game can otherwise exercise on purpose. A header is not a recording of what played, so "records nothing" survives intact.
-  - **Measured** against `jfreymuth/oggvorbis` v1.0.5 on [the prototype](https://github.com/dvoyni/cog/issues/304)'s clips:
+  - **Measured** in v1, against `jfreymuth/oggvorbis` v1.0.5, on [the prototype](https://github.com/dvoyni/cog/issues/304)'s clips:
 
     | Clip | Header only | Full decode | Ratio |
     |---|---|---|---|
@@ -1140,9 +1140,10 @@ outcome rather than an exemption.
     | `engine5cyl.ogg` (mono, 96 kHz, 32.6 s) | 523 µs | 60.4 ms | 115× |
     | `pianoroll.ogg` (stereo, 44.1 kHz, 176 s) | 525 µs | 312 ms | **595×** |
 
-    **The header's cost is flat,** about 525 µs whatever the clip's length, which is the property that matters: a test suite's cost stops scaling with the audio it names. `Reader.Length()` matched the decoded frame count exactly on all three, so the duration is exact, not an estimate.
-  - **`Length()` needs an `io.Seeker`,** because it reads the last page's granule position, and on a source that cannot seek it answers 0. So the headless backend parses a `bytes.Reader` over the bytes it was handed: O(file size) in I/O, still O(1) in CPU. **A duration of zero is never silently accepted as a clip's length.**
-  - **`NewReader` decodes the first audio packet,** not only the three header packets, because Vorbis data need not start at position zero. "Header only" is therefore constant work, not zero samples, and the design says so rather than promising more than the library does.
+    **The header's cost is flat,** about 525 µs there whatever the clip's length, which is the property that matters: a test suite's cost stops scaling with the audio it names. `Reader.Length()` matched the decoded frame count exactly on all three, so the duration is exact, not an estimate.
+  - **A duration of zero is never silently accepted as a clip's length.** A stream whose last pages will not parse reads zero.
+  - **It accepts more than a decoder does:** the setup header and the audio go unread and no checksum is checked, so a clip corrupt there is prepared under the headless backend and fails under otosound. A test that passes here says nothing of a clip's audio.
+  - **The reader is the backend's own,** `readStreamHeader` in `streamheader.go`: the first two packets, the identification header and the comments, each joined from the pages it spans, and the last page's granule position. It was built first on `jfreymuth/oggvorbis`, whose `NewReader` also decodes the setup header and the first audio packet; reading only what is kept took the pianoroll fixture's cost to about 1 µs and the decoder out of sfx's module. It finds the last page as the library's `LastPosition` does, scanning no more than the largest page's 65,307 bytes at the end, so the two agree on every file the library accepts.
 - **Its refusals are `Prepare`'s errors,** each terminal like every clip failure, the voices recorded against the clip ending `ReasonFailed`, and sfx reporting them wrapped in `ErrClipFailed`, which carries the path. They stay in the headless backend's `err.go`:
   - `ErrNotOggVorbis{Err}`: bytes whose Ogg Vorbis headers would not parse;
   - `ErrNoStreamFormat{SampleRate, Channels}`: an identification header naming no sample rate or no channels;

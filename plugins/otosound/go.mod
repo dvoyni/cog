@@ -11,3 +11,10 @@ require (
 	github.com/jfreymuth/oggvorbis v1.0.5
 	golang.org/x/sys v0.47.0
 )
+
+// Cog's permanent forks of jfreymuth's Vorbis decoder: upstream takes none of
+// their changes.
+replace (
+	github.com/jfreymuth/oggvorbis => github.com/dvoyni/oggvorbis v1.0.6-0.20260921150857-546236badfd4
+	github.com/jfreymuth/vorbis => github.com/dvoyni/vorbis v1.0.3-0.20260921150454-ab3e6ce988a8
+)

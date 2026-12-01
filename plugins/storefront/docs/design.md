@@ -9,7 +9,10 @@ links the ticket that holds its decisions. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md). The backend over Steam is
 [storefrontsteam](../../storefrontsteam/docs/design.md).
 
-Status: decided, not built.
+Status: built, every section, ticket by ticket on the
+[map](https://github.com/dvoyni/cog/issues/1044), from
+[storefront: unlocks, stats, reads and the keyboard over a bound backend](https://github.com/dvoyni/cog/issues/1060)
+to [storefront: README and AGENTS.md](https://github.com/dvoyni/cog/issues/1064).
 
 ## Problem Statement
 
@@ -155,10 +158,10 @@ type WriteStorefront interface {
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **`Init`** declares the socket and installs the resources. **`Start`** takes the bound backend.
+- **`Init`** declares the socket and installs the resources. The state the resource's value works on keeps the socket and reaches the bound backend through it at each call, as sfx's does, since the socket resolves before any `Start`. **`Start`** only notes that the spawn got that far, for `Destroy`.
 - **`Stop` does nothing.** It runs in reverse plugin order, so before metronome's when metronome is listed first: a beat may still publish after it and a game's job still unlock something.
 - **`Destroy` ends the backend,** after the kernel's last job. It uploads once if something is pending, whatever the interval, never retrying, and then calls `Close`. It takes no lock, since nothing else runs, and every unlock, from a game's `Stop` or a late job, is in that upload.
-- **If `Start` never ran,** because the spawn failed before it, `Destroy` does neither. The socket panics when read before it resolves, and no job of a user of storefront has run. The backend then stays open.
+- **If `Start` never ran,** because the spawn failed before it, `Destroy` does neither, which it tells by the note `Start` leaves. The socket panics when read before it resolves, and no job of a user of storefront has run. The backend then stays open.
 - **The plugin holds the state the resource's value works on,** as gfx holds its device, so that `Destroy` reaches it; it never holds the resource.
 
 ### The seam

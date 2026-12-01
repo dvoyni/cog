@@ -10,7 +10,6 @@ import (
 
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/sfx/headless"
-	"github.com/jfreymuth/oggvorbis"
 )
 
 // The headless backend reads the loop region out of the same header pass that
@@ -131,12 +130,6 @@ func convertToSeconds(frames int64) float32 { return float32(float64(frames) / f
 // appended, and re-lays the one page that header sits in.
 func retagClip(t *testing.T, encoded []byte, extra ...string) []byte {
 	t.Helper()
-	header, err := oggvorbis.GetCommentHeader(bytes.NewReader(encoded))
-	if err != nil {
-		t.Fatalf("reading the fixture's comment header: %v", err)
-	}
-	tagged := makeCommentPacket(header.Vendor, slices.Concat(header.Comments, extra))
-
 	for at := 0; at < len(encoded); {
 		page := encoded[at:]
 		head, body := measurePage(t, page)
@@ -150,7 +143,7 @@ func retagClip(t *testing.T, encoded []byte, extra ...string) []byte {
 			}
 			// The comment header is packet type 3 and the codec's signature.
 			if packet := page[from:to]; len(packet) >= 7 && packet[0] == 3 && string(packet[1:7]) == "vorbis" {
-				return replacePage(t, encoded, at, begin, i, tagged)
+				return replacePage(t, encoded, at, begin, i, appendComments(packet, extra))
 			}
 			begin = i + 1
 			from = to
@@ -161,19 +154,20 @@ func retagClip(t *testing.T, encoded []byte, extra ...string) []byte {
 	return nil
 }
 
-// makeCommentPacket builds a Vorbis comment header packet: the type byte and
-// the signature, the vendor string, the comments, and the framing bit the format
-// ends it with.
-func makeCommentPacket(vendor string, comments []string) []byte {
-	packet := append([]byte{3}, "vorbis"...)
-	packet = binary.LittleEndian.AppendUint32(packet, uint32(len(vendor)))
-	packet = append(packet, vendor...)
-	packet = binary.LittleEndian.AppendUint32(packet, uint32(len(comments)))
-	for _, comment := range comments {
-		packet = binary.LittleEndian.AppendUint32(packet, uint32(len(comment)))
-		packet = append(packet, comment...)
+// appendComments answers the Vorbis comment header packet with extra after its
+// own comments. The packet is the type byte and the signature, the vendor
+// string, the count and the comments, and the framing bit the format ends it
+// with.
+func appendComments(packet []byte, extra []string) []byte {
+	countAt := 7 + 4 + int(binary.LittleEndian.Uint32(packet[7:]))
+	tagged := bytes.Clone(packet[:len(packet)-1])
+	count := binary.LittleEndian.Uint32(tagged[countAt:])
+	binary.LittleEndian.PutUint32(tagged[countAt:], count+uint32(len(extra)))
+	for _, comment := range extra {
+		tagged = binary.LittleEndian.AppendUint32(tagged, uint32(len(comment)))
+		tagged = append(tagged, comment...)
 	}
-	return append(packet, 1)
+	return append(tagged, 1)
 }
 
 // replacePage swaps the packet laced in segments [beginSegment, endSegment]
