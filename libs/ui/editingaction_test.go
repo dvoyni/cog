@@ -14,7 +14,7 @@ import (
 // end of text.
 func newEditingTypist(t *testing.T, text string) *typist {
 	typist := newFieldTypist(t, text)
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.expectStep("start 1")
 	return typist
 }
@@ -435,7 +435,7 @@ func TestSelectionAnswersOfAFieldEditedAlone(t *testing.T) {
 	if _, _, isEdited := typist.state.Selection(1); isEdited {
 		t.Error("a field not edited has a selection")
 	}
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.tapKey(keySelectAll)
 	typist.expectStep("start 1")
 	if _, _, isEdited := typist.state.Selection(3); isEdited {
@@ -447,7 +447,7 @@ func TestSelectionAnswersOfAFieldEditedAlone(t *testing.T) {
 		t.Errorf("a field edited no more has a selection from %d to %d", from, to)
 	}
 	// Edited again, it is started at the end.
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.expectStep("start 1")
 	typist.expectSelection("edited again", 2, 2, 2)
 }
@@ -459,7 +459,7 @@ func TestTheSelectionIsDrawnUnderTheTextOnceForEachLine(t *testing.T) {
 			declareField(tree, 2, "xyz").Top(50).Selection(pictureVisual{}, pictureParams{name: "selection"}),
 		}
 	})
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.tapKeys(keyLeft, keyTextStart, keyRight)
 	typist.tapKeysWithShift(keyTextEnd)
 	typist.step()
@@ -478,7 +478,7 @@ func TestTheSelectionIsDrawnUnderTheTextOnceForEachLine(t *testing.T) {
 		}
 	}
 
-	typist.press(ui.ButtonLeft, 5, 55)
+	typist.pressAndGoToTextEnd(5, 55)
 	typist.tapKeysWithShift(keyLeft)
 	typist.step()
 	notes = typist.draw()
@@ -557,7 +557,7 @@ func TestTheSelectionGoesByTheParamsOfTheStates(t *testing.T) {
 	typist := newTypist(t, map[gameID]string{1: "ab"}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{declareField(tree, 1, texts[1]).TextStateParams(ui.VisualStateFlagEditing, fieldParams{text: "other", size: 20})}
 	})
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.tapKeysWithShift(keyLeft)
 	typist.step()
 	edit, _ := typist.findEdit(1)

@@ -19,8 +19,11 @@ type fieldText[M, D, T any] interface {
 	findNextWordStart(measurer M, text string, offset int) int
 	findNextWordEnd(measurer M, text string, offset int) int
 	findPreviousWordStart(measurer M, text string, offset int) int
-	// findLine goes by the params of states, with text, which need not be the field's own.
+	// findLine, findPlaceAt and findCharacterUnder go by the params of states, with text, which need
+	// not be the field's own.
 	findLine(measurer M, states VisualStateFlags, text string, size m.Vec2, offset int) (from, to int, isRightToLeft bool)
+	findPlaceAt(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int
+	findCharacterUnder(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int
 	// findTextSize, findCaretRect, appendSelectionRects, drawSelection and drawCaret go by the
 	// params of states: the first answers ownSize where those are the field's own, which asked
 	// for that.
@@ -88,6 +91,20 @@ func (bound *boundText[M, D, T, P]) findLine(
 	params := bound.fieldVisual.ReplaceText(*bound.findParams(states), mask.show(text))
 	from, to, isRightToLeft = bound.fieldVisual.FindLine(measurer, params, size, mask.findShownOffset(offset))
 	return mask.findOffset(from), mask.findOffset(to), isRightToLeft
+}
+
+func (bound *boundText[M, D, T, P]) findPlaceAt(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int {
+	mask := bound.findMask(measurer, text)
+	params := bound.fieldVisual.ReplaceText(*bound.findParams(states), mask.show(text))
+	return mask.findOffset(bound.fieldVisual.FindPlaceAt(measurer, params, size, point))
+}
+
+func (bound *boundText[M, D, T, P]) findCharacterUnder(
+	measurer M, states VisualStateFlags, text string, size, point m.Vec2,
+) int {
+	mask := bound.findMask(measurer, text)
+	params := bound.fieldVisual.ReplaceText(*bound.findParams(states), mask.show(text))
+	return mask.findOffset(bound.fieldVisual.FindCharacterUnder(measurer, params, size, point))
 }
 
 func (bound *boundText[M, D, T, P]) findTextSize(measurer M, states VisualStateFlags, ownSize m.Vec2) m.Vec2 {

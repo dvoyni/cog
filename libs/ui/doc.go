@@ -167,10 +167,10 @@
 //
 // Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
 // and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
-// what a key does in it. SettleTextFields finds where its caret and its selection are in the trees
-// laid out with the new text. Mask hides the text, and MaxLength and AllowRunes limit what is typed.
-// What Tree.StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward ask of a field is
-// done by the next ApplyInput.
+// what a key does in it, and the left button selecting in it. SettleTextFields finds where its caret
+// and its selection are in the trees laid out with the new text. Mask hides the text, and MaxLength
+// and AllowRunes limit what is typed. What Tree.StartEditing, StopEditing, SetSelection, InsertText
+// and DeleteBackward ask of a field is done by the next ApplyInput.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.

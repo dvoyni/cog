@@ -1075,6 +1075,10 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   }
   ```
 
+- **The pointer** places the caret by a press of the left button, and selects by a drag, the line
+  moving on while the pointer is past the field's side. Shift extends what is selected to where it
+  clicks, two clicks take a word and three a line, and a drag then goes on by words or lines. A field
+  in a list of `DragScroll` keeps its drags, and is told of the click its release is.
 - **Editing is apart from [focus](#focus).** It starts with a left press on the field, or with a
   gamepad's OK where the field has focus, as that is released, told by `InteractionEditStart`,
   and `InteractionEditEnd` ends it: on Enter or OK, after `InteractionSubmit`; on Escape, with no
@@ -1145,7 +1149,7 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   Notches glide over `Config.ScrollGlide`.
 - `DragScroll` has the left button drag its content, as on a touch screen, from a button in it
   too, which is told of `InteractionCancel` in place of the click. What is `Draggable` in it is
-  dragged itself instead. Content released as it moves coasts for `Config.ScrollCoast`, and a
+  dragged itself instead, and a text field selects. Content released as it moves coasts for `Config.ScrollCoast`, and a
   press that stops it clicks nothing.
 - `ScrollbarY` and `ScrollbarX` give it a scrollbar, of a track and a thumb of the game's own:
 
@@ -1280,11 +1284,12 @@ func TestTheMenuIsCentred(t *testing.T) {
 What the player does waits for the next `Step`. `Click` clicks an element by its ID, and
 fails the test where something else would get the click: a panel over it, or nothing, where
 its middle is cut away. `Hover` moves the pointer onto one, and fails as `Click` does.
-`Type` types into a text field, clicking it first where it is not edited, and `Editing` answers
-which one is. `KeyboardMouse` is the rest of what a keyboard and mouse do, `Gamepads` what gamepads do,
-`Focused` what has focus, and `Interactions` what each update's game was told. `Drag` and
-`DragOnto` press an element and move the pointer, and the drag is on until `Drop`;
-`SetFocused` takes the window's focus away; and `CursorShape` answers the cursor's shape:
+`Type` types into a text field, clicking it first where it is not edited, which places the caret at
+its middle, or behind a text that ends before, and `Editing` answers which one is. `KeyboardMouse`
+is the rest of what a keyboard and mouse do, `Gamepads` what gamepads do, `Focused` what has focus,
+and `Interactions` what each update's game was told. `Drag` and `DragOnto` press an element and move
+the pointer, and the drag is on until `Drop`; `SetFocused` takes the window's focus away; and
+`CursorShape` answers the cursor's shape:
 
 ```go
 func TestStartIsClicked(t *testing.T) {

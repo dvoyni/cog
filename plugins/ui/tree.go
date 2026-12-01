@@ -167,7 +167,8 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 // from a left press on it, or the gamepad's OK where it has focus, until Enter or OK, which
 // InteractionSubmit tells of, Escape or cancel, a press elsewhere, or focus moving. The keyboard
 // moves the caret, selects and removes by character, word and line as the system's own fields have
-// it, arrows being mirrored in a paragraph that reads right to left. One that cannot be edited is
+// it, arrows being mirrored in a paragraph that reads right to left. The left button places the caret,
+// and selects by a drag, with Shift, and by two and three clicks. One that cannot be edited is
 // State(VisualStateFlagDisabled, 0).
 func (t Tree[ID]) TextField(id ID, params TextParams) Element[ID] {
 	return t.declarer.elements.TextField(id, textFieldVisual{}, textFieldVisual{}.ReplaceText(params, params.Text))

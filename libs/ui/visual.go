@@ -100,6 +100,12 @@ type TextFieldVisual[M, D, T, P any] interface {
 	// left out, as the text of params lies in a content box of size, and whether the paragraph it
 	// is of reads right to left.
 	FindLine(measurer M, params P, size m.Vec2, offset int) (from, to int, isRightToLeft bool)
+	// FindPlaceAt answers where a press at point of a content box of size puts the caret in the text
+	// of params: the place nearest across on the line that point is on, or is nearest, and the
+	// line's end where point is past that. FindCharacterUnder answers where the character that point
+	// is inside starts, or the nearest of that line.
+	FindPlaceAt(measurer M, params P, size, point m.Vec2) int
+	FindCharacterUnder(measurer M, params P, size, point m.Vec2) int
 	// FindCaretRect answers where a caret stands before the character at offset, or at the
 	// text's end, a rectangle of no width, as high as its line, and where the text lies, which
 	// may reach past the content box. An offset inside a character stands for that character's

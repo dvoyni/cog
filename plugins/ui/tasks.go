@@ -45,7 +45,14 @@ func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, 
 	if event.Pressed {
 		kind = engine.InputEventPress
 	}
-	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button, IsMadeUp: event.MadeUp}
+	collected := inputEvent{
+		Kind:        kind,
+		Window:      event.Window,
+		Position:    m.Vec2(event.Position),
+		Button:      button,
+		IsMadeUp:    event.MadeUp,
+		IsShiftHeld: event.Modifiers&input.ModifierShift != 0,
+	}
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 

@@ -18,6 +18,8 @@ type textFieldEdit[I, W comparable] struct {
 	isCaretAtEnd bool
 	// scroll is how far the text was moved to the left as it was last laid out, in units.
 	scroll float32
+	// drag is the left button's press on the field.
+	drag textDrag
 	// activeTime is when the caret was last made to show, as the Interface counts time.
 	activeTime time.Duration
 }

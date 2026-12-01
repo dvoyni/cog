@@ -62,7 +62,7 @@ func TestTheKeyboardMovesTheCaretAndSelects(t *testing.T) {
 		do    func()
 		want  string
 	}{
-		{"clicked", func() {}, fmt.Sprint(len(text), "-", len(text))},
+		{"end", func() { h.tap(input.KeyEnd) }, fmt.Sprint(len(text), "-", len(text))},
 		{"home", func() { h.tap(input.KeyHome) }, "0-0"},
 		{"right", func() { h.tap(input.KeyRight) }, "1-1"},
 		{"a word right", func() { h.tapWith(input.KeyRight, wordKey) }, fmt.Sprint(wordEnd, "-", wordEnd)},
@@ -99,6 +99,7 @@ func TestTheKeyboardMovesTheCaretAndSelects(t *testing.T) {
 func TestTheKeyboardDeletesByWord(t *testing.T) {
 	h := newFieldHarness(t, nil, ui.TextParams{Text: "one two three"}, nil)
 	h.Click(fieldID)
+	h.tap(input.KeyEnd)
 	h.Step()
 	h.tapWith(input.KeyBackspace, wordKey)
 	h.stepAndExpect("one two ", "edit")

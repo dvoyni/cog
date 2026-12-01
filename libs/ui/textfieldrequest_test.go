@@ -222,6 +222,33 @@ func TestASelectionHandedBackIsAsItWas(t *testing.T) {
 	}
 }
 
+// The left button, still held, selects no further.
+func TestWhatTheGameAsksEndsADrag(t *testing.T) {
+	for name, test := range map[string]struct {
+		request  func(tree *tree)
+		told     []string
+		caret    int
+		otherEnd int
+	}{
+		"selected": {func(tree *tree) { tree.SetSelection(1, 1, 2) }, nil, 2, 1},
+		"inserted": {func(tree *tree) { tree.InsertText(1, "xyzw") }, []string{"edit 1 xyzwf"}, 4, 4},
+		"started again": {func(tree *tree) {
+			tree.StopEditing()
+			tree.StartEditing(1)
+		}, []string{"end 1", "start 1"}, 6, 6},
+	} {
+		typist := newFieldTypist(t, "abcdef")
+		typist.press(ui.ButtonLeft, 0, 5)
+		typist.moveTo(50, 5)
+		typist.expectStep("start 1")
+		typist.expectSelection(name+" before", 5, 0, 5)
+		typist.ask(test.request)
+		typist.moveTo(30, 5)
+		typist.expectStep(test.told...)
+		typist.expectSelection(name, test.caret, min(test.caret, test.otherEnd), max(test.caret, test.otherEnd))
+	}
+}
+
 // A game that changes the text says in the same update where the caret goes in it.
 func TestASelectionIsOfTheTextDeclaredWithIt(t *testing.T) {
 	typist := newEditingTypist(t, "ab")
@@ -317,7 +344,7 @@ func TestTheGameInsertsWhereTheCaretOfAFieldEditedEarlierIs(t *testing.T) {
 	typist.ask(func(tree *tree) { tree.InsertText(1, "r") })
 	typist.expectStep("edit 1 prq")
 	// Edited again, it starts at the end.
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.ask(func(tree *tree) { tree.StartEditing(1) })
 	typist.expectStep("start 1")
 	typist.expectCaret(3, 30)
 }
@@ -405,11 +432,11 @@ func TestAFieldDisabledKeepsItsCaret(t *testing.T) {
 func TestChangesOfAnUpdateAreMadeToTheOneBeforeAcrossEditings(t *testing.T) {
 	typist := newFieldTypist(t, "a")
 	typist.ask(func(tree *tree) { tree.InsertText(1, "b") })
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.press(ui.ButtonLeft, 95, 5)
 	typist.typeText("c")
 	typist.tapKeys(keyEnter)
 	typist.release(ui.ButtonLeft, 50, 35)
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.press(ui.ButtonLeft, 95, 5)
 	typist.typeText("d")
 	typist.expectStep("edit 1 ab", "start 1", "edit 1 abc", "submit 1", "end 1", "start 1", "edit 1 abcd")
 	// An update later it starts from what is declared.

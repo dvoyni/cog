@@ -3,8 +3,6 @@ package ui_test
 import (
 	"testing"
 	"unicode"
-
-	"github.com/dvoyni/cog/libs/ui"
 )
 
 // newSetUpTypist answers a typist editing a field with ID 1 of text, set up by set, at (0, 0), 100
@@ -13,7 +11,7 @@ func newSetUpTypist(t *testing.T, text string, set func(field element) element) 
 	typist := newTypist(t, map[gameID]string{1: text}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{set(declareField(tree, 1, texts[1]))}
 	})
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.expectStep("start 1")
 	return typist
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
 )
 
 // newMaskedTypist answers a typist editing a field masked by mask, with ID 1, of text at (0, 0), 100
@@ -100,6 +101,23 @@ func TestTheSelectionOfAMaskedFieldIsOfWhatItShows(t *testing.T) {
 		if want := (m.Rect{X: 10, Width: 30, Height: 20}); len(edit.SelectionBoxes) != 1 || edit.SelectionBoxes[0] != want {
 			t.Errorf("masked by %q the selection lies at %+v, want %+v", mask, edit.SelectionBoxes, want)
 		}
+	}
+}
+
+// A press places the caret in what is shown, whose one word two clicks take.
+func TestThePointerSelectsInAMaskedField(t *testing.T) {
+	for _, mask := range []rune{'•', '*'} {
+		typist := newMaskedTypist(t, "é ab", mask)
+		typist.press(ui.ButtonLeft, 22, 5)
+		typist.expectStep()
+		typist.expectSelection("pressed", 3, 3, 3)
+		typist.moveTo(8, 5)
+		typist.expectStep()
+		typist.expectSelection("dragged", 2, 2, 3)
+		typist.release(ui.ButtonLeft, 8, 5)
+		typist.clickTimes(2, 22, 5)
+		typist.expectStep("click 1", "in 1", "click 1")
+		typist.expectSelection("pressed twice", 5, 0, 5)
 	}
 }
 
