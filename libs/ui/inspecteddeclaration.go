@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -27,6 +28,10 @@ type InspectedDeclaration[I comparable, T any] struct {
 	TextVisualType  string
 	TextParamsType  string
 	TextStateParams []VisualStateFlags
+	// Mask, MaxLength and AllowRunes are whether and as what those were set.
+	Mask       m.Maybe[rune]
+	MaxLength  m.Maybe[int]
+	AllowRunes bool
 	// CaretVisualType and CaretParamsType are those of what Caret set, and SelectionVisualType and
 	// SelectionParamsType of what Selection did, empty where they were not called.
 	CaretVisualType     string
@@ -201,6 +206,9 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 	if field := declared.textField; field != nil {
 		declaration.TextVisualType, declaration.TextParamsType = field.text.findTypeNames()
 		declaration.TextStateParams = field.text.findParamsStates()
+		declaration.Mask = field.mask
+		declaration.MaxLength = field.maxLength
+		declaration.AllowRunes = field.allowsRune != nil
 		if field.caret != nil {
 			declaration.CaretVisualType, declaration.CaretParamsType = field.caret.findTypeNames()
 		}
@@ -225,6 +233,11 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	for _, states := range declaration.TextStateParams {
 		calls.add("TextStateParams", states.describe())
 	}
+	if mask, ok := declaration.Mask.Get(); ok {
+		calls.add("Mask", strconv.QuoteRune(mask))
+	}
+	calls.addValue("MaxLength", declaration.MaxLength)
+	calls.addFlag("AllowRunes", declaration.AllowRunes)
 	calls.addVisual("Caret", declaration.CaretVisualType, declaration.CaretParamsType)
 	calls.addValue("CaretWidth", declaration.CaretWidth)
 	calls.addVisual("Selection", declaration.SelectionVisualType, declaration.SelectionParamsType)

@@ -174,6 +174,12 @@ func TestWhatIsDeclaredOutsideTheEventIsRefusedAndReportedOnce(t *testing.T) {
 		{"a scroll position once layout has begun", true, func(tree tree) { tree.ScrollTo(1, m.Vec2{}) }},
 		{"an element to show before the event", false, func(tree tree) { tree.ScrollIntoView(1) }},
 		{"an element to show once layout has begun", true, func(tree tree) { tree.ScrollIntoView(1) }},
+		{"editing started before the event", false, func(tree tree) { tree.StartEditing(1) }},
+		{"editing started once layout has begun", true, func(tree tree) { tree.StartEditing(1) }},
+		{"editing stopped before the event", false, func(tree tree) { tree.StopEditing() }},
+		{"a selection before the event", false, func(tree tree) { tree.SetSelection(1, 0, 0) }},
+		{"text inserted before the event", false, func(tree tree) { tree.InsertText(1, "x") }},
+		{"a character deleted before the event", false, func(tree tree) { tree.DeleteBackward(1) }},
 	} {
 		t.Run(outside.name, func(t *testing.T) {
 			h := newHarness(t, makeStrayDeclarer(outside.isAfter, outside.declare))

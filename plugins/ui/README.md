@@ -13,8 +13,8 @@ Status: being built. Images, nine-slices, colour panels, labels and a game's own
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
 the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
-adjusted by gamepad, dialogs keep it inside, text fields of one line are typed into and submitted,
-and a drawn frame is inspected. The rest of text fields, several lines, masks and limits, are
+adjusted by gamepad, dialogs keep it inside, text fields of one line are typed into, limited, hidden,
+driven by the game and submitted, and a drawn frame is inspected. Text fields of several lines are
 [designed](docs/design.md), not yet built.
 
 ## Features
@@ -69,8 +69,9 @@ and a drawn frame is inspected. The rest of text fields, several lines, masks an
   game's, and tells of each change in the update it is typed in, with a blinking caret, and of
   Enter or OK submitting it. The keyboard moves the caret and selects as the system's own fields
   have it, and the pointer by a press, a drag, Shift and two or three clicks, in text that reads
-  right to left too. Focus a click gave it goes back once its editing
-  ends, and typing neither navigates nor plays on the keyboard gamepad.
+  right to left too. Focus a click gave it goes back once its editing ends, and typing neither
+  navigates nor plays on the keyboard gamepad. A field hides a password, is limited in its length and
+  its characters, and is driven by a game's own on-screen keyboard.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -94,7 +95,9 @@ and a drawn frame is inspected. The rest of text fields, several lines, masks an
 - **`Tree[ID]`** is the task parameter a task declares through: the constructors
   `NewElement`, `Overlay`, `Horizontal`, `Vertical`, `Grid`, `Spacer`, `Button`, `Visual`,
   `Image`, `Image9Sliced`, `Image9SliceTiled`, `ColorPanel`, `Label` and `TextField`; `Add`,
-  `SetCamera`, `Focus`, `ClearFocus`, `ScrollTo`, `ScrollIntoView` and `Measure`.
+  `SetCamera`, `Focus`, `ClearFocus`, `ScrollTo`, `ScrollIntoView` and `Measure`; and
+  `StartEditing`, `StopEditing`, `SetSelection`, `InsertText` and `DeleteBackward`, which drive a
+  text field.
 - **`Element[ID]`** is libs/ui's reference to an element, with its setters,
   **`Alignment`**, **`Layout`** and **`CursorShape`** what those of the names take, and
   **`WithFloating`** what hangs one element on another.

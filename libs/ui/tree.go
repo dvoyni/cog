@@ -62,6 +62,12 @@ type Tree[I comparable, M, D, T any] struct {
 	// selectionBoxes are where what is selected lies in the text fields settled as edited since
 	// the last LayOut, in units, one field's after another's.
 	selectionBoxes []m.Rect
+	// textMasks are how the masked texts of the text fields show, kept from one LayOut to the next that
+	// comes across them, or a Measure before it, so that one that stays as it is is not made again.
+	textMasks []*textMask
+	// textFieldRequests are what was asked of text fields since the last Reset, until an Interface
+	// takes it.
+	textFieldRequests []textFieldRequest[I]
 	// visualStores hold the elements' visuals with their params, a
 	// *visualStore for each type of params, so that none is boxed. There are as
 	// few as there are types, so one is found by trying each.
@@ -224,9 +230,10 @@ func (tree *Tree[I, M, D, T]) Button(id I, children ...Element[I, M, D, T]) Elem
 // The text draws in the content box, over what Element.Visual sets, which is the field's
 // background, and is cut to the field where it is larger. It gives the field its height, and
 // no width. Element.TextStateParams gives it params for a state, and Element.Caret and
-// Element.Selection a caret and a selection of the caller's own. What is inside the field is drawn over all of them, as a label that shows
-// while the text is empty is, which goes with IgnoreHitTest. One that cannot be edited is
-// State(VisualStateFlagDisabled, 0). A nil visual panics.
+// Element.Selection a caret and a selection of the caller's own. Element.Mask hides the text, and
+// Element.MaxLength and Element.AllowRunes limit what is typed into it. What is inside the field is
+// drawn over all of them, as a label that shows while the text is empty is, which goes with
+// IgnoreHitTest. One that cannot be edited is State(VisualStateFlagDisabled, 0). A nil visual panics.
 func (tree *Tree[I, M, D, T]) TextField[P any](id I, visual TextFieldVisual[M, D, T, P], params P) Element[I, M, D, T] {
 	if visual == nil {
 		panic("ui: TextField was given no visual")
@@ -261,7 +268,7 @@ func (tree *Tree[I, M, D, T]) Add(layer int32, roots ...Element[I, M, D, T]) {
 
 // Reset takes every element back for the tree to be declared anew, and lets go of
 // their IDs, visuals and params, of the scroll positions it was given and of what it was
-// asked to scroll. Every Element declared before it panics when used.
+// asked to scroll and of text fields. Every Element declared before it panics when used.
 func (tree *Tree[I, M, D, T]) Reset() {
 	tree.declarationNumber++
 	tree.declarationEnded = false
@@ -286,6 +293,7 @@ func (tree *Tree[I, M, D, T]) Reset() {
 	tree.scrollRequests = tree.scrollRequests[:0]
 	clear(tree.idsToShow)
 	tree.idsToShow = tree.idsToShow[:0]
+	tree.clearTextFieldRequests()
 	tree.clearDrawn()
 }
 
@@ -369,6 +377,10 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
 	// to sort again.
 	if !slices.IsSortedFunc(tree.drawnElements, compareDrawOrders) {
 		slices.SortFunc(tree.drawnElements, compareDrawOrders)
+	}
+	tree.textMasks = slices.DeleteFunc(tree.textMasks, func(mask *textMask) bool { return !mask.isUsed })
+	for _, mask := range tree.textMasks {
+		mask.isUsed = false
 	}
 }
 
@@ -611,6 +623,59 @@ func (tree *Tree[I, M, D, T]) ScrollPosition(id I) (position, furthest m.Vec2, o
 	return area.describePosition(), m.Vec2{X: area.furthest[axisX], Y: area.furthest[axisY]}, true
 }
 
+// StartEditing asks for the text field with id to be edited, with the caret at the end of its
+// text, as the next ApplyInput begins, which tells of it by InteractionEditStart. The field may be
+// of another tree of the same interface: of one window where it is declared in several, the one
+// this tree is seen in if it is there. A field that is edited already is as it was, and one that is
+// not declared, is disabled or can have no focus is not edited. It moves no focus.
+//
+// What StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward ask is done in the
+// order it was asked in, the trees taken as they are drawn, once what moved focus as the trees were
+// laid out has been told of, and before any input.
+func (tree *Tree[I, M, D, T]) StartEditing(id I) {
+	tree.textFieldRequests = append(tree.textFieldRequests, textFieldRequest[I]{kind: textFieldRequestStartEditing, id: id})
+}
+
+// StopEditing asks for the editing of the text field edited in the window the tree is seen in to
+// end, as the next ApplyInput begins, which tells of it by InteractionEditEnd. Focus goes back as it
+// does when the player ends it.
+func (tree *Tree[I, M, D, T]) StopEditing() {
+	tree.textFieldRequests = append(tree.textFieldRequests, textFieldRequest[I]{kind: textFieldRequestStopEditing})
+}
+
+// SetSelection asks for the text field with id, found as StartEditing finds it, to have its text
+// selected between from and to, in bytes, with the caret at to, which may come before from, as
+// Interface.Selection answers them, or is there with nothing selected where they are equal. The player sees it once the tree is laid out. A
+// field not edited keeps it for InsertText and DeleteBackward. A place past the text's end stands
+// for that until the text reaches it, and one inside a character for its start. One below zero
+// panics.
+func (tree *Tree[I, M, D, T]) SetSelection(id I, from, to int) {
+	if from < 0 || to < 0 {
+		panic(fmt.Sprintf("ui: SetSelection was given %d and %d, and a text has no place below zero", from, to))
+	}
+	tree.textFieldRequests = append(tree.textFieldRequests, textFieldRequest[I]{
+		kind: textFieldRequestSetSelection, id: id, selection: textSelection{caret: to, otherEnd: from},
+	})
+}
+
+// InsertText asks for text to be inserted into the text field with id, found as StartEditing finds
+// it, at its caret, in place of what is selected, as if it were typed: control characters and line
+// breaks, and what Element.AllowRunes and Element.MaxLength do not allow, are left out. The next
+// ApplyInput does it, and tells of it by InteractionEdit. A field not edited has its caret where the
+// last editing or SetSelection left it, and one that neither ever was at the end of its text. One
+// that is disabled, or can have no focus, takes none.
+func (tree *Tree[I, M, D, T]) InsertText(id I, text string) {
+	tree.textFieldRequests = append(tree.textFieldRequests, textFieldRequest[I]{kind: textFieldRequestEdit, id: id, text: text})
+}
+
+// DeleteBackward asks for the character before the caret of the text field with id to be removed,
+// or what is selected in it, when and where InsertText would insert.
+func (tree *Tree[I, M, D, T]) DeleteBackward(id I) {
+	tree.textFieldRequests = append(tree.textFieldRequests, textFieldRequest[I]{
+		kind: textFieldRequestEdit, id: id, action: EditingActionDeleteBackward,
+	})
+}
+
 // AppendReports appends to reports the mistakes the last LayOut came across and carried past,
 // each once, and answers it: ErrScrollAreaWithoutID and ErrFocusKeeperWithoutID are those there
 // are.
@@ -632,6 +697,12 @@ func (tree *Tree[I, M, D, T]) clearDrawn() {
 	clear(tree.elementsByID)
 	tree.focusKeepers = tree.focusKeepers[:0]
 	tree.hasFocusKeeperWithoutID = false
+}
+
+// clearTextFieldRequests lets go of what was asked of text fields.
+func (tree *Tree[I, M, D, T]) clearTextFieldRequests() {
+	clear(tree.textFieldRequests)
+	tree.textFieldRequests = tree.textFieldRequests[:0]
 }
 
 // addDrawn adds declared to the elements LayOut reached, after those it reached
@@ -802,6 +873,20 @@ func (tree *Tree[I, M, D, T]) storeText[P any](
 	bound.fieldVisual = visual
 	bound.params = params
 	return bound
+}
+
+// findTextMask answers how the text of field shows masked by mask, adding it where there is none
+// yet, and has it kept past the end of the LayOut that runs, or that comes next.
+func (tree *Tree[I, M, D, T]) findTextMask(field fieldText[M, D, T], mask rune) *textMask {
+	text := field.findText()
+	index := slices.IndexFunc(tree.textMasks, func(found *textMask) bool { return found.mask == mask && found.text == text })
+	if index < 0 {
+		index = len(tree.textMasks)
+		tree.textMasks = append(tree.textMasks, newTextMask(text, mask, field.appendCharacterStarts(tree.measurer, text, nil)))
+	}
+	found := tree.textMasks[index]
+	found.isUsed = true
+	return found
 }
 
 // findVisualStore answers the store of the visuals with params of one type, adding it

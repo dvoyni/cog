@@ -76,15 +76,15 @@ func TestTheMouseSelects(t *testing.T) {
 		{"pressed", func() { h.pressFieldAt(place(2), 0) }, "2-2"},
 		{"dragged", func() { h.movePointerOverField(place(6), 0) }, "2-6"},
 		{"dragged on", func() { h.movePointerOverField(place(10), 0) }, "2-11"},
-		{"dragged off the field", func() { h.movePointerOverField(-200, 5) }, "0-2"},
-		{"released", func() { h.KeyboardMouse().ReleaseKey(h.window, input.KeyMouseLeft) }, "0-2"},
-		{"moved", func() { h.movePointerOverField(place(5), 0) }, "0-2"},
+		{"dragged off the field", func() { h.movePointerOverField(-200, 5) }, "2-0"},
+		{"released", func() { h.KeyboardMouse().ReleaseKey(h.window, input.KeyMouseLeft) }, "2-0"},
+		{"moved", func() { h.movePointerOverField(place(5), 0) }, "2-0"},
 		{"clicked", func() { h.clickFieldAt(place(5), 0) }, "5-5"},
 		{"clicked with Shift", func() {
 			h.KeyboardMouse().PressKey(h.window, input.KeyRightShift)
 			h.clickFieldAt(place(3), 0)
 			h.KeyboardMouse().ReleaseKey(h.window, input.KeyRightShift)
-		}, "3-5"},
+		}, "5-3"},
 		// A Shift whose key no window was told of is held too.
 		{"clicked with Shift elsewhere", func() {
 			h.KeyboardMouse().SetModifiers(input.ModifierShift)

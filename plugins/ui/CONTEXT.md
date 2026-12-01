@@ -220,6 +220,10 @@ _Avoid_: Cursor, which is the pointer's shape
 The stretch of a field's text that what is typed replaces.
 _Avoid_: Highlight
 
+**Mask**:
+The sign each character of a field's text shows as, where the text is hidden.
+_Avoid_: Password mode, obscured
+
 **Submit**:
 The player saying that a field's text is finished.
 _Avoid_: Commit, confirm

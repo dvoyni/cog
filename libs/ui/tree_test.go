@@ -29,7 +29,7 @@ func (measuring measurer) count(name, call string) {
 	}
 }
 
-// sizeCall is one size a visual was asked for, for one element's params.
+// sizeCall is one thing a visual was asked for, such as a size, for one element's params.
 type sizeCall struct {
 	name, call string
 }

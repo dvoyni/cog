@@ -46,6 +46,15 @@ func (textFieldVisual) FindPreviousCharacter(measurer Measurer, params TextParam
 	return layout.ClusterStart(max(findCluster(layout, offset-1), 0))
 }
 
+// AppendCharacterStarts goes by the text's grapheme clusters.
+func (textFieldVisual) AppendCharacterStarts(measurer Measurer, params TextParams, starts []int) []int {
+	layout := layOutCharacters(measurer, params)
+	for cluster := range layout.ClusterCount() {
+		starts = append(starts, layout.ClusterStart(cluster))
+	}
+	return starts
+}
+
 // FindNextWordStart goes by the words canvas marks, Unicode's.
 func (textFieldVisual) FindNextWordStart(measurer Measurer, params TextParams, offset int) int {
 	return findNextPlace(layOutCharacters(measurer, params), offset, canvas.TextLayout.IsWordStart)

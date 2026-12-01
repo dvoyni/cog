@@ -299,7 +299,7 @@ var settersWithoutACall = map[string]string{
 }
 
 // textFieldSetters are the setters of text fields alone.
-var textFieldSetters = map[string]bool{"CaretWidth": true}
+var textFieldSetters = map[string]bool{"CaretWidth": true, "Mask": true, "MaxLength": true, "AllowRunes": true}
 
 // Every setter there is, called by reflection so that a new one joins the test by
 // itself, is written down: each as its call, but for settersWithoutACall.
@@ -340,7 +340,7 @@ func TestEverySetterIsInspected(t *testing.T) {
 }
 
 // makeSetterArgument answers an argument of a type for a setter: a number, an element of tree, one
-// of them for a variadic setter, or the zero value of any other type.
+// of them for a variadic setter, a function not to be called, or the zero value of any other type.
 func makeSetterArgument(tree *tree, argumentType reflect.Type) reflect.Value {
 	if argumentType == reflect.TypeFor[element]() {
 		return reflect.ValueOf(tree.NewElement())
@@ -349,8 +349,13 @@ func makeSetterArgument(tree *tree, argumentType reflect.Type) reflect.Value {
 	switch argumentType.Kind() {
 	case reflect.Float32:
 		argument.SetFloat(0.5)
-	case reflect.Int, reflect.Int32:
+	case reflect.Int:
 		argument.SetInt(1)
+	case reflect.Int32:
+		// It may be a rune, of which not every one shows.
+		argument.SetInt('1')
+	case reflect.Func:
+		argument.Set(reflect.MakeFunc(argumentType, nil))
 	case reflect.Uint8, reflect.Uint32:
 		argument.SetUint(1)
 	case reflect.Slice:

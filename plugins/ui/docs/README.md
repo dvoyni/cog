@@ -1020,12 +1020,58 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   selects all. What is typed takes the place of what is selected, and Backspace and Delete remove
   that, or a character, or with Ctrl or Option a word. A key held does it again as the system repeats
   it. The game's own shortcuts by Ctrl, Cmd or the Windows key type nothing.
-  `Interactions.Selection(id)` answers what is selected, in bytes of the text last told:
+  `Interactions.Selection(id)` answers what is selected, in bytes of the text last told, `to` being
+  where the caret is, which is before `from` where the player selects backwards:
 
   ```go
   func (s *ChatState) findSelected(interactions ui.Interactions[GameID]) string {
   	from, to, _ := interactions.Selection(chatID)
-  	return s.Text[from:to]
+  	return s.Text[min(from, to):max(from, to)]
+  }
+  ```
+
+- **Passwords and limits.** `Mask` shows each character as one rune, as `MaxLength` counts them, a
+  letter with its accents being one, and `AllowRunes` says which the field takes. What it does not
+  take is left out before the game is told, whoever types it. The game holds the text as it is, and
+  `Edit` tells it so. Words and line breaks are hidden with the rest, so a jump by a word goes to the
+  text's end. `AllowRunes`' function is called while input is applied, so it reads nothing that may
+  change meanwhile.
+
+  ```go
+  func declareLogin(tree ui.Tree[GameID], login *Login) {
+  	password := tree.TextField(passwordID, ui.TextParams{Text: login.Password}).Width(200)
+  	if !login.ShowsPassword {
+  		password.Mask('•')
+  	}
+  	pin := tree.TextField(pinID, ui.TextParams{Text: login.PIN}).Width(200).
+  		MaxLength(4).AllowRunes(unicode.IsDigit)
+  	tree.Add(layerMenu, tree.Vertical(password, pin))
+  }
+  ```
+
+- **The game drives a field** as the player does, through any tree: `StartEditing(id)` and
+  `StopEditing()`, `SetSelection(id, from, to)`, in bytes, with the caret at `to`, and, for an
+  on-screen keyboard of its own, `InsertText(id, text)` and `DeleteBackward(id)`. They are done in
+  the order they are called in, as the next update's input begins, whose interactions tell of them;
+  a selection is seen at once. The field is edited or not: one no longer edited has the caret where
+  it was left, so a click on a key of the game's, which ends the editing, types there, and one never
+  edited types at the end of its text.
+
+  ```go
+  // declareKeys declares an on-screen keyboard that types into the field with fieldID.
+  func declareKeys(tree ui.Tree[GameID], interactions ui.Interactions[GameID], fieldID GameID) {
+  	keys := tree.Horizontal()
+  	for index, letter := range "abc" {
+  		id := firstKeyID + GameID(index)
+  		keys.Children(tree.Button(id, tree.Label(ui.TextParams{Text: string(letter)})))
+  		if interactions.Clicked(id) {
+  			tree.InsertText(fieldID, string(letter))
+  		}
+  	}
+  	if interactions.Clicked(backspaceID) {
+  		tree.DeleteBackward(fieldID)
+  	}
+  	tree.Add(layerMenu, keys.Children(tree.Button(backspaceID, tree.Label(ui.TextParams{Text: "<"}))))
   }
   ```
 

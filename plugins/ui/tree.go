@@ -27,9 +27,9 @@ import (
 // for one job at a time, so a task scheduled twice in an update orders its jobs. It is
 // valid only while the task's job runs.
 //
-// Roots are added, the camera set, and focus and scroll areas moved from DeclareEvent's Ready
-// until ui lays out, and at any other time refused and reported once for the tree, as
-// ReportKindDeclaredOutsideEvent. Measure works in any job.
+// Roots are added, the camera set, focus and scroll areas moved and text fields driven from
+// DeclareEvent's Ready until ui lays out, and at any other time refused and reported once for the
+// tree, as ReportKindDeclaredOutsideEvent. Measure works in any job.
 type Tree[ID comparable] struct {
 	declaring kernel.Read[*declaringState[ID]]
 	manager   kernel.Read[*platform.WindowManager]
@@ -157,6 +157,12 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 // that colour. A placeholder is a child label with IgnoreHitTest, declared while the text is
 // empty.
 //
+// Element.Mask has each character show as one rune, as a password's, Element.MaxLength limits how
+// many there are, and Element.AllowRunes says which, both before InteractionEdit tells of a change.
+// Where the game changes the text the caret keeps its place, and is at the text's end while that is
+// shorter. StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward drive a field from
+// the game, as from an on-screen keyboard of its own.
+//
 // A field can have focus, and is edited apart from that, as libs/ui's Interface.ApplyInput says:
 // from a left press on it, or the gamepad's OK where it has focus, until Enter or OK, which
 // InteractionSubmit tells of, Escape or cancel, a press elsewhere, or focus moving. The keyboard
@@ -260,6 +266,69 @@ func (t Tree[ID]) ScrollTo(id ID, position m.Vec2) {
 func (t Tree[ID]) ScrollIntoView(id ID) {
 	if t.checkDeclaring() {
 		t.declarer.elements.ScrollIntoView(id)
+	}
+}
+
+// StartEditing has the text field with id edited from the next update's input on, with the caret at
+// the end of its text, as Interactions then tells by InteractionEditStart. The field may be
+// declared in any tree: where it is in several windows, it is the one in the window this tree is
+// seen in, if it is there. One that is edited already is as it was. One that the update does not
+// declare, that is disabled, or whose window has not opened yet is not edited: call it again, as
+// while Interactions.Editing answers none. One of a tree drawn into a texture never is. It moves no
+// focus, which Focus called beside it does.
+//
+// StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward are done in the order they
+// are called in, trees in the order they are drawn, before anything the player does in the next
+// update.
+func (t Tree[ID]) StartEditing(id ID) {
+	if t.checkDeclaring() {
+		t.declarer.elements.StartEditing(id)
+	}
+}
+
+// StopEditing ends the editing of the text field edited in the window the tree is seen in, the main
+// one without SetCamera, before the next update's input, as Interactions then tells by
+// InteractionEditEnd. Focus a click gave the field goes back, as when the player ends it.
+func (t Tree[ID]) StopEditing() {
+	if t.checkDeclaring() {
+		t.declarer.elements.StopEditing()
+	}
+}
+
+// SetSelection selects in the text of the text field with id, found as StartEditing finds it, from
+// from to to, in bytes of the text it is declared with, with the caret at to, which may come before
+// from, as Interactions.Selection answers them. Where they are equal, the caret is there with nothing
+// selected. The player sees it in this
+// update's layout, and Interactions answers it in the next. A field not edited keeps it for
+// InsertText and DeleteBackward, until it is edited or no longer declared. A place past the text's
+// end stands for that until the text reaches it, and one inside a character for its start. One below
+// zero panics.
+func (t Tree[ID]) SetSelection(id ID, from, to int) {
+	if t.checkDeclaring() {
+		t.declarer.elements.SetSelection(id, from, to)
+	}
+}
+
+// InsertText inserts text into the text field with id, found as StartEditing finds it, at its caret,
+// in place of what is selected, as if the player typed it: what a field takes none of, as a control
+// character or a line break, and what Element.AllowRunes and Element.MaxLength do not allow are left
+// out. The next update's Interactions tell of it by InteractionEdit, as of a change of the player's,
+// and the game declares the field with the new text.
+//
+// The field may be edited or not. One edited earlier has its caret where that was left, and one
+// never edited at the end of its text, unless SetSelection put it elsewhere. One that is disabled
+// takes nothing, and neither does one of a tree drawn into a texture.
+func (t Tree[ID]) InsertText(id ID, text string) {
+	if t.checkDeclaring() {
+		t.declarer.elements.InsertText(id, text)
+	}
+}
+
+// DeleteBackward removes the character before the caret of the text field with id, or what is
+// selected in it, when, where and as InsertText inserts.
+func (t Tree[ID]) DeleteBackward(id ID) {
+	if t.checkDeclaring() {
+		t.declarer.elements.DeleteBackward(id)
 	}
 }
 
