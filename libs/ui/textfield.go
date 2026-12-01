@@ -11,6 +11,8 @@ type textField[M, D, T any] struct {
 	caret      elementVisual[M, D, T]
 	selection  elementVisual[M, D, T]
 	caretWidth m.Maybe[float32]
+	// submitsOnEnter is whether SubmitOnEnter was called.
+	submitsOnEnter bool
 	// mask is what Mask set, maxLength what MaxLength did and allowsRune what AllowRunes did, nil
 	// where it was not called.
 	mask       m.Maybe[rune]

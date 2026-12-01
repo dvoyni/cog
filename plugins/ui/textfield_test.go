@@ -467,8 +467,11 @@ func TestTheCaretBlinksByConfig(t *testing.T) {
 	}
 }
 
-func TestAConfigOfACaretThatCannotBePanics(t *testing.T) {
-	expectConfigPanics(t, map[string]ui.Config{"a time below zero": {CaretBlinkTime: -1}})
+func TestAConfigOfTextFieldsThatCannotBePanics(t *testing.T) {
+	expectConfigPanics(t, map[string]ui.Config{
+		"a blink below zero":  {CaretBlinkTime: -1},
+		"a scroll below zero": {TextDragScrollTime: -1},
+	})
 }
 
 // What is not drawn is edited all the same.

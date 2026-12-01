@@ -74,6 +74,9 @@ type Config struct {
 	CaretBlinkTime time.Duration
 	// SteadyCaret has the caret show all the time, which otherwise blinks.
 	SteadyCaret bool
+	// TextDragScrollTime is how long the text of a field, selected in by a drag, takes to be moved
+	// as far as the pointer is past the field's side, zero meaning 200 ms. Below zero it panics.
+	TextDragScrollTime time.Duration
 }
 
 // Plugin is ui: on each metronome.UpdateEvent it applies what the player did to the
@@ -120,7 +123,9 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed.state.SetFocusRepeatInterval(uiConfig.FocusRepeatInterval)
 	installed.state.SetCaretBlinkTime(uiConfig.CaretBlinkTime)
 	installed.state.SetSteadyCaret(uiConfig.SteadyCaret)
+	installed.state.SetTextDragScrollTime(uiConfig.TextDragScrollTime)
 	installed.state.SetWordJumpToStart(runtime.GOOS == operatingSystemWindows)
+	installed.state.SetLineMoveToTextEnd(runtime.GOOS == operatingSystemMacOS)
 	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},

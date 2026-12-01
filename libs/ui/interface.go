@@ -18,6 +18,7 @@ const (
 	defaultScrollStep          float32 = 60
 	defaultScrollGlide                 = 100 * time.Millisecond
 	defaultScrollCoast                 = 500 * time.Millisecond
+	defaultTextDragScrollTime          = 200 * time.Millisecond
 	defaultCaretBlinkTime              = 530 * time.Millisecond
 )
 
@@ -80,12 +81,15 @@ type Interface[I, W comparable, M, D, T any] struct {
 	heldKeys               []heldKey
 	pressedKey             int32
 	pressedKeyTypesNothing bool
-	// caretBlinkTime and hasSteadyCaret are what the setters were given, zero for the
-	// defaults.
-	caretBlinkTime time.Duration
-	hasSteadyCaret bool
-	// jumpsToWordStart is what SetWordJumpToStart was given.
+	// caretBlinkTime, hasSteadyCaret and textDragScrollTime are what the setters were given, zero
+	// for the defaults.
+	caretBlinkTime     time.Duration
+	hasSteadyCaret     bool
+	textDragScrollTime time.Duration
+	// jumpsToWordStart is what SetWordJumpToStart was given, and movesToTextEnd what
+	// SetLineMoveToTextEnd was.
 	jumpsToWordStart bool
+	movesToTextEnd   bool
 }
 
 // SetDragThreshold sets how far the pointer moves from where a button was pressed, in the
@@ -178,11 +182,26 @@ func (state *Interface[I, W, M, D, T]) SetSteadyCaret(hasSteadyCaret bool) {
 	state.hasSteadyCaret = hasSteadyCaret
 }
 
+// SetTextDragScrollTime sets how long the text of a field, selected in by a drag, takes to be moved as
+// far as the pointer is past the field's side. Zero is 200 ms. A time below zero panics.
+func (state *Interface[I, W, M, D, T]) SetTextDragScrollTime(duration time.Duration) {
+	if duration < 0 {
+		panic(fmt.Sprintf("ui: a drag cannot scroll text in %v", duration))
+	}
+	state.textDragScrollTime = duration
+}
+
 // SetWordJumpToStart has a move or a deletion forward by a word in a text field go to where the
 // next word starts, with true, as Windows has it, and otherwise to where a word ends. One backward
 // goes to where a word starts.
 func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool) {
 	state.jumpsToWordStart = jumpsToWordStart
+}
+
+// SetLineMoveToTextEnd has a move up from the first line in a text field go to the text's start, with
+// true, and one down from the last line to its end, as macOS has it, and otherwise nowhere.
+func (state *Interface[I, W, M, D, T]) SetLineMoveToTextEnd(movesToTextEnd bool) {
+	state.movesToTextEnd = movesToTextEnd
 }
 
 // ApplyInput applies input, all that happened since the last call, to trees, those last
@@ -238,7 +257,9 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // dismisses nothing; a press anywhere else in its window; focus moving in its window; or the field
 // being disabled or no longer in the trees. A made-up release ends no editing. What is typed
 // goes in at the caret, or in place of what is selected, but for control characters and line
-// breaks, and for what a key that does anything else in the field types. Each change is told of
+// breaks, and for what a key that does anything else in the field types. EditingActionEnter breaks the
+// line of a field that is Element.Multiline, where Element.SubmitOnEnter does not say otherwise, and
+// NavigationPress then ends the editing of it alone. Each change is told of
 // with the new text, the first of an update a change of the text the trees show, and each after it
 // of the one before. A press of NavigationPress or of a key that ends the editing does nothing more
 // until it is released, and a key held as the editing starts neither types nor edits until it is. A
@@ -247,7 +268,8 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 //
 // The left button pressed in a text field selects from there up to where the pointer is moved, for
 // as long as the field holds it and no key moves the caret or changes the text. Past a side of the
-// field it selects on by the time that passes. The second press of a double click selects a word, and
+// field it selects on by the time that passes, as SetTextDragScrollTime says: to the left and the right,
+// or in a field that is Element.Multiline up and down. The second press of a double click selects a word, and
 // each press soon after the line, a drag then going on by words or lines, and with
 // InputEvent.IsShiftHeld a press extends what is selected in a field that is edited. A field's release
 // is a click all the same.
@@ -452,8 +474,10 @@ func (state *Interface[I, W, M, D, T]) SettleFocus(
 // SettleFocus have settled the states of these, in VisualStateFlagEditing with what is inside
 // them, and finds how each shows its text, its selection and its caret, which are measured with
 // measurer. Text that does not fit in the field is moved just far enough from where it was to show
-// the caret, and lies as a label's does once the field is edited no more. The caret blinks as
-// SetCaretBlinkTime says, solid from the moment the player types or moves it.
+// the caret, and lies as a label's does once the field is edited no more. One that is
+// Element.Multiline is scrolled as far as that takes, at once, where the player has typed or moved the
+// caret since, by the ScrollPositions its tree was laid out by, which the Interface is then to keep.
+// The caret blinks as SetCaretBlinkTime says, solid from the moment the player types or moves it.
 func (state *Interface[I, W, M, D, T]) SettleTextFields(trees PlacedTrees[I, W, M, D, T], measurer M) {
 	blinkTime := cmp.Or(state.caretBlinkTime, defaultCaretBlinkTime)
 	for index := range state.edits {
@@ -470,7 +494,8 @@ func (state *Interface[I, W, M, D, T]) SettleTextFields(trees PlacedTrees[I, W, 
 		if placed.TakesPointer {
 			unitsPerPoint = placed.findUnitsPerPoint(axisX)
 		}
-		declared.settleEdit(measurer, selection, edit.scroll, unitsPerPoint, isCaretShown)
+		isCaretMoved := edit.isCaretMoved || selection.caret != edit.shownCaret
+		declared.settleEdit(measurer, selection, edit.scroll, unitsPerPoint, isCaretShown, isCaretMoved)
 	}
 }
 
@@ -1200,6 +1225,9 @@ func (state *Interface[I, W, M, D, T]) pressFocused(
 		return interactions
 	}
 	if focusedID, _ := focus.findID(); state.isEdited(focus.window, focusedID) {
+		if !state.isSubmittedByEnter(trees, focus.window, false) {
+			return state.endEditing(trees, focus.window, interactions)
+		}
 		return state.submit(trees, focus.window, interactions)
 	}
 	// One pressed again was released unseen.
@@ -1419,7 +1447,7 @@ func (state *Interface[I, W, M, D, T]) startEditing(
 	edit.isCaretAtEnd = false
 	edit.selection = makeCaretSelection(len(edit.text))
 	edit.drag = textDrag{}
-	edit.activeTime = state.time
+	edit.showCaret(state.time)
 	state.edits = append(state.edits, edit)
 	for index := range state.heldKeys {
 		state.heldKeys[index].isUsedUp = true
@@ -1466,7 +1494,7 @@ func (state *Interface[I, W, M, D, T]) meetTextFieldRequest(
 		edit.selection = request.selection
 		edit.drag = textDrag{}
 		edit.isCaretAtEnd = false
-		edit.activeTime = state.time
+		edit.showCaret(state.time)
 		return interactions
 	}
 	if declared.isDisabled() {
@@ -1513,6 +1541,16 @@ func (state *Interface[I, W, M, D, T]) cancelEditing(
 	return state.endEditing(trees, window, interactions)
 }
 
+// isSubmittedByEnter is whether EditingActionEnter, with Shift held or not, submits the text field
+// edited in window, which there is, and does not break its line.
+func (state *Interface[I, W, M, D, T]) isSubmittedByEnter(
+	trees PlacedTrees[I, W, M, D, T], window W, isShiftHeld bool,
+) bool {
+	_, declared := trees.findTextField(window, state.findEdit(window).id)
+	field := declared.textField
+	return !field.text.isMultiline() || field.submitsOnEnter && !isShiftHeld
+}
+
 // submit ends the editing of window's text field, which there is, as one whose text is
 // finished, and appends the interactions.
 func (state *Interface[I, W, M, D, T]) submit(
@@ -1545,6 +1583,13 @@ func (state *Interface[I, W, M, D, T]) pressKey(
 	}
 	switch action := event.EditingAction; {
 	case action == EditingActionEnter:
+		if !state.isSubmittedByEnter(trees, event.Window, event.IsShiftHeld) {
+			return state.editText(trees, state.findEdit(event.Window), EditingActionNone, "\n", measurer, interactions)
+		}
+		if event.IsRepeat {
+			// The press broke the line, Shift being held then.
+			return interactions
+		}
 		held.isUsedUp = true
 		return state.submit(trees, event.Window, interactions)
 	case action == EditingActionCancel:
@@ -1598,7 +1643,7 @@ func (state *Interface[I, W, M, D, T]) moveCaret(trees PlacedTrees[I, W, M, D, T
 	edited := state.makeEditedText(trees, edit, measurer)
 	edit.selection = edited.move(edited.findSelection(edit.selection), event.EditingAction, event.IsShiftHeld)
 	edit.drag = textDrag{}
-	edit.activeTime = state.time
+	edit.showCaret(state.time)
 }
 
 // editText changes the text of edit's field, which trees have, by a deletion, which action is, or
@@ -1609,7 +1654,7 @@ func (state *Interface[I, W, M, D, T]) editText(
 	measurer M, interactions []Interaction[I],
 ) []Interaction[I] {
 	edited := state.makeEditedText(trees, edit, measurer)
-	edit.activeTime = state.time
+	edit.showCaret(state.time)
 	selection, isChanged := edited.change(edit.selection, action, inserted)
 	if !isChanged {
 		return interactions
@@ -1630,15 +1675,13 @@ func (state *Interface[I, W, M, D, T]) selectByPress(
 	measurer M,
 ) {
 	edited := state.makeEditedText(trees, edit, measurer)
-	point := hit.target.findTextPoint(hit.position)
-	point.X += edit.scroll
-	reached := edited.findSelectionAt(point, clickCount)
+	reached := edited.findSelectionAt(hit.target.findTextPoint(hit.position, edit.scroll), clickCount)
 	edit.drag = textDrag{pressed: reached, clickCount: clickCount}
 	if extends {
 		edit.drag.pressed = makeCaretSelection(edited.findCharacter(edit.selection.otherEnd))
 	}
 	edit.selection = edit.drag.pressed.extendTo(reached)
-	edit.activeTime = state.time
+	edit.showCaret(state.time)
 }
 
 // selectByDrag has held, where it is the left button's and that of a text field being edited, select
@@ -1656,13 +1699,19 @@ func (state *Interface[I, W, M, D, T]) selectByDrag(
 	}
 	edit.drag.hasMoved = true
 	edited := state.makeEditedText(trees, edit, measurer)
-	point := declared.findTextPoint(placed.PointsToUnits.TransformPoint(pointerPoint))
-	point = edit.drag.reach(point, edited.size.X, edit.scroll, timePassed)
+	point := declared.findTextPoint(placed.PointsToUnits.TransformPoint(pointerPoint), edit.scroll)
+	shown := declared.findShownText(edit.scroll)
+	scrollTime := cmp.Or(state.textDragScrollTime, defaultTextDragScrollTime)
+	if declared.textField.text.isMultiline() {
+		point.Y = edit.drag.reach(point.Y, shown.Y, shown.Height, timePassed, scrollTime)
+	} else {
+		point.X = edit.drag.reach(point.X, shown.X, shown.Width, timePassed, scrollTime)
+	}
 	reached := edited.findSelectionAt(point, edit.drag.clickCount)
 	selection := edit.drag.pressed.cutTo(edited.text).extendTo(reached)
 	if selection != edit.selection {
 		edit.selection = selection
-		edit.activeTime = state.time
+		edit.showCaret(state.time)
 	}
 }
 
@@ -1676,8 +1725,9 @@ func (state *Interface[I, W, M, D, T]) makeEditedText(
 		measurer:         measurer,
 		field:            declared.textField,
 		states:           declared.visualStates,
-		size:             declared.findTextRoom(),
+		size:             declared.findTextRoom(measurer),
 		jumpsToWordStart: state.jumpsToWordStart,
+		movesToTextEnd:   state.movesToTextEnd,
 	}
 }
 

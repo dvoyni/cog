@@ -204,6 +204,10 @@ _Avoid_: Step, nudge
 An element that shows a string the game holds and lets the player edit it.
 _Avoid_: Text box, input box, text area
 
+**Multi-line field**:
+A text field whose text wraps and can be broken into lines by the player, and which grows with them and then scrolls.
+_Avoid_: Text area, memo
+
 **Character**:
 What a player takes as one sign of a field's text, such as a letter with its accents.
 _Avoid_: Cluster, grapheme, rune

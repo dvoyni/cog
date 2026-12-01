@@ -21,6 +21,9 @@ type editedText[M, D, T any] struct {
 	// jumpsToWordStart is whether going forward by a word goes to where the next one starts,
 	// and not to where one ends.
 	jumpsToWordStart bool
+	// movesToTextEnd is whether going up from the first line goes to the text's start, and down
+	// from the last to its end.
+	movesToTextEnd bool
 }
 
 // findCharacter answers where the character that offset is in or before starts, the text's length
@@ -35,7 +38,9 @@ func (edited *editedText[M, D, T]) findCharacter(offset int) int {
 // findSelection answers selection, which may reach past the text's end or into a character, as it
 // is in the text.
 func (edited *editedText[M, D, T]) findSelection(selection textSelection) textSelection {
-	return textSelection{caret: edited.findCharacter(selection.caret), otherEnd: edited.findCharacter(selection.otherEnd)}
+	selection.caret = edited.findCharacter(selection.caret)
+	selection.otherEnd = edited.findCharacter(selection.otherEnd)
+	return selection
 }
 
 // findSelectionAt answers what a press at point of the field's content box, with its text not
@@ -63,6 +68,8 @@ func (edited *editedText[M, D, T]) move(selection textSelection, action EditingA
 	switch {
 	case action == EditingActionSelectAll:
 		return textSelection{caret: len(edited.text)}
+	case action == EditingActionMoveUp || action == EditingActionMoveDown:
+		return edited.moveByLine(selection, action == EditingActionMoveDown, selects)
 	case selects:
 		return textSelection{caret: edited.findDestination(action, selection.caret), otherEnd: selection.otherEnd}
 	case selection.caret == selection.otherEnd || !isByCharacter:
@@ -71,6 +78,39 @@ func (edited *editedText[M, D, T]) move(selection textSelection, action EditingA
 		return makeCaretSelection(selection.to())
 	}
 	return makeCaretSelection(selection.from())
+}
+
+// moveByLine is move for a move to the line below, or above.
+func (edited *editedText[M, D, T]) moveByLine(selection textSelection, isDown, selects bool) textSelection {
+	caret, text := edited.findCaretRect(selection.caret)
+	point := m.Vec2{X: selection.lineMoveX.Or(caret.X), Y: caret.Y - caret.Height/2}
+	if isDown {
+		point.Y = caret.Y + caret.Height*3/2
+	}
+	destination := selection.caret
+	switch {
+	case point.Y > text.Y && point.Y < text.Y+text.Height:
+		destination = edited.findPlaceOnLine(point)
+	case edited.movesToTextEnd && isDown:
+		destination = len(edited.text)
+	case edited.movesToTextEnd:
+		destination = 0
+	}
+	moved := textSelection{caret: destination, otherEnd: selection.otherEnd, lineMoveX: m.Some(point.X)}
+	if !selects {
+		moved.otherEnd = destination
+	}
+	return moved
+}
+
+// findPlaceOnLine answers the place nearest across to point on the line point is on, which the one
+// behind the last character of a line that wraps with no space is not.
+func (edited *editedText[M, D, T]) findPlaceOnLine(point m.Vec2) int {
+	place := edited.field.text.findPlaceAt(edited.measurer, edited.states, edited.text, edited.size, point)
+	if caret, _ := edited.findCaretRect(place); caret.Y > point.Y {
+		return edited.findCharacterBeside(place, false)
+	}
+	return place
 }
 
 // change has the text be changed, with selection in it, by a deletion, which action is, or with
@@ -100,7 +140,7 @@ func (edited *editedText[M, D, T]) change(
 // findInsertable answers what of inserted the field takes in place of selection.
 func (edited *editedText[M, D, T]) findInsertable(selection textSelection, inserted string) string {
 	inserted = strings.Map(func(character rune) rune {
-		if !isTypable(character) || edited.field.allowsRune != nil && !edited.field.allowsRune(character) {
+		if !edited.canHold(character) || edited.field.allowsRune != nil && !edited.field.allowsRune(character) {
 			return -1
 		}
 		return character
@@ -191,7 +231,18 @@ func (edited *editedText[M, D, T]) findLine(offset int) (from, to int, isRightTo
 	return edited.field.text.findLine(edited.measurer, edited.states, edited.text, edited.size, offset)
 }
 
-// isTypable is whether a field takes character: any but a control character or a line break.
+// findCaretRect answers where a caret stands at offset, and where the text lies.
+func (edited *editedText[M, D, T]) findCaretRect(offset int) (caret, text m.Rect) {
+	return edited.field.text.findCaretRect(edited.measurer, edited.states, edited.text, edited.size, offset)
+}
+
+// canHold is whether character may be inserted in the text: one that can be typed, or a line break
+// where the field is multi-line.
+func (edited *editedText[M, D, T]) canHold(character rune) bool {
+	return isTypable(character) || character == '\n' && edited.field.text.isMultiline()
+}
+
+// isTypable is whether character can be typed: any but a control character or a line break.
 func isTypable(character rune) bool {
 	return utf8.ValidRune(character) && !unicode.In(character, unicode.Cc, unicode.Zl, unicode.Zp)
 }

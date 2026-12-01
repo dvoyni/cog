@@ -36,6 +36,8 @@ const (
 	keyWordDelete
 	keyLineBackspace
 	keyShortcut
+	keyUp
+	keyDown
 )
 
 // editingActions is what the stand-in keyboard's keys do in a field.
@@ -60,6 +62,8 @@ var editingActions = map[int32]ui.EditingAction{
 	keyWordDelete:    ui.EditingActionDeleteWordForward,
 	keyLineBackspace: ui.EditingActionDeleteToLineStart,
 	keyShortcut:      ui.EditingActionShortcut,
+	keyUp:            ui.EditingActionMoveUp,
+	keyDown:          ui.EditingActionMoveDown,
 }
 
 // editingKinds are the kinds of interactions a typist lists, by what they are called.
@@ -140,6 +144,8 @@ type typist struct {
 	texts   map[gameID]string
 	declare func(tree *tree, texts map[gameID]string) []element
 	trees   []placedTree
+	// positions are used again by each layout.
+	positions scrollPositions
 }
 
 // newTypist answers a typist of the screen declare declares, laid out.
@@ -182,10 +188,14 @@ func (typist *typist) step(requests ...focusRequest) []string {
 func (typist *typist) layOut(requests ...focusRequest) {
 	tree := newTree()
 	tree.Add(0, typist.declare(tree, typist.texts)...)
+	typist.state.ReadScrollPositions(&typist.positions)
+	tree.SetScrollPositions(&typist.positions)
 	typist.trees = []placedTree{placeTree(tree)}
+	placedTrees(typist.trees).SettleScrollPositions(&typist.positions)
 	typist.state.SettleVisualStates(typist.trees, nil)
 	typist.settleFocus(requests, typist.trees...)
 	typist.state.SettleTextFields(typist.trees, measurer{})
+	typist.state.KeepScrollPositions(&typist.positions)
 }
 
 // expectStep runs an update and fails the test unless it told of want.
@@ -1456,6 +1466,8 @@ func TestWhatATextFieldCannotTakePanics(t *testing.T) {
 	expectPanic(t, "ui: a text field cannot be limited to -1 characters", func() { field.MaxLength(-1) })
 	expectPanic(t, "ui: AllowRunes was given no function", func() { field.AllowRunes(nil) })
 	other := tree.NewElement()
+	expectPanic(t, "ui: Multiline was called on an element that is no text field", func() { other.Multiline() })
+	expectPanic(t, "ui: SubmitOnEnter was called on an element that is no text field", func() { other.SubmitOnEnter() })
 	expectPanic(t, "ui: Mask was called on an element that is no text field", func() { other.Mask('*') })
 	expectPanic(t, "ui: MaxLength was called on an element that is no text field", func() { other.MaxLength(1) })
 	expectPanic(t, "ui: AllowRunes was called on an element that is no text field", func() { other.AllowRunes(unicode.IsDigit) })

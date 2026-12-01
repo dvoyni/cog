@@ -659,8 +659,9 @@ func (tree *Tree[I, M, D, T]) SetSelection(id I, from, to int) {
 }
 
 // InsertText asks for text to be inserted into the text field with id, found as StartEditing finds
-// it, at its caret, in place of what is selected, as if it were typed: control characters and line
-// breaks, and what Element.AllowRunes and Element.MaxLength do not allow, are left out. The next
+// it, at its caret, in place of what is selected, as if it were typed: control characters, line
+// breaks but for newlines in a field that is Multiline, and what Element.AllowRunes and
+// Element.MaxLength do not allow, are left out. The next
 // ApplyInput does it, and tells of it by InteractionEdit. A field not edited has its caret where the
 // last editing or SetSelection left it, and one that neither ever was at the end of its text. One
 // that is disabled, or can have no focus, takes none.

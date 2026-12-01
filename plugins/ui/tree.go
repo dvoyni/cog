@@ -142,7 +142,8 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 }
 
 // TextField declares an element with id that shows params' Text and lets the player edit it, one
-// line of it, where it has no line breaks of its own. The game holds the text: Interactions tells
+// line of it, where it has no line breaks of its own, unless it is Element.Multiline. The game holds
+// the text: Interactions tells
 // of each change by InteractionEdit, with the new text, and the game declares the field with it in
 // the same update. A game that does not sees typing do nothing. Of two changes told in two
 // updates before the game has answered the first, only the second is kept, so it answers as
@@ -170,8 +171,11 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 // it, arrows being mirrored in a paragraph that reads right to left. The left button places the caret,
 // and selects by a drag, with Shift, and by two and three clicks. One that cannot be edited is
 // State(VisualStateFlagDisabled, 0).
+//
+// Element.Multiline has the text wrap, the field grow with its lines, up to its maximum height, and
+// then scroll, and Enter break a line, unless Element.SubmitOnEnter has Shift+Enter do it.
 func (t Tree[ID]) TextField(id ID, params TextParams) Element[ID] {
-	return t.declarer.elements.TextField(id, textFieldVisual{}, textFieldVisual{}.ReplaceText(params, params.Text))
+	return t.declarer.elements.TextField(id, textFieldVisual{}, textFieldVisual{}.ReplaceText(params, params.Text, false))
 }
 
 // Add adds roots on layer, a canvas layer, from which Element.Layer counts. Each is
@@ -310,10 +314,10 @@ func (t Tree[ID]) SetSelection(id ID, from, to int) {
 }
 
 // InsertText inserts text into the text field with id, found as StartEditing finds it, at its caret,
-// in place of what is selected, as if the player typed it: what a field takes none of, as a control
-// character or a line break, and what Element.AllowRunes and Element.MaxLength do not allow are left
-// out. The next update's Interactions tell of it by InteractionEdit, as of a change of the player's,
-// and the game declares the field with the new text.
+// in place of what is selected, as if the player typed it: control characters, line breaks but for
+// newlines in a field that is Multiline, and what Element.AllowRunes and Element.MaxLength do not
+// allow are left out. The next update's Interactions tell of it by InteractionEdit, as of a change of
+// the player's, and the game declares the field with the new text.
 //
 // The field may be edited or not. One edited earlier has its caret where that was left, and one
 // never edited at the end of its text, unless SetSelection put it elsewhere. One that is disabled

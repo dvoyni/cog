@@ -127,6 +127,23 @@ func (element Element[I, M, D, T]) TextStateParams[P any](state VisualStateFlags
 	return element
 }
 
+// Multiline has a text field's text wrap at the width of its content box, as high as its lines are,
+// and has the field be a scroll area along the Y axis, as ScrollY has it: with MaxHeight it is as
+// tall as its lines up to that, and then scrolls, and with ScrollbarY shows where it is. The text
+// lies at the top of the content box, and is moved to show the caret as the player moves it or types.
+// EditingActionEnter breaks the line. An element that is no text field panics.
+func (element Element[I, M, D, T]) Multiline() Element[I, M, D, T] {
+	element.requireCurrent().requireTextField("Multiline").text.setMultiline()
+	return element.ScrollY()
+}
+
+// SubmitOnEnter has EditingActionEnter submit a text field that is Multiline, as it does any other,
+// and break its line with Shift held alone. An element that is no text field panics.
+func (element Element[I, M, D, T]) SubmitOnEnter() Element[I, M, D, T] {
+	element.requireCurrent().requireTextField("SubmitOnEnter").submitsOnEnter = true
+	return element
+}
+
 // Mask has a text field show each character of its text as mask, as a password is, a line break
 // being one too. The text it is declared with, InteractionEdit's and every place in either are the
 // caller's still. Words are gone through as they show. A rune that cannot be typed into a field, as
@@ -141,7 +158,7 @@ func (element Element[I, M, D, T]) Mask(mask rune) Element[I, M, D, T] {
 }
 
 // MaxLength has a text field take no more than characterCount characters, as the player sees them,
-// a letter with its accents being one: what is typed or inserted past that is left out, before it is
+// a letter with its accents being one, and a line break: what is typed or inserted past that is left out, before it is
 // told of. A text declared longer stays so, and takes nothing more until it is shorter. A count below
 // zero and an element that is no text field panic.
 func (element Element[I, M, D, T]) MaxLength(characterCount int) Element[I, M, D, T] {
@@ -154,7 +171,7 @@ func (element Element[I, M, D, T]) MaxLength(characterCount int) Element[I, M, D
 }
 
 // AllowRunes has a text field leave out what allows answers false of, of what is typed or inserted,
-// before it is told of. The text it is declared with is as it is. allows is called while input is
+// the line breaks of one that is Multiline included, before it is told of. The text it is declared with is as it is. allows is called while input is
 // applied, in the update after, so it reads nothing that may change meanwhile. A nil allows and an
 // element that is no text field panic.
 //

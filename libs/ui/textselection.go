@@ -1,10 +1,15 @@
 package ui
 
+import "github.com/dvoyni/cog/libs/m"
+
 // textSelection is where the caret is in a text, in bytes, and otherEnd the other end of what is
 // selected, which is there too while nothing is.
 type textSelection struct {
 	caret    int
 	otherEnd int
+	// lineMoveX is how far from the left of the field's content box the first of several moves by a
+	// line started, which the next goes by, absent where the last move was no such one.
+	lineMoveX m.Maybe[float32]
 }
 
 // makeCaretSelection answers the selection of nothing with the caret at offset.
