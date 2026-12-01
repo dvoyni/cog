@@ -1178,9 +1178,13 @@ func TestTheScrollbarsOfARandomTreeLieInTheirAreas(t *testing.T) {
 				t.Errorf("the track of %v lies at %v across axis %d, its area at %v", area.ID, trackAcross, axis, areaAcross)
 			}
 			id, _ := area.ID.Get()
-			moved, furthest := random.findScroll(int(id), axis)
+			moved, furthest := random.findExactScroll(int(id), axis)
 			want := trackContent.start + (trackContent.length()-thumbBox.length())*moved/furthest
-			if math.Abs(thumbBox.start-want) > 1+tolerance {
+			if !random.floatingPoint {
+				// It is drawn on the nearest pixel.
+				tolerance += 0.5
+			}
+			if math.Abs(thumbBox.start-want) > tolerance {
 				t.Errorf("the thumb of %v starts at %v along axis %d, want %v", area.ID, thumbBox.start, axis, want)
 			}
 		}

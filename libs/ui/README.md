@@ -110,10 +110,10 @@ and [libs/m](../m).
 - **Checked calls.** An element given a second parent, or used once its
   declaration has ended or its tree was reset, panics, as does a setter given NaN
   or an infinite length.
-- **Zero allocations** to apply input to, declare, lay out and draw an unchanged screen,
-  which the tests assert.
+- **Zero allocations** to apply input to, declare, lay out and draw an unchanged screen, whatever
+  the player does on it but type, which the tests assert.
 
-The rest of [the design](../../plugins/ui/docs/design.md) is not built.
+Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
 
 ## Shape
 

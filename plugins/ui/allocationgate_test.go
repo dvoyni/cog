@@ -168,9 +168,9 @@ func declareGateMaskedField(tree tree) element {
 		Mask('•').MaxLength(10).AllowRunes(unicode.IsLetter)
 }
 
-// The caret blinks with each update, the game drives the field and so does the player, who moves the
-// caret and selects, by the keyboard and by the mouse, and a key that moves the caret is mapped to the
-// keyboard gamepad's cancel and bound straight to it, and presses neither.
+// The game drives the field and so does the player, who moves the caret and selects, by the keyboard
+// and by the mouse, and a key that moves the caret is mapped to the keyboard gamepad's cancel and bound
+// straight to it, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
@@ -187,7 +187,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	bind := func(keys ui.WriteFocusKeys) {
 		keys.SetKeys(ui.NavigationDismiss, input.KeyHome, input.KeyGamepadCancel)
 	}
-	h.Spawn(nil, nil, &ui.Config{CaretBlinkTime: time.Second / 60},
+	h.Spawn(nil, nil, nil,
 		makeFocusKeysPlugin(&bind),
 		testPlugin{name: "mapping", init: func(configurator *kernel.Configurator) {
 			joinReacting(configurator, configurator.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad], state kernel.Read[*input.State]) kernel.NoResult {
@@ -279,6 +279,33 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a field being edited allocated %v times, want none", allocations)
+	}
+}
+
+// Nothing is done in the field, so the caret shows in every second frame.
+func TestABlinkingCaretAllocatesNothingOnceWarm(t *testing.T) {
+	h := uitest.NewHarness[gameID](t)
+	h.RecordNothing()
+	shownCount := 0
+	h.Spawn(nil, nil, &ui.Config{CaretBlinkTime: time.Second / 60}, makeDeclaringPlugin(func(tree tree) {
+		tree.Add(0, tree.TextField(gateFieldID, ui.TextParams{Text: "text"}).Width(60).
+			Caret(countingVisual{}, &shownCount))
+	}))
+	h.OpenWindow(windowSize)
+	h.Step()
+	h.Click(gateFieldID)
+	for range gateWarmStepCount {
+		h.Step()
+	}
+	shownCount = 0
+
+	allocations := testing.AllocsPerRun(gateMeasuredStepCount, h.Step)
+
+	if want := (gateMeasuredStepCount + 1) / 2; shownCount != want && shownCount != want+1 {
+		t.Errorf("the caret showed in %d frames of %d, want every second", shownCount, gateMeasuredStepCount+1)
+	}
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("a warm update and frame with a blinking caret allocated %v times, want none", allocations)
 	}
 }
 
