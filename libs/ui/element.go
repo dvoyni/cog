@@ -1120,9 +1120,10 @@ func (element Element[I, M, D, T]) ScrollY() Element[I, M, D, T] {
 // The drag begins once the pointer is further along one of them from where the button was
 // pressed than Interface.SetDragThreshold says. What holds the button then, the element itself
 // included, ends with InteractionCancel, and nothing else tells of the drag. What is Draggable
-// keeps the button it holds, and alone is dragged. Of elements of DragScroll inside each other,
-// the innermost whose content can still move that way is dragged, and no other till the
-// release: the axis the pointer moved further along is tried before the other.
+// keeps the button it holds, and alone is dragged, and a text field keeps it, and selects. Of
+// elements of DragScroll inside each other, the innermost whose content can still move that way is
+// dragged, and no other till the release: the axis the pointer moved further along is tried before
+// the other.
 //
 // Released as it moves, the content coasts: it slows down to a stop over the time
 // Interface.SetScrollCoast says, and stops at once at an end. Any button pressed on it meanwhile

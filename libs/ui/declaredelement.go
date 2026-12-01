@@ -2296,6 +2296,22 @@ func (declared *declaredElement[I, M, D, T]) findTextRoom(measurer M) m.Vec2 {
 	return size
 }
 
+// findShownText answers what of the text of declared, a text field laid out, shows in its content box,
+// in units from the top left of the room of its text, which is moved to the left by scroll.
+func (declared *declaredElement[I, M, D, T]) findShownText(scroll float32) m.Rect {
+	shown := declared.tree.scaleToUnits(declared.contentBox())
+	text := declared.tree.scaleToUnits(declared.scrolledContentBox())
+	return m.Rect{X: shown.X - text.X + scroll, Y: shown.Y - text.Y, Width: shown.Width, Height: shown.Height}
+}
+
+// findTextPoint answers where position, in the units of the screen, lies from the top left of the room
+// of the text of declared, a text field laid out, which is moved to the left by scroll.
+func (declared *declaredElement[I, M, D, T]) findTextPoint(position m.Vec2, scroll float32) m.Vec2 {
+	point := position.Sub(declared.tree.scaleToUnits(declared.scrolledContentBox()).Min())
+	point.X += scroll
+	return point
+}
+
 // settleEdit finds how declared, a text field laid out and in its states, shows that it is edited
 // with selection in its text, which has been moved by scroll: where that does not wrap and is wider
 // than the field, moved on just far enough to show the caret. One that wraps is scrolled as far as

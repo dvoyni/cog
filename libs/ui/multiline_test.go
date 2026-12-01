@@ -103,6 +103,18 @@ func TestAMultilineFieldIsAsHighAsItsLinesUpToItsMaximumAndThenScrolls(t *testin
 	}
 }
 
+// The columns of a wrapping vertical are broken by heights with nothing wrapped.
+func TestAMultilineFieldBreaksColumnsByItsHeightWithNothingWrapped(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(
+		declareMultiline(tree, 1, "aaaa bbbb cccc"),
+		declareBox(tree, 2, 30, 20),
+	).Wrap().Height(40))
+	update(newInstantState(), tree)
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 20})
+	expectRect(t, tree, 2, m.Rect{Y: 20, Width: 30, Height: 20})
+}
+
 func TestAMultilineFieldGivesUpRoomAndAFieldOfALineDoesNot(t *testing.T) {
 	tree := newTree()
 	tree.Add(0, tree.Vertical(declareMultiline(tree, 1, makeLines(5)), declareField(tree, 2, "a")).Height(50))
@@ -140,8 +152,9 @@ func TestATextWrapsInAMultilineFieldWhateverParamsItsStatesHave(t *testing.T) {
 			t.Errorf("the text was drawn with %+v", params)
 		}
 		// In its state it has three lines, in the room of two.
-		if _, ok := note.params.(fieldParams); ok && note.element.ContentClip != m.Some(m.Rect{Width: 100, Height: 40}) {
-			t.Errorf("the text was cut to %+v", note.element.ContentClip)
+		_, isText := note.params.(fieldParams)
+		if element := note.element; isText && (element.ContentClip != m.Some(m.Rect{Width: 100, Height: 40}) || element.ContentBox.Height != 60) {
+			t.Errorf("the text was drawn in %v, cut to %+v", element.ContentBox, element.ContentClip)
 		}
 	}
 	if edit, _ := typist.findEdit(1); edit.CaretBox.Y != 40 || edit.IsCaretShown {
@@ -382,6 +395,24 @@ func TestMovesByLineGoThroughLinesThatWrapWithNoSpace(t *testing.T) {
 	}
 }
 
+// Its end is no place of a line that wraps with no space.
+func TestAMoveByLineGoesNoFurtherThanTheLastCharacterOfALineThatWrapsWithNoSpace(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaaaaaaaa\n"+strings.Repeat("x", 25), 1000, nil)
+	typist.tapKeys(keyTextStart, keyEnd)
+	typist.expectStep()
+	typist.expectSelection("at the end of a full line", 10, 10, 10)
+	for _, move := range []struct {
+		key  int32
+		want int
+	}{
+		{keyDown, 20}, {keyDown, 30}, {keyDown, 36}, {keyUp, 30}, {keyUp, 20}, {keyUp, 10},
+	} {
+		typist.tapKey(move.key)
+		typist.expectStep()
+		typist.expectSelection("moved by a line", move.want, move.want, move.want)
+	}
+}
+
 func TestHomeAndEndGoByTheLinesAsTheyWrap(t *testing.T) {
 	typist := newMultilineTypist(t, "aaaa bbbb cccc dddd", 1000, nil)
 	typist.expectCaretBox("at the end", 19, 90, 20)
@@ -550,5 +581,112 @@ func TestAMultilineFieldIsInspectedAsOne(t *testing.T) {
 	tree := newTree()
 	if text := inspectAlone(t, tree, declareField(tree, 1, "")).String(); strings.Contains(text, "Multiline") || strings.Contains(text, "SubmitOnEnter") {
 		t.Errorf("a field of a line is inspected as\n%s", text)
+	}
+}
+
+func TestAPressPlacesTheCaretOnTheLineItIsOn(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc\ndddddddddddddddd", 50, nil)
+	typist.expectScroll(30, 30)
+	typist.press(ui.ButtonLeft, 21, 15)
+	typist.expectStep()
+	typist.expectSelection("pressed on the third line", 17, 17, 17)
+	typist.expectScroll(30, 30)
+	typist.release(ui.ButtonLeft, 21, 15)
+	typist.expectStep("click 1")
+	// The second line shows in part, and then whole.
+	typist.press(ui.ButtonLeft, 99, 2)
+	typist.expectStep()
+	typist.expectSelection("pressed past the end of the second", 14, 14, 14)
+	typist.expectScroll(20, 30)
+}
+
+func TestClicksSelectAWordAndALineOfAMultilineField(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc dddddddddddddddd", 1000, nil)
+	typist.clickTimes(2, 61, 5)
+	typist.step()
+	typist.expectSelection("two clicks", 9, 5, 9)
+	typist.timePassed = time.Minute
+	typist.clickTimes(3, 61, 5)
+	typist.step()
+	typist.expectSelection("three clicks", 9, 0, 9)
+	typist.clickTimes(3, 61, 45)
+	typist.step()
+	typist.expectSelection("three clicks on a line that wraps with no space", 25, 15, 25)
+}
+
+func TestADragSelectsFromLineToLineOfAScrolledField(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 60, nil)
+	typist.expectScroll(40, 40)
+	typist.press(ui.ButtonLeft, 11, 50)
+	typist.expectStep()
+	typist.expectSelection("pressed", 9, 9, 9)
+	typist.moveTo(1, 30)
+	typist.expectStep()
+	typist.expectSelection("dragged a line up", 6, 6, 9)
+	typist.moveTo(300, 10)
+	typist.expectStep()
+	typist.expectSelection("dragged two lines up, past the side", 5, 5, 9)
+	typist.expectScroll(40, 40)
+}
+
+// Past the top or the bottom it selects on by the time that passes, at any rate of updates.
+func TestADragPastTheTopOrTheBottomOfAMultilineFieldScrollsIt(t *testing.T) {
+	text := strings.Repeat("\n", 19)
+	for _, scrollTime := range [...]time.Duration{0, 400 * time.Millisecond} {
+		for _, rate := range [...]int{10, 40} {
+			typist := newMultilineTypist(t, text, 60, nil)
+			typist.state.SetTextDragScrollTime(scrollTime)
+			linesASecond := 10
+			if scrollTime != 0 {
+				linesASecond = 5
+			}
+			typist.timePassed = time.Minute
+			typist.tapKey(keyTextStart)
+			typist.expectStep()
+			typist.timePassed = time.Second / time.Duration(rate)
+			typist.press(ui.ButtonLeft, 5, 5)
+			typist.moveTo(5, 100)
+			typist.step()
+			for range rate {
+				typist.step()
+			}
+			// 40 units, two lines, past the bottom, it starts at the fourth line.
+			edit, _ := typist.findEdit(1)
+			if want := 3 + linesASecond; edit.CaretOffset < want-1 || edit.CaretOffset > want+1 || edit.SelectionFrom != 0 {
+				t.Errorf("at %d updates a second, the caret is on line %d a second later, selected from %d", rate, edit.CaretOffset, edit.SelectionFrom)
+			}
+			if !edit.IsCaretShown || edit.CaretBox.Y != 40 {
+				t.Errorf("at %d updates a second, the caret is at %v, want it at the bottom", rate, edit.CaretBox)
+			}
+			for range 4 * rate {
+				typist.step()
+			}
+			typist.expectSelection("to the end", len(text), 0, len(text))
+			typist.moveTo(5, -40)
+			for range 5 * rate {
+				typist.step()
+			}
+			typist.expectSelection("to the start", 0, 0, 0)
+			typist.expectScroll(0, 340)
+			// Inside it stands where the pointer is.
+			typist.moveTo(5, 50)
+			for range rate {
+				typist.step()
+			}
+			typist.expectSelection("inside", 2, 0, 2)
+		}
+	}
+	expectPanic(t, "ui: a drag cannot scroll", func() { newInstantState().SetTextDragScrollTime(-1) })
+}
+
+// Its text is not moved across, so past a side the drag stands at the line's end, however long.
+func TestADragPastTheSideOfAMultilineFieldStaysOnItsLine(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc", 1000, nil)
+	typist.timePassed = time.Second
+	typist.press(ui.ButtonLeft, 11, 5)
+	typist.moveTo(500, 5)
+	for range 3 {
+		typist.expectStep()
+		typist.expectSelection("past the side", 9, 1, 9)
 	}
 }

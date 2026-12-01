@@ -23,6 +23,17 @@ func (selection textSelection) from() int { return min(selection.caret, selectio
 // to is where what is selected ends.
 func (selection textSelection) to() int { return max(selection.caret, selection.otherEnd) }
 
+// extendTo answers the selection of what is selected and reached together, the caret being at its
+// start where reached is further only there.
+func (selection textSelection) extendTo(reached textSelection) textSelection {
+	from := min(reached.from(), selection.from())
+	to := max(reached.to(), selection.to())
+	if from < selection.from() && to == selection.to() {
+		return textSelection{caret: from, otherEnd: to}
+	}
+	return textSelection{caret: to, otherEnd: from}
+}
+
 // cutTo answers the selection as it is in text.
 func (selection textSelection) cutTo(text string) textSelection {
 	return textSelection{caret: min(selection.caret, len(text)), otherEnd: min(selection.otherEnd, len(text))}

@@ -177,6 +177,9 @@ func (fieldVisual) DefaultSize(measuring measurer, params fieldParams) m.Vec2 {
 
 func (fieldVisual) HeightForWidth(measuring measurer, params fieldParams, width float32) float32 {
 	measuring.count(params.name, "HeightForWidth")
+	if !params.isMultiline {
+		return lineHeight
+	}
 	return findFieldLine(params, width, len(params.text)).top + lineHeight
 }
 
@@ -243,20 +246,31 @@ func (fieldVisual) FindLine(_ measurer, params fieldParams, size m.Vec2, offset 
 	return from, to, params.isRightToLeft
 }
 
+// FindPlaceAt goes, but in a multi-line field, by the one line there is, whatever the breaks in it.
 func (fieldVisual) FindPlaceAt(_ measurer, params fieldParams, size, point m.Vec2) int {
-	caret, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
-	line := findFieldLine(params, size.X, 0)
-	for params.isMultiline && text.Y+line.top+lineHeight <= point.Y && line.to < len(params.text) {
-		line = findFieldLine(params, size.X, line.next)
+	line := findFieldLineAt(params, size, point)
+	distanceTo := func(place int) float32 {
+		left := findFieldPlace(params, size, line, place)
+		return max(left-point.X, point.X-left)
 	}
-	place := line.from
-	for offset := line.from; offset <= line.to; offset++ {
-		left := caret.X + findFieldLength(params, offset) - findFieldLength(params, line.from)
-		if isPlace := offset == len(params.text) || isCharacterStart(params.text, offset); isPlace && left <= point.X+characterWidth/2 {
-			place = offset
+	nearest := line.to
+	for place := line.from; place < line.to; place++ {
+		if isCharacterStart(params.text, place) && distanceTo(place) < distanceTo(nearest) {
+			nearest = place
 		}
 	}
-	return place
+	return nearest
+}
+
+func (fieldVisual) FindCharacterUnder(_ measurer, params fieldParams, size, point m.Vec2) int {
+	line := findFieldLineAt(params, size, point)
+	under := line.from
+	for next := line.from; next < line.to; next++ {
+		if isCharacterStart(params.text, next) && findFieldPlace(params, size, line, next) <= point.X {
+			under = next
+		}
+	}
+	return under
 }
 
 func (fieldVisual) AppendSelectionRects(_ measurer, params fieldParams, size m.Vec2, from, to int, rects []m.Rect) []m.Rect {
@@ -366,6 +380,27 @@ func findFieldLine(params fieldParams, width float32, offset int) fieldLine {
 		line.from = line.next
 		line.top += lineHeight
 	}
+}
+
+// findFieldLineAt answers the line point is on, or the nearest, of the text of params in a content box
+// of size, the one line there is unless the field is multi-line.
+func findFieldLineAt(params fieldParams, size, point m.Vec2) fieldLine {
+	if !params.isMultiline {
+		return fieldLine{to: len(params.text), next: len(params.text)}
+	}
+	_, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
+	line := findFieldLine(params, size.X, 0)
+	for text.Y+line.top+lineHeight <= point.Y && line.to < len(params.text) {
+		line = findFieldLine(params, size.X, line.next)
+	}
+	return line
+}
+
+// findFieldPlace answers how far from the left of a content box of size the place at offset lies on
+// line, its end included, of the text of params.
+func findFieldPlace(params fieldParams, size m.Vec2, line fieldLine, offset int) float32 {
+	caret, _ := fieldVisual{}.FindCaretRect(measurer{}, params, size, line.from)
+	return caret.X + findFieldLength(params, offset) - findFieldLength(params, line.from)
 }
 
 // findWordSide answers the first place in text after offset that is one, its length where none is.

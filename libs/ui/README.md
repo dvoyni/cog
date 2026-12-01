@@ -96,8 +96,9 @@ and [libs/m](../m).
   it, from a press or navigation's, until it is submitted, cancelled or left. Editing is apart
   from focus, a character is one as the player sees it, the line is moved to keep the caret in
   view, and the caret blinks. The caret is moved, and the text selected and removed, by character,
-  word and line, arrows being mirrored where a paragraph reads right to left. A multi-line field
-  wraps, has its lines broken, and grows up to a maximum height and then scrolls. A field's visual
+  word and line, arrows being mirrored where a paragraph reads right to left. The pointer places the
+  caret and selects, by a drag, with Shift, and by two and three clicks. A multi-line field wraps, has
+  its lines broken, and grows up to a maximum height and then scrolls. A field's visual
   answers what it is edited by.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
@@ -169,7 +170,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
   answers which is, `AppendEditedWindows` in which windows one is and `Selection` what is selected in
   one, **`EditingAction`** is what a key does in one, `SetWordJumpToStart` how a word is gone
-  through, `SetLineMoveToTextEnd` where a move past the last line goes, and `SetCaretBlinkTime` and
+  through, `SetLineMoveToTextEnd` where a move past the last line goes,
+  `SetTextDragScrollTime` how fast a drag past its side selects on, and `SetCaretBlinkTime` and
   `SetSteadyCaret` say how its caret blinks.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,

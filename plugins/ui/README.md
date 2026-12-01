@@ -14,8 +14,8 @@ are declared, laid out and drawn, with other params for a state, any element is 
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
 the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
 adjusted by gamepad, dialogs keep it inside, text fields of one line and of several are typed into
-and submitted, and a drawn frame is inspected. The rest of text fields, placing the caret and
-selecting by the pointer, masks and limits, are [designed](docs/design.md), not yet built.
+and submitted, and a drawn frame is inspected. The rest of text fields, masks and limits, are
+[designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -68,8 +68,9 @@ selecting by the pointer, masks and limits, are [designed](docs/design.md), not 
 - **Text fields.** A field shows a text the game holds as a label would, over a visual of the
   game's, and tells of each change in the update it is typed in, with a blinking caret, and of
   Enter or OK submitting it. The keyboard moves the caret and selects as the system's own fields
-  have it, in text that reads right to left too. A multi-line field wraps, grows with its lines up to
-  a height and then scrolls, with a scrollbar if it has one. Focus a click gave it goes back once its editing
+  have it, and the pointer by a press, a drag, Shift and two or three clicks, in text that reads
+  right to left too. A multi-line field wraps, grows with its lines up to a height and then scrolls,
+  with a scrollbar if it has one. Focus a click gave it goes back once its editing
   ends, and typing neither navigates nor plays on the keyboard gamepad.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
@@ -87,7 +88,8 @@ selecting by the pointer, masks and limits, are [designed](docs/design.md), not 
   **`Config`** is its part of the kernel's config: `TreeElements`,
   `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
   `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval`,
-  `StickThreshold`, `StickScrollSpeed`, `CaretBlinkTime` and `SteadyCaret`.
+  `StickThreshold`, `StickScrollSpeed`, `CaretBlinkTime`, `SteadyCaret` and
+  `TextDragScrollTime`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.

@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
@@ -262,5 +263,29 @@ func TestAMultilineFieldsParamsForAStateWrapWhateverTheySay(t *testing.T) {
 	})
 	if drawn := expectTexts(t, h.Harness, 1)[0]; drawn.WrapWidth == 0 || drawn.Markup || drawn.Tint != red {
 		t.Errorf("the text is drawn as %+v", drawn)
+	}
+}
+
+// A drag below the field selects on from line to line, the faster the shorter Config has its time.
+func TestADragBelowAMultilineFieldSelectsOnAsTimePasses(t *testing.T) {
+	selected := map[time.Duration]int{}
+	for _, scrollTime := range [...]time.Duration{0, 50 * time.Millisecond} {
+		h := newFieldHarness(t, &ui.Config{TextDragScrollTime: scrollTime}, ui.TextParams{Text: strings.Repeat("\n", 99)}, func(field element) element {
+			return field.Multiline().Height(60)
+		})
+		h.KeyboardMouse().MovePointer(h.window, platform.Point{X: 110, Y: 55})
+		h.KeyboardMouse().PressKey(h.window, input.KeyMouseLeft)
+		h.KeyboardMouse().MovePointer(h.window, platform.Point{X: 110, Y: 130})
+		for range 30 {
+			h.Step()
+		}
+		var to int
+		if _, err := fmt.Sscanf(h.findSelection(), "0-%d", &to); err != nil {
+			t.Errorf("selected is %s", h.selection)
+		}
+		selected[scrollTime] = to
+	}
+	if slow, fast := selected[0], selected[50*time.Millisecond]; slow < 4 || fast < 2*slow {
+		t.Errorf("%d lines are selected by default, and %d at four times the speed", slow, fast)
 	}
 }

@@ -158,8 +158,9 @@ func declareGateMultilineField(tree tree) element {
 		ScrollbarY(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5))
 }
 
-// The caret blinks with each update, and is moved and selects, the pointer moves, and a key is
-// pressed that is mapped to the keyboard gamepad and bound straight to an action, and presses neither.
+// The caret blinks with each update, and is moved and selects, by the keyboard and by the mouse, and
+// a key is pressed that is mapped to the keyboard gamepad and bound straight to an action, and presses
+// neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
@@ -202,8 +203,10 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	window := h.OpenWindow(windowSize)
 	h.Step()
 	h.Click(id)
-	x := float32(0)
 	lineKey := input.KeyUp
+	rect, _ := h.Rect(id)
+	inside := platform.Point{X: rect.X + 20, Y: rect.Y + 5}
+	past := platform.Point{X: rect.Max().X + 40, Y: inside.Y}
 	tap := func(keys ...input.Key) {
 		for _, key := range keys {
 			h.KeyboardMouse().PressKey(window, key)
@@ -213,8 +216,6 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		}
 	}
 	update := func() {
-		x = 100 - x
-		h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: 5})
 		tap(shortcutKey, input.KeyA)
 		lineKey = input.KeyUp + input.KeyDown - lineKey
 		for range 5 {
@@ -225,6 +226,17 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		tap(input.KeyLeftShift, wordKey, input.KeyLeft)
 		h.KeyboardMouse().PressKey(window, input.KeyF1)
 		h.KeyboardMouse().ReleaseKey(window, input.KeyF1)
+		// The right button makes the click after it a first one. The caret is placed, a word
+		// selected and, by Shift and a third click, dragged on past the side.
+		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+		h.KeyboardMouse().MovePointer(window, inside)
+		tap(input.KeyMouseRight)
+		tap(input.KeyMouseLeft)
+		tap(input.KeyMouseLeft)
+		h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyLeftShift)
+		h.KeyboardMouse().MovePointer(window, past)
 		h.Step()
 	}
 	for range gateWarmStepCount {

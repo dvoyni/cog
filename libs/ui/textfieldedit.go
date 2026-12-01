@@ -18,6 +18,8 @@ type textFieldEdit[I, W comparable] struct {
 	// whether the player moved it, or typed at it, in this update.
 	shownCaret   int
 	isCaretMoved bool
+	// drag is the left button's press on the field.
+	drag textDrag
 	// activeTime is when the caret was last made to show, as the Interface counts time.
 	activeTime time.Duration
 }
@@ -45,8 +47,9 @@ func (edit *textFieldEdit[I, W]) showCaret(time time.Duration) {
 }
 
 // replace puts inserted in place of the edit's text from from to to, and the caret behind it,
-// with nothing selected.
+// with nothing selected, which ends its drag.
 func (edit *textFieldEdit[I, W]) replace(from, to int, inserted string) {
 	edit.text = edit.text[:from] + inserted + edit.text[to:]
 	edit.selection = makeCaretSelection(from + len(inserted))
+	edit.drag = textDrag{}
 }

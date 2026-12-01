@@ -17,10 +17,11 @@ type fieldText[M, D, T any] interface {
 	findNextWordStart(measurer M, text string, offset int) int
 	findNextWordEnd(measurer M, text string, offset int) int
 	findPreviousWordStart(measurer M, text string, offset int) int
-	// findLine, findPlaceAt and findCaretRect go by the params of states, with text, which need not
-	// be the field's own.
+	// findLine, findPlaceAt, findCharacterUnder and findCaretRect go by the params of states, with
+	// text, which need not be the field's own.
 	findLine(measurer M, states VisualStateFlags, text string, size m.Vec2, offset int) (from, to int, isRightToLeft bool)
 	findPlaceAt(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int
+	findCharacterUnder(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int
 	findCaretRect(measurer M, states VisualStateFlags, text string, size m.Vec2, offset int) (caret, textRect m.Rect)
 	// findSize answers the size the field's own params ask for in a content box of width, of no width
 	// where the text wraps at that.
@@ -84,6 +85,12 @@ func (bound *boundText[M, D, T, P]) findLine(
 
 func (bound *boundText[M, D, T, P]) findPlaceAt(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int {
 	return bound.fieldVisual.FindPlaceAt(measurer, bound.replaceText(bound.findParams(states), text), size, point)
+}
+
+func (bound *boundText[M, D, T, P]) findCharacterUnder(
+	measurer M, states VisualStateFlags, text string, size, point m.Vec2,
+) int {
+	return bound.fieldVisual.FindCharacterUnder(measurer, bound.replaceText(bound.findParams(states), text), size, point)
 }
 
 func (bound *boundText[M, D, T, P]) findCaretRect(

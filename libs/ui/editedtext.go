@@ -36,6 +36,24 @@ func (edited *editedText[M, D, T]) findSelection(selection textSelection) textSe
 	return selection
 }
 
+// findSelectionAt answers what a press at point of the field's content box, with its text not
+// scrolled, selects, being the clickCount-th of as many clicks: nothing, with the caret there, or
+// the word that point is in, the one before it where it is in none, or from the third on the line.
+// The caret is at its end.
+func (edited *editedText[M, D, T]) findSelectionAt(point m.Vec2, clickCount int) textSelection {
+	if clickCount == 1 {
+		return makeCaretSelection(edited.field.findPlaceAt(edited.measurer, edited.states, edited.text, edited.size, point))
+	}
+	character := edited.field.findCharacterUnder(edited.measurer, edited.states, edited.text, edited.size, point)
+	if clickCount > 2 {
+		from, to, _ := edited.findLine(character)
+		return textSelection{caret: to, otherEnd: from}
+	}
+	from := edited.findWordBeside(edited.findCharacterBeside(character, true), false)
+	to := edited.field.findNextWordEnd(edited.measurer, edited.text, from)
+	return textSelection{caret: to, otherEnd: from}
+}
+
 // move answers what selection becomes as action moves the caret and, where it selects, leaves the
 // other end. Where it does not, a move by a character leaves a selection at its end that way.
 func (edited *editedText[M, D, T]) move(selection textSelection, action EditingAction, selects bool) textSelection {

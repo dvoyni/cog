@@ -142,7 +142,8 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 }
 
 // TextField declares an element with id that shows params' Text and lets the player edit it, one
-// line of it, where it has no line breaks of its own, unless it is Element.Multiline. The game holds the text: Interactions tells
+// line of it, where it has no line breaks of its own, unless it is Element.Multiline. The game holds
+// the text: Interactions tells
 // of each change by InteractionEdit, with the new text, and the game declares the field with it in
 // the same update. A game that does not sees typing do nothing. Of two changes told in two
 // updates before the game has answered the first, only the second is kept, so it answers as
@@ -161,7 +162,8 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 // from a left press on it, or the gamepad's OK where it has focus, until Enter or OK, which
 // InteractionSubmit tells of, Escape or cancel, a press elsewhere, or focus moving. The keyboard
 // moves the caret, selects and removes by character, word and line as the system's own fields have
-// it, arrows being mirrored in a paragraph that reads right to left. One that cannot be edited is
+// it, arrows being mirrored in a paragraph that reads right to left. The left button places the caret,
+// and selects by a drag, with Shift, and by two and three clicks. One that cannot be edited is
 // State(VisualStateFlagDisabled, 0).
 //
 // Element.Multiline has the text wrap, the field grow with its lines, up to its maximum height, and

@@ -249,11 +249,11 @@ its own.
    five more fields: one reading `say something` dimly, one whose text is in its middle, one
    whose outlined text is cut off at its right edge, one whose text is at its right, and a dim
    one. Under them are a blue button and three lines, `edited is nothing`, `selected is ""` and
-   `focus is on nothing`.
+   `focus is on nothing`. Beside them is a grey list of fields, the last of which it cuts off.
 2. Move the pointer over the fields. It is an I-beam over each, the dim one too, and an arrow
    elsewhere, and all but the dim one turn blue under it.
-3. Press the left button on `Zoë` and hold it. At once the field's colour changes and a thin caret
-   in the text's colour is behind the `ë`, and the line says `edited is the name` while focus is on
+3. Press the left button behind `Zoë`, in its field, and hold it. At once the field's colour changes
+   and a thin caret in the text's colour is behind the `ë`, and the line says `edited is the name` while focus is on
    nothing. Release it: focus is on the name.
 4. Wait. The caret goes out after half a second, and blinks evenly.
 5. Type `!` and go on typing for a while, without a pause of half a second. The caret does not
@@ -267,10 +267,10 @@ its own.
    focus, and the list at the right ends with `the name: submit`, `edit end` and `focus out`.
 9. Click the field that reads `say something` and type `hello`. The dim words go with the first
    letter. Press Enter: `hello` is over the field, which reads `say something` again.
-10. Click the field in the middle and type. Its text grows to both sides, the caret at its end.
-    Click the empty window beside it: the caret is gone.
-11. Click the field whose text is cut off. Its end comes into view with a green caret four points
-    wide behind it. Press Escape: the text shows its start again.
+10. Click behind the text of the field in the middle and type. Its text grows to both sides, the
+    caret at its end. Click the empty window beside it: the caret is gone.
+11. Click the field whose text is cut off and press End. Its end comes into view with a green caret
+    four points wide behind it. Press Escape: the text shows its start again.
 12. Click the dim field: nothing happens.
 13. Click the name, press Tab and Enter, and type `wasd`, a space and an `i`. Focus moves to the
     chat, and what you type is in it. Press Up and Down and hold them: the chat stays edited, and
@@ -305,11 +305,31 @@ its own.
     then Cmd+Backspace: all of it is gone.
 24. Press Ctrl+C, and on macOS Cmd+C: nothing is typed.
 25. Click the name and press Ctrl+A, and on macOS Cmd+A. Its letters lie on a faint grey.
-26. Click the field whose text is at its right. The caret is at the text's left end, its end. Press
-    Right: the caret goes to the right, back through the text. Press Left, and Home: it is at the
+26. Click at the left of the text of the field whose text is at its right. The caret is at the text's
+    left end, its end. Press Right: the caret goes to the right, back through the text. Press Left, and Home: it is at the
     text's right end. Hold Shift and press Left: the selection goes on to the left.
 27. Press Escape: nothing is edited.
-28. Close the window. The command ends by itself within a second, having logged no error.
+28. Press the left button on the `t` of `text` in the field whose text is cut off, at its left half,
+    and hold it: the green caret is before that `t`, and the line says `selected is ""`. Drag to the
+    right: the letters passed lie on blue, each from its middle on. Drag back over the press and to the
+    left: what is selected is now before the `t`.
+29. Drag on, past the field's right edge, and hold still there. The text moves on under the caret by
+    itself, the faster the further past the edge the pointer is, until its end. Move past the left
+    edge: it comes back to its start. Release it: the blue stays, and stays as the pointer is moved.
+30. Click somewhere in the text: nothing is selected, and the caret is at the click. Hold Shift and
+    click further right, then further left than the first click: the blue reaches from the first click
+    to each.
+31. Double-click a word, at its first letter, its last, and on the space behind it: the word is
+    selected each time, without the space. Press and hold on the second click of another, and drag: the
+    blue goes on by whole words, the one clicked staying in it.
+32. Click three times fast: all of the text is selected. Wait a second and click: it is not.
+33. Drag in the field that reads right to left: the blue is under the letters passed.
+34. Click a field of the grey list and drag up and down on it, far out of the list: its text is selected
+    and the list stays. Press on the grey beside a field and drag up: the list scrolls.
+35. Press in a field of the list, and holding the button drag over its text and, the button still
+    held, switch to another application with Alt+Tab or Cmd+Tab. Release the button and return: what
+    was selected is, the field is edited, and moving the pointer selects nothing more.
+36. Close the window. The command ends by itself within a second, having logged no error.
 
 ## Multi-line text fields
 
@@ -335,18 +355,22 @@ its own.
    text, the notes are still edited, and the caret moves with its line.
 9. Hold Shift and press Up three times. Each line selected lies on a faint grey of its own width, cut
    at the field's edges. Press Delete: they are gone.
-10. Type a word longer than the field is wide. It wraps inside itself, and the caret goes on at the
-    next line's start.
-11. Click the message, type `one`, press Shift+Enter and type `two`. The field is two lines high. Press
+10. Press the left button in the middle of the notes and drag a little below the field. The selection
+    goes on from line to line as the notes scroll, the faster the further below the pointer is, down to
+    the last. Above the field it goes back up, and beside it it stays on the pointer's line.
+11. Click three times on a word: the line it is on as that wraps is selected. Click elsewhere in the
+    notes, and type a word longer than the field is wide. It wraps inside itself, and the caret goes on
+    at the next line's start.
+12. Click the message, type `one`, press Shift+Enter and type `two`. The field is two lines high. Press
     Enter: both lines are over the field, which reads `write a message` again, and nothing is edited.
-12. With the message focused press Enter, type a line, hold Shift and Enter until there are several
+13. With the message focused press Enter, type a line, hold Shift and Enter until there are several
     lines, let go of Shift, and then of Enter. The message is not submitted until you press Enter again.
     Over three lines high it scrolls.
-13. Click the poem and type at its end. Its lines stay in their middle across, and start at the
+14. Click the poem behind its end and type. Its lines stay in their middle across, and start at the
     field's top. Press Escape.
-14. Press Tab until the notes have focus, and then Down a few times: they are scrolled to their end,
+15. Press Tab until the notes have focus, and then Down a few times: they are scrolled to their end,
     and then focus moves to the message.
-15. Close the window. The command ends by itself within a second, having logged no error.
+16. Close the window. The command ends by itself within a second, having logged no error.
 
 ## Drags
 
