@@ -39,8 +39,9 @@ func (g *keyboardGamepad) StickDirections() iter.Seq2[Key, StickDirection] {
 // targetIn answers what key, pressed in window, presses: what it is mapped to, or
 // nothing while typing there, as editedTextFields says, holds it off.
 func (g *keyboardGamepad) targetIn(window platform.Window, key Key, editedTextFields *editedTextFields) keyboardGamepadTarget {
-	if key.isKeyboardKey() && key != KeyEscape && key != KeyTab && editedTextFields.IsEdited(window) {
+	target := g.targets[key]
+	if edited := editedTextFields.find(window); edited != nil && edited.holdsOff(key, target) {
 		return keyboardGamepadTarget{}
 	}
-	return g.targets[key]
+	return target
 }

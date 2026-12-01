@@ -52,6 +52,14 @@ _Avoid_: Virtual axis, stick button
 A text field the player is typing in, which holds the keyboard gamepad off while its window has the focus.
 _Avoid_: Active field, text focus
 
+**Pressable button**:
+A button of the keyboard gamepad that keys press even while a text field is edited, as one that ends the editing.
+_Avoid_: Allowed button, exception
+
+**Editing key**:
+A key that changes the text of a text field or moves in it without printing a character, and so presses no button while one is edited.
+_Avoid_: Command key
+
 **Standard layout**:
 The arrangement every gamepad is read in: its buttons named by position, two sticks and two triggers.
 _Avoid_: Mapping, button layout

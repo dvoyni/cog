@@ -35,7 +35,7 @@
 // or no on that gamepad. The KeyboardGamepad resource maps keys to gamepad buttons
 // and stick directions, which input presents as a gamepad of GamepadTypeKeyboard,
 // so a game binds gamepad buttons alone; the EditedTextFields resource holds it off
-// while the player types.
+// while the player types, but for the buttons it says stay pressable.
 //
 // A game takes a window's pointer out of play through the *HiddenPointers
 // resource: it then counts as outside the window, and publishes no pointer

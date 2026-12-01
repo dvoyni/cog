@@ -242,8 +242,9 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // with the new text, the first of an update a change of the text the trees show, and each after it
 // of the one before. A press of NavigationPress or of a key that ends the editing does nothing more
 // until it is released, and a key held as the editing starts neither types nor edits until it is. A
-// key IsHeldOffByTyping that is pressed while a field of its window is edited presses no action until
-// it is released, the editing over by then or not.
+// key pressed while a field of its window is edited presses no action but those that end the editing,
+// as NavigationAction.ActsWhileTyping says, until it is released, the editing over by then or not, and
+// none at all where it PrintsOrEdits.
 //
 // The left button pressed in a text field selects from there up to where the pointer is moved, for
 // as long as the field holds it and no key moves the caret or changes the text. Past a side of the
@@ -1161,7 +1162,7 @@ func (state *Interface[I, W, M, D, T]) pressNavigation(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], timePassed time.Duration, interactions []Interaction[I],
 ) []Interaction[I] {
 	focus := state.findFocused(event.Window)
-	if state.pressesNoAction(event.Key) {
+	if !state.pressesAction(event.Key, event.Action) {
 		return interactions
 	}
 	if event.Action == NavigationDismiss && !event.IsRepeat && state.findEdit(event.Window) != nil {
@@ -1535,7 +1536,7 @@ func (state *Interface[I, W, M, D, T]) pressKey(
 	index := slices.IndexFunc(state.heldKeys, func(held heldKey) bool { return held.key == event.Key })
 	if index < 0 {
 		index = len(state.heldKeys)
-		state.heldKeys = append(state.heldKeys, heldKey{key: event.Key, isHeldOff: isEditing && event.IsHeldOffByTyping})
+		state.heldKeys = append(state.heldKeys, heldKey{key: event.Key, isOfTyping: isEditing, printsOrEdits: event.PrintsOrEdits})
 	}
 	held := &state.heldKeys[index]
 	state.pressedKey = event.Key
@@ -1572,10 +1573,11 @@ func (state *Interface[I, W, M, D, T]) isUsedUp(key int32) bool {
 	return key != 0 && slices.ContainsFunc(state.heldKeys, func(held heldKey) bool { return held.key == key && held.isUsedUp })
 }
 
-// pressesNoAction is whether key, zero for none, is held, and is used up or held off.
-func (state *Interface[I, W, M, D, T]) pressesNoAction(key int32) bool {
-	return key != 0 && slices.ContainsFunc(state.heldKeys, func(held heldKey) bool {
-		return held.key == key && (held.isUsedUp || held.isHeldOff)
+// pressesAction is whether key, zero for none, presses action: one held may be used up, or held off
+// by typing.
+func (state *Interface[I, W, M, D, T]) pressesAction(key int32, action NavigationAction) bool {
+	return key == 0 || !slices.ContainsFunc(state.heldKeys, func(held heldKey) bool {
+		return held.key == key && !held.pressesAction(action)
 	})
 }
 
@@ -1740,10 +1742,17 @@ func (pointer *pointer[I, W]) hover[M, D, T any](
 // heldKey is a key of the keyboard that is held.
 type heldKey struct {
 	key int32
-	// isUsedUp is whether it types nothing and presses no action until it is released, and
-	// isHeldOff whether it only presses none, as it was pressed while a field was edited.
-	isUsedUp  bool
-	isHeldOff bool
+	// isUsedUp is whether it types nothing and presses no action until it is released.
+	isUsedUp bool
+	// isOfTyping is whether it was pressed while a field was edited, and printsOrEdits whether it
+	// does in one.
+	isOfTyping    bool
+	printsOrEdits bool
+}
+
+// pressesAction is whether the key presses action.
+func (held heldKey) pressesAction(action NavigationAction) bool {
+	return !held.isUsedUp && (!held.isOfTyping || !held.printsOrEdits && action.ActsWhileTyping())
 }
 
 // navigationHold is a navigation action held.

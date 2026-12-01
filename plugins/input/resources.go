@@ -69,8 +69,8 @@ type HiddenPointers = hiddenPointers
 // no longer mapped to what it holds releases it, and a key held as it is mapped
 // presses nothing until it is pressed again.
 //
-// While EditedTextFields holds the focused window, every keyboard key but KeyEscape
-// and KeyTab presses nothing on it.
+// While EditedTextFields holds the focused window, the keyboard's keys press
+// nothing on it but the buttons set pressable there.
 type KeyboardGamepad interface {
 	// Buttons answers each key mapped to a button, in Key order, with the
 	// button. It is iterated under the lock the KeyboardGamepad is read under.
@@ -116,10 +116,13 @@ type WriteKeyboardGamepad interface {
 // ProcessInput run applies it. A window that closes is taken out of it.
 //
 // While it holds the focused window, typing holds the keyboard gamepad off, for
-// everyone who reads it: every keyboard key but KeyEscape and KeyTab presses
-// nothing, and what one held is released. A key down then presses nothing until it
-// is released and pressed again, so the Enter that submits a field does not go on to
-// press a button. The keys' own events and levels are as ever.
+// everyone who reads it: the keyboard's keys press no button but those
+// SetPressableButtons set, such as one that ends the editing, and push no stick,
+// and what one held is released. A key that prints a character, as
+// Key.PrintsCharacter says, or that SetEditingKeys set presses none at all. A key
+// down while it is held off presses nothing until it is released and pressed again,
+// so the Enter that submits a field does not go on to press a button. The keys' own
+// events and levels are as ever.
 type EditedTextFields interface {
 	// IsEdited answers whether a text field is being edited in window.
 	IsEdited(window platform.Window) bool
@@ -138,6 +141,19 @@ func ElevateEditedTextFields(handle kernel.Write[EditedTextFields]) WriteEditedT
 type WriteEditedTextFields interface {
 	EditedTextFields
 	// SetEdited sets whether a text field is being edited in window, from the
-	// next ProcessInput run. The zero Window, which names none here, panics.
+	// next ProcessInput run. The zero Window, which names none here, panics. One
+	// that was not edited has no pressable buttons and no editing keys.
 	SetEdited(window platform.Window, edited bool)
+	// SetPressableButtons sets the keyboard gamepad's buttons that keys press all
+	// the same while a text field of window is edited, in place of those set
+	// before, KeyGamepadOK and KeyGamepadCancel standing for the buttons that mean
+	// them there. A window where none is edited, as one that closed, panics, so it
+	// follows SetEdited in the same job, and so does what is no gamepad button.
+	SetPressableButtons(window platform.Window, buttons ...Key)
+	// SetEditingKeys sets the keys that edit in the text field of window, which
+	// press nothing on the keyboard gamepad, whatever they are mapped to, in place
+	// of those set before. Those that print a character need not be among them. A
+	// window where none is edited panics, as for SetPressableButtons, and so does
+	// what is no key of the keyboard.
+	SetEditingKeys(window platform.Window, keys ...Key)
 }

@@ -93,6 +93,13 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 	processor.followKeyboardGamepad(state, keyboardGamepad, editedTextFields, cmp.Or(processor.focused, focusedBefore))
 }
 
+// isGone answers whether manager's window state, whose windows are known, does not
+// know window, and its window request does not hold it: it has closed.
+func isGone(window platform.Window, manager *platform.WindowManager, known []platform.Window) bool {
+	_, requested := manager.Entry(window)
+	return !requested && !slices.Contains(known, window)
+}
+
 // fold applies one change to state, and adds the events it makes to the
 // run's: the change itself, but for a hidden pointer's moves, enters and leaves
 // and a change naming a window state does not know, which make none, a pointer
@@ -222,7 +229,8 @@ func (processor *changeProcessor) releaseKeys(state *State, window platform.Wind
 // maps something and disconnects it when it maps nothing.
 func (processor *changeProcessor) followKeyboardGamepad(state *State, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, window platform.Window) {
 	for key := range keyCount {
-		if processor.keyboardPresses[key] != keyboardGamepad.targetIn(processor.focused, key, editedTextFields) {
+		pressed := processor.keyboardPresses[key]
+		if pressed != (keyboardGamepadTarget{}) && pressed != keyboardGamepad.targetIn(processor.focused, key, editedTextFields) {
 			processor.releaseMapped(state, window, key, true)
 		}
 	}

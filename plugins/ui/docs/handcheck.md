@@ -241,8 +241,10 @@ triggers. A gamepad, where there is one, does the same with its own.
 ## Text fields
 
 The keyboard plays as a gamepad here as on every screen: Enter is OK, Escape is cancel, the arrows
-and W, A, S and D move focus, and Tab moves it on. A gamepad, where there is one, does the same with
-its own.
+and W, A, S and D move focus, Tab moves it on and Backspace back. While a field is edited only
+Escape and Tab do so, as they alone of the keys bound to cancel, next and previous neither print nor
+edit. A gamepad, where there is one, does all the same with its own, its shoulder buttons moving
+focus on and back.
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen textfields`. At the left are
    `Name:` beside a dark field that reads `Zoë`, the two sitting on one line, and under some room
@@ -274,7 +276,7 @@ its own.
 12. Click the dim field: nothing happens.
 13. Click the name, press Tab and Enter, and type `wasd`, a space and an `i`. Focus moves to the
     chat, and what you type is in it. Press Up and Down and hold them: the chat stays edited, and
-    focus stays on it.
+    focus stays on it. Press Backspace: the `i` is gone, and focus stays too.
 14. Press Escape. Nothing is edited, and focus stays on the chat. Press Escape again: nothing
     happens. Press Up: focus moves to the name. Press W, with focus on the topmost: it stays. Press
     S: focus is on the chat again.

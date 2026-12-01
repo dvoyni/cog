@@ -144,17 +144,18 @@ driven by the game and submitted, and a drawn frame is inspected. Text fields of
   `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
   it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
-  input; a private state of
+  input and as it ends; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
   the player did since the last update; one of the cursor shapes it shows; one of the windows
   it told input a text field is edited in; and one of the
   inspection asked for, locked for read alone, by every task with an `Inspector` and by
   drawing.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
-  pointer and a gamepad's sticks are; `platform.WindowManager`,
-  for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
+  pointer and a gamepad's sticks are, and which gamepad is the keyboard's;
+  `platform.WindowManager`, for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `input.EditedTextFields`, for write, as an update ends, to
-  hold the keyboard gamepad off in the windows where a text field is edited; `canvas.FontLibrary`,
+  hold the keyboard gamepad off in the windows where a text field is edited, but for what the
+  bindings have end the editing; `canvas.FontLibrary`,
   for read, to measure text with; render's, for read through `render.Inventory`, for the size of a
   texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`

@@ -1,11 +1,23 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/input"
 )
+
+// Escape ends the editing, and edits nothing.
+func TestTheKeysThatEditAreTheSameOnEverySystem(t *testing.T) {
+	want := []input.Key{
+		input.KeyBackspace, input.KeyEnter, input.KeyDelete, input.KeyHome, input.KeyEnd,
+		input.KeyLeft, input.KeyRight, input.KeyUp, input.KeyDown, input.KeyNumpadEnter,
+	}
+	if !slices.Equal(keysThatEdit, want) {
+		t.Errorf("the keys that edit are %v, want %v", keysThatEdit, want)
+	}
+}
 
 func TestAKeyDoesInAFieldWhatItsSystemHasItDo(t *testing.T) {
 	const (

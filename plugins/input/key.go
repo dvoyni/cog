@@ -377,6 +377,21 @@ func (k Key) IsMouseButton() bool { return k >= KeyMouseLeft && k <= KeyMouse5 }
 // KeyGamepadCancel included.
 func (k Key) IsGamepadButton() bool { return k >= KeyGamepadSouth && k <= KeyGamepadCancel }
 
+// PrintsCharacter answers whether k is a keyboard key whose position prints a
+// character: a letter's, a digit's, the space bar, punctuation's and the keypad's,
+// and KeyUnknown, which may. It goes by the position alone, not by the layout or
+// what is held or locked, so it answers the same on every system, where Label may
+// not know; what is typed is TextEvent's to tell.
+func (k Key) PrintsCharacter() bool {
+	switch {
+	case k <= Key9, k == KeySpace, k >= KeyMinus && k <= KeyIntlYen:
+		return true
+	case k >= KeyNumpad0 && k <= KeyNumpadEqual:
+		return k != KeyNumpadEnter
+	}
+	return false
+}
+
 // MarshalText answers k's name, so a Key is its name in JSON and any text.
 func (k Key) MarshalText() ([]byte, error) {
 	if !k.isValid() {

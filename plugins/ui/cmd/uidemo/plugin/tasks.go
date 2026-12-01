@@ -49,7 +49,8 @@ func bindKeysOnOpen(ex *kernel.Executor, in kernel.JobHandle, event platform.Win
 // left stick and I, J, K and L as the right one, Page Up and Page Down as the triggers, and
 // Enter and Escape as the buttons that mean yes and no. It has Tab and Backspace, and the
 // shoulder buttons, move focus to the next element and the previous, and the triggers scroll by
-// a page. While a text field is edited only Escape and Tab do so.
+// a page. While a text field is edited the keys bound to cancel or to the next or the previous
+// element do so alone, as Escape and Tab here, and Backspace, which edits, deletes.
 func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusKeys], keyboardGamepad kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
 	keyboard := input.ElevateKeyboardGamepad(keyboardGamepad)
 	keys := ui.ElevateFocusKeys(focusKeys)

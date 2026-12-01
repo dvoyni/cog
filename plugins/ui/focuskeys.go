@@ -33,6 +33,26 @@ func newFocusKeys() *focusKeys {
 	}
 }
 
+// appendButtonsOfTyping appends to buttons the gamepad buttons that the keyboard gamepad, which
+// state has, presses while a text field is edited, and answers it: those bound to what acts
+// meanwhile, unless another gamepad is the one that drives the interface.
+func (k *focusKeys) appendButtonsOfTyping(buttons []input.Key, state *input.State) []input.Key {
+	if k.gamepad != (input.Gamepad{}) && state.GamepadType(k.gamepad) != input.GamepadTypeKeyboard {
+		return buttons
+	}
+	for index, bound := range k.keys {
+		if !NavigationAction(index).ActsWhileTyping() {
+			continue
+		}
+		for _, key := range bound {
+			if key.IsGamepadButton() {
+				buttons = append(buttons, key)
+			}
+		}
+	}
+	return buttons
+}
+
 // Keys answers the keys bound to action, in their order.
 func (k *focusKeys) Keys(action NavigationAction) iter.Seq[input.Key] {
 	if int(action) >= len(k.keys) {

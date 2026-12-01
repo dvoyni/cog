@@ -2,6 +2,7 @@ package input_test
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,8 +35,14 @@ func (h *harness) connectKeyboard(edit func(keyboardGamepad input.WriteKeyboardG
 // setEdited sets whether a text field is being edited in window, and pumps.
 func (h *harness) setEdited(window platform.Window, edited bool) {
 	h.t.Helper()
+	h.editTextFields(func(editedTextFields input.WriteEditedTextFields) { editedTextFields.SetEdited(window, edited) })
+}
+
+// editTextFields has the game edit the text fields edited, and pumps.
+func (h *harness) editTextFields(edit func(editedTextFields input.WriteEditedTextFields)) {
+	h.t.Helper()
 	h.pumpAfterKeyboardGamepad(func(_ input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields) {
-		editedTextFields.SetEdited(window, edited)
+		edit(editedTextFields)
 	})
 }
 
@@ -475,23 +482,22 @@ func TestTypingHoldsTheKeyboardGamepadOff(t *testing.T) {
 		}
 		keyboardGamepad.MapStick(input.KeyW, input.LeftStickUp)
 		keyboardGamepad.MapButton(input.KeySpace, input.KeyGamepadWest)
-		keyboardGamepad.MapButton(input.KeyTab, input.KeyGamepadNorth)
 	})
-	h.changeKeys(window, true, input.KeySpace, input.KeyW, input.KeyTab)
+	h.changeKeys(window, true, input.KeySpace, input.KeyW)
 	h.takePublished()
 
 	h.setEdited(window, true)
 	h.expectPublished("the edit starting", input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true})
 	h.expectAxis(gamepad, input.GamepadAxisLeftY, 0)
-	h.expectHeld(map[input.Key]bool{input.KeySpace: true, input.KeyW: true, input.KeyTab: true, input.KeyGamepadNorth: true})
-	h.changeKeys(window, false, input.KeySpace, input.KeyW, input.KeyTab)
+	h.expectHeld(map[input.Key]bool{input.KeySpace: true, input.KeyW: true})
+	h.changeKeys(window, false, input.KeySpace, input.KeyW)
 	h.takePublished()
 
 	for key := input.KeyUnknown; key <= input.KeyMouse5; key++ {
 		h.changeKeys(window, true, key)
 		published := h.takePublished()
 		pressed := len(published) > 1
-		if want := key == input.KeyEscape || key == input.KeyTab || key.IsMouseButton(); pressed != want {
+		if want := key.IsMouseButton(); pressed != want {
 			t.Errorf("%v pressed while typing presses the gamepad %v, want %v", key, pressed, want)
 		}
 		if published[0] != any(input.KeyEvent{Window: window, Key: key, Pressed: true}) {
@@ -504,6 +510,102 @@ func TestTypingHoldsTheKeyboardGamepadOff(t *testing.T) {
 	h.setEdited(window, false)
 	h.changeKeys(window, true, input.KeySpace)
 	h.expectHeld(map[input.Key]bool{input.KeyGamepadWest: true})
+}
+
+// Every key is mapped to the guide button.
+func TestKeysThatNeitherPrintNorEditPressThePressableButtonsWhileTyping(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.openFocused()
+	h.connectKeyboard(func(keyboardGamepad input.WriteKeyboardGamepad) {
+		for key := input.KeyUnknown; key <= input.KeyMouse5; key++ {
+			keyboardGamepad.MapButton(key, input.KeyGamepadGuide)
+		}
+	})
+	h.editTextFields(func(editedTextFields input.WriteEditedTextFields) {
+		editedTextFields.SetEdited(window, true)
+		editedTextFields.SetPressableButtons(window, input.KeyGamepadGuide, input.KeyGamepadCancel)
+		editedTextFields.SetEditingKeys(window, input.KeyBackspace, input.KeyLeft)
+	})
+	for key := input.KeyUnknown; key <= input.KeyMouse5; key++ {
+		h.changeKeys(window, true, key)
+		pressed := len(h.takePublished()) > 1
+		if want := !key.PrintsCharacter() && key != input.KeyBackspace && key != input.KeyLeft; pressed != want {
+			t.Errorf("%v pressed while typing presses the gamepad %v, want %v", key, pressed, want)
+		}
+		h.changeKeys(window, false, key)
+		h.takePublished()
+	}
+	h.editTextFields(func(editedTextFields input.WriteEditedTextFields) {
+		editedTextFields.SetEditingKeys(window, input.KeyLeft)
+	})
+	h.changeKeys(window, true, input.KeyBackspace)
+	h.expectHeld(map[input.Key]bool{input.KeyGamepadGuide: true})
+}
+
+func TestOnlyThePressableButtonsArePressedWhileTyping(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.openFocused()
+	h.connectKeyboard(func(keyboardGamepad input.WriteKeyboardGamepad) {
+		keyboardGamepad.MapButton(input.KeyF1, input.KeyGamepadSouth)
+		keyboardGamepad.MapButton(input.KeyF2, input.KeyGamepadEast)
+		keyboardGamepad.MapButton(input.KeyF3, input.KeyGamepadWest)
+		keyboardGamepad.MapStick(input.KeyF4, input.LeftStickUp)
+	})
+	keys := []input.Key{input.KeyF1, input.KeyF2, input.KeyF3, input.KeyF4}
+	expectPressed := func(doing string, want ...input.Key) {
+		t.Helper()
+		h.changeKeys(window, true, keys...)
+		for _, button := range []input.Key{
+			input.KeyGamepadSouth, input.KeyGamepadOK, input.KeyGamepadEast, input.KeyGamepadCancel, input.KeyGamepadWest,
+		} {
+			if got, want := h.state.IsGamepadHeld(input.Gamepad{}, button), slices.Contains(want, button); got != want {
+				t.Errorf("%s: %v is held: %v, want %v", doing, button, got, want)
+			}
+		}
+		if y := h.state.GamepadAxis(input.Gamepad{}, input.GamepadAxisLeftY); y != 0 {
+			t.Errorf("%s: the stick is at %v", doing, y)
+		}
+		h.changeKeys(window, false, keys...)
+		h.takePublished()
+	}
+	setPressable := func(buttons ...input.Key) {
+		h.editTextFields(func(editedTextFields input.WriteEditedTextFields) {
+			editedTextFields.SetEdited(window, true)
+			editedTextFields.SetPressableButtons(window, buttons...)
+		})
+	}
+	setPressable()
+	expectPressed("none")
+	setPressable(input.KeyGamepadWest)
+	expectPressed("west", input.KeyGamepadWest)
+	// Cancel is the button that means it on a keyboard gamepad, and that button is cancel.
+	setPressable(input.KeyGamepadCancel)
+	expectPressed("cancel", input.KeyGamepadEast, input.KeyGamepadCancel)
+	setPressable(input.KeyGamepadEast)
+	expectPressed("east", input.KeyGamepadEast, input.KeyGamepadCancel)
+	setPressable(input.KeyGamepadOK, input.KeyGamepadWest)
+	expectPressed("OK and west", input.KeyGamepadSouth, input.KeyGamepadOK, input.KeyGamepadWest)
+	// What is said of a field is forgotten with it.
+	h.setEdited(window, false)
+	h.setEdited(window, true)
+	expectPressed("another field")
+}
+
+func TestWhatIsHeldIsReleasedAsItIsPressableNoMore(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.openFocused()
+	gamepad := h.connectKeyboard(func(keyboardGamepad input.WriteKeyboardGamepad) {
+		keyboardGamepad.MapButton(input.KeyF1, input.KeyGamepadWest)
+	})
+	h.changeKeys(window, true, input.KeyF1)
+	h.takePublished()
+	h.editTextFields(func(editedTextFields input.WriteEditedTextFields) {
+		editedTextFields.SetEdited(window, true)
+		editedTextFields.SetPressableButtons(window, input.KeyGamepadWest)
+	})
+	h.expectPublished("the edit starting")
+	h.editTextFields(func(editedTextFields input.WriteEditedTextFields) { editedTextFields.SetPressableButtons(window) })
+	h.expectPublished("no button pressable", input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true})
 }
 
 func TestAKeyThatWentDownWhileTypingPressesNothingUntilItIsReleased(t *testing.T) {
@@ -613,6 +715,7 @@ func TestTheMapIsReadBack(t *testing.T) {
 }
 
 func TestMappingOrEditingWhatCannotBePanics(t *testing.T) {
+	var window platform.Window
 	for _, test := range []struct {
 		name string
 		edit func(keyboardGamepad input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields)
@@ -636,10 +739,24 @@ func TestMappingOrEditingWhatCannotBePanics(t *testing.T) {
 		{"editing in no window", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
 			f.SetEdited(platform.Window{}, true)
 		}, "the zero Window"},
+		{"pressable in a window not edited", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
+			f.SetPressableButtons(platform.Window{}, input.KeyGamepadEast)
+		}, "a window where no text field is edited"},
+		{"editing in a window not edited", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
+			f.SetEditingKeys(platform.Window{}, input.KeyBackspace)
+		}, "a window where no text field is edited"},
+		{"a keyboard key pressable", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
+			f.SetEdited(window, true)
+			f.SetPressableButtons(window, input.KeyTab)
+		}, "KeyTab pressable while typing, which is no gamepad button"},
+		{"a mouse button editing", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
+			f.SetEdited(window, true)
+			f.SetEditingKeys(window, input.KeyMouseLeft)
+		}, "KeyMouseLeft editing text, which is no key of the keyboard"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := spawn(t, newFake())
-			h.openFocused()
+			window = h.openFocused()
 			h.pumpAfterKeyboardGamepad(test.edit)
 			if logged := h.takeLogged(); len(logged) != 1 || !strings.Contains(logged[0].Error(), test.want) {
 				t.Fatalf("it logged %v, want its panic saying %q", logged, test.want)
@@ -661,9 +778,14 @@ func TestASteadyKeyboardGamepadAllocatesNothing(t *testing.T) {
 	h.changeKeys(window, true, input.KeyW, input.KeySpace)
 	h.takePublished()
 	edited := false
+	pressable, editing := []input.Key{input.KeyGamepadEast}, []input.Key{input.KeyBackspace}
 	h.editKeyboardGamepad = func(keyboardGamepad input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields) {
 		keyboardGamepad.MapButton(input.KeySpace, input.KeyGamepadSouth)
 		editedTextFields.SetEdited(window, edited)
+		if edited {
+			editedTextFields.SetPressableButtons(window, pressable...)
+			editedTextFields.SetEditingKeys(window, editing...)
+		}
 	}
 	held := 0
 	run := func() {
@@ -679,5 +801,14 @@ func TestASteadyKeyboardGamepadAllocatesNothing(t *testing.T) {
 	}
 	if held != 101 {
 		t.Errorf("the keys held their button and stick in %d runs, want 101", held)
+	}
+	edited = true
+	run()
+	held = 0
+	if got := testing.AllocsPerRun(100, run); got != 0 {
+		t.Errorf("a run while typing allocates %v times, want none", got)
+	}
+	if held != 0 {
+		t.Errorf("the keys held their button and stick in %d runs while typing", held)
 	}
 }

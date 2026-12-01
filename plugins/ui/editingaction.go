@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"unicode"
 
 	engine "github.com/dvoyni/cog/libs/ui"
@@ -55,10 +56,32 @@ var (
 	}
 )
 
+// submittingKeys submit a field, or break its line, whatever is held with them.
+var submittingKeys = []input.Key{input.KeyEnter, input.KeyNumpadEnter}
+
+// keysThatEdit are the keys that edit text or move in it, with something held with them or not, on
+// any system, but for those that print a character, in their order. One that ends the editing
+// without changing the text does not edit it.
+var keysThatEdit = listKeysThatEdit()
+
+// listKeysThatEdit answers keysThatEdit.
+func listKeysThatEdit() []input.Key {
+	keys := slices.Clone(submittingKeys)
+	for _, actions := range []map[editingKey]engine.EditingAction{commonEditingKeys, macOSEditingKeys, otherEditingKeys} {
+		for pressed, action := range actions {
+			if action != engine.EditingActionCancel {
+				keys = append(keys, pressed.key)
+			}
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
 // findEditingAction answers what the press of key, of the keyboard, does in a text field, beside
 // what it types, on operatingSystem.
 func findEditingAction(key input.KeyEvent, operatingSystem string) engine.EditingAction {
-	if key.Key == input.KeyEnter || key.Key == input.KeyNumpadEnter {
+	if slices.Contains(submittingKeys, key.Key) {
 		return engine.EditingActionEnter
 	}
 	pressed := editingKey{key: key.Key, modifiers: key.Modifiers & editingModifiers}

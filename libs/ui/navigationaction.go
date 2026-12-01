@@ -31,6 +31,12 @@ const (
 // by the direction.
 type focusNeighbors[I comparable] [NavigationRight + 1]m.Maybe[I]
 
+// ActsWhileTyping is whether a key of the keyboard presses the action while a text field is edited:
+// NavigationNext, NavigationPrevious and NavigationDismiss alone, which end its editing.
+func (action NavigationAction) ActsWhileTyping() bool {
+	return action == NavigationNext || action == NavigationPrevious || action == NavigationDismiss
+}
+
 // isDirection is whether the action is a direction.
 func (action NavigationAction) isDirection() bool {
 	return action >= NavigationUp && action <= NavigationRight

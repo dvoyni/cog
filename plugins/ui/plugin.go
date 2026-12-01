@@ -142,7 +142,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
 	showCursorsTask := configurator.RegisterTask3(showCursors[ID])
-	tellEditedTextFieldsTask := configurator.RegisterTask3(tellEditedTextFields[ID])
+	tellEditedTextFieldsTask := configurator.RegisterTask5(tellEditedTextFields[ID])
 	drawTask := configurator.RegisterTask5(draw[ID])
 	matchInspectionTask := configurator.RegisterTask2(matchInspection[ID])
 	dropInspectionTask := configurator.RegisterTask1(dropInspection[ID])
