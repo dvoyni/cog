@@ -10,7 +10,7 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/sfx/loopregion"
-	"github.com/jfreymuth/oggvorbis"
+	"github.com/dvoyni/oggvorbis"
 )
 
 // decodedSampleSize is one decoded sample as a resident clip holds it, a

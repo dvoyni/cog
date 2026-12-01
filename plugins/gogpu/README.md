@@ -2,7 +2,7 @@
 
 `github.com/dvoyni/cog/plugins/gogpu` is the plugin that gives a Cog kernel a real
 GPU and real windows, with their keyboard and mouse. It implements [gfx](../gfx),
-[platform](../platform) and [input](../input)'s keyboard and mouse over our gogpu fork in `submodules/gogpu`, driving it through `HostLoop` from
+[platform](../platform) and [input](../input)'s keyboard and mouse over our [gogpu fork](https://github.com/dvoyni/gogpu), driving it through `HostLoop` from
 the kernel's main-thread tick. Its `shader` package is the WGSL preprocessor.
 
 Status: being built: gfx gets gogpu's adapter and device, windows open and

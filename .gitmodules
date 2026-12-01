@@ -1,12 +1,3 @@
 [submodule "rules"]
 	path = submodules/rules
 	url = git@github.com:dvoyni/rules.git
-[submodule "gogpu"]
-	path = submodules/gogpu
-	url = git@github.com:dvoyni/gogpu.git
-[submodule "wgpu"]
-	path = submodules/wgpu
-	url = git@github.com:dvoyni/wgpu.git
-[submodule "goffi"]
-	path = submodules/goffi
-	url = git@github.com:dvoyni/goffi.git

@@ -1,7 +1,13 @@
-github.com/dvoyni/oggvorbis v1.0.6-0.20260921150857-546236badfd4 h1:RTOwvoccqx04hPNmpmHxeYcYZ4URluwekaKF0x7H7xc=
-github.com/dvoyni/oggvorbis v1.0.6-0.20260921150857-546236badfd4/go.mod h1:MEig/1Sbh2CUGcPHBehQY/m5VNjtkUe/y+u6mmf6mmM=
-github.com/dvoyni/vorbis v1.0.3-0.20260921150454-ab3e6ce988a8 h1:fqJbeqdCXYaQphvLTkxI4CTQUKjt+b30KLE00xzQuaA=
-github.com/dvoyni/vorbis v1.0.3-0.20260921150454-ab3e6ce988a8/go.mod h1:DoftRo4AznKnShRl1GxiTFCseHr4zR9BN3TWXyuzrqQ=
+github.com/dvoyni/goffi v0.6.9-0.20261113205304-00e16bfefe15 h1:oiC25zVl2lGvvLcRRM532miUZQ4D8ffw/sgkh8iRRPU=
+github.com/dvoyni/goffi v0.6.9-0.20261113205304-00e16bfefe15/go.mod h1:wfoxNsJkU+5RFbV1kNN1kunhc1lFHuJKK3zpgx08/uM=
+github.com/dvoyni/gogpu v0.54.1-0.20261113182503-4a10da1e5a6d h1:Qbq1Q6UdRR5jdX6OLZIAJk5BgrBmvUIKjfqY3bGJoIw=
+github.com/dvoyni/gogpu v0.54.1-0.20261113182503-4a10da1e5a6d/go.mod h1:d+C40rOeK4LRFn+xc7fce5yjcmOpZYBdhbFUhBxmyPw=
+github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3 h1:FIszKxh21IXstAfOgRJ0kl07WTp/Iy2EoPnHWikDnfE=
+github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3/go.mod h1:vYxZRrrPzfklE3bEvgP65KPGkxZGrMYIHIvflT9zMRc=
+github.com/dvoyni/vorbis v1.0.3-0.20261201170708-7a8d05aca004 h1:F4ZcOxxeTf3yDyjXK9um85mbxguoww9gKzdI+BV2Dow=
+github.com/dvoyni/vorbis v1.0.3-0.20261201170708-7a8d05aca004/go.mod h1:/RTtrJSu8ArjhsHHMyk16Wdahmq/95jWlHtE4trkIXU=
+github.com/dvoyni/wgpu v0.34.6-0.20261201170035-8b7ae97e0915 h1:aOt6374LemFQi39XUqRdFB3adlA9r0MeagZ9pIxBwU8=
+github.com/dvoyni/wgpu v0.34.6-0.20261201170035-8b7ae97e0915/go.mod h1:bfauyGOlFiqg44qVHjRolUqPBnKEE2n5kH9MOfLlIHY=
 github.com/ebitengine/oto/v3 v3.5.1 h1:7gL5DxxSQp8S1Me2jDSp+gSAyondYxpjM5RPBBqLT0c=
 github.com/ebitengine/oto/v3 v3.5.1/go.mod h1:Elkm7yzTRns3w2efvibzVOoQ65YOwmec9a76dCiK10o=
 github.com/ebitengine/purego v0.11.0 h1:jhp/D+Nyv7UUW8HAcmcjt2N2rYrYi9m3SL21k0Ua/NI=

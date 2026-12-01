@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/plugins/sfx"
-	"github.com/jfreymuth/oggvorbis"
+	"github.com/dvoyni/oggvorbis"
 )
 
 // The fixture is 48704 frames of 44.1 kHz stereo, 389,632 bytes decoded:

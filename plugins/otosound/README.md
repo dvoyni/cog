@@ -4,9 +4,8 @@
 [sfx](../sfx) sound on desktop: a plugin binding sfx's socket over
 `ebitengine/oto/v3` v3.5.1, in pure Go, with a software mixer of its own. It
 imports [kernel](../../kernel), sfx, [libs/m](../../libs/m), oto,
-`golang.org/x/sys` for the Windows probe, and `jfreymuth/oggvorbis`, which
-cog's `go.mod` replaces with cog's forks of the decoder. A game's module
-repeats the two `replace` lines, since Go ignores `replace` in a dependency.
+`golang.org/x/sys` for the Windows probe, and `dvoyni/oggvorbis`, cog's fork of
+the decoder.
 
 ## Features
 

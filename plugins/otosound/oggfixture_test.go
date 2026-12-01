@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfreymuth/oggvorbis"
+	"github.com/dvoyni/oggvorbis"
 )
 
 // The fixture clip's own facts, read off the file it was cut to and written

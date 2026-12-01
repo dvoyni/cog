@@ -12,18 +12,15 @@ Thank you for helping. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
-Cog needs Go 1.27 or later, and its submodules:
+Cog needs Go 1.27 or later:
 
 ```bash
-git clone --recurse-submodules https://github.com/dvoyni/cog
+git clone https://github.com/dvoyni/cog
 ```
 
-The submodules are fetched over SSH. With no SSH key on GitHub, fetch them over
-HTTPS:
-
-```bash
-git -c url."https://github.com/".insteadOf=git@github.com: clone --recurse-submodules https://github.com/dvoyni/cog
-```
+It builds on forks of gogpu, wgpu and goffi, which Go downloads. To build from
+your own checkout of one, clone it into `submodules/` and copy
+[go.work.example](go.work.example) to `go.work`, which git ignores.
 
 ## Find your way
 
@@ -31,7 +28,7 @@ git -c url."https://github.com/".insteadOf=git@github.com: clone --recurse-submo
   part's `CONTEXT.md` defines its terms; use them in names and docs.
 - A plugin's `docs/README.md` is its guide, and `docs/design.md` says why it is
   as it is.
-- [AGENTS.md](AGENTS.md) and [the shared rules](submodules/rules) are the coding
+- [AGENTS.md](AGENTS.md) and [the shared rules](https://github.com/dvoyni/rules) are the coding
   rules, for people and AI agents alike. A part's own `AGENTS.md` adds to them.
 
 ## Make a change
@@ -40,7 +37,8 @@ git -c url."https://github.com/".insteadOf=git@github.com: clone --recurse-submo
 - Test it. A bug's test fails without the fix.
 - Keep a steady frame free of allocations where the part's `AGENTS.md` asks it.
 - Update the docs the change makes wrong.
-- Changes to gogpu, wgpu or goffi go to their own repositories.
+- Changes to gogpu, wgpu or goffi go to their own repositories, and reach Cog
+  when its `go.mod` names their new commit.
 
 Before you push:
 
@@ -51,7 +49,8 @@ go test ./...
 
 `go test -short ./...` skips the slow tests while you work. On Linux, without a
 display the window and pixel tests skip too: run them with `xvfb-run -a`. A
-change to concurrent code also runs under `go test -race`.
+change to concurrent code also runs under `go test -race`. With a `go.work`, run
+them with `GOWORK=off` too: that is what CI builds.
 
 ## Send it
 

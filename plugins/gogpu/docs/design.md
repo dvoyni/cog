@@ -2,8 +2,8 @@
 
 `github.com/dvoyni/cog/plugins/gogpu` is the plugin that implements
 [gfx](../../gfx/docs/design.md), [platform](../../platform/docs/design.md) and
-[input](../../input/docs/design.md)'s keyboard and mouse over our gogpu fork in
-`submodules/gogpu`. It binds gfx's backend seam, platform's window seam and
+[input](../../input/docs/design.md)'s keyboard and mouse over our
+[gogpu fork](https://github.com/dvoyni/gogpu). It binds gfx's backend seam, platform's window seam and
 input's keyboard and mouse seam, and drives gogpu through `HostLoop` from the
 kernel's own main-thread tick: gogpu's `App.Run`, its render thread and
 its `OnDraw` never run. gfx keeps its handle tables, frame chain, surfaces,

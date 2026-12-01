@@ -1,0 +1,7 @@
+# Local builds against checkouts of the forks; see go.work.example.
+/go.work
+/go.work.sum
+
+# Checkouts of the forks; rules is a submodule.
+/submodules/*
+!/submodules/rules

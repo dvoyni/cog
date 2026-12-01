@@ -5,7 +5,7 @@ package otosound
 import (
 	"bytes"
 
-	"github.com/jfreymuth/oggvorbis"
+	"github.com/dvoyni/oggvorbis"
 )
 
 // streamDecoder is one decoder over a streamed clip's bytes, which a voice's
