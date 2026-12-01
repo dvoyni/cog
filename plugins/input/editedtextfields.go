@@ -26,8 +26,11 @@ func (f *editedTextFields) find(window platform.Window) *editedWindow {
 	return &f.windows[index]
 }
 
-// forgetGone takes out each window that is gone, as isGone says of manager and
-// known.
+// forgetGone takes out each window that manager's window state, whose windows
+// are known, does not know and its window request does not hold: it has closed.
 func (f *editedTextFields) forgetGone(manager *platform.WindowManager, known []platform.Window) {
-	f.windows = slices.DeleteFunc(f.windows, func(edited editedWindow) bool { return isGone(edited.window, manager, known) })
+	f.windows = slices.DeleteFunc(f.windows, func(edited editedWindow) bool {
+		_, requested := manager.Entry(edited.window)
+		return !requested && !slices.Contains(known, edited.window)
+	})
 }

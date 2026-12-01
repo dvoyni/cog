@@ -778,7 +778,8 @@ func TestASteadyKeyboardGamepadAllocatesNothing(t *testing.T) {
 	h.changeKeys(window, true, input.KeyW, input.KeySpace)
 	h.takePublished()
 	edited := false
-	pressable, editing := []input.Key{input.KeyGamepadEast}, []input.Key{input.KeyBackspace}
+	pressable := []input.Key{input.KeyGamepadEast}
+	editing := []input.Key{input.KeyBackspace}
 	h.editKeyboardGamepad = func(keyboardGamepad input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields) {
 		keyboardGamepad.MapButton(input.KeySpace, input.KeyGamepadSouth)
 		editedTextFields.SetEdited(window, edited)

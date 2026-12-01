@@ -289,7 +289,7 @@ alone.
     digits, the space bar, punctuation, the keypad but its Enter, and a key no
     source could place. A label would say more of the layout, but not every system
     knows the labels, and text comes after the press. So the keypad's keys print
-    with Num Lock off too. Shift, the function keys and Page Up print nothing and
+    with Num Lock off too. Shift, the function keys and Insert print nothing and
     press what is pressable.
   - **A game that edits its own text, with no ui, writes `EditedTextFields`
     itself.** Until

@@ -93,13 +93,6 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 	processor.followKeyboardGamepad(state, keyboardGamepad, editedTextFields, cmp.Or(processor.focused, focusedBefore))
 }
 
-// isGone answers whether manager's window state, whose windows are known, does not
-// know window, and its window request does not hold it: it has closed.
-func isGone(window platform.Window, manager *platform.WindowManager, known []platform.Window) bool {
-	_, requested := manager.Entry(window)
-	return !requested && !slices.Contains(known, window)
-}
-
 // fold applies one change to state, and adds the events it makes to the
 // run's: the change itself, but for a hidden pointer's moves, enters and leaves
 // and a change naming a window state does not know, which make none, a pointer

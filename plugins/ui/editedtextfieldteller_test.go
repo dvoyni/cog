@@ -260,14 +260,14 @@ func TestWhatEndsEditingIsOfTheGamepadThatDrivesTheInterface(t *testing.T) {
 // Those that do not end it are bound to other actions, or print or edit.
 func TestAKeyBoundStraightEndsEditingUnlessItPrintsOrEdits(t *testing.T) {
 	p := newKeyboardPlayer(t, func(keys ui.WriteFocusKeys) {
-		keys.SetKeys(ui.NavigationNext, input.KeyA, input.KeyBackspace, input.KeyUp, input.KeyF2, input.KeyTab)
+		keys.SetKeys(ui.NavigationNext, input.KeyA, input.KeyBackspace, input.KeyUp, input.KeyPageUp, input.KeyF2, input.KeyTab)
 		keys.SetKeys(ui.NavigationPress, input.KeySpace, input.KeyF3)
 		keys.SetKeys(ui.NavigationDismiss, input.KeyQ, input.KeyNumpad1, input.KeyEscape, input.KeyInsert)
-		keys.SetKeys(ui.NavigationPageDown, input.KeyPageDown)
+		keys.SetKeys(ui.NavigationPageDown, input.KeyPageDown, input.KeyF4)
 	})
 	p.startEditing()
 	for _, key := range []input.Key{
-		input.KeyA, input.KeyBackspace, input.KeyUp, input.KeySpace, input.KeyF3, input.KeyQ, input.KeyNumpad1, input.KeyPageDown,
+		input.KeyA, input.KeyBackspace, input.KeyUp, input.KeySpace, input.KeyF3, input.KeyF4, input.KeyQ, input.KeyNumpad1, input.KeyPageDown, input.KeyPageUp,
 	} {
 		p.tap(key)
 		p.stepAndExpectPressed(key.String(), nil)

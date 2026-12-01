@@ -1622,7 +1622,8 @@ func (state *Interface[I, W, M, D, T]) isUsedUp(key int32) bool {
 // by typing.
 func (state *Interface[I, W, M, D, T]) pressesAction(key int32, action NavigationAction) bool {
 	return key == 0 || !slices.ContainsFunc(state.heldKeys, func(held heldKey) bool {
-		return held.key == key && !held.pressesAction(action)
+		isHeldOff := held.isOfTyping && (held.printsOrEdits || !action.ActsWhileTyping())
+		return held.key == key && (held.isUsedUp || isHeldOff)
 	})
 }
 
@@ -1803,11 +1804,6 @@ type heldKey struct {
 	// does in one.
 	isOfTyping    bool
 	printsOrEdits bool
-}
-
-// pressesAction is whether the key presses action.
-func (held heldKey) pressesAction(action NavigationAction) bool {
-	return !held.isUsedUp && (!held.isOfTyping || !held.printsOrEdits && action.ActsWhileTyping())
 }
 
 // navigationHold is a navigation action held.

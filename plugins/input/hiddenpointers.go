@@ -33,8 +33,11 @@ func (p *hiddenPointers) IsHidden(window platform.Window) bool {
 	return slices.Contains(p.windows, window)
 }
 
-// forgetGone takes out each window that is gone, as isGone says of manager and
-// known.
+// forgetGone takes out each window that manager's window state, whose windows
+// are known, does not know and its window request does not hold: it has closed.
 func (p *hiddenPointers) forgetGone(manager *platform.WindowManager, known []platform.Window) {
-	p.windows = slices.DeleteFunc(p.windows, func(window platform.Window) bool { return isGone(window, manager, known) })
+	p.windows = slices.DeleteFunc(p.windows, func(window platform.Window) bool {
+		_, requested := manager.Entry(window)
+		return !requested && !slices.Contains(known, window)
+	})
 }
