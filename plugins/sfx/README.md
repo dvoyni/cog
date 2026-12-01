@@ -8,8 +8,9 @@ socket and mixes what it is handed, [otosound](../otosound) in a game, or the
 headless backend in `sfx/headless` in tests and runs no one hears. It is its
 own Go module (Go 1.27), importing [kernel](../../kernel),
 [platform](../platform) and [libs/m](../../libs/m), with
-[metronome](../metronome) in `sfxtest` and the Vorbis decoder, through cog's
-forks, in `headless`. It knows nothing of rendering, cameras or the ECS.
+[metronome](../metronome) in `sfxtest`. It carries no decoder: the headless
+backend reads a clip's headers itself. It knows nothing of rendering, cameras
+or the ECS.
 
 ## Features
 

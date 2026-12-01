@@ -5,9 +5,9 @@
 `ebitengine/oto/v3` v3.5.1, in pure Go, with a software mixer of its own. It
 is its own Go module (Go 1.27), importing [kernel](../../kernel), sfx,
 [libs/m](../../libs/m), oto, `golang.org/x/sys` for the Windows probe, and
-`jfreymuth/oggvorbis`, which the repository's `go.work` replaces with cog's
-forks of the decoder. A module outside the repository repeats `go.work`'s two
-`replace` lines, since Go ignores `replace` in a dependency.
+`jfreymuth/oggvorbis`, which its `go.mod` replaces with cog's forks of the
+decoder. A module outside the repository repeats the two `replace` lines,
+since Go ignores `replace` in a dependency.
 
 ## Features
 

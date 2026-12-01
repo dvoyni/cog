@@ -3,7 +3,7 @@ package headless
 import "fmt"
 
 // ErrNotOggVorbis reports bytes whose Ogg Vorbis headers would not parse: a
-// file that is not Ogg Vorbis, or a corrupt stream. It is terminal, like every
+// file that is not Ogg Vorbis, or one whose headers are corrupt. It is terminal, like every
 // clip failure: the voices recorded against the clip end with
 // sfx.ReasonFailed.
 type ErrNotOggVorbis struct{ Err error }
