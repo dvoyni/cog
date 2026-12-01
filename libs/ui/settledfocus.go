@@ -26,7 +26,8 @@ func (settled *SettledFocus[I, W]) settleKeepers[M, D, T any](trees PlacedTrees[
 			continue
 		}
 		settled.keepers = slices.Delete(settled.keepers, index, index+1)
-		*settled.findFocusOutside(keeper.window, index) = keeper.earlier
+		outside, _ := settled.findFocusOutside(keeper.window, index)
+		*outside = keeper.earlier
 	}
 	for treeIndex := range trees {
 		placed := &trees[treeIndex]
@@ -45,9 +46,12 @@ func (settled *SettledFocus[I, W]) settleKeepers[M, D, T any](trees PlacedTrees[
 			if index < 0 {
 				index = len(settled.keepers)
 			}
-			outside := settled.findFocusOutside(placed.Window, index)
+			outside, focus := settled.findFocusOutside(placed.Window, index)
 			keeper := focusKeeper[I, W]{window: placed.Window, id: id, earlier: *outside}
 			*outside = m.Some(makeFollowedElement(placed, declared))
+			if focus != nil {
+				focus.isTakenByKeeper = true
+			}
 			settled.keepers = slices.Insert(settled.keepers, index, keeper)
 		}
 	}
@@ -59,7 +63,8 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 	id, ok := request.ID.Get()
 	if !ok {
 		if findWindowFocus(settled.windows, request.Window) != nil {
-			*settled.findFocusOutside(request.Window, 0) = m.Maybe[followedElement[I]]{}
+			outside, _ := settled.findFocusOutside(request.Window, 0)
+			*outside = m.Maybe[followedElement[I]]{}
 		}
 		return
 	}
@@ -88,19 +93,24 @@ func (settled *SettledFocus[I, W]) meet[M, D, T any](trees PlacedTrees[I, W, M, 
 			break
 		}
 	}
-	*settled.findFocusOutside(found.Window, keeperCount) = m.Some(makeFollowedElement(found, declared))
+	outside, focus := settled.findFocusOutside(found.Window, keeperCount)
+	*outside = m.Some(makeFollowedElement(found, declared))
+	if focus != nil {
+		focus.isTakenByKeeper = false
+	}
 }
 
 // findFocusOutside answers what has window's focus outside the keepers from index on: what
-// the window's first of them gives it back to or, where there is none, what has it. It is
-// valid until a keeper or a window is added or removed.
-func (settled *SettledFocus[I, W]) findFocusOutside(window W, index int) *m.Maybe[followedElement[I]] {
+// the window's first of them gives it back to or, where there is none, what has it, whose
+// focus it answers too. Both are valid until a keeper or a window is added or removed.
+func (settled *SettledFocus[I, W]) findFocusOutside(window W, index int) (*m.Maybe[followedElement[I]], *windowFocus[I, W]) {
 	for ; index < len(settled.keepers); index++ {
 		if keeper := &settled.keepers[index]; keeper.window == window {
-			return &keeper.earlier
+			return &keeper.earlier, nil
 		}
 	}
-	return &findOrAddWindowFocus(&settled.windows, window).focused
+	focus := findOrAddWindowFocus(&settled.windows, window)
+	return &focus.focused, focus
 }
 
 // FocusRequest is one thing the caller asks of focus, for Interface.SettleFocus.

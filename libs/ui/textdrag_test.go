@@ -63,6 +63,13 @@ func TestOnlyTheLeftButtonPlacesTheCaret(t *testing.T) {
 	typist.moveTo(41, 5)
 	typist.step()
 	typist.expectSelection("pressed by the right button", 6, 6, 6)
+
+	typist = newFieldTypist(t, "abcdef")
+	typist.click(ui.ButtonLeft, 11, 5)
+	typist.press(ui.ButtonRight, 21, 5)
+	typist.moveTo(41, 5)
+	typist.step()
+	typist.expectSelection("dragged by the right button", 1, 1, 1)
 }
 
 func TestThePlaceOfAPressIsFoundInTheTextAsItLies(t *testing.T) {
@@ -131,6 +138,12 @@ func TestAPressIsPlacedByTheParamsOfTheStates(t *testing.T) {
 	typist.press(ui.ButtonLeft, 41, 5)
 	typist.step()
 	typist.expectSelection("edited", 2, 2, 2)
+
+	typist.texts[1] = "ab cd ef"
+	typist.step()
+	typist.clickTimes(2, 61, 5)
+	typist.step()
+	typist.expectSelection("a word, edited", 5, 3, 5)
 }
 
 func TestADragSelectsFromWhereItWasPressed(t *testing.T) {
@@ -178,6 +191,16 @@ func TestADragOfOneUpdateSelects(t *testing.T) {
 	typist.release(ui.ButtonLeft, -10, 5)
 	typist.expectStep()
 	typist.expectSelection("released outside", 0, 0, 2)
+
+	// A release names whichever window the system says it is in.
+	typist.enter()
+	typist.press(ui.ButtonLeft, 21, 5)
+	typist.moveTo(41, 5)
+	typist.window = otherWindow
+	typist.release(ui.ButtonLeft, 1, 5)
+	typist.window = mainWindow
+	typist.step()
+	typist.expectSelection("released in another window", 4, 2, 4)
 }
 
 // The line moves as it is pressed, but the pointer does not.
@@ -185,12 +208,12 @@ func TestAPressThatScrollsTheLineSelectsNothing(t *testing.T) {
 	typist := makeScrollingTypist(t, 30, false)
 	typist.timePassed = time.Second / 60
 	// It is in the padding, where the 11th character starts.
-	typist.press(ui.ButtonLeft, 106, 10)
-	for range 5 {
+	typist.press(ui.ButtonLeft, 109, 10)
+	for range 60 {
 		typist.step()
 		typist.expectSelection("pressed", 10, 10, 10)
 	}
-	typist.release(ui.ButtonLeft, 106, 10)
+	typist.release(ui.ButtonLeft, 109, 10)
 	typist.step()
 	typist.expectSelection("released", 10, 10, 10)
 }
@@ -235,6 +258,25 @@ func TestShiftAndAPressExtendsWhatIsSelected(t *testing.T) {
 	typist.texts[1] = "abcd"
 	typist.step()
 	extend("text that is shorter", 21, 2, 2, 4)
+	typist.texts[1] = "abcdef"
+	typist.step()
+	typist.expectSelection("text that was shorter", 2, 2, 4)
+}
+
+// A game that changes the text while it is selected in leaves the drag on.
+func TestADragOfTextTheGameChangesStartsWhereItShows(t *testing.T) {
+	typist := newFieldTypist(t, "abcdef")
+	typist.press(ui.ButtonLeft, 51, 5)
+	typist.step()
+	typist.texts[1] = "abc"
+	typist.step()
+	typist.moveTo(11, 5)
+	typist.step()
+	typist.expectSelection("text that is shorter", 1, 1, 3)
+	typist.release(ui.ButtonLeft, 11, 5)
+	typist.texts[1] = "abcdef"
+	typist.step()
+	typist.expectSelection("text that was shorter", 1, 1, 3)
 }
 
 // Where the press is in no word it is the one before it that is selected.
@@ -311,6 +353,12 @@ func TestADragGoesOnByWhatItsPressSelected(t *testing.T) {
 	typist.pressWithShift(61, 5)
 	typist.step()
 	typist.expectSelection("extended by two clicks", 8, 1, 8)
+	typist.release(ui.ButtonLeft, 61, 5)
+	typist.pressWithShift(11, 5)
+	typist.release(ui.ButtonLeft, 11, 5)
+	typist.pressWithShift(11, 5)
+	typist.step()
+	typist.expectSelection("extended by two clicks on the word it starts in", 2, 0, 2)
 	typist.release(ui.ButtonLeft, 61, 5)
 	typist.step()
 

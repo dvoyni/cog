@@ -116,7 +116,7 @@ func (placed *PlacedTree[I, W, M, D, T]) findFirstInside(
 	declared, first *declaredElement[I, M, D, T],
 ) *declaredElement[I, M, D, T] {
 	for child := declared.firstChild; child != nil && (first == nil || !first.isFocusedFirst); child = child.nextSibling {
-		if child.hasNoCell {
+		if child.isLeftOut {
 			continue
 		}
 		if (first == nil || child.isFocusedFirst) && placed.isNavigable(child, m.Maybe[I]{}) {

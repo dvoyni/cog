@@ -366,6 +366,8 @@ func (h *Harness[ID]) findPointerPlace(id ID) (window platform.Window, position 
 			err = fmt.Errorf("an element with no ID takes the pointer at the middle of the element with ID %v, %v", id, position)
 		case targetID != id:
 			err = fmt.Errorf("the element with ID %v takes the pointer at the middle of the one with ID %v, %v", targetID, id, position)
+		case target.Part != ui.PartNone:
+			err = fmt.Errorf("a scrollbar of the element with ID %v takes the pointer at its middle, %v", id, position)
 		}
 	})
 	return window, position, err

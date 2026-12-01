@@ -112,6 +112,20 @@ func TestTheMouseSelects(t *testing.T) {
 	}
 }
 
+func TestADragSelectsFromLineToLine(t *testing.T) {
+	letter := layOutTexts(t, canvas.Text{String: "a"})[0].Size().X
+	h := newFieldHarness(t, nil, ui.TextParams{Text: "aaaa\naaaa"}, nil)
+	h.pressFieldAt(1.1*letter, 0)
+	h.movePointerOverField(2.1*letter, 1)
+	if got := h.findSelection(); got != "1-7" {
+		t.Errorf("selected is %s", got)
+	}
+	h.movePointerOverField(2.1*letter, 0)
+	if got := h.findSelection(); got != "1-2" {
+		t.Errorf("back on the first line, selected is %s", got)
+	}
+}
+
 // The word is found from the character the pointer is inside, whichever half of it, and not from the
 // place a press there puts the caret, here the next word's start.
 func TestTwoClicksSelectTheWordUnderThePointer(t *testing.T) {

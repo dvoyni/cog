@@ -75,9 +75,11 @@ const (
 // Interaction is one thing that happened to a target, which Interface.ApplyInput
 // answers.
 type Interaction[I comparable] struct {
-	// ID is the target's.
+	// ID is the target's, and Part the part of it the target is, as the thumb of a scroll area's
+	// scrollbar.
 	ID   I
 	Kind InteractionKind
+	Part Part
 	// Button is the one that caused it, ButtonNone where none did.
 	Button PointerButton
 	// Direction is the one an InteractionAdjust tells of, zero for any other kind.

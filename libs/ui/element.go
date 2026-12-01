@@ -38,9 +38,14 @@ type Element[I comparable, M, D, T any] struct {
 // are then one target.
 //
 // What the pointer does on an element with an ID, and on what is inside it that has
-// none, is the element's.
+// none, is the element's. A scrollbar's track and thumb go by their scroll area's, and
+// one of their own panics.
 func (element Element[I, M, D, T]) ID(id I) Element[I, M, D, T] {
-	element.requireCurrent().id = m.Some(id)
+	declared := element.requireCurrent()
+	if declared.part != PartNone {
+		panic("ui: ID was called on a scrollbar's track or thumb: it goes by the scroll area's")
+	}
+	declared.id = m.Some(id)
 	return element
 }
 
@@ -1078,8 +1083,8 @@ func (element Element[I, M, D, T]) ChildrenAlignmentY(alignment Alignment) Eleme
 // The content reaches as far as its children do, and as what its visual asks for, unless
 // IgnoreVisualSize drops that.
 //
-// The player moves it by the wheel and by navigation, and by a drag where DragScroll has it, as
-// Interface.ApplyInput says, unless it is disabled, when only the game does. One that has focus,
+// The player moves it by the wheel and by navigation, by a drag where DragScroll has it, and by a
+// scrollbar, as Interface.ApplyInput says, unless it is disabled, when only the game does. One that has focus,
 // with nothing inside that focus could move onto, is scrolled by the directions, a notch of the
 // wheel at a time, until its end.
 func (element Element[I, M, D, T]) ScrollX() Element[I, M, D, T] {
@@ -1109,6 +1114,37 @@ func (element Element[I, M, D, T]) ScrollY() Element[I, M, D, T] {
 func (element Element[I, M, D, T]) DragScroll() Element[I, M, D, T] {
 	element.requireCurrent().scrollsByDrag = true
 	return element
+}
+
+// ScrollbarX gives the element a scrollbar along the X axis, made of track and thumb, elements like
+// any other. It lies over the element's content, at its bottom, and shows only while there is
+// something to scroll, sizing nothing: padding at the bottom makes it a gutter. It does not have the
+// element scroll, which ScrollX does.
+//
+// track reaches from the element's left to its right, and is as high as Height sets it, as a share
+// of the element's whole box too, or else as its visual and its children are. Beside ScrollbarY's,
+// each stops short of the other. thumb lies in track's content box and fills that across, unless a
+// height is set on it. It is as much of track's length as shows of the content, up to its maximum
+// width, and no shorter than its minimum width or, where none is set on it, than track is high and
+// its visual and children let it be. Nothing else set on them says where they lie or how long they
+// are: a width, an edge, an alignment and a ratio do nothing. Both are IgnoreLayout.
+//
+// What the left button does on them scrolls the element, unless it is disabled: held on thumb, it
+// moves the content in proportion, from the first movement on, and on track it brings thumb's
+// middle to the pointer and goes on so. What they hold is told of by the element's ID, with their
+// Part, and nothing else tells of the scrolling. They look hovered and pressed by the pointer on
+// them alone, thumb as its track does too, and take the element's other states.
+//
+// Each takes its one place, as a child does. The zero Element panics, as do one with an ID, which
+// the parts take from the element, and a second scrollbar along the axis.
+func (element Element[I, M, D, T]) ScrollbarX(track, thumb Element[I, M, D, T]) Element[I, M, D, T] {
+	return element.setScrollbar("ScrollbarX", axisX, track, thumb)
+}
+
+// ScrollbarY gives the element a scrollbar along the Y axis, at its right, as ScrollbarX does along
+// the X axis.
+func (element Element[I, M, D, T]) ScrollbarY(track, thumb Element[I, M, D, T]) Element[I, M, D, T] {
+	return element.setScrollbar("ScrollbarY", axisY, track, thumb)
 }
 
 // requireStripCount answers the columns or rows a grid has where call was given
@@ -1180,12 +1216,28 @@ func (element Element[I, M, D, T]) requireCurrent() *declaredElement[I, M, D, T]
 // scroll makes the element one that scrolls along axes too.
 func (element Element[I, M, D, T]) scroll(axes axisFlags) Element[I, M, D, T] {
 	declared := element.requireCurrent()
-	if !declared.isScrollArea() {
-		tree := declared.tree
-		declared.scrollAreaIndex = int32(len(tree.scrollAreas))
-		tree.scrollAreas = append(tree.scrollAreas, scrollArea{})
-	}
+	declared.addScrollArea()
 	declared.scrolledAxes |= axes
+	return element
+}
+
+// setScrollbar gives the element the scrollbar along axis that call was given track and thumb for.
+func (element Element[I, M, D, T]) setScrollbar(call string, axis axis, track, thumb Element[I, M, D, T]) Element[I, M, D, T] {
+	declared := element.requireCurrent()
+	for _, part := range [2]Element[I, M, D, T]{track, thumb} {
+		if part.requireCurrent().id.Present() {
+			panic("ui: " + call + " was given a track or a thumb with an ID: it goes by the scroll area's")
+		}
+	}
+	declared.addScrollArea()
+	scrollbar := &declared.scrollArea().scrollbars[axis]
+	if scrollbar.track != nil {
+		panic("ui: " + call + " was called twice on one element")
+	}
+	scrollbar.track = declared.tree.attach(track, declared)
+	declared.addPart(scrollbar.track, trackParts[axis])
+	scrollbar.thumb = declared.tree.attach(thumb, scrollbar.track)
+	scrollbar.track.addPart(scrollbar.thumb, thumbParts[axis])
 	return element
 }
 

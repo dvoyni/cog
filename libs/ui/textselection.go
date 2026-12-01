@@ -18,13 +18,15 @@ func (selection textSelection) from() int { return min(selection.caret, selectio
 // to is where what is selected ends.
 func (selection textSelection) to() int { return max(selection.caret, selection.otherEnd) }
 
-// extendTo answers the selection of what is selected and reached together, the caret being at the
-// end of reached that is further from it.
+// extendTo answers the selection of what is selected and reached together, the caret being at its
+// start where reached is further only there.
 func (selection textSelection) extendTo(reached textSelection) textSelection {
-	if reached.from() < selection.from() {
-		return textSelection{caret: reached.from(), otherEnd: selection.to()}
+	from := min(reached.from(), selection.from())
+	to := max(reached.to(), selection.to())
+	if from < selection.from() && to == selection.to() {
+		return textSelection{caret: from, otherEnd: to}
 	}
-	return textSelection{caret: max(reached.to(), selection.to()), otherEnd: selection.from()}
+	return textSelection{caret: to, otherEnd: from}
 }
 
 // cutTo answers the selection as it is in text.

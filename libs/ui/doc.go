@@ -127,6 +127,8 @@
 // ApplyInput scrolls what a wheel or a touchpad is over, and has what glides, by a notch or by
 // ScrollIntoView, do so for the time that passed. Where DragScroll lets it, the left button drags
 // the content, taking over from what it pressed, and the content coasts on as it is released.
+// ScrollbarX and ScrollbarY give an area a track and a thumb over its edge, which the left button
+// scrolls it by, told of by the area's ID and their Part.
 //
 // Any element with an ID is pressed and clicked, and Tree.Button declares one as a
 // vertical. A caller keeps one Interface, which lasts while what is declared does not, and
@@ -165,8 +167,8 @@
 //
 // Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
 // and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
-// what a key does in it, and the left button selecting in it. SettleTextFields finds where its caret and its selection are in the trees
-// laid out with the new text.
+// what a key does in it, and the left button selecting in it. SettleTextFields finds where its caret
+// and its selection are in the trees laid out with the new text.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.
