@@ -15,9 +15,6 @@ type screen struct {
 	declare func(tree ui.Tree[ElementID], state *demoState)
 	// react notes what the player did on the screen, nil where that is nothing to it.
 	react func(state *demoState, interactions ui.Interactions[ElementID])
-	// takesText is whether what is typed on the screen is for its text fields, so that no key
-	// that types plays as a gamepad's.
-	takesText bool
 }
 
 // demoState is what the screens are declared with, a private resource.
@@ -71,7 +68,7 @@ var screens = []screen{
 	{name: "dialogs", declare: declareDialogs, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.dialogs.react(interactions)
 	}},
-	{name: "textfields", declare: declareTextFields, takesText: true, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+	{name: "textfields", declare: declareTextFields, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.textFields.react(interactions)
 	}},
 	{name: "settings", declare: declareSettings, react: func(state *demoState, interactions ui.Interactions[ElementID]) {

@@ -146,11 +146,16 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	shownCount := 0
 	selectedCount := 0
 	var cursorShapes []ui.WindowCursorShape[windowID]
+	var windows []windowID
 	update := func() {
 		player.timePassed = 600 * time.Millisecond
 		player.tapKeys(keySelectAll, keyHome, keyWordRight, keyLineRight, keyWordLeft, keyLeft)
 		player.tapKeysWithShift(keyWordLeft, keyRight)
+		// A key that types is bound to an action, which it does not press.
+		player.pressBoundKey(keyW, true, ui.NavigationDismiss, false)
+		player.releaseBoundKey(keyW, ui.NavigationDismiss)
 		player.updateAll(trees...)
+		windows = player.state.AppendEditedWindows(windows[:0])
 		if from, to, _ := player.state.Selection(gateFieldID); from < to {
 			selectedCount++
 		}

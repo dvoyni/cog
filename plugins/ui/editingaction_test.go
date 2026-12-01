@@ -361,3 +361,16 @@ func TestAnotherButtonThanEscapesDismissesWhileThatIsHeld(t *testing.T) {
 		t.Errorf("dismissed %d times with the gamepad's too, want 2", count)
 	}
 }
+
+// Input learns of the editing only for its next run, so the button is pressed for the game.
+func TestAKeyPressedInTheUpdateEditingStartsInPressesNoActionThroughTheKeyboardGamepad(t *testing.T) {
+	h := newDialogFieldHarness(t, nil, func(keyboard input.WriteKeyboardGamepad) {
+		keyboard.MapButton(input.KeySpace, input.KeyGamepadSouth)
+	})
+	h.Click(fieldID)
+	h.tap(input.KeySpace)
+	h.stepAndExpect("", "start", "click")
+	if !h.isEditing {
+		t.Error("the field is edited no more")
+	}
+}

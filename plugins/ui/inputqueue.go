@@ -95,6 +95,8 @@ func appendKey(events []inputEvent, key input.KeyEvent) []inputEvent {
 		EditingAction: findEditingAction(key, runtime.GOOS),
 		IsShiftHeld:   key.Modifiers&input.ModifierShift != 0,
 		IsRepeat:      key.Repeat,
+
+		IsHeldOffByTyping: key.Key != input.KeyEscape && key.Key != input.KeyTab,
 	})
 }
 
