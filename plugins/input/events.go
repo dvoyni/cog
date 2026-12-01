@@ -21,6 +21,13 @@ type KeyEvent struct {
 	Key     Key
 	// Pressed is false for a release.
 	Pressed bool
+	// MadeUp is whether a release is one input makes up, its source having reported
+	// none: a key's as the focus is lost or the focused window goes away, a gamepad
+	// button's as the gamepad disconnects or no window has the focus, and a keyboard
+	// gamepad button's as its key's is made up, or as the key is no longer mapped to
+	// it or held off by typing. The player may still hold it down, so what acts as a
+	// key is let go of, as a click does, does not act on this one.
+	MadeUp bool
 	// Repeat is a press the operating system repeats while the key stays
 	// held.
 	Repeat    bool
@@ -71,6 +78,12 @@ type ScrollEvent struct {
 	// Lines is true when Delta counts lines, as a wheel's notches do, and
 	// false when it counts window-space points, as a touchpad's do.
 	Lines bool
+	// Position is where the pointer was as the user scrolled, in Window's window
+	// space.
+	Position platform.Point
+	// Modifiers are those in force as the user scrolled, as the system tells
+	// them: with Window not focused too, though it may then not tell of all.
+	Modifiers Modifiers
 }
 
 // PointerEnterEvent is published when the pointer comes over Window, or is

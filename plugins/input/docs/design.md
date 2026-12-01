@@ -11,7 +11,10 @@ Status: built, with `headless.NewKeyboardMouse` and `headless.NewGamepads`.
 Decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
 gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
-the pointer after it. Keys, text, the pointer and scroll were built inside
+the pointer after it, and a scroll's place and modifiers and the releases input
+makes up marked in
+[input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074).
+Keys, text, the pointer and scroll were built inside
 platform, by the decisions each section links, and moved here as they were, but
 for what [Names that moved](#names-that-moved) and
 [What input learns of windows](#what-input-learns-of-windows) say. The vocabulary
@@ -132,10 +135,10 @@ and [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/6
 
 | Event | Carries |
 |---|---|
-| `KeyEvent` | the focused window, or the one under the pointer for a mouse button; key, pressed, repeat, modifiers, label; the pointer position for mouse buttons |
+| `KeyEvent` | the focused window, or the one under the pointer for a mouse button; key, pressed, made up, repeat, modifiers, label; the pointer position for mouse buttons |
 | `TextEvent` | the focused window; one committed character |
 | `PointerMoveEvent` | the window under the pointer, or the one that captured it during a drag; final position and summed delta; at most one per run per window |
-| `ScrollEvent` | the window under the pointer; the amounts, and whether in lines or points |
+| `ScrollEvent` | the window under the pointer; the amounts, and whether in lines or points; the pointer position and the modifiers |
 | `PointerEnterEvent`, `PointerLeaveEvent` | the window |
 | `LayoutChangedEvent` | no window: key labels were rebuilt |
 
@@ -167,6 +170,29 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   layout, dead keys and the IME, in order with the key events, which no key's
   label need match. The state holds no text. IME composition is out of scope.
 
+## Made-up releases
+
+From [input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074).
+
+- **`KeyEvent.MadeUp` marks a release no source reported,** which input makes so
+  that nothing stays held: the player may hold the key still, and did not let go
+  of it there. What acts on a release, as a click does, does nothing on such a
+  one; what only asks whether the key is down treats it as any.
+- **They are:**
+  - every key's and mouse button's as the focus is lost or the focused window
+    goes away;
+  - a gamepad button's as the gamepad disconnects, or another takes its slot,
+    and as no window has the focus;
+  - a keyboard gamepad button's as the key that holds it is released so, as that
+    key is no longer mapped to it, or as typing holds it off.
+
+  OK's and cancel's are made up where those of the buttons that mean them are.
+- **A release a source reports is never one.** One reported before the change
+  that would have made it up, in the same run, is the player's, and so is the
+  last of two keys on one button, the other unmapped before.
+- **`State` does not tell them apart:** `JustReleased` answers for both, and who
+  must tell reads `KeyEvent`s.
+
 ## The pointer
 
 - **Each window keeps its pointer:** its last position, in window space, and
@@ -179,7 +205,10 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
 - **While platform's cursor is locked** in the window, the position stays and
   the motion is the one the mouse reports.
 - **Scrolls** say whether they count lines or window-space points, and do not
-  coalesce.
+  coalesce. Each carries where the pointer was, which may be elsewhere by the end
+  of the run, and the modifiers in force, as the system tells them: a window is
+  scrolled without the focus, and then no key of it, a Shift included, is
+  reported. A scroll moves no pointer, as a mouse button does not.
 
 ## Gamepad keys
 
@@ -282,7 +311,7 @@ learns that the mouse moved, to bring it back. v1 had this.
   connection, which the socket reports as such.
 - **Events:** `GamepadConnectedEvent{Gamepad, Type}` and
   `GamepadDisconnectedEvent{Gamepad}`, naming no window. A disconnection first
-  releases every held button, each with its `KeyEvent`, and puts the axes at
+  releases every held button, each with its made-up `KeyEvent`, and puts the axes at
   rest. Its edges are answered for the rest of that run, as the releases'
   `KeyEvent`s name it, and nothing else of it is. Gamepads already plugged in are
   reported on the first run.
@@ -330,7 +359,9 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 - **`plugins/input/headless.NewKeyboardMouse()`** answers a
   `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
   types, scrolls, and reports a window's gain or loss of the focus among its
-  keys with `SetFocused`. ui's test harness uses both
+  keys with `SetFocused`. A scroll is where the pointer is, with the modifiers of
+  the keys held and those `SetModifiers` set, as of a Shift whose key no window
+  was told of. ui's test harness uses both
   ([ui: testing](https://github.com/dvoyni/cog/issues/990)).
 - **The focus of a test's windows** is `platform/headless`'s: a window takes it
   as it opens, and `Windows.SetFocused` moves it. A test that changes the focus

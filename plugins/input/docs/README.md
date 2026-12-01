@@ -107,6 +107,23 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   background, and so does the focused window going away. The releases follow
   platform's `FocusEvent` or `WindowClosedEvent`, and name that window. A
   gamepad's keys are released when no window has the focus.
+- **A release input makes up is marked,** with `KeyEvent.MadeUp`: each of those, a
+  gamepad's as it disconnects, and the keyboard gamepad's as its key is mapped to
+  something else or typing holds it off. The player may still hold the key, so a
+  game that acts as a key is released does not act on that: one that fires the
+  bow drawn lowers it.
+
+  ```go
+  if event.Key == input.KeyMouseLeft && !event.Pressed {
+  	release := fireBow
+  	if event.MadeUp {
+  		release = lowerBow
+  	}
+  	return event, ex.Schedule(release, kernel.NoArg{}, in).Handle()
+  }
+  ```
+
+  `JustReleased` answers for both kinds.
 
 ## The pointer
 
@@ -121,7 +138,15 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   `PointerMoveEvent`, ahead of the run's own moves, even when it is moved to the
   same position in every frame.
 - **Scrolls** say whether `Delta` counts lines, a wheel's notches, or points,
-  a touchpad's.
+  a touchpad's, where the pointer was, `Position`, and the `Modifiers` in force,
+  as the system tells them, over a window without the focus too. A zoom by
+  Control and the wheel reads those, not `State`'s keys:
+
+  ```go
+  if event.Modifiers&input.ModifierControl != 0 {
+  	return event, ex.Schedule(zoom, event, in).Handle()
+  }
+  ```
 
 ## Hiding the pointer
 
@@ -187,7 +212,7 @@ func movePlayers(k *kernel.Kernel, beat metronome.UpdateEvent, state kernel.Read
 - **Axes are state only,** with no event. Sticks run from -1 to 1, left and up
   negative, triggers from 0 to 1. Values are raw: the dead zone is the game's.
 - **A disconnection releases what the gamepad held,** each button with its
-  `KeyEvent`, before its `GamepadDisconnectedEvent`. Its edges still answer in
+  `KeyEvent`, made up, before its `GamepadDisconnectedEvent`. Its edges still answer in
   that run.
 - **While there are windows and none has the focus,** buttons are released and
   axes read 0. When the focus returns the axes show their positions at once, and
@@ -274,6 +299,10 @@ A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
   reports from its `Pump` for platform's window state. Their `ChangeFocus`
   publishes nothing but the releases. A focus loss of a window platform no
   longer knows still releases the keys.
+- **A scroll** carries where the pointer is in `Position`, and the modifiers as the
+  system tells them in `Modifiers`, whichever window has the focus.
+- **A release** is reported where the system reports one. input makes up the
+  others, and marks them.
 - **`Label`** answers what the current layout prints on a key.
 
 input folds the changes into the state and the events, so an implementation
@@ -327,7 +356,8 @@ keyboardMouse.PressKey(window, input.KeyMouseLeft)              // at the pointe
 keyboardMouse.ReleaseKey(window, input.KeyMouseLeft)
 keyboardMouse.PressKey(window, input.KeyLeftShift)              // held: ModifierShift from here
 keyboardMouse.Type(window, "Hello")                             // a TextEvent a character
-keyboardMouse.Scroll(window, platform.Point{Y: 1}, true)        // a notch down
+keyboardMouse.Scroll(window, platform.Point{Y: 1}, true)        // a notch down, at the pointer, with Shift
+keyboardMouse.SetModifiers(input.ModifierControl)               // held with no key reported
 keyboardMouse.SetFocused(window, false)                         // releases the keys held, in order with them
 windows.SetFocused(window, false)                               // platform's window state and FocusEvent
 

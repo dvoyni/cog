@@ -98,7 +98,7 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 // being declared, of what the player did since the last update, of the cursor shapes shown and of
 // the inspection asked for, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
 // input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's
-// WindowClosedEvent and FocusEvent, and its own private event delivering inspections. A config of another type than
+// WindowClosedEvent, and its own private event delivering inspections. A config of another type than
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -168,9 +168,6 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		CollectWindowClose: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
 			return collectWindowEvent(ex, in, event, engine.InputEventWindowClose, event.Window, collectTask)
-		}),
-		CollectFocus: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent) (platform.FocusEvent, kernel.JobHandle) {
-			return collectFocus(ex, in, event, collectTask)
 		}),
 		DeliverInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.InspectedEvent) (canvas.InspectedEvent, kernel.JobHandle) {
 			return deliverInspection(ex, in, event, matchInspectionTask)

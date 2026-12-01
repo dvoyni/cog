@@ -48,7 +48,7 @@ func TestGamepadsAreConnectedPressedMovedAndDisconnected(t *testing.T) {
 		t.Fatalf("the gamepads are %v, want %v and a new one", now, connected[1])
 	}
 	h.expectPublished(
-		input.KeyEvent{Window: h.second, Gamepad: connected[0], Key: input.KeyGamepadLeftShoulder},
+		input.KeyEvent{Window: h.second, Gamepad: connected[0], Key: input.KeyGamepadLeftShoulder, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: connected[0]},
 		input.GamepadConnectedEvent{Gamepad: now[1], Type: input.GamepadTypePlayStation},
 	)

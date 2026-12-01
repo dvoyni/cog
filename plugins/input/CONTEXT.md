@@ -16,6 +16,10 @@ _Avoid_: Input message, raw event
 Anything that can be held down: a keyboard key, named by its position on a US keyboard whatever the layout, a mouse button, or a gamepad button, named by its position on the gamepad whatever is printed on it, or, for OK and cancel, by what it means.
 _Avoid_: Button, scancode, key code
 
+**Made-up release**:
+A key's release that no input source reported, which input makes so that the key does not stay held: the focus was lost, a gamepad disconnected, or the keyboard gamepad's key was taken from it.
+_Avoid_: Synthetic release, fake release, cancel
+
 **Key label**:
 The character the current layout prints on a key, unshifted; what a binding or shortcut hint shows, and it changes when the user switches layout.
 _Avoid_: Key char, key name

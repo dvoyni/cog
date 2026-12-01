@@ -51,7 +51,8 @@ pointer, several lines, masks and limits, are [designed](docs/design.md), not ye
 - **Content dragged and coasting,** where the game asks for it, as on a touch screen, from a
   button in it too, which is then not clicked.
 - **Dragged and double-clicked by ID,** with the movement and what it is over told in every
-  update of the drag, and an end told of every hold, its window's focus lost included.
+  update of the drag, and an end told of every hold, its window's focus lost and its gamepad
+  unplugged included.
 - **The cursor's shape** over any element, the game's own put back after.
 - **Focus moved by gamepad.** The d-pad and stick move each window's focus over the
   laid-out rectangles, and repeat while held, with bindings the game may write at any time.
@@ -132,7 +133,7 @@ pointer, several lines, masks and limits, are [designed](docs/design.md), not ye
 
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
   `CollectText`, `CollectScroll`, `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`,
-  `CollectFocus`, `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
+  `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
   it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
   input; a private state of
@@ -141,7 +142,7 @@ pointer, several lines, masks and limits, are [designed](docs/design.md), not ye
   inspection asked for, locked for read alone, by every task with an `Inspector` and by
   drawing.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
-  pointer and a gamepad's sticks are and whether Shift is held; `platform.WindowManager`,
+  pointer and a gamepad's sticks are; `platform.WindowManager`,
   for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
   render's, for read through `render.Inventory`, for the size of a texture a camera draws
@@ -159,8 +160,8 @@ pointer, several lines, masks and limits, are [designed](docs/design.md), not ye
   (`Handlers.CollectText`), `input.ScrollEvent` (`Handlers.CollectScroll`),
   `input.PointerEnterEvent`
   (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
-  (`Handlers.CollectPointerLeave`), `platform.WindowClosedEvent`
-  (`Handlers.CollectWindowClose`) and `platform.FocusEvent` (`Handlers.CollectFocus`). It processes no input: the application runs
+  (`Handlers.CollectPointerLeave`) and `platform.WindowClosedEvent`
+  (`Handlers.CollectWindowClose`). It processes no input: the application runs
   `ProcessInput`, on the track that runs ui's update, before it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** none.

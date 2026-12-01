@@ -174,7 +174,7 @@ func (processor *changeProcessor) foldKey(state *State, keyboardGamepad *keyboar
 	}
 	switch {
 	case !change.Pressed:
-		processor.releaseMapped(state, window, change.Key)
+		processor.releaseMapped(state, window, change.Key, false)
 	case !held:
 		processor.pressMapped(state, window, change.Key, keyboardGamepad.targetIn(change.Window, change.Key, editedTextFields))
 	}
@@ -196,8 +196,8 @@ func (processor *changeProcessor) coalesceMove(move *Change) {
 }
 
 // releaseKeys releases every held key of the keyboard and mouse, and adds the
-// releases to the run's events, in Key order, naming window, with the lock
-// states alone for modifiers, and a mouse button's at window's pointer, each
+// releases, made up, to the run's events, in Key order, naming window, with the
+// lock states alone for modifiers, and a mouse button's at window's pointer, each
 // followed by those of what the key pressed on the keyboard gamepad.
 func (processor *changeProcessor) releaseKeys(state *State, window platform.Window) {
 	processor.modifiers &= ModifierCapsLock | ModifierNumLock
@@ -206,24 +206,24 @@ func (processor *changeProcessor) releaseKeys(state *State, window platform.Wind
 			continue
 		}
 		state.keyboardMouse.release(key)
-		release := Change{Kind: ChangeKey, Window: window, Key: key, Modifiers: processor.modifiers, label: state.Label(key)}
+		release := Change{Kind: ChangeKey, Window: window, Key: key, Modifiers: processor.modifiers, label: state.Label(key), madeUp: true}
 		if index := state.findPointer(window); index >= 0 && key.IsMouseButton() {
 			release.Position = state.pointers[index].position
 		}
 		processor.events = append(processor.events, release)
-		processor.releaseMapped(state, window, key)
+		processor.releaseMapped(state, window, key, true)
 	}
 }
 
 // followKeyboardGamepad brings the keyboard gamepad in step with keyboardGamepad
-// and editedTextFields, ahead of the run's changes: it releases, naming window,
-// what a key no longer mapped to it presses, and what a key that typing in the
-// focused window holds off does, and connects it when keyboardGamepad maps
-// something and disconnects it when it maps nothing.
+// and editedTextFields, ahead of the run's changes: it makes up, naming window,
+// the releases of what a key no longer mapped to it presses, and of what a key that
+// typing in the focused window holds off does, and connects it when keyboardGamepad
+// maps something and disconnects it when it maps nothing.
 func (processor *changeProcessor) followKeyboardGamepad(state *State, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, window platform.Window) {
 	for key := range keyCount {
 		if processor.keyboardPresses[key] != keyboardGamepad.targetIn(processor.focused, key, editedTextFields) {
-			processor.releaseMapped(state, window, key)
+			processor.releaseMapped(state, window, key, true)
 		}
 	}
 	gamepad := state.findKeyboardGamepad()
@@ -242,26 +242,27 @@ func (processor *changeProcessor) followKeyboardGamepad(state *State, keyboardGa
 func (processor *changeProcessor) pressMapped(state *State, window platform.Window, key Key, target keyboardGamepadTarget) {
 	if target != (keyboardGamepadTarget{}) {
 		processor.keyboardPresses[key] = target
-		processor.applyPresses(state.findKeyboardGamepad(), window, target)
+		processor.applyPresses(state.findKeyboardGamepad(), window, target, false)
 	}
 }
 
 // releaseMapped releases what key presses on the keyboard gamepad, if anything,
-// and adds the events this makes to the run's, naming window.
-func (processor *changeProcessor) releaseMapped(state *State, window platform.Window, key Key) {
+// and adds the events this makes, the releases among them made up or not, to the
+// run's, naming window.
+func (processor *changeProcessor) releaseMapped(state *State, window platform.Window, key Key, madeUp bool) {
 	if target := processor.keyboardPresses[key]; target != (keyboardGamepadTarget{}) {
 		processor.keyboardPresses[key] = keyboardGamepadTarget{}
-		processor.applyPresses(state.findKeyboardGamepad(), window, target)
+		processor.applyPresses(state.findKeyboardGamepad(), window, target, madeUp)
 	}
 }
 
 // applyPresses brings target, on gamepad, the keyboard gamepad, in step with the
-// keys that press it: a button is held while any does, and an axis is moved each
-// way that any presses it.
-func (processor *changeProcessor) applyPresses(gamepad *gamepadState, window platform.Window, target keyboardGamepadTarget) {
+// keys that press it: a button is held while any does, its release made up or not,
+// and an axis is moved each way that any presses it.
+func (processor *changeProcessor) applyPresses(gamepad *gamepadState, window platform.Window, target keyboardGamepadTarget, madeUp bool) {
 	if target.button != KeyUnknown {
 		if pressed := slices.Contains(processor.keyboardPresses[:], target); pressed != gamepad.buttons.held.has(target.button) {
-			processor.changeButton(gamepad, window, target.button, pressed)
+			processor.changeButton(gamepad, window, target.button, pressed, madeUp)
 		}
 	}
 	moved, _, ok := target.axis()
@@ -302,7 +303,7 @@ func (processor *changeProcessor) foldGamepad(state *State, change Change) {
 		processor.disconnect(gamepad)
 	case ChangeGamepadButton:
 		if change.Pressed != gamepad.buttons.held.has(change.Key) && !(change.Pressed && state.gamepadsAtRest) {
-			processor.changeButton(gamepad, processor.focused, change.Key, change.Pressed)
+			processor.changeButton(gamepad, processor.focused, change.Key, change.Pressed, false)
 		}
 	case ChangeGamepadAxis:
 		gamepad.axes[change.Axis] = change.AxisValue
@@ -327,28 +328,28 @@ func (processor *changeProcessor) disconnect(gamepad *gamepadState) {
 	processor.events = append(processor.events, Change{Kind: ChangeGamepadDisconnected, gamepad: gamepad.gamepad})
 }
 
-// releaseButtons releases every held button of gamepad, and adds the releases to
-// the run's events, in Key order but OK and cancel after the button that means
-// them, naming window.
+// releaseButtons releases every held button of gamepad, and adds the releases,
+// made up, to the run's events, in Key order but OK and cancel after the button
+// that means them, naming window.
 func (processor *changeProcessor) releaseButtons(gamepad *gamepadState, window platform.Window) {
 	for key := KeyGamepadSouth; key.IsGamepadButton(); key++ {
 		if gamepad.buttons.held.has(key) {
-			processor.changeButton(gamepad, window, key, false)
+			processor.changeButton(gamepad, window, key, false, true)
 		}
 	}
 }
 
 // changeButton presses key on gamepad, or releases it when pressed is false, and
-// adds its key change to the run's events, naming window, and then does the same
-// with OK or cancel, when key means it on gamepad.
-func (processor *changeProcessor) changeButton(gamepad *gamepadState, window platform.Window, key Key, pressed bool) {
+// adds its key change, made up or not, to the run's events, naming window, and then
+// does the same with OK or cancel, when key means it on gamepad.
+func (processor *changeProcessor) changeButton(gamepad *gamepadState, window platform.Window, key Key, pressed, madeUp bool) {
 	if pressed {
 		gamepad.buttons.press(key)
 	} else {
 		gamepad.buttons.release(key)
 	}
-	processor.events = append(processor.events, Change{Kind: ChangeKey, Window: window, Key: key, Pressed: pressed, gamepad: gamepad.gamepad})
+	processor.events = append(processor.events, Change{Kind: ChangeKey, Window: window, Key: key, Pressed: pressed, madeUp: madeUp, gamepad: gamepad.gamepad})
 	if meant := gamepad.gamepadType.keyMeantBy(key); meant != KeyUnknown {
-		processor.changeButton(gamepad, window, meant, pressed)
+		processor.changeButton(gamepad, window, meant, pressed, madeUp)
 	}
 }

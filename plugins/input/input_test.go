@@ -111,15 +111,39 @@ func TestLosingFocusReleasesEveryHeldKeyAfterTheFocusEvent(t *testing.T) {
 		input.KeyEvent{Window: window, Key: input.KeyLeftAlt, Pressed: true, Modifiers: modifiers},
 		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Pressed: true, Modifiers: modifiers},
 		input.KeyEvent{Window: window, Key: input.KeyTab, Pressed: true, Modifiers: modifiers},
-		input.KeyEvent{Window: window, Key: input.KeyTab, Modifiers: input.ModifierCapsLock},
-		input.KeyEvent{Window: window, Key: input.KeyLeftAlt, Modifiers: input.ModifierCapsLock},
-		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Modifiers: input.ModifierCapsLock},
+		input.KeyEvent{Window: window, Key: input.KeyTab, MadeUp: true, Modifiers: input.ModifierCapsLock},
+		input.KeyEvent{Window: window, Key: input.KeyLeftAlt, MadeUp: true, Modifiers: input.ModifierCapsLock},
+		input.KeyEvent{Window: window, Key: input.KeyMouseRight, MadeUp: true, Modifiers: input.ModifierCapsLock},
 	)
 	h.expectHeld(map[input.Key]bool{input.KeyLeftAlt: false, input.KeyMouseRight: false, input.KeyTab: false})
 
 	h.fake.report(keyChange(window, input.KeyTab, false, 0))
 	h.pump()
 	h.expectPublished("releasing a key the focus loss released")
+}
+
+func TestAReleaseInTheRunOfTheFocusLossIsMadeUpOnlyWhereItsSourceReportedNone(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.openFocused()
+	h.fake.report(
+		keyChange(window, input.KeyA, true, 0),
+		keyChange(window, input.KeyMouseLeft, true, 0),
+		keyChange(window, input.KeyD, true, 0),
+	)
+	h.pump()
+	h.takePublished()
+
+	h.fake.report(keyChange(window, input.KeyA, false, 0), keyChange(window, input.KeyMouseLeft, false, 0))
+	h.fake.reportFocus(window, false)
+	h.fake.report(keyChange(window, input.KeyD, false, 0))
+	h.pump()
+
+	h.expectPublished("the releases and the focus loss",
+		platform.FocusEvent{Window: window},
+		input.KeyEvent{Window: window, Key: input.KeyA},
+		input.KeyEvent{Window: window, Key: input.KeyMouseLeft},
+		input.KeyEvent{Window: window, Key: input.KeyD, MadeUp: true},
+	)
 }
 
 func TestFocusChangesAreFoldedInOrderWithTheKeys(t *testing.T) {
@@ -137,7 +161,7 @@ func TestFocusChangesAreFoldedInOrderWithTheKeys(t *testing.T) {
 		platform.FocusEvent{Window: first},
 		platform.FocusEvent{Window: second, Focused: true},
 		input.KeyEvent{Window: first, Key: input.KeyA, Pressed: true},
-		input.KeyEvent{Window: first, Key: input.KeyA},
+		input.KeyEvent{Window: first, Key: input.KeyA, MadeUp: true},
 		input.KeyEvent{Window: second, Key: input.KeyD, Pressed: true},
 	)
 	h.expectHeld(map[input.Key]bool{input.KeyA: false, input.KeyD: true})
@@ -181,7 +205,7 @@ func TestAFocusLossOfAWindowPlatformNoLongerKnowsReleasesTheKeysHeld(t *testing.
 	h.fake.report(input.Change{Kind: input.ChangeFocus, Window: closed})
 	h.pump()
 
-	h.expectPublished("the focus loss", input.KeyEvent{Window: closed, Key: input.KeyA})
+	h.expectPublished("the focus loss", input.KeyEvent{Window: closed, Key: input.KeyA, MadeUp: true})
 	h.expectHeld(map[input.Key]bool{input.KeyA: false})
 }
 
@@ -220,9 +244,9 @@ func TestAFocusedWindowThatGoesAwayReleasesTheKeysHeld(t *testing.T) {
 
 			h.expectPublished("the window going away",
 				platform.WindowClosedEvent{Window: window},
-				input.KeyEvent{Window: window, Key: input.KeyA, Modifiers: input.ModifierNumLock},
-				input.KeyEvent{Window: window, Key: input.KeyLeftShift, Modifiers: input.ModifierNumLock},
-				input.KeyEvent{Window: window, Key: input.KeyMouseLeft, Modifiers: input.ModifierNumLock, Position: platform.Point{X: 8, Y: 6}},
+				input.KeyEvent{Window: window, Key: input.KeyA, MadeUp: true, Modifiers: input.ModifierNumLock},
+				input.KeyEvent{Window: window, Key: input.KeyLeftShift, MadeUp: true, Modifiers: input.ModifierNumLock},
+				input.KeyEvent{Window: window, Key: input.KeyMouseLeft, MadeUp: true, Modifiers: input.ModifierNumLock, Position: platform.Point{X: 8, Y: 6}},
 			)
 			h.expectHeld(map[input.Key]bool{input.KeyA: false, input.KeyLeftShift: false, input.KeyMouseLeft: false})
 			h.expectEdges("the window going away", map[input.Key][2]bool{input.KeyA: {false, true}})
@@ -247,7 +271,7 @@ func TestAKeyPressedInTheRunTheFocusedWindowGoesAwayStaysHeld(t *testing.T) {
 	h.expectPublished("the close",
 		platform.WindowClosedEvent{Window: window},
 		platform.FocusEvent{Window: next, Focused: true},
-		input.KeyEvent{Window: window, Key: input.KeyA},
+		input.KeyEvent{Window: window, Key: input.KeyA, MadeUp: true},
 		input.KeyEvent{Window: next, Key: input.KeyD, Pressed: true},
 	)
 	h.expectHeld(map[input.Key]bool{input.KeyA: false, input.KeyS: false, input.KeyD: true})

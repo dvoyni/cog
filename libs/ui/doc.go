@@ -147,9 +147,9 @@
 // goes, and looks hovered.
 //
 // A Draggable element held is dragged once the pointer has moved far enough, and told of in
-// every update until it is released. A hold that ends with no release, as where its window
-// loses the focus, ends with InteractionCancel. Cursor gives the pointer a shape over an
-// element and what is inside it, which SettleVisualStates answers.
+// every update until it is released. A hold that ends with no release, or with one that
+// InputEvent.IsMadeUp says the player did not make, ends with InteractionCancel. Cursor gives
+// the pointer a shape over an element and what is inside it, which SettleVisualStates answers.
 //
 // Each window has one focus, which the caller asks for and a player's navigation moves over
 // the laid-out rectangles, among the elements that are Focusable. Laying out only reads an

@@ -194,7 +194,10 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // window, or in one that locks it, is over nothing, and so is one on a target that is
 // disabled, which takes the pointer from what lies beneath all the same. Movement is handled
 // once, where the pointer is after it all: what is hovered then, and what is dragged. A hold
-// lost without a release ends with InteractionCancel.
+// lost without a release, or by a made-up one, ends with InteractionCancel.
+//
+// Nothing tells of a window's loss of the keys: the caller then releases all that is held, the
+// buttons and the actions by made-up releases.
 //
 // A press of a navigation action moves the focus of its window, where something has it, and
 // otherwise does nothing. While the focused look is hidden it only shows it, unless what has
@@ -229,8 +232,8 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // the caret at the end of its text, until EditingActionEnter, which submits, as does
 // NavigationPress while the field has focus; EditingActionCancel or NavigationDismiss, which then
 // dismisses nothing; a press anywhere else in its window; focus moving in its window; or the field
-// being disabled or no longer in the trees. A loss of the window's keys ends no editing. What is
-// typed goes in at the caret, or in place of what is selected, but for control characters and line
+// being disabled or no longer in the trees. A made-up release ends no editing. What is typed
+// goes in at the caret, or in place of what is selected, but for control characters and line
 // breaks, and for what a key that does anything else in the field types. Each change is told of
 // with the new text, the first of an update a change of the text the trees show, and each after it
 // of the one before. A press of NavigationPress or of a key that ends the editing does nothing more
@@ -280,13 +283,11 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		case InputEventWindowClose:
 			interactions = state.closeWindow(trees, event.Window, interactions)
 			continue
-		case InputEventFocusLoss:
-			interactions = state.cancelHolds(func(hold[I, W]) bool { return true }, interactions)
-			state.contentDrag.end()
-			state.navigationHolds = state.navigationHolds[:0]
-			state.heldKeys = state.heldKeys[:0]
-			state.pressedKeyTypesNothing = false
-			continue
+		case InputEventRelease:
+			if event.IsMadeUp {
+				interactions = state.loseButton(event.Button, interactions)
+				continue
+			}
 		case InputEventKeyRelease:
 			state.releaseKey(event.Key)
 			continue
@@ -322,7 +323,11 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			interactions = state.pressNavigation(trees, event, input.TimePassed, interactions)
 		case InputEventNavigationRelease:
 			state.releaseNavigation(event.Window, event.Action)
-			if event.Action == NavigationPress {
+			switch {
+			case event.Action != NavigationPress:
+			case event.IsMadeUp:
+				interactions = state.cancelFocused(event.Window, interactions)
+			default:
 				interactions = state.releaseFocused(trees, event.Window, interactions)
 			}
 		case InputEventNavigationScroll:
@@ -591,7 +596,7 @@ func (state *Interface[I, W, M, D, T]) release(
 	held := state.holds[index]
 	state.holds = slices.Delete(state.holds, index, index+1)
 	target := hit.describeTarget()
-	// A release a system makes up names whichever window it does.
+	// A release names whichever window the system says it is in.
 	point := state.findPointer(held.window).position
 	interactions = held.startDrag(point, state.findDragThreshold(), target.ID, interactions)
 	interactions = held.tellDrag(InteractionDragEnd, point, target.ID, interactions)
@@ -666,6 +671,15 @@ func (state *Interface[I, W, M, D, T]) cancelHolds(
 	return interactions
 }
 
+// loseButton ends what button of the pointer holds, whose release is made up, and appends the
+// interactions.
+func (state *Interface[I, W, M, D, T]) loseButton(button PointerButton, interactions []Interaction[I]) []Interaction[I] {
+	if button == ButtonLeft {
+		state.contentDrag.end()
+	}
+	return state.cancelHolds(func(held hold[I, W]) bool { return held.isOfButton(button) }, interactions)
+}
+
 // dragContent has the left button, pressed on content, drag it to the pointer, at point of the
 // window timePassed later, once there is content it can drag, and appends the interactions of
 // what held the button until then.
@@ -728,7 +742,7 @@ func (state *Interface[I, W, M, D, T]) releaseContent(
 	if !drag.isHeldIn(drag.window) {
 		return interactions
 	}
-	// A release a system makes up names whichever window it does.
+	// A release names whichever window the system says it is in.
 	interactions = state.dragContent(trees, state.findPointer(drag.window).position, timePassed, interactions)
 	if id, ok := drag.draggedID.Get(); ok {
 		state.startCoast(trees, id)
@@ -1071,9 +1085,7 @@ func (state *Interface[I, W, M, D, T]) pressFocused(
 		return state.submit(trees, focus.window, interactions)
 	}
 	// One pressed again was released unseen.
-	interactions = state.cancelHolds(func(held hold[I, W]) bool {
-		return held.isByNavigation && held.window == focus.window
-	}, interactions)
+	interactions = state.cancelFocused(focus.window, interactions)
 	earlierClick := state.lastClick
 	state.lastClick = m.Maybe[hold[I, W]]{}
 	placed, declared := trees.findShownFocus(focus)
@@ -1109,6 +1121,12 @@ func (state *Interface[I, W, M, D, T]) releaseFocused(
 	}
 	interactions = state.tellClick(held, up, interactions)
 	return state.startEditing(trees, window, held.down.ID, interactions)
+}
+
+// cancelFocused ends the hold of what had focus as it was pressed in window, if there is one, as
+// lost, and appends the interaction.
+func (state *Interface[I, W, M, D, T]) cancelFocused(window W, interactions []Interaction[I]) []Interaction[I] {
+	return state.cancelHolds(func(held hold[I, W]) bool { return held.isByNavigation && held.window == window }, interactions)
 }
 
 // dismiss appends the interaction of the innermost element that keeps focus inside it, unless

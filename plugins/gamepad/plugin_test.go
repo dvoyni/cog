@@ -80,7 +80,7 @@ func TestDeviceUnpluggedDisconnects(t *testing.T) {
 	layer.devices[0] = nil
 	h.run()
 	h.expectPublished(
-		input.KeyEvent{Gamepad: gamepads[0], Key: input.KeyGamepadStart},
+		input.KeyEvent{Gamepad: gamepads[0], Key: input.KeyGamepadStart, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: gamepads[0]},
 	)
 	layer.devices = nil
@@ -118,7 +118,7 @@ func TestDeviceReplacedInItsSlotIsAnotherGamepad(t *testing.T) {
 		t.Fatalf("the gamepads are %v, want one that is not %v", gamepads, before)
 	}
 	h.expectPublished(
-		input.KeyEvent{Gamepad: before, Key: input.KeyGamepadLeftShoulder},
+		input.KeyEvent{Gamepad: before, Key: input.KeyGamepadLeftShoulder, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: before},
 		input.GamepadConnectedEvent{Gamepad: gamepads[0], Type: input.GamepadTypePlayStation},
 		input.KeyEvent{Gamepad: gamepads[0], Key: input.KeyGamepadLeftShoulder, Pressed: true},
@@ -146,7 +146,7 @@ func TestDeviceLayerFailingDisconnectsEveryGamepadAndStops(t *testing.T) {
 		t.Errorf("logged %v, want ErrDevicesFailed once, of %v", logged, layer.err)
 	}
 	h.expectPublished(
-		input.KeyEvent{Gamepad: gamepads[0], Key: input.KeyGamepadStart},
+		input.KeyEvent{Gamepad: gamepads[0], Key: input.KeyGamepadStart, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: gamepads[0]},
 		input.GamepadDisconnectedEvent{Gamepad: gamepads[1]},
 	)

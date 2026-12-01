@@ -62,6 +62,8 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
 - **If one gamepad fails,** it is dropped, reported disconnected, and the rest go
   on. **If the device layer fails,** the plugin reports it once, as an error,
   reports every gamepad disconnected, so nothing stays held, and stops polling.
+  input makes up the releases of what a disconnected one held, and marks them, so
+  the plugin reports none.
 - **One kernel of a process lists it at a time:** the device code keeps one state
   for the whole process. `Init` fails while another lists it; one after another
   is allowed.

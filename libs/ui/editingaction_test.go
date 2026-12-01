@@ -327,9 +327,9 @@ func TestAKeyThatDoesAnythingInAFieldTypesNothing(t *testing.T) {
 	typist.tapKey(keyShortcut)
 	typist.typeText("é")
 	typist.expectStep("edit 1 w", "edit 1 wé")
-	// It is let go of as the window loses the keys.
+	// It is until any key's release, as that of a key held with Command may go unseen.
 	typist.pressKey(keyShortcut)
-	typist.loseFocus()
+	typist.releaseKey(keyS)
 	typist.typeText("!")
 	typist.expectStep("edit 1 wé!")
 	typist.tapKey(keyBackspace)
