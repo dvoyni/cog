@@ -180,19 +180,8 @@ func placeUnwrapped(measurer Measurer, text canvas.Text, measuredWidth float32) 
 		// content box, which is wide enough to break none of them.
 		return measuredWidth, leftPivot
 	}
-	if isFirstLineRightToLeft(layout) != (text.Align == canvas.TextAlignEnd) {
+	if layout.IsLineRightToLeft(0) != (text.Align == canvas.TextAlignEnd) {
 		return 0, rightPivot
 	}
 	return 0, leftPivot
-}
-
-// isFirstLineRightToLeft answers whether the paragraph of layout's first line reads right
-// to left, which a TextLayout tells by where the line ends: to the left of where it
-// starts.
-func isFirstLineRightToLeft(layout canvas.TextLayout) bool {
-	lineEnd := layout.ClusterCount()
-	for layout.ClusterLine(lineEnd) > 0 {
-		lineEnd--
-	}
-	return layout.ClusterPosition(lineEnd).X < layout.ClusterPosition(0).X
 }

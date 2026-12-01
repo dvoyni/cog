@@ -59,6 +59,9 @@ type Tree[I comparable, M, D, T any] struct {
 	focusNeighbors chunkedStore[focusNeighbors[I]]
 	// textFields are what makes elements text fields, of those that are.
 	textFields chunkedStore[textField[M, D, T]]
+	// selectionBoxes are where what is selected lies in the text fields settled as edited since
+	// the last LayOut, in units, one field's after another's.
+	selectionBoxes []m.Rect
 	// visualStores hold the elements' visuals with their params, a
 	// *visualStore for each type of params, so that none is boxed. There are as
 	// few as there are types, so one is found by trying each.
@@ -220,8 +223,8 @@ func (tree *Tree[I, M, D, T]) Button(id I, children ...Element[I, M, D, T]) Elem
 //
 // The text draws in the content box, over what Element.Visual sets, which is the field's
 // background, and is cut to the field where it is larger. It gives the field its height, and
-// no width. Element.TextStateParams gives it params for a state, and Element.Caret a caret of
-// the caller's own. What is inside the field is drawn over all of them, as a label that shows
+// no width. Element.TextStateParams gives it params for a state, and Element.Caret and
+// Element.Selection a caret and a selection of the caller's own. What is inside the field is drawn over all of them, as a label that shows
 // while the text is empty is, which goes with IgnoreHitTest. One that cannot be edited is
 // State(VisualStateFlagDisabled, 0). A nil visual panics.
 func (tree *Tree[I, M, D, T]) TextField[P any](id I, visual TextFieldVisual[M, D, T, P], params P) Element[I, M, D, T] {
@@ -388,7 +391,7 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // order DrawOrder numbers them by, with the params StateParams gave for the states
 // the element is in, if any. An element with no visual draws nothing, and neither
 // does one cut to nothing, nor one with content to scroll and no area. A text field draws
-// its visual, if it has one, its text and its caret.
+// its visual, if it has one, its selection, its text and its caret.
 //
 // measurer is what the visuals measure with as they draw, and the tree does not keep it
 // past the call. place answers what an element is drawn with, on its layer and cut to
@@ -625,6 +628,7 @@ func (tree *Tree[I, M, D, T]) AppendReports(reports []error) []error {
 func (tree *Tree[I, M, D, T]) clearDrawn() {
 	tree.hasScrollAreaWithoutID = false
 	tree.drawnElements = tree.drawnElements[:0]
+	tree.selectionBoxes = tree.selectionBoxes[:0]
 	clear(tree.elementsByID)
 	tree.focusKeepers = tree.focusKeepers[:0]
 	tree.hasFocusKeeperWithoutID = false

@@ -124,13 +124,13 @@ func declareGateScreen(tree *tree) {
 const gateFieldID gameID = 900
 
 // declareGateFields declares text fields, more than the tree makes places for at once, with
-// visuals, params for states and carets of their own.
+// visuals, params for states, carets and selections of their own.
 func declareGateFields(tree *tree) element {
 	list := tree.Vertical()
 	for field := range gameID(gateVisualRowCount) {
 		list.Children(declareField(tree, gateFieldID+field, "a text longer than its field").
 			TextStateParams(ui.VisualStateFlagEditing, fieldParams{size: 12}).
-			Caret(2, pictureVisual{}, pictureParams{}).
+			Caret(pictureVisual{}, pictureParams{}).CaretWidth(2).Selection(pictureVisual{}, pictureParams{}).
 			Visual(pictureVisual{}, pictureParams{width: 8, height: 8}))
 	}
 	return list
@@ -144,10 +144,16 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	player.press(ui.ButtonLeft, 5, 5)
 	player.update(trees...)
 	shownCount := 0
+	selectedCount := 0
 	var cursorShapes []ui.WindowCursorShape[windowID]
 	update := func() {
 		player.timePassed = 600 * time.Millisecond
+		player.tapKeys(keySelectAll, keyHome, keyWordRight, keyLineRight, keyWordLeft, keyLeft)
+		player.tapKeysWithShift(keyWordLeft, keyRight)
 		player.updateAll(trees...)
+		if from, to, _ := player.state.Selection(gateFieldID); from < to {
+			selectedCount++
+		}
 		tree.Reset()
 		tree.Add(0, declareGateFields(tree))
 		tree.LayOut(screen, measurer{})
@@ -163,11 +169,15 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	update()
 	update()
 	shownCount = 0
+	selectedCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
 
 	if shownCount != gateMeasuredRunCount+1 {
 		t.Errorf("a field was drawn as edited %d times, want each of %d", shownCount, gateMeasuredRunCount+1)
+	}
+	if selectedCount != gateMeasuredRunCount+1 {
+		t.Errorf("text was selected %d times, want each of %d", selectedCount, gateMeasuredRunCount+1)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("an update of a field being edited allocated %v times, want none", allocations)

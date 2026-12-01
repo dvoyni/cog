@@ -44,6 +44,14 @@ func (calls *setterCallList) addDescribed[V interface{ describe() string }](name
 	}
 }
 
+// addVisual adds the call of name with a visual and its params by the names of their types, where
+// it was made.
+func (calls *setterCallList) addVisual(name, visualType, paramsType string) {
+	if visualType != "" {
+		calls.add(name, visualType+", "+paramsType)
+	}
+}
+
 // addFlag adds the call of name, which takes nothing, where it was made.
 func (calls *setterCallList) addFlag(name string, isSet bool) {
 	if isSet {

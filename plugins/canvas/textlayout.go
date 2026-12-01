@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas/font"
@@ -64,6 +65,20 @@ func (l TextLayout) Baseline() float32 { return l.layout.Baseline }
 // LineWidth answers the width of line, counted from zero, its trailing
 // spaces left out.
 func (l TextLayout) LineWidth(line int) float32 { return l.layout.LineWidths[line] }
+
+// IsLineRightToLeft answers whether the paragraph of line, counted from zero,
+// reads right to left, as its first strong character does, whichever way the
+// text on the line itself reads. An empty paragraph reads left to right. It
+// panics for a line the layout does not have.
+func (l TextLayout) IsLineRightToLeft(line int) bool {
+	if line < 0 || line >= l.LineCount() {
+		panic(fmt.Sprintf("canvas: TextLayout.IsLineRightToLeft of line %d, want 0 <= line < LineCount(), %d", line, l.LineCount()))
+	}
+	// A line has a cluster at least, a hard break's or the text's end, and the
+	// clusters lie line by line.
+	first := sort.Search(len(l.layout.Clusters), func(cluster int) bool { return l.layout.Clusters[cluster].Line >= line })
+	return l.layout.Clusters[first].IsLineRightToLeft
+}
 
 // ClusterPosition answers where the grapheme cluster cluster of the run's
 // text starts, counted from zero, on its line's baseline: its left edge in

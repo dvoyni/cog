@@ -1,19 +1,93 @@
 package ui
 
 import (
+	"unicode"
+
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/input"
 )
 
-// findEditingAction answers what key does in a text field, beside what it types.
-func findEditingAction(key input.Key) engine.EditingAction {
-	switch key {
-	case input.KeyBackspace:
-		return engine.EditingActionDeleteBackward
-	case input.KeyDelete:
-		return engine.EditingActionDeleteForward
-	case input.KeyEnter, input.KeyNumpadEnter:
+// The operating systems whose habits differ, as runtime.GOOS names them. Any other is as Linux.
+const (
+	operatingSystemMacOS   = "darwin"
+	operatingSystemWindows = "windows"
+)
+
+// editingModifiers are the modifiers an editingKey tells apart. Shift selects, whatever the key.
+const editingModifiers = input.ModifierControl | input.ModifierAlt | input.ModifierSuper
+
+// editingKey is a key of the keyboard and those of editingModifiers held with it.
+type editingKey struct {
+	key       input.Key
+	modifiers input.Modifiers
+}
+
+// commonEditingKeys are what keys do in a text field on every system, macOSEditingKeys what
+// others do on macOS, and otherEditingKeys on the rest.
+var (
+	commonEditingKeys = map[editingKey]engine.EditingAction{
+		{key: input.KeyLeft}:      engine.EditingActionMoveLeft,
+		{key: input.KeyRight}:     engine.EditingActionMoveRight,
+		{key: input.KeyHome}:      engine.EditingActionMoveToLineStart,
+		{key: input.KeyEnd}:       engine.EditingActionMoveToLineEnd,
+		{key: input.KeyBackspace}: engine.EditingActionDeleteBackward,
+		{key: input.KeyDelete}:    engine.EditingActionDeleteForward,
+		{key: input.KeyEscape}:    engine.EditingActionCancel,
+	}
+	macOSEditingKeys = map[editingKey]engine.EditingAction{
+		{input.KeyLeft, input.ModifierAlt}:        engine.EditingActionMoveWordLeft,
+		{input.KeyRight, input.ModifierAlt}:       engine.EditingActionMoveWordRight,
+		{input.KeyLeft, input.ModifierSuper}:      engine.EditingActionMoveLineLeft,
+		{input.KeyRight, input.ModifierSuper}:     engine.EditingActionMoveLineRight,
+		{input.KeyUp, input.ModifierSuper}:        engine.EditingActionMoveToTextStart,
+		{input.KeyDown, input.ModifierSuper}:      engine.EditingActionMoveToTextEnd,
+		{input.KeyBackspace, input.ModifierAlt}:   engine.EditingActionDeleteWordBackward,
+		{input.KeyDelete, input.ModifierAlt}:      engine.EditingActionDeleteWordForward,
+		{input.KeyBackspace, input.ModifierSuper}: engine.EditingActionDeleteToLineStart,
+	}
+	otherEditingKeys = map[editingKey]engine.EditingAction{
+		{input.KeyLeft, input.ModifierControl}:      engine.EditingActionMoveWordLeft,
+		{input.KeyRight, input.ModifierControl}:     engine.EditingActionMoveWordRight,
+		{input.KeyHome, input.ModifierControl}:      engine.EditingActionMoveToTextStart,
+		{input.KeyEnd, input.ModifierControl}:       engine.EditingActionMoveToTextEnd,
+		{input.KeyBackspace, input.ModifierControl}: engine.EditingActionDeleteWordBackward,
+		{input.KeyDelete, input.ModifierControl}:    engine.EditingActionDeleteWordForward,
+	}
+)
+
+// findEditingAction answers what the press of key, of the keyboard, does in a text field, beside
+// what it types, on operatingSystem.
+func findEditingAction(key input.KeyEvent, operatingSystem string) engine.EditingAction {
+	if key.Key == input.KeyEnter || key.Key == input.KeyNumpadEnter {
 		return engine.EditingActionEnter
 	}
+	pressed := editingKey{key: key.Key, modifiers: key.Modifiers & editingModifiers}
+	systemKeys := otherEditingKeys
+	shortcutModifier := input.ModifierControl
+	if operatingSystem == operatingSystemMacOS {
+		systemKeys = macOSEditingKeys
+		shortcutModifier = input.ModifierSuper
+	}
+	if action, ok := commonEditingKeys[pressed]; ok {
+		return action
+	}
+	if action, ok := systemKeys[pressed]; ok {
+		return action
+	}
+	switch {
+	case pressed.modifiers == shortcutModifier && key.Modifiers&input.ModifierShift == 0 && isShortcutKey(key, 'a', input.KeyA):
+		return engine.EditingActionSelectAll
+	case pressed.modifiers&input.ModifierSuper != 0, pressed.modifiers&(input.ModifierControl|input.ModifierAlt) == input.ModifierControl:
+		return engine.EditingActionShortcut
+	}
 	return engine.EditingActionNone
+}
+
+// isShortcutKey is whether key is the one of a shortcut named for letter: the one the layout prints
+// it on or, where it prints no Latin letter on key, the one it is on on a US keyboard.
+func isShortcutKey(key input.KeyEvent, letter rune, onUSKeyboard input.Key) bool {
+	if unicode.Is(unicode.Latin, key.Label) {
+		return unicode.ToLower(key.Label) == letter
+	}
+	return key.Key == onUSKeyboard
 }

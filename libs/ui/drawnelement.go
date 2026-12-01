@@ -40,3 +40,11 @@ type DrawnElement[M, T any] struct {
 	// they are drawn, as Tree.DrawOrder answers and Inspect writes down.
 	DrawOrder int
 }
+
+// makePart answers element as a part of it, over box alone, is drawn.
+func (element DrawnElement[M, T]) makePart(box m.Rect) DrawnElement[M, T] {
+	element.Box = box
+	element.ContentBox = box
+	element.MeasuredWidth = box.Width
+	return element
+}

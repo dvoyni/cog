@@ -224,6 +224,9 @@ func TestATextFieldsQueriesOfALayoutAllocateNothingInASteadyFrame(t *testing.T) 
 			layout.ClusterAt(layout.ClusterPosition(cluster).Add(m.Vec2{X: 100}))
 			layout.ClusterUnder(layout.ClusterPosition(cluster))
 		}
+		for line := range layout.LineCount() {
+			layout.IsLineRightToLeft(line)
+		}
 		rects = layout.SelectionRects(0, clusterCount, rects[:0])
 		rectCount = len(rects)
 	}})

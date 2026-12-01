@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"runtime"
 	"time"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -46,13 +47,28 @@ func (q *inputQueue) collect(event collectedEvent) {
 func (q *inputQueue) takeInput(state *input.State, manager *platform.WindowManager, keys *focusKeys, timePassed time.Duration) engine.Input[platform.Window] {
 	q.taken = q.taken[:0]
 	isShiftHeld := state.IsHeld(input.KeyLeftShift) || state.IsHeld(input.KeyRightShift)
+	// lastKey is the key of the keyboard told of last, KeyUnknown where a mouse button was pressed
+	// since. What a key or a button presses on the keyboard gamepad comes right behind it.
+	lastKey := input.KeyUnknown
 	for _, event := range q.events {
 		if event.key.Key != input.KeyUnknown {
+			keyboardKey := event.key.Key
+			switch {
+			case !keyboardKey.IsGamepadButton():
+				lastKey = keyboardKey
+			case state.GamepadType(event.key.Gamepad) == input.GamepadTypeKeyboard:
+				keyboardKey = lastKey
+			default:
+				keyboardKey = input.KeyUnknown
+			}
 			q.taken = appendKey(q.taken, event.key)
-			q.taken = q.navigation.appendKey(q.taken, event.key, keys)
+			q.taken = q.navigation.appendKey(q.taken, event.key, keyboardKey, keys)
 			continue
 		}
 		taken := event.inputEvent
+		if taken.Kind == engine.InputEventPress {
+			lastKey = input.KeyUnknown
+		}
 		if taken.Kind == engine.InputEventScroll {
 			taken.Position = m.Vec2(state.PointerPosition(taken.Window))
 			if isShiftHeld {
@@ -91,15 +107,15 @@ func appendKey(events []inputEvent, key input.KeyEvent) []inputEvent {
 	if key.Key.IsGamepadButton() {
 		return events
 	}
-	kind := engine.InputEventKeyRelease
-	if key.Pressed {
-		kind = engine.InputEventKeyPress
+	if !key.Pressed {
+		return append(events, inputEvent{Kind: engine.InputEventKeyRelease, Window: key.Window, Key: int32(key.Key)})
 	}
 	return append(events, inputEvent{
-		Kind:          kind,
+		Kind:          engine.InputEventKeyPress,
 		Window:        key.Window,
 		Key:           int32(key.Key),
-		EditingAction: findEditingAction(key.Key),
+		EditingAction: findEditingAction(key, runtime.GOOS),
+		IsShiftHeld:   key.Modifiers&input.ModifierShift != 0,
 		IsRepeat:      key.Repeat,
 	})
 }

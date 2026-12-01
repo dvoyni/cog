@@ -515,7 +515,7 @@ func (random *randomTree) declareContainer(index int, layout ui.Layout) element 
 }
 
 // declareField declares the element at index as a text field, some with a visual of their own,
-// with other params for some states and with a caret of their own.
+// with other params for some states and with a caret and a selection of their own.
 func (random *randomTree) declareField(index int) element {
 	noted := &random.elements[index]
 	noted.mayNotShrink = [2]bool{true, true}
@@ -528,7 +528,13 @@ func (random *randomTree) declareField(index int) element {
 		field.TextStateParams(random.makeStates(), fieldParams{size: random.makeLength(20)})
 	}
 	if random.drawChance(3) {
-		field.Caret(random.makeLength(5), pictureVisual{}, pictureParams{})
+		field.Caret(pictureVisual{}, pictureParams{})
+	}
+	if random.drawChance(3) {
+		field.CaretWidth(random.makeLength(5))
+	}
+	if random.drawChance(3) {
+		field.Selection(pictureVisual{}, pictureParams{})
 	}
 	noted.cursor = m.Some(ui.CursorShapeText)
 	return field

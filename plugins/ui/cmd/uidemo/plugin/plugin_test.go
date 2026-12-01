@@ -313,6 +313,18 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 	if id, isEditing := h.Editing(window); isEditing {
 		t.Errorf("%d is edited after escape", id)
 	}
+	// 7 is the one that reads right to left, whose text's start a mark of three bytes is.
+	h.Click(7)
+	tap(input.KeyHome)
+	tap(input.KeyLeft)
+	h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+	tap(input.KeyLeft)
+	tap(input.KeyLeft)
+	h.KeyboardMouse().ReleaseKey(window, input.KeyLeftShift)
+	h.Step()
+	if shown := findShownTexts(h); !slices.Contains(shown, `selected is "ri"`) {
+		t.Errorf("the screen shows %q, want what is selected", shown)
+	}
 }
 
 // The IDs are the demo's own: the settings' from 1 up, the last disabled, 100 the list they are
