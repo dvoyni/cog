@@ -78,7 +78,7 @@ func TestStoreAllocatesNothingOnceGrown(t *testing.T) {
 func TestRegisterComponentCompositionErrors(t *testing.T) {
 	type small [1]uint64
 	s := kernel.NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	quitAfter(t, s)
 	spawnWith := func(init func(c *kernel.Configurator)) {
 		s.Spawn(nil, 1, NewPlugin(), testPlugin{init: func(c *kernel.Configurator) {
 			RegisterWorld[small](c, WorldOptions{})

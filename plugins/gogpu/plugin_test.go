@@ -146,6 +146,17 @@ func (h *harness) readDevice(read func(device gfx.Device)) {
 	publishAndWait(h, readEvent{})
 }
 
+// skipOnSoftware skips the test where gogpu picked its software renderer, as it
+// does on a machine with no GPU of the backend asked for.
+func (h *harness) skipOnSoftware() {
+	h.t.Helper()
+	var info gfx.AdapterInfo
+	h.readDevice(func(device gfx.Device) { info = device.AdapterInfo() })
+	if info.Backend == gfx.BackendEmpty {
+		h.t.Skipf("gogpu picked %q: no GPU of the backend asked for", info.Name)
+	}
+}
+
 // readInputState runs read over input's State under its read lock, ticking
 // the main thread until it has run.
 func (h *harness) readInputState(read func(state *input.State)) {
@@ -508,6 +519,7 @@ func defaultBackend() gfx.Backend {
 func TestTheDeviceIsGogpusOnItsAdapter(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
+	h.skipOnSoftware()
 
 	h.readDevice(func(device gfx.Device) {
 		if info := device.AdapterInfo(); info.Name == "" || info.Backend != defaultBackend() {
@@ -529,17 +541,20 @@ func TestConfigBackendPicksTheBackend(t *testing.T) {
 		"windows": {gfx.BackendVulkan, gfx.BackendDX12},
 	}[runtime.GOOS]
 	for _, backend := range backends {
-		h := newHarness(t)
-		h.mustSpawn(nil, &gogpu.Config{Backend: backend})
+		t.Run(fmt.Sprint(backend), func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawn(nil, &gogpu.Config{Backend: backend})
+			h.skipOnSoftware()
 
-		h.readDevice(func(device gfx.Device) {
-			if info := device.AdapterInfo(); info.Backend != backend {
-				t.Errorf("AdapterInfo answered %+v, want %v", info, backend)
+			h.readDevice(func(device gfx.Device) {
+				if info := device.AdapterInfo(); info.Backend != backend {
+					t.Errorf("AdapterInfo answered %+v, want %v", info, backend)
+				}
+			})
+			if !h.quit() {
+				t.Fatalf("the kernel on %v did not quit in 5s", backend)
 			}
 		})
-		if !h.quit() {
-			t.Fatalf("the kernel on %v did not quit in 5s", backend)
-		}
 	}
 }
 
@@ -1268,6 +1283,9 @@ func TestEachFrameClearsAShownWindowToThePassColor(t *testing.T) {
 func TestAFramesSubmitIsSeenFinishedByALaterPoll(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
+	// The software renderer finishes a submit at once, which a coarse clock
+	// takes no time.
+	h.skipOnSoftware()
 	window := h.openShownWindow()
 
 	var latency time.Duration

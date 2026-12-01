@@ -61,7 +61,7 @@ func spawnWorkers(t testing.TB, workers int, init func(c *kernel.Configurator)) 
 func spawnLogged(t testing.TB, workers int, logHandler kernel.LogHandler, init func(c *kernel.Configurator)) *harness {
 	h := &harness{}
 	s := kernel.NewSupervisor(logHandler)
-	t.Cleanup(s.Quit)
+	quitAfter(t, s)
 	id, err := s.Spawn(nil, workers, NewPlugin(), testPlugin{init: func(c *kernel.Configurator) {
 		RegisterWorld[game](c, WorldOptions{LastIndex: 1<<20 - 1, Entities: 64})
 		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event runEvent) (runEvent, kernel.JobHandle) {
@@ -74,6 +74,16 @@ func spawnLogged(t testing.TB, workers int, logHandler kernel.LogHandler, init f
 	}
 	h.kernel = s.GetKernel(id)
 	return h
+}
+
+// quitAfter quits s once t ends and waits until its kernels are gone: Quit
+// returns before they are, and what they still do would be counted among the
+// allocations of the test after.
+func quitAfter(t testing.TB, s *kernel.Supervisor) {
+	t.Cleanup(func() {
+		s.Quit()
+		<-s.Done()
+	})
 }
 
 // run schedules with schedule and waits for the job it returns.
