@@ -956,8 +956,18 @@ func TestInterpolationReadsAReferenceTrackBeatingAlongside(t *testing.T) {
 		record(c, r, drawBeat)
 	})
 
-	waitPublished(t, r, 200)
+	// On few cores many draw beats may publish before the update track's first
+	// tick, so the beats are read until the last shows one.
 	beats := r.all()
+	deadline := time.After(5 * time.Second)
+	for len(beats) < 200 || beats[len(beats)-1].InterpolatedTick == 0 {
+		select {
+		case <-deadline:
+			t.Fatalf("%d draw beats published, want 200 or more, the last showing an update tick", len(beats))
+		case <-time.After(time.Millisecond):
+		}
+		beats = r.all()
+	}
 	for i, beat := range beats {
 		if i > 0 && beat.InterpolatedTick < beats[i-1].InterpolatedTick {
 			t.Fatalf("draw beat %v shows an earlier tick than the beat before it, %v", beat, beats[i-1])
@@ -965,9 +975,6 @@ func TestInterpolationReadsAReferenceTrackBeatingAlongside(t *testing.T) {
 		if beat.Alpha < 0 || beat.Alpha >= 1 {
 			t.Fatalf("draw beat %v has an Alpha outside [0,1)", beat)
 		}
-	}
-	if last := beats[len(beats)-1]; last.InterpolatedTick == 0 {
-		t.Fatalf("after %d draw beats the last, %v, shows no update tick", len(beats), last)
 	}
 }
 
