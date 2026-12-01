@@ -189,7 +189,12 @@ func TestTheGameSelectsInAField(t *testing.T) {
 		tree.SetSelection(1, 0, 0)
 		tree.SetSelection(1, 5, 2)
 		tree.SetSelection(3, 0, 0)
+		tree.InsertText(1, "")
 	})
+	// Another field's shows in that alone, and text not yet inserted moves nothing.
+	if edit, _ := typist.findEdit(1); edit.CaretOffset != 2 || edit.SelectionFrom != 2 || edit.SelectionTo != 5 {
+		t.Errorf("shown is %+v, want selected from 2 to 5", edit)
+	}
 	typist.tapKeysWithShift(keyLeft)
 	typist.expectStep()
 	typist.expectSelection("selected back", 1, 1, 5)

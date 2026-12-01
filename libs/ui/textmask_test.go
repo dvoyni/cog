@@ -1,15 +1,16 @@
 package ui_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
 )
 
-// newMaskedTypist answers a typist editing a masked field with ID 1 of text at (0, 0), 100 units by
-// 20, with the caret at the end.
-func newMaskedTypist(t *testing.T, text string) *typist {
-	return newSetUpTypist(t, text, func(field element) element { return field.Mask('•') })
+// newMaskedTypist answers a typist editing a field masked by mask, with ID 1, of text at (0, 0), 100
+// units by 20, with the caret at the end.
+func newMaskedTypist(t *testing.T, text string, mask rune) *typist {
+	return newSetUpTypist(t, text, func(field element) element { return field.Mask(mask) })
 }
 
 // expectDrawnText fails the test unless the field draws want, where it is edited with a caret.
@@ -28,7 +29,7 @@ func (typist *typist) expectDrawnText(want string) {
 
 // What the game is told of and declares is the text itself, and so is every place in it.
 func TestAMaskedFieldShowsEachCharacterAsOneRune(t *testing.T) {
-	typist := newMaskedTypist(t, "pé"+"e"+accent+" x")
+	typist := newMaskedTypist(t, "pé"+"e"+accent+" x", '•')
 	typist.expectDrawnText("•••••")
 	typist.expectCaret(8, 50)
 	typist.typeText("z")
@@ -45,7 +46,7 @@ func TestAMaskedFieldShowsEachCharacterAsOneRune(t *testing.T) {
 }
 
 func TestAMaskedFieldWithNoTextShowsNone(t *testing.T) {
-	typist := newMaskedTypist(t, "")
+	typist := newMaskedTypist(t, "", '•')
 	typist.expectDrawnText("")
 	typist.expectCaret(0, 0)
 	typist.tapKeys(keyWordLeft, keyWordRight, keyBackspace, keyHome, keyEnd, keyDelete)
@@ -57,10 +58,11 @@ func TestAMaskedFieldWithNoTextShowsNone(t *testing.T) {
 
 // The text of a break would tell where it is, as its words would.
 func TestAMaskedFieldHidesItsWordsAndItsBreaks(t *testing.T) {
-	for name, jumpsToWordStart := range map[string]bool{"to the next's start": true, "to the end": false} {
-		typist := newMaskedTypist(t, "é ab\ncd")
+	for mask, jumpsToWordStart := range map[rune]bool{'•': true, '*': false} {
+		name := string(mask)
+		typist := newMaskedTypist(t, "é ab\ncd", mask)
 		typist.state.SetWordJumpToStart(jumpsToWordStart)
-		typist.expectDrawnText("•••••••")
+		typist.expectDrawnText(strings.Repeat(string(mask), 7))
 		typist.tapKeys(keyWordLeft)
 		typist.expectStep()
 		typist.expectSelection("a word left "+name, 0, 0, 0)
@@ -78,7 +80,7 @@ func TestAMaskedFieldHidesItsWordsAndItsBreaks(t *testing.T) {
 
 // The words and the line are those of what the update's input has made of the text.
 func TestAMaskedFieldGoesByTheTextOfTheUpdatesInput(t *testing.T) {
-	typist := newMaskedTypist(t, "a b")
+	typist := newMaskedTypist(t, "a b", '•')
 	typist.typeText(" éc")
 	typist.tapKeys(keyWordLeft)
 	typist.typeText("<")
@@ -89,14 +91,26 @@ func TestAMaskedFieldGoesByTheTextOfTheUpdatesInput(t *testing.T) {
 }
 
 func TestTheSelectionOfAMaskedFieldIsOfWhatItShows(t *testing.T) {
-	typist := newMaskedTypist(t, "é ab")
-	typist.tapKeysWithShift(keyLeft, keyLeft, keyLeft)
-	typist.expectStep()
-	typist.expectSelection("selected", 2, 2, 5)
-	edit, _ := typist.findEdit(1)
-	if want := (m.Rect{X: 10, Width: 30, Height: 20}); len(edit.SelectionBoxes) != 1 || edit.SelectionBoxes[0] != want {
-		t.Errorf("the selection lies at %+v, want %+v", edit.SelectionBoxes, want)
+	for _, mask := range []rune{'•', '*'} {
+		typist := newMaskedTypist(t, "é ab", mask)
+		typist.tapKeysWithShift(keyLeft, keyLeft, keyLeft)
+		typist.expectStep()
+		typist.expectSelection("selected", 2, 2, 5)
+		edit, _ := typist.findEdit(1)
+		if want := (m.Rect{X: 10, Width: 30, Height: 20}); len(edit.SelectionBoxes) != 1 || edit.SelectionBoxes[0] != want {
+			t.Errorf("masked by %q the selection lies at %+v, want %+v", mask, edit.SelectionBoxes, want)
+		}
 	}
+}
+
+// The game's text has a character where a byte of the caret's was.
+func TestTheCaretOfAMaskedFieldInsideACharacterStandsBeforeIt(t *testing.T) {
+	typist := newMaskedTypist(t, "ab", '•')
+	typist.tapKeys(keyLeft)
+	typist.expectStep()
+	typist.texts[1] = "é-"
+	typist.layOut()
+	typist.expectCaret(1, 0)
 }
 
 func TestAMaskedFieldIsAsWideAsWhatItShowsInItsStates(t *testing.T) {
