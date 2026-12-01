@@ -154,6 +154,11 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 		// A key that types is bound to an action, which it does not press.
 		player.pressBoundKey(keyW, true, ui.NavigationDismiss, false)
 		player.releaseBoundKey(keyW, ui.NavigationDismiss)
+		// The caret is placed, a word and then a line selected, extended and dragged past the side.
+		player.clickTimes(3, 25, 5)
+		player.release(ui.ButtonLeft, 35, 5)
+		player.pressWithShift(55, 5)
+		player.moveTo(130, 5)
 		player.updateAll(trees...)
 		windows = player.state.AppendEditedWindows(windows[:0])
 		if from, to, _ := player.state.Selection(gateFieldID); from < to {

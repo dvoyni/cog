@@ -92,7 +92,8 @@ and [libs/m](../m).
   it, from a press or navigation's, until it is submitted, cancelled or left. Editing is apart
   from focus, a character is one as the player sees it, the line is moved to keep the caret in
   view, and the caret blinks. The caret is moved, and the text selected and removed, by character,
-  word and line, arrows being mirrored where a paragraph reads right to left. A field's visual
+  word and line, arrows being mirrored where a paragraph reads right to left. The pointer places the
+  caret and selects, by a drag, with Shift, and by two and three clicks. A field's visual
   answers what it is edited by.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to

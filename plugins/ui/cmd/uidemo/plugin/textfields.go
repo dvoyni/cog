@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/dvoyni/cog/plugins/canvas"
@@ -17,17 +18,33 @@ const (
 	disabledFieldID
 	fieldsButtonID
 	mirroredFieldID
+	fieldListID
+	// firstListedFieldID is the first of listedFieldCount.
+	firstListedFieldID
 )
 
+// listedFieldCount is how many fields are in the text fields screen's list.
+const listedFieldCount = 8
+
 // textFieldNames are the names of the text fields screen's elements.
-var textFieldNames = map[ElementID]string{
-	nameFieldID:     "the name",
-	chatFieldID:     "the chat",
-	centeredFieldID: "the centred one",
-	caretFieldID:    "the one with a caret",
-	disabledFieldID: "the disabled one",
-	fieldsButtonID:  "the button",
-	mirroredFieldID: "the one right to left",
+var textFieldNames = makeTextFieldNames()
+
+// makeTextFieldNames makes textFieldNames.
+func makeTextFieldNames() map[ElementID]string {
+	names := map[ElementID]string{
+		nameFieldID:     "the name",
+		chatFieldID:     "the chat",
+		centeredFieldID: "the centred one",
+		caretFieldID:    "the one with a caret",
+		disabledFieldID: "the disabled one",
+		fieldsButtonID:  "the button",
+		mirroredFieldID: "the one right to left",
+		fieldListID:     "the list",
+	}
+	for index := range ElementID(listedFieldCount) {
+		names[firstListedFieldID+index] = fmt.Sprintf("the list's field %d", index+1)
+	}
+	return names
 }
 
 // maximumSaidCount is how many lines of chat the text fields screen keeps.
@@ -48,14 +65,18 @@ type textFieldsState struct {
 
 // makeTextFieldsState answers the state of the screen as it is first shown.
 func makeTextFieldsState() textFieldsState {
-	return textFieldsState{texts: map[ElementID]string{
+	texts := map[ElementID]string{
 		nameFieldID:     "Zoë",
 		centeredFieldID: "in the middle",
 		caretFieldID:    "a text a good deal longer than the field it is shown in",
 		disabledFieldID: "not to be edited",
 		// The mark it starts with, which draws nothing, has it read so.
 		mirroredFieldID: "\u200fright to left",
-	}}
+	}
+	for index := range ElementID(listedFieldCount) {
+		texts[firstListedFieldID+index] = fmt.Sprintf("field %d of %d", index+1, listedFieldCount)
+	}
+	return textFieldsState{texts: texts}
 }
 
 // react keeps the fields' texts as the player edits them, and what the player did.
@@ -87,8 +108,8 @@ func (s *textFieldsState) react(interactions ui.Interactions[ElementID]) {
 // declareTextFields declares a screen of text fields, one of them a chat's with a placeholder,
 // whose lines are over it when they are submitted, one centred, one with a caret and a selection
 // of its own, one that reads right to left and one disabled, and a button. Lines under them say
-// what is edited, what is selected in it and what has focus, and at the right is what the game was
-// told last.
+// what is edited, what is selected in it and what has focus. Beside them is a list of fields whose
+// content is dragged, and at the right is what the game was told last.
 func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 	state := &demo.textFields
 	chat := declareTextField(tree, state, chatFieldID, ui.TextParams{})
@@ -120,8 +141,13 @@ func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 		tree.Label(ui.TextParams{Text: "selected is " + strconv.Quote(state.selectedText)}),
 		tree.Label(ui.TextParams{Text: "focus is on " + state.focusedName}),
 	).Width(360).GapY(8).ChildrenAlignmentX(ui.AlignStretch)
-	tree.Add(0, tree.Horizontal(fields, tree.Spacer(), state.log.declare(tree, textFieldNames)).
-		Fill().Padding(24).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	list := tree.Vertical().ID(fieldListID).ScrollY().DragScroll().Width(160).Height(200).Padding(12).GapY(12).
+		ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: idleColor}))
+	for index := range ElementID(listedFieldCount) {
+		list.Children(declareTextField(tree, state, firstListedFieldID+index, ui.TextParams{}))
+	}
+	tree.Add(0, tree.Horizontal(fields, list, tree.Spacer(), state.log.declare(tree, textFieldNames)).
+		Fill().Padding(24).GapX(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
 }
 
 // declareTextField declares the field with id, its text looking as params have it.

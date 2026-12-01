@@ -108,6 +108,13 @@ func (p *player) tapKey(key int32) {
 	p.releaseKey(key)
 }
 
+// pressAndGoToTextEnd presses the left button at (x, y), on a field, and puts the caret at the end of
+// its text.
+func (p *player) pressAndGoToTextEnd(x, y float32) {
+	p.press(ui.ButtonLeft, x, y)
+	p.tapKey(keyTextEnd)
+}
+
 func (p *player) typeText(text string) {
 	for _, character := range text {
 		p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventText, Window: p.window, Character: character})
@@ -208,7 +215,7 @@ func TestAPressOnAFieldStartsEditingItAndWhatIsTypedIsToldOfInTheSameUpdate(t *t
 	typist.typeText("x")
 	typist.expectStep()
 
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.typeText("c")
 	typist.expectStep("start 1", "edit 1 abc")
 	typist.expectEditing(1)
@@ -251,7 +258,7 @@ func TestAnInteractionOfEditingIsOfTheFieldAndNoButton(t *testing.T) {
 // The text's end takes what is typed, and a character is removed as the player sees one.
 func TestBackspaceAndDeleteRemoveACharacter(t *testing.T) {
 	typist := newFieldTypist(t, "ae"+accent)
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.tapKey(keyDelete)
 	typist.expectStep("start 1")
 	typist.tapKey(keyBackspace)
@@ -291,7 +298,7 @@ func TestControlCharactersAndLineBreaksAreNotTyped(t *testing.T) {
 // A game answers an edit an update late, so that its text is shorter than where the caret is.
 func TestTheCaretsPlaceIsKeptUntilTheTextReachesIt(t *testing.T) {
 	typist := newFieldTypist(t, "ab")
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.typeText("c")
 	typist.expectStep("start 1", "edit 1 abc")
 	typist.texts[1] = "a"
@@ -987,7 +994,7 @@ func TestAFieldDrawsItsVisualItsTextAndItsCaretAndThenWhatIsInside(t *testing.T)
 				Children(declarePicture(tree, 2, 1, 1).IgnoreHitTest()),
 		}
 	})
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.step()
 
 	notes := typist.draw()
@@ -1060,7 +1067,7 @@ func TestAFieldsTextLooksAsItsStatesSayAndStaysItsOwn(t *testing.T) {
 	typist.moveTo(5, 5)
 	typist.step()
 	expectDrawn(pictureParams{name: "plain"}, fieldParams{name: "hovered", text: "ab"})
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.step()
 	edited := fieldParams{name: "edited", text: "ab", size: 20}
 	expectDrawn(pictureParams{name: "edited"}, edited, defaultCaret{edited})
@@ -1078,13 +1085,13 @@ func TestACaretOfItsOwnIsDrawnAsWideAsItIsSet(t *testing.T) {
 	if notes := typist.draw(); len(notes) != 2 {
 		t.Errorf("drawn of fields not edited are %+v", notes)
 	}
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.step()
 	notes := typist.draw()
 	if want := (m.Rect{X: 25, Y: 5, Width: 3, Height: 20}); len(notes) != 3 || notes[1].params != (pictureParams{name: "caret"}) || notes[1].element.Box != want {
 		t.Errorf("drawn are %+v, want the caret second, at %v", notes, want)
 	}
-	typist.press(ui.ButtonLeft, 5, 55)
+	typist.pressAndGoToTextEnd(5, 55)
 	typist.step()
 	inspected := findInspected(t, typist.trees[0].Tree.Inspect(nil), 2)
 	// Zero is a point, and so is a width below it.
@@ -1102,7 +1109,7 @@ func TestADefaultCaretIsAPointWideOnWholePixels(t *testing.T) {
 	placed := placeLaidOutTree(tree, screen, tree.AppendVisualLayers(nil))
 	placed.PointsToUnits = m.Translation2x3(10, 0).Mul(m.Scaling2x3(1.5, 1.5))
 	player := newPlayer(t)
-	player.press(ui.ButtonLeft, 5, 5)
+	player.pressAndGoToTextEnd(5, 5)
 	player.update(placed)
 	player.state.SettleTextFields([]placedTree{placed}, measurer{})
 
@@ -1112,7 +1119,7 @@ func TestADefaultCaretIsAPointWideOnWholePixels(t *testing.T) {
 		t.Errorf("the caret lies at %v, want %v", edit.CaretBox, want)
 	}
 
-	player.press(ui.ButtonLeft, 5, 35)
+	player.pressAndGoToTextEnd(5, 35)
 	player.update(placed)
 	player.state.SettleTextFields([]placedTree{placed}, measurer{})
 	edit, _ = findInspected(t, tree.Inspect(nil), 2).Edit.Get()
@@ -1143,7 +1150,7 @@ func TestALineScrollsToKeepTheCaretInView(t *testing.T) {
 	typist := makeScrollingTypist(t, 15, false)
 	// It shows its start, as a label does, until it is edited.
 	typist.expectText(5)
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.step()
 	// The caret has room behind the text's 150 units.
 	typist.expectText(5 - 51)
@@ -1176,7 +1183,7 @@ func TestALineScrollsBackToTheCaret(t *testing.T) {
 	typist := makeScrollingTypist(t, 1, false)
 	typist.texts[1] = strings.Repeat("x", 15)
 	typist.layOut()
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.step()
 	typist.texts[1] = strings.Repeat("x", 2)
 	typist.step()
@@ -1192,7 +1199,7 @@ func TestALineScrollsBackToTheCaret(t *testing.T) {
 func TestALineAlignedAtItsEndScrollsFromIt(t *testing.T) {
 	typist := makeScrollingTypist(t, 15, true)
 	typist.expectText(5)
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.step()
 	// The caret stands behind the end, which is moved to leave it room.
 	typist.expectText(5 - 1)
@@ -1212,7 +1219,7 @@ func TestALineKeepsItsRoomForACaretBehindItsEnd(t *testing.T) {
 	typist := newTypist(t, map[gameID]string{}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{tree.TextField(1, fieldVisual{}, fieldParams{text: strings.Repeat("x", 15)}).Width(110).Padding(5)}
 	})
-	typist.press(ui.ButtonLeft, 10, 10)
+	typist.pressAndGoToTextEnd(10, 10)
 	typist.step()
 	typist.tapKey(keyBackspace)
 	typist.step()
@@ -1242,7 +1249,7 @@ func TestACaretThatDoesNotFitLiesAtTheFieldsStartAndOneOutsideItDoesNotShow(t *t
 func TestTextThatFitsIsNotMovedOrCut(t *testing.T) {
 	for _, isAtEnd := range [...]bool{false, true} {
 		typist := makeScrollingTypist(t, 10, isAtEnd)
-		typist.press(ui.ButtonLeft, 10, 10)
+		typist.pressAndGoToTextEnd(10, 10)
 		typist.step()
 		text := typist.draw()[0].element
 		if text.ContentBox.X != 5 || text.ContentClip.Present() {
@@ -1468,7 +1475,7 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 	if text := inspect(2); strings.Contains(text, "Caret") || strings.Contains(text, "TextStateParams") {
 		t.Errorf("the plain field is inspected as\n%s", text)
 	}
-	typist.press(ui.ButtonLeft, 5, 5)
+	typist.pressAndGoToTextEnd(5, 5)
 	typist.step()
 	if text, want := inspect(1), "\n    · edited, the caret before byte 15, at (98, 0) 2×20, the text moved by 52"; !strings.HasSuffix(text, want) {
 		t.Errorf("the field edited is inspected as\n%s\nwant it to end in %s", text, want)

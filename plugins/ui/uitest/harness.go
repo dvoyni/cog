@@ -196,8 +196,9 @@ func (h *Harness[ID]) Drop() {
 
 // Type has the player type text into the text field with id, in the update of the next Step:
 // characters alone, which press no key, a key such as Enter being pressed by KeyboardMouse. Where
-// the field is not edited as the last Step left it, the player clicks it first, and the test fails
-// at once where Click would.
+// the field is not edited as the last Step left it, the player clicks it first, which places the
+// caret in the text at the field's middle, or behind one that ends before, and the test fails at once
+// where Click would.
 func (h *Harness[ID]) Type(id ID, text string) {
 	h.t.Helper()
 	var window platform.Window

@@ -228,8 +228,8 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // release, and drags the content as that says, its movement handled as any drag's. One lost, as a
 // hold is, ends with no coast.
 //
-// A text field is edited from a left press on it, or from NavigationPress clicking it, with
-// the caret at the end of its text, until EditingActionEnter, which submits, as does
+// A text field is edited from a left press on it, which places the caret, or from NavigationPress
+// clicking it, with the caret at the end of its text, until EditingActionEnter, which submits, as does
 // NavigationPress while the field has focus; EditingActionCancel or NavigationDismiss, which then
 // dismisses nothing; a press anywhere else in its window; focus moving in its window; or the field
 // being disabled or no longer in the trees. A made-up release ends no editing. What is typed
@@ -240,6 +240,13 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // until it is released, and a key held as the editing starts neither types nor edits until it is. A
 // key IsHeldOffByTyping that is pressed while a field of its window is edited presses no action until
 // it is released, the editing over by then or not.
+//
+// The left button pressed in a text field selects from there up to where the pointer is moved, for
+// as long as the field holds it and no key moves the caret or changes the text. Past a side of the
+// field it selects on by the time that passes. The second press of a double click selects a word, and
+// each press soon after the line, a drag then going on by words or lines, and with
+// InputEvent.IsShiftHeld a press extends what is selected in a field that is edited. A field's release
+// is a click all the same.
 //
 // A click, by any button, puts focus on a text field even where nothing has it. Once editing the
 // field ends, focus a click gave it goes back to what had it before, or to nothing, unless it
@@ -314,13 +321,13 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		case InputEventPress:
 			state.hideFocusedLook(event.Window)
 			pointer.position = event.Position
-			interactions = state.press(trees, event, pointer.findHit(trees), interactions)
+			interactions = state.press(trees, event, pointer.findHit(trees), measurer, interactions)
 		case InputEventRelease:
 			pointer.position = event.Position
 			if event.Button == ButtonLeft {
 				interactions = state.releaseContent(trees, input.TimePassed, interactions)
 			}
-			interactions = state.release(trees, event, pointer.findHit(trees), interactions)
+			interactions = state.release(trees, event, pointer.findHit(trees), input.TimePassed, measurer, interactions)
 		case InputEventNavigationPress:
 			interactions = state.pressNavigation(trees, event, input.TimePassed, interactions)
 		case InputEventNavigationRelease:
@@ -349,7 +356,7 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		if state.contentDrag.isHeldIn(pointer.window) {
 			interactions = state.dragContent(trees, pointer.position, input.TimePassed, interactions)
 		}
-		interactions = state.dragHolds(pointer.window, pointer.position, target.ID, interactions)
+		interactions = state.dragHolds(trees, pointer.window, pointer.position, target.ID, input.TimePassed, measurer, interactions)
 	}
 	state.pointers = slices.DeleteFunc(state.pointers, func(pointer pointer[I, W]) bool { return pointer.isClosed })
 	return interactions
@@ -534,9 +541,10 @@ func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPosi
 // press has the target of hit hold the button event presses, unless there is none, it is
 // disabled or the press stops a coast, and appends the interaction. Editing a text field
 // elsewhere in the window ends first, and editing the target, if the left button is pressed on
-// one, starts.
+// one, starts, and that places its caret or selects.
 func (state *Interface[I, W, M, D, T]) press(
-	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], measurer M,
+	interactions []Interaction[I],
 ) []Interaction[I] {
 	// A button pressed again was released unseen.
 	interactions = state.cancelHolds(func(held hold[I, W]) bool { return held.isOfButton(event.Button) }, interactions)
@@ -550,7 +558,7 @@ func (state *Interface[I, W, M, D, T]) press(
 	isHeld := !state.stopCoasts(hit.topmost) && ok
 	if event.Button == ButtonLeft {
 		state.contentDrag.end()
-		if !isHeld || !hit.target.isDraggable {
+		if !(isHeld && (hit.target.isDraggable || hit.target.textField != nil)) {
 			state.contentDrag.press(event.Window, event.Position, hit.topmost)
 		}
 	}
@@ -571,7 +579,11 @@ func (state *Interface[I, W, M, D, T]) press(
 	}
 	interactions = state.addHold(held, earlierClick, interactions)
 	if event.Button == ButtonLeft {
+		extends := event.IsShiftHeld && state.findEdit(event.Window) != nil
 		interactions = state.startEditing(trees, event.Window, id, interactions)
+		if edit := state.findEdit(event.Window); edit != nil {
+			state.selectByPress(trees, edit, hit, state.holds[len(state.holds)-1].clickCount, extends, measurer)
+		}
 	}
 	return interactions
 }
@@ -598,7 +610,8 @@ func (state *Interface[I, W, M, D, T]) addHold(
 // and the second of two is a double one. A click moves focus onto the target, where
 // something has the window's, or the target is a text field, and navigation could.
 func (state *Interface[I, W, M, D, T]) release(
-	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], timePassed time.Duration, measurer M,
+	interactions []Interaction[I],
 ) []Interaction[I] {
 	index := slices.IndexFunc(state.holds, func(hold hold[I, W]) bool { return hold.isOfButton(event.Button) })
 	if index < 0 {
@@ -609,6 +622,7 @@ func (state *Interface[I, W, M, D, T]) release(
 	target := hit.describeTarget()
 	// A release names whichever window the system says it is in.
 	point := state.findPointer(held.window).position
+	state.selectByDrag(trees, &held, point, timePassed, measurer)
 	interactions = held.startDrag(point, state.findDragThreshold(), target.ID, interactions)
 	interactions = held.tellDrag(InteractionDragEnd, point, target.ID, interactions)
 	interaction := held.makeInteraction(InteractionUp, point)
@@ -652,15 +666,17 @@ func (state *Interface[I, W, M, D, T]) tellClick(
 }
 
 // dragHolds drags what is held in window, whose pointer is at point, over dropTarget, as
-// the update ends, and appends the interactions.
+// the update ends, timePassed later, and appends the interactions.
 func (state *Interface[I, W, M, D, T]) dragHolds(
-	window W, point m.Vec2, dropTarget m.Maybe[I], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], window W, point m.Vec2, dropTarget m.Maybe[I], timePassed time.Duration, measurer M,
+	interactions []Interaction[I],
 ) []Interaction[I] {
 	for index := range state.holds {
 		held := &state.holds[index]
 		if held.window != window {
 			continue
 		}
+		state.selectByDrag(trees, held, point, timePassed, measurer)
 		interactions = held.startDrag(point, state.findDragThreshold(), dropTarget, interactions)
 		interactions = held.tellDrag(InteractionDrag, point, dropTarget, interactions)
 	}
@@ -1434,6 +1450,7 @@ func (state *Interface[I, W, M, D, T]) moveCaret(trees PlacedTrees[I, W, M, D, T
 	edit := state.findEdit(event.Window)
 	edited := state.makeEditedText(trees, edit, measurer)
 	edit.selection = edited.move(edited.findSelection(edit.selection), event.EditingAction, event.IsShiftHeld)
+	edit.drag = textDrag{}
 	edit.activeTime = state.time
 }
 
@@ -1460,6 +1477,50 @@ func (state *Interface[I, W, M, D, T]) editText(
 	interaction := edit.makeInteraction(InteractionEdit, ButtonNone, state.findPointer(event.Window).position)
 	interaction.Text = edit.text
 	return append(interactions, interaction)
+}
+
+// selectByPress has the left button, pressed on hit's target, whose editing edit is, place the caret
+// there or, the last of clickCount clicks, select there, or with extends extend what is selected up
+// to there.
+func (state *Interface[I, W, M, D, T]) selectByPress(
+	trees PlacedTrees[I, W, M, D, T], edit *textFieldEdit[I, W], hit pointerHit[I, W, M, D, T], clickCount int, extends bool,
+	measurer M,
+) {
+	edited := state.makeEditedText(trees, edit, measurer)
+	point := hit.target.findTextPoint(hit.position)
+	point.X += edit.scroll
+	reached := edited.findSelectionAt(point, clickCount)
+	edit.drag = textDrag{pressed: reached, clickCount: clickCount}
+	if extends {
+		edit.drag.pressed = makeCaretSelection(edited.findCharacter(edit.selection.otherEnd))
+	}
+	edit.selection = edit.drag.pressed.extendTo(reached)
+	edit.activeTime = state.time
+}
+
+// selectByDrag has held, where it is the left button's and that of a text field being edited, select
+// up to pointerPoint, of the window, where its pointer is timePassed later, once that was moved.
+func (state *Interface[I, W, M, D, T]) selectByDrag(
+	trees PlacedTrees[I, W, M, D, T], held *hold[I, W], pointerPoint m.Vec2, timePassed time.Duration, measurer M,
+) {
+	edit := state.findEdit(held.window)
+	if edit == nil || edit.id != held.down.ID || edit.drag.clickCount == 0 || !held.isOfButton(ButtonLeft) {
+		return
+	}
+	placed, declared := trees.findTextField(edit.window, edit.id)
+	if pointerPoint == held.pressPoint && !edit.drag.isOn || !placed.TakesPointer {
+		return
+	}
+	edit.drag.isOn = true
+	edited := state.makeEditedText(trees, edit, measurer)
+	point := declared.findTextPoint(placed.PointsToUnits.TransformPoint(pointerPoint))
+	point = edit.drag.reach(point, edited.size.X, edit.scroll, timePassed)
+	reached := edited.findSelectionAt(point, edit.drag.clickCount)
+	selection := edit.drag.pressed.cutTo(edited.text).extendTo(reached)
+	if selection != edit.selection {
+		edit.selection = selection
+		edit.activeTime = state.time
+	}
 }
 
 // makeEditedText answers the text of edit's field, which trees have, as edit has it.

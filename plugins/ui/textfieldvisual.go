@@ -76,6 +76,16 @@ func (textFieldVisual) FindLine(measurer Measurer, params TextParams, _ m.Vec2, 
 	return layout.ClusterStart(first), layout.ClusterStart(last), layout.IsLineRightToLeft(line)
 }
 
+// FindPlaceAt goes by canvas's, which is where a press puts the caret.
+func (textFieldVisual) FindPlaceAt(measurer Measurer, params TextParams, size, point m.Vec2) int {
+	return findPlace(measurer, params, size, point, canvas.TextLayout.ClusterAt)
+}
+
+// FindCharacterUnder goes by the cluster canvas has a double press select the word of.
+func (textFieldVisual) FindCharacterUnder(measurer Measurer, params TextParams, size, point m.Vec2) int {
+	return findPlace(measurer, params, size, point, canvas.TextLayout.ClusterUnder)
+}
+
 // FindCaretRect is before the cluster that offset lies in.
 func (textFieldVisual) FindCaretRect(measurer Measurer, params TextParams, size m.Vec2, offset int) (caret, text m.Rect) {
 	if params.Size < 0 {
@@ -126,6 +136,18 @@ func placeFieldText(measurer Measurer, params TextParams, size m.Vec2) (canvas.T
 	layout := measurer.LayOutText(run)
 	room := size.Sub(layout.Size())
 	return layout, m.Rect{X: (pivot.Fraction.X + 0.5) * room.X, Y: room.Y / 2, Width: layout.Size().X, Height: layout.Size().Y}
+}
+
+// findPlace answers where the cluster starts that find answers for point of a content box of size, in
+// the text of params, whose end any point is past at a size below zero.
+func findPlace(
+	measurer Measurer, params TextParams, size, point m.Vec2, find func(layout canvas.TextLayout, point m.Vec2) int,
+) int {
+	if params.Size < 0 {
+		return len(params.Text)
+	}
+	layout, text := placeFieldText(measurer, params, size)
+	return layout.ClusterStart(find(layout, point.Sub(text.Min())))
 }
 
 // layOutCharacters answers the text of params laid out to be asked of its clusters, which it has

@@ -2052,6 +2052,12 @@ func (declared *declaredElement[I, M, D, T]) findTextRoom() m.Vec2 {
 	return m.Vec2{X: declared.measuredWidth(), Y: declared.contentBox().Height / declared.tree.scale.pixelsPerUnit}
 }
 
+// findTextPoint answers where position, in the units of the screen, lies from the top left of the
+// content box of declared, a text field laid out.
+func (declared *declaredElement[I, M, D, T]) findTextPoint(position m.Vec2) m.Vec2 {
+	return position.Sub(declared.tree.scaleToUnits(declared.contentBox()).Min())
+}
+
 // settleEdit finds how declared, a text field laid out and in its states, shows that it is edited
 // with selection in its text, which has been moved by scroll: where it is wider than the field,
 // moved on just far enough to show the caret. unitsPerPoint is the width of a caret that CaretWidth

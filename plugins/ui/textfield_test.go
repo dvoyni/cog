@@ -144,7 +144,9 @@ func TestAFieldReadsNoMarkupNoSpansAndNoWordWrapping(t *testing.T) {
 		t.Errorf("the text is cut to %v, want %v", drawn.Clip, rect)
 	}
 	// Nor are they read as it is edited.
-	h.Type(fieldID, "!")
+	h.Click(fieldID)
+	h.tap(input.KeyEnd)
+	h.KeyboardMouse().Type(h.window, "!")
 	h.tap(input.KeyBackspace)
 	h.tap(input.KeyBackspace)
 	h.stepAndExpect(text[:len(text)-1], "start", "click", "in", "edit", "edit", "edit")
@@ -235,6 +237,7 @@ func TestTheCaretStandsBehindTheTextAsItIsAligned(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			h := newFieldHarness(t, nil, ui.TextParams{Text: test.text, Alignment: test.alignment}, nil)
 			h.Click(fieldID)
+			h.tap(input.KeyEnd)
 			h.Step()
 			carets := h.findCarets()
 			if len(carets) != 1 {
