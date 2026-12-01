@@ -200,6 +200,16 @@ func (fieldVisual) FindPreviousCharacter(_ measurer, params fieldParams, offset 
 	return 0
 }
 
+func (fieldVisual) AppendCharacterStarts(measuring measurer, params fieldParams, starts []int) []int {
+	measuring.count(params.name, "AppendCharacterStarts")
+	for offset := range params.text {
+		if offset == 0 || isCharacterStart(params.text, offset) {
+			starts = append(starts, offset)
+		}
+	}
+	return starts
+}
+
 func (fieldVisual) FindNextWordStart(_ measurer, params fieldParams, offset int) int {
 	return findWordSide(params.text, offset, func(next int) bool { return !isOfWord(params.text, next-1) && isOfWord(params.text, next) })
 }

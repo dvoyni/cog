@@ -122,6 +122,48 @@ func (element Element[I, M, D, T]) TextStateParams[P any](state VisualStateFlags
 	return element
 }
 
+// Mask has a text field show each character of its text as mask, as a password is, a line break
+// being one too. The text it is declared with, InteractionEdit's and every place in either are the
+// caller's still. Words are gone through as they show. A rune that cannot be typed into a field, as
+// a control character, and an element that is no text field panic.
+func (element Element[I, M, D, T]) Mask(mask rune) Element[I, M, D, T] {
+	field := element.requireCurrent().requireTextField("Mask")
+	if !isTypable(mask) {
+		panic(fmt.Sprintf("ui: a text field's characters cannot show as %q", mask))
+	}
+	field.mask = m.Some(mask)
+	return element
+}
+
+// MaxLength has a text field take no more than characterCount characters, as the player sees them,
+// a letter with its accents being one: what is typed or inserted past that is left out, before it is
+// told of. A text declared longer stays so, and takes nothing more until it is shorter. A count below
+// zero and an element that is no text field panic.
+func (element Element[I, M, D, T]) MaxLength(characterCount int) Element[I, M, D, T] {
+	field := element.requireCurrent().requireTextField("MaxLength")
+	if characterCount < 0 {
+		panic(fmt.Sprintf("ui: a text field cannot be limited to %d characters", characterCount))
+	}
+	field.maxLength = m.Some(characterCount)
+	return element
+}
+
+// AllowRunes has a text field leave out what allows answers false of, of what is typed or inserted,
+// before it is told of. The text it is declared with is as it is. allows is called while input is
+// applied, in the update after, so it reads nothing that may change meanwhile. A nil allows and an
+// element that is no text field panic.
+//
+// A function that captures variables allocates each time it is made, and one declared by itself, as
+// unicode.IsDigit, does not.
+func (element Element[I, M, D, T]) AllowRunes(allows func(character rune) bool) Element[I, M, D, T] {
+	field := element.requireCurrent().requireTextField("AllowRunes")
+	if allows == nil {
+		panic("ui: AllowRunes was given no function")
+	}
+	field.allowsRune = allows
+	return element
+}
+
 // Caret sets what a text field's caret is drawn with, visual with params, over a box as wide as
 // CaretWidth says and as high as the caret's line. Without it the field's text draws one. A nil
 // visual and an element that is no text field panic. The tree keeps visual and params as Visual

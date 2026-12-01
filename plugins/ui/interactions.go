@@ -72,8 +72,8 @@ func (i *interactions[ID]) Editing(window platform.Window) (ID, bool) {
 	return i.state.Editing(window)
 }
 
-// Selection answers where in the text of the field with id what is selected starts and ends, and
-// whether the field is edited.
+// Selection answers where in the text of the field with id what is selected reaches from and to,
+// where the caret is, and whether the field is edited.
 func (i *interactions[ID]) Selection(id ID) (from, to int, isEdited bool) {
 	return i.state.Selection(id)
 }

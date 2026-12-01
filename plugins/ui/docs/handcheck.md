@@ -311,6 +311,30 @@ its own.
 27. Press Escape: nothing is edited.
 28. Close the window. The command ends by itself within a second, having logged no error.
 
+## Passwords
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen passwords`. At the left are a dark
+   field of eleven dots beside a button that reads `show`, an empty field, a keypad of the digits 0 to
+   9 in two rows, three buttons, `edit`, `select all` and `delete`, a line that reads `answered an
+   update late:` over another empty field, and a line that reads `edited is nothing`.
+2. Click the field of dots. A caret is behind the last. Press Left: it goes back a dot. Press
+   Ctrl+Left, and on macOS Option+Left: it goes before the first. Hold Shift and press Right twice: two
+   dots lie on grey.
+3. Press End and type `123456789`. Five more dots appear, sixteen in all, and nothing more.
+4. Click `show`. The text reads `open sésame12345`, and the button `hide`. Click it again: the dots
+   are back.
+5. Click 1, 2 and 3 on the keypad. The second field shows three asterisks, spaced apart, and no caret.
+   Click `delete`: one goes.
+6. Click `edit`. The second field has its caret behind the asterisks, and the line says `edited is the
+   PIN`. Type `a`: nothing happens. Type `5` and `6`: there are four, and the caret goes as the last
+   appears, the line saying that nothing is edited.
+7. Click `select all`. All four lie on grey. Type `7`: one asterisk is left. Press Escape.
+8. Click the second field, press Home, and click 9 on the keypad. Nothing is edited, and the list at
+   the right ends with the PIN's `edit`, in quotes `"97"`: the 9 is where the caret was.
+9. Click the last field and type `hello there` at your own pace. The letters are in their order, the
+   caret behind them.
+10. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Drags
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a

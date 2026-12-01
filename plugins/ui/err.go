@@ -6,9 +6,10 @@ type ReportKind uint8
 
 const (
 	// ReportKindDeclaredOutsideEvent is a root added, a camera given, focus asked for or
-	// cleared, or a scroll area told to move, while no update is declaring: by a task not
-	// hung off DeclareEvent, or by one not joined to it that runs before its Ready or once
-	// layout has begun. It is refused. It is reported once for each tree.
+	// cleared, a text field driven, or a scroll area told to move, while no update is
+	// declaring: by a task not hung off DeclareEvent, or by one not joined to it that runs
+	// before its Ready or once layout has begun. It is refused. It is reported once for each
+	// tree.
 	ReportKindDeclaredOutsideEvent ReportKind = iota + 1
 	// ReportKindLayerNotTaken is an element with a visual on a layer its tree's
 	// camera does not take, which is not drawn. It is reported once for each tree

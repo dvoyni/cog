@@ -985,13 +985,17 @@ func (declared *declaredElement[I, M, D, T]) findRoomBeforeWidths() m.Maybe[floa
 	return m.Some(max(height-start-end, 0))
 }
 
-// askVisualSizes asks the visual for the sizes it needs no width for, and a text field's text
-// for its own.
+// askVisualSizes asks the visual for the sizes it needs no width for, and a text field's text,
+// as it shows, for its own.
 func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
 	declared.visualSize = [2]float32{}
 	declared.visualMinimumSize = [2]float32{}
-	if declared.textField != nil {
-		declared.textField.textSize = declared.textField.text.defaultSize(declared.tree.measurer)
+	if field := declared.textField; field != nil {
+		if mask, ok := field.mask.Get(); ok {
+			field.textMask = declared.tree.findTextMask(field.text, mask)
+			field.text.setMask(field.textMask)
+		}
+		field.textSize = field.text.defaultSize(declared.tree.measurer)
 	}
 	if declared.visual == nil {
 		return

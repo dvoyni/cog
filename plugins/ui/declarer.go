@@ -43,7 +43,7 @@ func newDeclarer[ID comparable](number, elementCount int, floatingPointPosition 
 		floatingPointPosition: floatingPointPosition,
 		outsideEvent: Report{
 			Kind: ReportKindDeclaredOutsideEvent,
-			Err:  fmt.Errorf("ui: tree %d was given a root or a camera, asked of focus or told to scroll, outside DeclareEvent: not by a job scheduled after its Ready and joined to it", number),
+			Err:  fmt.Errorf("ui: tree %d was given a root or a camera, asked of focus or a text field, or told to scroll, outside DeclareEvent: not by a job scheduled after its Ready and joined to it", number),
 		},
 		unevenCamera: Report{
 			Kind: ReportKindCameraUneven,

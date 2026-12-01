@@ -69,8 +69,8 @@ func TestTheKeyboardMovesTheCaretAndSelects(t *testing.T) {
 		{"end", func() { h.tap(input.KeyEnd) }, fmt.Sprint(len(text), "-", len(text))},
 		{"left twice", func() { h.tap(input.KeyLeft); h.tap(input.KeyLeft) }, "9-9"},
 		{"a word left", func() { h.tapWith(input.KeyLeft, wordKey) }, "4-4"},
-		{"with Shift", func() { h.tapWith(input.KeyLeft, input.KeyLeftShift) }, "3-4"},
-		{"a word with the other Shift", func() { h.tapWith(input.KeyLeft, wordKey, input.KeyRightShift) }, "0-4"},
+		{"with Shift", func() { h.tapWith(input.KeyLeft, input.KeyLeftShift) }, "4-3"},
+		{"a word with the other Shift", func() { h.tapWith(input.KeyLeft, wordKey, input.KeyRightShift) }, "4-0"},
 		{"held", func() {
 			h.KeyboardMouse().PressKey(h.window, input.KeyRight)
 			h.KeyboardMouse().PressKey(h.window, input.KeyRight)
@@ -250,7 +250,7 @@ func TestAFieldOfASizeBelowZeroDrawsNoSelection(t *testing.T) {
 	h := newFieldHarness(t, nil, ui.TextParams{Text: "abc", Size: -1}, func(field element) element { return field.Height(20) })
 	h.Click(fieldID)
 	h.tapWith(input.KeyHome, input.KeyLeftShift)
-	if got := h.findSelection(); got != "0-3" {
+	if got := h.findSelection(); got != "3-0" {
 		t.Errorf("selected is %s", got)
 	}
 	if drawn := h.findSelections(); len(drawn) != 0 {

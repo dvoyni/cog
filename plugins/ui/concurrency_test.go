@@ -138,19 +138,31 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 	}
 }
 
-// A field is typed into in each update, its text measured as input is applied, while the
-// interactions are read and text is measured by jobs that began with the update.
+// A field is typed into in each update, its text measured as input is applied, and another one is
+// driven by the game, from a tree of its own, while the interactions are read and text is measured by
+// jobs that began with the update.
 func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 	const stepCount = 40
+	const drivenID gameID = 2
 	var text string
+	var drivenText string
 	var editedCount atomic.Int64
 	h, window := newWindowHarness(t,
 		makeDeclaringPlugin(func(tree tree) {
 			tree.Add(0, tree.TextField(1, ui.TextParams{Text: text}).Width(50))
+			tree.Add(0, tree.TextField(drivenID, ui.TextParams{Text: drivenText}).Top(50).Width(50).Mask('•').MaxLength(2*stepCount))
+		}, func(tree tree) {
+			tree.SetSelection(drivenID, len(drivenText), len(drivenText))
+			tree.InsertText(drivenID, "abc")
+			tree.DeleteBackward(drivenID)
 		}),
 		makeReadingPlugin(func(interactions interactions) {
 			for _, told := range interactions.All() {
-				if told.Kind == ui.InteractionEdit {
+				switch {
+				case told.Kind != ui.InteractionEdit:
+				case told.ID == drivenID:
+					drivenText = told.Text
+				default:
 					text = told.Text
 				}
 			}
@@ -159,7 +171,7 @@ func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 			read := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
 				for range 10000 {
 					_, isEditing := handle.Get().Editing(platform.Window{})
-					if from, to, _ := handle.Get().Selection(1); isEditing && from < to {
+					if from, to, _ := handle.Get().Selection(1); isEditing && from != to {
 						editedCount.Add(1)
 					}
 				}
@@ -193,6 +205,10 @@ func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 
 	if len(text) != 2*stepCount || editedCount.Load() == 0 {
 		t.Errorf("the text is %q, read to be edited, with some of it selected, %d times", text, editedCount.Load())
+	}
+	// At its length, one is removed and put back.
+	if len(drivenText) != 2*stepCount-1 {
+		t.Errorf("the text driven is %q", drivenText)
 	}
 }
 

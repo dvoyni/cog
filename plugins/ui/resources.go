@@ -139,10 +139,11 @@ type Interactions[ID comparable] interface {
 	// EditedTextFields then holds the keyboard gamepad off. The zero Window is the main one, as
 	// for IsPointerTaken.
 	Editing(window platform.Window) (ID, bool)
-	// Selection answers where what is selected in the text field with id starts and ends, in
-	// bytes of its text as the update's input left it, which the last InteractionEdit told, both
-	// where the caret is while nothing is selected, and whether the field is edited. A field
-	// that is not has no caret.
+	// Selection answers where what is selected in the text field with id reaches from and to, in
+	// bytes of its text as the update's input left it, which the last InteractionEdit told, and
+	// whether the field is edited. The caret is at to, as Tree.SetSelection puts it, given both: to
+	// is before from where the player selects backwards, so what is selected is the text between
+	// min and max of the two, and it is from while nothing is. A field not edited has neither.
 	Selection(id ID) (from, to int, isEdited bool)
 	// Rect answers the rectangle of the element with id, in its screen's units,
 	// and whether there is one: the whole rectangle, even where it is cut, and

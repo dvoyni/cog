@@ -65,6 +65,10 @@
 //
 //	tree.TextField(nameID, ui.TextParams{Text: state.Name})
 //
+// Element.Mask hides the text, Element.MaxLength and Element.AllowRunes limit what is typed, and
+// Tree.StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward drive a field from the
+// game.
+//
 // The topmost element under the pointer takes it, a layout container too. A container that
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's
 // world included, unless it ignores hit tests; and then a panel in it that must keep them

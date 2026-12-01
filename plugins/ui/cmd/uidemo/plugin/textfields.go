@@ -76,7 +76,7 @@ func (s *textFieldsState) react(interactions ui.Interactions[ElementID]) {
 	if id, ok := interactions.Editing(platform.Window{}); ok {
 		s.editedName = textFieldNames[id]
 		from, to, _ := interactions.Selection(id)
-		s.selectedText = s.texts[id][from:to]
+		s.selectedText = s.texts[id][min(from, to):max(from, to)]
 	}
 	s.focusedName = "nothing"
 	if id, ok := interactions.Focused(platform.Window{}); ok {
@@ -127,6 +127,12 @@ func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 // declareTextField declares the field with id, its text looking as params have it.
 func declareTextField(tree ui.Tree[ElementID], state *textFieldsState, id ElementID, params ui.TextParams) ui.Element[ElementID] {
 	params.Text = state.texts[id]
+	return declareFramedField(tree, id, params)
+}
+
+// declareFramedField declares a text field with id, its text looking as params have it, in a frame
+// that tells its states.
+func declareFramedField(tree ui.Tree[ElementID], id ElementID, params ui.TextParams) ui.Element[ElementID] {
 	dimmed := params
 	dimmed.Color = disabledColor
 	return tree.TextField(id, params).Padding(6, 10).

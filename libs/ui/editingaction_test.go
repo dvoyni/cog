@@ -20,13 +20,13 @@ func newEditingTypist(t *testing.T, text string) *typist {
 }
 
 // expectSelection fails the test unless the field with ID 1 is edited with its caret at caret and
-// its text selected from from to to, as it is told and as it is shown.
+// its text selected between from and to, as it is told, to the caret, and as it is shown.
 func (typist *typist) expectSelection(doing string, caret, from, to int) {
 	typist.t.Helper()
 	gotFrom, gotTo, isEdited := typist.state.Selection(1)
 	edit, _ := typist.findEdit(1)
-	if !isEdited || gotFrom != from || gotTo != to {
-		typist.t.Errorf("%s: selected is from %d to %d (edited: %v), want from %d to %d", doing, gotFrom, gotTo, isEdited, from, to)
+	if !isEdited || gotTo != caret || min(gotFrom, gotTo) != from || max(gotFrom, gotTo) != to {
+		typist.t.Errorf("%s: selected is from %d to %d (edited: %v), want between %d and %d, to %d", doing, gotFrom, gotTo, isEdited, from, to, caret)
 	}
 	if edit.CaretOffset != caret || edit.SelectionFrom != from || edit.SelectionTo != to {
 		typist.t.Errorf("%s: shown are the caret at %d, selected from %d to %d, want %d, from %d to %d",

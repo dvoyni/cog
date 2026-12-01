@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/dvoyni/cog/libs/m"
 )
@@ -72,8 +70,10 @@ type Interface[I, W comparable, M, D, T any] struct {
 	scrollGlide      time.Duration
 	scrollCoast      time.Duration
 	scrollsInstantly bool
-	// edits are the text fields being edited, one a window at most.
-	edits []textFieldEdit[I, W]
+	// edits are the text fields being edited, one a window at most, and earlierEdits what is left
+	// of the editing of those that were edited earlier and still are declared.
+	edits        []textFieldEdit[I, W]
+	earlierEdits []textFieldEdit[I, W]
 	// heldKeys are the keyboard's keys held, and pressedKey the one pressed or repeated last,
 	// held or not, zero for none. pressedKeyTypesNothing is whether that types nothing for what it
 	// does in a text field, until any key is released.
@@ -276,6 +276,18 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 			interactions = state.endEditing(trees, edit.window, interactions)
 		}
 	}
+	for index := len(state.earlierEdits) - 1; index >= 0; index-- {
+		if edit := &state.earlierEdits[index]; edit.isCaretAtEnd || !edit.follow(trees) {
+			state.earlierEdits = slices.Delete(state.earlierEdits, index, index+1)
+		}
+	}
+	for index := range trees {
+		placed := &trees[index]
+		for _, request := range placed.Tree.textFieldRequests {
+			interactions = state.meetTextFieldRequest(trees, placed.Window, request, measurer, interactions)
+		}
+		placed.Tree.clearTextFieldRequests()
+	}
 	isLocked := slices.ContainsFunc(input.LockedWindows, state.contentDrag.isHeldIn)
 	if id, ok := state.contentDrag.draggedID.Get(); isLocked || ok && trees.isScrollAreaDisabled(id) {
 		state.contentDrag.end()
@@ -434,7 +446,8 @@ func (state *Interface[I, W, M, D, T]) SettleTextFields(trees PlacedTrees[I, W, 
 		}
 		trees.addFocusStates(edit.window, edit.id, VisualStateFlagEditing)
 		isCaretShown := state.hasSteadyCaret || (state.time-edit.activeTime)/blinkTime%2 == 0
-		selection := edit.selection.cutTo(declared.textField.text.findText())
+		selection := trees.findRequestedSelection(edit.window, edit.id).Or(edit.selection)
+		selection = selection.cutTo(declared.textField.text.findText())
 		unitsPerPoint := float32(1)
 		if placed.TakesPointer {
 			unitsPerPoint = placed.findUnitsPerPoint(axisX)
@@ -473,15 +486,16 @@ func (state *Interface[I, W, M, D, T]) Editing(window W) (I, bool) {
 }
 
 // Selection answers where in the text of the text field with id, as the last ApplyInput left it,
-// what is selected starts and ends, in bytes, both where the caret is while nothing is, and
-// whether the field is edited.
+// what is selected reaches from and to, in bytes, and whether the field is edited. The caret is at
+// to, as Tree.SetSelection puts it: before from where the player selects backwards, so min and max
+// of the two cut the text, and at from while nothing is selected.
 func (state *Interface[I, W, M, D, T]) Selection(id I) (from, to int, isEdited bool) {
 	index := slices.IndexFunc(state.edits, func(edit textFieldEdit[I, W]) bool { return edit.id == id })
 	if index < 0 {
 		return 0, 0, false
 	}
 	selection := state.edits[index].selection.cutTo(state.edits[index].text)
-	return selection.from(), selection.to(), true
+	return selection.otherEnd, selection.caret, true
 }
 
 // AppendEditedWindows appends to windows those in which a text field is edited, each once, and
@@ -1302,15 +1316,69 @@ func (state *Interface[I, W, M, D, T]) startEditing(
 		return interactions
 	}
 	interactions = state.tellEditEnd(window, interactions)
-	edit := textFieldEdit[I, W]{window: window, activeTime: state.time}
-	edit.id = id
-	edit.follow(trees)
+	var edit textFieldEdit[I, W]
+	if index := state.findEarlierEdit(window, id); index >= 0 {
+		// The update's input may have changed the text.
+		edit = state.earlierEdits[index]
+		state.earlierEdits = slices.Delete(state.earlierEdits, index, index+1)
+	} else {
+		edit = makeTextFieldEdit(trees, window, id)
+	}
+	edit.isCaretAtEnd = false
 	edit.selection = makeCaretSelection(len(edit.text))
+	edit.activeTime = state.time
 	state.edits = append(state.edits, edit)
 	for index := range state.heldKeys {
 		state.heldKeys[index].isUsedUp = true
 	}
 	return append(interactions, edit.makeInteraction(InteractionEditStart, ButtonNone, state.findPointer(window).position))
+}
+
+// findEarlierEdit answers where among the earlier edits that of the text field with id in window is,
+// -1 where it is not.
+func (state *Interface[I, W, M, D, T]) findEarlierEdit(window W, id I) int {
+	return slices.IndexFunc(state.earlierEdits, func(edit textFieldEdit[I, W]) bool {
+		return edit.window == window && edit.id == id
+	})
+}
+
+// meetTextFieldRequest does what request asks, of a tree seen in window, and appends the
+// interactions.
+func (state *Interface[I, W, M, D, T]) meetTextFieldRequest(
+	trees PlacedTrees[I, W, M, D, T], window W, request textFieldRequest[I], measurer M, interactions []Interaction[I],
+) []Interaction[I] {
+	if request.kind == textFieldRequestStopEditing {
+		if state.findEdit(window) != nil {
+			interactions = state.endEditing(trees, window, interactions)
+		}
+		return interactions
+	}
+	placed, declared := trees.findTextFieldFrom(window, request.id)
+	if declared == nil {
+		return interactions
+	}
+	if request.kind == textFieldRequestStartEditing {
+		return state.startEditing(trees, placed.Window, request.id, interactions)
+	}
+	edit := state.findEdit(placed.Window)
+	if !state.isEdited(placed.Window, request.id) {
+		index := state.findEarlierEdit(placed.Window, request.id)
+		if index < 0 {
+			index = len(state.earlierEdits)
+			state.earlierEdits = append(state.earlierEdits, makeTextFieldEdit(trees, placed.Window, request.id))
+		}
+		edit = &state.earlierEdits[index]
+	}
+	if request.kind == textFieldRequestSetSelection {
+		edit.selection = request.selection
+		edit.isCaretAtEnd = false
+		edit.activeTime = state.time
+		return interactions
+	}
+	if declared.isDisabled() {
+		return interactions
+	}
+	return state.editText(trees, edit, request.action, request.text, measurer, interactions)
 }
 
 // tellEditEnd ends the editing of window's text field, if one is edited, and appends the
@@ -1321,6 +1389,7 @@ func (state *Interface[I, W, M, D, T]) tellEditEnd(window W, interactions []Inte
 		return interactions
 	}
 	interactions = append(interactions, edit.makeInteraction(InteractionEditEnd, ButtonNone, state.findPointer(window).position))
+	state.earlierEdits = append(state.earlierEdits, *edit)
 	state.edits = slices.DeleteFunc(state.edits, func(edit textFieldEdit[I, W]) bool { return edit.window == window })
 	return interactions
 }
@@ -1393,7 +1462,7 @@ func (state *Interface[I, W, M, D, T]) pressKey(
 	case action.isMove():
 		state.moveCaret(trees, event, measurer)
 	case action.isDeletion():
-		return state.editText(trees, event, measurer, interactions)
+		return state.editText(trees, state.findEdit(event.Window), action, "", measurer, interactions)
 	}
 	return interactions
 }
@@ -1421,11 +1490,11 @@ func (state *Interface[I, W, M, D, T]) pressesNoAction(key int32) bool {
 func (state *Interface[I, W, M, D, T]) typeCharacter(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
 ) []Interaction[I] {
-	isTyped := utf8.ValidRune(event.Character) && !unicode.In(event.Character, unicode.Cc, unicode.Zl, unicode.Zp)
-	if !isTyped || state.findEdit(event.Window) == nil || state.pressedKeyTypesNothing || state.isUsedUp(state.pressedKey) {
+	edit := state.findEdit(event.Window)
+	if !isTypable(event.Character) || edit == nil || state.pressedKeyTypesNothing || state.isUsedUp(state.pressedKey) {
 		return interactions
 	}
-	return state.editText(trees, event, measurer, interactions)
+	return state.editText(trees, edit, EditingActionNone, string(event.Character), measurer, interactions)
 }
 
 // moveCaret moves the caret of the text field edited in event's window, which there is, or selects
@@ -1437,27 +1506,22 @@ func (state *Interface[I, W, M, D, T]) moveCaret(trees PlacedTrees[I, W, M, D, T
 	edit.activeTime = state.time
 }
 
-// editText changes the text of the text field edited in event's window, which there is, by
-// what event types or deletes, and appends the interaction of the change, if it is one.
+// editText changes the text of edit's field, which trees have, by a deletion, which action is, or
+// with EditingActionNone by inserting inserted, and appends the interaction of the change, if it is
+// one.
 func (state *Interface[I, W, M, D, T]) editText(
-	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], edit *textFieldEdit[I, W], action EditingAction, inserted string,
+	measurer M, interactions []Interaction[I],
 ) []Interaction[I] {
-	edit := state.findEdit(event.Window)
 	edited := state.makeEditedText(trees, edit, measurer)
 	edit.activeTime = state.time
-	selection := edited.findSelection(edit.selection)
-	var inserted string
-	switch {
-	case event.Kind == InputEventText:
-		inserted = string(event.Character)
-	case selection.caret == selection.otherEnd:
-		selection.otherEnd = edited.findDestination(event.EditingAction, selection.caret)
-	}
-	if selection.caret == selection.otherEnd && inserted == "" {
+	selection, isChanged := edited.change(edit.selection, action, inserted)
+	if !isChanged {
 		return interactions
 	}
-	edit.replace(selection.from(), selection.to(), inserted)
-	interaction := edit.makeInteraction(InteractionEdit, ButtonNone, state.findPointer(event.Window).position)
+	edit.text = edited.text
+	edit.selection = selection
+	interaction := edit.makeInteraction(InteractionEdit, ButtonNone, state.findPointer(edit.window).position)
 	interaction.Text = edit.text
 	return append(interactions, interaction)
 }
@@ -1470,7 +1534,7 @@ func (state *Interface[I, W, M, D, T]) makeEditedText(
 	return editedText[M, D, T]{
 		text:             edit.text,
 		measurer:         measurer,
-		field:            declared.textField.text,
+		field:            declared.textField,
 		states:           declared.visualStates,
 		size:             declared.findTextRoom(),
 		jumpsToWordStart: state.jumpsToWordStart,
