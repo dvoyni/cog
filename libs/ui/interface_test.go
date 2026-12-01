@@ -438,7 +438,7 @@ func TestEachWindowsPointerIsItsOwn(t *testing.T) {
 	player.update(onMain, onOther)
 	player.expectTaken(otherWindow)
 
-	// A release the system makes up names whichever window it does.
+	// A release names whichever window the system says it is in.
 	player.window = mainWindow
 	player.release(ui.ButtonLeft, 5, 5)
 	player.expect(player.update(onMain, onOther), makeInteraction(2, ui.InteractionUp, 15, 5))

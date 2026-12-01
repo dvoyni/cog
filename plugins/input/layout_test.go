@@ -68,8 +68,8 @@ func TestKeyLabelsFollowTheLayout(t *testing.T) {
 	h.pump()
 	want = []any{
 		platform.FocusEvent{Window: window},
-		input.KeyEvent{Window: window, Key: input.KeyA, Label: 'q'},
-		input.KeyEvent{Window: window, Key: input.KeyMouseLeft},
+		input.KeyEvent{Window: window, Key: input.KeyA, MadeUp: true, Label: 'q'},
+		input.KeyEvent{Window: window, Key: input.KeyMouseLeft, MadeUp: true},
 	}
 	h.expectPublished("losing focus", want...)
 	if len(f.labelled) != 0 {

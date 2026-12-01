@@ -398,6 +398,20 @@ func TestAKeyHeldAsEditingStartsTypesNothingUntilItIsReleased(t *testing.T) {
 	h.stepAndExpect("w", "edit")
 }
 
+// A system tells of a key still held as the window gets the focus back by its repeats.
+func TestAFieldGoesOnBeingEditedAsItsWindowLosesTheFocusWhichLetsGoOfTheKeysHeld(t *testing.T) {
+	h := newFieldHarness(t, nil, ui.TextParams{}, nil)
+	h.KeyboardMouse().PressKey(h.window, input.KeyW)
+	h.Type(fieldID, "w")
+	h.stepAndExpect("", "start", "click", "in")
+	h.SetFocused(h.window, false)
+	h.stepAndExpect("")
+	h.SetFocused(h.window, true)
+	h.KeyboardMouse().PressKey(h.window, input.KeyW)
+	h.Type(fieldID, "w")
+	h.stepAndExpect("w", "edit")
+}
+
 func TestThePointerOverAFieldShowsTheTextShapeAndAClickOnItsBackgroundIsOnIt(t *testing.T) {
 	h := newFieldHarness(t, nil, ui.TextParams{}, func(field element) element {
 		return field.Padding(20).Visual(ui.Color(ui.ColorParams{}))

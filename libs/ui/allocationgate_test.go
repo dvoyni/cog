@@ -447,7 +447,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			state.SetScrollCoast(time.Minute)
 			// Focus moves to what is below and back, which is pressed and dismissed, and there
 			// again, where it is brought into view, adjusted, and scrolled around by a stick and
-			// by a page. The button is clicked twice, and then pressed again and held until the focus is lost, and what is below
+			// by a page. The button is clicked twice, and then pressed again and held until its release is made up, and what is below
 			// it dragged to where it was dragged from, or onto the button, every other time, so
 			// that each update the pointer leaves one for the other. The scroll areas are scrolled
 			// by the wheel and a touchpad, and glide on as each update ends, and one is dragged, its
@@ -458,7 +458,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
-				{Kind: ui.InputEventFocusLoss, Window: mainWindow},
+				{Kind: ui.InputEventRelease, Window: mainWindow, IsMadeUp: true},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: 95}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: 75}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},

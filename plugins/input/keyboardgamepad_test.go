@@ -94,9 +94,9 @@ func TestOKIsReleasedWithTheButtonThatMeansItOnceAndForAll(t *testing.T) {
 	h.fake.gamepads.report(makeDisconnection(0))
 	h.pump()
 	h.expectPublished("the disconnection",
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadOK},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth, MadeUp: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadOK, MadeUp: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: gamepad},
 	)
 }
@@ -137,8 +137,8 @@ func TestTheKeyboardGamepadIsConnectedWhileItsMapHoldsAnything(t *testing.T) {
 
 	h.mapKeys(func(keyboardGamepad input.WriteKeyboardGamepad) { keyboardGamepad.Clear() })
 	h.expectPublished("the map cleared",
-		input.KeyEvent{Window: window, Gamepad: first, Key: input.KeyGamepadSouth},
-		input.KeyEvent{Window: window, Gamepad: first, Key: input.KeyGamepadOK},
+		input.KeyEvent{Window: window, Gamepad: first, Key: input.KeyGamepadSouth, MadeUp: true},
+		input.KeyEvent{Window: window, Gamepad: first, Key: input.KeyGamepadOK, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: first},
 	)
 	if h.state.IsGamepadConnected(first) {
@@ -225,9 +225,9 @@ func TestLosingTheFocusReleasesAKeyAndThenItsButton(t *testing.T) {
 		h.pump()
 		h.edit = nil
 		h.expectPublished(test.name, append(test.event,
-			input.KeyEvent{Window: window, Key: input.KeyW},
-			input.KeyEvent{Window: window, Key: input.KeySpace},
-			input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest},
+			input.KeyEvent{Window: window, Key: input.KeyW, MadeUp: true},
+			input.KeyEvent{Window: window, Key: input.KeySpace, MadeUp: true},
+			input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true},
 		)...)
 		h.expectHeld(map[input.Key]bool{input.KeyGamepadWest: false})
 		h.expectAxis(gamepad, input.GamepadAxisLeftY, 0)
@@ -255,8 +255,8 @@ func TestAKeyPressedInTheRunTheFocusIsLostStillPressesItsButton(t *testing.T) {
 		platform.FocusEvent{Window: window},
 		input.KeyEvent{Window: window, Key: input.KeySpace, Pressed: true},
 		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, Pressed: true},
-		input.KeyEvent{Window: window, Key: input.KeySpace},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest},
+		input.KeyEvent{Window: window, Key: input.KeySpace, MadeUp: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true},
 	)
 	h.expectButton(gamepad, input.KeyGamepadWest, false, true, true)
 }
@@ -409,7 +409,7 @@ func TestAChangedMapReleasesWhatIsNoLongerMapped(t *testing.T) {
 		keyboardGamepad.MapButton(input.KeyW, input.KeyGamepadLeftTrigger)
 	}
 	h.mapKeys(replace)
-	h.expectPublished("another map", input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest})
+	h.expectPublished("another map", input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true})
 	h.expectAxis(gamepad, input.GamepadAxisLeftY, 0)
 	h.expectAxis(gamepad, input.GamepadAxisLeftTrigger, 0)
 	h.expectHeld(map[input.Key]bool{input.KeyGamepadNorth: true, input.KeyGamepadBack: true, input.KeyGamepadStart: false, input.KeyGamepadGuide: false, input.KeySpace: true})
@@ -427,6 +427,26 @@ func TestAChangedMapReleasesWhatIsNoLongerMapped(t *testing.T) {
 	)
 }
 
+func TestAButtonThatAnotherKeyHoldsIsReleasedByThatKey(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.openFocused()
+	gamepad := h.connectKeyboard(func(keyboardGamepad input.WriteKeyboardGamepad) {
+		keyboardGamepad.MapButton(input.KeySpace, input.KeyGamepadSouth)
+		keyboardGamepad.MapButton(input.KeyEnter, input.KeyGamepadSouth)
+	})
+	h.changeKeys(window, true, input.KeySpace, input.KeyEnter)
+	h.takePublished()
+
+	h.mapKeys(func(keyboardGamepad input.WriteKeyboardGamepad) { keyboardGamepad.Unmap(input.KeySpace) })
+	h.expectPublished("one of the keys unmapped")
+	h.changeKeys(window, false, input.KeyEnter)
+	h.expectPublished("the other released",
+		input.KeyEvent{Window: window, Key: input.KeyEnter},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadSouth},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadOK},
+	)
+}
+
 func TestAMapChangedAsTheFocusIsLostReleasesInTheWindowThatHadIt(t *testing.T) {
 	h := spawn(t, newFake())
 	window := h.openFocused()
@@ -440,9 +460,9 @@ func TestAMapChangedAsTheFocusIsLostReleasesInTheWindowThatHadIt(t *testing.T) {
 	h.mapKeys(func(keyboardGamepad input.WriteKeyboardGamepad) { keyboardGamepad.Clear() })
 	h.expectPublished("the map cleared as the focus is lost",
 		platform.FocusEvent{Window: window},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: gamepad},
-		input.KeyEvent{Window: window, Key: input.KeySpace},
+		input.KeyEvent{Window: window, Key: input.KeySpace, MadeUp: true},
 	)
 }
 
@@ -461,7 +481,7 @@ func TestTypingHoldsTheKeyboardGamepadOff(t *testing.T) {
 	h.takePublished()
 
 	h.setEdited(window, true)
-	h.expectPublished("the edit starting", input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest})
+	h.expectPublished("the edit starting", input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true})
 	h.expectAxis(gamepad, input.GamepadAxisLeftY, 0)
 	h.expectHeld(map[input.Key]bool{input.KeySpace: true, input.KeyW: true, input.KeyTab: true, input.KeyGamepadNorth: true})
 	h.changeKeys(window, false, input.KeySpace, input.KeyW, input.KeyTab)
@@ -534,12 +554,12 @@ func TestTypingInAnotherWindowHoldsNothingOff(t *testing.T) {
 	h.expectPublished("the focus moving to the window edited",
 		platform.FocusEvent{Window: window},
 		platform.FocusEvent{Window: other, Focused: true},
-		input.KeyEvent{Window: other, Gamepad: gamepad, Key: input.KeyGamepadWest},
+		input.KeyEvent{Window: other, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true},
 		input.KeyEvent{Window: window, Key: input.KeySpace},
 		input.KeyEvent{Window: window, Key: input.KeySpace, Pressed: true},
 		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, Pressed: true},
-		input.KeyEvent{Window: window, Key: input.KeySpace},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest},
+		input.KeyEvent{Window: window, Key: input.KeySpace, MadeUp: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadWest, MadeUp: true},
 		input.KeyEvent{Window: other, Key: input.KeySpace, Pressed: true},
 	)
 

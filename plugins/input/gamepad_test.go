@@ -130,8 +130,8 @@ func TestADisconnectionReleasesTheButtonsHeldFirst(t *testing.T) {
 	h.pump()
 
 	h.expectPublished("the disconnection",
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadGuide},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, MadeUp: true},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadGuide, MadeUp: true},
 		input.GamepadDisconnectedEvent{Gamepad: gamepad},
 	)
 	h.expectGamepads(other)
@@ -174,7 +174,7 @@ func TestAnotherGamepadInTheSlotIsADisconnectionAndAConnection(t *testing.T) {
 				t.Fatalf("the gamepads are %v, want a new one alone", after)
 			}
 			h.expectPublished("the replacement",
-				input.KeyEvent{Window: window, Gamepad: before, Key: input.KeyGamepadNorth},
+				input.KeyEvent{Window: window, Gamepad: before, Key: input.KeyGamepadNorth, MadeUp: true},
 				input.GamepadDisconnectedEvent{Gamepad: before},
 				input.GamepadConnectedEvent{Gamepad: after[0], Type: input.GamepadTypePlayStation},
 				input.KeyEvent{Window: window, Gamepad: after[0], Key: input.KeyGamepadNorth, Pressed: true},
@@ -299,7 +299,7 @@ func TestWhileNoWindowHasTheFocusButtonsAreReleasedAndAxesAtRest(t *testing.T) {
 	h.pump()
 	h.expectPublished("the focus loss",
 		platform.FocusEvent{Window: window},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, MadeUp: true},
 	)
 	h.expectButton(gamepad, input.KeyGamepadLeftShoulder, false, false, true)
 	h.expectButton(gamepad, input.KeyGamepadRightShoulder, false, false, false)
@@ -348,7 +348,7 @@ func TestTheFocusMovingBetweenWindowsReleasesNoButton(t *testing.T) {
 	h.expectPublished("the focus moving",
 		platform.FocusEvent{Window: first},
 		platform.FocusEvent{Window: second, Focused: true},
-		input.KeyEvent{Window: first, Key: input.KeyA},
+		input.KeyEvent{Window: first, Key: input.KeyA, MadeUp: true},
 		input.KeyEvent{Window: second, Gamepad: gamepad, Key: input.KeyGamepadRightShoulder, Pressed: true},
 	)
 	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: true, input.KeyGamepadRightShoulder: true})
@@ -367,7 +367,7 @@ func TestTheFocusedWindowGoingAwayReleasesButtonsWhenNoOtherHasTheFocus(t *testi
 
 	h.expectPublished("the close",
 		platform.WindowClosedEvent{Window: window},
-		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder},
+		input.KeyEvent{Window: window, Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, MadeUp: true},
 	)
 }
 
@@ -394,7 +394,7 @@ func TestARunWithNoWindowIsLeftAlone(t *testing.T) {
 		t.Fatal("the window opened with the focus")
 	}
 	h.expectHeld(map[input.Key]bool{input.KeyGamepadLeftShoulder: false})
-	if published := h.takePublished(); !slices.Contains(published, any(input.KeyEvent{Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder})) {
+	if published := h.takePublished(); !slices.Contains(published, any(input.KeyEvent{Gamepad: gamepad, Key: input.KeyGamepadLeftShoulder, MadeUp: true})) {
 		t.Errorf("a window opening without the focus published %v, want the button's release, naming no window", published)
 	}
 }

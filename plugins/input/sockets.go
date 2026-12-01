@@ -10,7 +10,8 @@ type KeyboardMouseSocket interface {
 	// AppendChanges appends the changes since its last call to changes, in
 	// the order they happened, and answers it. Each gain and loss of the focus
 	// is one of them, beside the one platform's WindowsSocket reports from its
-	// Pump, so a loss releases the keys that went down before it.
+	// Pump, so a loss releases the keys that went down before it. A release is
+	// reported where the system reports one, and input makes up the others.
 	AppendChanges(changes []Change) []Change
 	// Label answers the character the current layout prints on key, a
 	// keyboard key, unshifted, or 0. ProcessInput asks it for every keyboard

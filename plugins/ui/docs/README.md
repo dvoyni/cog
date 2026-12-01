@@ -749,8 +749,9 @@ func declareMap(tree ui.Tree[GameID], state *Map, picture canvas.Image) {
 - What is dragged and declared under the pointer is the target there itself, unless it
   ignores hit tests. A disabled element is a drop target too, so a game that minds checks.
 - A drag goes on though its element is not declared again, with the last rectangle it had.
-- **A hold may end with no release,** and then ends with `InteractionCancel`: a window lost
-  the focus or closed, its cursor was locked, or the element was disabled. A game that began
+- **A hold may end with no release of the player's,** and then ends with `InteractionCancel`: a
+  window lost the focus or closed, its cursor was locked, the element was disabled, or the
+  gamepad whose OK held it disconnected. A game that began
   something on `InteractionDown` or `InteractionDragStart` ends it there too.
 - `InteractionDoubleClick` comes after the second `InteractionClick` of two, pressed within
   `Config.DoubleClickTime`, half a second unless it is set.
@@ -1065,7 +1066,8 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   corner. A game's own visual that draws in `ContentBox` gives its entries
   `element.ContentClip.Or(m.Rect{})` as their clip.
 - The wheel and a touchpad scroll the area under the pointer, or, where it is at its end, the
-  one around it. Shift turns the wheel sideways, and so does an area that scrolls sideways where
+  one around it. Shift turns the wheel sideways, in a window without the focus too where the
+  system tells of it there, and so does an area that scrolls sideways where
   no area under the pointer has anything to scroll vertically, in it or around it. The wheel
   over any element is the interface's, so a game that zooms by it asks `IsPointerTaken` first.
   Notches glide over `Config.ScrollGlide`.

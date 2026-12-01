@@ -19,6 +19,11 @@ func (p *player) releaseAction(action ui.NavigationAction) {
 	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventNavigationRelease, Window: p.window, Action: action})
 }
 
+// loseAction makes up the release of action, as where the window loses the keys.
+func (p *player) loseAction(action ui.NavigationAction) {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventNavigationRelease, Window: p.window, Action: action, IsMadeUp: true})
+}
+
 // tap presses action and releases it, in one update.
 func (p *player) tap(action ui.NavigationAction) {
 	p.pressAction(action)
@@ -678,19 +683,6 @@ func TestWhatIsHeldIsLetGoOfOnceNothingHasFocus(t *testing.T) {
 	player.update(trees)
 
 	player.expectFocused(1)
-}
-
-func TestWhatIsHeldIsLetGoOfAsAWindowLosesTheKeys(t *testing.T) {
-	trees := placeFocusableBoxes(5)
-	player := newNavigator(t, 1, trees)
-	player.pressAction(ui.NavigationRight)
-	player.events = append(player.events, ui.InputEvent[windowID]{Kind: ui.InputEventFocusLoss, Window: mainWindow})
-	player.update(trees)
-	player.timePassed = time.Second
-
-	player.update(trees)
-
-	player.expectFocused(2)
 }
 
 func TestEachActionHeldIsRepeatedOnItsOwn(t *testing.T) {

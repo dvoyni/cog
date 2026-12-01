@@ -677,7 +677,7 @@ func TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt(t *testing.T) 
 			test.goAway(h, window)
 			want := []any{
 				platform.WindowClosedEvent{Window: window},
-				input.KeyEvent{Window: window, Key: input.KeyW, Label: label},
+				input.KeyEvent{Window: window, Key: input.KeyW, MadeUp: true, Label: label},
 			}
 			if published := h.takePublished(); !slices.Equal(published, want) {
 				t.Errorf("the window going away published %v, want %v", published, want)
@@ -946,6 +946,7 @@ func TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased(t *testing.T) {
 	pressed := input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Label: h.label(input.KeyW)}
 	released := pressed
 	released.Pressed = false
+	released.MadeUp = true
 
 	onMainThread(func() {
 		gogpu.ReportKey(h.plugin, window, gpucontext.KeyW, 0, true)
@@ -1036,7 +1037,7 @@ func TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys(t *testing.T) {
 	}
 }
 
-func TestAWheelScrollsInLinesAndATouchpadInPoints(t *testing.T) {
+func TestAWheelScrollsInLinesAndATouchpadInPointsWhereThePointerWasAndWithTheModifiersHeld(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
 	var window platform.Window
@@ -1044,13 +1045,13 @@ func TestAWheelScrollsInLinesAndATouchpadInPoints(t *testing.T) {
 	h.takePublished()
 
 	onMainThread(func() {
-		gogpu.ReportScroll(h.plugin, window, gpucontext.ScrollEvent{DeltaY: 1, DeltaMode: gpucontext.ScrollDeltaLine})
+		gogpu.ReportScroll(h.plugin, window, gpucontext.ScrollEvent{X: 10, Y: 20.5, DeltaY: 1, DeltaMode: gpucontext.ScrollDeltaLine, Modifiers: gpucontext.ModShift | gpucontext.ModCapsLock})
 		gogpu.ReportScroll(h.plugin, window, gpucontext.ScrollEvent{DeltaX: 2.5, DeltaY: -4, DeltaMode: gpucontext.ScrollDeltaPixel})
 	})
 	h.pump(nil)
 
 	want := []any{
-		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true},
+		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true, Position: platform.Point{X: 10, Y: 20.5}, Modifiers: input.ModifierShift | input.ModifierCapsLock},
 		input.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -4}},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {

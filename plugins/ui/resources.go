@@ -27,15 +27,14 @@ type Handlers struct {
 	RecordFrame kernel.Sub[canvas.FrameEvent]
 	// CollectKey, CollectText, CollectScroll, CollectPointerEnter and CollectPointerLeave handle
 	// input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, and
-	// CollectWindowClose and CollectFocus handle platform's WindowClosedEvent and FocusEvent: they
-	// keep what each tells for the next update.
+	// CollectWindowClose handles platform's WindowClosedEvent: they keep what each tells for the
+	// next update.
 	CollectKey          kernel.Sub[input.KeyEvent]
 	CollectText         kernel.Sub[input.TextEvent]
 	CollectScroll       kernel.Sub[input.ScrollEvent]
 	CollectPointerEnter kernel.Sub[input.PointerEnterEvent]
 	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
 	CollectWindowClose  kernel.Sub[platform.WindowClosedEvent]
-	CollectFocus        kernel.Sub[platform.FocusEvent]
 	// DeliverInspection handles canvas.InspectedEvent: where ui wrote down the frame
 	// canvas inspected, for a request of Inspector's, it puts canvas's inspection beside
 	// ui's, and publishes InspectedEvent for it.

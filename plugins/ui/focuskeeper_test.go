@@ -7,7 +7,6 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
@@ -189,21 +188,16 @@ func TestAPressIsHeldUntilNoGamepadHoldsIt(t *testing.T) {
 // Whether another window takes the keyboard focus or none has it, and the button is still
 // held or let go of meanwhile, the press comes to one cancel.
 func TestAPressIsLostWithTheKeyboardFocusOfItsWindow(t *testing.T) {
-	for name, lose := range map[string]func(n *navigator, windows *headless.Windows){
-		"to another window": func(n *navigator, _ *headless.Windows) { n.OpenWindow(windowSize) },
-		"to none":           func(n *navigator, windows *headless.Windows) { windows.SetFocused(n.window, false) },
-		"and back": func(n *navigator, windows *headless.Windows) {
-			windows.SetFocused(n.window, false)
-			windows.SetFocused(n.window, true)
-		},
+	for name, lose := range map[string]func(n *navigator){
+		"to another window": func(n *navigator) { n.OpenWindow(windowSize) },
+		"to none":           func(n *navigator) { n.SetFocused(n.window, false) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			var windows *headless.Windows
-			n := newNavigator(t, &ui.Config{AlwaysShowFocus: true}, headlessWindows(&windows))
+			n := newNavigator(t, &ui.Config{AlwaysShowFocus: true})
 			n.Gamepads().PressButton(n.slot, input.KeyGamepadSouth)
 			n.Step()
 
-			lose(n, windows)
+			lose(n)
 			n.Step()
 			n.Gamepads().ReleaseButton(n.slot, input.KeyGamepadSouth)
 			n.Step()
@@ -219,6 +213,71 @@ func TestAPressIsLostWithTheKeyboardFocusOfItsWindow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Input holds a gamepad's button on where the focus is back by its run.
+func TestAPressOutlivesTheFocusLostAndBackInOneUpdate(t *testing.T) {
+	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true})
+	n.Step()
+	n.Gamepads().PressButton(n.slot, input.KeyGamepadSouth)
+	n.stepAndExpectKinds(1, ui.InteractionDown)
+	n.SetFocused(n.window, false)
+	n.SetFocused(n.window, true)
+	n.stepAndExpectKinds(1)
+	n.Gamepads().ReleaseButton(n.slot, input.KeyGamepadSouth)
+	n.stepAndExpectKinds(1, ui.InteractionUp, ui.InteractionClick)
+}
+
+func TestAGamepadThatDisconnectsWhileOKIsHeldClicksNothing(t *testing.T) {
+	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true})
+	n.Step()
+	n.Gamepads().PressButton(n.slot, input.KeyGamepadSouth)
+	n.stepAndExpectKinds(1, ui.InteractionDown)
+	n.Gamepads().Disconnect(n.slot)
+	n.stepAndExpectKinds(1, ui.InteractionCancel)
+
+	// Pressed in the update it disconnects in, and then released in it too.
+	slot := n.Gamepads().Connect(input.GamepadTypeXbox, "again")
+	n.Gamepads().PressButton(slot, input.KeyGamepadSouth)
+	n.Gamepads().Disconnect(slot)
+	n.stepAndExpectKinds(1, ui.InteractionDown, ui.InteractionCancel)
+	slot = n.Gamepads().Connect(input.GamepadTypeXbox, "again")
+	n.tap(slot, input.KeyGamepadSouth)
+	n.Gamepads().Disconnect(slot)
+	n.stepAndExpectKinds(1, ui.InteractionDown, ui.InteractionUp, ui.InteractionClick)
+}
+
+func TestOKOfTheKeyboardGamepadClicksAsThePlayerReleasesItsKeyAlone(t *testing.T) {
+	isMapped := true
+	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true}, testPlugin{name: "mapping", init: func(configurator *kernel.Configurator) {
+		joinReacting(configurator, configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[input.KeyboardGamepad]) kernel.NoResult {
+			keys := input.ElevateKeyboardGamepad(handle)
+			keys.Clear()
+			if isMapped {
+				keys.MapButton(input.KeySpace, input.KeyGamepadSouth)
+			}
+			return kernel.NoResult{}
+		}), kernel.NoArg{})
+	}})
+	n.Step()
+	n.KeyboardMouse().PressKey(n.window, input.KeySpace)
+	n.stepAndExpectKinds(1, ui.InteractionDown)
+	n.KeyboardMouse().ReleaseKey(n.window, input.KeySpace)
+	n.stepAndExpectKinds(1, ui.InteractionUp, ui.InteractionClick)
+
+	n.KeyboardMouse().PressKey(n.window, input.KeySpace)
+	n.stepAndExpectKinds(1, ui.InteractionDown)
+	isMapped = false
+	// Input takes the map in its next run.
+	n.Step()
+	n.stepAndExpectKinds(1, ui.InteractionCancel)
+	n.KeyboardMouse().ReleaseKey(n.window, input.KeySpace)
+	isMapped = true
+	n.Step()
+
+	n.KeyboardMouse().PressKey(n.window, input.KeySpace)
+	n.SetFocused(n.window, false)
+	n.stepAndExpectKinds(1, ui.InteractionDown, ui.InteractionCancel)
 }
 
 // The game focuses a row and has it shown in one update, and OK is held while it glides there,

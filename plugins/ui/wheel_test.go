@@ -43,6 +43,19 @@ func expectScrolledTo(t *testing.T, h *uitest.Harness[gameID], id gameID, want m
 	}
 }
 
+// newWheelPageHarness answers a harness of declareWheelPage, nothing gliding, with its window and
+// the pointer on the strip.
+func newWheelPageHarness(t *testing.T) (*uitest.Harness[gameID], platform.Window) {
+	t.Helper()
+	h := uitest.NewHarness[gameID](t)
+	h.Spawn(nil, nil, &ui.Config{InstantScroll: true})
+	window := h.OpenWindow(windowSize)
+	h.Declare(declareWheelPage)
+	h.Step()
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
+	return h, window
+}
+
 // findScrollPosition answers where the last Step drew the area with id scrolled to.
 func findScrollPosition(t *testing.T, h *uitest.Harness[gameID], id gameID) m.Vec2 {
 	t.Helper()
@@ -88,28 +101,57 @@ func TestTouchpadPointsMoveTheListInTheirUpdate(t *testing.T) {
 }
 
 func TestShiftTurnsTheWheelSideways(t *testing.T) {
-	for _, shift := range []input.Key{input.KeyLeftShift, input.KeyRightShift} {
-		h := uitest.NewHarness[gameID](t)
-		h.Spawn(nil, nil, &ui.Config{InstantScroll: true})
-		window := h.OpenWindow(windowSize)
-		h.Declare(declareWheelPage)
-		h.Step()
-		h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 5})
-		h.KeyboardMouse().PressKey(window, shift)
-		h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
-		h.Step()
-		expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 30})
-		// A system that turns it too sends it turned.
-		h.KeyboardMouse().Scroll(window, platform.Point{X: 0.5}, true)
-		h.Step()
-		expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 60})
-		expectScrolledTo(t, h, scrollListID, m.Vec2{})
+	h, window := newWheelPageHarness(t)
+	h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+	h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
+	h.Step()
+	expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 30})
+	// A system that turns it too sends it turned. It goes by the Shift held as it turned.
+	h.KeyboardMouse().Scroll(window, platform.Point{X: 0.5}, true)
+	h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
+	h.KeyboardMouse().ReleaseKey(window, input.KeyLeftShift)
+	h.Step()
+	expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 90})
+	expectScrolledTo(t, h, scrollListID, m.Vec2{})
 
-		h.KeyboardMouse().ReleaseKey(window, shift)
-		h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
+	h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
+	h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+	h.Step()
+	expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 90})
+	expectScrolledTo(t, h, scrollListID, m.Vec2{Y: 30})
+}
+
+// Shift is pressed while no window has the focus, so no key of it is told of.
+func TestShiftTurnsTheWheelOverAWindowWithoutTheFocus(t *testing.T) {
+	h, window := newWheelPageHarness(t)
+	h.SetFocused(window, false)
+	h.KeyboardMouse().SetModifiers(input.ModifierShift | input.ModifierNumLock)
+	h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
+	h.Step()
+	expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 30})
+	h.KeyboardMouse().SetModifiers(input.ModifierNumLock)
+	h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.5}, true)
+	h.Step()
+	expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 30})
+	expectScrolledTo(t, h, scrollListID, m.Vec2{Y: 30})
+}
+
+func TestTheWheelScrollsWhatItWasTurnedOver(t *testing.T) {
+	for name, moveOff := range map[string]func(h *uitest.Harness[gameID], window platform.Window){
+		"onto nothing": func(h *uitest.Harness[gameID], window platform.Window) {
+			h.KeyboardMouse().MovePointer(window, platform.Point{X: 200, Y: 200})
+		},
+		"out of the window": func(h *uitest.Harness[gameID], _ platform.Window) { h.KeyboardMouse().MovePointerOut() },
+	} {
+		h, window := newWheelPageHarness(t)
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: 5, Y: 60})
+		h.KeyboardMouse().Scroll(window, platform.Point{Y: 10}, false)
+		moveOff(h, window)
+		h.KeyboardMouse().Scroll(window, platform.Point{Y: 10}, false)
 		h.Step()
-		expectScrolledTo(t, h, wheelStripID, m.Vec2{X: 60})
-		expectScrolledTo(t, h, scrollListID, m.Vec2{Y: 30})
+		if position := findScrollPosition(t, h, scrollListID); position != (m.Vec2{Y: 10}) {
+			t.Errorf("moved off %s: the list is at %v, want it scrolled by the first alone", name, position)
+		}
 	}
 }
 
