@@ -29,10 +29,12 @@ type interactions[ID comparable] struct {
 // All answers what the update's input did.
 func (i *interactions[ID]) All() []Interaction[ID] { return i.happened }
 
-// Has answers the latest interaction of kind on id by button, and whether there is one.
+// Has answers the latest interaction of kind on id, and none of its parts, by button, and whether
+// there is one.
 func (i *interactions[ID]) Has(id ID, kind InteractionKind, button PointerButton) (Interaction[ID], bool) {
 	for _, interaction := range slices.Backward(i.happened) {
-		if interaction.ID == id && interaction.Kind == kind && interaction.Button == button {
+		isOnElement := interaction.ID == id && interaction.Part == PartNone
+		if isOnElement && interaction.Kind == kind && interaction.Button == button {
 			return interaction, true
 		}
 	}

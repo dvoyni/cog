@@ -242,3 +242,22 @@ func TestTheGameReadsWhetherFocusIsInUse(t *testing.T) {
 		t.Errorf("focus is in use on %d once the pointer moved", inUse)
 	}
 }
+
+func TestADialogThatOpensBringsWhatItFocusesIntoView(t *testing.T) {
+	n := newNavigator(t, &ui.Config{InstantScroll: true})
+	n.Harness.Declare(func(tree tree) {
+		list := tree.Vertical().ID(scrollListID).ScrollY().MaxHeight(100).KeepFocusInside()
+		for row := range gameID(20) {
+			declared := declarePanel(tree, red, 20, 20).ID(firstScrollRowID + row).Focusable()
+			if row == 9 {
+				declared.FocusFirst()
+			}
+			list.Children(declared)
+		}
+		tree.Add(0, list)
+	})
+	n.Step()
+	n.Step()
+
+	n.expectListAt(100)
+}

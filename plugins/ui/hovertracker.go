@@ -32,8 +32,8 @@ type HoverTracker[ID comparable] struct {
 // Hovered then answers is the update's own.
 //
 // While focus is in use, as Interactions.FocusInUse says, it is the element that has focus, and
-// otherwise what the pointer is on. Where the pointers of several windows are each on an element,
-// the last told of counts.
+// otherwise what the pointer is on, a part of an element, as its scrollbar, not being it. Where the
+// pointers of several windows are each on an element, the last told of counts.
 //
 // Moving straight from one element to another shows the other at once where the first was
 // shown, and restarts the dwell otherwise, so that crossing a row of them shows nothing.
@@ -49,7 +49,7 @@ func (tracker *HoverTracker[ID]) Update(interactions Interactions[ID], timePasse
 		subject.position = tracker.fallbackPosition
 	default:
 		for _, interaction := range slices.Backward(interactions.All()) {
-			if interaction.Kind == InteractionHover {
+			if interaction.Kind == InteractionHover && interaction.Part == PartNone {
 				subject.id = m.Some(interaction.ID)
 				break
 			}

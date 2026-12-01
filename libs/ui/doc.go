@@ -127,6 +127,8 @@
 // ApplyInput scrolls what a wheel or a touchpad is over, and has what glides, by a notch or by
 // ScrollIntoView, do so for the time that passed. Where DragScroll lets it, the left button drags
 // the content, taking over from what it pressed, and the content coasts on as it is released.
+// ScrollbarX and ScrollbarY give an area a track and a thumb over its edge, which the left button
+// scrolls it by, told of by the area's ID and their Part.
 //
 // Any element with an ID is pressed and clicked, and Tree.Button declares one as a
 // vertical. A caller keeps one Interface, which lasts while what is declared does not, and

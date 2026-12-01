@@ -31,6 +31,14 @@ var interactionNames = map[ui.InteractionKind]string{
 	ui.InteractionAdjust:      "adjust",
 }
 
+// partNames are the names of the parts of an element, after its own.
+var partNames = map[ui.Part]string{
+	ui.PartScrollbarXTrack: "'s x track",
+	ui.PartScrollbarXThumb: "'s x thumb",
+	ui.PartScrollbarYTrack: "'s y track",
+	ui.PartScrollbarYThumb: "'s y thumb",
+}
+
 // directionNames are the names of the directions.
 var directionNames = map[ui.NavigationAction]string{
 	ui.NavigationUp:    "up",
@@ -59,7 +67,7 @@ func (l *interactionLog) note(interactions ui.Interactions[ElementID], notesHove
 		}
 		goesOn := interaction.Kind == ui.InteractionDrag || interaction.Kind == ui.InteractionHover
 		if last := len(l.told) - 1; goesOn && last >= 0 &&
-			l.told[last].Kind == interaction.Kind && l.told[last].ID == interaction.ID {
+			l.told[last].Kind == interaction.Kind && l.told[last].ID == interaction.ID && l.told[last].Part == interaction.Part {
 			l.told[last] = interaction
 			continue
 		}
@@ -76,7 +84,7 @@ func (l *interactionLog) declare(tree ui.Tree[ElementID], names map[ElementID]st
 		tree.Label(ui.TextParams{Text: fmt.Sprintf("the pointer is the interface's: %v", l.isPointerTaken)}),
 	).Width(340).Padding(8).GapY(4).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
 	for _, interaction := range l.told {
-		text := fmt.Sprintf("%s: %s, button %d, at (%.0f, %.0f)", names[interaction.ID],
+		text := fmt.Sprintf("%s%s: %s, button %d, at (%.0f, %.0f)", names[interaction.ID], partNames[interaction.Part],
 			interactionNames[interaction.Kind], interaction.Button, interaction.Position.X, interaction.Position.Y)
 		if dropTarget, ok := interaction.DropTarget.Get(); ok {
 			text += ", over " + names[dropTarget]

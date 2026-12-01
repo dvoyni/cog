@@ -64,6 +64,9 @@ and [libs/m](../m).
   button drags the innermost area that can still move that way, from a button in it too, and the
   content released as it moves slows down to a stop, or is stopped by a press that does nothing
   else.
+- **Scrollbars** of two elements of the caller's, a track and a thumb, over an area's edge while
+  there is something to scroll: the thumb is as much of the track as shows of the content, and
+  is dragged, or brought to the pointer by a press on the track.
 - **Pressed and clicked by your IDs.** An `Interface` takes what the player did, as plain
   values, applies it to the trees laid out last, several of them in any number of windows,
   and answers what happened to which element. The topmost element takes the pointer, by
@@ -80,7 +83,8 @@ and [libs/m](../m).
   and to the next and the previous in the tree. An action held repeats. A focused element
   that goes passes focus to the nearest, and the focused look hides while the pointer is in
   use. What has focus is pressed by navigation as by the left button, and a click moves focus
-  where something has it. What focus moves onto is brought into view.
+  where something has it. What focus moves onto is brought into view, as what a dialog gives it
+  is and what its look is shown on.
 - **Adjusted by navigation.** An adjustable element that has focus is told of the directions
   along its axes, which then move focus nowhere, as a slider's do.
 - **Scrolled by navigation.** A stick and the page actions scroll the area around focus, and
@@ -124,7 +128,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Caret`, `CaretWidth`, `Selection`,
   `IgnoreVisualSize`, `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
-  `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX`, `ScrollY` and `DragScroll`.
+  `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX`, `ScrollY`, `DragScroll`, `ScrollbarX`
+  and `ScrollbarY`.
 - **`WithFloating(anchor, floating)`** hangs one element on another.
 - **`Layout`** is what the call of that name takes: `LayoutNone`, an overlay's,
   `LayoutHorizontal`, `LayoutVertical` and `LayoutGrid`.
@@ -147,8 +152,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
 - **`Interface[I, W, M, D, T]`** is what of an interface lasts between updates, `W` being
   what its caller names a window by: `ApplyInput` takes the **`PlacedTrees`** last laid
   out, each **`PlacedTree`** saying where it lies in its window, and an **`Input`** of
-  **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`** and a
-  **`PointerButton`**. `SettleVisualStates` puts trees just laid out in the states of their
+  **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`**, a
+  **`PointerButton`** and the **`Part`** of the element it is on. `SettleVisualStates` puts trees just laid out in the states of their
   input, and answers the **`WindowCursorShape`** they give each window's pointer, of a
   **`CursorShape`**. `IsPointerTaken` answers whether the interface has a pointer. `SetDragThreshold` and
   `SetDoubleClickTime` say what makes a drag and a double click.

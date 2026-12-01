@@ -26,7 +26,7 @@ const gateMeasuredRunCount = 10
 // pivots, in an overlay and out of the layout of a row, what floats, stays on
 // screen, takes layers of its own and is clipped or not, a line of thirds that
 // are minimums, a grid changed to a horizontal, a button, with a cursor, and
-// what is dragged, as content too, and adjusted in an overlay that keeps focus
+// what is dragged, as content and by scrollbars too, and adjusted in an overlay that keeps focus
 // inside and lets the pointer through, and what declareGateVisuals,
 // declareGateStates, declareGateGrids, declareGateWrapping, declareGateScrolling
 // and declareGateFields declare.
@@ -107,6 +107,9 @@ func declareGateScreen(tree *tree) {
 			tree.NewElement().Height(100),
 			tree.NewElement().ID(gateFocusedID).Width(40).Height(20).Focusable().FocusFirst().AdjustableX().AdjustableY(),
 		).ID(gateFocusListID).ScrollY().Right(0).Top(50).Height(25),
+		tree.Overlay(tree.NewElement().Width(400).Height(400)).ID(gateBarredListID).ScrollX().ScrollY().
+			ScrollbarX(tree.NewElement().Height(5), tree.NewElement()).
+			ScrollbarY(tree.NewElement().Width(5), tree.NewElement()).Right(50).Top(0).Width(40).Height(40),
 		// With no ID it keeps nothing.
 		tree.NewElement().KeepFocusInside(),
 	).ID(gateDialogID).Fill().IgnoreHitTest().KeepFocusInside())
@@ -196,8 +199,12 @@ const (
 	gateDraggedID gameID = 35
 )
 
-// gateDraggedListID is the ID of the area whose content is dragged.
-const gateDraggedListID gameID = 900
+// gateDraggedListID is the ID of the area whose content is dragged, and gateBarredListID of the one
+// with scrollbars that are.
+const (
+	gateDraggedListID gameID = 900
+	gateBarredListID  gameID = 1100
+)
 
 // gateFocusedID is the ID of what lies under the gate's button, to be focused and adjusted too,
 // gateFocusListID of the scroll area it is in, and gateDialogID of what keeps focus inside,
@@ -283,7 +290,8 @@ var gateScrollingIDs = []gameID{
 func declareGateScrolling(tree *tree) element {
 	list := tree.Vertical().ID(gateScrollAreaID + gateScrollAreaCount).ScrollX().ScrollY().MaxHeight(80).MaxWidth(30)
 	for area := range gameID(gateScrollAreaCount) {
-		list.Children(declareWrapped(tree, gateScrollAreaID+area, "a label that scrolls").ScrollY().Width(80).MaxHeight(25))
+		list.Children(declareWrapped(tree, gateScrollAreaID+area, "a label that scrolls").ScrollY().Width(80).MaxHeight(25).
+			ScrollbarY(tree.NewElement().Width(5), declareNamed(tree, "thumb")))
 		tree.ScrollTo(gateScrollAreaID+area, m.Vec2{Y: float32(area)})
 	}
 	list.Children(
@@ -465,8 +473,8 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			// by a page. The button is clicked twice, and then pressed again and held until its release is made up, and what is below
 			// it dragged to where it was dragged from, or onto the button, every other time, so
 			// that each update the pointer leaves one for the other. The scroll areas are scrolled
-			// by the wheel and a touchpad, and glide on as each update ends, and one is dragged, its
-			// coast stopped by the press.
+			// by the wheel and a touchpad, and glide on as each update ends, one is dragged, its
+			// coast stopped by the press, and one is scrolled by its thumb and its track.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
@@ -474,6 +482,10 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, IsMadeUp: true},
+				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: 749, Y: 1}},
+				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: 749, Y: 30}},
+				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: 730, Y: 39}},
+				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: 735, Y: 5}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: 95}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: 75}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
@@ -500,16 +512,17 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			}
 			isWarm := false
 			var earlierDragged m.Vec2
-			lastMove := &events[12].Position
+			lastMove := &events[16].Position
 			update := func() {
 				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, measurer{}, interactions[:0])
 				focused, _ := state.Focused(mainWindow)
-				// The drag and the press before end, two clicks come and another press, one is
+				// The drag and the press before end, the parts of scrollbars are pressed and
+				// released, two clicks come and another press, one is
 				// left for the other, and a drag begins. Focus moves back to the button as it is
 				// laid out, and then three times, and another click, a dismissal and an adjustment
 				// come.
-				isLeft := len(interactions) == 17+9+4 && interactions[25].Kind == ui.InteractionOut
+				isLeft := len(interactions) == 21+9+4 && interactions[29].Kind == ui.InteractionOut
 				inUse, _ := state.FocusInUse()
 				if isWarm && (!isLeft || focused != gateFocusedID || inUse != focused || !state.IsPointerTaken(mainWindow)) {
 					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))
@@ -552,6 +565,10 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 					t.Fatalf("the list whose content is dragged and coasts went from %v to %v", earlierDragged, dragged)
 				}
 				earlierDragged = dragged
+				barred, _, _ := tree.ScrollPosition(gateBarredListID)
+				if isWarm && (barred.X == 0 || barred.Y == 0) {
+					t.Fatalf("the area with scrollbars is at %v", barred)
+				}
 				cursorShapes = state.SettleVisualStates(trees, cursorShapes[:0])
 				requests = append(requests[:0], ui.FocusRequest[gameID, windowID]{ID: m.Some(gateButtonID), Window: mainWindow})
 				state.SettleFocus(trees, requests, &settledFocus)

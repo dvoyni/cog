@@ -5,6 +5,18 @@ import engine "github.com/dvoyni/cog/libs/ui"
 // Interaction is one thing that happened to a target, as libs/ui's says.
 type Interaction[ID comparable] = engine.Interaction[ID]
 
+// Part is the part of an element a target is, as libs/ui's says.
+type Part = engine.Part
+
+// The parts, as libs/ui documents each.
+const (
+	PartNone            = engine.PartNone
+	PartScrollbarXTrack = engine.PartScrollbarXTrack
+	PartScrollbarXThumb = engine.PartScrollbarXThumb
+	PartScrollbarYTrack = engine.PartScrollbarYTrack
+	PartScrollbarYThumb = engine.PartScrollbarYThumb
+)
+
 // InteractionKind is what an Interaction says happened.
 type InteractionKind = engine.InteractionKind
 

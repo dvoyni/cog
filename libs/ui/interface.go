@@ -211,7 +211,8 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // A direction what has focus is adjustable along is told of as InteractionAdjust instead, and one
 // along which it is a scroll area with somewhere to go, with nothing inside it that focus could
 // move onto, scrolls it by a step of the wheel. What focus does move onto by navigation is brought
-// into view, as Tree.ScrollIntoView does. InputEventNavigationScroll scrolls, along each axis, the
+// into view, as Tree.ScrollIntoView does, and so is what has it as its look is shown, and what
+// Element.KeepFocusInside had focus move to in the last layout. InputEventNavigationScroll scrolls, along each axis, the
 // innermost scroll area around focus, or with it, that is not disabled and has content that does
 // not show, at its end too. A page goes to the one it would along Y, or along X where there is
 // none, and glides, as a step does.
@@ -227,6 +228,9 @@ func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool)
 // The left button pressed on what an element of DragScroll scrolls has the pointer until its
 // release, and drags the content as that says, its movement handled as any drag's. One lost, as a
 // hold is, ends with no coast.
+//
+// The left button held on a part of a scrollbar moves its thumb, as ScrollbarX says, ending the
+// area's glides along it, and drags no content. A press on one that stops a coast holds it too.
 //
 // A text field is edited from a left press on it, or from NavigationPress clicking it, with
 // the caret at the end of its text, until EditingActionEnter, which submits, as does
@@ -264,11 +268,16 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		pointer.isLocked = slices.Contains(input.LockedWindows, pointer.window)
 	}
 	for index := range state.focuses {
-		interactions = state.tellFocus(trees, &state.focuses[index], interactions)
+		focus := &state.focuses[index]
+		if focus.isTakenByKeeper {
+			focus.isTakenByKeeper = false
+			state.scrollToFocus(trees, focus)
+		}
+		interactions = state.tellFocus(trees, focus, interactions)
 	}
 	interactions = state.cancelHolds(func(held hold[I, W]) bool {
 		isPointerLocked := !held.isByNavigation && slices.Contains(input.LockedWindows, held.window)
-		return isPointerLocked || trees.isDisabled(held.window, held.down.ID)
+		return isPointerLocked || trees.isDisabled(held.window, held.id, held.part)
 	}, interactions)
 	for index := len(state.edits) - 1; index >= 0; index-- {
 		edit := &state.edits[index]
@@ -349,7 +358,7 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 		if state.contentDrag.isHeldIn(pointer.window) {
 			interactions = state.dragContent(trees, pointer.position, input.TimePassed, interactions)
 		}
-		interactions = state.dragHolds(pointer.window, pointer.position, target.ID, interactions)
+		interactions = state.dragHolds(trees, pointer.window, pointer.position, target.ID, interactions)
 	}
 	state.pointers = slices.DeleteFunc(state.pointers, func(pointer pointer[I, W]) bool { return pointer.isClosed })
 	return interactions
@@ -371,15 +380,17 @@ func (state *Interface[I, W, M, D, T]) SettleVisualStates(
 	for index := range state.pointers {
 		pointer := &state.pointers[index]
 		hit := pointer.findHit(trees)
-		if id, ok := hit.describeTarget().findEnabledID(); ok {
-			trees.addInteractionStates(id, VisualStateFlagHovered)
+		target := hit.describeTarget()
+		if id, ok := target.findEnabledID(); ok {
+			trees.addInteractionStates(id, target.Part, VisualStateFlagHovered)
 		}
 		if shape, ok := state.findCursorShape(pointer.window, hit.topmost, trees).Get(); ok {
 			cursorShapes = append(cursorShapes, WindowCursorShape[W]{Window: pointer.window, Shape: shape})
 		}
 	}
 	for index := range state.holds {
-		trees.addInteractionStates(state.holds[index].down.ID, VisualStateFlagPressed)
+		held := &state.holds[index]
+		trees.addInteractionStates(held.id, held.part, VisualStateFlagPressed)
 	}
 	return cursorShapes
 }
@@ -532,9 +543,9 @@ func (state *Interface[I, W, M, D, T]) KeepScrollPositions(positions *ScrollPosi
 }
 
 // press has the target of hit hold the button event presses, unless there is none, it is
-// disabled or the press stops a coast, and appends the interaction. Editing a text field
-// elsewhere in the window ends first, and editing the target, if the left button is pressed on
-// one, starts.
+// disabled or the press stops a coast and is on no scrollbar, and appends the interaction. Editing a
+// text field elsewhere in the window ends first, and editing the target, if the left button is
+// pressed on one, starts. Pressed on a part of a scrollbar it takes hold of the thumb.
 func (state *Interface[I, W, M, D, T]) press(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], interactions []Interaction[I],
 ) []Interaction[I] {
@@ -547,30 +558,33 @@ func (state *Interface[I, W, M, D, T]) press(
 	if edit := state.findEdit(event.Window); edit != nil && !(ok && id == edit.id) {
 		interactions = state.endEditing(trees, event.Window, interactions)
 	}
-	isHeld := !state.stopCoasts(hit.topmost) && ok
+	isCoastStopped := state.stopCoasts(hit.topmost)
+	isOnPart := target.Part != PartNone
+	isHeld := ok && (!isCoastStopped || isOnPart)
 	if event.Button == ButtonLeft {
 		state.contentDrag.end()
-		if !isHeld || !hit.target.isDraggable {
+		if !(isHeld && (hit.target.isDraggable || isOnPart)) {
 			state.contentDrag.press(event.Window, event.Position, hit.topmost)
 		}
 	}
 	if !isHeld {
 		return interactions
 	}
-	down := Interaction[I]{
-		ID: id, Kind: InteractionDown, Button: event.Button, Position: target.Position, Rect: target.Rect,
-	}
+	pressed := makeFollowedElement(hit.placed, hit.target)
 	held := hold[I, W]{
-		followedElement: makeFollowedElement(hit.placed, hit.target),
-		down:            down,
+		followedElement: pressed,
+		down:            pressed.makeInteraction(InteractionDown, event.Button, event.Position),
 		window:          event.Window,
 		pressPoint:      event.Position,
 		pressTime:       state.time,
 		isDraggable:     hit.target.isDraggable,
 		cursor:          hit.target.findCursorShape(),
 	}
+	if held.movesThumb() {
+		state.grabThumb(&held, hit)
+	}
 	interactions = state.addHold(held, earlierClick, interactions)
-	if event.Button == ButtonLeft {
+	if event.Button == ButtonLeft && !isOnPart {
 		interactions = state.startEditing(trees, event.Window, id, interactions)
 	}
 	return interactions
@@ -583,7 +597,7 @@ func (state *Interface[I, W, M, D, T]) addHold(
 ) []Interaction[I] {
 	held.clickCount = 1
 	earlier, isLater := earlierClick.Get()
-	if isLater && earlier.down.ID == held.down.ID && earlier.down.Button == held.down.Button &&
+	if isLater && earlier.isOn(held.id, held.part) && earlier.down.Button == held.down.Button &&
 		earlier.window == held.window && earlier.isByNavigation == held.isByNavigation &&
 		held.pressTime-earlier.pressTime <= cmp.Or(state.doubleClickTime, defaultDoubleClickTime) &&
 		held.pressPoint.Distance(earlier.pressPoint) <= state.findDragThreshold() {
@@ -609,11 +623,12 @@ func (state *Interface[I, W, M, D, T]) release(
 	target := hit.describeTarget()
 	// A release names whichever window the system says it is in.
 	point := state.findPointer(held.window).position
+	state.moveThumb(trees, &held, point)
 	interactions = held.startDrag(point, state.findDragThreshold(), target.ID, interactions)
 	interactions = held.tellDrag(InteractionDragEnd, point, target.ID, interactions)
 	interaction := held.makeInteraction(InteractionUp, point)
 	id, ok := target.findEnabledID()
-	isClick := !held.isDragging && ok && id == held.down.ID
+	isClick := !held.isDragging && ok && held.isOn(id, target.Part)
 	if !isClick {
 		return append(interactions, interaction)
 	}
@@ -654,17 +669,67 @@ func (state *Interface[I, W, M, D, T]) tellClick(
 // dragHolds drags what is held in window, whose pointer is at point, over dropTarget, as
 // the update ends, and appends the interactions.
 func (state *Interface[I, W, M, D, T]) dragHolds(
-	window W, point m.Vec2, dropTarget m.Maybe[I], interactions []Interaction[I],
+	trees PlacedTrees[I, W, M, D, T], window W, point m.Vec2, dropTarget m.Maybe[I], interactions []Interaction[I],
 ) []Interaction[I] {
 	for index := range state.holds {
 		held := &state.holds[index]
 		if held.window != window {
 			continue
 		}
+		state.moveThumb(trees, held, point)
 		interactions = held.startDrag(point, state.findDragThreshold(), dropTarget, interactions)
 		interactions = held.tellDrag(InteractionDrag, point, dropTarget, interactions)
 	}
 	return interactions
+}
+
+// grabThumb has held, the left button pressed on a part of a scrollbar, the target of hit, hold its
+// thumb from there on: where it is or, on the track, with its middle brought to the pointer.
+func (state *Interface[I, W, M, D, T]) grabThumb(held *hold[I, W], hit pointerHit[I, W, M, D, T]) {
+	axis := held.part.axis()
+	area := hit.target.findScrolledArea()
+	room := area.findThumbRoom(axis)
+	held.thumbPointer = [2]float32{hit.position.X, hit.position.Y}[axis]
+	if held.part.isTrack() {
+		held.thumbGrab = room.thumbLength / 2
+		state.scrollThumbTo(held, room)
+		return
+	}
+	// It stays where a glide has got to, which is not where it was drawn.
+	state.scrolling.glides.stop(held.id, 1<<axis)
+	held.thumbGrab = held.thumbPointer - room.start - room.findThumbOffset(state.scrolling.positions[held.id][axis])
+}
+
+// moveThumb has the thumb held, if one is, follow the pointer along its track to point of the
+// window.
+func (state *Interface[I, W, M, D, T]) moveThumb(trees PlacedTrees[I, W, M, D, T], held *hold[I, W], point m.Vec2) {
+	if !held.movesThumb() {
+		return
+	}
+	axis := held.part.axis()
+	position := held.pointsToUnits.TransformPoint(point)
+	pointer := [2]float32{position.X, position.Y}[axis]
+	if pointer == held.thumbPointer {
+		return
+	}
+	if found, _ := trees.findElement(held.window, held.id, held.part); found != nil {
+		held.thumbPointer = pointer
+		state.scrollThumbTo(held, found.findScrolledArea().findThumbRoom(axis))
+	}
+}
+
+// scrollThumbTo scrolls the area whose thumb is held to where the pointer, in room, has it.
+func (state *Interface[I, W, M, D, T]) scrollThumbTo(held *hold[I, W], room thumbRoom) {
+	if position, ok := room.findPosition(held.thumbPointer - held.thumbGrab); ok {
+		state.scrolling.moveTo(held.id, held.part.axis(), position)
+	}
+}
+
+// isThumbHeld is whether the thumb of the scrollbar along an axis of the area with id is held.
+func (state *Interface[I, W, M, D, T]) isThumbHeld(id I, axis axis) bool {
+	return slices.ContainsFunc(state.holds, func(held hold[I, W]) bool {
+		return held.movesThumb() && held.id == id && held.part.axis() == axis
+	})
 }
 
 // cancelHolds ends the holds isLost answers true of, whose buttons were not released, and
@@ -845,6 +910,14 @@ func (state *Interface[I, W, M, D, T]) scrollIntoView(declared *declaredElement[
 	})
 }
 
+// scrollToFocus has the player scroll each area around what has focus, if it shows, as scrollIntoView
+// does.
+func (state *Interface[I, W, M, D, T]) scrollToFocus(trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W]) {
+	if _, declared := trees.findShownFocus(focus); declared != nil {
+		state.scrollIntoView(declared)
+	}
+}
+
 // scrollAroundFocus scrolls what is around the focus of event's window, if something has it, at
 // once, as event says.
 func (state *Interface[I, W, M, D, T]) scrollAroundFocus(trees PlacedTrees[I, W, M, D, T], event InputEvent[W]) {
@@ -949,10 +1022,12 @@ func (state *Interface[I, W, M, D, T]) stopCoasts(topmost *declaredElement[I, M,
 }
 
 // stepGlides has the scroll areas that glide and coast do so for timePassed, but for those the
-// player set off that are disabled in trees, and the one whose content is dragged, which stop.
+// player set off that are disabled in trees, and the one whose content or thumb is dragged, which
+// stop.
 func (state *Interface[I, W, M, D, T]) stepGlides(trees PlacedTrees[I, W, M, D, T], timePassed time.Duration) {
 	state.scrolling.glides = slices.DeleteFunc(state.scrolling.glides, func(glide scrollGlide[I]) bool {
-		return glide.isPlayers && trees.isScrollAreaDisabled(glide.id) || state.contentDrag.draggedID == m.Some(glide.id)
+		return glide.isPlayers && trees.isScrollAreaDisabled(glide.id) || state.contentDrag.draggedID == m.Some(glide.id) ||
+			state.isThumbHeld(glide.id, glide.axis)
 	})
 	state.scrolling.step(timePassed)
 }
@@ -985,7 +1060,7 @@ func (state *Interface[I, W, M, D, T]) findCursorShape(
 ) m.Maybe[CursorShape] {
 	for index := range state.holds {
 		if held := &state.holds[index]; held.window == window && !held.isByNavigation {
-			if found, _ := trees.findElement(window, held.down.ID); found != nil {
+			if found, _ := trees.findElement(window, held.id, held.part); found != nil {
 				return found.findCursorShape()
 			}
 			return held.cursor
@@ -1090,6 +1165,7 @@ func (state *Interface[I, W, M, D, T]) pressFocused(
 	trees PlacedTrees[I, W, M, D, T], focus *windowFocus[I, W], interactions []Interaction[I],
 ) []Interaction[I] {
 	if !state.showLook(focus) {
+		state.scrollToFocus(trees, focus)
 		return interactions
 	}
 	if focusedID, _ := focus.findID(); state.isEdited(focus.window, focusedID) {
@@ -1199,6 +1275,7 @@ func (state *Interface[I, W, M, D, T]) navigate(
 		return interactions
 	}
 	if !wasLookShown {
+		state.scrollToFocus(trees, focus)
 		return interactions
 	}
 	if action.isDirection() {
@@ -1222,9 +1299,7 @@ func (state *Interface[I, W, M, D, T]) navigate(
 		return interactions
 	}
 	focus.focused = moved
-	if _, declared := trees.findShownFocus(focus); declared != nil {
-		state.scrollIntoView(declared)
-	}
+	state.scrollToFocus(trees, focus)
 	return state.tellFocus(trees, focus, interactions)
 }
 
@@ -1516,7 +1591,7 @@ func (pointer *pointer[I, W]) hover[M, D, T any](
 ) []Interaction[I] {
 	earlier, wasOver := pointer.hovered.Get()
 	id, isOver := target.findEnabledID()
-	stays := wasOver && isOver && earlier.id == id
+	stays := wasOver && isOver && earlier.isOn(id, target.Part)
 	if wasOver && !stays {
 		earlier.follow(trees, pointer.window)
 		interactions = append(interactions, earlier.makeInteraction(InteractionOut, ButtonNone, pointer.position))
