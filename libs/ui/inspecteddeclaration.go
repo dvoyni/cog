@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -28,11 +27,13 @@ type InspectedDeclaration[I comparable, T any] struct {
 	TextVisualType  string
 	TextParamsType  string
 	TextStateParams []VisualStateFlags
-	// CaretWidth is the width Caret was given, absent where it was not called, and
-	// CaretVisualType and CaretParamsType the names of the types of its visual and params.
-	CaretWidth      m.Maybe[float32]
-	CaretVisualType string
-	CaretParamsType string
+	// CaretVisualType and CaretParamsType are those of what Caret set, and SelectionVisualType and
+	// SelectionParamsType of what Selection did, empty where they were not called.
+	CaretVisualType     string
+	CaretParamsType     string
+	CaretWidth          m.Maybe[float32]
+	SelectionVisualType string
+	SelectionParamsType string
 
 	Width     InspectedLength
 	Height    InspectedLength
@@ -201,8 +202,11 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		declaration.TextVisualType, declaration.TextParamsType = field.text.findTypeNames()
 		declaration.TextStateParams = field.text.findParamsStates()
 		if field.caret != nil {
-			declaration.CaretWidth = m.Some(field.caretWidth)
 			declaration.CaretVisualType, declaration.CaretParamsType = field.caret.findTypeNames()
+		}
+		declaration.CaretWidth = field.caretWidth
+		if field.selection != nil {
+			declaration.SelectionVisualType, declaration.SelectionParamsType = field.selection.findTypeNames()
 		}
 	}
 	return declaration
@@ -213,21 +217,17 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 // order of the fields, whatever order they were made in.
 func (declaration InspectedDeclaration[I, T]) String() string {
 	var calls setterCallList
-	if declaration.VisualType != "" {
-		calls.add("Visual", declaration.VisualType+", "+declaration.ParamsType)
-	}
+	calls.addVisual("Visual", declaration.VisualType, declaration.ParamsType)
 	for _, states := range declaration.StateParams {
 		calls.add("StateParams", states.describe())
 	}
-	if declaration.TextVisualType != "" {
-		calls.add("TextField", declaration.TextVisualType+", "+declaration.TextParamsType)
-	}
+	calls.addVisual("TextField", declaration.TextVisualType, declaration.TextParamsType)
 	for _, states := range declaration.TextStateParams {
 		calls.add("TextStateParams", states.describe())
 	}
-	if width, ok := declaration.CaretWidth.Get(); ok {
-		calls.add("Caret", fmt.Sprintf("%g, %s, %s", width, declaration.CaretVisualType, declaration.CaretParamsType))
-	}
+	calls.addVisual("Caret", declaration.CaretVisualType, declaration.CaretParamsType)
+	calls.addValue("CaretWidth", declaration.CaretWidth)
+	calls.addVisual("Selection", declaration.SelectionVisualType, declaration.SelectionParamsType)
 
 	calls.addLength("Width", declaration.Width)
 	calls.addLength("Height", declaration.Height)

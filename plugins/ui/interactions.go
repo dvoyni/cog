@@ -74,6 +74,12 @@ func (i *interactions[ID]) Editing(window platform.Window) (ID, bool) {
 	return i.state.Editing(window)
 }
 
+// Selection answers where in the text of the field with id what is selected starts and ends, and
+// whether the field is edited.
+func (i *interactions[ID]) Selection(id ID) (from, to int, isEdited bool) {
+	return i.state.Selection(id)
+}
+
 // Rect answers the rectangle of the first element with id in the trees last laid
 // out, and whether there is one.
 func (i *interactions[ID]) Rect(id ID) (m.Rect, bool) {

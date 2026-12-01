@@ -226,6 +226,36 @@ func TestTextIsTypedACharacterAtATimeAndScrollsAreInTheirUnit(t *testing.T) {
 	h.expectPublished()
 }
 
+func TestScrollsAreWhereThePointerIsWithTheModifiersInForce(t *testing.T) {
+	h := newHarness(t)
+	h.keyboardMouse.MovePointer(h.first, platform.Point{X: 5, Y: 6})
+	h.pump()
+	h.published = nil
+
+	h.keyboardMouse.PressKey(h.second, input.KeyRightShift)
+	h.keyboardMouse.Scroll(h.first, platform.Point{Y: 1}, true)
+	h.keyboardMouse.SetModifiers(input.ModifierControl)
+	h.keyboardMouse.Scroll(h.first, platform.Point{Y: 1}, true)
+	h.keyboardMouse.ReleaseKey(h.second, input.KeyRightShift)
+	h.keyboardMouse.Scroll(h.second, platform.Point{Y: 1}, true)
+	h.keyboardMouse.SetFocused(h.second, false)
+	h.keyboardMouse.Scroll(h.first, platform.Point{Y: 1}, true)
+	h.keyboardMouse.SetModifiers(0)
+	h.keyboardMouse.Scroll(h.first, platform.Point{Y: 1}, true)
+	scroll := func(window platform.Window, position platform.Point, modifiers input.Modifiers) input.ScrollEvent {
+		return input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true, Position: position, Modifiers: modifiers}
+	}
+	h.expectPublished(
+		input.KeyEvent{Window: h.second, Key: input.KeyRightShift, Pressed: true, Modifiers: input.ModifierShift},
+		scroll(h.first, platform.Point{X: 5, Y: 6}, input.ModifierShift),
+		scroll(h.first, platform.Point{X: 5, Y: 6}, input.ModifierShift|input.ModifierControl),
+		input.KeyEvent{Window: h.second, Key: input.KeyRightShift, Modifiers: input.ModifierControl},
+		scroll(h.second, platform.Point{}, input.ModifierControl),
+		scroll(h.first, platform.Point{X: 5, Y: 6}, input.ModifierControl),
+		scroll(h.first, platform.Point{X: 5, Y: 6}, 0),
+	)
+}
+
 func TestAFocusLossReleasesTheKeysThatWentDownBeforeIt(t *testing.T) {
 	h := newHarness(t)
 
@@ -240,8 +270,8 @@ func TestAFocusLossReleasesTheKeysThatWentDownBeforeIt(t *testing.T) {
 		platform.FocusEvent{Window: h.first, Focused: true},
 		input.KeyEvent{Window: h.second, Key: input.KeyLeftShift, Pressed: true, Modifiers: input.ModifierShift},
 		input.KeyEvent{Window: h.second, Key: input.KeyA, Pressed: true, Modifiers: input.ModifierShift},
-		input.KeyEvent{Window: h.second, Key: input.KeyA},
-		input.KeyEvent{Window: h.second, Key: input.KeyLeftShift},
+		input.KeyEvent{Window: h.second, Key: input.KeyA, MadeUp: true},
+		input.KeyEvent{Window: h.second, Key: input.KeyLeftShift, MadeUp: true},
 		input.KeyEvent{Window: h.first, Key: input.KeyD, Pressed: true},
 	)
 }
@@ -255,7 +285,7 @@ func TestTheFocusedWindowClosedReleasesTheKeysHeldAndAPressAfterItIsNoRepeat(t *
 	h.closing = h.second
 	h.expectPublished(
 		platform.WindowClosedEvent{Window: h.second},
-		input.KeyEvent{Window: h.second, Key: input.KeyW},
+		input.KeyEvent{Window: h.second, Key: input.KeyW, MadeUp: true},
 	)
 
 	h.windows.SetFocused(h.first, true)
@@ -276,6 +306,8 @@ func TestCallsFromAnotherGoroutineReachTheRunsInOrder(t *testing.T) {
 			h.keyboardMouse.Type(h.second, string(character))
 			h.keyboardMouse.ReleaseKey(h.second, input.KeyA)
 			h.keyboardMouse.MovePointer(h.second, platform.Point{X: 1})
+			h.keyboardMouse.SetModifiers(input.ModifierCapsLock)
+			h.keyboardMouse.Scroll(h.second, platform.Point{Y: 1}, true)
 			h.keyboardMouse.SetFocused(h.second, false)
 			h.windows.SetFocused(h.second, false)
 			h.windows.SetFocused(h.second, true)

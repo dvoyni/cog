@@ -18,7 +18,7 @@ const (
 
 // barredButtonCount is how many buttons its list has, and barredLogLineCount how many lines its log.
 const (
-	barredButtonCount  = 30
+	barredButtonCount  = 18
 	barredLogLineCount = 500
 )
 

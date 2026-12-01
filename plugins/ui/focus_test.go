@@ -303,9 +303,14 @@ func TestAKeyboardPlaysAsAGamepad(t *testing.T) {
 	n.KeyboardMouse().ReleaseKey(n.window, input.KeyRight)
 	n.KeyboardMouse().PressKey(n.window, input.KeyRight)
 	n.stepAndExpect(3)
+	// Held, it repeats as a gamepad's does.
+	for range 26 {
+		n.Step()
+	}
+	n.expectFocused(4)
 	n.KeyboardMouse().ReleaseKey(n.window, input.KeyRight)
 	n.KeyboardMouse().PressKey(n.window, input.KeyA)
-	n.stepAndExpect(2)
+	n.stepAndExpect(3)
 }
 
 func TestTheGameBindsKeysAndAKeyOfTheKeyboardRepeatsAsTheSystemHasIt(t *testing.T) {

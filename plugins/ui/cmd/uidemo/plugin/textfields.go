@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"strconv"
+
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -14,6 +16,7 @@ const (
 	caretFieldID
 	disabledFieldID
 	fieldsButtonID
+	mirroredFieldID
 )
 
 // textFieldNames are the names of the text fields screen's elements.
@@ -24,6 +27,7 @@ var textFieldNames = map[ElementID]string{
 	caretFieldID:    "the one with a caret",
 	disabledFieldID: "the disabled one",
 	fieldsButtonID:  "the button",
+	mirroredFieldID: "the one right to left",
 }
 
 // maximumSaidCount is how many lines of chat the text fields screen keeps.
@@ -35,9 +39,11 @@ type textFieldsState struct {
 	// texts are the fields' texts, and said the chat's lines.
 	texts map[ElementID]string
 	said  []string
-	// editedName is the name of what is edited, and focusedName of what has focus.
-	editedName  string
-	focusedName string
+	// editedName is the name of what is edited, selectedText what is selected in it, and
+	// focusedName the name of what has focus.
+	editedName   string
+	selectedText string
+	focusedName  string
 }
 
 // makeTextFieldsState answers the state of the screen as it is first shown.
@@ -47,6 +53,8 @@ func makeTextFieldsState() textFieldsState {
 		centeredFieldID: "in the middle",
 		caretFieldID:    "a text a good deal longer than the field it is shown in",
 		disabledFieldID: "not to be edited",
+		// The mark it starts with, which draws nothing, has it read so.
+		mirroredFieldID: "\u200fright to left",
 	}}
 }
 
@@ -64,8 +72,11 @@ func (s *textFieldsState) react(interactions ui.Interactions[ElementID]) {
 		}
 	}
 	s.editedName = "nothing"
+	s.selectedText = ""
 	if id, ok := interactions.Editing(platform.Window{}); ok {
 		s.editedName = textFieldNames[id]
+		from, to, _ := interactions.Selection(id)
+		s.selectedText = s.texts[id][from:to]
 	}
 	s.focusedName = "nothing"
 	if id, ok := interactions.Focused(platform.Window{}); ok {
@@ -74,9 +85,10 @@ func (s *textFieldsState) react(interactions ui.Interactions[ElementID]) {
 }
 
 // declareTextFields declares a screen of text fields, one of them a chat's with a placeholder,
-// whose lines are over it when they are submitted, one centred, one with a caret of its own and
-// one disabled, and a button. Lines under them say what is edited and what has focus, and at the
-// right is what the game was told last.
+// whose lines are over it when they are submitted, one centred, one with a caret and a selection
+// of its own, one that reads right to left and one disabled, and a button. Lines under them say
+// what is edited, what is selected in it and what has focus, and at the right is what the game was
+// told last.
 func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 	state := &demo.textFields
 	chat := declareTextField(tree, state, chatFieldID, ui.TextParams{})
@@ -87,7 +99,6 @@ func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 	for _, line := range state.said {
 		said.Children(tree.Label(ui.TextParams{Text: line}))
 	}
-	caret, caretParams := ui.Color(ui.ColorParams{Color: greenColor})
 	fields := tree.Vertical(
 		tree.Horizontal(
 			tree.Label(ui.TextParams{Text: "Name:"}),
@@ -96,13 +107,17 @@ func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 		said,
 		chat,
 		declareTextField(tree, state, centeredFieldID, ui.TextParams{Alignment: canvas.TextAlignCenter}),
-		declareTextField(tree, state, caretFieldID, ui.TextParams{Profile: canvas.Outline(2, backgroundColor)}).Caret(4, caret, caretParams),
+		declareTextField(tree, state, caretFieldID, ui.TextParams{Profile: canvas.Outline(2, backgroundColor)}).
+			Caret(ui.Color(ui.ColorParams{Color: greenColor})).CaretWidth(4).
+			Selection(ui.Color(ui.ColorParams{Color: blueColor})),
+		declareTextField(tree, state, mirroredFieldID, ui.TextParams{}),
 		declareTextField(tree, state, disabledFieldID, ui.TextParams{}).State(ui.VisualStateFlagDisabled, 0),
 		tree.Button(fieldsButtonID, tree.Label(ui.TextParams{Text: "a button"})).Height(40).Padding(8).
 			Visual(ui.Color(ui.ColorParams{Color: blueColor})).
 			StateParams(ui.VisualStateFlagFocused, ui.ColorParams{Color: focusedColor}).
 			StateParams(ui.VisualStateFlagPressed, ui.ColorParams{Color: pressedColor}),
 		tree.Label(ui.TextParams{Text: "edited is " + state.editedName}),
+		tree.Label(ui.TextParams{Text: "selected is " + strconv.Quote(state.selectedText)}),
 		tree.Label(ui.TextParams{Text: "focus is on " + state.focusedName}),
 	).Width(360).GapY(8).ChildrenAlignmentX(ui.AlignStretch)
 	tree.Add(0, tree.Horizontal(fields, tree.Spacer(), state.log.declare(tree, textFieldNames)).

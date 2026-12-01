@@ -220,7 +220,7 @@ func TestTheScrollbarsScreensListIsScrolledByItsBar(t *testing.T) {
 	h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: list.Y + list.Height - 10})
 	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 	h.Step()
-	if jumped := findScrollPositions(h)[listID]; jumped.Y < 300 {
+	if jumped := findScrollPositions(h)[listID]; jumped.Y < 150 {
 		t.Errorf("the track's end pressed scrolled the list to %v", jumped)
 	}
 }
@@ -310,6 +310,14 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 		t.Errorf("the screen shows %q, want the name typed on", shown)
 	}
 	tap := func(key input.Key) { tapKey(h, window, key) }
+	// Keys that play as a gamepad's, or move focus, only type.
+	for _, key := range []input.Key{input.KeyDown, input.KeyS, input.KeyPageDown, input.KeyBackspace} {
+		tap(key)
+		h.Step()
+	}
+	if id, _ := h.Editing(window); id != 1 {
+		t.Errorf("%d is edited, want the name still", id)
+	}
 	tap(input.KeyTab)
 	h.Step()
 	if id, isEditing := h.Editing(window); isEditing {
@@ -337,6 +345,18 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 	h.Step()
 	if id, isEditing := h.Editing(window); isEditing {
 		t.Errorf("%d is edited after escape", id)
+	}
+	// 7 is the one that reads right to left, whose text's start a mark of three bytes is.
+	h.Click(7)
+	tap(input.KeyHome)
+	tap(input.KeyLeft)
+	h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+	tap(input.KeyLeft)
+	tap(input.KeyLeft)
+	h.KeyboardMouse().ReleaseKey(window, input.KeyLeftShift)
+	h.Step()
+	if shown := findShownTexts(h); !slices.Contains(shown, `selected is "ri"`) {
+		t.Errorf("the screen shows %q, want what is selected", shown)
 	}
 }
 

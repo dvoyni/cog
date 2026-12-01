@@ -165,7 +165,7 @@ One thing ui tells the game happened to a target, such as a press, a click or th
 _Avoid_: Event, callback, message
 
 **Cancel**:
-The loss of a hold without a release, as when its window loses focus. A drag's hold lost ends the drag.
+The loss of a hold without a release of the player's, as when its window loses focus. A drag's hold lost ends the drag.
 _Avoid_: Abort, release
 
 **Focus**:

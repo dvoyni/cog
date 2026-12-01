@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,6 +61,12 @@ type InspectedEdit struct {
 	CaretOffset  int
 	CaretBox     m.Rect
 	IsCaretShown bool
+	// SelectionFrom and SelectionTo are where in the text what is selected starts and ends, in
+	// bytes, both CaretOffset where nothing is, and SelectionBoxes where it lies, less what sticks
+	// out of the field, each a stretch of a line.
+	SelectionFrom  int
+	SelectionTo    int
+	SelectionBoxes []m.Rect
 	// Scroll is how far the text is moved to the left, to show the caret.
 	Scroll float32
 }
@@ -106,6 +113,14 @@ func (element InspectedElement[I, T]) String() string {
 		if !edit.IsCaretShown {
 			text.WriteString(" and not shown")
 		}
+		if edit.SelectionFrom != edit.SelectionTo {
+			fmt.Fprintf(&text, ", bytes %d to %d selected", edit.SelectionFrom, edit.SelectionTo)
+			separator := " at "
+			for _, box := range edit.SelectionBoxes {
+				text.WriteString(separator + describeRect(box))
+				separator = " and "
+			}
+		}
 		if edit.Scroll != 0 {
 			fmt.Fprintf(&text, ", the text moved by %g", edit.Scroll)
 		}
@@ -134,6 +149,10 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 	}
 	if declared.textField != nil {
 		element.Edit = declared.textField.edit
+		if edit, ok := element.Edit.Get(); ok {
+			edit.SelectionBoxes = slices.Clone(edit.SelectionBoxes)
+			element.Edit = m.Some(edit)
+		}
 	}
 }
 

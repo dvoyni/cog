@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"runtime"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
@@ -94,10 +95,10 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 }
 
 // Init installs Interactions, FocusKeys and Handlers, with the private state of what is
-// being declared, of what the player did since the last update, of the cursor shapes shown and of
-// the inspection asked for, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
+// being declared, of what the player did since the last update, of the cursor shapes shown, of
+// the text fields told of as edited and of the inspection asked for, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
 // input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's
-// WindowClosedEvent and FocusEvent, and its own private event delivering inspections. A config of another type than
+// WindowClosedEvent, and its own private event delivering inspections. A config of another type than
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -119,6 +120,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed.state.SetFocusRepeatInterval(uiConfig.FocusRepeatInterval)
 	installed.state.SetCaretBlinkTime(uiConfig.CaretBlinkTime)
 	installed.state.SetSteadyCaret(uiConfig.SteadyCaret)
+	installed.state.SetWordJumpToStart(runtime.GOOS == operatingSystemWindows)
 	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},
@@ -133,18 +135,20 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		scrollSpeed:    cmp.Or(uiConfig.StickScrollSpeed, defaultStickScrollSpeed),
 	}})
 	configurator.InitResource(&cursorShower{})
+	configurator.InitResource(&editedTextFieldTeller{})
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask6(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
 	layOutTask := configurator.RegisterTask6(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
 	showCursorsTask := configurator.RegisterTask3(showCursors[ID])
+	tellEditedTextFieldsTask := configurator.RegisterTask3(tellEditedTextFields[ID])
 	drawTask := configurator.RegisterTask5(draw[ID])
 	matchInspectionTask := configurator.RegisterTask2(matchInspection[ID])
 	dropInspectionTask := configurator.RegisterTask1(dropInspection[ID])
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
-			return update(ex, in, event, applyInputTask, openTask, layOutTask, exchangeTask, showCursorsTask)
+			return update(ex, in, event, applyInputTask, openTask, layOutTask, exchangeTask, showCursorsTask, tellEditedTextFieldsTask)
 		}),
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, drawTask)
@@ -166,9 +170,6 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		CollectWindowClose: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
 			return collectWindowEvent(ex, in, event, engine.InputEventWindowClose, event.Window, collectTask)
-		}),
-		CollectFocus: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent) (platform.FocusEvent, kernel.JobHandle) {
-			return collectFocus(ex, in, event, collectTask)
 		}),
 		DeliverInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.InspectedEvent) (canvas.InspectedEvent, kernel.JobHandle) {
 			return deliverInspection(ex, in, event, matchInspectionTask)

@@ -37,10 +37,6 @@ const (
 	InputEventRelease
 	// InputEventWindowClose is the window's end, with which what is held in it is lost.
 	InputEventWindowClose
-	// InputEventFocusLoss is the window's loss of the keys, with which everything held
-	// is lost, in other windows too: the buttons are released for all of them at once. A
-	// text field goes on being edited.
-	InputEventFocusLoss
 	// InputEventNavigationPress is a press of Action, and InputEventNavigationRelease its
 	// release. A press of one held presses it anew.
 	InputEventNavigationPress
@@ -69,6 +65,10 @@ type InputEvent[W comparable] struct {
 	Position m.Vec2
 	// Button is the one pressed or released.
 	Button PointerButton
+	// IsMadeUp is whether the release, of a button or an action, is one the player did not
+	// make, as where the window lost the keys: the hold it ends is lost, and clicks nothing.
+	// A direction's is let go of by either.
+	IsMadeUp bool
 	// Key is the key pressed or released, as its caller numbers the keyboard's, zero standing
 	// for none: of an action's press too, where a key of the keyboard presses it, whose own
 	// press comes first. EditingAction is what it does, if anything, and Character the
@@ -76,6 +76,12 @@ type InputEvent[W comparable] struct {
 	Key           int32
 	EditingAction EditingAction
 	Character     rune
+	// IsShiftHeld is whether Shift is held as a key is pressed, with which a move in a text field
+	// selects.
+	IsShiftHeld bool
+	// IsHeldOffByTyping is whether the key, pressed while a text field of the window is edited,
+	// presses no action until it is released, whether it types or not.
+	IsHeldOffByTyping bool
 	// Action is the one pressed or released, and RepeatsItself whether a press of it comes
 	// again by itself while it is held, as the system's do of a key of the keyboard, so
 	// that the interface repeats none. IsRepeat is whether this press is one of those, which

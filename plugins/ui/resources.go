@@ -27,15 +27,14 @@ type Handlers struct {
 	RecordFrame kernel.Sub[canvas.FrameEvent]
 	// CollectKey, CollectText, CollectScroll, CollectPointerEnter and CollectPointerLeave handle
 	// input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, and
-	// CollectWindowClose and CollectFocus handle platform's WindowClosedEvent and FocusEvent: they
-	// keep what each tells for the next update.
+	// CollectWindowClose handles platform's WindowClosedEvent: they keep what each tells for the
+	// next update.
 	CollectKey          kernel.Sub[input.KeyEvent]
 	CollectText         kernel.Sub[input.TextEvent]
 	CollectScroll       kernel.Sub[input.ScrollEvent]
 	CollectPointerEnter kernel.Sub[input.PointerEnterEvent]
 	CollectPointerLeave kernel.Sub[input.PointerLeaveEvent]
 	CollectWindowClose  kernel.Sub[platform.WindowClosedEvent]
-	CollectFocus        kernel.Sub[platform.FocusEvent]
 	// DeliverInspection handles canvas.InspectedEvent: where ui wrote down the frame
 	// canvas inspected, for a request of Inspector's, it puts canvas's inspection beside
 	// ui's, and publishes InspectedEvent for it.
@@ -84,8 +83,9 @@ type WriteFocusKeys interface {
 	// SetKeys binds keys to action, in place of those bound to it, none unbinding them.
 	// Each is a single key: there are no chords. A gamepad button held moves focus or scrolls
 	// again as Config says, and a key of the keyboard as the system repeats it; neither presses or
-	// dismisses again until it is pressed anew. A mouse's button and an action that is none
-	// panic.
+	// dismisses again until it is pressed anew. A key of the keyboard but KeyEscape and KeyTab that
+	// is pressed while a text field of its window is edited does nothing until it is released. A
+	// mouse's button and an action that is none panic.
 	SetKeys(action NavigationAction, keys ...input.Key)
 	// SetMoveStick has stick move focus, StickNone for neither. A Stick that is none of
 	// them panics.
@@ -135,9 +135,15 @@ type Interactions[ID comparable] interface {
 	FocusInUse() (ID, bool)
 	// Editing answers the ID of the text field edited in window, and whether one is, as the
 	// update's input left it. While one is, what the player types in the window is the
-	// interface's, so a game that reads keys leaves them alone there. The zero Window is the
-	// main one, as for IsPointerTaken.
+	// interface's, so a game that reads keys leaves them alone there. ui tells input, whose
+	// EditedTextFields then holds the keyboard gamepad off. The zero Window is the main one, as
+	// for IsPointerTaken.
 	Editing(window platform.Window) (ID, bool)
+	// Selection answers where what is selected in the text field with id starts and ends, in
+	// bytes of its text as the update's input left it, which the last InteractionEdit told, both
+	// where the caret is while nothing is selected, and whether the field is edited. A field
+	// that is not has no caret.
+	Selection(id ID) (from, to int, isEdited bool)
 	// Rect answers the rectangle of the element with id, in its screen's units,
 	// and whether there is one: the whole rectangle, even where it is cut, and
 	// the first declared's where several share the ID, trees in the order their

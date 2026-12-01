@@ -144,7 +144,7 @@ func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 	const stepCount = 40
 	var text string
 	var editedCount atomic.Int64
-	h, _ := newWindowHarness(t,
+	h, window := newWindowHarness(t,
 		makeDeclaringPlugin(func(tree tree) {
 			tree.Add(0, tree.TextField(1, ui.TextParams{Text: text}).Width(50))
 		}),
@@ -158,7 +158,8 @@ func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 		testPlugin{name: "beside", init: func(configurator *kernel.Configurator) {
 			read := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
 				for range 10000 {
-					if _, isEditing := handle.Get().Editing(platform.Window{}); isEditing {
+					_, isEditing := handle.Get().Editing(platform.Window{})
+					if from, to, _ := handle.Get().Selection(1); isEditing && from < to {
 						editedCount.Add(1)
 					}
 				}
@@ -180,12 +181,18 @@ func TestAFieldIsTypedIntoWhileOthersReadAndMeasure(t *testing.T) {
 	h.Step()
 
 	for range stepCount {
+		h.KeyboardMouse().PressKey(window, input.KeyEnd)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyEnd)
 		h.Type(1, "ab")
+		h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+		h.KeyboardMouse().PressKey(window, input.KeyLeft)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyLeft)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyLeftShift)
 		h.Step()
 	}
 
 	if len(text) != 2*stepCount || editedCount.Load() == 0 {
-		t.Errorf("the text is %q, read to be edited %d times", text, editedCount.Load())
+		t.Errorf("the text is %q, read to be edited, with some of it selected, %d times", text, editedCount.Load())
 	}
 }
 

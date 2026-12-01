@@ -12,10 +12,10 @@ through [canvas](../canvas). The layout engine under it is
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
-the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and adjusted by
-gamepad, dialogs keep it inside, text fields of one line are typed into and submitted, and a drawn
-frame is inspected. The rest of text fields, moving the caret, selecting, several
-lines, masks and limits, are [designed](docs/design.md), not yet built.
+the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
+adjusted by gamepad, dialogs keep it inside, text fields of one line are typed into and submitted,
+and a drawn frame is inspected. The rest of text fields, placing the caret and selecting by the
+pointer, several lines, masks and limits, are [designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -53,7 +53,8 @@ lines, masks and limits, are [designed](docs/design.md), not yet built.
 - **Scrollbars** of the game's own elements, in its own art, over the content's edge or in a
   gutter, shown only while there is something to scroll.
 - **Dragged and double-clicked by ID,** with the movement and what it is over told in every
-  update of the drag, and an end told of every hold, its window's focus lost included.
+  update of the drag, and an end told of every hold, its window's focus lost and its gamepad
+  unplugged included.
 - **The cursor's shape** over any element, the game's own put back after.
 - **Focus moved by gamepad.** The d-pad and stick move each window's focus over the
   laid-out rectangles, and repeat while held, with bindings the game may write at any time.
@@ -66,7 +67,9 @@ lines, masks and limits, are [designed](docs/design.md), not yet built.
   wandering behind it, gives it back once it goes, and stacks.
 - **Text fields.** A field shows a text the game holds as a label would, over a visual of the
   game's, and tells of each change in the update it is typed in, with a blinking caret, and of
-  Enter or OK submitting it. Focus a click gave it goes back once its editing ends.
+  Enter or OK submitting it. The keyboard moves the caret and selects as the system's own fields
+  have it, in text that reads right to left too. Focus a click gave it goes back once its editing
+  ends, and typing neither navigates nor plays on the keyboard gamepad.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -106,7 +109,7 @@ lines, masks and limits, are [designed](docs/design.md), not yet built.
   and **`Insets`**), **`ColorParams`** and **`TextParams`**.
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
   `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused` and `FocusInUse`, of which
-  text field is edited, `Editing`, of where an element is, `Rect`, and of where a scroll area is,
+  text field is edited, `Editing`, and what is selected in it, `Selection`, of where an element is, `Rect`, and of where a scroll area is,
   `ScrollPosition`. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**, and of the
   **`Part`** of the element it happened to, as a scrollbar's.
@@ -134,19 +137,22 @@ lines, masks and limits, are [designed](docs/design.md), not yet built.
 
 - **Resources it installs:** `Handlers` (`Update`, `RecordFrame`, `CollectKey`,
   `CollectText`, `CollectScroll`, `CollectPointerEnter`, `CollectPointerLeave`, `CollectWindowClose`,
-  `CollectFocus`, `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
+  `DeliverInspection`), to order handlers around; `Interactions[ID]`, written as an update
   applies input and as its layout is exchanged with the one drawn, and locked for read while
   it lays out; `FocusKeys`, written by the game alone and locked for read as an update applies
   input; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
-  the player did since the last update; one of the cursor shapes it shows; and one of the
+  the player did since the last update; one of the cursor shapes it shows; one of the windows
+  it told input a text field is edited in; and one of the
   inspection asked for, locked for read alone, by every task with an `Inspector` and by
   drawing.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
-  pointer and a gamepad's sticks are and whether Shift is held; `platform.WindowManager`,
+  pointer and a gamepad's sticks are; `platform.WindowManager`,
   for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
-  update ends, to set a cursor's shape; `canvas.FontLibrary`, for read, to measure text with;
-  render's, for read through `render.Inventory`, for the size of a texture a camera draws
+  update ends, to set a cursor's shape; `input.EditedTextFields`, for write, as an update ends, to
+  hold the keyboard gamepad off in the windows where a text field is edited; `canvas.FontLibrary`,
+  for read, to measure text with; render's, for read through `render.Inventory`, for the size of a
+  texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`
   locks these too, for read, and one with an `Inspector` what `canvas.Assets` locks.
 - **Task parameters it offers:** `Tree[ID]` and `Inspector[ID]`.
@@ -161,8 +167,8 @@ lines, masks and limits, are [designed](docs/design.md), not yet built.
   (`Handlers.CollectText`), `input.ScrollEvent` (`Handlers.CollectScroll`),
   `input.PointerEnterEvent`
   (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
-  (`Handlers.CollectPointerLeave`), `platform.WindowClosedEvent`
-  (`Handlers.CollectWindowClose`) and `platform.FocusEvent` (`Handlers.CollectFocus`). It processes no input: the application runs
+  (`Handlers.CollectPointerLeave`) and `platform.WindowClosedEvent`
+  (`Handlers.CollectWindowClose`). It processes no input: the application runs
   `ProcessInput`, on the track that runs ui's update, before it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** none.

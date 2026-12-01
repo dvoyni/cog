@@ -20,7 +20,9 @@
 // ParseKey reads back. Text is not keys: TextEvent carries each character
 // typed. Losing the focus, or the focused window going away, releases every held
 // key of the keyboard and mouse and publishes the releases, after platform's
-// FocusEvent or WindowClosedEvent.
+// FocusEvent or WindowClosedEvent. The KeyEvent of a release input makes up says
+// so, with MadeUp. A ScrollEvent carries where the pointer was and the modifiers in
+// force.
 //
 // Each gamepad connected is a Gamepad of its own, never used again, as
 // GamepadConnectedEvent and GamepadDisconnectedEvent tell. Its buttons are

@@ -75,7 +75,7 @@ and [libs/m](../m).
   of, and what is under it in the trees just laid out looks hovered with what is inside it.
 - **Dragged and double-clicked by your IDs.** A draggable element's drag is told of in every
   update, with its movement and what it is over, until its release, and a hold lost without
-  one, as with its window's focus, ends with one cancel.
+  one, or with one its caller made up, as with its window's focus, ends with one cancel.
 - **The cursor's shape** over an element and what is inside it, the holder's while a button
   is held, answered for the caller to show.
 - **Focus by window.** An element made focusable takes its window's focus when the caller
@@ -95,7 +95,9 @@ and [libs/m](../m).
 - **Text fields.** A field shows a text of the caller's and tells of what the player makes of
   it, from a press or navigation's, until it is submitted, cancelled or left. Editing is apart
   from focus, a character is one as the player sees it, the line is moved to keep the caret in
-  view, and the caret blinks. A field's visual answers what it is edited by.
+  view, and the caret blinks. The caret is moved, and the text selected and removed, by character,
+  word and line, arrows being mirrored where a paragraph reads right to left. A field's visual
+  answers what it is edited by.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
   be changed.
@@ -123,8 +125,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
-  `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Caret`, `IgnoreVisualSize`,
-  `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
+  `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Caret`, `CaretWidth`, `Selection`,
+  `IgnoreVisualSize`, `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
   `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX`, `ScrollY`, `DragScroll`, `ScrollbarX`
   and `ScrollbarY`.
@@ -163,8 +165,9 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
   scrolls, and how long it glides and content that was dragged coasts.
   `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
-  answers which is, **`EditingAction`** is what a key does in one, and `SetCaretBlinkTime` and
-  `SetSteadyCaret` say how its caret blinks.
+  answers which is, `AppendEditedWindows` in which windows one is and `Selection` what is selected in
+  one, **`EditingAction`** is what a key does in one, `SetWordJumpToStart` how a word is gone
+  through, and `SetCaretBlinkTime` and `SetSteadyCaret` say how its caret blinks.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
   between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a

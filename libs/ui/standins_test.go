@@ -154,12 +154,16 @@ type fieldParams struct {
 	name, text string
 	// isAtEnd is whether the text lies at the content box's right.
 	isAtEnd bool
-	size    float32
+	// isRightToLeft is whether its paragraphs read right to left, which changes where nothing
+	// lies.
+	isRightToLeft bool
+	size          float32
 }
 
 // fieldVisual stands in for a text field's text: a line of the stand-in font, a combining
 // accent being one character with the letter before it and as wide as any. Its size, where
-// set, takes the place of the font's characterWidth.
+// set, takes the place of the font's characterWidth. A word is what lies between spaces and
+// commas, and a break at a newline moves what is after it nowhere.
 type fieldVisual struct{ notedDrawing[fieldParams] }
 
 func (fieldVisual) DefaultSize(measuring measurer, params fieldParams) m.Vec2 {
@@ -196,6 +200,52 @@ func (fieldVisual) FindPreviousCharacter(_ measurer, params fieldParams, offset 
 	return 0
 }
 
+func (fieldVisual) FindNextWordStart(_ measurer, params fieldParams, offset int) int {
+	return findWordSide(params.text, offset, func(next int) bool { return !isOfWord(params.text, next-1) && isOfWord(params.text, next) })
+}
+
+func (fieldVisual) FindNextWordEnd(_ measurer, params fieldParams, offset int) int {
+	return findWordSide(params.text, offset, func(next int) bool { return isOfWord(params.text, next-1) && !isOfWord(params.text, next) })
+}
+
+func (fieldVisual) FindPreviousWordStart(_ measurer, params fieldParams, offset int) int {
+	for previous := min(offset, len(params.text)) - 1; previous > 0; previous-- {
+		if !isOfWord(params.text, previous-1) && isOfWord(params.text, previous) {
+			return previous
+		}
+	}
+	return 0
+}
+
+func (fieldVisual) FindLine(_ measurer, params fieldParams, _ m.Vec2, offset int) (from, to int, isRightToLeft bool) {
+	from = strings.LastIndex(params.text[:offset], "\n") + 1
+	to = len(params.text)
+	if length := strings.Index(params.text[offset:], "\n"); length >= 0 {
+		to = offset + length
+	}
+	return from, to, params.isRightToLeft
+}
+
+func (fieldVisual) AppendSelectionRects(_ measurer, params fieldParams, size m.Vec2, from, to int, rects []m.Rect) []m.Rect {
+	_, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
+	for index := from; index < to; index++ {
+		length := strings.Index(params.text[index:to], "\n")
+		if length < 0 {
+			length = to - index
+		}
+		left := findFieldLength(params, index)
+		rects = append(rects, m.Rect{X: text.X + left, Y: text.Y, Width: findFieldLength(params, index+length) - left, Height: lineHeight})
+		index += length
+	}
+	return rects
+}
+
+func (fieldVisual) DrawSelection(drawing drawer, element ui.DrawnElement[measurer, material], params fieldParams) {
+	if drawing.notes != nil {
+		*drawing.notes = append(*drawing.notes, drawingNote{element, defaultSelection{params}})
+	}
+}
+
 func (fieldVisual) FindCaretRect(_ measurer, params fieldParams, size m.Vec2, offset int) (caret, text m.Rect) {
 	text = m.Rect{Y: (size.Y - lineHeight) / 2, Width: findFieldLength(params, len(params.text)), Height: lineHeight}
 	if params.isAtEnd {
@@ -213,6 +263,22 @@ func (fieldVisual) DrawCaret(drawing drawer, element ui.DrawnElement[measurer, m
 
 // defaultCaret is what a stand-in field notes of its own caret's being drawn.
 type defaultCaret struct{ params fieldParams }
+
+// defaultSelection is what a stand-in field notes of its own selection's being drawn.
+type defaultSelection struct{ params fieldParams }
+
+// findWordSide answers the first place in text after offset that is one, its length where none is.
+func findWordSide(text string, offset int, isOne func(place int) bool) int {
+	for next := offset + 1; next < len(text); next++ {
+		if isOne(next) {
+			return next
+		}
+	}
+	return len(text)
+}
+
+// isOfWord is whether the byte of text at offset is of a word.
+func isOfWord(text string, offset int) bool { return !strings.ContainsRune(" ,\n", rune(text[offset])) }
 
 // isCharacterStart is whether a character of text starts at offset: no byte inside a rune, nor
 // a combining accent.

@@ -109,6 +109,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"TextStateParams": func(given element) {
 			given.TextStateParams(ui.VisualStateFlagHovered, fieldParams{})
 		},
+		"Caret":               func(given element) { given.Caret(pictureVisual{}, pictureParams{}) },
+		"Selection":           func(given element) { given.Selection(pictureVisual{}, pictureParams{}) },
 		"IgnoreVisualSize":    func(given element) { given.IgnoreVisualSize() },
 		"PreserveAspectRatio": func(given element) { given.PreserveAspectRatio() },
 		"AspectRatio":         func(given element) { given.AspectRatio(1) },
@@ -226,9 +228,7 @@ var finiteNumberSetters = map[string]func(element, float32) element{
 	"PivotRightRel":    element.PivotRightRel,
 	"PivotTopRel":      element.PivotTopRel,
 	"PivotBottomRel":   element.PivotBottomRel,
-	"Caret": func(given element, width float32) element {
-		return given.Caret(width, pictureVisual{}, pictureParams{})
-	},
+	"CaretWidth":       element.CaretWidth,
 }
 
 func TestANumberASetterCannotTakePanics(t *testing.T) {

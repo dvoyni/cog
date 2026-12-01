@@ -23,14 +23,14 @@ func TestAHiddenPointerIsOutsideItsWindowWhileItIsFollowed(t *testing.T) {
 	h.fake.report(
 		pointerChange(input.ChangePointerMove, window, platform.Point{X: 30, Y: 20}),
 		press,
-		input.Change{Kind: input.ChangeScroll, Window: window, ScrollDelta: platform.Point{Y: 1}, ScrollLines: true},
+		input.Change{Kind: input.ChangeScroll, Window: window, ScrollDelta: platform.Point{Y: 1}, ScrollLines: true, Position: platform.Point{X: 30, Y: 20}},
 		pointerChange(input.ChangePointerLeave, window, platform.Point{}),
 		pointerChange(input.ChangePointerEnter, window, platform.Point{X: 40, Y: 40}),
 	)
 	h.pump()
 	h.expectPublished("the mouse while the pointer is hidden",
 		input.KeyEvent{Window: window, Key: input.KeyMouseLeft, Pressed: true, Position: platform.Point{X: 30, Y: 20}},
-		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true},
+		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true, Position: platform.Point{X: 30, Y: 20}},
 	)
 	h.expectPointer(window, platform.Point{X: 40, Y: 40}, false)
 

@@ -18,15 +18,17 @@ import (
 // handlers joined into its out dependency it schedules openTask, opening the trees for
 // declaring, and publishes DeclareEvent, with that job as its Ready; and after the second
 // publication's out dependency it schedules layOutTask, exchangeTask and then
-// showCursorsTask, whose job it returns. applyInputTask is given the time passed.
-func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, applyInputTask *kernel.Task[time.Duration, kernel.NoResult], openTask *kernel.Task[kernel.NoArg, kernel.NoResult], layOutTask *kernel.Task[metronome.Beat, kernel.NoResult], exchangeTask, showCursorsTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
+// showCursorsTask and tellEditedTextFieldsTask, whose jobs it returns joined. applyInputTask is
+// given the time passed.
+func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, applyInputTask *kernel.Task[time.Duration, kernel.NoResult], openTask *kernel.Task[kernel.NoArg, kernel.NoResult], layOutTask *kernel.Task[metronome.Beat, kernel.NoResult], exchangeTask, showCursorsTask, tellEditedTextFieldsTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
 	inputApplied := ex.Schedule(applyInputTask, event.Delta+event.Lost, in).Handle()
 	_, reacted := ex.Publish(in, ReactEvent{Beat: event.Beat, Ready: inputApplied})
 	opened := ex.Schedule(openTask, kernel.NoArg{}, reacted, inputApplied).Handle()
 	_, declared := ex.Publish(reacted, DeclareEvent{Beat: event.Beat, Ready: opened})
 	laidOut := ex.Schedule(layOutTask, event.Beat, declared, opened).Handle()
 	exchanged := ex.Schedule(exchangeTask, kernel.NoArg{}, laidOut).Handle()
-	return event, ex.Schedule(showCursorsTask, kernel.NoArg{}, exchanged).Handle()
+	cursorsShown := ex.Schedule(showCursorsTask, kernel.NoArg{}, exchanged).Handle()
+	return event, ex.Join(cursorsShown, ex.Schedule(tellEditedTextFieldsTask, kernel.NoArg{}, exchanged).Handle())
 }
 
 // collectKey is Handlers.CollectKey: it schedules collectTask with a mouse button's press
@@ -43,7 +45,7 @@ func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, 
 	if event.Pressed {
 		kind = engine.InputEventPress
 	}
-	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button}
+	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button, IsMadeUp: event.MadeUp}
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
@@ -54,15 +56,6 @@ func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: inputEvent{Kind: kind, Window: window}}, collectTask)
 }
 
-// collectFocus is Handlers.CollectFocus: it schedules collectTask with a window's loss of
-// the focus, and returns its job joined with in.
-func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (platform.FocusEvent, kernel.JobHandle) {
-	if event.Focused {
-		return event, in
-	}
-	return collectWindowEvent(ex, in, event, engine.InputEventFocusLoss, event.Window, collectTask)
-}
-
 // collectText is Handlers.CollectText: it schedules collectTask with a character typed, and
 // returns its job joined with in.
 func collectText(ex *kernel.Executor, in kernel.JobHandle, event input.TextEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.TextEvent, kernel.JobHandle) {
@@ -70,10 +63,19 @@ func collectText(ex *kernel.Executor, in kernel.JobHandle, event input.TextEvent
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
-// collectScroll is Handlers.CollectScroll: it schedules collectTask with a scroll, and returns
-// its job joined with in.
+// collectScroll is Handlers.CollectScroll: it schedules collectTask with a scroll, sideways
+// where Shift was held, and returns its job joined with in.
 func collectScroll(ex *kernel.Executor, in kernel.JobHandle, event input.ScrollEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.ScrollEvent, kernel.JobHandle) {
-	collected := inputEvent{Kind: engine.InputEventScroll, Window: event.Window, ScrollDelta: m.Vec2(event.Delta), InNotches: event.Lines}
+	collected := inputEvent{
+		Kind:        engine.InputEventScroll,
+		Window:      event.Window,
+		Position:    m.Vec2(event.Position),
+		ScrollDelta: m.Vec2(event.Delta),
+		InNotches:   event.Lines,
+	}
+	if event.Modifiers&input.ModifierShift != 0 {
+		collected.ScrollDelta = m.Vec2{X: event.Delta.X + event.Delta.Y}
+	}
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
@@ -108,7 +110,8 @@ func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectio
 
 // collectInput puts event behind those collected since the last update.
 func collectInput(_ *kernel.Kernel, event collectedEvent, queueHandle kernel.Write[*inputQueue]) kernel.NoResult {
-	queueHandle.Get().collect(event)
+	queue := queueHandle.Get()
+	queue.events = append(queue.events, event)
 	return kernel.NoResult{}
 }
 
@@ -149,6 +152,13 @@ func exchange[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle k
 // back those asked for by others where they give none.
 func showCursors[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHandle kernel.Read[Interactions[ID]], showerHandle kernel.Write[*cursorShower], managerHandle kernel.Write[*platform.WindowManager]) kernel.NoResult {
 	showerHandle.Get().show(interactionsHandle.Get().(*interactions[ID]).drawing.cursorShapes, managerHandle.Get())
+	return kernel.NoResult{}
+}
+
+// tellEditedTextFields tells input in which windows a text field is edited, so that typing holds
+// the keyboard gamepad off there.
+func tellEditedTextFields[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHandle kernel.Read[Interactions[ID]], tellerHandle kernel.Write[*editedTextFieldTeller], editedTextFieldsHandle kernel.Write[input.EditedTextFields]) kernel.NoResult {
+	tellerHandle.Get().tell(&interactionsHandle.Get().(*interactions[ID]).state, input.ElevateEditedTextFields(editedTextFieldsHandle))
 	return kernel.NoResult{}
 }
 

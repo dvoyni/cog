@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/dvoyni/cog/libs/m"
 )
@@ -2254,24 +2256,35 @@ func (declared *declaredElement[I, M, D, T]) findAncestorClip() m.Maybe[m.Rect] 
 	return declared.parent.findChildrenClip(declared.parent.findAncestorClip())
 }
 
-// settleEdit finds how declared, a text field laid out and in its states, shows that it is
-// edited with the caret at offset, its text having been moved by scroll: where the text is
-// wider than the field, moved on just far enough to show the caret. unitsPerPoint is the
-// width of a caret that Caret gave none.
+// requireTextField answers what makes declared a text field, and panics where it is none, for the
+// setter called name.
+func (declared *declaredElement[I, M, D, T]) requireTextField(name string) *textField[M, D, T] {
+	if declared.textField == nil {
+		panic("ui: " + name + " was called on an element that is no text field")
+	}
+	return declared.textField
+}
+
+// findTextRoom answers the size of the content box of declared, a text field laid out, in units,
+// as its text's visual is told it.
+func (declared *declaredElement[I, M, D, T]) findTextRoom() m.Vec2 {
+	return m.Vec2{X: declared.measuredWidth(), Y: declared.contentBox().Height / declared.tree.scale.pixelsPerUnit}
+}
+
+// settleEdit finds how declared, a text field laid out and in its states, shows that it is edited
+// with selection in its text, which has been moved by scroll: where it is wider than the field,
+// moved on just far enough to show the caret. unitsPerPoint is the width of a caret that CaretWidth
+// gave none.
 func (declared *declaredElement[I, M, D, T]) settleEdit(
-	measurer M, offset int, scroll, unitsPerPoint float32, isCaretShown bool,
+	measurer M, selection textSelection, scroll, unitsPerPoint float32, isCaretShown bool,
 ) {
 	tree := declared.tree
 	scale := tree.scale
 	field := declared.textField
 	contentBox := declared.contentBox()
-	size := m.Vec2{X: declared.measuredWidth(), Y: contentBox.Height / scale.pixelsPerUnit}
-	caretRect, textRect := field.text.findCaretRect(measurer, declared.visualStates, size, offset)
-	caretWidth := field.caretWidth
-	if field.caret == nil {
-		caretWidth = unitsPerPoint
-	}
-	caretWidthInPixels := scale.roundUpToPixels(caretWidth)
+	size := declared.findTextRoom()
+	caretRect, textRect := field.text.findCaretRect(measurer, declared.visualStates, size, selection.caret)
+	caretWidthInPixels := scale.roundUpToPixels(cmp.Or(field.caretWidth.Or(0), unitsPerPoint))
 	furthestLeft := (contentBox.Width - caretWidthInPixels) / scale.pixelsPerUnit
 	if textRect.Width*scale.pixelsPerUnit <= contentBox.Width+stickOutTolerance {
 		scroll = 0
@@ -2282,22 +2295,56 @@ func (declared *declaredElement[I, M, D, T]) settleEdit(
 		scroll = min(scroll, caretRect.X)
 		scroll = scale.roundToNearestPixel(scroll) / scale.pixelsPerUnit
 	}
+	caretLine := scale.roundRectToPixels(caretRect)
 	caretBox, isInside := m.Rect{
 		X:      contentBox.X + scale.roundToNearestPixel(max(min(caretRect.X-scroll, furthestLeft), 0)),
-		Y:      contentBox.Y + scale.roundToNearestPixel(caretRect.Y),
+		Y:      contentBox.Y + caretLine.Y,
 		Width:  caretWidthInPixels,
-		Height: scale.roundToNearestPixel(caretRect.Height),
+		Height: caretLine.Height,
 	}.Intersection(declared.box())
 	field.edit = m.Some(InspectedEdit{
-		CaretOffset:  offset,
+		CaretOffset:  selection.caret,
 		CaretBox:     tree.scaleToUnits(caretBox),
 		IsCaretShown: isCaretShown && isInside,
-		Scroll:       scroll,
+
+		SelectionFrom:  selection.from(),
+		SelectionTo:    selection.to(),
+		SelectionBoxes: declared.settleSelection(measurer, selection, size, scroll),
+
+		Scroll: scroll,
 	})
 }
 
+// settleSelection answers where what selection has of the text of declared, a text field laid out
+// and in its states, lies in it, moved to the left by scroll, which the tree keeps until it is laid
+// out anew. size is that of its content box.
+func (declared *declaredElement[I, M, D, T]) settleSelection(
+	measurer M, selection textSelection, size m.Vec2, scroll float32,
+) []m.Rect {
+	if selection.caret == selection.otherEnd {
+		return nil
+	}
+	tree := declared.tree
+	contentBox := declared.contentBox()
+	first := len(tree.selectionBoxes)
+	tree.selectionBoxes = declared.textField.text.appendSelectionRects(
+		measurer, declared.visualStates, size, selection.from(), selection.to(), tree.selectionBoxes)
+	boxes := tree.selectionBoxes[first:first]
+	for _, rect := range tree.selectionBoxes[first:] {
+		rect.X -= scroll
+		box := tree.scale.roundRectToPixels(rect)
+		box.X += contentBox.X
+		box.Y += contentBox.Y
+		if box, isInside := box.Intersection(declared.box()); isInside && box.Width > 0 && box.Height > 0 {
+			boxes = append(boxes, tree.scaleToUnits(box))
+		}
+	}
+	tree.selectionBoxes = tree.selectionBoxes[:first+len(boxes)]
+	return slices.Clip(boxes)
+}
+
 // drawTextField draws declared, a text field, into drawing, element being told of it: its
-// visual, if it shows one, its text over that, and its caret over both.
+// visual, if it shows one, its selection over that, its text over both, and its caret over all.
 func (declared *declaredElement[I, M, D, T]) drawTextField(drawing D, element DrawnElement[M, T]) {
 	if declared.visual != nil {
 		declared.visual.draw(drawing, element)
@@ -2311,6 +2358,13 @@ func (declared *declaredElement[I, M, D, T]) drawTextField(drawing D, element Dr
 	if textSize.X > element.ContentBox.Width+tolerance || textSize.Y > element.ContentBox.Height+tolerance {
 		text.ContentClip = m.Some(element.Box)
 	}
+	for _, box := range edit.SelectionBoxes {
+		if selection := element.makePart(box); field.selection != nil {
+			field.selection.draw(drawing, selection)
+		} else {
+			field.text.drawSelection(drawing, selection)
+		}
+	}
 	// A clip of no area would cut nothing.
 	if !text.ContentClip.Present() || element.Box.Width > 0 && element.Box.Height > 0 {
 		field.text.draw(drawing, text)
@@ -2318,11 +2372,7 @@ func (declared *declaredElement[I, M, D, T]) drawTextField(drawing D, element Dr
 	if !edit.IsCaretShown {
 		return
 	}
-	caret := element
-	caret.Box = edit.CaretBox
-	caret.ContentBox = edit.CaretBox
-	caret.MeasuredWidth = edit.CaretBox.Width
-	if field.caret != nil {
+	if caret := element.makePart(edit.CaretBox); field.caret != nil {
 		field.caret.draw(drawing, caret)
 	} else {
 		field.text.drawCaret(drawing, caret)

@@ -149,9 +149,9 @@
 // goes, and looks hovered.
 //
 // A Draggable element held is dragged once the pointer has moved far enough, and told of in
-// every update until it is released. A hold that ends with no release, as where its window
-// loses the focus, ends with InteractionCancel. Cursor gives the pointer a shape over an
-// element and what is inside it, which SettleVisualStates answers.
+// every update until it is released. A hold that ends with no release, or with one that
+// InputEvent.IsMadeUp says the player did not make, ends with InteractionCancel. Cursor gives
+// the pointer a shape over an element and what is inside it, which SettleVisualStates answers.
 //
 // Each window has one focus, which the caller asks for and a player's navigation moves over
 // the laid-out rectangles, among the elements that are Focusable. Laying out only reads an
@@ -166,8 +166,9 @@
 // it.
 //
 // Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
-// and lets the player edit it, whom ApplyInput tells of by InteractionEdit. SettleTextFields finds
-// where its caret is in the trees laid out with the new text.
+// and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
+// what a key does in it. SettleTextFields finds where its caret and its selection are in the trees
+// laid out with the new text.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.

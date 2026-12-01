@@ -127,13 +127,13 @@ func declareGateScreen(tree *tree) {
 const gateFieldID gameID = 900
 
 // declareGateFields declares text fields, more than the tree makes places for at once, with
-// visuals, params for states and carets of their own.
+// visuals, params for states, carets and selections of their own.
 func declareGateFields(tree *tree) element {
 	list := tree.Vertical()
 	for field := range gameID(gateVisualRowCount) {
 		list.Children(declareField(tree, gateFieldID+field, "a text longer than its field").
 			TextStateParams(ui.VisualStateFlagEditing, fieldParams{size: 12}).
-			Caret(2, pictureVisual{}, pictureParams{}).
+			Caret(pictureVisual{}, pictureParams{}).CaretWidth(2).Selection(pictureVisual{}, pictureParams{}).
 			Visual(pictureVisual{}, pictureParams{width: 8, height: 8}))
 	}
 	return list
@@ -147,10 +147,21 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	player.press(ui.ButtonLeft, 5, 5)
 	player.update(trees...)
 	shownCount := 0
+	selectedCount := 0
 	var cursorShapes []ui.WindowCursorShape[windowID]
+	var windows []windowID
 	update := func() {
 		player.timePassed = 600 * time.Millisecond
+		player.tapKeys(keySelectAll, keyHome, keyWordRight, keyLineRight, keyWordLeft, keyLeft)
+		player.tapKeysWithShift(keyWordLeft, keyRight)
+		// A key that types is bound to an action, which it does not press.
+		player.pressBoundKey(keyW, true, ui.NavigationDismiss, false)
+		player.releaseBoundKey(keyW, ui.NavigationDismiss)
 		player.updateAll(trees...)
+		windows = player.state.AppendEditedWindows(windows[:0])
+		if from, to, _ := player.state.Selection(gateFieldID); from < to {
+			selectedCount++
+		}
 		tree.Reset()
 		tree.Add(0, declareGateFields(tree))
 		tree.LayOut(screen, measurer{})
@@ -166,11 +177,15 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	update()
 	update()
 	shownCount = 0
+	selectedCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
 
 	if shownCount != gateMeasuredRunCount+1 {
 		t.Errorf("a field was drawn as edited %d times, want each of %d", shownCount, gateMeasuredRunCount+1)
+	}
+	if selectedCount != gateMeasuredRunCount+1 {
+		t.Errorf("text was selected %d times, want each of %d", selectedCount, gateMeasuredRunCount+1)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("an update of a field being edited allocated %v times, want none", allocations)
@@ -455,7 +470,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			state.SetScrollCoast(time.Minute)
 			// Focus moves to what is below and back, which is pressed and dismissed, and there
 			// again, where it is brought into view, adjusted, and scrolled around by a stick and
-			// by a page. The button is clicked twice, and then pressed again and held until the focus is lost, and what is below
+			// by a page. The button is clicked twice, and then pressed again and held until its release is made up, and what is below
 			// it dragged to where it was dragged from, or onto the button, every other time, so
 			// that each update the pointer leaves one for the other. The scroll areas are scrolled
 			// by the wheel and a touchpad, and glide on as each update ends, one is dragged, its
@@ -466,7 +481,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
-				{Kind: ui.InputEventFocusLoss, Window: mainWindow},
+				{Kind: ui.InputEventRelease, Window: mainWindow, IsMadeUp: true},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: 749, Y: 1}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Position: m.Vec2{X: 749, Y: 30}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: 730, Y: 39}},

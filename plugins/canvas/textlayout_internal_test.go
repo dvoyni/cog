@@ -53,6 +53,51 @@ func TestAClusterLiesOnTheLineItsBreakOrWrapPutsItOn(t *testing.T) {
 	expectOfEachCluster(t, "wrapped at a space, on lines", wrapped, wrapped.ClusterLine, 0, 0, 0, 1, 1, 1)
 }
 
+func TestALineReadsAsItsParagraphsFirstStrongCharacterDoes(t *testing.T) {
+	// A wrapped line reads as its paragraph does, though all on it reads the
+	// other way.
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
+	arabic := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansarabic.ttf"}})
+	for text, want := range map[string][]bool{
+		"":            {false},
+		"ab":          {false},
+		"ب":           {true},
+		"12 ب":        {true},
+		"ab ب":        {false},
+		"ب ab":        {true},
+		"ab\nب\n\ncd": {false, true, false, false},
+		"ب\n":         {true, false},
+	} {
+		layout := library.Layout(Text{String: text, Font: arabic, Size: 10})
+		var got []bool
+		for line := range layout.LineCount() {
+			got = append(got, layout.IsLineRightToLeft(line))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("the lines of %q read right to left: %v, want %v", text, got, want)
+		}
+	}
+	wrapped := library.Layout(Text{String: "ب abc", Font: arabic, Size: 10, WrapWidth: 20})
+	if wrapped.LineCount() != 2 || !wrapped.IsLineRightToLeft(1) {
+		t.Errorf("the line of Latin text of an Arabic paragraph, of %d lines, reads left to right", wrapped.LineCount())
+	}
+}
+
+func TestALineALayoutDoesNotHavePanics(t *testing.T) {
+	library, _, _ := makeLibraryOverFiles(t, &Config{}, fstest.MapFS{})
+	layout := library.Layout(Text{String: "a\nb", Size: 10})
+	for _, line := range []int{-1, 2} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("line %d of 2 does not panic", line)
+				}
+			}()
+			layout.IsLineRightToLeft(line)
+		}()
+	}
+}
+
 func TestAWordStartsAndEndsWhereUnicodeBreaksIt(t *testing.T) {
 	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
 	japanese := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansjp.ttf"}})

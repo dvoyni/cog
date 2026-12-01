@@ -1,0 +1,111 @@
+package ui
+
+import "github.com/dvoyni/cog/libs/m"
+
+// editedText is the text of a text field as the update's input has changed it, which what the
+// player does goes through. A place in it is told in bytes.
+type editedText[M, D, T any] struct {
+	text     string
+	measurer M
+	// field is the field's text, states its states, and size that of its content box, in units.
+	field  fieldText[M, D, T]
+	states VisualStateFlags
+	size   m.Vec2
+	// jumpsToWordStart is whether going forward by a word goes to where the next one starts,
+	// and not to where one ends.
+	jumpsToWordStart bool
+}
+
+// findCharacter answers where the character that offset is in or before starts, the text's length
+// where offset is there or past it.
+func (edited *editedText[M, D, T]) findCharacter(offset int) int {
+	if offset >= len(edited.text) {
+		return len(edited.text)
+	}
+	return edited.findCharacterBeside(edited.findCharacterBeside(offset, true), false)
+}
+
+// findSelection answers selection, which may reach past the text's end or into a character, as it
+// is in the text.
+func (edited *editedText[M, D, T]) findSelection(selection textSelection) textSelection {
+	return textSelection{caret: edited.findCharacter(selection.caret), otherEnd: edited.findCharacter(selection.otherEnd)}
+}
+
+// move answers what selection becomes as action moves the caret and, where it selects, leaves the
+// other end. Where it does not, a move by a character leaves a selection at its end that way.
+func (edited *editedText[M, D, T]) move(selection textSelection, action EditingAction, selects bool) textSelection {
+	isByCharacter := action == EditingActionMoveLeft || action == EditingActionMoveRight
+	switch {
+	case action == EditingActionSelectAll:
+		return textSelection{caret: len(edited.text)}
+	case selects:
+		return textSelection{caret: edited.findDestination(action, selection.caret), otherEnd: selection.otherEnd}
+	case selection.caret == selection.otherEnd || !isByCharacter:
+		return makeCaretSelection(edited.findDestination(action, selection.caret))
+	case edited.goesForward(selection.caret, action == EditingActionMoveRight):
+		return makeCaretSelection(selection.to())
+	}
+	return makeCaretSelection(selection.from())
+}
+
+// findDestination answers where action, a move or a deletion, goes from offset.
+func (edited *editedText[M, D, T]) findDestination(action EditingAction, offset int) int {
+	switch action {
+	case EditingActionMoveLeft, EditingActionMoveRight:
+		return edited.findCharacterBeside(offset, edited.goesForward(offset, action == EditingActionMoveRight))
+	case EditingActionMoveWordLeft, EditingActionMoveWordRight:
+		return edited.findWordBeside(offset, edited.goesForward(offset, action == EditingActionMoveWordRight))
+	case EditingActionMoveLineLeft, EditingActionMoveLineRight:
+		return edited.findLineSide(offset, edited.goesForward(offset, action == EditingActionMoveLineRight))
+	case EditingActionDeleteBackward, EditingActionDeleteForward:
+		return edited.findCharacterBeside(offset, action == EditingActionDeleteForward)
+	case EditingActionDeleteWordBackward, EditingActionDeleteWordForward:
+		return edited.findWordBeside(offset, action == EditingActionDeleteWordForward)
+	case EditingActionMoveToLineStart, EditingActionMoveToLineEnd, EditingActionDeleteToLineStart:
+		return edited.findLineSide(offset, action == EditingActionMoveToLineEnd)
+	case EditingActionMoveToTextEnd:
+		return len(edited.text)
+	}
+	return 0
+}
+
+// goesForward is whether going to the right, or to the left, from offset goes on in the text's
+// reading order, which the paragraph of the line it is on decides.
+func (edited *editedText[M, D, T]) goesForward(offset int, isRight bool) bool {
+	_, _, isRightToLeft := edited.findLine(offset)
+	return isRight != isRightToLeft
+}
+
+// findCharacterBeside answers where the next character after offset starts, or the one before it.
+func (edited *editedText[M, D, T]) findCharacterBeside(offset int, isForward bool) int {
+	if isForward {
+		return edited.field.findNextCharacter(edited.measurer, edited.text, offset)
+	}
+	return edited.field.findPreviousCharacter(edited.measurer, edited.text, offset)
+}
+
+// findWordBeside answers where going by a word leads from offset.
+func (edited *editedText[M, D, T]) findWordBeside(offset int, isForward bool) int {
+	switch {
+	case !isForward:
+		return edited.field.findPreviousWordStart(edited.measurer, edited.text, offset)
+	case edited.jumpsToWordStart:
+		return edited.field.findNextWordStart(edited.measurer, edited.text, offset)
+	}
+	return edited.field.findNextWordEnd(edited.measurer, edited.text, offset)
+}
+
+// findLineSide answers where the line that offset is on ends, or starts.
+func (edited *editedText[M, D, T]) findLineSide(offset int, isEnd bool) int {
+	from, to, _ := edited.findLine(offset)
+	if isEnd {
+		return to
+	}
+	return from
+}
+
+// findLine answers where the line that offset is on starts and ends, and whether its paragraph
+// reads right to left.
+func (edited *editedText[M, D, T]) findLine(offset int) (from, to int, isRightToLeft bool) {
+	return edited.field.findLine(edited.measurer, edited.states, edited.text, edited.size, offset)
+}

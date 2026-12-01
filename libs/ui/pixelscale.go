@@ -1,6 +1,10 @@
 package ui
 
-import "math"
+import (
+	"math"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // roundingTolerance is how far from a whole number arithmetic may leave a
 // length in pixels that still counts as that number.
@@ -59,6 +63,19 @@ func (scale pixelScale) scaleLengthToUnits(pixels float32) float32 {
 		return 0
 	}
 	return float32((float64(pixels) + roundingTolerance) / float64(scale.pixelsPerUnit))
+}
+
+// roundRectToPixels answers a rectangle given in units in pixels, each of its sides rounded to the
+// nearest, so that those that meet still do.
+func (scale pixelScale) roundRectToPixels(rect m.Rect) m.Rect {
+	left := scale.roundToNearestPixel(rect.X)
+	top := scale.roundToNearestPixel(rect.Y)
+	return m.Rect{
+		X:      left,
+		Y:      top,
+		Width:  scale.roundToNearestPixel(rect.X+rect.Width) - left,
+		Height: scale.roundToNearestPixel(rect.Y+rect.Height) - top,
+	}
 }
 
 // roundToNearestPixel answers a length given in units, as how far content is scrolled is, in

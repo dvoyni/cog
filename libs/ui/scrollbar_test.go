@@ -660,11 +660,11 @@ func TestADragOfAThumbIsLostAsAHoldIs(t *testing.T) {
 	isDisabled := false
 	isBarDisabled := false
 	cases := map[string]func(player *wheelPlayer){
-		"the focus lost":     func(player *wheelPlayer) { player.loseFocus() },
-		"the pointer locked": func(player *wheelPlayer) { player.lockedWindows = []windowID{mainWindow} },
-		"the window closed":  func(player *wheelPlayer) { player.closeWindow() },
-		"the area disabled":  func(*wheelPlayer) { isDisabled = true },
-		"the bar disabled":   func(*wheelPlayer) { isBarDisabled = true },
+		"its release made up": func(player *wheelPlayer) { player.loseButton(ui.ButtonLeft) },
+		"the pointer locked":  func(player *wheelPlayer) { player.lockedWindows = []windowID{mainWindow} },
+		"the window closed":   func(player *wheelPlayer) { player.closeWindow() },
+		"the area disabled":   func(*wheelPlayer) { isDisabled = true },
+		"the bar disabled":    func(*wheelPlayer) { isBarDisabled = true },
 		"pressed again": func(player *wheelPlayer) {
 			player.press(ui.ButtonLeft, 500, 500)
 		},
@@ -740,7 +740,7 @@ func TestAThumbHeldIsToldOfAsItLastShowed(t *testing.T) {
 	player.drag(45, 10, m.Vec2{Y: 10})
 	rowCount = 2
 	player.update(0)
-	player.loseFocus()
+	player.loseButton(ui.ButtonLeft)
 
 	player.expect(player.update(0), interaction{
 		ID: listID, Part: ui.PartScrollbarYThumb, Kind: ui.InteractionCancel,
@@ -1091,13 +1091,13 @@ func TestAScrollbarThatCannotBePanics(t *testing.T) {
 	}
 }
 
-// The bars and the setters that have an element scroll are called in any order, and both bars, of
+// The bars, the children and the setters that have an element scroll are given in any order, and both bars, of
 // several areas, are each area's own.
 func TestScrollbarsAreGivenInAnyOrder(t *testing.T) {
 	tree := newTree()
 	declareArea := func(thickness, left float32) element {
-		return tree.Overlay(declareBox(tree, 1, 20, 200)).
-			ScrollbarY(tree.NewElement().Width(thickness), tree.NewElement()).ScrollY().Width(50).Height(100).Left(left)
+		return tree.Overlay().ScrollbarY(tree.NewElement().Width(thickness), tree.NewElement()).ScrollY().
+			Children(declareBox(tree, 1, 20, 200)).Width(50).Height(100).Left(left)
 	}
 	tree.Add(0, declareArea(5, 0).ID(1), declareArea(8, 100).ID(2))
 	tree.LayOut(screen, measurer{})

@@ -70,7 +70,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	processEvents := platformTasks.ProcessEvents
 	processInput := inputTasks.ProcessInput
 	reactTask := configurator.RegisterTask3(react)
-	bindKeysTask := configurator.RegisterTask3(bindKeys)
+	bindKeysTask := configurator.RegisterTask2(bindKeys)
 	declareTask := configurator.RegisterTask4(declare)
 	declareInspectionTask := configurator.RegisterTask4(declareInspection)
 	readInspectionTask := configurator.RegisterTask2(readInspection)

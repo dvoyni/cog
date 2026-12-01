@@ -203,7 +203,8 @@ Circle on a PlayStation one.
 14. Open the options again and click `close` with the mouse. They are gone, and focus is on
     `options`.
 15. Press Enter and hold it, switch to another application with Alt+Tab or Cmd+Tab, release it
-    there and return. The box lists a `cancel` and no `click`.
+    there and return. The box lists a `cancel` and no `click`. With a gamepad, hold its OK, the
+    violet showing, and unplug it: the box lists the same.
 16. Close the window. The command ends by itself within a second.
 
 ## Settings
@@ -239,14 +240,16 @@ triggers. A gamepad, where there is one, does the same with its own.
 10. Close the window. The command ends by itself within a second, having logged no error.
 ## Text fields
 
-Enter is OK here, Tab moves focus on and Escape is cancel. A gamepad, where there is one, does the
-same with its own.
+The keyboard plays as a gamepad here as on every screen: Enter is OK, Escape is cancel, the arrows
+and W, A, S and D move focus, and Tab moves it on. A gamepad, where there is one, does the same with
+its own.
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen textfields`. At the left are
    `Name:` beside a dark field that reads `Zoë`, the two sitting on one line, and under some room
-   four more fields: one reading `say something` dimly, one whose text is in its middle, one
-   whose outlined text is cut off at its right edge, and a dim one. Under them are a blue button
-   and two lines, `edited is nothing` and `focus is on nothing`.
+   five more fields: one reading `say something` dimly, one whose text is in its middle, one
+   whose outlined text is cut off at its right edge, one whose text is at its right, and a dim
+   one. Under them are a blue button and three lines, `edited is nothing`, `selected is ""` and
+   `focus is on nothing`.
 2. Move the pointer over the fields. It is an I-beam over each, the dim one too, and an arrow
    elsewhere, and all but the dim one turn blue under it.
 3. Press the left button on `Zoë` and hold it. At once the field's colour changes and a thin caret
@@ -269,15 +272,44 @@ same with its own.
 11. Click the field whose text is cut off. Its end comes into view with a green caret four points
     wide behind it. Press Escape: the text shows its start again.
 12. Click the dim field: nothing happens.
-13. Click the name, press Tab and Enter, and type. Focus moves to the chat, and what you type is
-    in it.
+13. Click the name, press Tab and Enter, and type `wasd`, a space and an `i`. Focus moves to the
+    chat, and what you type is in it. Press Up and Down and hold them: the chat stays edited, and
+    focus stays on it.
 14. Press Escape. Nothing is edited, and focus stays on the chat. Press Escape again: nothing
-    happens.
-15. Click the name, switch to another application with Alt+Tab or Cmd+Tab and return. The name is
+    happens. Press Up: focus moves to the name. Press W, with focus on the topmost: it stays. Press
+    S: focus is on the chat again.
+15. Press Enter, type `hold` and press Enter again, and go on holding it for two seconds. `hold` is
+    over the field, and nothing is edited, then or as you release it. Press Enter once more and
+    release it: the chat is edited. Press Escape.
+16. Click the name, switch to another application with Alt+Tab or Cmd+Tab and return. The name is
     still edited: type, and it is in it.
-16. Hold down W, click the name while it is held, and go on holding it for two seconds: no `w` is
+17. Hold down W, click the name while it is held, and go on holding it for two seconds: no `w` is
     typed. Release it and press it again: `w` is typed.
-17. Close the window. The command ends by itself within a second, having logged no error.
+18. Click the field whose text is cut off and press Home. Its start comes into view, with the
+    green caret before it. Press Right a few times, and then hold it: the caret goes a letter at a
+    time, and once it is held by itself, staying solid, and at the field's right edge the text moves
+    under it.
+19. Press Home, hold Shift and press Right three times. Three letters lie on blue, in front of it,
+    whole letters and no more, and the line says `selected is "a t"`. Still holding Shift press Left:
+    one letter less. Release Shift and press Right: the blue is gone, and the caret is where it
+    ended.
+20. Press Ctrl+Right, and on macOS Option+Right, a few times: the caret goes a word at a time, to
+    where each starts on Windows and to where each ends elsewhere, as in your system's own fields.
+    With Left it goes to where each starts, and with Shift each word is selected.
+21. On macOS press Cmd+Left and Cmd+Right: the caret is at the line's start and its end. Elsewhere
+    do the same with Ctrl+Home and Ctrl+End.
+22. Press Ctrl+A, and on macOS Cmd+A. All of the text is selected, the blue reaching both edges of
+    the field and not past them, and no `a` is typed. Type `one two three`: it takes its place.
+23. Press Ctrl+Backspace, and on macOS Option+Backspace. `three` is gone. Press Home and then
+    Ctrl+Delete, and on macOS Option+Delete: the first word is gone. On macOS press Cmd+Right and
+    then Cmd+Backspace: all of it is gone.
+24. Press Ctrl+C, and on macOS Cmd+C: nothing is typed.
+25. Click the name and press Ctrl+A, and on macOS Cmd+A. Its letters lie on a faint grey.
+26. Click the field whose text is at its right. The caret is at the text's left end, its end. Press
+    Right: the caret goes to the right, back through the text. Press Left, and Home: it is at the
+    text's right end. Hold Shift and press Left: the selection goes on to the left.
+27. Press Escape: nothing is edited.
+28. Close the window. The command ends by itself within a second, having logged no error.
 
 ## Drags
 
@@ -401,7 +433,9 @@ same with its own.
     moves, until its green panel's end shows.
 14. Put the pointer on the strip of squares above the green panel and turn the wheel towards
     you: nothing moves. Hold Shift and turn it: the strip moves sideways. Let go of Shift and
-    turn it away from you: the box moves, and the strip stays as it was in it.
+    turn it away from you: the box moves, and the strip stays as it was in it. Click another
+    program's window that leaves the strip in sight, hold Shift and turn the wheel over the strip:
+    it moves sideways, but under Wayland, where the box may move.
 15. Put the pointer on the strip at the top, which is in no box, and turn the wheel: it moves
     sideways.
 16. Put the pointer on the picture of the arrow. Turn the wheel: the arrow moves up. Hold Shift

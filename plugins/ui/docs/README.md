@@ -749,8 +749,9 @@ func declareMap(tree ui.Tree[GameID], state *Map, picture canvas.Image) {
 - What is dragged and declared under the pointer is the target there itself, unless it
   ignores hit tests. A disabled element is a drop target too, so a game that minds checks.
 - A drag goes on though its element is not declared again, with the last rectangle it had.
-- **A hold may end with no release,** and then ends with `InteractionCancel`: a window lost
-  the focus or closed, its cursor was locked, or the element was disabled. A game that began
+- **A hold may end with no release of the player's,** and then ends with `InteractionCancel`: a
+  window lost the focus or closed, its cursor was locked, the element was disabled, or the
+  gamepad whose OK held it disconnected. A game that began
   something on `InteractionDown` or `InteractionDragStart` ends it there too.
 - `InteractionDoubleClick` comes after the second `InteractionClick` of two, pressed within
   `Config.DoubleClickTime`, half a second unless it is set.
@@ -1002,20 +1003,39 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
 - **A background is the field's `Visual`,** with `StateParams` for its states, and a click on it
   is on the field. A child lies over the text, as a placeholder does, which takes
   `IgnoreHitTest`.
-- **The caret** is a window's point wide in the text's colour, or what `Caret` sets, and blinks,
-  solid from the moment the player types. The pointer over a field has the text shape.
+- **The caret** is a window's point wide in the text's colour, or drawn with what `Caret` sets and
+  as wide as `CaretWidth` says, and blinks, solid from the moment the player types or moves it. **The
+  selection** is a faint stretch of the text's colour under it on each line, or what `Selection`
+  sets. The pointer over a field has the text shape.
 
   ```go
-  caret, caretParams := ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(255, 200, 90, 255)})
-  field.Caret(3, caret, caretParams)
+  field.Caret(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(255, 200, 90, 255)})).CaretWidth(3).
+  	Selection(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(50, 90, 160, 255)}))
+  ```
+
+- **The keyboard** moves the caret as the system's own fields have it: by a character with the
+  arrows, which go the other way through a paragraph that reads right to left, by a word with Ctrl,
+  or Option on macOS, to the line's ends with Home and End, or Cmd and an arrow, and to the text's
+  with Ctrl+Home and Ctrl+End, or Cmd with Up and Down. With Shift each selects, and Ctrl+A or Cmd+A
+  selects all. What is typed takes the place of what is selected, and Backspace and Delete remove
+  that, or a character, or with Ctrl or Option a word. A key held does it again as the system repeats
+  it. The game's own shortcuts by Ctrl, Cmd or the Windows key type nothing.
+  `Interactions.Selection(id)` answers what is selected, in bytes of the text last told:
+
+  ```go
+  func (s *ChatState) findSelected(interactions ui.Interactions[GameID]) string {
+  	from, to, _ := interactions.Selection(chatID)
+  	return s.Text[from:to]
+  }
   ```
 
 - **Editing is apart from [focus](#focus).** It starts with a left press on the field, or with a
   gamepad's OK where the field has focus, as that is released, told by `InteractionEditStart`,
-  and `InteractionEditEnd` ends it: on Enter or OK, after `InteractionSubmit`; on cancel, which
-  then dismisses nothing; on a press elsewhere in its window; where focus moves; and with the
-  field disabled or no longer declared. A field that is edited is in `VisualStateFlagEditing`, and
-  `Editing` answers which one is. Its window losing the keyboard focus leaves it edited.
+  and `InteractionEditEnd` ends it: on Enter or OK, after `InteractionSubmit`; on Escape, with no
+  keyboard gamepad too, or a gamepad's cancel, which then dismisses nothing; on a press elsewhere
+  in its window; where focus moves; and with the field disabled or no longer declared. A field that
+  is edited is in `VisualStateFlagEditing`, and `Editing` answers which one is. Its window losing
+  the keyboard focus leaves it edited.
 - **A click gives a field focus,** by any button, even where nothing has it. Once its editing
   ends, focus goes back to what had it before, or to nothing, unless it has moved since or that
   element is gone, so a chat leaves a game's keys to the game. A field that navigation
@@ -1023,6 +1043,12 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
 - **Keys held as editing starts** type nothing until they are released, and neither does the press
   that ends it press anything: a game that opens its chat on T, or walks while the player clicks
   it, types no row of letters. Backspace and Delete remove a character, as the player sees one.
+- **Typing navigates and plays nothing.** While a field of the window with the keyboard focus is
+  edited, every key but Escape and Tab presses nothing on the
+  [keyboard gamepad](../../input/docs/README.md), for ui as for the game, and presses no action it
+  is bound to in `FocusKeys` either. One pressed meanwhile presses nothing until it is released, so
+  the Enter that submits presses nothing more. A game that reads the keyboard's keys itself asks
+  `Editing`.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
 characters and no line breaks. A text of the game's with line breaks shows them.
@@ -1066,7 +1092,8 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   corner. A game's own visual that draws in `ContentBox` gives its entries
   `element.ContentClip.Or(m.Rect{})` as their clip.
 - The wheel and a touchpad scroll the area under the pointer, or, where it is at its end, the
-  one around it. Shift turns the wheel sideways, and so does an area that scrolls sideways where
+  one around it. Shift turns the wheel sideways, in a window without the focus too where the
+  system tells of it there, and so does an area that scrolls sideways where
   no area under the pointer has anything to scroll vertically, in it or around it. The wheel
   over any element is the interface's, so a game that zooms by it asks `IsPointerTaken` first.
   Notches glide over `Config.ScrollGlide`.

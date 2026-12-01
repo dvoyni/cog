@@ -298,6 +298,9 @@ var settersWithoutACall = map[string]string{
 	"Fill":       "TopRel(0)",
 }
 
+// textFieldSetters are the setters of text fields alone.
+var textFieldSetters = map[string]bool{"CaretWidth": true}
+
 // Every setter there is, called by reflection so that a new one joins the test by
 // itself, is written down: each as its call, but for settersWithoutACall.
 func TestEverySetterIsInspected(t *testing.T) {
@@ -310,6 +313,9 @@ func TestEverySetterIsInspected(t *testing.T) {
 		t.Run(method.Name, func(t *testing.T) {
 			tree := newTree()
 			declared := tree.NewElement()
+			if textFieldSetters[method.Name] {
+				declared = declareField(tree, 0, "")
+			}
 			arguments := []reflect.Value{reflect.ValueOf(declared)}
 			for input := 1; input < method.Type.NumIn(); input++ {
 				arguments = append(arguments, makeSetterArgument(tree, method.Type.In(input)))

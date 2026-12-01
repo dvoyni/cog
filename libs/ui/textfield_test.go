@@ -18,6 +18,22 @@ const (
 	keyDelete
 	keyW
 	keyS
+	keyEscape
+	keyLeft
+	keyRight
+	keyWordLeft
+	keyWordRight
+	keyLineLeft
+	keyLineRight
+	keyHome
+	keyEnd
+	keyTextStart
+	keyTextEnd
+	keySelectAll
+	keyWordBackspace
+	keyWordDelete
+	keyLineBackspace
+	keyShortcut
 )
 
 // editingActions is what the stand-in keyboard's keys do in a field.
@@ -25,6 +41,23 @@ var editingActions = map[int32]ui.EditingAction{
 	keyEnter:     ui.EditingActionEnter,
 	keyBackspace: ui.EditingActionDeleteBackward,
 	keyDelete:    ui.EditingActionDeleteForward,
+
+	keyEscape:        ui.EditingActionCancel,
+	keyLeft:          ui.EditingActionMoveLeft,
+	keyRight:         ui.EditingActionMoveRight,
+	keyWordLeft:      ui.EditingActionMoveWordLeft,
+	keyWordRight:     ui.EditingActionMoveWordRight,
+	keyLineLeft:      ui.EditingActionMoveLineLeft,
+	keyLineRight:     ui.EditingActionMoveLineRight,
+	keyHome:          ui.EditingActionMoveToLineStart,
+	keyEnd:           ui.EditingActionMoveToLineEnd,
+	keyTextStart:     ui.EditingActionMoveToTextStart,
+	keyTextEnd:       ui.EditingActionMoveToTextEnd,
+	keySelectAll:     ui.EditingActionSelectAll,
+	keyWordBackspace: ui.EditingActionDeleteWordBackward,
+	keyWordDelete:    ui.EditingActionDeleteWordForward,
+	keyLineBackspace: ui.EditingActionDeleteToLineStart,
+	keyShortcut:      ui.EditingActionShortcut,
 }
 
 // editingKinds are the kinds of interactions a typist lists, by what they are called.
@@ -47,6 +80,22 @@ func (p *player) addKeyPress(key int32, isRepeat bool) {
 	p.events = append(p.events, ui.InputEvent[windowID]{
 		Kind: ui.InputEventKeyPress, Window: p.window, Key: key, EditingAction: editingActions[key], IsRepeat: isRepeat,
 	})
+}
+
+// tapKeysWithShift presses keys, one after another, and releases them, Shift being held.
+func (p *player) tapKeysWithShift(keys ...int32) {
+	for _, key := range keys {
+		p.pressKey(key)
+		p.events[len(p.events)-1].IsShiftHeld = true
+		p.releaseKey(key)
+	}
+}
+
+// tapKeys presses keys, one after another, and releases them.
+func (p *player) tapKeys(keys ...int32) {
+	for _, key := range keys {
+		p.tapKey(key)
+	}
 }
 
 func (p *player) releaseKey(key int32) {
@@ -291,16 +340,6 @@ func TestEnterSubmitsAndEndsEditingAndTypesNothingMore(t *testing.T) {
 	typist.releaseKey(keyEnter)
 	typist.typeText("c")
 	typist.expectStep()
-}
-
-func TestAFieldGoesOnBeingEditedWhileItsWindowLosesTheKeys(t *testing.T) {
-	typist := newFieldTypist(t, "a")
-	typist.press(ui.ButtonLeft, 5, 5)
-	typist.expectStep("start 1")
-	typist.loseFocus()
-	typist.expectStep()
-	typist.typeText("b")
-	typist.expectStep("edit 1 ab")
 }
 
 func TestAPressElsewhereEndsEditing(t *testing.T) {
@@ -756,21 +795,13 @@ func TestAKeyReleasedBeforeEditingStartsIsNotUsedUp(t *testing.T) {
 	typist.expectStep("start 1", "edit 1 x")
 }
 
-func TestAKeyHeldAsTheWindowLostTheKeysBeforeEditingStartsIsNotUsedUp(t *testing.T) {
-	typist := newFieldTypist(t, "")
-	typist.pressKey(keyW)
-	typist.loseFocus()
-	typist.press(ui.ButtonLeft, 5, 5)
-	typist.typeText("x")
-	typist.expectStep("start 1", "edit 1 x")
-}
-
-func TestAKeyHeldAsTheWindowLostTheKeysIsNotUsedUp(t *testing.T) {
+// A system tells of a key held as its window gets the keys back by its repeats alone.
+func TestAKeyReleasedAndThenRepeatedIsNotUsedUp(t *testing.T) {
 	typist := newFieldTypist(t, "")
 	typist.pressKey(keyW)
 	typist.press(ui.ButtonLeft, 5, 5)
 	typist.step()
-	typist.loseFocus()
+	typist.releaseKey(keyW)
 	typist.step()
 	typist.repeatKey(keyW)
 	typist.typeText("w")
@@ -789,16 +820,8 @@ func TestARepeatedKeyHeldAsEditingStartsTypesNothing(t *testing.T) {
 // A key of the keyboard bound to OK is told of as both.
 func TestEnterThatSubmitsPressesNoActionUntilItIsReleased(t *testing.T) {
 	typist := newFocusedTypist(t)
-	pressBoundEnter := func(isRepeat bool) {
-		typist.addKeyPress(keyEnter, isRepeat)
-		typist.events = append(typist.events, ui.InputEvent[windowID]{
-			Kind: ui.InputEventNavigationPress, Window: mainWindow, Key: keyEnter, Action: ui.NavigationPress, RepeatsItself: true, IsRepeat: isRepeat,
-		})
-	}
-	releaseBoundEnter := func() {
-		typist.releaseKey(keyEnter)
-		typist.releaseAction(ui.NavigationPress)
-	}
+	pressBoundEnter := func(isRepeat bool) { typist.pressBoundKey(keyEnter, false, ui.NavigationPress, isRepeat) }
+	releaseBoundEnter := func() { typist.releaseBoundKey(keyEnter, ui.NavigationPress) }
 	pressBoundEnter(false)
 	pressBoundEnter(true)
 	releaseBoundEnter()
@@ -812,6 +835,109 @@ func TestEnterThatSubmitsPressesNoActionUntilItIsReleased(t *testing.T) {
 	pressBoundEnter(false)
 	releaseBoundEnter()
 	typist.expectStep("click 1", "start 1")
+}
+
+// pressBoundKey presses key, one held off by typing or not, and action, which it is bound to.
+func (p *player) pressBoundKey(key int32, isHeldOff bool, action ui.NavigationAction, isRepeat bool) {
+	p.addKeyPress(key, isRepeat)
+	p.events[len(p.events)-1].IsHeldOffByTyping = isHeldOff
+	p.events = append(p.events, ui.InputEvent[windowID]{
+		Kind: ui.InputEventNavigationPress, Window: p.window, Key: key, Action: action, RepeatsItself: true, IsRepeat: isRepeat,
+	})
+}
+
+func (p *player) releaseBoundKey(key int32, action ui.NavigationAction) {
+	p.releaseKey(key)
+	p.releaseAction(action)
+}
+
+func TestAKeyHeldOffByTypingPressesNoActionWhileAFieldIsEdited(t *testing.T) {
+	for action := ui.NavigationUp; action <= ui.NavigationPageDown; action++ {
+		t.Run(fmt.Sprint(action), func(t *testing.T) {
+			typist := newFocusedTypist(t)
+			typist.tap(ui.NavigationPress)
+			typist.expectStep("click 1", "start 1")
+			typist.pressBoundKey(keyW, true, action, false)
+			typist.typeText("w")
+			typist.pressBoundKey(keyW, true, action, true)
+			typist.typeText("w")
+			typist.expectStep("edit 1 aw", "edit 1 aww")
+			typist.releaseBoundKey(keyW, action)
+			typist.expectStep()
+			typist.expectEditing(1)
+			typist.expectFocused(1)
+		})
+	}
+}
+
+func TestAKeyNotHeldOffByTypingPressesItsActionWhileAFieldIsEdited(t *testing.T) {
+	typist := newFocusedTypist(t)
+	typist.tap(ui.NavigationPress)
+	typist.step()
+	typist.pressBoundKey(keyS, false, ui.NavigationNext, false)
+	typist.expectStep("end 1", "out 1", "in 2")
+	// It goes on as it is held.
+	typist.pressBoundKey(keyS, false, ui.NavigationNext, true)
+	typist.expectStep("out 2", "in 3")
+}
+
+// The player cancels with W held.
+func TestAKeyHeldOffByTypingPressesNoActionUntilItIsReleased(t *testing.T) {
+	typist := newFocusedTypist(t)
+	typist.tap(ui.NavigationPress)
+	typist.step()
+	typist.pressBoundKey(keyW, true, ui.NavigationNext, false)
+	typist.tap(ui.NavigationDismiss)
+	typist.expectStep("end 1")
+	typist.pressBoundKey(keyW, true, ui.NavigationNext, true)
+	// Another key does, and so does what is no key's.
+	typist.pressBoundKey(keyS, true, ui.NavigationNext, false)
+	typist.tap(ui.NavigationNext)
+	typist.expectStep("out 1", "in 2", "out 2", "in 3")
+	typist.releaseBoundKey(keyW, ui.NavigationNext)
+	typist.pressBoundKey(keyW, true, ui.NavigationPrevious, false)
+	typist.pressBoundKey(keyW, true, ui.NavigationPrevious, true)
+	typist.expectStep("out 3", "in 2", "out 2", "in 1")
+}
+
+func TestAKeyHeldOffByTypingPressesItsActionInAWindowWhereNoFieldIsEdited(t *testing.T) {
+	typist := newFocusedTypist(t)
+	other := placeInOtherWindow(placeTreeOf(func(tree *tree) []element { return []element{declareField(tree, 1, "")} }))
+	trees := append(typist.trees, other)
+	typist.window = otherWindow
+	typist.enter()
+	typist.press(ui.ButtonLeft, 5, 5)
+	typist.window = mainWindow
+	typist.update(trees...)
+	typist.expectFocused(1)
+	typist.pressBoundKey(keyW, true, ui.NavigationNext, false)
+	typist.update(trees...)
+	typist.expectFocused(2)
+	typist.window = otherWindow
+	typist.expectEditing(1)
+}
+
+func TestTheWindowsInWhichAFieldIsEditedAreAnswered(t *testing.T) {
+	typist := newFieldTypist(t, "a")
+	expect := func(want ...windowID) {
+		t.Helper()
+		if got := typist.state.AppendEditedWindows([]windowID{7}); !slices.Equal(got, append([]windowID{7}, want...)) {
+			t.Errorf("fields are edited in %v, want %v behind 7", got, want)
+		}
+	}
+	expect()
+	typist.press(ui.ButtonLeft, 5, 5)
+	typist.step()
+	expect(mainWindow)
+	other := placeInOtherWindow(placeTreeOf(func(tree *tree) []element { return []element{declareField(tree, 1, "")} }))
+	typist.window = otherWindow
+	typist.enter()
+	typist.press(ui.ButtonLeft, 5, 5)
+	typist.update(append(typist.trees, other)...)
+	expect(mainWindow, otherWindow)
+	// The main window's trees are gone.
+	typist.update(other)
+	expect(otherWindow)
 }
 
 func TestAFieldIsAsHighAsItsTextAndAsWideAsItIsSet(t *testing.T) {
@@ -945,8 +1071,8 @@ func TestAFieldsTextLooksAsItsStatesSayAndStaysItsOwn(t *testing.T) {
 func TestACaretOfItsOwnIsDrawnAsWideAsItIsSet(t *testing.T) {
 	typist := newTypist(t, map[gameID]string{1: "ab"}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{
-			declareField(tree, 1, texts[1]).Padding(5).Caret(3, pictureVisual{}, pictureParams{name: "caret"}),
-			declareField(tree, 2, "").Top(50).Caret(-1, pictureVisual{}, pictureParams{name: "caret"}),
+			declareField(tree, 1, texts[1]).Padding(5).Caret(pictureVisual{}, pictureParams{name: "caret"}).CaretWidth(3),
+			declareField(tree, 2, "").Top(50).Caret(pictureVisual{}, pictureParams{name: "caret"}).CaretWidth(-1),
 		}
 	})
 	if notes := typist.draw(); len(notes) != 2 {
@@ -961,7 +1087,8 @@ func TestACaretOfItsOwnIsDrawnAsWideAsItIsSet(t *testing.T) {
 	typist.press(ui.ButtonLeft, 5, 55)
 	typist.step()
 	inspected := findInspected(t, typist.trees[0].Tree.Inspect(nil), 2)
-	if edit, _ := inspected.Edit.Get(); edit.CaretBox.Width != 0 || inspected.Declaration.CaretWidth != m.Some[float32](0) {
+	// Zero is a point, and so is a width below it.
+	if edit, _ := inspected.Edit.Get(); edit.CaretBox.Width != 1 || inspected.Declaration.CaretWidth != m.Some[float32](0) {
 		t.Errorf("a caret of a width below zero lies at %v, declared %v wide", edit.CaretBox, inspected.Declaration.CaretWidth)
 	}
 }
@@ -1096,7 +1223,7 @@ func TestALineKeepsItsRoomForACaretBehindItsEnd(t *testing.T) {
 func TestACaretThatDoesNotFitLiesAtTheFieldsStartAndOneOutsideItDoesNotShow(t *testing.T) {
 	typist := newTypist(t, map[gameID]string{}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{
-			declareField(tree, 1, "").Width(12).Padding(5).Caret(4, pictureVisual{}, pictureParams{}),
+			declareField(tree, 1, "").Width(12).Padding(5).CaretWidth(4),
 			declareField(tree, 2, "").MaxHeight(10).PaddingTop(30).Top(50),
 		}
 	})
@@ -1310,12 +1437,12 @@ func TestWhatATextFieldCannotTakePanics(t *testing.T) {
 		tree.TextField[fieldParams](1, nil, fieldParams{})
 	})
 	field := declareField(tree, 1, "")
-	expectPanic(t, "ui: Caret was given no visual", func() { field.Caret[pictureParams](1, nil, pictureParams{}) })
+	expectPanic(t, "ui: Caret was given no visual", func() { field.Caret[pictureParams](nil, pictureParams{}) })
 	expectPanic(t, "with no state", func() { field.TextStateParams(0, fieldParams{}) })
 	expectPanic(t, "are of type ui_test.pictureParams", func() { field.TextStateParams(ui.VisualStateFlagHovered, pictureParams{}) })
 	expectPanic(t, "shows no visual", func() { field.StateParams(ui.VisualStateFlagHovered, fieldParams{}) })
 	other := tree.NewElement()
-	expectPanic(t, "ui: Caret was called on an element that is no text field", func() { other.Caret(1, pictureVisual{}, pictureParams{}) })
+	expectPanic(t, "ui: Caret was called on an element that is no text field", func() { other.Caret(pictureVisual{}, pictureParams{}) })
 	expectPanic(t, "ui: TextStateParams was called on an element that is no text field", func() {
 		other.TextStateParams(ui.VisualStateFlagHovered, fieldParams{})
 	})
@@ -1326,7 +1453,7 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 		return []element{
 			declareField(tree, 1, strings.Repeat("x", 15)).
 				TextStateParams(ui.VisualStateFlagHovered, fieldParams{}).
-				Caret(2, pictureVisual{}, pictureParams{}),
+				Caret(pictureVisual{}, pictureParams{}).CaretWidth(2).Selection(pictureVisual{}, pictureParams{}),
 			declareField(tree, 2, "").Top(50),
 		}
 	})
@@ -1334,7 +1461,7 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 		return findInspected(t, typist.trees[0].Tree.Inspect(nil), id).String()
 	}
 	const declared = "TextField(ui_test.fieldVisual, ui_test.fieldParams) TextStateParams(hovered) " +
-		"Caret(2, ui_test.pictureVisual, ui_test.pictureParams) Width(100) Cursor(CursorShapeText) Focusable()\n"
+		"Caret(ui_test.pictureVisual, ui_test.pictureParams) CaretWidth(2) Selection(ui_test.pictureVisual, ui_test.pictureParams) Width(100) Cursor(CursorShapeText) Focusable()\n"
 	if text := inspect(1); !strings.Contains(text, declared) || !strings.Contains(text, "text 150×20; content ") || strings.Contains(text, "edited") {
 		t.Errorf("the field is inspected as\n%s", text)
 	}

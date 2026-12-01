@@ -201,7 +201,7 @@ func TestAPressByTheActionLostEndsWithOneCancel(t *testing.T) {
 		lose  func(player *player)
 		trees placedTree
 	}{
-		{"the focus lost", func(player *player) { player.loseFocus() }, placeFocusableBoxes(1)},
+		{"the release made up", func(player *player) { player.loseAction(ui.NavigationPress) }, placeFocusableBoxes(1)},
 		{"the element disabled", func(*player) {}, disabled},
 		{"the window closed", func(player *player) { player.closeWindow() }, placeFocusableBoxes(1)},
 	}
@@ -221,6 +221,23 @@ func TestAPressByTheActionLostEndsWithOneCancel(t *testing.T) {
 			t.Errorf("%s: after it, told of %+v", test.name, told)
 		}
 	}
+}
+
+func TestAPressByTheActionOutlivesTheMadeUpReleasesOfOthers(t *testing.T) {
+	trees := placeFocusableBoxes(1)
+	player := newNavigator(t, 1, trees)
+	player.pressAction(ui.NavigationPress)
+	player.update(trees)
+
+	player.loseButton(ui.ButtonLeft)
+	player.loseAction(ui.NavigationDismiss)
+	player.window = otherWindow
+	player.loseAction(ui.NavigationPress)
+	player.window = mainWindow
+	player.expect(player.update(trees))
+
+	player.releaseAction(ui.NavigationPress)
+	player.expect(player.update(trees), makeInteraction(1, ui.InteractionUp, 0, 0), makeInteraction(1, ui.InteractionClick, 0, 0))
 }
 
 // A game that locks the pointer all the time has its menus pressed all the same.
