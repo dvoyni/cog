@@ -2,6 +2,7 @@ package plugin_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -357,6 +358,41 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 	h.Step()
 	if shown := findShownTexts(h); !slices.Contains(shown, `selected is "ri"`) {
 		t.Errorf("the screen shows %q, want what is selected", shown)
+	}
+}
+
+// 9 is the first field of the list, 8, whose content is dragged. Its text ends before its middle.
+func TestTheTextFieldsScreensFieldsAreSelectedInByTheMouse(t *testing.T) {
+	h, window := newScreenHarness(t, "textfields")
+	h.Step()
+	expectSelected := func(doing, want string) {
+		t.Helper()
+		h.Step()
+		if shown := findShownTexts(h); !slices.Contains(shown, "selected is "+strconv.Quote(want)) {
+			t.Errorf("%s: the screen shows %q, want %q selected", doing, shown, want)
+		}
+	}
+	rect, _ := h.Rect(9)
+	place := platform.Point{X: rect.X + 11, Y: rect.Y + rect.Height/2}
+	h.KeyboardMouse().MovePointer(window, place)
+	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: rect.Max().X + 400, Y: place.Y - 30})
+	for range 30 {
+		h.Step()
+	}
+	expectSelected("dragged past its end", "field 1 of 8")
+	if position := findScrollPositions(h)[8]; position != (m.Vec2{}) {
+		t.Errorf("the drag scrolled the list to %v", position)
+	}
+	h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+	for range 60 {
+		h.Step()
+	}
+	h.KeyboardMouse().MovePointer(window, place)
+	for _, want := range []string{"", "field", "field 1 of 8"} {
+		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+		expectSelected("clicked", want)
 	}
 }
 

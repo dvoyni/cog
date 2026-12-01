@@ -226,6 +226,32 @@ func (fieldVisual) FindLine(_ measurer, params fieldParams, _ m.Vec2, offset int
 	return from, to, params.isRightToLeft
 }
 
+// FindPlaceAt goes by the one line there is, whatever the breaks in it.
+func (fieldVisual) FindPlaceAt(_ measurer, params fieldParams, size, point m.Vec2) int {
+	distanceTo := func(place int) float32 {
+		caret, _ := fieldVisual{}.FindCaretRect(measurer{}, params, size, place)
+		return max(caret.X-point.X, point.X-caret.X)
+	}
+	nearest := len(params.text)
+	for place := range len(params.text) {
+		if isCharacterStart(params.text, place) && distanceTo(place) < distanceTo(nearest) {
+			nearest = place
+		}
+	}
+	return nearest
+}
+
+func (fieldVisual) FindCharacterUnder(_ measurer, params fieldParams, size, point m.Vec2) int {
+	under := 0
+	for next := range len(params.text) {
+		caret, _ := fieldVisual{}.FindCaretRect(measurer{}, params, size, next)
+		if isCharacterStart(params.text, next) && caret.X <= point.X {
+			under = next
+		}
+	}
+	return under
+}
+
 func (fieldVisual) AppendSelectionRects(_ measurer, params fieldParams, size m.Vec2, from, to int, rects []m.Rect) []m.Rect {
 	_, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
 	for index := from; index < to; index++ {

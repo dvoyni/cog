@@ -14,8 +14,8 @@ are declared, laid out and drawn, with other params for a state, any element is 
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
 the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
 adjusted by gamepad, dialogs keep it inside, text fields of one line are typed into and submitted,
-and a drawn frame is inspected. The rest of text fields, placing the caret and selecting by the
-pointer, several lines, masks and limits, are [designed](docs/design.md), not yet built.
+and a drawn frame is inspected. The rest of text fields, several lines, masks and limits, are
+[designed](docs/design.md), not yet built.
 
 ## Features
 
@@ -68,7 +68,8 @@ pointer, several lines, masks and limits, are [designed](docs/design.md), not ye
 - **Text fields.** A field shows a text the game holds as a label would, over a visual of the
   game's, and tells of each change in the update it is typed in, with a blinking caret, and of
   Enter or OK submitting it. The keyboard moves the caret and selects as the system's own fields
-  have it, in text that reads right to left too. Focus a click gave it goes back once its editing
+  have it, and the pointer by a press, a drag, Shift and two or three clicks, in text that reads
+  right to left too. Focus a click gave it goes back once its editing
   ends, and typing neither navigates nor plays on the keyboard gamepad.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
