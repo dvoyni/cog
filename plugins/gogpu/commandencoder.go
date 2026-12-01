@@ -6,8 +6,8 @@ import (
 
 	"github.com/dvoyni/cog/kernel/container"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
 )
 
 // commandEncoder is wgpu's command encoder as gfx's. It keeps the first

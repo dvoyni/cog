@@ -1,8 +1,8 @@
 package gogpu
 
 import (
+	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
 )
 
 // offscreenTexture is a captured frame's offscreen texture, which it is drawn

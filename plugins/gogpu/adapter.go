@@ -3,9 +3,9 @@ package gogpu
 import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
-	host "github.com/gogpu/gogpu"
+	host "github.com/dvoyni/gogpu"
+	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
 )
 
 // adapter is gogpu's adapter, which the started HostLoop brought up with no

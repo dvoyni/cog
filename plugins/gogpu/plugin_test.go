@@ -23,9 +23,9 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	host "github.com/gogpu/gogpu"
+	host "github.com/dvoyni/gogpu"
+	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gpucontext"
-	"github.com/gogpu/wgpu"
 )
 
 // init keeps the main goroutine on the main thread, where TestMain runs what

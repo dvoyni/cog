@@ -10,7 +10,7 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
-	host "github.com/gogpu/gogpu"
+	host "github.com/dvoyni/gogpu"
 )
 
 // PluginName is the gogpu plugin's name.

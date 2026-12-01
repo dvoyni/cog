@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/dvoyni/cog/plugins/platform"
-	host "github.com/gogpu/gogpu"
+	host "github.com/dvoyni/gogpu"
 	"github.com/gogpu/gpucontext"
 )
 

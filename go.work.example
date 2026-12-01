@@ -1,13 +1,13 @@
-// Builds cog from local checkouts of its forks, in place of the pushed commits
-// go.mod names. Clone the ones you edit into ../cog_locals, copy this file
-// to go.work, which git ignores, and delete the lines of those you did not clone.
+// Builds cog from local checkouts of its forks, in place of the commits go.mod
+// requires. Clone the ones you edit into ../cog_locals, copy this file to
+// go.work, which git ignores, and delete the lines of those you did not clone.
 // GOWORK=off builds what everyone else builds.
 go 1.27
 
 use .
 
 replace (
-	github.com/go-webgpu/goffi => ../cog_locals/goffi
-	github.com/gogpu/gogpu => ../cog_locals/gogpu
-	github.com/gogpu/wgpu => ../cog_locals/wgpu
+	github.com/dvoyni/goffi => ../cog_locals/goffi
+	github.com/dvoyni/gogpu => ../cog_locals/gogpu
+	github.com/dvoyni/wgpu => ../cog_locals/wgpu
 )

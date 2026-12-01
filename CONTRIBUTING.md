@@ -30,10 +30,9 @@ your own checkout of one, clone it into `../cog_locals` and copy
   as it is.
 - [AGENTS.md](AGENTS.md) and [the shared rules](https://github.com/dvoyni/rules) are the coding
   rules, for people and AI agents alike. A part's own `AGENTS.md` adds to them.
-  To have your agent follow the shared ones, clone them into
-  `../cog_locals/rules` and write
-  `Before any work, read and follow ../cog_locals/rules/AGENTS.md.` in an
-  `AGENTS.local.md` at the root, which git ignores.
+  To have your agent follow the shared ones, clone them into `../rules` and write
+  `Before any work, read and follow ../rules/AGENTS.md.` in an `AGENTS.local.md`
+  at the root, which git ignores.
 
 ## Make a change
 

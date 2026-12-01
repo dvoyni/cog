@@ -7,7 +7,7 @@ import (
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gogpu"
-	"github.com/gogpu/wgpu/hal/dx12/d3d12"
+	"github.com/dvoyni/wgpu/hal/dx12/d3d12"
 )
 
 func TestARemovedHungOrResetDX12DeviceIsGfxsDeviceLoss(t *testing.T) {
