@@ -241,10 +241,50 @@ func TestALineOfAMultilineFieldThatReadsRightToLeftEndsAtItsLeft(t *testing.T) {
 	}
 }
 
+// Of the lines, each of a byte and a break, the field shows three whole.
+func TestThePageKeysMoveByTheLinesThatShow(t *testing.T) {
+	line := layOutTexts(t, canvas.Text{String: ""})[0].Size().Y
+	for _, height := range [...]float32{3 * line, 3.9 * line} {
+		h := newMultilineHarness(t, ui.TextParams{Text: strings.Repeat("a\n", 9) + "a"}, func(field element) element {
+			return field.Height(height)
+		})
+		for _, move := range []struct {
+			doing string
+			do    func()
+			want  string
+		}{
+			{"up", func() { h.tap(input.KeyPageUp) }, "13-13"},
+			{"up with Shift", func() { h.tapWith(input.KeyPageUp, input.KeyLeftShift) }, "13-7"},
+			{"down", func() { h.tap(input.KeyPageDown) }, "13-13"},
+			{"down to the last line", func() { h.tap(input.KeyPageDown); h.tap(input.KeyPageDown) }, "19-19"},
+		} {
+			move.do()
+			if got := h.findSelection(); got != move.want {
+				t.Errorf("%v high, %s: selected is %s, want %s", height, move.doing, got, move.want)
+			}
+		}
+	}
+}
+
+// The mark, which is of no width, has two places at one.
+func TestAPageFromTheOnlyLineLeavesTheCaretWhereItIs(t *testing.T) {
+	h := newMultilineHarness(t, ui.TextParams{Text: rightToLeftMark + "ab"}, nil)
+	for _, offset := range [...]int{0, len(rightToLeftMark), len(rightToLeftMark) + 1, len(rightToLeftMark) + 2} {
+		for _, key := range [...]input.Key{input.KeyPageUp, input.KeyPageDown} {
+			h.request = func(tree tree) { tree.SetSelection(fieldID, offset, offset) }
+			h.Step()
+			h.tap(key)
+			if got, want := h.findSelection(), fmt.Sprint(offset, "-", offset); got != want {
+				t.Errorf("key %v at %s: selected is %s", key, want, got)
+			}
+		}
+	}
+}
+
 // What is not drawn is edited all the same.
 func TestAMultilineFieldOfASizeBelowZeroIsEdited(t *testing.T) {
 	h := newMultilineHarness(t, ui.TextParams{Text: "ab\ncd", Size: -1}, func(field element) element { return field.Height(20) })
-	for _, key := range [...]input.Key{input.KeyLeft, input.KeyUp, input.KeyDown} {
+	for _, key := range [...]input.Key{input.KeyLeft, input.KeyUp, input.KeyDown, input.KeyPageUp, input.KeyPageDown} {
 		h.tap(key)
 		h.Step()
 	}

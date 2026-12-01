@@ -38,6 +38,8 @@ const (
 	keyShortcut
 	keyUp
 	keyDown
+	keyPageUp
+	keyPageDown
 )
 
 // editingActions is what the stand-in keyboard's keys do in a field.
@@ -64,6 +66,8 @@ var editingActions = map[int32]ui.EditingAction{
 	keyShortcut:      ui.EditingActionShortcut,
 	keyUp:            ui.EditingActionMoveUp,
 	keyDown:          ui.EditingActionMoveDown,
+	keyPageUp:        ui.EditingActionMovePageUp,
+	keyPageDown:      ui.EditingActionMovePageDown,
 }
 
 // editingKinds are the kinds of interactions a typist lists, by what they are called.

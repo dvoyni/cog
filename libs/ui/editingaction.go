@@ -29,6 +29,11 @@ const (
 	// line and from the last they go where Interface.SetLineMoveToTextEnd says.
 	EditingActionMoveUp
 	EditingActionMoveDown
+	// EditingActionMovePageUp and EditingActionMovePageDown move so by as many lines as show whole, and
+	// by one at least, no further than the first line and the last. In a field that is not
+	// Element.Multiline they do nothing.
+	EditingActionMovePageUp
+	EditingActionMovePageDown
 	// EditingActionMoveToLineStart and EditingActionMoveToLineEnd move to where the line starts
 	// and ends in its reading order, and EditingActionMoveToTextStart and
 	// EditingActionMoveToTextEnd to where the text does.
@@ -58,6 +63,11 @@ const (
 // isMove is whether the action moves the caret, selecting all the text included.
 func (action EditingAction) isMove() bool {
 	return action >= EditingActionMoveLeft && action <= EditingActionSelectAll
+}
+
+// isMoveByPage is whether the action moves the caret by as many lines as show.
+func (action EditingAction) isMoveByPage() bool {
+	return action == EditingActionMovePageUp || action == EditingActionMovePageDown
 }
 
 // isDeletion is whether the action removes what is selected, or something beside the caret.

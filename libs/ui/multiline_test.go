@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -411,6 +412,151 @@ func TestAMoveByLineGoesNoFurtherThanTheLastCharacterOfALineThatWrapsWithNoSpace
 		typist.tapKey(move.key)
 		typist.expectStep()
 		typist.expectSelection("moved by a line", move.want, move.want, move.want)
+	}
+}
+
+// Of its seven lines the field shows three whole.
+func TestMovesByPageGoByTheLinesThatShowWhole(t *testing.T) {
+	const text = "abcd\nef\nghij\nklmn\nopqr\nst\nuvwx"
+	place := func(of string) int { return strings.Index(text, of) }
+	for _, movesToTextEnd := range [...]bool{false, true} {
+		typist := newMultilineTypist(t, text, 70, nil)
+		typist.state.SetLineMoveToTextEnd(movesToTextEnd)
+		typist.putCaret(3)
+		for _, move := range []struct {
+			doing      string
+			key        int32
+			want       int
+			wantScroll float32
+		}{
+			{"down", keyPageDown, place("klmn") + 3, 10},
+			{"down to the last", keyPageDown, place("uvwx") + 3, 70},
+			{"nowhere", keyPageDown, place("uvwx") + 3, 70},
+			{"a line up, to a short one", keyUp, place("st") + 2, 70},
+			{"up to its place on a long one", keyPageUp, place("ghij") + 3, 40},
+			{"up to the first", keyPageUp, 3, 0},
+			{"nowhere", keyPageUp, 3, 0},
+			{"a line down, to a short one", keyDown, place("ef") + 2, 0},
+			{"down to its place on a long one", keyPageDown, place("opqr") + 3, 30},
+			// A move of another kind starts anew from where it goes.
+			{"left", keyLeft, place("opqr") + 2, 30},
+			{"up from there", keyPageUp, place("ef") + 2, 20},
+			{"up to the first again", keyPageUp, 2, 0},
+		} {
+			typist.tapKey(move.key)
+			typist.expectStep()
+			typist.expectSelection(move.doing, move.want, move.want, move.want)
+			typist.expectScroll(move.wantScroll, 70)
+		}
+	}
+}
+
+func TestAMoveByPageIsByALineWhereNoneShowsWhole(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 15, nil)
+	typist.tapKey(keyPageUp)
+	typist.expectStep()
+	typist.expectSelection("up", 7, 7, 7)
+}
+
+// In the padding lines show as they go by, and are not counted.
+func TestAMoveByPageIsByTheLinesOfTheContentBox(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(7), 80, func(_ *tree, field element) { field.Padding(20, 0) })
+	typist.tapKey(keyPageUp)
+	typist.expectStep()
+	typist.expectSelection("up", 9, 9, 9)
+}
+
+func TestMovesByPageSelectWithShiftAndRepeat(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(7), 60, nil)
+	typist.tapKeysWithShift(keyPageUp, keyPageUp)
+	typist.expectStep()
+	typist.expectSelection("up with Shift", 1, 1, 13)
+	typist.expectScroll(0, 80)
+	typist.tapKeysWithShift(keyPageDown)
+	typist.expectStep()
+	typist.expectSelection("down with Shift", 7, 7, 13)
+	typist.pressKey(keyPageUp)
+	typist.expectStep()
+	typist.expectSelection("up without Shift", 1, 1, 1)
+	typist.tapKey(keyTextEnd)
+	typist.pressKey(keyPageUp)
+	typist.repeatKey(keyPageUp)
+	typist.expectStep()
+	typist.expectSelection("up, held", 1, 1, 1)
+}
+
+func TestAMoveByPageThatGoesNowhereBringsTheCaretIntoView(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 60, nil)
+	typist.wheel(5, 5, m.Vec2{Y: -10})
+	typist.expectStep()
+	typist.timePassed = time.Second
+	typist.expectStep()
+	typist.expectScroll(0, 40)
+	typist.tapKey(keyPageDown)
+	typist.expectStep()
+	typist.expectScroll(40, 40)
+	typist.expectSelection("down", 9, 9, 9)
+}
+
+func TestAMoveByPageThatGoesNowhereSelectsNothingAnyMoreWithoutShift(t *testing.T) {
+	typist := newMultilineTypist(t, "abcd", 1000, nil)
+	typist.tapKeysWithShift(keyLeft, keyLeft, keyPageDown)
+	typist.expectStep()
+	typist.expectSelection("with Shift", 2, 2, 4)
+	typist.tapKey(keyPageUp)
+	typist.expectStep()
+	typist.expectSelection("without Shift", 2, 2, 2)
+}
+
+// Three lines fit at any scale, whatever arithmetic leaves of their height.
+func TestAMoveByPageCountsALineThatFitsExactly(t *testing.T) {
+	for hundredths := 100; hundredths <= 300; hundredths++ {
+		pixelsPerUnit := float32(hundredths) / 100
+		typist := newMultilineTypist(t, makeLines(7), 1000, func(tree *tree, field element) {
+			tree.SetPixelsPerUnit(pixelsPerUnit)
+			tree.SetFloatingPointPosition(true)
+			field.Height(3 * lineHeight)
+		})
+		typist.tapKey(keyPageUp)
+		typist.expectStep()
+		typist.expectSelection(fmt.Sprint("up at ", pixelsPerUnit, " pixels to a unit"), 7, 7, 7)
+	}
+}
+
+// Nothing breaks a line of one word but its length.
+func TestMovesByPageGoThroughLinesThatWrapWithNoSpace(t *testing.T) {
+	typist := newMultilineTypist(t, strings.Repeat("x", 55), 40, nil)
+	typist.putCaret(9)
+	for _, move := range []struct {
+		key  int32
+		want int
+	}{
+		{keyPageDown, 29}, {keyPageDown, 49}, {keyPageDown, 55}, {keyPageUp, 39}, {keyPageUp, 19}, {keyPageUp, 9},
+	} {
+		typist.tapKey(move.key)
+		typist.expectStep()
+		typist.expectSelection("moved by a page", move.want, move.want, move.want)
+	}
+}
+
+// What is selected stays so, and so does a drag that selects.
+func TestAMoveByPageDoesNothingInAFieldOfALine(t *testing.T) {
+	for _, movesToTextEnd := range [...]bool{false, true} {
+		typist := newFieldTypist(t, "abcd")
+		typist.state.SetLineMoveToTextEnd(movesToTextEnd)
+		typist.press(ui.ButtonLeft, 41, 5)
+		typist.moveTo(21, 5)
+		typist.expectStep("start 1")
+		typist.expectSelection("dragged", 2, 2, 4)
+		typist.tapKeys(keyPageUp, keyPageDown)
+		typist.tapKeysWithShift(keyPageUp, keyPageDown)
+		typist.expectStep()
+		typist.expectSelection("pages", 2, 2, 4)
+		typist.pressKey(keyPageUp)
+		typist.typeText("x")
+		typist.moveTo(11, 5)
+		typist.expectStep()
+		typist.expectSelection("dragged on", 1, 1, 4)
 	}
 }
 

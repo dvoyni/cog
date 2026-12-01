@@ -175,8 +175,8 @@ func TestEditingAMultilineFieldAllocatesNothing(t *testing.T) {
 	lastKey := keyTextStart
 	update := func() {
 		player.timePassed = 600 * time.Millisecond
-		player.tapKeys(keyUp, keyDown, keyHome, keyEnd, lastKey)
-		player.tapKeysWithShift(keyUp, keyDown)
+		player.tapKeys(keyUp, keyDown, keyPageUp, keyPageDown, keyHome, keyEnd, lastKey)
+		player.tapKeysWithShift(keyUp, keyDown, keyPageUp, keyPageDown)
 		lastKey = keyTextStart + keyTextEnd - lastKey
 		player.updateAll(trees...)
 		tree.Reset()
