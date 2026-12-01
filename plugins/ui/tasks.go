@@ -43,7 +43,7 @@ func collectKey(ex *kernel.Executor, in kernel.JobHandle, event input.KeyEvent, 
 	if event.Pressed {
 		kind = engine.InputEventPress
 	}
-	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button}
+	collected := inputEvent{Kind: kind, Window: event.Window, Position: m.Vec2(event.Position), Button: button, IsMadeUp: event.MadeUp}
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
@@ -54,15 +54,6 @@ func collectWindowEvent[E any](ex *kernel.Executor, in kernel.JobHandle, event E
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: inputEvent{Kind: kind, Window: window}}, collectTask)
 }
 
-// collectFocus is Handlers.CollectFocus: it schedules collectTask with a window's loss of
-// the focus, and returns its job joined with in.
-func collectFocus(ex *kernel.Executor, in kernel.JobHandle, event platform.FocusEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (platform.FocusEvent, kernel.JobHandle) {
-	if event.Focused {
-		return event, in
-	}
-	return collectWindowEvent(ex, in, event, engine.InputEventFocusLoss, event.Window, collectTask)
-}
-
 // collectText is Handlers.CollectText: it schedules collectTask with a character typed, and
 // returns its job joined with in.
 func collectText(ex *kernel.Executor, in kernel.JobHandle, event input.TextEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.TextEvent, kernel.JobHandle) {
@@ -70,10 +61,19 @@ func collectText(ex *kernel.Executor, in kernel.JobHandle, event input.TextEvent
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
-// collectScroll is Handlers.CollectScroll: it schedules collectTask with a scroll, and returns
-// its job joined with in.
+// collectScroll is Handlers.CollectScroll: it schedules collectTask with a scroll, sideways
+// where Shift was held, and returns its job joined with in.
 func collectScroll(ex *kernel.Executor, in kernel.JobHandle, event input.ScrollEvent, collectTask *kernel.Task[collectedEvent, kernel.NoResult]) (input.ScrollEvent, kernel.JobHandle) {
-	collected := inputEvent{Kind: engine.InputEventScroll, Window: event.Window, ScrollDelta: m.Vec2(event.Delta), InNotches: event.Lines}
+	collected := inputEvent{
+		Kind:        engine.InputEventScroll,
+		Window:      event.Window,
+		Position:    m.Vec2(event.Position),
+		ScrollDelta: m.Vec2(event.Delta),
+		InNotches:   event.Lines,
+	}
+	if event.Modifiers&input.ModifierShift != 0 {
+		collected.ScrollDelta = m.Vec2{X: event.Delta.X + event.Delta.Y}
+	}
 	return event, scheduleCollecting(ex, in, collectedEvent{inputEvent: collected}, collectTask)
 }
 
@@ -108,7 +108,8 @@ func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectio
 
 // collectInput puts event behind those collected since the last update.
 func collectInput(_ *kernel.Kernel, event collectedEvent, queueHandle kernel.Write[*inputQueue]) kernel.NoResult {
-	queueHandle.Get().collect(event)
+	queue := queueHandle.Get()
+	queue.events = append(queue.events, event)
 	return kernel.NoResult{}
 }
 

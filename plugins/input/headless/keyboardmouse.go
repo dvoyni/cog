@@ -20,6 +20,8 @@ type KeyboardMouse struct {
 	// held holds each key pressed and not since released, or forgotten at a
 	// focus loss, for its modifier.
 	held map[input.Key]bool
+	// modifiers are those SetModifiers set.
+	modifiers input.Modifiers
 	// positions holds where the pointer last was in each window it was moved
 	// in, and pointerWindow the one it is in, zero for none.
 	positions     map[platform.Window]platform.Point
@@ -76,7 +78,7 @@ func (k *KeyboardMouse) MovePointerOut() {
 // PressKey presses key in window, the focused one, or, for a mouse button, the
 // one under the pointer, at its last position there. Pressing a keyboard key
 // already held repeats it, as input tells. The modifiers are those whose keys
-// are held, key's own among them.
+// are held, key's own among them, and those SetModifiers set.
 func (k *KeyboardMouse) PressKey(window platform.Window, key input.Key) {
 	k.mutex.Lock()
 	defer k.mutex.Unlock()
@@ -102,12 +104,30 @@ func (k *KeyboardMouse) Type(window platform.Window, text string) {
 	}
 }
 
-// Scroll scrolls by delta over window, the one under the pointer, in lines, as
-// a wheel does, or in window-space points, as a touchpad does.
+// Scroll scrolls by delta over window, the one under the pointer, at its last
+// position there, in lines, as a wheel does, or in window-space points, as a
+// touchpad does. The modifiers are those whose keys are held, and those
+// SetModifiers set.
 func (k *KeyboardMouse) Scroll(window platform.Window, delta platform.Point, lines bool) {
 	k.mutex.Lock()
 	defer k.mutex.Unlock()
-	k.changes = append(k.changes, input.Change{Kind: input.ChangeScroll, Window: window, ScrollDelta: delta, ScrollLines: lines})
+	k.changes = append(k.changes, input.Change{
+		Kind:        input.ChangeScroll,
+		Window:      window,
+		ScrollDelta: delta,
+		ScrollLines: lines,
+		Position:    k.positions[window],
+		Modifiers:   k.findModifiers(),
+	})
+}
+
+// SetModifiers sets the modifiers in force beside those whose keys are held, zero
+// for none, as the keys and scrolls from here on carry them: a Shift pressed while
+// no window has the focus, of whose key nothing is reported, or Caps Lock.
+func (k *KeyboardMouse) SetModifiers(modifiers input.Modifiers) {
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	k.modifiers = modifiers
 }
 
 // SetFocused reports window's gain of the focus, or its loss when focused is
@@ -135,16 +155,22 @@ func (k *KeyboardMouse) leave() {
 // report reports key pressed in window, or released when pressed is false,
 // with the modifiers held.
 func (k *KeyboardMouse) report(window platform.Window, key input.Key, pressed bool) {
-	change := input.Change{Kind: input.ChangeKey, Window: window, Key: key, Pressed: pressed}
+	change := input.Change{Kind: input.ChangeKey, Window: window, Key: key, Pressed: pressed, Modifiers: k.findModifiers()}
 	if key.IsMouseButton() {
 		change.Position = k.positions[window]
 	}
+	k.changes = append(k.changes, change)
+}
+
+// findModifiers answers the modifiers in force.
+func (k *KeyboardMouse) findModifiers() input.Modifiers {
+	modifiers := k.modifiers
 	for modifierKey, modifier := range modifierKeys {
 		if k.held[modifierKey] {
-			change.Modifiers |= modifier
+			modifiers |= modifier
 		}
 	}
-	k.changes = append(k.changes, change)
+	return modifiers
 }
 
 // modifierKeys is the modifier each modifier key holds down.

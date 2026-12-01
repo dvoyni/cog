@@ -10,9 +10,9 @@ import (
 	"github.com/dvoyni/cog/libs/ui"
 )
 
-// loseFocus has the player's window lose the keys.
-func (p *player) loseFocus() {
-	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventFocusLoss, Window: p.window})
+// loseButton makes up the release of button, as where the window loses the keys.
+func (p *player) loseButton(button ui.PointerButton) {
+	p.events = append(p.events, ui.InputEvent[windowID]{Kind: ui.InputEventRelease, Window: p.window, Button: button, IsMadeUp: true})
 }
 
 // placeDraggables answers what placeBoxes does, the boxes draggable.
@@ -343,13 +343,13 @@ func TestALostHoldEndsWithOneCancel(t *testing.T) {
 		// isPointerGone is whether the pointer is too.
 		isPointerGone bool
 	}{
-		{"the focus lost", func(player *player) placedTree {
-			player.loseFocus()
+		{"the release made up", func(player *player) placedTree {
+			player.loseButton(ui.ButtonRight)
 			return placeDraggables(2)
 		}, false},
-		{"another window's focus lost", func(player *player) placedTree {
+		{"the release made up in another window", func(player *player) placedTree {
 			player.window = otherWindow
-			player.loseFocus()
+			player.loseButton(ui.ButtonRight)
 			player.window = mainWindow
 			return placeDraggables(2)
 		}, false},
@@ -401,23 +401,6 @@ func TestALostHoldEndsWithOneCancel(t *testing.T) {
 	}
 }
 
-// The release the focus's loss brings comes after it, and is no click.
-func TestTheReleaseThatFollowsALossOfTheFocusReportsNothing(t *testing.T) {
-	trees := placeBoxes(1)
-	player := newPlayer(t)
-
-	player.press(ui.ButtonLeft, 5, 5)
-	player.loseFocus()
-	player.release(ui.ButtonLeft, 5, 5)
-	player.press(ui.ButtonLeft, 6, 6)
-
-	player.expect(player.update(trees),
-		makeInteraction(1, ui.InteractionDown, 5, 5),
-		makeInteraction(1, ui.InteractionCancel, 5, 5),
-		makeInteraction(1, ui.InteractionDown, 6, 6),
-	)
-}
-
 func TestWhatIsNotLostIsHeldStill(t *testing.T) {
 	onMain := placeBoxes(1)
 	onOther := placeBoxesElsewhere(2)
@@ -425,6 +408,10 @@ func TestWhatIsNotLostIsHeldStill(t *testing.T) {
 		"closing":         (*player).closeWindow,
 		"locking":         func(player *player) { player.lockedWindows = []windowID{otherWindow} },
 		"pressing others": func(player *player) { player.press(ui.ButtonRight, 15, 5) },
+		"losing others": func(player *player) {
+			player.loseButton(ui.ButtonRight)
+			player.loseAction(ui.NavigationPress)
+		},
 	} {
 		player := newPlayer(t)
 		player.press(ui.ButtonLeft, 5, 5)
@@ -490,7 +477,8 @@ func TestALostHoldLeavesTheOthersInTheirOrder(t *testing.T) {
 		return []element{tree.Horizontal(boxes...)}
 	})), want)
 
-	player.loseFocus()
+	player.loseButton(ui.ButtonLeft)
+	player.loseButton(ui.ButtonMiddle)
 	told := player.update(placeBoxes(3))
 	if len(told) != 2 || told[0].Button != ui.ButtonLeft || told[1].Button != ui.ButtonMiddle {
 		t.Errorf("told of %+v, want the first and the third cancelled", told)

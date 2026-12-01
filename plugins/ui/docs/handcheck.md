@@ -203,7 +203,8 @@ Circle on a PlayStation one.
 14. Open the options again and click `close` with the mouse. They are gone, and focus is on
     `options`.
 15. Press Enter and hold it, switch to another application with Alt+Tab or Cmd+Tab, release it
-    there and return. The box lists a `cancel` and no `click`.
+    there and return. The box lists a `cancel` and no `click`. With a gamepad, hold its OK, the
+    violet showing, and unplug it: the box lists the same.
 16. Close the window. The command ends by itself within a second.
 
 ## Settings
@@ -401,7 +402,9 @@ same with its own.
     moves, until its green panel's end shows.
 14. Put the pointer on the strip of squares above the green panel and turn the wheel towards
     you: nothing moves. Hold Shift and turn it: the strip moves sideways. Let go of Shift and
-    turn it away from you: the box moves, and the strip stays as it was in it.
+    turn it away from you: the box moves, and the strip stays as it was in it. Click another
+    program's window that leaves the strip in sight, hold Shift and turn the wheel over the strip:
+    it moves sideways, but under Wayland, where the box may move.
 15. Put the pointer on the strip at the top, which is in no box, and turn the wheel: it moves
     sideways.
 16. Put the pointer on the picture of the arrow. Turn the wheel: the arrow moves up. Hold Shift

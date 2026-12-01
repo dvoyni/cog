@@ -28,8 +28,9 @@ const (
 	// while the window's effective cursor mode is platform.CursorModeLocked,
 	// where it keeps the position and takes PointerDelta.
 	ChangePointerMove
-	// ChangeScroll reports a scroll over the window under the pointer:
-	// ScrollDelta and ScrollLines.
+	// ChangeScroll reports a scroll over the window under the pointer, which
+	// need not have the focus: ScrollDelta, ScrollLines, Position and Modifiers.
+	// It moves no pointer.
 	ChangeScroll
 	// ChangePointerEnter reports the pointer come over a window, at Position.
 	ChangePointerEnter
@@ -78,7 +79,8 @@ type Change struct {
 	Kind   ChangeKind
 	Window platform.Window
 	// Key, Pressed, Modifiers and Position are a ChangeKey's, as KeyEvent
-	// carries them. Position is also a ChangePointerMove's and a
+	// carries them. Position and Modifiers are also a ChangeScroll's, as
+	// ScrollEvent carries them, and Position a ChangePointerMove's and a
 	// ChangePointerEnter's, in window space.
 	Key       Key
 	Pressed   bool
@@ -95,6 +97,8 @@ type Change struct {
 	// held keys and labels as it folds it.
 	repeat bool
 	label  rune
+	// madeUp is whether a ChangeKey is a release that input made up.
+	madeUp bool
 	// Char is a ChangeText's character.
 	Char rune
 	// Focused is a ChangeFocus's: false when the focus is lost.

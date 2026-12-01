@@ -423,7 +423,7 @@ func TestContentFollowsThePointerOfItsWindow(t *testing.T) {
 	trees = layOut()
 	expectPosition(t, tree, listID, m.Vec2{Y: 10}, m.Vec2{Y: 100})
 
-	// A release a system makes up names whichever window it does.
+	// A release names whichever window the system says it is in.
 	player.release(ui.ButtonLeft, 5, 5)
 	player.update(trees...)
 	player.window = otherWindow
@@ -440,7 +440,7 @@ func TestALostDragOfContentEndsWhereItIs(t *testing.T) {
 		name string
 		lose func(player *wheelPlayer)
 	}{
-		{"the focus lost", func(player *wheelPlayer) { player.loseFocus() }},
+		{"the release made up", func(player *wheelPlayer) { player.loseButton(ui.ButtonLeft) }},
 		{"the cursor locked", func(player *wheelPlayer) { player.lockedWindows = []windowID{mainWindow} }},
 		{"the window closed", func(player *wheelPlayer) { player.closeWindow() }},
 		{"the area disabled", func(player *wheelPlayer) { player.declare = declareDisabledDraggedList }},
@@ -478,10 +478,11 @@ func TestALostDragOfContentEndsWhereItIs(t *testing.T) {
 	}
 }
 
-func TestClosingOrLockingAnotherWindowLosesNoDragOfContent(t *testing.T) {
+func TestWhatIsLostElsewhereLosesNoDragOfContent(t *testing.T) {
 	for _, lose := range []func(player *wheelPlayer){
 		func(player *wheelPlayer) { player.closeWindow() },
 		func(player *wheelPlayer) { player.lockedWindows = []windowID{otherWindow} },
+		func(player *wheelPlayer) { player.loseButton(ui.ButtonRight) },
 	} {
 		player := newWheelPlayer(t, declareDraggedList)
 		player.drag(5, 85, m.Vec2{Y: -20})

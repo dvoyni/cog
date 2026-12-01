@@ -235,7 +235,10 @@ what `HostLoop` or the OS requires:
   nothing of what it does not read.
 - **Scroll** arrives over the window under the pointer, in lines where gogpu
   counts lines, as a wheel's notches on every system, Wayland's included, and
-  in points otherwise, as a touchpad's. No system reports pages
+  in points otherwise, as a touchpad's, with the position and the modifiers of
+  gogpu's event. Windows tells of Shift and Control alone there, and Wayland of
+  the modifiers only to the window with the keyboard, so that over another they
+  are the last that one was told. No system reports pages
   ([gogpu plugin: scroll and text](https://github.com/dvoyni/cog/issues/760)).
 
 ## Surfaces and frames

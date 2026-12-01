@@ -128,6 +128,18 @@ func TestAHoldWhoseWindowLosesTheFocusIsCancelled(t *testing.T) {
 	}
 }
 
+// What happened before the focus was lost did, in whatever update.
+func TestAClickInTheUpdateThatLosesTheFocusIsOneAndAPressIsCancelled(t *testing.T) {
+	h, window := newWindowHarness(t)
+	h.Declare(declareDragScreen)
+	h.Step()
+	clickAt(h, window, 5, 5)
+	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+	h.SetFocused(window, false)
+	expectKinds(t, h, "clicked, pressed and the focus lost",
+		ui.InteractionDown, ui.InteractionUp, ui.InteractionClick, ui.InteractionDown, ui.InteractionCancel)
+}
+
 // Every button is released as any window loses the focus, whichever it is held in.
 func TestAHoldInAnotherWindowThanTheOneThatLosesTheFocusIsCancelled(t *testing.T) {
 	for _, closes := range []bool{false, true} {

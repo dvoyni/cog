@@ -51,15 +51,17 @@ plays.
   **`PointerLeaveEvent`**, **`GamepadConnectedEvent`** and
   **`GamepadDisconnectedEvent`** are what a run publishes, in the order the
   changes happened, the gamepads' last. A run's pointer moves in one window
-  coalesce into one `PointerMoveEvent`. Losing the focus, or the focused window
+  coalesce into one `PointerMoveEvent`. A `ScrollEvent` carries where the pointer
+  was and the modifiers in force. Losing the focus, or the focused window
   going away, releases every held key of the keyboard and mouse; a gamepad's
-  are released when it disconnects and when no window has the focus.
+  are released when it disconnects and when no window has the focus. The
+  `KeyEvent` of a release input makes up says so, with `MadeUp`.
 - **`KeyboardMouseSocket`** and **`GamepadSocket`** are the seams, with
   **`Change`** and **`ChangeKind`**, what they report.
 - **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the
   keyboard and mouse without a device: the test moves the pointer, presses
-  keys, types, scrolls and changes the focus. **`headless.NewGamepads()`** is
-  gamepads the same way: the test connects them, presses their buttons and moves
+  keys, sets modifiers, types, scrolls and changes the focus.
+  **`headless.NewGamepads()`** is gamepads the same way: the test connects them, presses their buttons and moves
   their axes.
 
 ## Kernel surface

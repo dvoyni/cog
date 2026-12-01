@@ -91,13 +91,16 @@ func (s inputSource) reportLayoutChanged() {
 }
 
 // reportScroll reports event's scroll over window from the next
-// AppendChanges, in lines where gogpu counts lines and in points otherwise.
+// AppendChanges, in lines where gogpu counts lines and in points otherwise, with
+// the pointer's position and the modifiers it carries.
 func (s inputSource) reportScroll(window platform.Window, event gpucontext.ScrollEvent) {
 	s.plugin.inputChanges = append(s.plugin.inputChanges, input.Change{
 		Kind:        input.ChangeScroll,
 		Window:      window,
 		ScrollDelta: platform.Point{X: float32(event.DeltaX), Y: float32(event.DeltaY)},
 		ScrollLines: event.DeltaMode == gpucontext.ScrollDeltaLine,
+		Position:    platform.Point{X: float32(event.X), Y: float32(event.Y)},
+		Modifiers:   input.Modifiers(event.Modifiers),
 	})
 }
 

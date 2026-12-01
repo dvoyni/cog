@@ -293,16 +293,6 @@ func TestEnterSubmitsAndEndsEditingAndTypesNothingMore(t *testing.T) {
 	typist.expectStep()
 }
 
-func TestAFieldGoesOnBeingEditedWhileItsWindowLosesTheKeys(t *testing.T) {
-	typist := newFieldTypist(t, "a")
-	typist.press(ui.ButtonLeft, 5, 5)
-	typist.expectStep("start 1")
-	typist.loseFocus()
-	typist.expectStep()
-	typist.typeText("b")
-	typist.expectStep("edit 1 ab")
-}
-
 func TestAPressElsewhereEndsEditing(t *testing.T) {
 	presses := map[string]struct {
 		button ui.PointerButton
@@ -756,21 +746,13 @@ func TestAKeyReleasedBeforeEditingStartsIsNotUsedUp(t *testing.T) {
 	typist.expectStep("start 1", "edit 1 x")
 }
 
-func TestAKeyHeldAsTheWindowLostTheKeysBeforeEditingStartsIsNotUsedUp(t *testing.T) {
-	typist := newFieldTypist(t, "")
-	typist.pressKey(keyW)
-	typist.loseFocus()
-	typist.press(ui.ButtonLeft, 5, 5)
-	typist.typeText("x")
-	typist.expectStep("start 1", "edit 1 x")
-}
-
-func TestAKeyHeldAsTheWindowLostTheKeysIsNotUsedUp(t *testing.T) {
+// A system tells of a key held as its window gets the keys back by its repeats alone.
+func TestAKeyReleasedAndThenRepeatedIsNotUsedUp(t *testing.T) {
 	typist := newFieldTypist(t, "")
 	typist.pressKey(keyW)
 	typist.press(ui.ButtonLeft, 5, 5)
 	typist.step()
-	typist.loseFocus()
+	typist.releaseKey(keyW)
 	typist.step()
 	typist.repeatKey(keyW)
 	typist.typeText("w")

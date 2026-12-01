@@ -72,7 +72,7 @@ and [libs/m](../m).
   of, and what is under it in the trees just laid out looks hovered with what is inside it.
 - **Dragged and double-clicked by your IDs.** A draggable element's drag is told of in every
   update, with its movement and what it is over, until its release, and a hold lost without
-  one, as with its window's focus, ends with one cancel.
+  one, or with one its caller made up, as with its window's focus, ends with one cancel.
 - **The cursor's shape** over an element and what is inside it, the holder's while a button
   is held, answered for the caller to show.
 - **Focus by window.** An element made focusable takes its window's focus when the caller
