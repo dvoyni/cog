@@ -15,8 +15,10 @@ type InspectedElement[I comparable, T any] struct {
 	// and Depth how many elements it lies inside.
 	ParentIndex int
 	Depth       int
-	// ID is the game's, where it has one.
-	ID m.Maybe[I]
+	// ID is the game's, where it has one, and Part the part of the scroll area it lies in that it
+	// is, which goes by that one's ID.
+	ID   m.Maybe[I]
+	Part Part
 	// Declaration is what it was declared as.
 	Declaration InspectedDeclaration[I, T]
 	// Active is whether the last LayOut reached it. One that did not, as a child its
@@ -63,7 +65,7 @@ type InspectedEdit struct {
 }
 
 // String writes the element as text. Its first line says how it places its children,
-// its ID, and where it lies and how it is drawn, or that it was not laid out. After it
+// its ID, which part it is, and where it lies and how it is drawn, or that it was not laid out. After it
 // come, each on a line after a ·, what was set on it, as the calls that set it, the
 // sizes layout found, how it is scrolled and how it is edited, without those it has none of.
 func (element InspectedElement[I, T]) String() string {
@@ -71,6 +73,9 @@ func (element InspectedElement[I, T]) String() string {
 	text.WriteString(element.Declaration.Layout.describe())
 	if id, ok := element.ID.Get(); ok {
 		fmt.Fprintf(&text, " id %s", describeID(id))
+	}
+	if element.Part != PartNone {
+		fmt.Fprintf(&text, " part %s", element.Part.describe())
 	}
 	if element.Active {
 		fmt.Fprintf(&text, " at %s", describeRect(element.Box))

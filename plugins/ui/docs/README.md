@@ -817,8 +817,9 @@ func canMovePlayer(interactions ui.Interactions[GameID]) bool {
   rectangles, one in line before one that is not, whether or not it is in sight. It does not
   wrap. Where that guess is wrong, `FocusUp`, `FocusDown`, `FocusLeft` and `FocusRight` name
   the element to move to, and an element's own ID keeps focus where it is. What focus moves onto
-  is brought into view, as `tree.ScrollIntoView` would; where the game moves it by `Focus`, it
-  asks for that itself.
+  is brought into view, as `tree.ScrollIntoView` would, and so is what a dialog gives it as it
+  opens and what the first press shows the focused look on. Where the game moves it by `Focus`,
+  it asks for that itself.
 - **Next and previous** go through the elements in the order of the tree, and wrap. They are
   bound to nothing unless the game binds them.
 - **An element that goes,** or is declared without `Focusable`, passes focus to the nearest.
@@ -1073,6 +1074,29 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   too, which is told of `InteractionCancel` in place of the click. What is `Draggable` in it is
   dragged itself instead. Content released as it moves coasts for `Config.ScrollCoast`, and a
   press that stops it clicks nothing.
+- `ScrollbarY` and `ScrollbarX` give it a scrollbar, of a track and a thumb of the game's own:
+
+```go
+func addScrollbar(tree ui.Tree[GameID], list ui.Element[GameID]) ui.Element[GameID] {
+	return list.PaddingRight(20).ScrollbarY(
+		tree.ColorPanel(ui.ColorParams{Color: m.NewColorSrgb8(40, 44, 52, 255)}).Width(16).Padding(3),
+		tree.ColorPanel(ui.ColorParams{Color: m.NewColorSrgb8(110, 118, 132, 255)}).MinHeight(24).
+			StateParams(ui.VisualStateFlagHovered, ui.ColorParams{Color: m.NewColorSrgb8(150, 158, 172, 255)}).
+			StateParams(ui.VisualStateFlagPressed, ui.ColorParams{Color: m.NewColorSrgb8(90, 140, 220, 255)}),
+	)
+}
+```
+
+  - It shows only while there is something to scroll, over the content at the area's right, or
+    bottom, sizing nothing: the padding here keeps it off the content. It is as thick as its
+    track, and the thumb as the track's content box.
+  - The thumb is as long as what shows is of the content, and no shorter than the minimum set on
+    it, or than the track is thick where none is. With both bars, each stops short of the other.
+  - The thumb is dragged at once, and a press on the track brings the thumb's middle to the
+    pointer. They are hovered and pressed apart from the area.
+  - What happens to them is told of by the area's ID, with `Interaction.Part` saying which it is.
+    `Has`, `Clicked` and a `HoverTracker` are for the area itself. A track or a thumb with an ID
+    of its own panics.
 - The right stick scrolls the area around what has [focus](#focus), each axis the innermost that
   has anything to scroll along it, the area with focus itself included. At its end it passes
   nothing on.

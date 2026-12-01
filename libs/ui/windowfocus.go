@@ -15,6 +15,9 @@ type windowFocus[I, W comparable] struct {
 	told    m.Maybe[followedElement[I]]
 	// isLookShown is whether navigation was used in the window after the pointer was.
 	isLookShown bool
+	// isTakenByKeeper is whether the last layout gave focus to what a focus keeper that appeared
+	// has first, which is then yet to be brought into view.
+	isTakenByKeeper bool
 	// isByClick is whether a click gave focus to what has it, and beforeClick what had it
 	// before, absent where nothing did, which has it again once what has it, being a text
 	// field, is edited no more.

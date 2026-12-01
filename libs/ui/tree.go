@@ -74,8 +74,8 @@ type Tree[I comparable, M, D, T any] struct {
 	declarationNumber uint64
 	// declarationEnded is whether EndDeclaration was called since the last Reset.
 	declarationEnded bool
-	// scrollAreas are what its elements that scroll do it by.
-	scrollAreas []scrollArea
+	// scrollAreas are what its elements that scroll, or have a scrollbar, do it by.
+	scrollAreas []scrollArea[I, M, D, T]
 	// scrollPositions are what LayOut finds and keeps positions in, nil where every area
 	// is at its start. scrollRequests are what ScrollTo asked for, and idsToShow what
 	// ScrollIntoView did.
@@ -676,12 +676,30 @@ func compareDrawOrders[I comparable, M, D, T any](earlier, later *declaredElemen
 	return cmp.Compare(earlier.orderInTree, later.orderInTree)
 }
 
-// addInteractionStates puts every element with id in states, beside those it is in and as
-// far as a disabled one takes them, and settles anew what is inside it.
-func (tree *Tree[I, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
+// findElement answers part of the first element with id the last LayOut reached, the first that has
+// it where that is none of PartNone, nil where there is none.
+func (tree *Tree[I, M, D, T]) findElement(id I, part Part) *declaredElement[I, M, D, T] {
+	if part == PartNone {
+		return tree.elementsByID[id]
+	}
+	var first *declaredElement[I, M, D, T]
 	for found := tree.elementsByID[id]; found != nil; found = found.nextSharingID {
-		found.interactionStates |= states
-		found.settleVisualStatesAnew()
+		target := found.findPart(part)
+		if target != nil && (first == nil || target.orderInTree < first.orderInTree) {
+			first = target
+		}
+	}
+	return first
+}
+
+// addInteractionStates puts part of every element with id in states, beside those it is in and as
+// far as a disabled one takes them, and settles anew what is inside it.
+func (tree *Tree[I, M, D, T]) addInteractionStates(id I, part Part, states VisualStateFlags) {
+	for found := tree.elementsByID[id]; found != nil; found = found.nextSharingID {
+		if target := found.findPart(part); target != nil {
+			target.interactionStates |= states
+			target.settleVisualStatesAnew()
+		}
 	}
 }
 

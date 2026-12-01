@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -635,5 +636,119 @@ func TestFocusInUseIsThatOfTheWindowNavigatedLast(t *testing.T) {
 		if id, isInUse := player.state.FocusInUse(); id != want || !isInUse {
 			t.Errorf("focus in use is on %d (%v), want %d", id, isInUse, want)
 		}
+	}
+}
+
+// A dialog that takes focus brings what has it into view, as moving focus does.
+func TestADialogThatTakesFocusBringsItIntoView(t *testing.T) {
+	isOpen := false
+	declare := func(tree *tree) {
+		tree.Add(0, declareFocusable(tree, 70, 200, 0, 20, 20))
+		if isOpen {
+			rows := declareFocusableRows(tree, 10)
+			rows[7].FocusFirst()
+			tree.Add(0, tree.Vertical(rows...).ID(listID).ScrollY().MaxHeight(100).KeepFocusInside())
+		}
+	}
+	player := newWheelPlayer(t, declare)
+	player.settleFocus(player.requestFocus(70), player.trees...)
+	player.update(0)
+	isOpen = true
+	player.update(0)
+	player.expectFocused(8)
+	player.finish()
+	player.expectAt(map[gameID]m.Vec2{listID: {Y: 60}})
+
+	// It does so once: what the player scrolls off stays off.
+	player.swipe(5, 5, m.Vec2{Y: -60})
+	player.finish()
+	player.expectAt(map[gameID]m.Vec2{listID: {}})
+
+	// The focus it gives back is not brought into view, nor is what the game focuses in it as it
+	// appears.
+	isOpen = false
+	player.update(0)
+	isOpen = true
+	player.update(0)
+	player.settleFocus(player.requestFocus(10), player.trees...)
+	player.finish()
+	player.expectAt(map[gameID]m.Vec2{listID: {}})
+}
+
+func TestTheGamesFocusAndFocusPassedOnBringNothingIntoView(t *testing.T) {
+	isOpen := false
+	isLastDeclared := true
+	declare := func(tree *tree) {
+		rows := declareFocusableRows(tree, 10)
+		if !isLastDeclared {
+			rows = rows[:9]
+		}
+		tree.Add(0, tree.Vertical(rows...).ID(listID).ScrollY().MaxHeight(100))
+		if isOpen {
+			tree.Add(0, tree.Overlay(declareFocusable(tree, 70, 200, 0, 20, 20)).ID(71).KeepFocusInside())
+		}
+	}
+	player := newWheelPlayer(t, declare)
+	player.settleFocus(player.requestFocus(10), player.trees...)
+	player.finish()
+	player.expectFocused(10)
+	player.expectAt(map[gameID]m.Vec2{listID: {}})
+
+	// Passed on from what goes.
+	isLastDeclared = false
+	player.finish()
+	player.expectFocused(9)
+	player.expectAt(map[gameID]m.Vec2{listID: {}})
+
+	// Given back by a dialog that goes, and by what is clicked.
+	isOpen = true
+	player.finish()
+	player.expectFocused(70)
+	isOpen = false
+	player.finish()
+	player.expectFocused(9)
+	player.expectAt(map[gameID]m.Vec2{listID: {}})
+	player.clickAt(5, 99)
+	player.expectFocused(5)
+	player.swipe(5, 5, m.Vec2{Y: 10})
+	player.update(0)
+	player.clickAt(5, 99)
+	player.expectFocused(6)
+	player.finish()
+	player.expectAt(map[gameID]m.Vec2{listID: {Y: 10}})
+}
+
+// The game's Focus in the layout a dialog appears in says what has focus, so nothing is brought
+// into view.
+func TestTheGamesFocusInADialogThatAppearsBringsNothingIntoView(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(declareFocusableRows(tree, 10)...).ID(listID).ScrollY().MaxHeight(100).KeepFocusInside())
+	player := newPlayer(t)
+	trees := update(&player.state, tree)
+	player.settleFocus(player.requestFocus(10), trees...)
+	player.expectFocused(10)
+	player.update(trees...)
+	player.timePassed = time.Second
+	player.update(trees...)
+	update(&player.state, tree)
+
+	expectPosition(t, tree, listID, m.Vec2{}, m.Vec2{Y: 100})
+}
+
+// The press that only shows the focused look brings what has focus into view.
+func TestThePressThatOnlyShowsTheLookBringsFocusIntoView(t *testing.T) {
+	for _, action := range []ui.NavigationAction{ui.NavigationDown, ui.NavigationNext, ui.NavigationPress} {
+		t.Run(fmt.Sprint(action), func(t *testing.T) {
+			player := newWheelPlayer(t, declareFocusableList)
+			player.settleFocus(player.requestFocus(8), player.trees...)
+			player.tapAndFinish(action)
+			player.expectFocused(8)
+			player.expectAt(map[gameID]m.Vec2{listID: {Y: 60}})
+
+			// OK on what shows presses it where it is.
+			player.swipe(5, 5, m.Vec2{Y: -60})
+			player.tapAndFinish(ui.NavigationPress)
+			player.expectAt(map[gameID]m.Vec2{listID: {}})
+		})
 	}
 }

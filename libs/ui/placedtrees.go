@@ -19,6 +19,8 @@ type Target[I comparable] struct {
 	// ID is the target's, absent where an element takes the pointer and neither it nor
 	// any around it has an ID. What follows is then zero.
 	ID m.Maybe[I]
+	// Part is the part of that element the target is.
+	Part Part
 	// IsDisabled is whether the target is disabled: it takes the pointer, and nothing
 	// is reported of it.
 	IsDisabled bool
@@ -84,28 +86,28 @@ func (trees PlacedTrees[I, W, M, D, T]) findHit(window W, point m.Vec2) pointerH
 	return found
 }
 
-// findElement answers the first element with id in the trees that take window's pointer,
+// findElement answers part of the first element with id in the trees that take window's pointer,
 // and its tree, nil where there is none.
 func (trees PlacedTrees[I, W, M, D, T]) findElement(
-	window W, id I,
+	window W, id I, part Part,
 ) (*declaredElement[I, M, D, T], *PlacedTree[I, W, M, D, T]) {
 	for index := range trees {
 		placed := &trees[index]
 		if !placed.takesPointerOf(window) {
 			continue
 		}
-		if found, ok := placed.Tree.elementsByID[id]; ok {
+		if found := placed.Tree.findElement(id, part); found != nil {
 			return found, placed
 		}
 	}
 	return nil, nil
 }
 
-// addInteractionStates puts every element with id, unless it is disabled, in states, beside
+// addInteractionStates puts part of every element with id, unless it is disabled, in states, beside
 // those it is in, and settles anew what is inside it.
-func (trees PlacedTrees[I, W, M, D, T]) addInteractionStates(id I, states VisualStateFlags) {
+func (trees PlacedTrees[I, W, M, D, T]) addInteractionStates(id I, part Part, states VisualStateFlags) {
 	for index := range trees {
-		trees[index].Tree.addInteractionStates(id, states)
+		trees[index].Tree.addInteractionStates(id, part, states)
 	}
 }
 
@@ -114,14 +116,14 @@ func (trees PlacedTrees[I, W, M, D, T]) addInteractionStates(id I, states Visual
 func (trees PlacedTrees[I, W, M, D, T]) addFocusStates(window W, id I, states VisualStateFlags) {
 	for index := range trees {
 		if placed := &trees[index]; placed.takesFocusOf(window) {
-			placed.Tree.addInteractionStates(id, states)
+			placed.Tree.addInteractionStates(id, PartNone, states)
 		}
 	}
 }
 
-// isDisabled is whether there are elements with id in the trees that take window's
-// pointer, and all of them are disabled.
-func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I) bool {
+// isDisabled is whether there are elements with id that have part in the trees that take window's
+// pointer, and that of all of them is disabled.
+func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I, part Part) bool {
 	isFound := false
 	for index := range trees {
 		placed := &trees[index]
@@ -129,7 +131,11 @@ func (trees PlacedTrees[I, W, M, D, T]) isDisabled(window W, id I) bool {
 			continue
 		}
 		for found := placed.Tree.elementsByID[id]; found != nil; found = found.nextSharingID {
-			if !found.isDisabled() {
+			target := found.findPart(part)
+			if target == nil {
+				continue
+			}
+			if !target.isDisabled() {
 				return false
 			}
 			isFound = true

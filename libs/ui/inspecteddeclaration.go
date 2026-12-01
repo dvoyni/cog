@@ -93,6 +93,8 @@ type InspectedDeclaration[I comparable, T any] struct {
 	ScrollX             bool
 	ScrollY             bool
 	DragScroll          bool
+	ScrollbarX          bool
+	ScrollbarY          bool
 	// IsFloating is whether WithFloating hung it on its parent.
 	IsFloating bool
 	Draggable  bool
@@ -179,6 +181,11 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		AdjustableY:     declared.isAdjustableAlong(axisY),
 		KeepFocusInside: declared.keepsFocusInside,
 		FocusFirst:      declared.isFocusedFirst,
+	}
+	if declared.scrollAreaNumber != 0 {
+		scrollbars := &declared.scrollArea().scrollbars
+		declaration.ScrollbarX = scrollbars[axisX].track != nil
+		declaration.ScrollbarY = scrollbars[axisY].track != nil
 	}
 	if neighbors := declared.focusNeighbors; neighbors != nil {
 		declaration.FocusUp = neighbors[NavigationUp]
@@ -279,6 +286,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addFlag("ScrollX", declaration.ScrollX)
 	calls.addFlag("ScrollY", declaration.ScrollY)
 	calls.addFlag("DragScroll", declaration.DragScroll)
+	calls.addFlag("ScrollbarX", declaration.ScrollbarX)
+	calls.addFlag("ScrollbarY", declaration.ScrollbarY)
 	calls.addFlag("WithFloating", declaration.IsFloating)
 	calls.addFlag("Draggable", declaration.Draggable)
 

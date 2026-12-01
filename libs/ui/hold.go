@@ -28,8 +28,18 @@ type hold[I, W comparable] struct {
 	isDraggable bool
 	isDragging  bool
 	toldPoint   m.Vec2
+	// thumbGrab is how far into the thumb of the scrollbar whose part is the target the pointer
+	// is, and thumbPointer where along the bar it was last, both in the units of the screen.
+	thumbGrab    float32
+	thumbPointer float32
 	// cursor is the pointer's shape over the target as it was last laid out.
 	cursor m.Maybe[CursorShape]
+}
+
+// movesThumb is whether the pointer moves a thumb by it, as the left button does held on a part of
+// a scrollbar.
+func (held *hold[I, W]) movesThumb() bool {
+	return held.part != PartNone && held.down.Button == ButtonLeft
 }
 
 // isOfButton is whether it is the pointer's hold of button.

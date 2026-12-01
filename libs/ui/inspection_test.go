@@ -312,7 +312,7 @@ func TestEverySetterIsInspected(t *testing.T) {
 			declared := tree.NewElement()
 			arguments := []reflect.Value{reflect.ValueOf(declared)}
 			for input := 1; input < method.Type.NumIn(); input++ {
-				arguments = append(arguments, makeSetterArgument(method.Type.In(input)))
+				arguments = append(arguments, makeSetterArgument(tree, method.Type.In(input)))
 			}
 			if method.Type.IsVariadic() {
 				method.Func.CallSlice(arguments)
@@ -333,9 +333,12 @@ func TestEverySetterIsInspected(t *testing.T) {
 	}
 }
 
-// makeSetterArgument answers an argument of a type for a setter: a number, one of them
-// for a variadic setter, or the zero value of any other type.
-func makeSetterArgument(argumentType reflect.Type) reflect.Value {
+// makeSetterArgument answers an argument of a type for a setter: a number, an element of tree, one
+// of them for a variadic setter, or the zero value of any other type.
+func makeSetterArgument(tree *tree, argumentType reflect.Type) reflect.Value {
+	if argumentType == reflect.TypeFor[element]() {
+		return reflect.ValueOf(tree.NewElement())
+	}
 	argument := reflect.New(argumentType).Elem()
 	switch argumentType.Kind() {
 	case reflect.Float32:
@@ -345,7 +348,7 @@ func makeSetterArgument(argumentType reflect.Type) reflect.Value {
 	case reflect.Uint8, reflect.Uint32:
 		argument.SetUint(1)
 	case reflect.Slice:
-		argument = reflect.Append(argument, makeSetterArgument(argumentType.Elem()))
+		argument = reflect.Append(argument, makeSetterArgument(tree, argumentType.Elem()))
 	}
 	return argument
 }
