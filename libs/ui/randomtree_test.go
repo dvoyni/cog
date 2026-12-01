@@ -540,6 +540,11 @@ func (random *randomTree) declareField(index int) element {
 	if random.drawChance(3) {
 		field.Selection(pictureVisual{}, pictureParams{})
 	}
+	if random.drawChance(3) {
+		noted.scrolls[alongY] = true
+		noted.mayNotShrink[alongY] = false
+		field.Multiline().SubmitOnEnter()
+	}
 	noted.cursor = m.Some(ui.CursorShapeText)
 	return field
 }

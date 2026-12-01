@@ -49,6 +49,9 @@ const (
 	gateFocusListID gameID = 6
 )
 
+// gateMultilineFieldID is the ID of a multi-line text field the gate declares.
+const gateMultilineFieldID gameID = 306
+
 // gateFieldID is the ID of a text field the gate declares.
 const gateFieldID gameID = 302
 
@@ -116,6 +119,7 @@ func declareGateScreen(tree tree) {
 		ID(gateGlidedListID).ScrollY().Height(20).Right(0).Bottom(40))
 	tree.ScrollIntoView(gateGlidedListID + 1)
 	tree.Add(5, declareGateField(tree).Left(150), declareGateMaskedField(tree).Left(150).Top(60))
+	tree.Add(5, declareGateMultilineField(tree).Left(250))
 	tree.Add(100, tree.Vertical(declarePanel(tree, green, 20, 1e6)).
 		ID(gateDraggedListID).ScrollY().DragScroll().Height(20).Right(0).Bottom(60))
 	tree.Add(100, tree.Overlay(declarePanel(tree, green, 20, 400)).ID(gateBarredListID).ScrollX().ScrollY().
@@ -150,6 +154,14 @@ func declareGateField(tree tree) element {
 		Visual(ui.Color(ui.ColorParams{Color: blue}))
 }
 
+// declareGateMultilineField declares a multi-line text field of more lines than it shows, with a
+// scrollbar.
+func declareGateMultilineField(tree tree) element {
+	return tree.TextField(gateMultilineFieldID, ui.TextParams{Text: sentence}).Multiline().Top(100).Width(120).Height(50).
+		TextStateParams(ui.VisualStateFlagEditing, ui.TextParams{Size: 20}).
+		ScrollbarY(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5))
+}
+
 // declareGateMaskedField declares a text field that hides its text and takes little more.
 func declareGateMaskedField(tree tree) element {
 	return tree.TextField(gateMaskedFieldID, ui.TextParams{Text: "pass wörd"}).Width(60).
@@ -160,7 +172,7 @@ func declareGateMaskedField(tree tree) element {
 // caret and selects, by the keyboard and by the mouse, and a key that moves the caret is mapped to the
 // keyboard gamepad's cancel and bound straight to it, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
-	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID} {
+	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
 	}
 }
@@ -190,6 +202,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 			tree.Add(0,
 				declareGateField(tree),
 				tree.TextField(gateFieldID+1, ui.TextParams{Text: "plain and simple"}).Top(50).Width(60),
+				declareGateMultilineField(tree).Top(150),
 				declareGateMaskedField(tree).Top(100),
 			)
 			tree.StartEditing(id)
@@ -213,6 +226,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	window := h.OpenWindow(windowSize)
 	h.Step()
 	h.Click(id)
+	lineKey := input.KeyUp
 	rect, _ := h.Rect(id)
 	inside := platform.Point{X: rect.X + 20, Y: rect.Y + 5}
 	past := platform.Point{X: rect.Max().X + 40, Y: inside.Y}
@@ -226,6 +240,10 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	}
 	update := func() {
 		tap(shortcutKey, input.KeyA)
+		lineKey = input.KeyUp + input.KeyDown - lineKey
+		for range 5 {
+			tap(lineKey)
+		}
 		tap(input.KeyEnd)
 		tap(wordKey, input.KeyLeft)
 		tap(input.KeyLeftShift, wordKey, input.KeyLeft)

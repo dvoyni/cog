@@ -24,6 +24,11 @@ const (
 	EditingActionMoveWordRight
 	EditingActionMoveLineLeft
 	EditingActionMoveLineRight
+	// EditingActionMoveUp and EditingActionMoveDown move to the line above and to the one below,
+	// to the place nearest across to where the first of several such moves started. From the first
+	// line and from the last they go where Interface.SetLineMoveToTextEnd says.
+	EditingActionMoveUp
+	EditingActionMoveDown
 	// EditingActionMoveToLineStart and EditingActionMoveToLineEnd move to where the line starts
 	// and ends in its reading order, and EditingActionMoveToTextStart and
 	// EditingActionMoveToTextEnd to where the text does.
@@ -43,7 +48,8 @@ const (
 	EditingActionDeleteWordBackward
 	EditingActionDeleteWordForward
 	EditingActionDeleteToLineStart
-	// EditingActionEnter tells InteractionSubmit of the field, which ends editing it.
+	// EditingActionEnter tells InteractionSubmit of the field, which ends editing it, or breaks the
+	// line of one that is Element.Multiline, as Element.SubmitOnEnter says.
 	EditingActionEnter
 	// EditingActionCancel ends editing the field, as NavigationDismiss does.
 	EditingActionCancel

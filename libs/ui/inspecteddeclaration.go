@@ -28,6 +28,8 @@ type InspectedDeclaration[I comparable, T any] struct {
 	TextVisualType  string
 	TextParamsType  string
 	TextStateParams []VisualStateFlags
+	Multiline       bool
+	SubmitOnEnter   bool
 	// Mask, MaxLength and AllowRunes are whether and as what those were set.
 	Mask       m.Maybe[rune]
 	MaxLength  m.Maybe[int]
@@ -206,6 +208,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 	if field := declared.textField; field != nil {
 		declaration.TextVisualType, declaration.TextParamsType = field.text.findTypeNames()
 		declaration.TextStateParams = field.text.findParamsStates()
+		declaration.Multiline = field.text.isMultiline()
+		declaration.SubmitOnEnter = field.submitsOnEnter
 		declaration.Mask = field.mask
 		declaration.MaxLength = field.maxLength
 		declaration.AllowRunes = field.allowsRune != nil
@@ -233,6 +237,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	for _, states := range declaration.TextStateParams {
 		calls.add("TextStateParams", states.describe())
 	}
+	calls.addFlag("Multiline", declaration.Multiline)
+	calls.addFlag("SubmitOnEnter", declaration.SubmitOnEnter)
 	if mask, ok := declaration.Mask.Get(); ok {
 		calls.add("Mask", strconv.QuoteRune(mask))
 	}

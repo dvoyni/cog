@@ -122,6 +122,7 @@ func declareGateScreen(tree *tree) {
 	tree.Add(1005, declareGateWrapping(tree))
 	tree.Add(1005, declareGateScrolling(tree))
 	tree.Add(1005, declareGateFields(tree))
+	tree.Add(1005, declareGateMultilineFields(tree))
 }
 
 // gateFieldID is the ID of the first of the gate's text fields.
@@ -142,6 +143,64 @@ func declareGateFields(tree *tree) element {
 			Visual(pictureVisual{}, pictureParams{width: 8, height: 8}))
 	}
 	return list
+}
+
+// gateMultilineFieldID is the ID of the first of the gate's multi-line text fields.
+const gateMultilineFieldID gameID = 1200
+
+// declareGateMultilineFields declares multi-line text fields, more than the tree makes places for at
+// once, with params for states, something inside them and scrollbars.
+func declareGateMultilineFields(tree *tree) element {
+	list := tree.Vertical()
+	for field := range gameID(gateVisualRowCount) {
+		list.Children(declareMultiline(tree, gateMultilineFieldID+field, "a text\nof more lines than its field shows").
+			SubmitOnEnter().Height(40).
+			TextStateParams(ui.VisualStateFlagEditing, fieldParams{size: 12}).
+			Children(tree.NewElement().Width(5).Height(5).IgnoreHitTest()).
+			ScrollbarY(tree.NewElement().Width(5), tree.NewElement()))
+	}
+	return list
+}
+
+// The caret goes from one end of the text to the other, so the field is scrolled in each update.
+func TestEditingAMultilineFieldAllocatesNothing(t *testing.T) {
+	player := newPlayer(t)
+	tree := newTree()
+	tree.Add(0, declareGateMultilineFields(tree))
+	trees := []placedTree{placeTree(tree)}
+	player.press(ui.ButtonLeft, 5, 5)
+	player.update(trees...)
+	var positions scrollPositions
+	var earlier m.Vec2
+	lastKey := keyTextStart
+	update := func() {
+		player.timePassed = 600 * time.Millisecond
+		player.tapKeys(keyUp, keyDown, keyHome, keyEnd, lastKey)
+		player.tapKeysWithShift(keyUp, keyDown)
+		lastKey = keyTextStart + keyTextEnd - lastKey
+		player.updateAll(trees...)
+		tree.Reset()
+		tree.Add(0, declareGateMultilineFields(tree))
+		player.state.ReadScrollPositions(&positions)
+		tree.SetScrollPositions(&positions)
+		tree.LayOut(screen, measurer{})
+		player.state.SettleTextFields(trees, measurer{})
+		player.state.KeepScrollPositions(&positions)
+		tree.Draw(measurer{}, func(ui.DrawnElement[measurer, material]) (drawer, bool) { return drawer{}, true })
+		position, _, _ := tree.ScrollPosition(gateMultilineFieldID)
+		if position == earlier {
+			t.Fatalf("the field stays at %v", position)
+		}
+		earlier = position
+	}
+	update()
+	update()
+
+	allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
+
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("an update of a multi-line field being edited allocated %v times, want none", allocations)
+	}
 }
 
 func TestEditingAFieldAllocatesNothing(t *testing.T) {

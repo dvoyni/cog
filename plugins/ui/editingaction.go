@@ -29,6 +29,8 @@ var (
 	commonEditingKeys = map[editingKey]engine.EditingAction{
 		{key: input.KeyLeft}:      engine.EditingActionMoveLeft,
 		{key: input.KeyRight}:     engine.EditingActionMoveRight,
+		{key: input.KeyUp}:        engine.EditingActionMoveUp,
+		{key: input.KeyDown}:      engine.EditingActionMoveDown,
 		{key: input.KeyHome}:      engine.EditingActionMoveToLineStart,
 		{key: input.KeyEnd}:       engine.EditingActionMoveToLineEnd,
 		{key: input.KeyBackspace}: engine.EditingActionDeleteBackward,

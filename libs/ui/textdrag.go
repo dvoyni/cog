@@ -6,10 +6,6 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 )
 
-// textDragScrollTime is about how long the line of a field whose text is dragged over takes to be
-// moved as far as the pointer is past the field's side.
-const textDragScrollTime = 200 * time.Millisecond
-
 // textDrag is the left button's press on a text field that is edited, which selects up to where the
 // pointer is moved for as long as the field holds the button.
 type textDrag struct {
@@ -19,23 +15,24 @@ type textDrag struct {
 	clickCount int
 	// hasMoved is whether the pointer was moved since.
 	hasMoved bool
-	// distancePast is how far the pointer last was past a side of the field's content box, to the
-	// right where positive, and reachedX where the drag had then got to, from the left of the content
-	// box with the text not scrolled. Both are in units.
+	// distancePast is how far the pointer last was past what shows of the text along the axis along
+	// which that is moved, to the right or down where positive, and reached where along it the drag
+	// had then got to in the text. Both are in units.
 	distancePast float32
-	reachedX     float32
+	reached      float32
 }
 
-// reach answers where the drag gets to with the pointer at point, timePassed later: from the top left
-// of the field's content box, which is width wide, as point is, but with its text not moved to the left
-// by scroll. While the pointer is past a side the drag goes on by itself from there.
-func (drag *textDrag) reach(point m.Vec2, width, scroll float32, timePassed time.Duration) m.Vec2 {
-	inside := m.Clamp(point.X, 0, width)
-	distancePast := point.X - inside
+// reach answers where the drag gets to along the axis along which the text is moved, of which from start
+// on as much as length shows, with the pointer at place along it in the text, timePassed later. While the
+// pointer is past either end of that the drag goes on by itself from there, as far as it is past it in
+// scrollTime.
+func (drag *textDrag) reach(place, start, length float32, timePassed, scrollTime time.Duration) float32 {
+	inside := m.Clamp(place, start, start+length)
+	distancePast := place - inside
 	if distancePast*drag.distancePast <= 0 {
-		drag.reachedX = inside + scroll
+		drag.reached = inside
 	}
 	drag.distancePast = distancePast
-	drag.reachedX += distancePast * float32(timePassed.Seconds()/textDragScrollTime.Seconds())
-	return m.Vec2{X: drag.reachedX, Y: point.Y}
+	drag.reached += distancePast * float32(timePassed.Seconds()/scrollTime.Seconds())
+	return drag.reached
 }

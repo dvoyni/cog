@@ -13,9 +13,9 @@ Status: being built. Images, nine-slices, colour panels, labels and a game's own
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
 the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
-adjusted by gamepad, dialogs keep it inside, text fields of one line are typed into, limited, hidden,
-driven by the game and submitted, and a drawn frame is inspected. Text fields of several lines are
-[designed](docs/design.md), not yet built.
+adjusted by gamepad, dialogs keep it inside, text fields of one line and of several are typed into,
+limited, hidden, driven by the game and submitted, and a drawn frame is inspected. What else
+the [design](docs/design.md) has is not yet built.
 
 ## Features
 
@@ -69,9 +69,10 @@ driven by the game and submitted, and a drawn frame is inspected. Text fields of
   game's, and tells of each change in the update it is typed in, with a blinking caret, and of
   Enter or OK submitting it. The keyboard moves the caret and selects as the system's own fields
   have it, and the pointer by a press, a drag, Shift and two or three clicks, in text that reads
-  right to left too. Focus a click gave it goes back once its editing ends, and typing neither
-  navigates nor plays on the keyboard gamepad. A field hides a password, is limited in its length and
-  its characters, and is driven by a game's own on-screen keyboard.
+  right to left too. A multi-line field wraps, grows with its lines up to a height and then scrolls,
+  with a scrollbar if it has one. Focus a click gave it goes back once its editing ends, and typing
+  neither navigates nor plays on the keyboard gamepad. A field hides a password, is limited in its
+  length and its characters, and is driven by a game's own on-screen keyboard.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -88,7 +89,8 @@ driven by the game and submitted, and a drawn frame is inspected. Text fields of
   **`Config`** is its part of the kernel's config: `TreeElements`,
   `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
   `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval`,
-  `StickThreshold`, `StickScrollSpeed`, `CaretBlinkTime` and `SteadyCaret`.
+  `StickThreshold`, `StickScrollSpeed`, `CaretBlinkTime`, `SteadyCaret` and
+  `TextDragScrollTime`.
 - **`ReactEvent`** and **`DeclareEvent`** are the two steps of an update a game takes
   part in. A handler schedules its tasks after their `Ready` and joins them into the
   out dependency it returns.
@@ -124,8 +126,9 @@ driven by the game and submitted, and a drawn frame is inspected. Text fields of
 - **`FocusKeys`** is the resource of which keys, buttons and sticks move focus, press, scroll and
   dismiss, read by `Keys`, `MoveStick`, `ScrollStick` and `Gamepad`. **`ElevateFocusKeys`**
   answers its **`WriteFocusKeys`**, with `SetKeys`, `SetMoveStick`, `SetScrollStick` and
-  `SetGamepad`. **`NavigationAction`** is what keys are bound to, and **`Stick`** which stick
-  moves focus or scrolls.
+  `SetGamepad`. **`NavigationAction`** is what keys are bound to, of which a key does while
+  a text field is edited only what `ActsWhileTyping`, and **`Stick`** which stick moves focus or
+  scrolls.
 - **`Inspector[ID]`** is the task parameter through which a frame is inspected:
   `RequestInspection` asks, and while the jobs of **`InspectedEvent`** run,
   `ReadInspection` answers the **`Inspection[ID]`**, of **`InspectedTree[ID]`** and

@@ -67,8 +67,10 @@ type BaselineVisual[M, P any] interface {
 // one, and answers what the field is edited by. Its DefaultSize is the text's, of which the
 // field takes the height, and which is cut to the field where it is larger. Under Element.Mask
 // the params it measures, draws and finds words and lines by have the text as it shows. Of the
-// optional methods a Visual may have, a field asks Baseline alone. Its Draw is given the content box
-// moved by how far the text is scrolled.
+// optional methods a Visual may have, a field asks Baseline, and one that is Element.Multiline, whose
+// text wraps at the width told, HeightForWidth in place of DefaultSize. Its Draw is given the content
+// box moved by how far the text is scrolled. The content box of one that is Multiline is as high as
+// HeightForWidth answered wherever a method is told of it, and lies at the top of the field's.
 //
 // A place in the text is told in bytes of it, and a character is one as the player sees it,
 // a letter with its accents being one. A rectangle is in the screen's units, from the top
@@ -76,9 +78,10 @@ type BaselineVisual[M, P any] interface {
 // says.
 type TextFieldVisual[M, D, T, P any] interface {
 	Visual[M, D, T, P]
-	// Text answers the text of params, and ReplaceText params with text in place of it.
+	// Text answers the text of params, and ReplaceText params with text in place of it, which with
+	// isMultiline is that of an Element.Multiline field.
 	Text(params P) string
-	ReplaceText(params P, text string) P
+	ReplaceText(params P, text string, isMultiline bool) P
 	// FindNextCharacter answers where the first character after offset starts in the text
 	// of params, the text's length where there is none, and FindPreviousCharacter where the
 	// last before offset does, zero where there is none. offset may lie inside a character,
@@ -96,9 +99,10 @@ type TextFieldVisual[M, D, T, P any] interface {
 	FindNextWordStart(measurer M, params P, offset int) int
 	FindNextWordEnd(measurer M, params P, offset int) int
 	FindPreviousWordStart(measurer M, params P, offset int) int
-	// FindLine answers where the line of the character at offset starts and ends, its line break
-	// left out, as the text of params lies in a content box of size, and whether the paragraph it
-	// is of reads right to left.
+	// FindLine answers where the line of the character at offset starts and ends, its line break, or
+	// the space it wraps at, left out, as the text of params lies in a content box of size, and
+	// whether the paragraph it is of reads right to left. A line that wraps with no space ends where
+	// the next one starts.
 	FindLine(measurer M, params P, size m.Vec2, offset int) (from, to int, isRightToLeft bool)
 	// FindPlaceAt answers where a press at point of a content box of size puts the caret in the text
 	// of params: the place nearest across on the line that point is on, or is nearest, and the

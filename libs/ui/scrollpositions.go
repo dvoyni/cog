@@ -5,13 +5,15 @@ import "time"
 // ScrollPositions are where the scroll areas of an interface are scrolled to, and are gliding
 // to, by their IDs, while trees are laid out by them. A caller has them read what an Interface keeps, gives them
 // to every tree before it lays any out, settles what is left of the trees' requests once all
-// are, and has the Interface keep what changed, which nothing of it does till then:
+// are and have the Interface's SettleTextFields move what is edited, and has the Interface keep what
+// changed, which nothing of it does till then:
 //
 //	state.ReadScrollPositions(&positions)
 //	tree.SetScrollPositions(&positions)
 //	tree.LayOut(screen, measurer)
 //	// Place the tree laid out in its window.
 //	trees.SettleScrollPositions(&positions)
+//	state.SettleTextFields(trees, measurer)
 //	state.KeepScrollPositions(&positions)
 //
 // The zero ScrollPositions has every area at its start. Used again, it allocates nothing once it

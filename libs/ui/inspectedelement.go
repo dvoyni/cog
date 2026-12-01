@@ -67,7 +67,8 @@ type InspectedEdit struct {
 	SelectionFrom  int
 	SelectionTo    int
 	SelectionBoxes []m.Rect
-	// Scroll is how far the text is moved to the left, to show the caret.
+	// Scroll is how far the text is moved to the left, to show the caret. One that is Multiline is
+	// moved up as its ScrollArea says.
 	Scroll float32
 }
 

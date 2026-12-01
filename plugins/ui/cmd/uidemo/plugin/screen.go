@@ -32,6 +32,7 @@ type demoState struct {
 	dialogs       dialogsState
 	textFields    textFieldsState
 	passwords     passwordsState
+	multiline     multilineState
 	settings      settingsState
 	scrollbars    scrollbarsState
 	// timePassed is the time from the update before to this one.
@@ -78,6 +79,9 @@ var screens = []screen{
 	}},
 	{name: "passwords", declare: declarePasswords, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.passwords.react(interactions)
+	}},
+	{name: "multiline", declare: declareMultiline, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.multiline.react(interactions)
 	}},
 	{name: "settings", declare: declareSettings, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.settings.react(interactions, state.timePassed)

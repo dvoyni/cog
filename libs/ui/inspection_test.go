@@ -299,7 +299,9 @@ var settersWithoutACall = map[string]string{
 }
 
 // textFieldSetters are the setters of text fields alone.
-var textFieldSetters = map[string]bool{"CaretWidth": true, "Mask": true, "MaxLength": true, "AllowRunes": true}
+var textFieldSetters = map[string]bool{
+	"CaretWidth": true, "Multiline": true, "SubmitOnEnter": true, "Mask": true, "MaxLength": true, "AllowRunes": true,
+}
 
 // Every setter there is, called by reflection so that a new one joins the test by
 // itself, is written down: each as its call, but for settersWithoutACall.

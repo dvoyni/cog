@@ -18,6 +18,10 @@ type textFieldEdit[I, W comparable] struct {
 	isCaretAtEnd bool
 	// scroll is how far the text was moved to the left as it was last laid out, in units.
 	scroll float32
+	// shownCaret is where the caret was shown as the field was last laid out, and isCaretMoved
+	// whether the player moved it, or typed at it, in this update.
+	shownCaret   int
+	isCaretMoved bool
 	// drag is the left button's press on the field.
 	drag textDrag
 	// activeTime is when the caret was last made to show, as the Interface counts time.
@@ -45,6 +49,16 @@ func (edit *textFieldEdit[I, W]) follow[M, D, T any](trees PlacedTrees[I, W, M, 
 	}
 	edit.followedElement = makeFollowedElement(placed, declared)
 	edit.text = declared.textField.text.findText()
-	edit.scroll = declared.textField.edit.Or(InspectedEdit{}).Scroll
+	shown := declared.textField.edit.Or(InspectedEdit{})
+	edit.scroll = shown.Scroll
+	edit.shownCaret = shown.CaretOffset
+	edit.isCaretMoved = false
 	return true
+}
+
+// showCaret has the caret show, and in view, as the player moves it at time, as the Interface
+// counts that.
+func (edit *textFieldEdit[I, W]) showCaret(time time.Duration) {
+	edit.activeTime = time
+	edit.isCaretMoved = true
 }

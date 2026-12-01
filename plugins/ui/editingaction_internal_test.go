@@ -42,8 +42,8 @@ func TestAKeyDoesInAFieldWhatItsSystemHasItDo(t *testing.T) {
 		{input.KeyEscape, 0, engine.EditingActionCancel, engine.EditingActionCancel},
 		{input.KeyEnter, 0, engine.EditingActionEnter, engine.EditingActionEnter},
 		{input.KeyNumpadEnter, control, engine.EditingActionEnter, engine.EditingActionEnter},
-		{input.KeyUp, 0, none, none},
-		{input.KeyDown, 0, none, none},
+		{input.KeyUp, 0, engine.EditingActionMoveUp, engine.EditingActionMoveUp},
+		{input.KeyDown, 0, engine.EditingActionMoveDown, engine.EditingActionMoveDown},
 		{input.KeyA, 0, none, none},
 		{input.KeySpace, 0, none, none},
 
