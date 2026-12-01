@@ -1,6 +1,7 @@
 package canvas
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -290,10 +291,10 @@ func TestAPointAtAClustersPositionAnswersItInRightToLeftAndMixedText(t *testing.
 	}
 }
 
-func TestAPressOnALineWrappedAtASpaceStaysOnItWhereverTheSpaceIsDrawn(t *testing.T) {
+func TestAPressOnALineWrappedAtASpaceAmongTheOppositeDirectionStaysOnIt(t *testing.T) {
 	// "ab ", two Arabic letters spaced, wrapped before the second: the space
-	// the line wraps at is drawn among the Arabic, left of the first letter,
-	// not at the line's end.
+	// the line wraps at reads with the Arabic, and is drawn at the line's end
+	// all the same.
 	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
 	arabic := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansarabic.ttf"}})
 	layout := library.Layout(Text{String: "ab ب ب", Font: arabic, Size: 10, WrapWidth: 30})
@@ -431,6 +432,8 @@ func TestASpaceALineEndsInTakesItsAdvancePastTheLinesWidth(t *testing.T) {
 		"a space ending a line":   {text: Text{String: "ab \n", Size: 10}, end: 0},
 		"a space alone":           {text: Text{String: " ", Size: 10}, end: 6},
 		"a space aligned past":    {text: Text{String: "ab ", Size: 10, WrapWidth: 100, Align: TextAlignEnd}, end: 106},
+		"several spaces":          {text: Text{String: "ab   ", Size: 10}, end: 30},
+		"several spaces, tracked": {text: Text{String: "ab   ", Size: 10, Tracking: 0.1}, end: 34},
 	} {
 		layout := library.Layout(want.text)
 		expectNear(t, label+": the text's end", layout.ClusterPosition(layout.ClusterCount()).X, want.end)
@@ -445,6 +448,51 @@ func TestASpaceALineEndsInTakesItsAdvancePastTheLinesWidth(t *testing.T) {
 		t.Errorf("right-to-left text ending in a space ends at %v, want left of its box", spaced.ClusterPosition(2).X)
 	}
 	expectNear(t, "the space starts at the left of the letter", spaced.ClusterPosition(1).X, spaced.LineWidth(0)-alone.LineWidth(0))
+}
+
+func TestACaretStandsPastEachOfTheSpacesALineWrapsAt(t *testing.T) {
+	// The line's width leaves its spaces out, and a press past it still finds
+	// each of them, the last taken as the line's end.
+	library, writer, _ := makeLibraryOverFiles(t, &Config{}, os.DirFS("testdata/fonts"))
+	arabic := writer.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: "notosansarabic.ttf"}})
+	for label, text := range map[string]Text{
+		"left to right":         {String: "ab   cd", Size: 10, WrapWidth: 26},
+		"tracked right to left": {String: "مر   مر", Font: arabic, Size: 10, WrapWidth: 26, Tracking: 0.4},
+		"tracked":               {String: "ab   cd", Size: 10, WrapWidth: 35, Tracking: 0.4},
+		"right to left":         {String: "مر   مر", Font: arabic, Size: 10, WrapWidth: 20},
+		"after Arabic":          {String: "مر   ab", Font: arabic, Size: 10, WrapWidth: 20},
+		"Latin, right to left":  {String: "بab   cd", Font: arabic, Size: 10, WrapWidth: 32},
+		"Arabic, left to right": {String: "aمر   ب", Font: arabic, Size: 10, WrapWidth: 28},
+	} {
+		layout := library.Layout(text)
+		space := slices.Index(layout.clusterByteStarts, strings.IndexByte(text.String, ' '))
+		if layout.LineCount() != 2 || layout.ClusterLine(space+3) != 1 {
+			t.Errorf("%s: %d lines, the word after the spaces on line %d, want 2 and 1", label, layout.LineCount(), layout.ClusterLine(space+3))
+			continue
+		}
+		rightToLeft := layout.IsLineRightToLeft(0)
+		// The space after a letter has half the tracking of the letter before it.
+		wantPast := text.Tracking / 2 * text.Size
+		for cluster := space; cluster < space+3; cluster++ {
+			position := layout.ClusterPosition(cluster)
+			past := position.X - layout.LineWidth(0)
+			// Text of the opposite direction may start where the first space
+			// does, so the press is just inside the space.
+			inside := position.Add(m.Vec2{X: 0.5})
+			if rightToLeft {
+				past = layout.Size().X - layout.LineWidth(0) - position.X
+				inside = position.Sub(m.Vec2{X: 0.5})
+			}
+			expectNear(t, fmt.Sprintf("%s: how far past the line's width space %d starts", label, cluster-space), past, wantPast)
+			wantPast += layout.layout.Clusters[cluster].Bounds.Width
+			if pressed := layout.ClusterAt(inside); pressed != cluster {
+				t.Errorf("%s: a press just inside space %d answers cluster %d, want %d", label, cluster-space, pressed, cluster)
+			}
+			if under := layout.SelectionRects(cluster, cluster+1, nil); len(under) != 1 || under[0].Y != 0 {
+				t.Errorf("%s: space %d is selected by %v, want a rectangle of the first line", label, cluster-space, under)
+			}
+		}
+	}
 }
 
 func TestASelectionIsOneRectForEachStretchOfALineItsClustersCover(t *testing.T) {

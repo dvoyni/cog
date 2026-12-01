@@ -85,9 +85,9 @@ func (l TextLayout) IsLineRightToLeft(line int) bool {
 // left-to-right text, its right edge in right-to-left text. One past the
 // last cluster answers where the text ends; a hard break's cluster, such as
 // a newline's, is where its line ends. A ligature's width is shared evenly
-// by the clusters it draws. A space a line ends in, which LineWidth leaves
-// out, still takes its advance, past that width, so the text ends after it
-// and a caret moves as the space is typed.
+// by the clusters it draws. The spaces a line ends in, which LineWidth leaves
+// out, still take their advances, past that width, so the text ends after them
+// and a caret moves as each is typed.
 func (l TextLayout) ClusterPosition(cluster int) m.Vec2 { return l.layout.ClusterPositions[cluster] }
 
 // ClusterCount answers how many grapheme clusters the run's text has, what a

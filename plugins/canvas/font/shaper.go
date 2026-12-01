@@ -96,7 +96,7 @@ type Layout struct {
 	NarrowestWidth float32
 	// ClusterPositions are each on its line's baseline: a cluster's left
 	// edge in left-to-right text and its right edge in right-to-left text,
-	// a hard break's where its line ends, past the line's width by the space
+	// a hard break's where its line ends, past the line's width by the spaces
 	// it ends in. A ligature's width is shared evenly by the clusters it
 	// draws.
 	ClusterPositions []m.Vec2
@@ -193,37 +193,39 @@ type Shaper struct {
 	faces map[*gotext.Font]fontFace
 	// The run being laid out: its input, the line height and baseline of
 	// the font measuring its language, its em in world units over its
-	// shaping em, the width its lines wrap at and its tracking, both in
-	// shaping units, and its language as the shaper takes it, with the
-	// layout so far.
-	input      Input
-	lineHeight float32
-	scale      float32
-	maxWidth   fixed.Int26_6
-	tracking   fixed.Int26_6
-	language   language.Language
-	layout     Layout
+	// shaping em, the width its lines wrap at and half its tracking, which
+	// spaces each side of a letter, both in shaping units, and its language as
+	// the shaper takes it, with the layout so far.
+	input        Input
+	lineHeight   float32
+	scale        float32
+	maxWidth     fixed.Int26_6
+	halfTracking fixed.Int26_6
+	language     language.Language
+	layout       Layout
 	// runes are the run's runes, each object's objectCharacter; breakRunes
 	// the same, each object's objectBreakCharacter, which the segmenter and
 	// the line wrapper read; runeObjects the index in the input's Objects of
 	// the object each rune is, -1 for none; outputs a paragraph's runs
-	// shaped, and oneLineOutputs a copy of them, tried on one line; and
-	// graphemeStarts the rune each of the runes' grapheme clusters starts at.
+	// shaped; and graphemeStarts the rune each of the runes' grapheme clusters
+	// starts at.
 	runes          []rune
 	breakRunes     []rune
 	runeObjects    []int
 	outputs        []shaping.Output
-	oneLineOutputs []shaping.Output
 	graphemeStarts []int
 	// pieceEnds are the rune each piece of the paragraph being laid out ends
 	// before, from one of Unicode's line breaks to the next, and
 	// glyphClusters the paragraph's glyph clusters, by the rune each starts
-	// at, which measure its pieces.
+	// at, which measure its pieces and its lines.
 	pieceEnds     []int
 	glyphClusters []glyphCluster
 	// runOfVisualIndex is a line's runs in their visual order, left to
-	// right, by their index in the line.
+	// right, by their index in the line, and lineClusters its glyph clusters
+	// in theirs, trailingClusters those of its trailing spaces.
 	runOfVisualIndex []int
+	lineClusters     []lineCluster
+	trailingClusters []lineCluster
 	// nextRuneToResolve is the index of the rune after the last one
 	// ResolveFace found the font of: go-text's segmenter asks of the runes
 	// in their order, so the next it asks of is there or after.
@@ -274,7 +276,7 @@ func (s *Shaper) LayOut(input Input) Layout {
 			s.maxWidth++
 		}
 	}
-	s.tracking = fixed.Int26_6(input.Tracking * shapingEm * 64)
+	s.halfTracking = fixed.Int26_6(input.Tracking*shapingEm*64) / 2
 	s.language = language.NewLanguage(input.Language)
 	s.layout = Layout{Baseline: (s.lineHeight-metrics.Ascent-metrics.Descent)/2 + metrics.Ascent, Glyphs: make([]Glyph, 0, len(input.Runes))}
 	s.runes = append(s.runes[:0], input.Runes...)
@@ -480,29 +482,32 @@ func (s *Shaper) layOutContent(start, end int) {
 			pieceStart = piece.RunEnd
 		}
 	}
-	// Measured before AddSpacing, which would space a piece's ends too.
-	widestPieceWidth := s.measureWidestPiece(start, end)
+	s.findGlyphClusters(end - start)
+	widestPieceWidth := s.measureWidestPiece(start)
 	s.layout.NarrowestWidth = max(s.layout.NarrowestWidth, float32(widestPieceWidth)*s.scale)
-	if s.tracking != 0 {
-		shaping.AddSpacing(s.outputs, runes, 0, s.tracking)
-	}
-	config := shaping.WrapConfig{Direction: direction}
+	s.spaceLetters()
+	// placeLine leaves a line's trailing spaces out of its width.
+	config := shaping.WrapConfig{Direction: direction, DisableTrailingWhitespaceTrim: true}
 	// No piece is wider than the width, so the wrapper is told never to break
 	// within one: it counts against the width what is no part of a word, such
-	// as every trailing space but the last or half a letter spacing, and
-	// would split a word that fits.
+	// as every trailing space but the last, and would split a word that fits.
 	if widestPieceWidth <= s.maxWidth {
 		config.BreakPolicy = shaping.Never
 	}
-	if s.maxWidth < math.MaxInt32 && s.tryPlaceOnOneLine(config, start, end) {
-		return
+	// A paragraph that fits is not wrapped, since the wrapper counts against
+	// the width what its line leaves out, such as a trailing space. Any other
+	// is wrapped with room for the spacing at a line's ends, which no line
+	// keeps.
+	maxWidth := fixed.Int26_6(math.MaxInt32)
+	if s.maxWidth < math.MaxInt32 && s.measureLine(0, end-start) > s.maxWidth {
+		maxWidth = s.maxWidth + 2*s.halfTracking
 	}
 	s.wrapper.Prepare(config, s.breakRunes[start:end], shaping.NewSliceIterator(s.outputs))
 	for done := false; !done; {
 		var line shaping.WrappedLine
-		line, done = s.wrapper.WrapNextLineF(s.maxWidth)
+		line, done = s.wrapper.WrapNextLineF(maxWidth)
 		if line.Line != nil {
-			s.placeLine(line, start, direction)
+			s.placeLine(line.Line, start, direction)
 			s.lineRightToLeft = append(s.lineRightToLeft, direction == di.DirectionRTL)
 			// The next line starts at the paragraph's rune NextLine.
 			if next := start + line.NextLine; !done && !unicode.IsSpace(s.runes[next-1]) {
@@ -513,12 +518,10 @@ func (s *Shaper) layOutContent(start, end int) {
 	}
 }
 
-// measureWidestPiece answers the width, in shaping units, of the widest
-// piece of the paragraph of the run's runes from start to end, shaped and its
-// letters not yet spaced: each measured as a line of its own, its trailing
-// spaces left out and its letters spaced between them.
-func (s *Shaper) measureWidestPiece(start, end int) fixed.Int26_6 {
-	s.glyphClusters = slices.Grow(s.glyphClusters[:0], end-start)[:end-start]
+// findGlyphClusters finds the glyph clusters of the paragraph being laid out,
+// of runeCount runes, shaped and its letters not yet spaced.
+func (s *Shaper) findGlyphClusters(runeCount int) {
+	s.glyphClusters = slices.Grow(s.glyphClusters[:0], runeCount)[:runeCount]
 	clear(s.glyphClusters)
 	for _, output := range s.outputs {
 		for _, glyph := range output.Glyphs {
@@ -529,8 +532,12 @@ func (s *Shaper) measureWidestPiece(start, end int) fixed.Int26_6 {
 			cluster.inked = cluster.inked || glyph.Width != 0
 		}
 	}
-	// Half a letter spacing from each of two letters, as go-text halves it.
-	spacing := s.tracking / 2 * 2
+}
+
+// measureWidestPiece answers the width, in shaping units, of the widest
+// piece of the paragraph being laid out, whose runes start at the run's rune
+// start: each measured as a line of its own.
+func (s *Shaper) measureWidestPiece(start int) fixed.Int26_6 {
 	var widestWidth fixed.Int26_6
 	pieceStart := 0
 	for _, runEnd := range s.pieceEnds {
@@ -539,72 +546,61 @@ func (s *Shaper) measureWidestPiece(start, end int) fixed.Int26_6 {
 		if pieceEnd < len(s.glyphClusters) && !s.glyphClusters[pieceEnd].startsHere {
 			continue
 		}
-		var advance, width fixed.Int26_6
-		for index := pieceStart; index < pieceEnd; index++ {
-			cluster := s.glyphClusters[index]
-			if !cluster.startsHere {
-				continue
-			}
-			if index > pieceStart {
-				advance += spacing
-			}
-			advance += cluster.advance
-			if cluster.inked {
-				width = advance
-			}
-		}
-		widestWidth = max(widestWidth, width)
+		widestWidth = max(widestWidth, s.measureLine(pieceStart, pieceEnd))
 		pieceStart = pieceEnd
 	}
 	return widestWidth
 }
 
-// tryPlaceOnOneLine places the paragraph of the run's runes from start to
-// end, shaped, on one line when the line it makes without wrapping is no
-// wider than the wrap width, and answers whether it did. go-text's wrapper
-// counts against a width what its finished line leaves out, such as half a
-// letter spacing in right-to-left text, or a space where directions mix, so
-// it would break a paragraph that fits.
-func (s *Shaper) tryPlaceOnOneLine(config shaping.WrapConfig, start, end int) bool {
-	// A finished line is its glyphs' advances less, at most, one blank glyph's,
-	// and half a letter spacing from each glyph a line could start at, which
-	// go-text takes at each place it could break right-to-left text: a
-	// paragraph wider than that is not tried.
-	var advances, widestBlank fixed.Int26_6
-	for _, output := range s.outputs {
-		for _, glyph := range output.Glyphs {
-			advances += glyph.Advance - max(s.tracking/2, 0)
-			if glyph.Width == 0 {
-				widestBlank = max(widestBlank, glyph.Advance)
-			}
-		}
-	}
-	if advances-widestBlank > s.maxWidth {
-		return false
-	}
-	// The wrapper trims advances in the glyphs it is given, so it is given
-	// copies: a paragraph that does not fit is wrapped as shaped.
-	s.oneLineOutputs = append(s.oneLineOutputs[:0], s.outputs...)
-	for index := range s.oneLineOutputs {
-		s.oneLineOutputs[index].Glyphs = slices.Clone(s.oneLineOutputs[index].Glyphs)
-	}
-	s.wrapper.Prepare(config, s.breakRunes[start:end], shaping.NewSliceIterator(s.oneLineOutputs))
-	line, done := s.wrapper.WrapNextLineF(math.MaxInt32)
-	if !done || line.Line == nil {
-		return false
-	}
+// measureLine answers the width, in shaping units, of a line of the runes from
+// start to end of the paragraph being laid out, its trailing spaces left out
+// and its letters spaced between them alone.
+func (s *Shaper) measureLine(start, end int) fixed.Int26_6 {
+	end = s.findTrailingStart(start, end)
 	var width fixed.Int26_6
-	for _, run := range line.Line {
-		for _, glyph := range run.Glyphs {
-			width += glyph.Advance
+	for index := start; index < end; index++ {
+		cluster := s.glyphClusters[index]
+		if !cluster.startsHere {
+			continue
 		}
+		if index > start {
+			width += 2 * s.halfTracking
+		}
+		width += cluster.advance
 	}
-	if width > s.maxWidth {
-		return false
+	return width
+}
+
+// findTrailingStart answers the rune the trailing spaces start at of a line of
+// the runes from start to end of the paragraph being laid out, end for none.
+func (s *Shaper) findTrailingStart(start, end int) int {
+	for end > start && !s.glyphClusters[end-1].inked {
+		end--
 	}
-	s.placeLine(line, start, config.Direction)
-	s.lineRightToLeft = append(s.lineRightToLeft, config.Direction == di.DirectionRTL)
-	return true
+	return end
+}
+
+// spaceLetters spaces the letters of the paragraph being laid out, shaped,
+// half the tracking on each side of every glyph cluster, the paragraph's first
+// and last among them. placeLine takes the spacing of each line's ends back.
+// go-text's AddSpacing leaves out the paragraph's ends alone, and of letters
+// spaced by it, or by AddLetterSpacing, its wrapper takes the spacing of a
+// line's start from the wrong one of a right-to-left line.
+func (s *Shaper) spaceLetters() {
+	if s.halfTracking == 0 {
+		return
+	}
+	for index := range s.outputs {
+		output := &s.outputs[index]
+		for glyph := 0; glyph < len(output.Glyphs); {
+			glyphEnd := glyph + max(output.Glyphs[glyph].GlyphCount, 1)
+			output.Glyphs[glyph].XOffset += s.halfTracking
+			output.Glyphs[glyph].Advance += s.halfTracking
+			output.Glyphs[glyphEnd-1].Advance += s.halfTracking
+			glyph = glyphEnd
+		}
+		output.RecomputeAdvance()
+	}
 }
 
 // sizeObjects gives each glyph of output, shaped of a paragraph whose runes
@@ -641,52 +637,75 @@ func (s *Shaper) sizeObjects(output *shaping.Output, start int) {
 	}
 }
 
-// placeLine places wrapped, the next line of the paragraph running in
-// direction whose runes start at the run's rune start, its runs left to right
-// in their visual order, with each of its glyphs, and measures it. The
-// wrapper takes the advance of the space ending a line from its glyph, the
-// rightmost, or the leftmost of a right-to-left paragraph: it is given back,
-// so the line's text ends after the space, which hangs past the line's width.
-func (s *Shaper) placeLine(wrapped shaping.WrappedLine, start int, direction di.Direction) {
-	line := wrapped.Line
+// placeLine places line, the next of the paragraph running in direction whose
+// runes start at the run's rune start, its glyph clusters left to right in
+// their visual order, and measures it. Its trailing spaces end it in the
+// paragraph's direction, past its width, whichever way the text before them
+// reads (UAX #9's rule L1), so the line's text ends after them.
+func (s *Shaper) placeLine(line shaping.Line, start int, direction di.Direction) {
 	s.runOfVisualIndex = slices.Grow(s.runOfVisualIndex[:0], len(line))[:len(line)]
 	for index, run := range line {
 		s.runOfVisualIndex[run.VisualIndex] = index
 	}
-	trimmed := wrapped.TrimmedTrailingWhitespace
+	lastRunes := line[len(line)-1].Runes
+	lineStart := line[0].Runes.Offset
+	lineEnd := lastRunes.Offset + lastRunes.Count
+	trailingStart := s.findTrailingStart(lineStart, lineEnd)
 	rightToLeftParagraph := direction == di.DirectionRTL
-	var x fixed.Int26_6
-	if trimmed != 0 {
-		if rightToLeftParagraph {
-			line[s.runOfVisualIndex[0]].Glyphs[0].Advance += trimmed
-			x = -trimmed
-		} else {
-			glyphs := line[s.runOfVisualIndex[len(line)-1]].Glyphs
-			glyphs[len(glyphs)-1].Advance += trimmed
-		}
-	}
+	s.lineClusters = s.lineClusters[:0]
+	s.trailingClusters = s.trailingClusters[:0]
+	var advance fixed.Int26_6
 	for _, runIndex := range s.runOfVisualIndex {
 		run := line[runIndex]
-		rightToLeft := run.Direction.Progression() == di.TowardTopLeft
 		runFont := s.faces[run.Face.Font].font
+		rightToLeft := run.Direction.Progression() == di.TowardTopLeft
 		for glyph := 0; glyph < len(run.Glyphs); {
-			cluster := run.Glyphs[glyph]
-			glyphCount := max(cluster.GlyphCount, 1)
-			var advance fixed.Int26_6
-			for _, clusterGlyph := range run.Glyphs[glyph : glyph+glyphCount] {
-				s.placeGlyph(runFont, clusterGlyph, x+advance, start+clusterGlyph.ClusterIndex)
-				advance += clusterGlyph.Advance
+			glyphEnd := glyph + max(run.Glyphs[glyph].GlyphCount, 1)
+			cluster := lineCluster{font: runFont, glyphs: run.Glyphs[glyph:glyphEnd], rightToLeft: rightToLeft}
+			if run.Glyphs[glyph].ClusterIndex < trailingStart {
+				s.lineClusters = append(s.lineClusters, cluster)
+			} else {
+				cluster.rightToLeft = rightToLeftParagraph
+				s.trailingClusters = append(s.trailingClusters, cluster)
 			}
-			s.placeClusters(cluster, start, x, advance, rightToLeft)
-			x += advance
-			glyph += glyphCount
+			glyph = glyphEnd
 		}
+		advance += run.Advance
 	}
-	width := x - trimmed
-	endX := x
+	slices.SortFunc(s.trailingClusters, func(left, right lineCluster) int {
+		return cmp.Compare(left.glyphs[0].ClusterIndex, right.glyphs[0].ClusterIndex)
+	})
 	if rightToLeftParagraph {
-		width = x
-		endX = -trimmed
+		slices.Reverse(s.trailingClusters)
+		s.lineClusters = slices.Insert(s.lineClusters, 0, s.trailingClusters...)
+	} else {
+		s.lineClusters = append(s.lineClusters, s.trailingClusters...)
+	}
+	// No letter is spaced at the line's ends. Runes shaped to no glyph have no
+	// cluster.
+	if len(s.lineClusters) > 0 {
+		firstGlyph := &s.lineClusters[0].glyphs[0]
+		firstGlyph.XOffset -= s.halfTracking
+		firstGlyph.Advance -= s.halfTracking
+		lastGlyphs := s.lineClusters[len(s.lineClusters)-1].glyphs
+		lastGlyphs[len(lastGlyphs)-1].Advance -= s.halfTracking
+		advance -= 2 * s.halfTracking
+	}
+	width := s.measureLine(lineStart, lineEnd)
+	var x fixed.Int26_6
+	endX := advance
+	if rightToLeftParagraph {
+		x = width - advance
+		endX = x
+	}
+	for _, cluster := range s.lineClusters {
+		var clusterAdvance fixed.Int26_6
+		for _, glyph := range cluster.glyphs {
+			s.placeGlyph(cluster.font, glyph, x+clusterAdvance, start+glyph.ClusterIndex)
+			clusterAdvance += glyph.Advance
+		}
+		s.placeClusters(cluster.glyphs[0], start, x, clusterAdvance, cluster.rightToLeft)
+		x += clusterAdvance
 	}
 	s.layout.LineWidths = append(s.layout.LineWidths, float32(width)*s.scale)
 	s.lineEndX = float32(endX) * s.scale
@@ -901,6 +920,14 @@ type fontFace struct {
 type glyphCluster struct {
 	startsHere, inked bool
 	advance           fixed.Int26_6
+}
+
+// lineCluster is a glyph cluster of the line being placed: its glyphs, of font,
+// and whether it reads right to left.
+type lineCluster struct {
+	glyphs      []shaping.Glyph
+	font        *Loaded
+	rightToLeft bool
 }
 
 // isConnector answers whether character is one of Unicode's connectors, such

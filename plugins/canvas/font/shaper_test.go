@@ -2,8 +2,10 @@ package font_test
 
 import (
 	"math"
+	"math/rand/v2"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -65,12 +67,106 @@ func TestARunWrappedAtItsOwnWidthKeepsItsLines(t *testing.T) {
 		// go-text takes half a letter spacing from a right-to-left line at
 		// each place it could break.
 		{label: "a tracked right-to-left line of many words", font: "notosansarabic.ttf", text: "بالعالم نص نص 123 مرحبا بالعالم ", em: 16, tracking: 0.1},
+		{label: "a line ending in several spaces", text: "hello world   ", em: 16},
+		{label: "a tracked line ending in several spaces", text: "hello world   ", em: 16, tracking: 0.1},
 	} {
 		input := font.Input{Set: loadDefaultFont(t, run.font), Runes: []rune(run.text), Em: run.em, Tracking: run.tracking}
 		unwrapped := shaper.LayOut(input)
 		input.WrapWidth = unwrapped.Size.X
 		wrapped := shaper.LayOut(input)
 		expectWidths(t, run.label, wrapped.LineWidths, unwrapped.LineWidths...)
+	}
+}
+
+func TestALinesWidthLeavesOutEveryTrailingSpace(t *testing.T) {
+	var shaper font.Shaper
+	for _, run := range []struct {
+		label, font, text string
+		wrapWidth         float32
+		tracking          float32
+		// lines are the words each line is as wide as alone.
+		lines []string
+	}{
+		{label: "a line broken after several spaces", text: "abc   defgh", wrapWidth: 40, lines: []string{"abc", "defgh"}},
+		{label: "a line broken after several spaces, tracked", text: "abc   defgh", wrapWidth: 40, tracking: 0.1, lines: []string{"abc", "defgh"}},
+		{label: "text ending in several spaces", text: "abc   ", lines: []string{"abc"}},
+		{label: "a hard break after several spaces", text: "abc   \nde  ", lines: []string{"abc", "de"}},
+		{label: "spaces alone", text: "   ", lines: []string{""}},
+		{label: "spaces starting a line", text: "  abc  ", lines: []string{"  abc"}},
+		{label: "right-to-left lines", font: "notosansarabic.ttf", text: "مرحبا   مرحبا  ", wrapWidth: 35, lines: []string{"مرحبا", "مرحبا"}},
+		{label: "right-to-left spaces alone", font: "notosansarabic.ttf", text: "مر\n\u200f   ", lines: []string{"مر", ""}},
+		// The spaces the line breaks after are among the Arabic, which reads
+		// against the paragraph, so they were drawn before its last word.
+		{label: "a line broken in text of the opposite direction", font: "notosansarabic.ttf", text: "ab ب   ب", wrapWidth: 35, lines: []string{"ab ب", "ب"}},
+		{label: "a right-to-left line broken in left-to-right text", font: "notosansarabic.ttf", text: "ب ab   cd", wrapWidth: 35, lines: []string{"ب ab", "cd"}},
+	} {
+		input := font.Input{Set: loadDefaultFont(t, run.font), Runes: []rune(run.text), Em: 10, WrapWidth: run.wrapWidth, Tracking: run.tracking}
+		widths := measureAlone(&shaper, input, run.lines)
+		expectWidths(t, run.label, shaper.LayOut(input).LineWidths, widths...)
+	}
+	// What aligns a line is its width, its spaces left out.
+	for align, offset := range map[font.Align]float32{font.AlignCenter: 11, font.AlignEnd: 22} {
+		layout := shaper.LayOut(font.Input{Set: loadDefaultFont(t, ""), Runes: []rune("abc   defgh"), Em: 10, WrapWidth: 40, Align: align})
+		expectNear(t, "the first line's start", layout.ClusterPositions[0].X, offset)
+		expectNear(t, "its last space's start, past its width", layout.ClusterPositions[5].X, offset+5*builtInAdvance)
+	}
+}
+
+func TestATrackedLineIsAsWideAsItsWordsAlone(t *testing.T) {
+	var shaper font.Shaper
+	for _, run := range []struct {
+		label, font, text string
+		wrapWidth         float32
+		lines             []string
+	}{
+		{label: "lines broken at spaces", text: "abc de fgh", wrapWidth: 50, lines: []string{"abc de", "fgh"}},
+		{label: "lines broken within a word", text: "abcdefgh", wrapWidth: 22, lines: []string{"abc", "def", "gh"}},
+		{label: "right-to-left lines", font: "notosansarabic.ttf", text: "نص نص نص 123 نص", wrapWidth: 55, lines: []string{"نص نص", "نص 123", "نص"}},
+		{label: "lines of both directions", font: "notosansarabic.ttf", text: "ab نص cd نص", wrapWidth: 42, lines: []string{"ab نص", "cd نص"}},
+		{label: "right-to-left lines of both directions", font: "notosansarabic.ttf", text: "نص ab نص cd", wrapWidth: 42, lines: []string{"نص ab", "نص cd"}},
+	} {
+		for _, tracking := range []float32{0.1, -0.05} {
+			input := font.Input{Set: loadDefaultFont(t, run.font), Runes: []rune(run.text), Em: 10, WrapWidth: run.wrapWidth, Tracking: tracking}
+			widths := measureAlone(&shaper, input, run.lines)
+			layout := shaper.LayOut(input)
+			expectWidths(t, run.label, layout.LineWidths, widths...)
+			// Its letters are drawn where they are alone, its spaces apart.
+			input.Runes = []rune(run.lines[0])
+			input.WrapWidth = 0
+			alone := shaper.LayOut(input)
+			offset := float32(0)
+			if layout.Clusters[0].IsLineRightToLeft {
+				offset = run.wrapWidth - widths[0]
+			}
+			letters := slices.DeleteFunc(layout.Glyphs, func(glyph font.Glyph) bool { return glyph.Rune >= len(input.Runes) })
+			for index, glyph := range alone.Glyphs {
+				expectNear(t, run.label+": a letter's pen", letters[index].Pen.X, glyph.Pen.X+offset)
+			}
+		}
+	}
+}
+
+func TestNoLineIsWiderThanAWrapWidthOfTheNarrowestWidthOrMore(t *testing.T) {
+	var shaper font.Shaper
+	set := loadDefaultFont(t, "notosansarabic.ttf")
+	pieces := []string{"a", "fi", "1", " ", "   ", "-", "م", "مر", "لا", "ס", "\u00a0", "\u200b", "\u00ad"}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 2000 {
+		var written strings.Builder
+		for range 1 + random.IntN(14) {
+			written.WriteString(pieces[random.IntN(len(pieces))])
+		}
+		input := font.Input{Set: set, Runes: []rune(written.String()), Em: 5 + 30*random.Float32(), Tracking: 0.1 * float32(random.IntN(4)-1)}
+		narrowestWidth := shaper.LayOut(input).NarrowestWidth
+		input.WrapWidth = narrowestWidth * (1 + 2*random.Float32())
+		if input.WrapWidth == 0 {
+			continue
+		}
+		for line, width := range shaper.LayOut(input).LineWidths {
+			if width > input.WrapWidth {
+				t.Fatalf("%q at an em of %v, tracked by %v and wrapped at %v, its narrowest width %v: line %d is %v wide", written.String(), input.Em, input.Tracking, input.WrapWidth, narrowestWidth, line, width)
+			}
+		}
 	}
 }
 
@@ -108,6 +204,14 @@ func TestTrackingSpacesLettersHalfOnEachSideAndNoneAtTheLinesEnds(t *testing.T) 
 	expectWidths(t, "abc tracked", layout.LineWidths, 3*builtInAdvance+2)
 	expectNear(t, "a's position", layout.ClusterPositions[0].X, 0)
 	expectNear(t, "b's position, half a tracking past a", layout.ClusterPositions[1].X, builtInAdvance+0.5)
+	expectNear(t, "a's pen", layout.Glyphs[0].Pen.X, 0)
+	expectNear(t, "b's pen, a tracking past a", layout.Glyphs[1].Pen.X, builtInAdvance+1)
+	// A letter and its accent, one cluster of two glyphs, are not spaced.
+	accented := font.Input{Set: loadDefaultFont(t, ""), Runes: []rune("ax́b"), Em: 10}
+	untracked := shaper.LayOut(accented)
+	accented.Tracking = 0.1
+	tracked := shaper.LayOut(accented)
+	expectNear(t, "x's accent's pen past x's", tracked.Glyphs[2].Pen.X-tracked.Glyphs[1].Pen.X, untracked.Glyphs[2].Pen.X-untracked.Glyphs[1].Pen.X)
 }
 
 func TestAnObjectIsABoxOfItsWidthRaisedThatALineBreaksAroundAsAroundALetter(t *testing.T) {
@@ -196,6 +300,18 @@ func loadDefaultFont(t *testing.T, path string) *font.Set {
 		t.Fatal(failures)
 	}
 	return set
+}
+
+// measureAlone answers how wide each of words is, laid out alone as input's
+// runes and not wrapped.
+func measureAlone(shaper *font.Shaper, input font.Input, words []string) []float32 {
+	input.WrapWidth = 0
+	var widths []float32
+	for _, word := range words {
+		input.Runes = []rune(word)
+		widths = append(widths, shaper.LayOut(input).LineWidths...)
+	}
+	return widths
 }
 
 // expectNear fails t unless got is want within a thousandth.
