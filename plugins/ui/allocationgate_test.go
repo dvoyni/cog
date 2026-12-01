@@ -244,6 +244,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		for range 5 {
 			tap(lineKey)
 		}
+		tap(input.KeyPageUp, input.KeyPageDown)
 		tap(input.KeyEnd)
 		tap(wordKey, input.KeyLeft)
 		tap(input.KeyLeftShift, wordKey, input.KeyLeft)

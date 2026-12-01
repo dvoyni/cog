@@ -350,7 +350,10 @@ focus on and back.
 5. Press End, then Down a few times through the empty lines and the last of the words: the caret goes
    as far to the right as each line does, and back on a long line is where it started.
 6. Press Home, and End: the caret goes to the sides of the line it is on as that is wrapped, not of
-   the whole paragraph.
+   the whole paragraph. Press Page Up, and then Page Down, a few times: the caret goes by as many
+   lines as the field shows, up to the first line and down to the last, where it stays. Hold Page Up:
+   it goes on up by itself. With Shift it selects what it goes over, until you press
+   Left.
 7. Turn the wheel over the notes. They move, and the caret goes out of sight with its line. Type `x`:
    the line the caret is on comes back into sight, with the `x`.
 8. Drag the scrollbar's thumb down and up. The pointer is an arrow over it and an I-beam over the

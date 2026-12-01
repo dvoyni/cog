@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"sort"
 	"strings"
 	"unicode"
@@ -14,10 +15,12 @@ import (
 type editedText[M, D, T any] struct {
 	text     string
 	measurer M
-	// field is the field, states its states, and size that of its content box, in units.
-	field  *textField[M, D, T]
-	states VisualStateFlags
-	size   m.Vec2
+	// field is the field, states its states, size that of its content box, and shownHeight how high
+	// what shows of that is, both in units.
+	field       *textField[M, D, T]
+	states      VisualStateFlags
+	size        m.Vec2
+	shownHeight float32
 	// jumpsToWordStart is whether going forward by a word goes to where the next one starts,
 	// and not to where one ends.
 	jumpsToWordStart bool
@@ -68,8 +71,8 @@ func (edited *editedText[M, D, T]) move(selection textSelection, action EditingA
 	switch {
 	case action == EditingActionSelectAll:
 		return textSelection{caret: len(edited.text)}
-	case action == EditingActionMoveUp || action == EditingActionMoveDown:
-		return edited.moveByLine(selection, action == EditingActionMoveDown, selects)
+	case action == EditingActionMoveUp || action == EditingActionMoveDown || action.isMoveByPage():
+		return edited.moveByLines(selection, action, selects)
 	case selects:
 		return textSelection{caret: edited.findDestination(action, selection.caret), otherEnd: selection.otherEnd}
 	case selection.caret == selection.otherEnd || !isByCharacter:
@@ -80,15 +83,25 @@ func (edited *editedText[M, D, T]) move(selection textSelection, action EditingA
 	return makeCaretSelection(selection.from())
 }
 
-// moveByLine is move for a move to the line below, or above.
-func (edited *editedText[M, D, T]) moveByLine(selection textSelection, isDown, selects bool) textSelection {
+// moveByLines is move for a move up or down, which action is.
+func (edited *editedText[M, D, T]) moveByLines(selection textSelection, action EditingAction, selects bool) textSelection {
 	caret, text := edited.findCaretRect(selection.caret)
-	point := m.Vec2{X: selection.lineMoveX.Or(caret.X), Y: caret.Y - caret.Height/2}
-	if isDown {
-		point.Y = caret.Y + caret.Height*3/2
+	isDown := action == EditingActionMoveDown || action == EditingActionMovePageDown
+	distance := caret.Height
+	if action.isMoveByPage() {
+		distance *= max(float32(math.Floor(float64(edited.shownHeight/caret.Height))), 1)
+	}
+	if !isDown {
+		distance = -distance
+	}
+	point := m.Vec2{X: selection.lineMoveX.Or(caret.X), Y: caret.Y + caret.Height/2 + distance}
+	if action.isMoveByPage() {
+		point.Y = m.Clamp(point.Y, text.Y+caret.Height/2, text.Y+text.Height-caret.Height/2)
 	}
 	destination := selection.caret
 	switch {
+	case point.Y > caret.Y && point.Y < caret.Y+caret.Height:
+		// A page leads nowhere from the first line, or the last.
 	case point.Y > text.Y && point.Y < text.Y+text.Height:
 		destination = edited.findPlaceOnLine(point)
 	case edited.movesToTextEnd && isDown:

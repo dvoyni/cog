@@ -383,8 +383,12 @@ func TestTheMultilineScreensFieldsBreakLinesScrollAndSubmit(t *testing.T) {
 		t.Errorf("the notes are %v high, scrolled to %v", notes.Height, findScrollPositions(h)[1])
 	}
 	tapKey(h, window, input.KeyUp)
-	if id, _ := h.Editing(window); id != 1 {
-		t.Errorf("%d is edited, want the notes", id)
+	for range 3 {
+		tapKey(h, window, input.KeyPageUp)
+	}
+	h.Step()
+	if id, _ := h.Editing(window); id != 1 || findScrollPositions(h)[1].Y != 0 {
+		t.Errorf("%d is edited, the notes scrolled to %v, want them, at their start", id, findScrollPositions(h)[1])
 	}
 
 	h.Type(2, "first")

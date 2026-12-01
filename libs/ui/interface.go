@@ -1643,6 +1643,9 @@ func (state *Interface[I, W, M, D, T]) typeCharacter(
 func (state *Interface[I, W, M, D, T]) moveCaret(trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M) {
 	edit := state.findEdit(event.Window)
 	edited := state.makeEditedText(trees, edit, measurer)
+	if event.EditingAction.isMoveByPage() && !edited.field.text.isMultiline() {
+		return
+	}
 	edit.selection = edited.move(edited.findSelection(edit.selection), event.EditingAction, event.IsShiftHeld)
 	edit.drag = textDrag{}
 	edit.showCaret(state.time)
@@ -1722,12 +1725,14 @@ func (state *Interface[I, W, M, D, T]) makeEditedText(
 	trees PlacedTrees[I, W, M, D, T], edit *textFieldEdit[I, W], measurer M,
 ) editedText[M, D, T] {
 	_, declared := trees.findTextField(edit.window, edit.id)
+	_, shownHeight := declared.contentRange(axisY)
 	return editedText[M, D, T]{
 		text:             edit.text,
 		measurer:         measurer,
 		field:            declared.textField,
 		states:           declared.visualStates,
 		size:             declared.findTextRoom(measurer),
+		shownHeight:      declared.tree.scale.scaleLengthToUnits(shownHeight),
 		jumpsToWordStart: state.jumpsToWordStart,
 		movesToTextEnd:   state.movesToTextEnd,
 	}
