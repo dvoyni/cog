@@ -112,6 +112,10 @@ _Avoid_: Inertia, momentum, fling
 A track and a thumb that a scroll area shows over its edge, saying where it is and moving it.
 _Avoid_: Slider
 
+**Track**:
+The part of a scrollbar its thumb moves along, and is brought to the pointer by a press on.
+_Avoid_: Rail, groove
+
 **Thumb**:
 The part of a scrollbar that shows how much of the content is in view and where, and is dragged to move it.
 _Avoid_: Handle, knob

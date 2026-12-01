@@ -499,6 +499,34 @@ its own.
     nothing moves, as it does not ask for that.
 14. Close the window. The command ends by itself within a second, having logged no error.
 
+## Scrollbars
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen scrollbars`. At the left is a
+   list of blue buttons with a dark bar in a gutter at its right, a grey thumb at the bar's top.
+   Beside it is a column of coloured rows with a bar over its right edge, its thumb a small
+   square. Then come a part of a large arrow with a thin bar at its right and one at its bottom,
+   which do not cross, and a list with a dim bar. At the right a box says what the game is told.
+2. Move the pointer onto the list's thumb: it turns lighter blue. Off it, onto a button: grey.
+   Onto the bar below the thumb: the thumb is lighter blue again.
+3. Press the thumb and move down a little: the list follows at once, and the thumb is dark blue
+   and stays under the pointer. The box says `list's y thumb: down`. Move far off to the side, and
+   on down: it still follows.
+4. Move below the window's bottom edge and back up, still holding: the list stays at its end until
+   the pointer is back on the thumb. Let go: the thumb is grey, and the box says
+   `list's y thumb: up`.
+5. Press the bar in its middle: the thumb's middle comes there at once, and the list with it. Move
+   up, still holding: it follows. Let go.
+6. Drag a button up and let go as the list moves: it coasts. Press the thumb meanwhile: the list
+   stops, and moving the pointer moves it.
+7. Drag the small square in the second column slowly to the bottom: the last rows come to the
+   column's end just as the square does, and it is never shorter than it is wide.
+8. Drag the arrow's two thumbs, and press beside them: the arrow moves each way by its own bar.
+9. Move over the last list's bar and press it: nothing changes, and the box says nothing.
+10. Turn the wheel over the list's bar: the list glides, and its thumb with it.
+11. Drag the window's bottom edge down until every button shows: the list's bar goes. Drag it back
+    up: it is there again, its thumb longer or shorter as the list is.
+12. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Inspection
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen inspection`. A window

@@ -33,6 +33,7 @@ type demoState struct {
 	textFields    textFieldsState
 	passwords     passwordsState
 	settings      settingsState
+	scrollbars    scrollbarsState
 	// timePassed is the time from the update before to this one.
 	timePassed time.Duration
 }
@@ -61,6 +62,9 @@ var screens = []screen{
 	}},
 	{name: "coasting", declare: declareCoasting, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
 		state.coasting.react(interactions)
+	}},
+	{name: "scrollbars", declare: declareScrollbars, react: func(state *demoState, interactions ui.Interactions[ElementID]) {
+		state.scrollbars.react(interactions)
 	}},
 	{name: inspectionScreenName, declare: declareInspected},
 	{name: "focus", declare: declareFocus, react: func(state *demoState, interactions ui.Interactions[ElementID]) {

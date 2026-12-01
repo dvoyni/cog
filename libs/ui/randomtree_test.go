@@ -722,20 +722,46 @@ func (random *randomTree) setWeights(declared element, index int) {
 	}
 }
 
-// setScrolling makes some of the elements scroll areas, declared being the one at index, and
-// asks for some of those to be somewhere, past either end too.
+// setScrolling makes some of the elements scroll areas, declared being the one at index, gives some
+// scrollbars, and asks for some areas to be somewhere, past either end too.
 func (random *randomTree) setScrolling(declared element, index int) {
 	noted := &random.elements[index]
 	setScroll := [2]func(element) element{element.ScrollX, element.ScrollY}
+	setScrollbar := [2]func(scrolled, track, thumb element) element{element.ScrollbarX, element.ScrollbarY}
 	for axis := range 2 {
 		if random.drawChance(8) {
 			noted.scrolls[axis] = true
 			setScroll[axis](declared)
 		}
+		if random.drawChance(10) || noted.scrolls[axis] && random.drawChance(2) {
+			setScrollbar[axis](declared, random.declareScrollbarPart(), random.declareScrollbarPart())
+		}
 	}
 	if noted.scrolls != [2]bool{} && !random.drawChance(4) {
 		random.tree.ScrollTo(gameID(index), m.Vec2{X: random.makeSignedLength(300), Y: random.makeSignedLength(300)})
 	}
+}
+
+// declareScrollbarPart declares a scrollbar's track or thumb, with lengths and a padding that are set
+// at random, holding a text or nothing.
+func (random *randomTree) declareScrollbarPart() element {
+	part := random.tree.NewElement()
+	setLengths := [...]func(element, float32) element{
+		element.Width, element.Height, element.MinWidth, element.MinHeight, element.MaxWidth, element.MaxHeight,
+		element.PaddingTop, element.PaddingLeft,
+	}
+	for _, setLength := range setLengths {
+		if random.drawChance(3) {
+			setLength(part, random.makeSignedLength(20))
+		}
+	}
+	if random.drawChance(4) {
+		part.WidthRel(random.makeShare()).HeightRel(random.makeShare())
+	}
+	if random.drawChance(3) {
+		part.Children(random.tree.Visual(textVisual{}, textParams{text: random.makeText(), wraps: random.drawChance(2)}))
+	}
+	return part
 }
 
 // setSizes sets some of what else sizes declared, the element at index.

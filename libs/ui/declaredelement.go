@@ -65,10 +65,15 @@ const paddingRoundingStepCount = 8
 // A grid with both its columns and rows set marks, going down in the first pass
 // and before anything else, the children it has no cell for. No pass reaches
 // those or anything inside them, so laidOut stays false there.
+//
+// Parts, which size nothing but themselves, are passed over until the third pass, once
+// the content of what they are parts of is placed. Those that show are then sized, by
+// both first passes, and placed, and the walk goes on into them.
 type declaredElement[I comparable, M, D, T any] struct {
-	tree        *Tree[I, M, D, T]
-	parent      *declaredElement[I, M, D, T]
-	firstChild  *declaredElement[I, M, D, T]
+	tree       *Tree[I, M, D, T]
+	parent     *declaredElement[I, M, D, T]
+	firstChild *declaredElement[I, M, D, T]
+	// lastChild is the last that is no part.
 	lastChild   *declaredElement[I, M, D, T]
 	nextSibling *declaredElement[I, M, D, T]
 
@@ -78,9 +83,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// sized and placed in the parent's whole box, and is no part of what sizes
 	// the parent or what the parent shares among its children.
 	ignoresLayout bool
-	// hasNoCell is whether the element is a child its grid has no cell for,
-	// which is out of the grid's layout and is not laid out itself.
-	hasNoCell bool
+	// isLeftOut is whether the element is left out, and is not laid out itself: as a child
+	// its grid has no cell for, which is out of the grid's layout, or as a part that does not
+	// show.
+	isLeftOut bool
 	// ignoresChildrenSize is whether the children give the element no size.
 	ignoresChildrenSize bool
 	// ignoresClip is whether nothing around the element cuts it.
@@ -198,9 +204,12 @@ type declaredElement[I comparable, M, D, T any] struct {
 	isFocusedFirst   bool
 	adjustedAxes     axisFlags
 	cursor           m.Maybe[CursorShape]
-	// scrollAreaIndex is where among its tree's that is what the element scrolls by, where
-	// it does. It is no pointer so that the element stays small.
-	scrollAreaIndex int32
+	// part is the part of a scroll area's scrollbar the element is, PartNone where it is none.
+	part Part
+	// scrollAreaNumber is the place among its tree's of what the element scrolls by, counted
+	// from 1, zero where it neither scrolls nor has a scrollbar. It is no pointer so that the
+	// element stays small.
+	scrollAreaNumber int32
 	// size and position are the element's rectangle, in the pixels of the tree's
 	// scale, its position from the screen's top left, as every length layout
 	// finds is in them.
@@ -255,15 +264,42 @@ func (declared *declaredElement[I, M, D, T]) holds(other *declaredElement[I, M, 
 }
 
 // addChild makes child, which is attached nowhere else, the last child of
-// declared.
+// declared but for its parts.
 func (declared *declaredElement[I, M, D, T]) addChild(child *declaredElement[I, M, D, T]) {
 	child.parent = declared
 	if declared.lastChild == nil {
+		child.nextSibling = declared.firstChild
 		declared.firstChild = child
 	} else {
+		child.nextSibling = declared.lastChild.nextSibling
 		declared.lastChild.nextSibling = child
 	}
 	declared.lastChild = child
+}
+
+// addPart makes child, which is attached nowhere else, part of declared, a child after all that are
+// none, and over them.
+func (declared *declaredElement[I, M, D, T]) addPart(child *declaredElement[I, M, D, T], part Part) {
+	child.parent = declared
+	child.part = part
+	child.ignoresLayout = true
+	end := &declared.firstChild
+	if declared.lastChild != nil {
+		end = &declared.lastChild.nextSibling
+	}
+	for *end != nil {
+		end = &(*end).nextSibling
+	}
+	*end = child
+}
+
+// addScrollArea gives declared what it scrolls by, or has a scrollbar by, where it has none yet.
+func (declared *declaredElement[I, M, D, T]) addScrollArea() {
+	if declared.scrollAreaNumber == 0 {
+		tree := declared.tree
+		tree.scrollAreas = append(tree.scrollAreas, scrollArea[I, M, D, T]{})
+		declared.scrollAreaNumber = int32(len(tree.scrollAreas))
+	}
 }
 
 // sizeAsRoot runs the first two passes over declared and everything inside it,
@@ -304,11 +340,12 @@ func (declared *declaredElement[I, M, D, T]) measureWidths(containingSize [2]m.M
 		}
 		for child := declared.firstChild; child != nil; child = child.nextSibling {
 			if declared.layout != LayoutGrid {
-				// It may have been a grid until Layout changed it.
-				child.hasNoCell = false
+				// It may have been a grid until Layout changed it. Whether a part shows is
+				// found in the third pass.
+				child.isLeftOut = child.part != PartNone
 			}
 			switch {
-			case child.hasNoCell:
+			case child.isLeftOut:
 			case child.ignoresLayout:
 				child.measureWidths(wholeBoxSize)
 			default:
@@ -333,7 +370,7 @@ func (declared *declaredElement[I, M, D, T]) layOutWidths() {
 	if declared.firstChild != nil {
 		declared.sizeChildren(axisX)
 		for child := declared.firstChild; child != nil; child = child.nextSibling {
-			if !child.hasNoCell {
+			if !child.isLeftOut {
 				child.layOutWidths()
 			}
 		}
@@ -367,9 +404,13 @@ func (declared *declaredElement[I, M, D, T]) layOutHeights(ancestorClip m.Maybe[
 	}
 	declared.sizeChildren(axisY)
 	declared.placeContent()
+	if declared.isScrollArea() || declared.part.isTrack() {
+		declared.sizeParts()
+		declared.placeParts()
+	}
 	childrenClip := declared.findChildrenClip(ancestorClip)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		if !child.hasNoCell {
+		if !child.isLeftOut {
 			child.layOutHeights(childrenClip)
 		}
 	}
@@ -432,11 +473,15 @@ func (declared *declaredElement[I, M, D, T]) settleClip(ancestorClip m.Maybe[m.R
 
 // settleVisualStates settles the states declared is in: its parent's, of which a
 // floating element takes none, and those found for its own ID, as State changes them all.
-// One that is disabled takes none of its own but focus, which it keeps.
+// One that is disabled takes none of its own but focus, which it keeps. A scrollbar is hovered
+// and pressed apart from its area.
 func (declared *declaredElement[I, M, D, T]) settleVisualStates() {
 	var inherited VisualStateFlags
 	if declared.parent != nil && !declared.isFloating {
 		inherited = declared.parent.visualStates
+		if declared.part.isTrack() {
+			inherited &^= VisualStateFlagHovered | VisualStateFlagPressed
+		}
 	}
 	declared.visualStates = inherited&^declared.removedStates | declared.addedStates
 	if declared.interactionStates == 0 {
@@ -458,7 +503,7 @@ func (declared *declaredElement[I, M, D, T]) settleVisualStatesAnew() {
 		return
 	}
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		if !child.hasNoCell {
+		if !child.isLeftOut {
 			child.settleVisualStatesAnew()
 		}
 	}
@@ -492,19 +537,28 @@ func (declared *declaredElement[I, M, D, T]) isKeptBy(id I) bool {
 }
 
 // findTarget answers the pointer's target where declared is the topmost element under
-// it: the first of declared and the elements around it that has an ID, nil where none
-// has. It answers false where one that ignores hit tests, before any that has an ID,
+// it: the first of declared and the elements around it that findTargetID answers an ID of, nil
+// where there is none. It answers false where one that ignores hit tests, before any of those,
 // lets the pointer through.
 func (declared *declaredElement[I, M, D, T]) findTarget() (*declaredElement[I, M, D, T], bool) {
 	for ; declared != nil; declared = declared.parent {
 		if declared.ignoresHitTest {
 			return nil, false
 		}
-		if _, hasID := declared.id.Get(); hasID {
+		if declared.findTargetID().Present() {
 			return declared, true
 		}
 	}
 	return nil, true
+}
+
+// findTargetID answers the ID declared is told of by as a target: its own or, for a part, that of
+// the element it is one of. It is absent where that has none.
+func (declared *declaredElement[I, M, D, T]) findTargetID() m.Maybe[I] {
+	if declared.part != PartNone {
+		return declared.findScrolledArea().id
+	}
+	return declared.id
 }
 
 // findCursorShape answers the pointer's shape over declared: the one set on it, or else on
@@ -741,9 +795,9 @@ func (declared *declaredElement[I, M, D, T]) offsetAcross(axis axis, room float3
 
 // skipOutOfLayout answers declared, or the first sibling after it that is in its
 // parent's layout, or nil where there is none, declared being nil too. A child
-// that ignores layout is out of it, as is one a grid has no cell for.
+// that ignores layout is out of it, as is one that is left out.
 func (declared *declaredElement[I, M, D, T]) skipOutOfLayout() *declaredElement[I, M, D, T] {
-	for declared != nil && (declared.ignoresLayout || declared.hasNoCell) {
+	for declared != nil && (declared.ignoresLayout || declared.isLeftOut) {
 		declared = declared.nextSibling
 	}
 	return declared
@@ -1629,7 +1683,7 @@ func (declared *declaredElement[I, M, D, T]) markChildrenWithoutCells() {
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
 		// Every child is marked anew, one that has come to ignore layout since a
 		// Measure too.
-		child.hasNoCell = !child.ignoresLayout && columnCount > 0 && rowCount > 0 && cellIndex >= columnCount*rowCount
+		child.isLeftOut = child.part != PartNone || !child.ignoresLayout && columnCount > 0 && rowCount > 0 && cellIndex >= columnCount*rowCount
 		if !child.ignoresLayout {
 			cellIndex++
 		}
@@ -1771,6 +1825,33 @@ func (declared *declaredElement[I, M, D, T]) isAdjustableAlong(axis axis) bool {
 	return declared.adjustedAxes&(1<<axis) != 0
 }
 
+// findPart answers part of declared, declared itself where that is PartNone, nil where the last
+// layout showed none.
+func (declared *declaredElement[I, M, D, T]) findPart(part Part) *declaredElement[I, M, D, T] {
+	if part == PartNone {
+		return declared
+	}
+	if declared.scrollAreaNumber == 0 {
+		return nil
+	}
+	scrollbar := &declared.scrollArea().scrollbars[part.axis()]
+	switch {
+	case !scrollbar.isShown():
+		return nil
+	case part.isThumb():
+		return scrollbar.thumb
+	}
+	return scrollbar.track
+}
+
+// findScrolledArea answers the element whose scrollbar declared is a part of.
+func (declared *declaredElement[I, M, D, T]) findScrolledArea() *declaredElement[I, M, D, T] {
+	if declared.part.isThumb() {
+		return declared.parent.parent
+	}
+	return declared.parent
+}
+
 // isScrollArea is whether declared scrolls its content along any axis.
 func (declared *declaredElement[I, M, D, T]) isScrollArea() bool { return declared.scrolledAxes != 0 }
 
@@ -1799,10 +1880,10 @@ func (declared *declaredElement[I, M, D, T]) findMovableArea(axis axis) *declare
 	return area
 }
 
-// scrollArea is what declared, which scrolls, does it by, good until another element is made to
-// scroll.
-func (declared *declaredElement[I, M, D, T]) scrollArea() *scrollArea {
-	return &declared.tree.scrollAreas[declared.scrollAreaIndex]
+// scrollArea is what declared, which scrolls or has a scrollbar, does it by, good until another
+// element is made one that does.
+func (declared *declaredElement[I, M, D, T]) scrollArea() *scrollArea[I, M, D, T] {
+	return &declared.tree.scrollAreas[declared.scrollAreaNumber-1]
 }
 
 // isScrolledAcross is whether the room declared is sized in along an axis, along which it
@@ -1894,6 +1975,143 @@ func (declared *declaredElement[I, M, D, T]) findPictureLength(axis axis) float3
 	// Both lengths are the content box's, so no padding is taken off or added.
 	_, otherLength := declared.contentRange(otherAxis)
 	return declared.applyRatio(axis, otherLength, ratio, false)
+}
+
+// sizeParts finds which of declared's parts show, its content being placed and its own size final,
+// and gives those their sizes: a scroll area's tracks, or a track's thumb.
+func (declared *declaredElement[I, M, D, T]) sizeParts() {
+	if declared.isScrollArea() {
+		declared.sizeTracks()
+	}
+	if declared.part.isTrack() {
+		declared.sizeThumb()
+	}
+}
+
+// placeParts puts declared's parts that show at their places, their sizes and declared's place
+// being final.
+func (declared *declaredElement[I, M, D, T]) placeParts() {
+	if declared.isScrollArea() {
+		declared.placeTracks()
+	}
+	if declared.part.isTrack() {
+		declared.placeThumb()
+	}
+}
+
+// sizeTracks finds which of declared's scrollbars show and gives their tracks their sizes: each as
+// thick as it is and as long as declared, less the thickness of the other.
+func (declared *declaredElement[I, M, D, T]) sizeTracks() {
+	area := declared.scrollArea()
+	room := [2]m.Maybe[float32]{m.Some(declared.size[axisX]), m.Some(declared.size[axisY])}
+	for _, axis := range [2]axis{axisX, axisY} {
+		track := area.scrollbars[axis].track
+		if track != nil && area.furthest[axis] > 0 {
+			track.isLeftOut = false
+			track.measureWidths(room)
+		}
+	}
+	for _, axis := range [2]axis{axisX, axisY} {
+		length := declared.size[axis]
+		if other := &area.scrollbars[axisX+axisY-axis]; other.isShown() {
+			thickness := other.track.findThickness(axis, length, other.track.contentSize[axis])
+			other.track.takeLength(axis, thickness)
+			length = max(length-thickness, 0)
+		}
+		if scrollbar := &area.scrollbars[axis]; scrollbar.isShown() {
+			scrollbar.track.takeLength(axis, length)
+		}
+	}
+}
+
+// sizeThumb gives the thumb of declared, a track, its size: as much of its length as shows of the
+// content, and as thick as its content box.
+func (declared *declaredElement[I, M, D, T]) sizeThumb() {
+	area := declared.parent
+	along := declared.part.axis()
+	thumb := area.scrollArea().scrollbars[along].thumb
+	_, width := declared.contentRange(axisX)
+	_, height := declared.contentRange(axisY)
+	thumb.isLeftOut = false
+	thumb.measureWidths([2]m.Maybe[float32]{m.Some(width), m.Some(height)})
+	for _, axis := range [2]axis{axisX, axisY} {
+		if axis == along {
+			thumb.takeLength(axis, area.findThumbLength(axis))
+			continue
+		}
+		_, room := declared.contentRange(axis)
+		thumb.takeLength(axis, thumb.findThickness(axis, room, room))
+	}
+}
+
+// takeLength gives declared, a part, its length along an axis, X first, which settles the widths of
+// what is inside it.
+func (declared *declaredElement[I, M, D, T]) takeLength(axis axis, length float32) {
+	declared.size[axis] = length
+	if axis == axisX {
+		declared.layOutWidths()
+	}
+}
+
+// findThickness answers how thick declared, a part, is along an axis, across the one its scrollbar
+// scrolls along: as its author set it, against room, or else unset, within its limits.
+func (declared *declaredElement[I, M, D, T]) findThickness(axis axis, room, unset float32) float32 {
+	authored := declared.authoredSize(axis, m.Some(room))
+	minimumSize, maximumSize := declared.limits(axis, m.Some(room), authored)
+	return m.Clamp(authored.Or(unset), minimumSize, maximumSize)
+}
+
+// findThumbLength answers how long the thumb of declared's scrollbar along an axis is, its track
+// being sized: as much of the track as shows of the content, within the limits its author set, and
+// where that is no minimum, as long as the track is thick and the thumb's content needs.
+func (declared *declaredElement[I, M, D, T]) findThumbLength(axis axis) float32 {
+	area := declared.scrollArea()
+	scrollbar := &area.scrollbars[axis]
+	_, room := scrollbar.track.contentRange(axis)
+	_, visibleLength := declared.contentRange(axis)
+	length := declared.tree.scale.roundUp(room * visibleLength / area.contentLength[axis])
+	minimumSize, maximumSize := scrollbar.thumb.authoredLimits(axis, m.Some(room))
+	unset := max(scrollbar.track.size[axisX+axisY-axis], scrollbar.thumb.contentMinimumSize[axis])
+	return min(m.Clamp(length, minimumSize.Or(unset), maximumSize), room)
+}
+
+// placeTracks puts the tracks of declared's scrollbars that show at its right and at its bottom.
+func (declared *declaredElement[I, M, D, T]) placeTracks() {
+	for _, axis := range [2]axis{axisX, axisY} {
+		if scrollbar := &declared.scrollArea().scrollbars[axis]; scrollbar.isShown() {
+			track := scrollbar.track
+			across := axisX + axisY - axis
+			track.position[axis] = declared.position[axis]
+			track.position[across] = declared.position[across] + declared.size[across] - track.size[across]
+		}
+	}
+}
+
+// placeThumb puts the thumb of declared, a track, as far along it as its area has scrolled.
+func (declared *declaredElement[I, M, D, T]) placeThumb() {
+	area := declared.parent
+	axis := declared.part.axis()
+	across := axisX + axisY - axis
+	thumb := area.scrollArea().scrollbars[axis].thumb
+	start, _ := declared.contentRange(axis)
+	offset := area.findThumbRoom(axis).findThumbOffset(area.scrollArea().position[axis])
+	thumb.position[axis] = start + declared.tree.scale.roundToNearestPixel(offset)
+	thumb.position[across], _ = declared.contentRange(across)
+}
+
+// findThumbRoom answers the room the thumb of declared's scrollbar along an axis, which is shown,
+// moves in.
+func (declared *declaredElement[I, M, D, T]) findThumbRoom(axis axis) thumbRoom {
+	area := declared.scrollArea()
+	scrollbar := &area.scrollbars[axis]
+	tree := declared.tree
+	start, length := scrollbar.track.contentRange(axis)
+	return thumbRoom{
+		start:       tree.screenOrigin[axis] + start/tree.scale.pixelsPerUnit,
+		length:      length / tree.scale.pixelsPerUnit,
+		thumbLength: scrollbar.thumb.size[axis] / tree.scale.pixelsPerUnit,
+		furthest:    area.furthest[axis],
+	}
 }
 
 // scrolledContentBox is the content box as what lies in it is drawn, in pixels: where
@@ -2024,9 +2242,10 @@ func (declared *declaredElement[I, M, D, T]) placeAnew(ancestorClip m.Maybe[m.Re
 	}
 	declared.settleClip(ancestorClip)
 	declared.placeContent()
+	declared.placeParts()
 	childrenClip := declared.findChildrenClip(ancestorClip)
 	for child := declared.firstChild; child != nil; child = child.nextSibling {
-		if !child.hasNoCell {
+		if !child.isLeftOut {
 			child.placeAnew(childrenClip)
 		}
 	}

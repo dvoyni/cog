@@ -38,6 +38,9 @@ const gateGlidedListID gameID = 301
 // gateDraggedListID is the ID of a scroll area the gate drags the content of, above it.
 const gateDraggedListID gameID = 303
 
+// gateBarredListID is the ID of a scroll area the gate scrolls by its scrollbar, left of it.
+const gateBarredListID gameID = 304
+
 // gateFocusedID is the ID of what focus moves to from the gate's button, gateFocusListID of the
 // scroll area that is in, and gateDialogID of what keeps focus inside, around both.
 const (
@@ -48,6 +51,9 @@ const (
 
 // gateFieldID is the ID of a text field the gate declares.
 const gateFieldID gameID = 302
+
+// gateMaskedFieldID is the ID of one that hides its text.
+const gateMaskedFieldID gameID = 305
 
 // gateSpans are a label's, kept so that declaring it allocates nothing.
 var gateSpans = []canvas.Span{{Text: "in "}, {Text: "colour", Tint: red}}
@@ -112,6 +118,9 @@ func declareGateScreen(tree tree) {
 	tree.Add(5, declareGateField(tree).Left(150), declareGateMaskedField(tree).Left(150).Top(60))
 	tree.Add(100, tree.Vertical(declarePanel(tree, green, 20, 1e6)).
 		ID(gateDraggedListID).ScrollY().DragScroll().Height(20).Right(0).Bottom(60))
+	tree.Add(100, tree.Overlay(declarePanel(tree, green, 20, 400)).ID(gateBarredListID).ScrollX().ScrollY().
+		ScrollbarX(declarePanel(tree, blue, 0, 4), declareStatePanel(tree)).
+		ScrollbarY(declarePanel(tree, blue, 4, 0), declareStatePanel(tree)).Width(20).Height(20).Right(60).Bottom(60))
 	tree.Add(100, tree.Overlay(
 		tree.Button(gateButtonID, declareStatePanel(tree).IgnoreHitTest()).Height(20).Right(0).Bottom(0).Cursor(ui.CursorShapePointer).
 			FocusUp(gateFocusedID),
@@ -143,7 +152,7 @@ func declareGateField(tree tree) element {
 
 // declareGateMaskedField declares a text field that hides its text and takes little more.
 func declareGateMaskedField(tree tree) element {
-	return tree.TextField(gateFieldID+2, ui.TextParams{Text: "pass wörd"}).Width(60).
+	return tree.TextField(gateMaskedFieldID, ui.TextParams{Text: "pass wörd"}).Width(60).
 		Mask('•').MaxLength(10).AllowRunes(unicode.IsLetter)
 }
 
@@ -151,7 +160,7 @@ func declareGateMaskedField(tree tree) element {
 // caret, selects and moves the pointer, and a key is pressed that is mapped to the keyboard gamepad
 // and bound straight to an action, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
-	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateFieldID + 2} {
+	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
 	}
 }
@@ -185,7 +194,10 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 			tree.SetSelection(id, 3, 1)
 			tree.InsertText(id, "")
 			// Nothing is before the caret of one that is not edited.
-			other := gateFieldID + (id-gateFieldID+1)%3
+			other := gateMaskedFieldID
+			if id == other {
+				other = gateFieldID
+			}
 			tree.SetSelection(other, 0, 0)
 			tree.DeleteBackward(other)
 		}),
@@ -251,7 +263,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	var tooltipCount, fallbackCount, focusTooltipCount int
 	var clickCount, dragCount, arrivalCount, interactionCount, focusCount, dismissCount, adjustCount int
 	var isTaken bool
-	var scrollPosition, glidedPosition, draggedPosition, focusListPosition m.Vec2
+	var scrollPosition, glidedPosition, draggedPosition, focusListPosition, barredPosition m.Vec2
 	var coastCount int
 	bind := func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationPageDown, input.KeyGamepadRightShoulder) }
 	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute, ScrollCoast: time.Minute},
@@ -318,6 +330,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 			}
 			focusListPosition, _, _ = interactions.ScrollPosition(gateFocusListID)
 			glidedPosition, _, _ = interactions.ScrollPosition(gateGlidedListID)
+			barredPosition, _, _ = interactions.ScrollPosition(gateBarredListID)
 			earlierDraggedPosition := draggedPosition
 			draggedPosition, _, _ = interactions.ScrollPosition(gateDraggedListID)
 			// It went further than it was dragged.
@@ -337,6 +350,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	dragged, _ := h.Rect(gateDraggedID)
 	glided, _ := h.Rect(gateGlidedListID)
 	draggedList, _ := h.Rect(gateDraggedListID)
+	barredList, _ := h.Rect(gateBarredListID)
 	end := platform.Point(glided.Center())
 	nextEnd := platform.Point(button.Center())
 	update := func() {
@@ -346,7 +360,8 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 		// lost with the focus. Then the button is clicked, pressed again and held, and what is
 		// dragged is dragged, every other time onto the button. The other times it is over the
 		// list that glides, which is scrolled by a notch and by points. Before the click, the
-		// press of a drag of content stops its coast, and its release sets off another.
+		// press of a drag of content stops its coast, and its release sets off another, and a
+		// track is pressed and its thumb dragged.
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
 		for _, key := range [...]input.Key{input.KeyGamepadDpadRight, input.KeyGamepadSouth, input.KeyGamepadRightShoulder, input.KeyGamepadEast} {
@@ -361,6 +376,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 		h.SetFocused(window, true)
 		pressAt(h, window, draggedList.Center().X, draggedList.Center().Y)
 		h.KeyboardMouse().MovePointer(window, platform.Point{X: draggedList.Center().X, Y: draggedList.Center().Y - 10})
+		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+		pressAt(h, window, barredList.Max().X-1, barredList.Y+2)
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: barredList.X, Y: barredList.Y + 10})
 		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
 		clickAt(h, window, button.Center().X, button.Center().Y)
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
@@ -415,6 +433,9 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	}
 	if coastCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates dragged the list's content and had it coast, want each of %d", coastCount, gateMeasuredStepCount+1)
+	}
+	if barredPosition.Y == 0 {
+		t.Error("the list with a scrollbar was not scrolled by it")
 	}
 	if glidedPosition.Y <= 1 || glidedPosition.Y >= 300 {
 		t.Errorf("the glided list is at %v, want it on its way", glidedPosition)

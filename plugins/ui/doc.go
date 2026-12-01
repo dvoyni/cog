@@ -57,7 +57,8 @@
 // dragged, told of from InteractionDragStart to InteractionDragEnd, or to InteractionCancel where
 // the hold is lost. Element.Cursor gives the cursor a shape over one. Element.DragScroll has what
 // one scrolls dragged, which cancels the press of what it began on, and coast on as it is
-// released. Element.AdjustableX has one take the directions that would move focus, as a slider
+// released, and Element.ScrollbarY gives it a scrollbar, whose Part an Interaction tells of.
+// Element.AdjustableX has one take the directions that would move focus, as a slider
 // does.
 //
 // Tree.TextField shows a text the game holds, and Interactions tells of what the player makes of

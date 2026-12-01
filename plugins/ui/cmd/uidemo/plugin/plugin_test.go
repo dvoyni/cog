@@ -71,7 +71,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "passwords", "scrolling", "coasting", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "passwords", "scrolling", "coasting", "scrollbars", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -197,6 +197,31 @@ func TestTheCoastingScreensContentIsDragged(t *testing.T) {
 				t.Errorf("%d was dragged to %v, stopped at %v and is at %v", id, dragged[id], stopped[id], position)
 			}
 		}
+	}
+}
+
+// The list's bar is at its right, its thumb at the top, and a press near its track's end brings the
+// list near its own.
+func TestTheScrollbarsScreensListIsScrolledByItsBar(t *testing.T) {
+	const listID plugin.ElementID = 1
+	h, window := newScreenHarness(t, "scrollbars")
+	h.Step()
+	list, _ := h.Rect(listID)
+	x := list.X + list.Width - 11
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: list.Y + 10})
+	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: list.Y + 11})
+	h.Step()
+	dragged := findScrollPositions(h)[listID]
+	if dragged.Y <= 1 || dragged.Y > 10 {
+		t.Errorf("the thumb moved by a point scrolled the list to %v", dragged)
+	}
+	h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
+	h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: list.Y + list.Height - 10})
+	h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
+	h.Step()
+	if jumped := findScrollPositions(h)[listID]; jumped.Y < 150 {
+		t.Errorf("the track's end pressed scrolled the list to %v", jumped)
 	}
 }
 

@@ -150,6 +150,22 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"ScrollX":         func(given element) { given.ScrollX() },
 		"ScrollY":         func(given element) { given.ScrollY() },
 		"DragScroll":      func(given element) { given.DragScroll() },
+		"ScrollbarX": func(given element) {
+			tree := newTree()
+			given.ScrollbarX(tree.NewElement(), tree.NewElement())
+		},
+		"ScrollbarY": func(given element) {
+			tree := newTree()
+			given.ScrollbarY(tree.NewElement(), tree.NewElement())
+		},
+		"ScrollbarY's track": func(given element) {
+			tree := newTree()
+			tree.NewElement().ScrollbarY(given, tree.NewElement())
+		},
+		"ScrollbarY's thumb": func(given element) {
+			tree := newTree()
+			tree.NewElement().ScrollbarY(tree.NewElement(), given)
+		},
 	}
 	for _, numberSetters := range []map[string]func(element, float32) element{finiteNumberSetters, maximumSetters} {
 		for name, set := range numberSetters {

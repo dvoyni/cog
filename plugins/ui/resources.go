@@ -112,9 +112,9 @@ type Interactions[ID comparable] interface {
 	// valid while the lock is held, and not to be changed.
 	All() []Interaction[ID]
 	// Has answers the latest interaction of kind with id that button caused, and
-	// whether there is one.
+	// whether there is one. A part of the element, as its scrollbar's thumb, is not it.
 	Has(id ID, kind InteractionKind, button PointerButton) (Interaction[ID], bool)
-	// Clicked answers whether the left button clicked id.
+	// Clicked answers whether the left button clicked id, and no part of it.
 	Clicked(id ID) bool
 	// IsPointerTaken answers whether window's pointer is the interface's, as the
 	// update's input left it: over an element, whether it has an ID or not, or holding

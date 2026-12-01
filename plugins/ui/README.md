@@ -12,10 +12,11 @@ through [canvas](../canvas). The layout engine under it is
 Status: being built. Images, nine-slices, colour panels, labels and a game's own visuals
 are declared, laid out and drawn, with other params for a state, any element is hovered,
 pressed, clicked and dragged, shows a tooltip, gives the cursor a shape and is scrolled by
-the wheel, by a drag, by a stick and by the game, focus moves and is pressed and adjusted by
-gamepad, dialogs keep it inside, text fields of one line are typed into, limited, hidden, driven by the game and submitted, and a drawn
-frame is inspected. Scrollbars and the rest of text fields, placing the caret and selecting by the
-pointer and several lines, are [designed](docs/design.md), not yet built.
+the wheel, by a drag, by a scrollbar, by a stick and by the game, focus moves and is pressed and
+adjusted by gamepad, dialogs keep it inside, text fields of one line are typed into, limited, hidden,
+driven by the game and submitted, and a drawn frame is inspected. The rest of text fields, placing
+the caret and selecting by the pointer, and several lines, are [designed](docs/design.md), not yet
+built.
 
 ## Features
 
@@ -50,6 +51,8 @@ pointer and several lines, are [designed](docs/design.md), not yet built.
   it at its end. Notches glide, and what is brought into view does.
 - **Content dragged and coasting,** where the game asks for it, as on a touch screen, from a
   button in it too, which is then not clicked.
+- **Scrollbars** of the game's own elements, in its own art, over the content's edge or in a
+  gutter, shown only while there is something to scroll.
 - **Dragged and double-clicked by ID,** with the movement and what it is over told in every
   update of the drag, and an end told of every hold, its window's focus lost and its gamepad
   unplugged included.
@@ -112,7 +115,8 @@ pointer and several lines, are [designed](docs/design.md), not yet built.
   `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused` and `FocusInUse`, of which
   text field is edited, `Editing`, and what is selected in it, `Selection`, of where an element is, `Rect`, and of where a scroll area is,
   `ScrollPosition`. An
-  **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**.
+  **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**, and of the
+  **`Part`** of the element it happened to, as a scrollbar's.
 - **`HoverTracker[ID]`** is the game's own, fed `Interactions` and the time passed by
   `Update`. It answers what the pointer or focus has rested on for its `Dwell`, `Hovered`, or,
   of what the game says the pointer is on that is no element, by `SetFallbackTooltip`,

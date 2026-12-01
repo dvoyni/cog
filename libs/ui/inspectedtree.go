@@ -23,7 +23,8 @@ type InspectedTree[I comparable, T any] struct {
 	FloatingPointPosition bool
 	// Elements are the roots and everything inside them, in the tree's order: roots
 	// in the order they were added, a parent before its children, children in their
-	// order. An element that is neither a root nor inside one is not among them.
+	// order, and after them the tracks of its scrollbars, each with its thumb. An element that
+	// is neither a root nor inside one is not among them.
 	Elements []InspectedElement[I, T]
 	// Reports are those Inspect was given.
 	Reports []error
@@ -60,6 +61,7 @@ func (inspected *InspectedTree[I, T]) addElement[M, D any](
 	element := InspectedElement[I, T]{
 		ParentIndex: parentIndex,
 		ID:          declared.id,
+		Part:        declared.part,
 		Declaration: inspectedDeclarationFromDeclaredElement(declared),
 	}
 	if parentIndex >= 0 {

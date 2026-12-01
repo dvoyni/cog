@@ -345,6 +345,10 @@ func TestTheTargetOfARandomTreeIsTheOneDrawnLastThatShowsThere(t *testing.T) {
 				continue
 			}
 			target, isTaken := trees.FindTarget(mainWindow, point)
+			if target.Part != ui.PartNone {
+				// A scrollbar's parts are not among the elements.
+				continue
+			}
 			id, ok := target.ID.Get()
 			if isTaken != (want >= 0) || want >= 0 && (!ok || id != gameID(want)) {
 				t.Errorf("at %v the target is %d (%v, %v), want %d", point, id, ok, isTaken, want)

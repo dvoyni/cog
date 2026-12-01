@@ -19,7 +19,8 @@ func (hit *pointerHit[I, W, M, D, T]) describeTarget() Target[I] {
 		return Target[I]{}
 	}
 	return Target[I]{
-		ID:         hit.target.id,
+		ID:         hit.target.findTargetID(),
+		Part:       hit.target.part,
 		IsDisabled: hit.target.isDisabled(),
 		Position:   hit.position,
 		Rect:       hit.placed.Tree.scaleToUnits(hit.target.box()),
