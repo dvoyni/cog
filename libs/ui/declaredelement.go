@@ -2205,15 +2205,15 @@ func (declared *declaredElement[I, M, D, T]) scrollToShow(start, length [2]float
 		case positions.glideTime > 0:
 			positions.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: positions.glideTime})
 		default:
-			declared.moveTo(id, axis, destination)
+			declared.scrollTo(id, axis, destination)
 		}
 	}
 	return movement
 }
 
-// moveTo has declared, which scrolls and has id, be at destination along an axis at once, its position
+// scrollTo has declared, which scrolls and has id, be at destination along an axis at once, its position
 // kept and nothing placed anew, and ends its glide there.
-func (declared *declaredElement[I, M, D, T]) moveTo(id I, axis axis, destination float32) {
+func (declared *declaredElement[I, M, D, T]) scrollTo(id I, axis axis, destination float32) {
 	positions := declared.tree.scrollPositions
 	area := declared.scrollArea()
 	positions.glides.stop(id, 1<<axis)
@@ -2369,7 +2369,7 @@ func (declared *declaredElement[I, M, D, T]) scrollToCaret(caretLine m.Rect) {
 	start := declared.scrolledContentBox().Y + caretLine.Y
 	earlier := declared.scrollArea().position[axisY]
 	destination := declared.findDestinationToShow(axisY, earlier, start, caretLine.Height)
-	declared.moveTo(id, axisY, destination)
+	declared.scrollTo(id, axisY, destination)
 	if destination != earlier {
 		declared.placeAnew(declared.findAncestorClip())
 	}

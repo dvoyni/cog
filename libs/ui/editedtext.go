@@ -76,7 +76,7 @@ func (edited *editedText[M, D, T]) move(selection textSelection, action EditingA
 // moveByLine is move for a move to the line below, or above.
 func (edited *editedText[M, D, T]) moveByLine(selection textSelection, isDown, selects bool) textSelection {
 	caret, text := edited.findCaretRect(selection.caret)
-	point := m.Vec2{X: selection.moveLeft.Or(caret.X), Y: caret.Y - caret.Height/2}
+	point := m.Vec2{X: selection.lineMoveX.Or(caret.X), Y: caret.Y - caret.Height/2}
 	if isDown {
 		point.Y = caret.Y + caret.Height*3/2
 	}
@@ -89,7 +89,7 @@ func (edited *editedText[M, D, T]) moveByLine(selection textSelection, isDown, s
 	case edited.movesToTextEnd:
 		destination = 0
 	}
-	moved := textSelection{caret: destination, otherEnd: selection.otherEnd, moveLeft: m.Some(point.X)}
+	moved := textSelection{caret: destination, otherEnd: selection.otherEnd, lineMoveX: m.Some(point.X)}
 	if !selects {
 		moved.otherEnd = destination
 	}
