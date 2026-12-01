@@ -18,15 +18,17 @@ import (
 // handlers joined into its out dependency it schedules openTask, opening the trees for
 // declaring, and publishes DeclareEvent, with that job as its Ready; and after the second
 // publication's out dependency it schedules layOutTask, exchangeTask and then
-// showCursorsTask, whose job it returns. applyInputTask is given the time passed.
-func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, applyInputTask *kernel.Task[time.Duration, kernel.NoResult], openTask *kernel.Task[kernel.NoArg, kernel.NoResult], layOutTask *kernel.Task[metronome.Beat, kernel.NoResult], exchangeTask, showCursorsTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
+// showCursorsTask and tellEditedTextFieldsTask, whose jobs it returns joined. applyInputTask is
+// given the time passed.
+func update(ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent, applyInputTask *kernel.Task[time.Duration, kernel.NoResult], openTask *kernel.Task[kernel.NoArg, kernel.NoResult], layOutTask *kernel.Task[metronome.Beat, kernel.NoResult], exchangeTask, showCursorsTask, tellEditedTextFieldsTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (metronome.UpdateEvent, kernel.JobHandle) {
 	inputApplied := ex.Schedule(applyInputTask, event.Delta+event.Lost, in).Handle()
 	_, reacted := ex.Publish(in, ReactEvent{Beat: event.Beat, Ready: inputApplied})
 	opened := ex.Schedule(openTask, kernel.NoArg{}, reacted, inputApplied).Handle()
 	_, declared := ex.Publish(reacted, DeclareEvent{Beat: event.Beat, Ready: opened})
 	laidOut := ex.Schedule(layOutTask, event.Beat, declared, opened).Handle()
 	exchanged := ex.Schedule(exchangeTask, kernel.NoArg{}, laidOut).Handle()
-	return event, ex.Schedule(showCursorsTask, kernel.NoArg{}, exchanged).Handle()
+	cursorsShown := ex.Schedule(showCursorsTask, kernel.NoArg{}, exchanged).Handle()
+	return event, ex.Join(cursorsShown, ex.Schedule(tellEditedTextFieldsTask, kernel.NoArg{}, exchanged).Handle())
 }
 
 // collectKey is Handlers.CollectKey: it schedules collectTask with a mouse button's press
@@ -150,6 +152,13 @@ func exchange[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHandle k
 // back those asked for by others where they give none.
 func showCursors[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHandle kernel.Read[Interactions[ID]], showerHandle kernel.Write[*cursorShower], managerHandle kernel.Write[*platform.WindowManager]) kernel.NoResult {
 	showerHandle.Get().show(interactionsHandle.Get().(*interactions[ID]).drawing.cursorShapes, managerHandle.Get())
+	return kernel.NoResult{}
+}
+
+// tellEditedTextFields tells input in which windows a text field is edited, so that typing holds
+// the keyboard gamepad off there.
+func tellEditedTextFields[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHandle kernel.Read[Interactions[ID]], tellerHandle kernel.Write[*editedTextFieldTeller], editedTextFieldsHandle kernel.Write[input.EditedTextFields]) kernel.NoResult {
+	tellerHandle.Get().tell(&interactionsHandle.Get().(*interactions[ID]).state, input.ElevateEditedTextFields(editedTextFieldsHandle))
 	return kernel.NoResult{}
 }
 

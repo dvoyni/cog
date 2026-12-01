@@ -285,6 +285,14 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 		t.Errorf("the screen shows %q, want the name typed on", shown)
 	}
 	tap := func(key input.Key) { tapKey(h, window, key) }
+	// Keys that play as a gamepad's, or move focus, only type.
+	for _, key := range []input.Key{input.KeyDown, input.KeyS, input.KeyPageDown, input.KeyBackspace} {
+		tap(key)
+		h.Step()
+	}
+	if id, _ := h.Editing(window); id != 1 {
+		t.Errorf("%d is edited, want the name still", id)
+	}
 	tap(input.KeyTab)
 	h.Step()
 	if id, isEditing := h.Editing(window); isEditing {
