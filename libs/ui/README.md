@@ -96,7 +96,8 @@ and [libs/m](../m).
   it, from a press or navigation's, until it is submitted, cancelled or left. Editing is apart
   from focus, a character is one as the player sees it, the line is moved to keep the caret in
   view, and the caret blinks. The caret is moved, and the text selected and removed, by character,
-  word and line, arrows being mirrored where a paragraph reads right to left. A field's visual
+  word and line, arrows being mirrored where a paragraph reads right to left. A multi-line field
+  wraps, has its lines broken, and grows up to a maximum height and then scrolls. A field's visual
   answers what it is edited by.
 - **Drawn while the next is declared.** A tree laid out is drawn any number of
   times while the next screen is declared in another, its own elements refusing to
@@ -125,7 +126,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
   `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
-  `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Caret`, `CaretWidth`, `Selection`,
+  `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Multiline`, `SubmitOnEnter`,
+  `Caret`, `CaretWidth`, `Selection`,
   `IgnoreVisualSize`, `PreserveAspectRatio`, `AspectRatio`, `Layout`, `Wrap`, `Material`, `TextMaterial`,
   `Focusable`, `FocusUp`, `FocusDown`, `FocusLeft`, `FocusRight`, `AdjustableX`,
   `AdjustableY`, `KeepFocusInside`, `FocusFirst`, `ScrollX`, `ScrollY`, `DragScroll`, `ScrollbarX`
@@ -167,7 +169,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
   answers which is, `AppendEditedWindows` in which windows one is and `Selection` what is selected in
   one, **`EditingAction`** is what a key does in one, `SetWordJumpToStart` how a word is gone
-  through, and `SetCaretBlinkTime` and `SetSteadyCaret` say how its caret blinks.
+  through, `SetLineMoveToTextEnd` where a move past the last line goes, and `SetCaretBlinkTime` and
+  `SetSteadyCaret` say how its caret blinks.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
   between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a

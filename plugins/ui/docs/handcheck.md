@@ -311,6 +311,43 @@ its own.
 27. Press Escape: nothing is edited.
 28. Close the window. The command ends by itself within a second, having logged no error.
 
+## Multi-line text fields
+
+1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen multiline`. At the left are a dark
+   field of notes, wrapped onto three lines, and under some room a field one line high that reads
+   `write a message` dimly, a field of two lines, each in its middle across, at the top of some
+   room, a blue button and three lines of words. No scrollbar shows.
+2. Click the notes and press Ctrl+End, and on macOS Cmd+Down. A caret is at the end of the last line.
+   Press Enter a few times: the field grows by a line at a time, and what is under it moves down.
+3. Go on pressing Enter. The field stops growing at about eight lines, a scrollbar is at its right,
+   clear of the text, and the caret stays at the field's bottom. The last line of words says how many
+   lines the notes are.
+4. Hold Up. The caret goes up a line at a time, the text standing still until the caret is at the
+   field's top, and then moving under it, with the scrollbar's thumb, up to the first line. Press Up
+   there: the caret stays, and on macOS goes to the text's start.
+5. Press End, then Down a few times through the empty lines and the last of the words: the caret goes
+   as far to the right as each line does, and back on a long line is where it started.
+6. Press Home, and End: the caret goes to the sides of the line it is on as that is wrapped, not of
+   the whole paragraph.
+7. Turn the wheel over the notes. They move, and the caret goes out of sight with its line. Type `x`:
+   the line the caret is on comes back into sight, with the `x`.
+8. Drag the scrollbar's thumb down and up. The pointer is an arrow over it and an I-beam over the
+   text, the notes are still edited, and the caret moves with its line.
+9. Hold Shift and press Up three times. Each line selected lies on a faint grey of its own width, cut
+   at the field's edges. Press Delete: they are gone.
+10. Type a word longer than the field is wide. It wraps inside itself, and the caret goes on at the
+    next line's start.
+11. Click the message, type `one`, press Shift+Enter and type `two`. The field is two lines high. Press
+    Enter: both lines are over the field, which reads `write a message` again, and nothing is edited.
+12. With the message focused press Enter, type a line, hold Shift and Enter until there are several
+    lines, let go of Shift, and then of Enter. The message is not submitted until you press Enter again.
+    Over three lines high it scrolls.
+13. Click the poem and type at its end. Its lines stay in their middle across, and start at the
+    field's top. Press Escape.
+14. Press Tab until the notes have focus, and then Down a few times: they are scrolled to their end,
+    and then focus moves to the message.
+15. Close the window. The command ends by itself within a second, having logged no error.
+
 ## Drags
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a

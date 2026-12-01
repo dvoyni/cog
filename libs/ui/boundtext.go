@@ -7,6 +7,9 @@ type fieldText[M, D, T any] interface {
 	elementVisual[M, D, T]
 	// findText answers the field's own text.
 	findText() string
+	// setMultiline has the text wrap, and isMultiline answers whether it does.
+	setMultiline()
+	isMultiline() bool
 	// findNextCharacter, findPreviousCharacter, findNextWordStart, findNextWordEnd and
 	// findPreviousWordStart answer places in text, which need not be the field's own.
 	findNextCharacter(measurer M, text string, offset int) int
@@ -14,13 +17,18 @@ type fieldText[M, D, T any] interface {
 	findNextWordStart(measurer M, text string, offset int) int
 	findNextWordEnd(measurer M, text string, offset int) int
 	findPreviousWordStart(measurer M, text string, offset int) int
-	// findLine goes by the params of states, with text, which need not be the field's own.
+	// findLine, findPlaceAt and findCaretRect go by the params of states, with text, which need not
+	// be the field's own.
 	findLine(measurer M, states VisualStateFlags, text string, size m.Vec2, offset int) (from, to int, isRightToLeft bool)
-	// findTextSize, findCaretRect, appendSelectionRects, drawSelection and drawCaret go by the
-	// params of states: the first answers ownSize where those are the field's own, which asked
-	// for that.
-	findTextSize(measurer M, states VisualStateFlags, ownSize m.Vec2) m.Vec2
-	findCaretRect(measurer M, states VisualStateFlags, size m.Vec2, offset int) (caret, text m.Rect)
+	findPlaceAt(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int
+	findCaretRect(measurer M, states VisualStateFlags, text string, size m.Vec2, offset int) (caret, textRect m.Rect)
+	// findSize answers the size the field's own params ask for in a content box of width, of no width
+	// where the text wraps at that.
+	findSize(measurer M, width float32) m.Vec2
+	// findTextSize, appendSelectionRects, drawSelection and drawCaret go by the params of states:
+	// the first answers ownSize where those are the field's own, which asked for that, and else what
+	// findSize would of them.
+	findTextSize(measurer M, states VisualStateFlags, width float32, ownSize m.Vec2) m.Vec2
 	appendSelectionRects(measurer M, states VisualStateFlags, size m.Vec2, from, to int, rects []m.Rect) []m.Rect
 	drawSelection(drawing D, element DrawnElement[M, T])
 	drawCaret(drawing D, element DrawnElement[M, T])
@@ -31,6 +39,8 @@ type boundText[M, D, T, P any] struct {
 	boundVisual[M, D, T, P]
 	// fieldVisual is the visual.
 	fieldVisual TextFieldVisual[M, D, T, P]
+	// wraps is whether the field is Element.Multiline, as params have it too.
+	wraps bool
 }
 
 func (bound *boundText[M, D, T, P]) draw(drawing D, element DrawnElement[M, T]) {
@@ -39,44 +49,60 @@ func (bound *boundText[M, D, T, P]) draw(drawing D, element DrawnElement[M, T]) 
 
 func (bound *boundText[M, D, T, P]) findText() string { return bound.fieldVisual.Text(bound.params) }
 
+func (bound *boundText[M, D, T, P]) setMultiline() {
+	bound.wraps = true
+	bound.params = bound.replaceText(&bound.params, bound.findText())
+}
+
+func (bound *boundText[M, D, T, P]) isMultiline() bool { return bound.wraps }
+
 func (bound *boundText[M, D, T, P]) findNextCharacter(measurer M, text string, offset int) int {
-	return bound.fieldVisual.FindNextCharacter(measurer, bound.fieldVisual.ReplaceText(bound.params, text), offset)
+	return bound.fieldVisual.FindNextCharacter(measurer, bound.replaceText(&bound.params, text), offset)
 }
 
 func (bound *boundText[M, D, T, P]) findPreviousCharacter(measurer M, text string, offset int) int {
-	return bound.fieldVisual.FindPreviousCharacter(measurer, bound.fieldVisual.ReplaceText(bound.params, text), offset)
+	return bound.fieldVisual.FindPreviousCharacter(measurer, bound.replaceText(&bound.params, text), offset)
 }
 
 func (bound *boundText[M, D, T, P]) findNextWordStart(measurer M, text string, offset int) int {
-	return bound.fieldVisual.FindNextWordStart(measurer, bound.fieldVisual.ReplaceText(bound.params, text), offset)
+	return bound.fieldVisual.FindNextWordStart(measurer, bound.replaceText(&bound.params, text), offset)
 }
 
 func (bound *boundText[M, D, T, P]) findNextWordEnd(measurer M, text string, offset int) int {
-	return bound.fieldVisual.FindNextWordEnd(measurer, bound.fieldVisual.ReplaceText(bound.params, text), offset)
+	return bound.fieldVisual.FindNextWordEnd(measurer, bound.replaceText(&bound.params, text), offset)
 }
 
 func (bound *boundText[M, D, T, P]) findPreviousWordStart(measurer M, text string, offset int) int {
-	return bound.fieldVisual.FindPreviousWordStart(measurer, bound.fieldVisual.ReplaceText(bound.params, text), offset)
+	return bound.fieldVisual.FindPreviousWordStart(measurer, bound.replaceText(&bound.params, text), offset)
 }
 
 func (bound *boundText[M, D, T, P]) findLine(
 	measurer M, states VisualStateFlags, text string, size m.Vec2, offset int,
 ) (from, to int, isRightToLeft bool) {
-	params := bound.fieldVisual.ReplaceText(*bound.findParams(states), text)
-	return bound.fieldVisual.FindLine(measurer, params, size, offset)
+	return bound.fieldVisual.FindLine(measurer, bound.replaceText(bound.findParams(states), text), size, offset)
 }
 
-func (bound *boundText[M, D, T, P]) findTextSize(measurer M, states VisualStateFlags, ownSize m.Vec2) m.Vec2 {
-	if bound.findParams(states) == &bound.params {
-		return ownSize
-	}
-	return bound.fieldVisual.DefaultSize(measurer, bound.makeParams(states))
+func (bound *boundText[M, D, T, P]) findPlaceAt(measurer M, states VisualStateFlags, text string, size, point m.Vec2) int {
+	return bound.fieldVisual.FindPlaceAt(measurer, bound.replaceText(bound.findParams(states), text), size, point)
 }
 
 func (bound *boundText[M, D, T, P]) findCaretRect(
-	measurer M, states VisualStateFlags, size m.Vec2, offset int,
-) (caret, text m.Rect) {
-	return bound.fieldVisual.FindCaretRect(measurer, bound.makeParams(states), size, offset)
+	measurer M, states VisualStateFlags, text string, size m.Vec2, offset int,
+) (caret, textRect m.Rect) {
+	return bound.fieldVisual.FindCaretRect(measurer, bound.replaceText(bound.findParams(states), text), size, offset)
+}
+
+func (bound *boundText[M, D, T, P]) findTextSize(
+	measurer M, states VisualStateFlags, width float32, ownSize m.Vec2,
+) m.Vec2 {
+	if bound.findParams(states) == &bound.params {
+		return ownSize
+	}
+	return bound.measure(measurer, bound.makeParams(states), width)
+}
+
+func (bound *boundText[M, D, T, P]) findSize(measurer M, width float32) m.Vec2 {
+	return bound.measure(measurer, bound.params, width)
 }
 
 func (bound *boundText[M, D, T, P]) appendSelectionRects(
@@ -100,5 +126,19 @@ func (bound *boundText[M, D, T, P]) makeParams(states VisualStateFlags) P {
 	if found == &bound.params {
 		return bound.params
 	}
-	return bound.fieldVisual.ReplaceText(*found, bound.findText())
+	return bound.replaceText(found, bound.findText())
+}
+
+// measure answers the size of the text of params in a content box of width, of no width where it wraps
+// at that.
+func (bound *boundText[M, D, T, P]) measure(measurer M, params P, width float32) m.Vec2 {
+	if visual, ok := bound.visual.(HeightForWidthVisual[M, P]); ok && bound.wraps {
+		return m.Vec2{Y: visual.HeightForWidth(measurer, params, width)}
+	}
+	return bound.fieldVisual.DefaultSize(measurer, params)
+}
+
+// replaceText answers params with text in place of theirs, wrapping where the field's does.
+func (bound *boundText[M, D, T, P]) replaceText(params *P, text string) P {
+	return bound.fieldVisual.ReplaceText(*params, text, bound.wraps)
 }

@@ -27,6 +27,8 @@ type InspectedDeclaration[I comparable, T any] struct {
 	TextVisualType  string
 	TextParamsType  string
 	TextStateParams []VisualStateFlags
+	Multiline       bool
+	SubmitOnEnter   bool
 	// CaretVisualType and CaretParamsType are those of what Caret set, and SelectionVisualType and
 	// SelectionParamsType of what Selection did, empty where they were not called.
 	CaretVisualType     string
@@ -201,6 +203,8 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 	if field := declared.textField; field != nil {
 		declaration.TextVisualType, declaration.TextParamsType = field.text.findTypeNames()
 		declaration.TextStateParams = field.text.findParamsStates()
+		declaration.Multiline = field.text.isMultiline()
+		declaration.SubmitOnEnter = field.submitsOnEnter
 		if field.caret != nil {
 			declaration.CaretVisualType, declaration.CaretParamsType = field.caret.findTypeNames()
 		}
@@ -225,6 +229,8 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	for _, states := range declaration.TextStateParams {
 		calls.add("TextStateParams", states.describe())
 	}
+	calls.addFlag("Multiline", declaration.Multiline)
+	calls.addFlag("SubmitOnEnter", declaration.SubmitOnEnter)
 	calls.addVisual("Caret", declaration.CaretVisualType, declaration.CaretParamsType)
 	calls.addValue("CaretWidth", declaration.CaretWidth)
 	calls.addVisual("Selection", declaration.SelectionVisualType, declaration.SelectionParamsType)

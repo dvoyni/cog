@@ -127,6 +127,23 @@ func (element Element[I, M, D, T]) TextStateParams[P any](state VisualStateFlags
 	return element
 }
 
+// Multiline has a text field's text wrap at the width of its content box, as high as its lines are,
+// and has the field be a scroll area along the Y axis, as ScrollY has it: with MaxHeight it is as
+// tall as its lines up to that, and then scrolls, and with ScrollbarY shows where it is. The text
+// lies at the top of the content box, and is moved to show the caret as the player moves it or types.
+// EditingActionEnter breaks the line. An element that is no text field panics.
+func (element Element[I, M, D, T]) Multiline() Element[I, M, D, T] {
+	element.requireCurrent().requireTextField("Multiline").text.setMultiline()
+	return element.ScrollY()
+}
+
+// SubmitOnEnter has EditingActionEnter submit a text field that is Multiline, as it does any other,
+// and break its line with Shift held alone. An element that is no text field panics.
+func (element Element[I, M, D, T]) SubmitOnEnter() Element[I, M, D, T] {
+	element.requireCurrent().requireTextField("SubmitOnEnter").submitsOnEnter = true
+	return element
+}
+
 // Caret sets what a text field's caret is drawn with, visual with params, over a box as wide as
 // CaretWidth says and as high as the caret's line. Without it the field's text draws one. A nil
 // visual and an element that is no text field panic. The tree keeps visual and params as Visual

@@ -17,7 +17,8 @@ type InspectedSizes struct {
 	VisualSize        m.Vec2
 	VisualMinimumSize m.Vec2
 	// TextSize is the size a text field's text asked for, not rounded, of which the field takes
-	// the height, zero for any other element.
+	// the height, zero for any other element. Of one that is Multiline it has no width, as the text
+	// wraps at the one the field got.
 	TextSize m.Vec2
 	// ContentSize is the size its visual, its text and its children ask for with its padding,
 	// whatever was set on it, and ContentMinimumSize the least they let it be.

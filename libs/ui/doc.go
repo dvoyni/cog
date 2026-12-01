@@ -116,12 +116,13 @@
 // ScrollX and ScrollY make an element with an ID a scroll area, which shows what it holds
 // through its own box: nothing in it is shrunk along that axis, it grows with it up to its
 // maximum, and then scrolls. Interface keeps where each is, and ScrollPositions, read from it,
-// is what trees are laid out by and what ScrollTo and ScrollIntoView move:
+// is what trees are laid out by and what ScrollTo, ScrollIntoView and typing move:
 //
 //	state.ReadScrollPositions(&positions)
 //	tree.SetScrollPositions(&positions)
 //	tree.LayOut(screen, measurer)
 //	trees.SettleScrollPositions(&positions)
+//	state.SettleTextFields(trees, measurer)
 //	state.KeepScrollPositions(&positions)
 //
 // ApplyInput scrolls what a wheel or a touchpad is over, and has what glides, by a notch or by
@@ -168,7 +169,8 @@
 // Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
 // and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
 // what a key does in it. SettleTextFields finds where its caret and its selection are in the trees
-// laid out with the new text.
+// laid out with the new text. One that is Multiline wraps its text, has its lines broken and is a
+// scroll area.
 //
 // A Tree is generic over the caller's ID type and over what visuals measure
 // with, what they draw with and the material, which the library only hands on.

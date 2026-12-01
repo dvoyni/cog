@@ -48,6 +48,9 @@ const (
 	gateFocusListID gameID = 6
 )
 
+// gateMultilineFieldID is the ID of a multi-line text field the gate declares.
+const gateMultilineFieldID gameID = 305
+
 // gateFieldID is the ID of a text field the gate declares.
 const gateFieldID gameID = 302
 
@@ -112,6 +115,7 @@ func declareGateScreen(tree tree) {
 		ID(gateGlidedListID).ScrollY().Height(20).Right(0).Bottom(40))
 	tree.ScrollIntoView(gateGlidedListID + 1)
 	tree.Add(5, declareGateField(tree).Left(150))
+	tree.Add(5, declareGateMultilineField(tree).Left(250))
 	tree.Add(100, tree.Vertical(declarePanel(tree, green, 20, 1e6)).
 		ID(gateDraggedListID).ScrollY().DragScroll().Height(20).Right(0).Bottom(60))
 	tree.Add(100, tree.Overlay(declarePanel(tree, green, 20, 400)).ID(gateBarredListID).ScrollX().ScrollY().
@@ -146,10 +150,18 @@ func declareGateField(tree tree) element {
 		Visual(ui.Color(ui.ColorParams{Color: blue}))
 }
 
+// declareGateMultilineField declares a multi-line text field of more lines than it shows, with a
+// scrollbar.
+func declareGateMultilineField(tree tree) element {
+	return tree.TextField(gateMultilineFieldID, ui.TextParams{Text: sentence}).Multiline().Top(100).Width(120).Height(50).
+		TextStateParams(ui.VisualStateFlagEditing, ui.TextParams{Size: 20}).
+		ScrollbarY(declarePanel(tree, red, 5, 5), declarePanel(tree, green, 5, 5))
+}
+
 // The caret blinks with each update, and is moved and selects, the pointer moves, and a key is
 // pressed that is mapped to the keyboard gamepad and bound straight to an action, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
-	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1} {
+	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
 	}
 }
@@ -174,7 +186,11 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 			}), kernel.NoArg{})
 		}},
 		makeDeclaringPlugin(func(tree tree) {
-			tree.Add(0, declareGateField(tree), tree.TextField(gateFieldID+1, ui.TextParams{Text: "plain and simple"}).Top(50).Width(60))
+			tree.Add(0,
+				declareGateField(tree),
+				tree.TextField(gateFieldID+1, ui.TextParams{Text: "plain and simple"}).Top(50).Width(60),
+				declareGateMultilineField(tree),
+			)
 		}),
 		makeReadingPlugin(func(interactions interactions) {
 			edited, _ := interactions.Editing(platform.Window{})
@@ -187,6 +203,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	h.Step()
 	h.Click(id)
 	x := float32(0)
+	lineKey := input.KeyUp
 	tap := func(keys ...input.Key) {
 		for _, key := range keys {
 			h.KeyboardMouse().PressKey(window, key)
@@ -199,6 +216,10 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		x = 100 - x
 		h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: 5})
 		tap(shortcutKey, input.KeyA)
+		lineKey = input.KeyUp + input.KeyDown - lineKey
+		for range 5 {
+			tap(lineKey)
+		}
 		tap(input.KeyEnd)
 		tap(wordKey, input.KeyLeft)
 		tap(input.KeyLeftShift, wordKey, input.KeyLeft)

@@ -1,0 +1,554 @@
+package ui_test
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/ui"
+)
+
+// declareMultiline declares a multi-line field with id that shows text, ten characters to a line.
+func declareMultiline(tree *tree, id gameID, text string) element {
+	return declareField(tree, id, text).Multiline()
+}
+
+// newMultilineTypist answers a typist editing a multi-line field with ID 1 of text at (0, 0), 100
+// units wide and up to height high, which declare, unless nil, sets more of, with the caret at the
+// end of text.
+func newMultilineTypist(t *testing.T, text string, height float32, declare func(tree *tree, field element)) *typist {
+	typist := newTypist(t, map[gameID]string{1: text}, func(tree *tree, texts map[gameID]string) []element {
+		field := declareMultiline(tree, 1, texts[1]).MaxHeight(height)
+		if declare != nil {
+			declare(tree, field)
+		}
+		return []element{field}
+	})
+	typist.press(ui.ButtonLeft, 5, 5)
+	typist.release(ui.ButtonLeft, 5, 5)
+	typist.tapKey(keyTextEnd)
+	typist.expectStep("start 1", "click 1", "in 1")
+	return typist
+}
+
+// makeLines answers a text of count lines, each its number.
+func makeLines(count int) string {
+	var lines []string
+	for number := range count {
+		lines = append(lines, string(rune('0'+number)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// expectScroll fails the test unless the field with ID 1 is at position and can get to furthest.
+func (typist *typist) expectScroll(position, furthest float32) {
+	typist.t.Helper()
+	expectPosition(typist.t, typist.trees[0].Tree, 1, m.Vec2{Y: position}, m.Vec2{Y: furthest})
+}
+
+// expectCaretBox fails the test unless the field with ID 1 shows its caret before the byte at
+// offset, at (left, top).
+func (typist *typist) expectCaretBox(doing string, offset int, left, top float32) {
+	typist.t.Helper()
+	edit, ok := typist.findEdit(1)
+	want := m.Rect{X: left, Y: top, Width: 1, Height: lineHeight}
+	if !ok || edit.CaretOffset != offset || edit.CaretBox != want || !edit.IsCaretShown {
+		typist.t.Errorf("%s: the field shows %+v (edited: %v), want its caret at byte %d, at %v", doing, edit, ok, offset, want)
+	}
+}
+
+func TestAMultilineFieldIsAsHighAsItsLinesUpToItsMaximumAndThenScrolls(t *testing.T) {
+	const wrapped = "aaaa bbbb cccc dddd eeee"
+	for name, test := range map[string]struct {
+		declare      func(field element)
+		text         string
+		wantHeight   float32
+		wantFurthest float32
+		wantTextSize m.Vec2
+	}{
+		"empty":            {text: "", wantHeight: 20, wantTextSize: m.Vec2{Y: 20}},
+		"a line":           {text: "aaaa", wantHeight: 20, wantTextSize: m.Vec2{Y: 20}},
+		"wrapped":          {text: wrapped, wantHeight: 60, wantTextSize: m.Vec2{Y: 60}},
+		"broken":           {text: "a\n\nb\n", wantHeight: 80, wantTextSize: m.Vec2{Y: 80}},
+		"in a word":        {text: "aaaaaaaaaabb", wantHeight: 40, wantTextSize: m.Vec2{Y: 40}},
+		"up to a maximum":  {text: wrapped, declare: func(field element) { field.MaxHeight(50) }, wantHeight: 50, wantFurthest: 10, wantTextSize: m.Vec2{Y: 60}},
+		"of a minimum":     {text: wrapped, declare: func(field element) { field.MinHeight(90) }, wantHeight: 90, wantTextSize: m.Vec2{Y: 60}},
+		"of a set height":  {text: wrapped, declare: func(field element) { field.Height(30) }, wantHeight: 30, wantFurthest: 30, wantTextSize: m.Vec2{Y: 60}},
+		"with padding":     {text: wrapped, declare: func(field element) { field.Padding(5, 25) }, wantHeight: 110, wantTextSize: m.Vec2{Y: 100}},
+		"its visual apart": {text: wrapped, declare: func(field element) { field.Visual(pictureVisual{}, pictureParams{height: 70}) }, wantHeight: 70, wantTextSize: m.Vec2{Y: 60}},
+		"a visual ignored": {text: wrapped, declare: func(field element) {
+			field.Visual(pictureVisual{}, pictureParams{height: 70}).IgnoreVisualSize()
+		}, wantHeight: 60, wantTextSize: m.Vec2{Y: 60}},
+	} {
+		tree := newTree()
+		field := declareMultiline(tree, 1, test.text)
+		if test.declare != nil {
+			test.declare(field)
+		}
+		tree.Add(0, field)
+		update(newInstantState(), tree)
+
+		rect, _ := tree.Rect(1)
+		_, furthest, isScrolled := tree.ScrollPosition(1)
+		if rect.Width != 100 || rect.Height != test.wantHeight || furthest != (m.Vec2{Y: test.wantFurthest}) || !isScrolled {
+			t.Errorf("%s: the field is %v, scrolled up to %v (a scroll area: %v), want %v high, scrolled up to %v",
+				name, rect, furthest, isScrolled, test.wantHeight, test.wantFurthest)
+		}
+		if size := findInspected(t, tree.Inspect(nil), 1).Sizes.TextSize; size != test.wantTextSize {
+			t.Errorf("%s: the text asked for %v, want %v", name, size, test.wantTextSize)
+		}
+	}
+}
+
+func TestAMultilineFieldGivesUpRoomAndAFieldOfALineDoesNot(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Vertical(declareMultiline(tree, 1, makeLines(5)), declareField(tree, 2, "a")).Height(50))
+	update(newInstantState(), tree)
+	expectRect(t, tree, 1, m.Rect{Width: 100, Height: 30})
+	expectRect(t, tree, 2, m.Rect{Y: 30, Width: 100, Height: 20})
+}
+
+func TestAMultilineFieldAsksItsTextItsHeightOnceALayout(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.TextField(1, fieldVisual{}, fieldParams{name: "field", text: "aaaa bbbb cccc"}).Multiline().Width(100))
+	counts := map[sizeCall]int{}
+	tree.LayOut(screen, measurer{callCounts: counts})
+	if want := (map[sizeCall]int{{"field", "HeightForWidth"}: 1}); !maps.Equal(counts, want) {
+		t.Errorf("the text was asked %v", counts)
+	}
+}
+
+func TestAMultilineFieldSitsOnItsFirstLinesBaseline(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Horizontal(
+		declareMultiline(tree, 1, "a\nb").Padding(5).MinHeight(100),
+		declareField(tree, 2, "c"),
+	).ChildrenAlignmentY(ui.AlignBaseline))
+	tree.LayOut(screen, measurer{})
+	expectRect(t, tree, 2, m.Rect{X: 100, Y: 5, Width: 100, Height: 20})
+}
+
+func TestATextWrapsInAMultilineFieldWhateverParamsItsStatesHave(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc", 1000, func(_ *tree, field element) {
+		field.TextStateParams(ui.VisualStateFlagEditing, fieldParams{size: 20})
+	})
+	for _, note := range typist.draw() {
+		if params, ok := note.params.(fieldParams); ok && (!params.isMultiline || params.text != "aaaa bbbb cccc") {
+			t.Errorf("the text was drawn with %+v", params)
+		}
+		// In its state it has three lines, in the room of two.
+		if _, ok := note.params.(fieldParams); ok && note.element.ContentClip != m.Some(m.Rect{Width: 100, Height: 40}) {
+			t.Errorf("the text was cut to %+v", note.element.ContentClip)
+		}
+	}
+	if edit, _ := typist.findEdit(1); edit.CaretBox.Y != 40 || edit.IsCaretShown {
+		t.Errorf("the caret is at %v (shown: %v), want it under the field", edit.CaretBox, edit.IsCaretShown)
+	}
+}
+
+func TestTextThatFitsInAMultilineFieldIsNotCut(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc", 1000, nil)
+	for _, note := range typist.draw() {
+		if note.element.ContentClip.Present() {
+			t.Errorf("%+v was cut to %+v", note.params, note.element.ContentClip)
+		}
+	}
+}
+
+func TestACaretIsKeptInViewAsItIsTypedAtAndMoved(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 50, nil)
+	typist.expectScroll(50, 50)
+	typist.expectCaretBox("at the end", 9, 10, 30)
+
+	typist.tapKey(keyEnter)
+	typist.expectStep("edit 1 " + makeLines(5) + "\n")
+	typist.expectScroll(70, 70)
+	typist.expectCaretBox("with a line more", 10, 0, 30)
+
+	// The line shown is moved no further than it need be.
+	typist.tapKeys(keyUp)
+	typist.expectStep()
+	typist.expectScroll(70, 70)
+	typist.expectCaretBox("a line up", 8, 0, 10)
+	typist.tapKeys(keyUp)
+	typist.expectStep()
+	typist.expectScroll(60, 70)
+	typist.tapKeys(keyTextStart)
+	typist.expectStep()
+	typist.expectScroll(0, 70)
+	typist.expectCaretBox("at the start", 0, 0, 0)
+	typist.tapKeys(keyTextEnd, keyBackspace)
+	typist.expectStep("edit 1 " + makeLines(5))
+	typist.expectScroll(50, 50)
+}
+
+func TestWhatLiesInAMultilineFieldMovesWithItsTextInTheUpdateOfAMove(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 50, func(tree *tree, field element) {
+		field.Children(declareBox(tree, 2, 10, 10).IgnoreHitTest())
+		field.ScrollbarY(tree.NewElement().Width(5), tree.NewElement())
+	})
+	expectRect(t, typist.trees[0].Tree, 2, m.Rect{Y: -50, Width: 10, Height: 10})
+	typist.tapKey(keyTextStart)
+	typist.expectStep()
+	expectRect(t, typist.trees[0].Tree, 2, m.Rect{Width: 10, Height: 10})
+	for _, part := range typist.trees[0].Tree.Inspect(nil).Elements {
+		if part.Part == ui.PartScrollbarYThumb && part.Box != (m.Rect{X: 95, Width: 5, Height: 25}) {
+			t.Errorf("the thumb lies at %v", part.Box)
+		}
+	}
+	for _, note := range typist.draw() {
+		if _, ok := note.params.(fieldParams); ok && note.element.ContentBox != (m.Rect{Width: 100, Height: 100}) {
+			t.Errorf("the text was drawn in %v", note.element.ContentBox)
+		}
+	}
+}
+
+func TestTheWheelMovesAMultilineFieldFromItsCaretUntilThePlayerMovesThat(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 50, nil)
+	typist.wheel(5, 5, m.Vec2{Y: -10})
+	typist.expectStep()
+	typist.timePassed = time.Second
+	typist.expectStep()
+	typist.expectScroll(0, 50)
+	if edit, _ := typist.findEdit(1); edit.IsCaretShown {
+		t.Errorf("the caret out of the field is shown at %v", edit.CaretBox)
+	}
+	typist.expectStep()
+	typist.expectScroll(0, 50)
+
+	// A glide that is on ends with it.
+	typist.wheel(5, 5, m.Vec2{Y: 0.1})
+	typist.expectStep()
+	typist.tapKey(keyLeft)
+	typist.timePassed = time.Millisecond
+	typist.expectStep()
+	typist.expectScroll(50, 50)
+	typist.timePassed = time.Second
+	typist.expectStep()
+	typist.expectScroll(50, 50)
+	typist.wheel(5, 5, m.Vec2{Y: -10})
+	typist.expectStep()
+	typist.expectStep()
+	typist.typeText("x")
+	typist.expectStep("edit 1 0\n1\n2\n3\nx4")
+	typist.expectScroll(50, 50)
+	typist.wheel(5, 5, m.Vec2{Y: -10})
+	typist.expectStep()
+	typist.expectStep()
+	// It removes nothing before the caret.
+	typist.tapKey(keyDelete)
+	typist.expectStep("edit 1 0\n1\n2\n3\nx")
+	typist.expectScroll(50, 50)
+	typist.wheel(5, 5, m.Vec2{Y: -10})
+	typist.expectStep()
+	typist.expectStep()
+	typist.expectScroll(0, 50)
+	typist.tapKey(keyEnd)
+	typist.expectStep()
+	typist.expectScroll(50, 50)
+}
+
+func TestACaretIsShownOnceTheTextReachesIt(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 50, nil)
+	text := makeLines(5)
+	typist.tapKey(keyEnter)
+	typist.expectStep("edit 1 " + text + "\n")
+	// The game answers an update late.
+	typist.tapKey(keyEnter)
+	told := typist.update(typist.trees...)
+	typist.layOut()
+	if !slices.ContainsFunc(told, func(told interaction) bool { return told.Text == text+"\n\n" }) {
+		t.Fatalf("told of %+v", told)
+	}
+	typist.expectScroll(70, 70)
+	typist.texts[1] = text + "\n\n"
+	typist.expectStep()
+	typist.expectScroll(90, 90)
+}
+
+func TestACaretNoLongerMovesAFieldThatIsNotEdited(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(5), 50, nil)
+	typist.tapKeys(keyTextStart, keyEscape)
+	typist.expectStep("end 1", "out 1")
+	typist.expectScroll(50, 50)
+}
+
+func TestACaretIsShownAsEditingStarts(t *testing.T) {
+	typist := newTypist(t, map[gameID]string{1: makeLines(5)}, func(tree *tree, texts map[gameID]string) []element {
+		return []element{declareMultiline(tree, 1, texts[1]).MaxHeight(50)}
+	})
+	typist.step(typist.requestFocus(1)...)
+	typist.step()
+	typist.expectScroll(0, 50)
+	typist.tap(ui.NavigationPress)
+	typist.step()
+	typist.tap(ui.NavigationPress)
+	typist.expectStep("click 1", "start 1")
+	typist.expectScroll(50, 50)
+}
+
+func TestMovesByLineKeepTheirPlaceAcross(t *testing.T) {
+	//                  0         10     17  21      29
+	const text = "long line 1\nshort\nab\nlonger line2"
+	place := func(of string) int { return strings.Index(text, of) }
+	typist := newMultilineTypist(t, text, 1000, func(_ *tree, field element) { field.Width(200) })
+	typist.putCaret(place("line 1"))
+	for _, move := range []struct {
+		doing string
+		key   int32
+		want  int
+	}{
+		{"to its place", keyDown, place("short") + 5},
+		{"to the end of a short line", keyDown, place("ab") + 2},
+		{"to its place on a long one", keyDown, place("longer") + 5},
+		{"nowhere", keyDown, place("longer") + 5},
+		{"back", keyUp, place("ab") + 2},
+		{"back again", keyUp, place("short") + 5},
+		{"to the first", keyUp, place("line 1")},
+		{"nowhere", keyUp, place("line 1")},
+		{"on again", keyDown, place("short") + 5},
+		// A move of another kind starts anew from where it goes.
+		{"left", keyLeft, place("short") + 4},
+		{"right", keyRight, place("short") + 5},
+		{"to a short line", keyDown, place("ab") + 2},
+		{"left there", keyLeft, place("ab") + 1},
+		{"right there", keyRight, place("ab") + 2},
+		{"to the place of a short line", keyDown, place("longer") + 2},
+	} {
+		typist.tapKey(move.key)
+		typist.expectStep()
+		typist.expectSelection(move.doing, move.want, move.want, move.want)
+	}
+	typist.tapKey(keyUp)
+	typist.typeText("c")
+	typist.tapKey(keyUp)
+	typist.expectStep("edit 1 " + strings.Replace(text, "ab", "abc", 1))
+	typist.expectSelection("from where was typed", place("short")+3, place("short")+3, place("short")+3)
+}
+
+func TestMovesByLineSelectWithShift(t *testing.T) {
+	typist := newMultilineTypist(t, "abcd\nefgh\nijkl", 1000, nil)
+	typist.putCaret(7)
+	typist.tapKeysWithShift(keyUp)
+	typist.expectStep()
+	typist.expectSelection("up", 2, 2, 7)
+	typist.tapKeysWithShift(keyDown, keyDown)
+	typist.expectStep()
+	typist.expectSelection("down", 12, 7, 12)
+	typist.tapKey(keyUp)
+	typist.expectStep()
+	typist.expectSelection("without Shift", 7, 7, 7)
+}
+
+func TestMovesByLinePastTheFirstAndTheLastGoNowhereOrToTheTextsEnds(t *testing.T) {
+	for _, movesToTextEnd := range [...]bool{false, true} {
+		typist := newMultilineTypist(t, "abcd\nefgh", 1000, nil)
+		typist.state.SetLineMoveToTextEnd(movesToTextEnd)
+		wantUp, wantDown := 2, 7
+		if movesToTextEnd {
+			wantUp, wantDown = 0, 9
+		}
+		typist.putCaret(2)
+		typist.tapKey(keyUp)
+		typist.expectStep()
+		typist.expectSelection("up", wantUp, wantUp, wantUp)
+		typist.putCaret(2)
+		typist.tapKeysWithShift(keyDown, keyDown)
+		typist.expectStep()
+		typist.expectSelection("down", wantDown, 2, wantDown)
+	}
+}
+
+// Between lines of ten that wrap with no space a place past one's end is the next one's.
+func TestMovesByLineGoThroughLinesThatWrapWithNoSpace(t *testing.T) {
+	typist := newMultilineTypist(t, strings.Repeat("x", 35), 1000, nil)
+	typist.tapKeys(keyTextStart, keyDown, keyEnd)
+	typist.expectStep()
+	// It shows where the next line starts, as a press past the line's end would.
+	typist.expectCaretBox("at a line's end", 20, 0, 40)
+	typist.putCaret(9)
+	for _, move := range []struct {
+		key  int32
+		want int
+	}{
+		{keyDown, 19}, {keyDown, 29}, {keyDown, 35}, {keyDown, 35}, {keyUp, 29}, {keyUp, 19}, {keyUp, 9}, {keyUp, 9},
+	} {
+		typist.tapKey(move.key)
+		typist.expectStep()
+		typist.expectSelection("moved by a line", move.want, move.want, move.want)
+	}
+}
+
+func TestHomeAndEndGoByTheLinesAsTheyWrap(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc dddd", 1000, nil)
+	typist.expectCaretBox("at the end", 19, 90, 20)
+	typist.tapKey(keyHome)
+	typist.expectStep()
+	typist.expectCaretBox("at the last line's start", 10, 0, 20)
+	typist.tapKeys(keyUp, keyEnd)
+	typist.expectStep()
+	typist.expectCaretBox("at the first line's end", 9, 90, 0)
+	typist.tapKey(keyEnd)
+	typist.expectStep()
+	typist.expectCaretBox("at the first line's end still", 9, 90, 0)
+	typist.tapKey(keyLineBackspace)
+	typist.expectStep("edit 1  cccc dddd")
+}
+
+func TestASelectionIsDrawnOnEachLineAndMovesWithThem(t *testing.T) {
+	typist := newMultilineTypist(t, "aaaa bbbb cccc dddd eeee", 50, nil)
+	typist.tapKey(keySelectAll)
+	typist.expectStep()
+	expectBoxes := func(doing string, want ...m.Rect) {
+		t.Helper()
+		if edit, _ := typist.findEdit(1); !slices.Equal(edit.SelectionBoxes, want) {
+			t.Errorf("%s: the selection lies at %v, want %v", doing, edit.SelectionBoxes, want)
+		}
+	}
+	expectBoxes("at the end",
+		m.Rect{Width: 90, Height: 10}, m.Rect{Y: 10, Width: 90, Height: 20}, m.Rect{Y: 30, Width: 40, Height: 20})
+	typist.wheel(5, 5, m.Vec2{Y: -10})
+	typist.expectStep()
+	typist.timePassed = time.Second
+	typist.expectStep()
+	expectBoxes("at the start",
+		m.Rect{Width: 90, Height: 20}, m.Rect{Y: 20, Width: 90, Height: 20}, m.Rect{Y: 40, Width: 40, Height: 10})
+}
+
+func TestEnterBreaksTheLineOfAMultilineFieldUnlessItSubmits(t *testing.T) {
+	enter := func(isShiftHeld, isRepeat bool) func(typist *typist) {
+		return func(typist *typist) {
+			typist.addKeyPress(keyEnter, isRepeat)
+			typist.events[len(typist.events)-1].IsShiftHeld = isShiftHeld
+			typist.typeText("\r")
+		}
+	}
+	ok := func(typist *typist) { typist.tap(ui.NavigationPress) }
+	submitOnEnter := func(_ *tree, field element) { field.SubmitOnEnter() }
+	breaks := []string{"edit 1 ab\nc"}
+	submits := []string{"submit 1", "end 1", "out 1"}
+	for name, test := range map[string]struct {
+		declare     func(tree *tree, field element)
+		press       func(typist *typist)
+		want        []string
+		wantEditing gameID
+	}{
+		"Enter":                           {press: enter(false, false), want: breaks, wantEditing: 1},
+		"Enter held":                      {press: enter(false, true), want: breaks, wantEditing: 1},
+		"Shift+Enter":                     {press: enter(true, false), want: breaks, wantEditing: 1},
+		"OK":                              {press: ok, want: []string{"end 1", "out 1"}},
+		"Enter where it submits":          {declare: submitOnEnter, press: enter(false, false), want: submits},
+		"Shift+Enter where Enter submits": {declare: submitOnEnter, press: enter(true, false), want: breaks, wantEditing: 1},
+		"Enter held where it submits":     {declare: submitOnEnter, press: enter(false, true), wantEditing: 1},
+		"OK where Enter submits":          {declare: submitOnEnter, press: ok, want: submits},
+	} {
+		t.Run(name, func(t *testing.T) {
+			typist := newMultilineTypist(t, "abc", 1000, test.declare)
+			typist.putCaret(2)
+			test.press(typist)
+			typist.expectStep(test.want...)
+			typist.expectEditing(test.wantEditing)
+			typist.releaseKey(keyEnter)
+			typist.expectStep()
+		})
+	}
+}
+
+func TestAFieldOfALineSubmitsWithShiftToo(t *testing.T) {
+	typist := newTypist(t, map[gameID]string{}, func(tree *tree, texts map[gameID]string) []element {
+		return []element{declareField(tree, 1, texts[1]).SubmitOnEnter()}
+	})
+	typist.press(ui.ButtonLeft, 5, 5)
+	typist.expectStep("start 1")
+	typist.tapKeysWithShift(keyEnter)
+	typist.expectStep("submit 1", "end 1")
+}
+
+func TestABreakTakesThePlaceOfWhatIsSelected(t *testing.T) {
+	typist := newMultilineTypist(t, "abcd", 1000, nil)
+	typist.tapKeysWithShift(keyLeft, keyLeft)
+	typist.tapKey(keyEnter)
+	typist.typeText("e")
+	typist.expectStep("edit 1 ab\n", "edit 1 ab\ne")
+	typist.expectCaretBox("typed behind a break", 4, 10, 20)
+}
+
+func TestTheDirectionsScrollAFocusedMultilineFieldBeforeTheyMoveFocus(t *testing.T) {
+	typist := newTypist(t, map[gameID]string{1: makeLines(5)}, func(tree *tree, texts map[gameID]string) []element {
+		return []element{tree.Vertical(declareMultiline(tree, 1, texts[1]).MaxHeight(50), tree.Button(2).Width(100).Height(20))}
+	})
+	typist.state.SetInstantScroll(true)
+	typist.step(typist.requestFocus(1)...)
+	typist.step()
+	typist.tap(ui.NavigationDown)
+	typist.step()
+	typist.expectStep()
+	typist.tap(ui.NavigationDown)
+	typist.expectStep()
+	typist.expectScroll(50, 50)
+	typist.tap(ui.NavigationDown)
+	typist.expectStep("out 1", "in 2")
+}
+
+func TestAScrollbarScrollsAMultilineFieldAndEditsNothing(t *testing.T) {
+	typist := newTypist(t, map[gameID]string{1: makeLines(5)}, func(tree *tree, texts map[gameID]string) []element {
+		return []element{declareMultiline(tree, 1, texts[1]).MaxHeight(50).ScrollbarY(tree.NewElement().Width(10), tree.NewElement())}
+	})
+	typist.press(ui.ButtonLeft, 95, 49)
+	typist.step()
+	typist.expectEditing(0)
+	typist.expectScroll(50, 50)
+	typist.release(ui.ButtonLeft, 95, 49)
+	typist.step()
+
+	typist.press(ui.ButtonLeft, 5, 5)
+	typist.release(ui.ButtonLeft, 5, 5)
+	typist.tapKey(keyTextEnd)
+	typist.expectStep("start 1", "click 1", "in 1")
+	typist.press(ui.ButtonLeft, 95, 40)
+	typist.moveTo(95, 0)
+	typist.step()
+	typist.expectEditing(1)
+	typist.expectScroll(0, 50)
+}
+
+func TestALineWiderThanAMultilineFieldIsNotMovedAcross(t *testing.T) {
+	// A space that hangs past the field's side leaves the caret inside it.
+	typist := newMultilineTypist(t, "aaaaaaaaaa  ", 1000, nil)
+	typist.expectCaretBox("behind spaces", 12, 99, 0)
+	if edit, _ := typist.findEdit(1); edit.Scroll != 0 {
+		t.Errorf("the text was moved by %v", edit.Scroll)
+	}
+}
+
+func TestAMultilineFieldWithNoScrollPositionsStaysAtItsStart(t *testing.T) {
+	player := newPlayer(t)
+	tree := newTree()
+	tree.Add(0, declareMultiline(tree, 1, makeLines(5)).MaxHeight(50))
+	placed := placeTree(tree)
+	player.press(ui.ButtonLeft, 5, 5)
+	player.tapKey(keyTextEnd)
+	player.update(placed)
+	player.state.SettleTextFields([]placedTree{placed}, measurer{})
+	edit, isEdited := findInspected(t, tree.Inspect(nil), 1).Edit.Get()
+	if !isEdited || edit.IsCaretShown {
+		t.Errorf("the field shows %+v (edited: %v), want its caret out of it", edit, isEdited)
+	}
+}
+
+func TestAMultilineFieldIsInspectedAsOne(t *testing.T) {
+	typist := newMultilineTypist(t, makeLines(3), 50, func(_ *tree, field element) { field.SubmitOnEnter() })
+	text := findInspected(t, typist.trees[0].Tree.Inspect(nil), 1).String()
+	for _, want := range []string{" Multiline() SubmitOnEnter() ", " ScrollY()", "text 0×60; ", "scrolled by (0, 10) of 100×60"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the field is inspected as\n%s\nwant %q in it", text, want)
+		}
+	}
+	tree := newTree()
+	if text := inspectAlone(t, tree, declareField(tree, 1, "")).String(); strings.Contains(text, "Multiline") || strings.Contains(text, "SubmitOnEnter") {
+		t.Errorf("a field of a line is inspected as\n%s", text)
+	}
+}

@@ -110,6 +110,8 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 			given.TextStateParams(ui.VisualStateFlagHovered, fieldParams{})
 		},
 		"Caret":               func(given element) { given.Caret(pictureVisual{}, pictureParams{}) },
+		"Multiline":           func(given element) { given.Multiline() },
+		"SubmitOnEnter":       func(given element) { given.SubmitOnEnter() },
 		"Selection":           func(given element) { given.Selection(pictureVisual{}, pictureParams{}) },
 		"IgnoreVisualSize":    func(given element) { given.IgnoreVisualSize() },
 		"PreserveAspectRatio": func(given element) { given.PreserveAspectRatio() },

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"math"
 	"sort"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -14,11 +15,13 @@ const selectionOpacity = 0.3
 
 // textFieldVisual is the visual of a text field's text: a label's of the same params, but for
 // what a field does not read, which Tree.TextField and ReplaceText leave out, so that every place
-// in its text is one of the string's.
+// in its text is one of the string's. The params of one that is Multiline wrap, and those of any
+// other do not.
 type textFieldVisual struct{ textVisual }
 
 var (
 	_ engine.TextFieldVisual[Measurer, canvas.CommandList, canvas.Material, TextParams] = textFieldVisual{}
+	_ engine.HeightForWidthVisual[Measurer, TextParams]                                 = textFieldVisual{}
 	_ engine.BaselineVisual[Measurer, TextParams]                                       = textFieldVisual{}
 )
 
@@ -26,11 +29,11 @@ var (
 func (textFieldVisual) Text(params TextParams) string { return params.Text }
 
 // ReplaceText answers params with text in place of theirs, without what a field does not read.
-func (textFieldVisual) ReplaceText(params TextParams, text string) TextParams {
+func (textFieldVisual) ReplaceText(params TextParams, text string, isMultiline bool) TextParams {
 	params.Text = text
 	params.Markup = false
 	params.Spans = nil
-	params.WordWrapping = false
+	params.WordWrapping = isMultiline
 	return params
 }
 
@@ -66,14 +69,28 @@ func (textFieldVisual) FindPreviousWordStart(measurer Measurer, params TextParam
 	return layout.ClusterStart(cluster)
 }
 
-// FindLine goes by the lines of canvas's layout, which ends each before its break.
-func (textFieldVisual) FindLine(measurer Measurer, params TextParams, _ m.Vec2, offset int) (from, to int, isRightToLeft bool) {
-	layout := layOutCharacters(measurer, params)
+// FindLine goes by the lines of canvas's layout, and ends each where a press past its end puts the
+// caret.
+func (textFieldVisual) FindLine(measurer Measurer, params TextParams, size m.Vec2, offset int) (from, to int, isRightToLeft bool) {
+	params.Size = max(params.Size, 0)
+	layout := measurer.LayOutText(makeTextAtWidth(params, size.X))
 	line := layout.ClusterLine(findCluster(layout, offset))
-	placeCount := layout.ClusterCount() + 1
-	first := sort.Search(placeCount, func(cluster int) bool { return layout.ClusterLine(cluster) >= line })
-	last := sort.Search(placeCount, func(cluster int) bool { return layout.ClusterLine(cluster) > line }) - 1
-	return layout.ClusterStart(first), layout.ClusterStart(last), layout.IsLineRightToLeft(line)
+	first := sort.Search(layout.ClusterCount(), func(cluster int) bool { return layout.ClusterLine(cluster) >= line })
+	isRightToLeft = layout.IsLineRightToLeft(line)
+	pastEnd := m.Vec2{X: math.MaxFloat32, Y: (float32(line) + 0.5) * layout.Size().Y / float32(layout.LineCount())}
+	if isRightToLeft {
+		pastEnd.X = -pastEnd.X
+	}
+	return layout.ClusterStart(first), layout.ClusterStart(layout.ClusterAt(pastEnd)), isRightToLeft
+}
+
+// FindPlaceAt goes by canvas's, which is where a press puts the caret.
+func (textFieldVisual) FindPlaceAt(measurer Measurer, params TextParams, size, point m.Vec2) int {
+	if params.Size < 0 {
+		return len(params.Text)
+	}
+	layout, text := placeFieldText(measurer, params, size)
+	return layout.ClusterStart(layout.ClusterAt(point.Sub(text.Min())))
 }
 
 // FindCaretRect is before the cluster that offset lies in.
@@ -120,9 +137,11 @@ func (textFieldVisual) DrawCaret(list canvas.CommandList, element DrawnElement, 
 // placeFieldText answers the text of params laid out, and where it lies in a content box of size, as
 // Draw puts it.
 func placeFieldText(measurer Measurer, params TextParams, size m.Vec2) (canvas.TextLayout, m.Rect) {
-	run := textFromParams(params)
-	var pivot canvas.Pivot
-	run.WrapWidth, pivot = placeUnwrapped(measurer, run, size.X)
+	run := makeTextAtWidth(params, size.X)
+	pivot := leftPivot
+	if !params.WordWrapping {
+		run.WrapWidth, pivot = placeUnwrapped(measurer, run, size.X)
+	}
 	layout := measurer.LayOutText(run)
 	room := size.Sub(layout.Size())
 	return layout, m.Rect{X: (pivot.Fraction.X + 0.5) * room.X, Y: room.Y / 2, Width: layout.Size().X, Height: layout.Size().Y}

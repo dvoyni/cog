@@ -121,6 +121,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed.state.SetCaretBlinkTime(uiConfig.CaretBlinkTime)
 	installed.state.SetSteadyCaret(uiConfig.SteadyCaret)
 	installed.state.SetWordJumpToStart(runtime.GOOS == operatingSystemWindows)
+	installed.state.SetLineMoveToTextEnd(runtime.GOOS == operatingSystemMacOS)
 	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},

@@ -158,12 +158,16 @@ type fieldParams struct {
 	// lies.
 	isRightToLeft bool
 	size          float32
+	// isMultiline is whether the text wraps, as ReplaceText is told.
+	isMultiline bool
 }
 
 // fieldVisual stands in for a text field's text: a line of the stand-in font, a combining
 // accent being one character with the letter before it and as wide as any. Its size, where
 // set, takes the place of the font's characterWidth. A word is what lies between spaces and
-// commas, and a break at a newline moves what is after it nowhere.
+// commas, and a break at a newline moves what is after it nowhere, unless the field is multi-line:
+// then its lines end at newlines, behind the last space that has room and, in a word with no room,
+// in that.
 type fieldVisual struct{ notedDrawing[fieldParams] }
 
 func (fieldVisual) DefaultSize(measuring measurer, params fieldParams) m.Vec2 {
@@ -171,14 +175,23 @@ func (fieldVisual) DefaultSize(measuring measurer, params fieldParams) m.Vec2 {
 	return m.Vec2{X: findFieldLength(params, len(params.text)), Y: lineHeight}
 }
 
-func (fieldVisual) Baseline(_ measurer, _ fieldParams, _, height float32) (float32, bool) {
+func (fieldVisual) HeightForWidth(measuring measurer, params fieldParams, width float32) float32 {
+	measuring.count(params.name, "HeightForWidth")
+	return findFieldLine(params, width, len(params.text)).top + lineHeight
+}
+
+func (fieldVisual) Baseline(_ measurer, params fieldParams, width, height float32) (float32, bool) {
+	if params.isMultiline {
+		return (height-fieldVisual{}.HeightForWidth(measurer{}, params, width))/2 + ascent, true
+	}
 	return (height-lineHeight)/2 + ascent, true
 }
 
 func (fieldVisual) Text(params fieldParams) string { return params.text }
 
-func (fieldVisual) ReplaceText(params fieldParams, text string) fieldParams {
+func (fieldVisual) ReplaceText(params fieldParams, text string, isMultiline bool) fieldParams {
 	params.text = text
+	params.isMultiline = isMultiline
 	return params
 }
 
@@ -217,7 +230,11 @@ func (fieldVisual) FindPreviousWordStart(_ measurer, params fieldParams, offset 
 	return 0
 }
 
-func (fieldVisual) FindLine(_ measurer, params fieldParams, _ m.Vec2, offset int) (from, to int, isRightToLeft bool) {
+func (fieldVisual) FindLine(_ measurer, params fieldParams, size m.Vec2, offset int) (from, to int, isRightToLeft bool) {
+	if params.isMultiline {
+		line := findFieldLine(params, size.X, offset)
+		return line.from, line.to, params.isRightToLeft
+	}
 	from = strings.LastIndex(params.text[:offset], "\n") + 1
 	to = len(params.text)
 	if length := strings.Index(params.text[offset:], "\n"); length >= 0 {
@@ -226,7 +243,36 @@ func (fieldVisual) FindLine(_ measurer, params fieldParams, _ m.Vec2, offset int
 	return from, to, params.isRightToLeft
 }
 
+func (fieldVisual) FindPlaceAt(_ measurer, params fieldParams, size, point m.Vec2) int {
+	caret, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
+	line := findFieldLine(params, size.X, 0)
+	for params.isMultiline && text.Y+line.top+lineHeight <= point.Y && line.to < len(params.text) {
+		line = findFieldLine(params, size.X, line.next)
+	}
+	place := line.from
+	for offset := line.from; offset <= line.to; offset++ {
+		left := caret.X + findFieldLength(params, offset) - findFieldLength(params, line.from)
+		if isPlace := offset == len(params.text) || isCharacterStart(params.text, offset); isPlace && left <= point.X+characterWidth/2 {
+			place = offset
+		}
+	}
+	return place
+}
+
 func (fieldVisual) AppendSelectionRects(_ measurer, params fieldParams, size m.Vec2, from, to int, rects []m.Rect) []m.Rect {
+	if params.isMultiline {
+		_, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
+		for from < to {
+			line := findFieldLine(params, size.X, from)
+			left := findFieldLength(params, from) - findFieldLength(params, line.from)
+			right := findFieldLength(params, min(to, line.to)) - findFieldLength(params, line.from)
+			if right > left {
+				rects = append(rects, m.Rect{X: left, Y: text.Y + line.top, Width: right - left, Height: lineHeight})
+			}
+			from = max(line.next, from+1)
+		}
+		return rects
+	}
 	_, text := fieldVisual{}.FindCaretRect(measurer{}, params, size, 0)
 	for index := from; index < to; index++ {
 		length := strings.Index(params.text[index:to], "\n")
@@ -247,6 +293,14 @@ func (fieldVisual) DrawSelection(drawing drawer, element ui.DrawnElement[measure
 }
 
 func (fieldVisual) FindCaretRect(_ measurer, params fieldParams, size m.Vec2, offset int) (caret, text m.Rect) {
+	if params.isMultiline {
+		line := findFieldLine(params, size.X, offset)
+		left := findFieldLength(params, offset) - findFieldLength(params, line.from)
+		text.Width = size.X
+		text.Height = fieldVisual{}.HeightForWidth(measurer{}, params, size.X)
+		text.Y = (size.Y - text.Height) / 2
+		return m.Rect{X: left, Y: text.Y + line.top, Height: lineHeight}, text
+	}
 	text = m.Rect{Y: (size.Y - lineHeight) / 2, Width: findFieldLength(params, len(params.text)), Height: lineHeight}
 	if params.isAtEnd {
 		text.X = size.X - text.Width
@@ -266,6 +320,53 @@ type defaultCaret struct{ params fieldParams }
 
 // defaultSelection is what a stand-in field notes of its own selection's being drawn.
 type defaultSelection struct{ params fieldParams }
+
+// fieldLine is a line of a stand-in field's text: where it starts and ends, where the next one
+// starts, which is past its end where it has no place behind its last character, or there is none,
+// and how far down it lies.
+type fieldLine struct {
+	from, to, next int
+	top            float32
+}
+
+// findFieldLine answers the line the place at offset is on, of the text of params in width.
+func findFieldLine(params fieldParams, width float32, offset int) fieldLine {
+	limit := max(int((width+0.001)/cmp.Or(params.size, characterWidth)), 1)
+	var line fieldLine
+	for {
+		line.to = len(params.text)
+		line.next = len(params.text)
+		count := 0
+		for index := line.from; index < len(params.text); index++ {
+			if params.text[index] == '\n' {
+				line.to = index
+				line.next = index + 1
+				break
+			}
+			if !isCharacterStart(params.text, index) {
+				continue
+			}
+			if count == limit && params.text[index] != ' ' {
+				line.to = index
+				line.next = index
+				if space := strings.LastIndexByte(params.text[line.from:index], ' '); space >= 0 {
+					line.to = line.from + space
+					line.next = line.to + 1
+				}
+				break
+			}
+			if count < limit {
+				count++
+			}
+		}
+		isLast := line.to == len(params.text)
+		if isLast || offset < line.next {
+			return line
+		}
+		line.from = line.next
+		line.top += lineHeight
+	}
+}
 
 // findWordSide answers the first place in text after offset that is one, its length where none is.
 func findWordSide(text string, offset int, isOne func(place int) bool) int {

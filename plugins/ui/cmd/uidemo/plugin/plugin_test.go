@@ -71,7 +71,7 @@ func findScrollPositions(h *uitest.Harness[plugin.ElementID]) map[plugin.Element
 }
 
 func TestEachScreenShowsWithNoReport(t *testing.T) {
-	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "scrolling", "coasting", "scrollbars", "inspection"} {
+	for _, screen := range []string{"", "panels", "images", "states", "labels", "buttons", "drags", "hovers", "tooltips", "focus", "dialogs", "settings", "textfields", "multiline", "scrolling", "coasting", "scrollbars", "inspection"} {
 		t.Run(screen, func(t *testing.T) {
 			h, _ := newScreenHarness(t, screen)
 
@@ -357,6 +357,47 @@ func TestTheTextFieldsScreenIsTypedInto(t *testing.T) {
 	h.Step()
 	if shown := findShownTexts(h); !slices.Contains(shown, `selected is "ri"`) {
 		t.Errorf("the screen shows %q, want what is selected", shown)
+	}
+}
+
+// The IDs are the demo's own: 1 is the notes and 2 the message.
+func TestTheMultilineScreensFieldsBreakLinesScrollAndSubmit(t *testing.T) {
+	h, window := newScreenHarness(t, "multiline")
+	h.Step()
+	lower, _ := h.Rect(1)
+	h.Type(1, "")
+	for range 2 {
+		tapKey(h, window, input.KeyEnter)
+		h.Step()
+	}
+	higher, _ := h.Rect(1)
+	if higher.Height <= lower.Height+20 {
+		t.Errorf("the notes are %v high with two lines more, and were %v", higher.Height, lower.Height)
+	}
+	for range 10 {
+		tapKey(h, window, input.KeyEnter)
+		h.Step()
+	}
+	if notes, _ := h.Rect(1); notes.Height != 140 || findScrollPositions(h)[1].Y < 100 {
+		t.Errorf("the notes are %v high, scrolled to %v", notes.Height, findScrollPositions(h)[1])
+	}
+	tapKey(h, window, input.KeyUp)
+	if id, _ := h.Editing(window); id != 1 {
+		t.Errorf("%d is edited, want the notes", id)
+	}
+
+	h.Type(2, "first")
+	h.Step()
+	h.KeyboardMouse().PressKey(window, input.KeyLeftShift)
+	tapKey(h, window, input.KeyEnter)
+	h.KeyboardMouse().ReleaseKey(window, input.KeyLeftShift)
+	h.Step()
+	h.Type(2, "second")
+	tapKey(h, window, input.KeyEnter)
+	h.Step()
+	h.Step()
+	if shown := findShownTexts(h); !slices.Contains(shown, "first\nsecond") || !slices.Contains(shown, "write a message") {
+		t.Errorf("the screen shows %q, want the message, and the placeholder", shown)
 	}
 }
 

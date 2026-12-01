@@ -1013,8 +1013,26 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   	Selection(ui.Color(ui.ColorParams{Color: m.NewColorSrgb8(50, 90, 160, 255)}))
   ```
 
+- **A multi-line field,** `Multiline`, wraps its text and grows with its lines up to its `MaxHeight`,
+  and then is a [scroll area](#scrolling) that keeps the caret in view as the player types or moves
+  it. Its text lies at its top. Enter breaks the line and a gamepad's OK only ends the editing, or
+  with `SubmitOnEnter` both submit and Shift+Enter breaks. Padding at its right keeps the text clear
+  of a scrollbar, over which the pointer takes the field's text shape unless the track has its own:
+
+  ```go
+  func (s *NotesState) declare(tree ui.Tree[GameID]) {
+  	tree.Add(layerMenu, tree.TextField(notesID, ui.TextParams{Text: s.Text}).Multiline().
+  		Width(300).MaxHeight(120).Padding(6).PaddingRight(20).
+  		ScrollbarY(
+  			tree.ColorPanel(ui.ColorParams{Color: m.NewColorSrgb8(40, 44, 52, 255)}).Width(12).Cursor(ui.CursorShapeDefault),
+  			tree.ColorPanel(ui.ColorParams{Color: m.NewColorSrgb8(120, 130, 150, 255)}),
+  		))
+  }
+  ```
+
 - **The keyboard** moves the caret as the system's own fields have it: by a character with the
-  arrows, which go the other way through a paragraph that reads right to left, by a word with Ctrl,
+  arrows, which go the other way through a paragraph that reads right to left, by a line with Up and
+  Down, by a word with Ctrl,
   or Option on macOS, to the line's ends with Home and End, or Cmd and an arrow, and to the text's
   with Ctrl+Home and Ctrl+End, or Cmd with Up and Down. With Shift each selects, and Ctrl+A or Cmd+A
   selects all. What is typed takes the place of what is selected, and Backspace and Delete remove
@@ -1051,7 +1069,8 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   `Editing`.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
-characters and no line breaks. A text of the game's with line breaks shows them.
+characters and no line breaks but those Enter makes in a multi-line field. A text of the game's with
+line breaks shows them in any.
 
 ## Where an element is
 

@@ -740,6 +740,9 @@ func (declared *declaredElement[I, M, D, T]) measureBaseline() m.Maybe[float32] 
 	if baselineVisual != nil {
 		scale := declared.tree.scale
 		contentHeight := scale.scaleLengthToUnits(declared.findVisualLength(axisY, max(height-top-bottom, 0)))
+		if declared.textField != nil && declared.textField.text.isMultiline() {
+			contentHeight = declared.textField.textSize.Y
+		}
 		if baseline, ok := baselineVisual.baseline(declared.tree.measurer, declared.measuredWidth(), contentHeight); ok {
 			return m.Some(top + scale.roundUpToPixels(baseline))
 		}
@@ -869,9 +872,18 @@ func (declared *declaredElement[I, M, D, T]) measure(axis axis) {
 	contentSize = max(contentSize, visualSize)
 	contentMinimumSize = max(contentMinimumSize, visualMinimumSize)
 	if declared.textField != nil && axis == axisY {
-		textHeight := declared.tree.scale.roundUpToPixels(declared.textField.textSize.Y)
+		field := declared.textField
+		switch {
+		case !field.text.isMultiline():
+		case declared.tree.isMeasuringUnwrapped:
+			field.textSize = field.text.defaultSize(declared.tree.measurer)
+		default:
+			field.textSize = field.text.findSize(declared.tree.measurer, declared.measuredWidth())
+		}
+		textHeight := declared.tree.scale.roundUpToPixels(field.textSize.Y)
 		contentSize = max(contentSize, textHeight)
 		contentMinimumSize = max(contentMinimumSize, textHeight)
+		visualSize = max(visualSize, textHeight)
 	}
 	contentSize = max(contentSize, 0) + start + end
 	declared.contentSize[axis] = contentSize
@@ -1039,13 +1051,13 @@ func (declared *declaredElement[I, M, D, T]) findRoomBeforeWidths() m.Maybe[floa
 	return m.Some(max(height-start-end, 0))
 }
 
-// askVisualSizes asks the visual for the sizes it needs no width for, and a text field's text
-// for its own.
+// askVisualSizes asks the visual for the sizes it needs no width for, and a text field's text, unless
+// it wraps, for its own.
 func (declared *declaredElement[I, M, D, T]) askVisualSizes() {
 	declared.visualSize = [2]float32{}
 	declared.visualMinimumSize = [2]float32{}
-	if declared.textField != nil {
-		declared.textField.textSize = declared.textField.text.defaultSize(declared.tree.measurer)
+	if field := declared.textField; field != nil && !field.text.isMultiline() {
+		field.textSize = field.text.defaultSize(declared.tree.measurer)
 	}
 	if declared.visual == nil {
 		return
@@ -2193,13 +2205,21 @@ func (declared *declaredElement[I, M, D, T]) scrollToShow(start, length [2]float
 		case positions.glideTime > 0:
 			positions.glides.start(scrollGlide[I]{id: id, axis: axis, destination: destination, timeLeft: positions.glideTime})
 		default:
-			positions.glides.stop(id, 1<<axis)
-			_, visibleLength := declared.contentRange(axis)
-			area.settlePosition(axis, destination, visibleLength, declared.tree.scale)
-			positions.keepPosition(id, area.position)
+			declared.moveTo(id, axis, destination)
 		}
 	}
 	return movement
+}
+
+// moveTo has declared, which scrolls and has id, be at destination along an axis at once, its position
+// kept and nothing placed anew, and ends its glide there.
+func (declared *declaredElement[I, M, D, T]) moveTo(id I, axis axis, destination float32) {
+	positions := declared.tree.scrollPositions
+	area := declared.scrollArea()
+	positions.glides.stop(id, 1<<axis)
+	_, visibleLength := declared.contentRange(axis)
+	area.settlePosition(axis, destination, visibleLength, declared.tree.scale)
+	positions.keepPosition(id, area.position)
 }
 
 // findDestinationToShow answers where along an axis, just far enough from earlier, declared,
@@ -2265,28 +2285,37 @@ func (declared *declaredElement[I, M, D, T]) requireTextField(name string) *text
 	return declared.textField
 }
 
-// findTextRoom answers the size of the content box of declared, a text field laid out, in units,
-// as its text's visual is told it.
-func (declared *declaredElement[I, M, D, T]) findTextRoom() m.Vec2 {
-	return m.Vec2{X: declared.measuredWidth(), Y: declared.contentBox().Height / declared.tree.scale.pixelsPerUnit}
+// findTextRoom answers the size of the content box of declared, a text field laid out and in its
+// states, in units, as its text's visual is told it: as high as a text that wraps, which lies at its
+// top.
+func (declared *declaredElement[I, M, D, T]) findTextRoom(measurer M) m.Vec2 {
+	size := m.Vec2{X: declared.measuredWidth(), Y: declared.scrolledContentBox().Height / declared.tree.scale.pixelsPerUnit}
+	if field := declared.textField; field.text.isMultiline() {
+		size.Y = field.text.findTextSize(measurer, declared.visualStates, size.X, field.textSize).Y
+	}
+	return size
 }
 
 // settleEdit finds how declared, a text field laid out and in its states, shows that it is edited
-// with selection in its text, which has been moved by scroll: where it is wider than the field,
-// moved on just far enough to show the caret. unitsPerPoint is the width of a caret that CaretWidth
-// gave none.
+// with selection in its text, which has been moved by scroll: where that does not wrap and is wider
+// than the field, moved on just far enough to show the caret. One that wraps is scrolled as far as
+// that takes where isCaretMoved. unitsPerPoint is the width of a caret that CaretWidth gave none.
 func (declared *declaredElement[I, M, D, T]) settleEdit(
-	measurer M, selection textSelection, scroll, unitsPerPoint float32, isCaretShown bool,
+	measurer M, selection textSelection, scroll, unitsPerPoint float32, isCaretShown, isCaretMoved bool,
 ) {
 	tree := declared.tree
 	scale := tree.scale
 	field := declared.textField
-	contentBox := declared.contentBox()
-	size := declared.findTextRoom()
-	caretRect, textRect := field.text.findCaretRect(measurer, declared.visualStates, size, selection.caret)
+	size := declared.findTextRoom(measurer)
+	caretRect, textRect := field.text.findCaretRect(measurer, declared.visualStates, field.text.findText(), size, selection.caret)
+	caretLine := scale.roundRectToPixels(caretRect)
+	if isCaretMoved && field.text.isMultiline() {
+		declared.scrollToCaret(caretLine)
+	}
+	contentBox := declared.scrolledContentBox()
 	caretWidthInPixels := scale.roundUpToPixels(cmp.Or(field.caretWidth.Or(0), unitsPerPoint))
 	furthestLeft := (contentBox.Width - caretWidthInPixels) / scale.pixelsPerUnit
-	if textRect.Width*scale.pixelsPerUnit <= contentBox.Width+stickOutTolerance {
+	if field.text.isMultiline() || textRect.Width*scale.pixelsPerUnit <= contentBox.Width+stickOutTolerance {
 		scroll = 0
 	} else {
 		// There is room for a caret after the text's end.
@@ -2295,7 +2324,6 @@ func (declared *declaredElement[I, M, D, T]) settleEdit(
 		scroll = min(scroll, caretRect.X)
 		scroll = scale.roundToNearestPixel(scroll) / scale.pixelsPerUnit
 	}
-	caretLine := scale.roundRectToPixels(caretRect)
 	caretBox, isInside := m.Rect{
 		X:      contentBox.X + scale.roundToNearestPixel(max(min(caretRect.X-scroll, furthestLeft), 0)),
 		Y:      contentBox.Y + caretLine.Y,
@@ -2305,7 +2333,7 @@ func (declared *declaredElement[I, M, D, T]) settleEdit(
 	field.edit = m.Some(InspectedEdit{
 		CaretOffset:  selection.caret,
 		CaretBox:     tree.scaleToUnits(caretBox),
-		IsCaretShown: isCaretShown && isInside,
+		IsCaretShown: isCaretShown && isInside && caretBox.Height > 0,
 
 		SelectionFrom:  selection.from(),
 		SelectionTo:    selection.to(),
@@ -2313,6 +2341,22 @@ func (declared *declaredElement[I, M, D, T]) settleEdit(
 
 		Scroll: scroll,
 	})
+}
+
+// scrollToCaret has declared, a text field laid out that scrolls along Y, be just far enough from where
+// it is, at once, for caretLine, in pixels of its content, to show, and places anew what that moves.
+func (declared *declaredElement[I, M, D, T]) scrollToCaret(caretLine m.Rect) {
+	if declared.tree.scrollPositions == nil {
+		return
+	}
+	id, _ := declared.id.Get()
+	start := declared.scrolledContentBox().Y + caretLine.Y
+	earlier := declared.scrollArea().position[axisY]
+	destination := declared.findDestinationToShow(axisY, earlier, start, caretLine.Height)
+	declared.moveTo(id, axisY, destination)
+	if destination != earlier {
+		declared.placeAnew(declared.findAncestorClip())
+	}
 }
 
 // settleSelection answers where what selection has of the text of declared, a text field laid out
@@ -2325,7 +2369,7 @@ func (declared *declaredElement[I, M, D, T]) settleSelection(
 		return nil
 	}
 	tree := declared.tree
-	contentBox := declared.contentBox()
+	contentBox := declared.scrolledContentBox()
 	first := len(tree.selectionBoxes)
 	tree.selectionBoxes = declared.textField.text.appendSelectionRects(
 		measurer, declared.visualStates, size, selection.from(), selection.to(), tree.selectionBoxes)
@@ -2353,10 +2397,13 @@ func (declared *declaredElement[I, M, D, T]) drawTextField(drawing D, element Dr
 	edit := field.edit.Or(InspectedEdit{})
 	text := element
 	text.ContentBox.X -= edit.Scroll
-	textSize := field.text.findTextSize(element.Measurer, element.VisualStates, field.textSize)
+	textSize := field.text.findTextSize(element.Measurer, element.VisualStates, element.MeasuredWidth, field.textSize)
 	tolerance := stickOutTolerance / declared.tree.scale.pixelsPerUnit
 	if textSize.X > element.ContentBox.Width+tolerance || textSize.Y > element.ContentBox.Height+tolerance {
 		text.ContentClip = m.Some(element.Box)
+	}
+	if field.text.isMultiline() {
+		text.ContentBox.Height = textSize.Y
 	}
 	for _, box := range edit.SelectionBoxes {
 		if selection := element.makePart(box); field.selection != nil {

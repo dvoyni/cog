@@ -11,6 +11,8 @@ type textField[M, D, T any] struct {
 	caret      elementVisual[M, D, T]
 	selection  elementVisual[M, D, T]
 	caretWidth m.Maybe[float32]
+	// submitsOnEnter is whether SubmitOnEnter was called.
+	submitsOnEnter bool
 	// textSize is the size the text asked for, in units.
 	textSize m.Vec2
 	// edit is how SettleTextFields found the field edited, absent where it is not. Its
