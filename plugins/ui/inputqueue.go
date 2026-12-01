@@ -2,6 +2,7 @@ package ui
 
 import (
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -96,7 +97,7 @@ func appendKey(events []inputEvent, key input.KeyEvent) []inputEvent {
 		IsShiftHeld:   key.Modifiers&input.ModifierShift != 0,
 		IsRepeat:      key.Repeat,
 
-		IsHeldOffByTyping: key.Key != input.KeyEscape && key.Key != input.KeyTab,
+		PrintsOrEdits: key.Key.PrintsCharacter() || slices.Contains(keysThatEdit, key.Key),
 	})
 }
 

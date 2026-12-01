@@ -273,16 +273,24 @@ While the player types, `EditedTextFields` holds it off:
 
 ```go
 func startEditing(k *kernel.Kernel, window platform.Window, editedTextFields kernel.Write[input.EditedTextFields]) kernel.NoResult {
-	input.ElevateEditedTextFields(editedTextFields).SetEdited(window, true)
+	edited := input.ElevateEditedTextFields(editedTextFields)
+	edited.SetEdited(window, true)
+	edited.SetPressableButtons(window, input.KeyGamepadCancel)
+	edited.SetEditingKeys(window, input.KeyBackspace, input.KeyLeft, input.KeyRight, input.KeyEnter)
 	return kernel.NoResult{}
 }
 ```
 
-While it holds the focused window, every keyboard key but Escape and Tab presses
-nothing on the keyboard gamepad, and what one held is released. A key down then
-presses nothing until it is released and pressed again, so the Enter that submits
-a field presses no button. The keys' own events and levels, and mapped mouse
-buttons, are as ever. A window that closes is taken out of it.
+While it holds the focused window, the keyboard's keys press nothing on the
+keyboard gamepad, and what one held is released, but for the buttons
+`SetPressableButtons` names, such as the one that ends the editing. A key that
+prints a character, as its `PrintsCharacter` answers by its position, and one that
+`SetEditingKeys` names press nothing even where they are mapped to those. A key
+down while it is held off presses nothing until it is released and pressed again,
+so the Enter that submits a field presses no button. The keys' own events and
+levels, and mapped mouse buttons, are as ever. A window that closes is taken out of
+it. With nothing but `SetEdited` called, no key presses anything. A game with ui
+writes none of it: ui does, from its bindings.
 
 ## Implementing the keyboard and mouse seam
 

@@ -169,8 +169,8 @@ func declareGateMaskedField(tree tree) element {
 }
 
 // The caret blinks with each update, the game drives the field and so does the player, who moves the
-// caret and selects, by the keyboard and by the mouse, and a key is pressed that is mapped to the
-// keyboard gamepad and bound straight to an action, and presses neither.
+// caret and selects, by the keyboard and by the mouse, and a key that moves the caret is mapped to the
+// keyboard gamepad's cancel and bound straight to it, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
@@ -184,12 +184,14 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	h.RecordNothing()
 	editedCount := 0
 	pressedCount := 0
-	bind := func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationDismiss, input.KeyF1) }
+	bind := func(keys ui.WriteFocusKeys) {
+		keys.SetKeys(ui.NavigationDismiss, input.KeyHome, input.KeyGamepadCancel)
+	}
 	h.Spawn(nil, nil, &ui.Config{CaretBlinkTime: time.Second / 60},
 		makeFocusKeysPlugin(&bind),
 		testPlugin{name: "mapping", init: func(configurator *kernel.Configurator) {
 			joinReacting(configurator, configurator.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad], state kernel.Read[*input.State]) kernel.NoResult {
-				input.ElevateKeyboardGamepad(keyboardGamepad).MapButton(input.KeyF1, input.KeyGamepadEast)
+				input.ElevateKeyboardGamepad(keyboardGamepad).MapButton(input.KeyHome, input.KeyGamepadEast)
 				if state.Get().GamepadJustPressed(input.Gamepad{}, input.KeyGamepadEast) {
 					pressedCount++
 				}
@@ -247,8 +249,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		tap(wordKey, input.KeyLeft)
 		tap(input.KeyLeftShift, wordKey, input.KeyLeft)
 		tap(input.KeyLeftShift, input.KeyRight)
-		h.KeyboardMouse().PressKey(window, input.KeyF1)
-		h.KeyboardMouse().ReleaseKey(window, input.KeyF1)
+		tap(input.KeyHome)
 		// The right button makes the click after it a first one. The caret is placed, a word
 		// selected and, by Shift and a third click, dragged on past the side.
 		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)

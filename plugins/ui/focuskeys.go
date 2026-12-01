@@ -49,3 +49,23 @@ func (k *focusKeys) ScrollStick() Stick { return k.scrollStick }
 
 // Gamepad answers the one gamepad that drives the interface, zero for any.
 func (k *focusKeys) Gamepad() input.Gamepad { return k.gamepad }
+
+// appendButtonsOfTyping appends to buttons the gamepad buttons that the keyboard gamepad, which
+// state has, presses while a text field is edited, and answers it: those bound to what acts
+// meanwhile, unless another gamepad is the one that drives the interface.
+func (k *focusKeys) appendButtonsOfTyping(buttons []input.Key, state *input.State) []input.Key {
+	if k.gamepad != (input.Gamepad{}) && state.GamepadType(k.gamepad) != input.GamepadTypeKeyboard {
+		return buttons
+	}
+	for index, bound := range k.keys {
+		if !NavigationAction(index).ActsWhileTyping() {
+			continue
+		}
+		for _, key := range bound {
+			if key.IsGamepadButton() {
+				buttons = append(buttons, key)
+			}
+		}
+	}
+	return buttons
+}

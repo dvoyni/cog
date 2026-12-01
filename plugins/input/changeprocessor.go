@@ -222,7 +222,8 @@ func (processor *changeProcessor) releaseKeys(state *State, window platform.Wind
 // maps something and disconnects it when it maps nothing.
 func (processor *changeProcessor) followKeyboardGamepad(state *State, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, window platform.Window) {
 	for key := range keyCount {
-		if processor.keyboardPresses[key] != keyboardGamepad.targetIn(processor.focused, key, editedTextFields) {
+		pressed := processor.keyboardPresses[key]
+		if pressed != (keyboardGamepadTarget{}) && pressed != keyboardGamepad.targetIn(processor.focused, key, editedTextFields) {
 			processor.releaseMapped(state, window, key, true)
 		}
 	}

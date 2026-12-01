@@ -34,13 +34,16 @@ plays.
   a key is mapped to in the run the key goes down.
 - **`EditedTextFields`** is the windows in which a text field is being edited,
   read with `IsEdited`. **`ElevateEditedTextFields`** answers a
-  **`WriteEditedTextFields`** from a write handle, with `SetEdited`. While it
-  holds the focused window, no keyboard key but Escape and Tab presses anything
-  on the keyboard gamepad.
+  **`WriteEditedTextFields`** from a write handle, with `SetEdited`,
+  `SetPressableButtons` and `SetEditingKeys`. While it holds the focused window,
+  the keyboard's keys press nothing on the keyboard gamepad but its pressable
+  buttons, and those that print or edit not even them.
 - **`Key`** names a position on a US keyboard whatever the layout, a mouse
   button, or a gamepad button by its position, in one space; `KeyGamepadOK` and
   `KeyGamepadCancel` are held along with the button that means yes or no on that
-  gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back. **`Modifiers`** is the bitmask a
+  gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back;
+  `PrintsCharacter` answers whether a keyboard key's position prints a character,
+  the same on every system. **`Modifiers`** is the bitmask a
   key event carries.
 - **`Gamepad`** is the handle of one connected gamepad, never reused.
   **`GamepadType`** says what is printed on its buttons, and **`GamepadAxis`**
@@ -74,9 +77,9 @@ plays.
     under its write lock; `ProcessInput` takes out those that closed.
   - `KeyboardGamepad`: the keys mapped to the keyboard gamepad's buttons and
     stick directions, written by the game under its write lock.
-  - `EditedTextFields`: the windows in which a text field is being edited,
-    written under its write lock by whoever edits text; `ProcessInput` takes out
-    those that closed.
+  - `EditedTextFields`: the windows in which a text field is being edited, and
+    what keys still press on the keyboard gamepad there, written under its write
+    lock by whoever edits text; `ProcessInput` takes out those that closed.
   - a private resource of what `ProcessInput` keeps between runs.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
   read, in `ProcessInput`: which windows its window state knows, which has the

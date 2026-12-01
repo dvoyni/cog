@@ -79,9 +79,10 @@ type InputEvent[W comparable] struct {
 	// IsShiftHeld is whether Shift is held as a key or a button is pressed, with which a move in a
 	// text field selects, and the left button extends what is selected in one.
 	IsShiftHeld bool
-	// IsHeldOffByTyping is whether the key, pressed while a text field of the window is edited,
-	// presses no action until it is released, whether it types or not.
-	IsHeldOffByTyping bool
+	// PrintsOrEdits is whether the key, whatever is held with it, prints a character or edits text:
+	// pressed while a text field of the window is edited, it presses no action until it is released,
+	// where another key presses those that NavigationAction.ActsWhileTyping answers for.
+	PrintsOrEdits bool
 	// Action is the one pressed or released, and RepeatsItself whether a press of it comes
 	// again by itself while it is held, as the system's do of a key of the keyboard, so
 	// that the interface repeats none. IsRepeat is whether this press is one of those, which

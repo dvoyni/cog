@@ -860,10 +860,10 @@ func TestEnterThatSubmitsPressesNoActionUntilItIsReleased(t *testing.T) {
 	typist.expectStep("click 1", "start 1")
 }
 
-// pressBoundKey presses key, one held off by typing or not, and action, which it is bound to.
-func (p *player) pressBoundKey(key int32, isHeldOff bool, action ui.NavigationAction, isRepeat bool) {
+// pressBoundKey presses key, one that prints or edits or not, and action, which it is bound to.
+func (p *player) pressBoundKey(key int32, printsOrEdits bool, action ui.NavigationAction, isRepeat bool) {
 	p.addKeyPress(key, isRepeat)
-	p.events[len(p.events)-1].IsHeldOffByTyping = isHeldOff
+	p.events[len(p.events)-1].PrintsOrEdits = printsOrEdits
 	p.events = append(p.events, ui.InputEvent[windowID]{
 		Kind: ui.InputEventNavigationPress, Window: p.window, Key: key, Action: action, RepeatsItself: true, IsRepeat: isRepeat,
 	})
@@ -874,7 +874,7 @@ func (p *player) releaseBoundKey(key int32, action ui.NavigationAction) {
 	p.releaseAction(action)
 }
 
-func TestAKeyHeldOffByTypingPressesNoActionWhileAFieldIsEdited(t *testing.T) {
+func TestAKeyThatPrintsPressesNoActionWhileAFieldIsEdited(t *testing.T) {
 	for action := ui.NavigationUp; action <= ui.NavigationPageDown; action++ {
 		t.Run(fmt.Sprint(action), func(t *testing.T) {
 			typist := newFocusedTypist(t)
@@ -893,7 +893,41 @@ func TestAKeyHeldOffByTypingPressesNoActionWhileAFieldIsEdited(t *testing.T) {
 	}
 }
 
-func TestAKeyNotHeldOffByTypingPressesItsActionWhileAFieldIsEdited(t *testing.T) {
+// The ones it presses move focus, or cancel.
+func TestAKeyThatDoesNotPrintPressesWhatEndsEditingAlone(t *testing.T) {
+	told := map[ui.NavigationAction][]string{
+		ui.NavigationNext:     {"end 1", "out 1", "in 2"},
+		ui.NavigationPrevious: {"end 1", "out 1", "in 3"},
+		ui.NavigationDismiss:  {"end 1"},
+	}
+	for action := ui.NavigationUp; action <= ui.NavigationPageDown; action++ {
+		t.Run(fmt.Sprint(action), func(t *testing.T) {
+			typist := newFocusedTypist(t)
+			typist.tap(ui.NavigationPress)
+			typist.step()
+			typist.pressBoundKey(keyS, false, action, false)
+			typist.releaseBoundKey(keyS, action)
+			typist.expectStep(told[action]...)
+		})
+	}
+}
+
+// It is bound to moving focus and to OK.
+func TestAKeyThatEndsEditingPressesNothingElseUntilItIsReleased(t *testing.T) {
+	typist := newFocusedTypist(t)
+	typist.tap(ui.NavigationPress)
+	typist.step()
+	typist.pressBoundKey(keyS, false, ui.NavigationNext, false)
+	typist.pressActionByKey(ui.NavigationPress, keyS)
+	typist.expectStep("end 1", "out 1", "in 2")
+	typist.releaseBoundKey(keyS, ui.NavigationNext)
+	typist.releaseAction(ui.NavigationPress)
+	typist.pressActionByKey(ui.NavigationPress, keyS)
+	typist.releaseAction(ui.NavigationPress)
+	typist.expectStep("click 2")
+}
+
+func TestAKeyThatDoesNotPrintMovesFocusOnAsItIsHeld(t *testing.T) {
 	typist := newFocusedTypist(t)
 	typist.tap(ui.NavigationPress)
 	typist.step()
@@ -905,7 +939,7 @@ func TestAKeyNotHeldOffByTypingPressesItsActionWhileAFieldIsEdited(t *testing.T)
 }
 
 // The player cancels with W held.
-func TestAKeyHeldOffByTypingPressesNoActionUntilItIsReleased(t *testing.T) {
+func TestAKeyThatPrintsPressesNoActionUntilItIsReleased(t *testing.T) {
 	typist := newFocusedTypist(t)
 	typist.tap(ui.NavigationPress)
 	typist.step()
@@ -923,7 +957,7 @@ func TestAKeyHeldOffByTypingPressesNoActionUntilItIsReleased(t *testing.T) {
 	typist.expectStep("out 3", "in 2", "out 2", "in 1")
 }
 
-func TestAKeyHeldOffByTypingPressesItsActionInAWindowWhereNoFieldIsEdited(t *testing.T) {
+func TestAKeyThatPrintsPressesItsActionInAWindowWhereNoFieldIsEdited(t *testing.T) {
 	typist := newFocusedTypist(t)
 	other := placeInOtherWindow(placeTreeOf(func(tree *tree) []element { return []element{declareField(tree, 1, "")} }))
 	trees := append(typist.trees, other)

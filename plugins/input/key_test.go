@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"testing"
 
 	"github.com/dvoyni/cog/plugins/input"
@@ -51,6 +52,17 @@ func TestEveryKeyPrintsAsItsNameAndParsesBack(t *testing.T) {
 	}
 	if _, err := input.ParseKey(beyond.String()); err == nil {
 		t.Errorf("ParseKey(%q) parsed a key past the last", beyond.String())
+	}
+}
+
+func TestTheKeysThatPrintACharacter(t *testing.T) {
+	printing := regexp.MustCompile(`^Key([A-Z]|[0-9]|Numpad[0-9]|Numpad(Decimal|Divide|Multiply|Subtract|Add|Equal)` +
+		`|Unknown|Space|Minus|Equal|LeftBracket|RightBracket|Backslash|Semicolon|Apostrophe|Grave|Comma|Period|Slash|IntlBackslash|IntlYen)$`)
+	for key := input.KeyUnknown; key <= input.KeyGamepadCancel+1; key++ {
+		got := key.PrintsCharacter()
+		if want := printing.MatchString(key.String()); got != want {
+			t.Errorf("%v prints a character: %v, want %v", key, got, want)
+		}
 	}
 }
 

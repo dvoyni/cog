@@ -24,6 +24,10 @@ type keyboardPlayer struct {
 	// input was told by the update before the last.
 	windows       []platform.Window
 	editedWindows []platform.Window
+	// bind and mapFurther, unless they are nil, are called with the bindings and the keyboard
+	// gamepad as the next update reacts.
+	bind       func(keys ui.WriteFocusKeys)
+	mapFurther func(keyboard input.WriteKeyboardGamepad)
 	// edit, unless it is nil, is called with input's resource of the fields edited as the next
 	// update reacts.
 	edit func(editedTextFields input.WriteEditedTextFields)
@@ -37,8 +41,8 @@ type keyboardPlayer struct {
 // wrote, unless it is nil.
 func newKeyboardPlayer(t *testing.T, bind func(keys ui.WriteFocusKeys), plugins ...kernel.Plugin) *keyboardPlayer {
 	t.Helper()
-	p := &keyboardPlayer{fieldHarness: &fieldHarness{t: t, Harness: uitest.NewHarness[gameID](t)}}
-	plugins = append(plugins, makeReadingPlugin(p.react), makeFocusKeysPlugin(&bind), p.makePlugin())
+	p := &keyboardPlayer{fieldHarness: &fieldHarness{t: t, Harness: uitest.NewHarness[gameID](t)}, bind: bind}
+	plugins = append(plugins, makeReadingPlugin(p.react), makeFocusKeysPlugin(&p.bind), p.makePlugin())
 	p.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true}, plugins...)
 	p.window = p.OpenWindow(windowSize)
 	p.windows = append(p.windows, p.window)
@@ -73,6 +77,10 @@ func (p *keyboardPlayer) makePlugin() kernel.Plugin {
 			keyboard.MapButton(input.KeyLeft, input.KeyGamepadDpadLeft)
 			keyboard.MapButton(input.KeyMouseRight, input.KeyGamepadLeftTrigger)
 			keyboard.MapStick(input.KeyW, input.LeftStickUp)
+			if p.mapFurther != nil {
+				p.mapFurther(keyboard)
+				p.mapFurther = nil
+			}
 			state := stateHandle.Get()
 			p.pressed = nil
 			for key := input.KeyGamepadSouth; key.IsGamepadButton(); key++ {
@@ -121,11 +129,14 @@ func (p *keyboardPlayer) expectEditedWindows(doing string, want ...platform.Wind
 	}
 }
 
-// startEditing has the player click the field, where nothing has focus.
+// startEditing has the player click the field.
 func (p *keyboardPlayer) startEditing() {
 	p.t.Helper()
 	p.Click(fieldID)
-	p.stepAndExpectPressed("the field clicked", []string{"start", "click", "in"})
+	p.Step()
+	if _, isEditing := p.Editing(p.window); !isEditing {
+		p.t.Error("the field clicked is not edited")
+	}
 }
 
 func TestTypingHoldsTheKeyboardGamepadOff(t *testing.T) {
@@ -155,9 +166,124 @@ func TestTypingHoldsTheKeyboardGamepadOff(t *testing.T) {
 	p.startEditing()
 	p.tap(input.KeyEscape)
 	p.stepAndExpectPressed("escape", []string{"end", "out"}, input.KeyGamepadEast, input.KeyGamepadCancel)
+	// The shoulder button is bound to nothing.
 	p.startEditing()
 	p.tap(input.KeyTab)
-	p.stepAndExpectPressed("tab", nil, input.KeyGamepadRightShoulder)
+	p.stepAndExpectPressed("tab", nil)
+}
+
+// The shoulder buttons move focus, and what edits or prints is mapped to them too.
+func TestAKeyPressesOnTheKeyboardGamepadWhatEndsEditingUnlessItPrintsOrEdits(t *testing.T) {
+	p := newKeyboardPlayer(t, func(keys ui.WriteFocusKeys) {
+		keys.SetKeys(ui.NavigationNext, input.KeyGamepadRightShoulder)
+		keys.SetKeys(ui.NavigationPrevious, input.KeyGamepadLeftShoulder)
+	})
+	p.mapFurther = func(keyboard input.WriteKeyboardGamepad) {
+		keyboard.MapButton(input.KeyBackspace, input.KeyGamepadLeftShoulder)
+		keyboard.MapButton(input.KeyQ, input.KeyGamepadLeftShoulder)
+		keyboard.MapButton(input.KeyLeft, input.KeyGamepadLeftShoulder)
+		keyboard.MapButton(input.KeyNumpadEnter, input.KeyGamepadLeftShoulder)
+	}
+	p.startEditing()
+	p.tap(input.KeyQ)
+	p.KeyboardMouse().Type(p.window, "q")
+	p.stepAndExpectPressed("a letter mapped to previous", []string{"edit"})
+	p.tap(input.KeyBackspace)
+	p.stepAndExpectPressed("backspace mapped to previous", []string{"edit"})
+	p.tap(input.KeyLeft)
+	p.stepAndExpectPressed("left mapped to previous", nil)
+	if p.params.Text != "" {
+		t.Errorf("the text is %q, want what was typed deleted", p.params.Text)
+	}
+	p.tap(input.KeyTab)
+	p.stepAndExpectPressed("tab mapped to next", []string{"end", "out", "in"}, input.KeyGamepadRightShoulder)
+
+	p.startEditing()
+	p.tap(input.KeyF1)
+	p.stepAndExpectPressed("F1 mapped to previous", []string{"end", "out", "in"}, input.KeyGamepadLeftShoulder)
+	p.startEditing()
+	p.tap(input.KeyNumpadEnter)
+	p.stepAndExpectPressed("enter mapped to previous", []string{"submit", "end", "out", "in"})
+}
+
+func TestWhatEndsEditingFollowsTheBindings(t *testing.T) {
+	p := newKeyboardPlayer(t, nil)
+	p.startEditing()
+	p.bind = func(keys ui.WriteFocusKeys) {
+		keys.SetKeys(ui.NavigationNext, input.KeyTab, input.KeyGamepadWest)
+		keys.SetKeys(ui.NavigationDismiss, input.KeyGamepadLeftShoulder)
+		keys.SetKeys(ui.NavigationPress, input.KeyGamepadNorth)
+	}
+	p.mapFurther = func(keyboard input.WriteKeyboardGamepad) {
+		keyboard.MapButton(input.KeyF2, input.KeyGamepadWest)
+		keyboard.MapButton(input.KeyF3, input.KeyGamepadNorth)
+	}
+	p.Step()
+	p.tap(input.KeyF3)
+	p.stepAndExpectPressed("a key mapped to press", nil)
+	// It is cancel no more, though Escape ends editing as a system key does.
+	p.tap(input.KeyEscape)
+	p.stepAndExpectPressed("escape", []string{"end", "out"})
+	p.startEditing()
+	p.tap(input.KeyF1)
+	p.stepAndExpectPressed("a key mapped to cancel", []string{"end", "out"}, input.KeyGamepadLeftShoulder)
+	p.focused = 2
+	p.Step()
+	p.startEditing()
+	p.tap(input.KeyF2)
+	p.stepAndExpectPressed("a key mapped to next", []string{"end", "out", "in"}, input.KeyGamepadWest)
+}
+
+// The keyboard gamepad's cancel is bound, but for where another gamepad drives the interface.
+func TestWhatEndsEditingIsOfTheGamepadThatDrivesTheInterface(t *testing.T) {
+	connected := map[input.GamepadType]input.Gamepad{}
+	p := newKeyboardPlayer(t, nil, testPlugin{name: "gamepads", init: func(configurator *kernel.Configurator) {
+		configurator.Subscribe(func(_ *kernel.Kernel, _ *kernel.Executor, in kernel.JobHandle, event input.GamepadConnectedEvent) (input.GamepadConnectedEvent, kernel.JobHandle) {
+			connected[event.Type] = event.Gamepad
+			return event, in
+		})
+	}})
+	p.Gamepads().Connect(input.GamepadTypeXbox, "gamepad")
+	p.mapFurther = func(keyboard input.WriteKeyboardGamepad) { keyboard.MapButton(input.KeyF2, input.KeyGamepadEast) }
+	p.Step()
+	p.startEditing()
+	p.bind = func(keys ui.WriteFocusKeys) { keys.SetGamepad(connected[input.GamepadTypeXbox]) }
+	p.Step()
+	p.tap(input.KeyF2)
+	p.stepAndExpectPressed("another gamepad's", nil)
+	p.bind = func(keys ui.WriteFocusKeys) { keys.SetGamepad(connected[input.GamepadTypeKeyboard]) }
+	p.Step()
+	p.tap(input.KeyF2)
+	p.stepAndExpectPressed("the keyboard gamepad's", []string{"end", "out"}, input.KeyGamepadEast, input.KeyGamepadCancel)
+}
+
+// Those that do not end it are bound to other actions, or print or edit.
+func TestAKeyBoundStraightEndsEditingUnlessItPrintsOrEdits(t *testing.T) {
+	p := newKeyboardPlayer(t, func(keys ui.WriteFocusKeys) {
+		keys.SetKeys(ui.NavigationNext, input.KeyA, input.KeyBackspace, input.KeyUp, input.KeyPageUp, input.KeyF2, input.KeyTab)
+		keys.SetKeys(ui.NavigationPress, input.KeySpace, input.KeyF3)
+		keys.SetKeys(ui.NavigationDismiss, input.KeyQ, input.KeyNumpad1, input.KeyEscape, input.KeyInsert)
+		keys.SetKeys(ui.NavigationPageDown, input.KeyPageDown, input.KeyF4)
+	})
+	p.startEditing()
+	for _, key := range []input.Key{
+		input.KeyA, input.KeyBackspace, input.KeyUp, input.KeySpace, input.KeyF3, input.KeyF4, input.KeyQ, input.KeyNumpad1, input.KeyPageDown, input.KeyPageUp,
+	} {
+		p.tap(key)
+		p.stepAndExpectPressed(key.String(), nil)
+	}
+	for _, key := range []input.Key{input.KeyEscape, input.KeyInsert} {
+		p.tap(key)
+		p.stepAndExpectPressed(key.String(), []string{"end", "out"})
+		p.startEditing()
+	}
+	p.tap(input.KeyF2)
+	p.stepAndExpectPressed("F2", []string{"end", "out", "in"})
+	p.tap(input.KeyA)
+	p.stepAndExpectPressed("A, once editing has ended", []string{"out", "in"})
+	p.startEditing()
+	p.tap(input.KeyTab)
+	p.stepAndExpectPressed("tab", []string{"end", "out", "in"})
 }
 
 // Enter is OK too, and focus is on the field once it is submitted.
@@ -270,29 +396,4 @@ func TestInputIsToldNothingMoreOfAWindowThatClosed(t *testing.T) {
 	isClosing = false
 	p.Step()
 	p.expectEditedWindows("the window closed")
-}
-
-// Backspace and Space edit and type, and Shift and F1 neither.
-func TestAKeyBoundStraightToAnActionIsIgnoredWhileEditingUnlessItIsEscapeOrTab(t *testing.T) {
-	p := newKeyboardPlayer(t, func(keys ui.WriteFocusKeys) {
-		keys.SetKeys(ui.NavigationNext, input.KeyA, input.KeyBackspace, input.KeyLeftShift, input.KeyF1, input.KeyTab)
-		keys.SetKeys(ui.NavigationPress, input.KeySpace)
-		keys.SetKeys(ui.NavigationDismiss, input.KeyQ, input.KeyEscape)
-	})
-	p.startEditing()
-	for _, key := range []input.Key{input.KeyA, input.KeyBackspace, input.KeyLeftShift, input.KeyF1, input.KeySpace, input.KeyQ} {
-		p.tap(key)
-		p.stepAndExpectPressed(key.String(), nil)
-	}
-	p.tap(input.KeyEscape)
-	p.stepAndExpectPressed("escape", []string{"end", "out"}, input.KeyGamepadEast, input.KeyGamepadCancel)
-	p.focused = 2
-	p.Step()
-	p.tap(input.KeyA)
-	p.stepAndExpectPressed("A, once editing has ended", []string{"in", "out", "in"})
-
-	p.Click(fieldID)
-	p.stepAndExpectPressed("the field clicked", []string{"start", "click"})
-	p.tap(input.KeyTab)
-	p.stepAndExpectPressed("tab", []string{"end", "out", "in"}, input.KeyGamepadRightShoulder)
 }

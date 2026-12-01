@@ -1116,11 +1116,14 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   that ends it press anything: a game that opens its chat on T, or walks while the player clicks
   it, types no row of letters. Backspace and Delete remove a character, as the player sees one.
 - **Typing navigates and plays nothing.** While a field of the window with the keyboard focus is
-  edited, every key but Escape and Tab presses nothing on the
-  [keyboard gamepad](../../input/docs/README.md), for ui as for the game, and presses no action it
-  is bound to in `FocusKeys` either. One pressed meanwhile presses nothing until it is released, so
-  the Enter that submits presses nothing more. A game that reads the keyboard's keys itself asks
-  `Editing`.
+  edited, a key of the keyboard presses nothing on the
+  [keyboard gamepad](../../input/docs/README.md), for ui as for the game, and no action it is bound
+  to in `FocusKeys`, but for what is bound to `NavigationDismiss`, `NavigationNext` and
+  `NavigationPrevious`, through which the player leaves the field. A key that prints a character or
+  edits presses not even that: a Tab bound to next moves focus, and a Backspace bound to previous
+  deletes. One held off presses nothing until it is released, so the Enter that submits presses nothing more. Shift prints and edits nothing, so a
+  Shift bound to one of the three ends the editing. A game that reads the keyboard's keys itself
+  asks `Editing`.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
 characters and no line breaks but those Enter makes in a multi-line field. A text of the game's with

@@ -13,7 +13,9 @@ gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
 the pointer after it, and a scroll's place and modifiers and the releases input
 makes up marked in
-[input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074).
+[input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074),
+and what typing leaves of the keyboard gamepad told by ui in
+[ui: the keys that act while a field is edited follow the bindings](https://github.com/dvoyni/cog/issues/1075).
 Keys, text, the pointer and scroll were built inside
 platform, by the decisions each section links, and moved here as they were, but
 for what [Names that moved](#names-that-moved) and
@@ -40,7 +42,7 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
 | `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game through `ElevateKeyboardGamepad`. |
-| `EditedTextFields` | resource | The windows in which a text field is being edited, written by ui through `ElevateEditedTextFields`. |
+| `EditedTextFields` | resource | The windows in which a text field is being edited, and what keys press meanwhile, written by ui through `ElevateEditedTextFields`. |
 | `HiddenPointers` | resource | The windows whose pointer the game hides. |
 | `Change` | value | One raw change a socket reports, pointer-free. |
 | `Tasks` | resource | `ProcessInput`. |
@@ -156,6 +158,8 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   on its first run and at each layout change, which the socket reports as a
   change naming no window; the OS layout APIs are bound to a thread. Mouse
   buttons label 0. A key event takes its label at its place in the run.
+  `Key.PrintsCharacter` answers by the position alone, the same on every system,
+  for what must know at the press whether a key types.
 - **A repeat is a press of a keyboard key already held,** which input tells from
   the keys it holds, the same for every source: a source reports the operating
   system's repeats as presses. A mouse button does not repeat.
@@ -269,14 +273,32 @@ alone.
   each key and then what it pressed.
 - **Typing holds it off.** While ui says a text field of the focused window is
   being edited, by writing a resource of its own, `EditedTextFields`, which holds
-  the windows as `HiddenPointers` does and which a game replacing the map does
-  not wipe, every keyboard key but Escape and Tab presses nothing, for the
-  game as for ui: naming those that type or edit would leave out Shift, the
-  keypad's Enter and whatever a layout types with. A button a key was holding is
-  released as editing starts, and a key that went down while held off presses
-  nothing until it is released, so the Enter that submits a field does not go on
-  to press South.
+  the windows and which a game replacing the map does not wipe, a keyboard key
+  presses nothing, for the game as for ui, unless all three hold: it is mapped to a button ui said is pressable meanwhile, it prints
+  no character, and ui did not say it edits. So input names no key in this. A
+  button a key was holding is released as editing starts, unless the key may press
+  it still, and a key that went down while held off presses nothing until it is
+  released, so the Enter that submits a field does not go on to press South.
   ([ui: text fields](https://github.com/dvoyni/cog/issues/988))
+  - **What is pressable is told beside the edited window,** by
+    `SetPressableButtons`, and the keys that edit by `SetEditingKeys`. Both are the
+    window's, forgotten as it is edited no more, and panic where it is not edited.
+    OK and cancel may be among the buttons, standing for South and East, which keys
+    are mapped to. A stick direction is never pressable.
+  - **A key prints by its position,** which `Key.PrintsCharacter` answers: letters,
+    digits, the space bar, punctuation, the keypad but its Enter, and a key no
+    source could place. A label would say more of the layout, but not every system
+    knows the labels, and text comes after the press. So the keypad's keys print
+    with Num Lock off too. Shift, the function keys and Insert print nothing and
+    press what is pressable.
+  - **A game that edits its own text, with no ui, writes `EditedTextFields`
+    itself.** Until
+    [ui: the keys that act while a field is edited follow the bindings](https://github.com/dvoyni/cog/issues/1075)
+    input left such a game Escape and Tab, whatever they were mapped to, and held
+    every other key off. Now `SetEdited` alone holds every keyboard key off, those
+    two with them, and a game that ends its editing by a button says which one
+    stays pressable, and which of its keys edit. It may read `KeyEvent`s instead, as
+    the keys' own are published as ever.
 
 ## Hiding the pointer
 

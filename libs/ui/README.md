@@ -166,7 +166,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
   leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, `FocusInUse`
   what has it where navigation was used after the pointer, and **`NavigationAction`** is what
-  moves it, adjusts, presses and scrolls what has it and dismisses what keeps it inside.
+  moves it, adjusts, presses and scrolls what has it and dismisses what keeps it inside, of which a
+  key does while a text field is edited only what `ActsWhileTyping`.
   `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
   `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
   scrolls, and how long it glides and content that was dragged coasts.
