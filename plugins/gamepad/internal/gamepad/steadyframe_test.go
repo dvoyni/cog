@@ -36,7 +36,8 @@ func (*socketDeclarer) Destroy() error { return nil }
 
 // A frame of a connected gamepad allocates nothing from the plugin's socket down
 // to the read of the device, which is faked: neither one in which it does
-// something nor one in which it does not.
+// something nor one in which it does not. Under the race detector the
+// allocations are not checked.
 func TestSteadyFrameAllocatesNothing(t *testing.T) {
 	for _, played := range gamepad.PlayedGamepads {
 		t.Run(played.Name, func(t *testing.T) {
@@ -64,7 +65,7 @@ func TestSteadyFrameAllocatesNothing(t *testing.T) {
 				if len(changes) != 0 {
 					t.Fatalf("the frame changed %v, want nothing", changes)
 				}
-			}); got != 0 {
+			}); got != 0 && !raceEnabled {
 				t.Errorf("a frame in which nothing is done allocates %v times, want none", got)
 			}
 			if press == nil {
@@ -78,7 +79,7 @@ func TestSteadyFrameAllocatesNothing(t *testing.T) {
 				if len(changes) != 1 || changes[0].Key != input.KeyGamepadSouth || changes[0].Pressed != pressed {
 					t.Fatalf("the frame changed %v, want KeyGamepadSouth pressed to be %v", changes, pressed)
 				}
-			}); got != 0 {
+			}); got != 0 && !raceEnabled {
 				t.Errorf("a frame in which a button goes down or up allocates %v times, want none", got)
 			}
 		})
