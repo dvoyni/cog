@@ -18,6 +18,22 @@ const (
 	keyDelete
 	keyW
 	keyS
+	keyEscape
+	keyLeft
+	keyRight
+	keyWordLeft
+	keyWordRight
+	keyLineLeft
+	keyLineRight
+	keyHome
+	keyEnd
+	keyTextStart
+	keyTextEnd
+	keySelectAll
+	keyWordBackspace
+	keyWordDelete
+	keyLineBackspace
+	keyShortcut
 )
 
 // editingActions is what the stand-in keyboard's keys do in a field.
@@ -25,6 +41,23 @@ var editingActions = map[int32]ui.EditingAction{
 	keyEnter:     ui.EditingActionEnter,
 	keyBackspace: ui.EditingActionDeleteBackward,
 	keyDelete:    ui.EditingActionDeleteForward,
+
+	keyEscape:        ui.EditingActionCancel,
+	keyLeft:          ui.EditingActionMoveLeft,
+	keyRight:         ui.EditingActionMoveRight,
+	keyWordLeft:      ui.EditingActionMoveWordLeft,
+	keyWordRight:     ui.EditingActionMoveWordRight,
+	keyLineLeft:      ui.EditingActionMoveLineLeft,
+	keyLineRight:     ui.EditingActionMoveLineRight,
+	keyHome:          ui.EditingActionMoveToLineStart,
+	keyEnd:           ui.EditingActionMoveToLineEnd,
+	keyTextStart:     ui.EditingActionMoveToTextStart,
+	keyTextEnd:       ui.EditingActionMoveToTextEnd,
+	keySelectAll:     ui.EditingActionSelectAll,
+	keyWordBackspace: ui.EditingActionDeleteWordBackward,
+	keyWordDelete:    ui.EditingActionDeleteWordForward,
+	keyLineBackspace: ui.EditingActionDeleteToLineStart,
+	keyShortcut:      ui.EditingActionShortcut,
 }
 
 // editingKinds are the kinds of interactions a typist lists, by what they are called.
@@ -47,6 +80,22 @@ func (p *player) addKeyPress(key int32, isRepeat bool) {
 	p.events = append(p.events, ui.InputEvent[windowID]{
 		Kind: ui.InputEventKeyPress, Window: p.window, Key: key, EditingAction: editingActions[key], IsRepeat: isRepeat,
 	})
+}
+
+// tapKeysWithShift presses keys, one after another, and releases them, Shift being held.
+func (p *player) tapKeysWithShift(keys ...int32) {
+	for _, key := range keys {
+		p.pressKey(key)
+		p.events[len(p.events)-1].IsShiftHeld = true
+		p.releaseKey(key)
+	}
+}
+
+// tapKeys presses keys, one after another, and releases them.
+func (p *player) tapKeys(keys ...int32) {
+	for _, key := range keys {
+		p.tapKey(key)
+	}
 }
 
 func (p *player) releaseKey(key int32) {
@@ -1022,8 +1071,8 @@ func TestAFieldsTextLooksAsItsStatesSayAndStaysItsOwn(t *testing.T) {
 func TestACaretOfItsOwnIsDrawnAsWideAsItIsSet(t *testing.T) {
 	typist := newTypist(t, map[gameID]string{1: "ab"}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{
-			declareField(tree, 1, texts[1]).Padding(5).Caret(3, pictureVisual{}, pictureParams{name: "caret"}),
-			declareField(tree, 2, "").Top(50).Caret(-1, pictureVisual{}, pictureParams{name: "caret"}),
+			declareField(tree, 1, texts[1]).Padding(5).Caret(pictureVisual{}, pictureParams{name: "caret"}).CaretWidth(3),
+			declareField(tree, 2, "").Top(50).Caret(pictureVisual{}, pictureParams{name: "caret"}).CaretWidth(-1),
 		}
 	})
 	if notes := typist.draw(); len(notes) != 2 {
@@ -1038,7 +1087,8 @@ func TestACaretOfItsOwnIsDrawnAsWideAsItIsSet(t *testing.T) {
 	typist.press(ui.ButtonLeft, 5, 55)
 	typist.step()
 	inspected := findInspected(t, typist.trees[0].Tree.Inspect(nil), 2)
-	if edit, _ := inspected.Edit.Get(); edit.CaretBox.Width != 0 || inspected.Declaration.CaretWidth != m.Some[float32](0) {
+	// Zero is a point, and so is a width below it.
+	if edit, _ := inspected.Edit.Get(); edit.CaretBox.Width != 1 || inspected.Declaration.CaretWidth != m.Some[float32](0) {
 		t.Errorf("a caret of a width below zero lies at %v, declared %v wide", edit.CaretBox, inspected.Declaration.CaretWidth)
 	}
 }
@@ -1173,7 +1223,7 @@ func TestALineKeepsItsRoomForACaretBehindItsEnd(t *testing.T) {
 func TestACaretThatDoesNotFitLiesAtTheFieldsStartAndOneOutsideItDoesNotShow(t *testing.T) {
 	typist := newTypist(t, map[gameID]string{}, func(tree *tree, texts map[gameID]string) []element {
 		return []element{
-			declareField(tree, 1, "").Width(12).Padding(5).Caret(4, pictureVisual{}, pictureParams{}),
+			declareField(tree, 1, "").Width(12).Padding(5).CaretWidth(4),
 			declareField(tree, 2, "").MaxHeight(10).PaddingTop(30).Top(50),
 		}
 	})
@@ -1387,12 +1437,12 @@ func TestWhatATextFieldCannotTakePanics(t *testing.T) {
 		tree.TextField[fieldParams](1, nil, fieldParams{})
 	})
 	field := declareField(tree, 1, "")
-	expectPanic(t, "ui: Caret was given no visual", func() { field.Caret[pictureParams](1, nil, pictureParams{}) })
+	expectPanic(t, "ui: Caret was given no visual", func() { field.Caret[pictureParams](nil, pictureParams{}) })
 	expectPanic(t, "with no state", func() { field.TextStateParams(0, fieldParams{}) })
 	expectPanic(t, "are of type ui_test.pictureParams", func() { field.TextStateParams(ui.VisualStateFlagHovered, pictureParams{}) })
 	expectPanic(t, "shows no visual", func() { field.StateParams(ui.VisualStateFlagHovered, fieldParams{}) })
 	other := tree.NewElement()
-	expectPanic(t, "ui: Caret was called on an element that is no text field", func() { other.Caret(1, pictureVisual{}, pictureParams{}) })
+	expectPanic(t, "ui: Caret was called on an element that is no text field", func() { other.Caret(pictureVisual{}, pictureParams{}) })
 	expectPanic(t, "ui: TextStateParams was called on an element that is no text field", func() {
 		other.TextStateParams(ui.VisualStateFlagHovered, fieldParams{})
 	})
@@ -1403,7 +1453,7 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 		return []element{
 			declareField(tree, 1, strings.Repeat("x", 15)).
 				TextStateParams(ui.VisualStateFlagHovered, fieldParams{}).
-				Caret(2, pictureVisual{}, pictureParams{}),
+				Caret(pictureVisual{}, pictureParams{}).CaretWidth(2).Selection(pictureVisual{}, pictureParams{}),
 			declareField(tree, 2, "").Top(50),
 		}
 	})
@@ -1411,7 +1461,7 @@ func TestAFieldIsInspectedWithWhatItWasDeclaredAsAndHowItIsEdited(t *testing.T) 
 		return findInspected(t, typist.trees[0].Tree.Inspect(nil), id).String()
 	}
 	const declared = "TextField(ui_test.fieldVisual, ui_test.fieldParams) TextStateParams(hovered) " +
-		"Caret(2, ui_test.pictureVisual, ui_test.pictureParams) Width(100) Cursor(CursorShapeText) Focusable()\n"
+		"Caret(ui_test.pictureVisual, ui_test.pictureParams) CaretWidth(2) Selection(ui_test.pictureVisual, ui_test.pictureParams) Width(100) Cursor(CursorShapeText) Focusable()\n"
 	if text := inspect(1); !strings.Contains(text, declared) || !strings.Contains(text, "text 150×20; content ") || strings.Contains(text, "edited") {
 		t.Errorf("the field is inspected as\n%s", text)
 	}

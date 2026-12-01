@@ -27,8 +27,9 @@ type navigationInput struct {
 }
 
 // appendKey appends to events what key's press or release is of the actions keys binds it
-// to, and answers it.
-func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, keys *focusKeys) []inputEvent {
+// to, and answers it. keyboardKey is the key of the keyboard that presses it, itself or through the
+// keyboard gamepad, KeyUnknown where none does.
+func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, keyboardKey input.Key, keys *focusKeys) []inputEvent {
 	if !key.Pressed {
 		return n.appendReleases(events, key.MadeUp, func(press navigationPress) bool {
 			return press.key == key.Key && press.gamepad == key.Gamepad
@@ -43,19 +44,15 @@ func (n *navigationInput) appendKey(events []inputEvent, key input.KeyEvent, key
 			continue
 		}
 		action := NavigationAction(index)
-		var keyboardKey int32
-		if !key.Key.IsGamepadButton() {
-			keyboardKey = int32(key.Key)
-		}
 		if !key.Repeat {
 			n.presses = append(n.presses, navigationPress{action: action, window: key.Window, key: key.Key, gamepad: key.Gamepad})
 		}
 		events = append(events, inputEvent{
 			Kind:          engine.InputEventNavigationPress,
 			Window:        key.Window,
-			Key:           keyboardKey,
+			Key:           int32(keyboardKey),
 			Action:        action,
-			RepeatsItself: keyboardKey != 0,
+			RepeatsItself: !key.Key.IsGamepadButton(),
 			IsRepeat:      key.Repeat,
 		})
 	}

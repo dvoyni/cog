@@ -75,13 +75,17 @@ type Interface[I, W comparable, M, D, T any] struct {
 	// edits are the text fields being edited, one a window at most.
 	edits []textFieldEdit[I, W]
 	// heldKeys are the keyboard's keys held, and pressedKey the one pressed or repeated last,
-	// held or not, zero for none.
-	heldKeys   []heldKey
-	pressedKey int32
+	// held or not, zero for none. pressedKeyTypesNothing is whether that types nothing for what it
+	// does in a text field, until any key is released.
+	heldKeys               []heldKey
+	pressedKey             int32
+	pressedKeyTypesNothing bool
 	// caretBlinkTime and hasSteadyCaret are what the setters were given, zero for the
 	// defaults.
 	caretBlinkTime time.Duration
 	hasSteadyCaret bool
+	// jumpsToWordStart is what SetWordJumpToStart was given.
+	jumpsToWordStart bool
 }
 
 // SetDragThreshold sets how far the pointer moves from where a button was pressed, in the
@@ -174,6 +178,13 @@ func (state *Interface[I, W, M, D, T]) SetSteadyCaret(hasSteadyCaret bool) {
 	state.hasSteadyCaret = hasSteadyCaret
 }
 
+// SetWordJumpToStart has a move or a deletion forward by a word in a text field go to where the
+// next word starts, with true, as Windows has it, and otherwise to where a word ends. One backward
+// goes to where a word starts.
+func (state *Interface[I, W, M, D, T]) SetWordJumpToStart(jumpsToWordStart bool) {
+	state.jumpsToWordStart = jumpsToWordStart
+}
+
 // ApplyInput applies input, all that happened since the last call, to trees, those last
 // laid out, and appends what happened to their elements to interactions, in the order it
 // did, and answers it. measurer is what text fields measure their text with, which is not kept
@@ -219,15 +230,16 @@ func (state *Interface[I, W, M, D, T]) SetSteadyCaret(hasSteadyCaret bool) {
 //
 // A text field is edited from a left press on it, or from NavigationPress clicking it, with
 // the caret at the end of its text, until EditingActionEnter, which submits, as does
-// NavigationPress while the field has focus; NavigationDismiss, which then dismisses nothing; a
-// press anywhere else in its window; focus moving in its window; or the field being disabled
-// or no longer in the trees. A made-up release ends no editing. What is typed goes
-// in at the caret, but for control characters and line breaks, and each change is told of
-// with the new text, the first of an update a change of the text the trees show, and each
-// after it of the one before. A press of NavigationPress or of a key that ends the editing does
-// nothing more until it is released, and a key held as the editing starts neither types nor
-// edits until it is. A key IsHeldOffByTyping that is pressed while a field of its window is edited
-// presses no action until it is released, the editing over by then or not.
+// NavigationPress while the field has focus; EditingActionCancel or NavigationDismiss, which then
+// dismisses nothing; a press anywhere else in its window; focus moving in its window; or the field
+// being disabled or no longer in the trees. A made-up release ends no editing. What is typed
+// goes in at the caret, or in place of what is selected, but for control characters and line
+// breaks, and for what a key that does anything else in the field types. Each change is told of
+// with the new text, the first of an update a change of the text the trees show, and each after it
+// of the one before. A press of NavigationPress or of a key that ends the editing does nothing more
+// until it is released, and a key held as the editing starts neither types nor edits until it is. A
+// key IsHeldOffByTyping that is pressed while a field of its window is edited presses no action until
+// it is released, the editing over by then or not.
 //
 // A click, by any button, puts focus on a text field even where nothing has it. Once editing the
 // field ends, focus a click gave it goes back to what had it before, or to nothing, unless it
@@ -408,10 +420,10 @@ func (state *Interface[I, W, M, D, T]) SettleFocus(
 
 // SettleTextFields puts the text fields of trees that are edited, once SettleVisualStates and
 // SettleFocus have settled the states of these, in VisualStateFlagEditing with what is inside
-// them, and finds how each shows its text and its caret, which are measured with measurer. Text
-// that does not fit in the field is moved just far enough from where it was to show the caret,
-// and lies as a label's does once the field is edited no more. The caret blinks as
-// SetCaretBlinkTime says, solid from the moment the player types.
+// them, and finds how each shows its text, its selection and its caret, which are measured with
+// measurer. Text that does not fit in the field is moved just far enough from where it was to show
+// the caret, and lies as a label's does once the field is edited no more. The caret blinks as
+// SetCaretBlinkTime says, solid from the moment the player types or moves it.
 func (state *Interface[I, W, M, D, T]) SettleTextFields(trees PlacedTrees[I, W, M, D, T], measurer M) {
 	blinkTime := cmp.Or(state.caretBlinkTime, defaultCaretBlinkTime)
 	for index := range state.edits {
@@ -422,12 +434,12 @@ func (state *Interface[I, W, M, D, T]) SettleTextFields(trees PlacedTrees[I, W, 
 		}
 		trees.addFocusStates(edit.window, edit.id, VisualStateFlagEditing)
 		isCaretShown := state.hasSteadyCaret || (state.time-edit.activeTime)/blinkTime%2 == 0
-		caret := min(edit.caret, len(declared.textField.text.findText()))
+		selection := edit.selection.cutTo(declared.textField.text.findText())
 		unitsPerPoint := float32(1)
 		if placed.TakesPointer {
 			unitsPerPoint = placed.findUnitsPerPoint(axisX)
 		}
-		declared.settleEdit(measurer, caret, edit.scroll, unitsPerPoint, isCaretShown)
+		declared.settleEdit(measurer, selection, edit.scroll, unitsPerPoint, isCaretShown)
 	}
 }
 
@@ -458,6 +470,18 @@ func (state *Interface[I, W, M, D, T]) Editing(window W) (I, bool) {
 		return edit.id, true
 	}
 	return *new(I), false
+}
+
+// Selection answers where in the text of the text field with id, as the last ApplyInput left it,
+// what is selected starts and ends, in bytes, both where the caret is while nothing is, and
+// whether the field is edited.
+func (state *Interface[I, W, M, D, T]) Selection(id I) (from, to int, isEdited bool) {
+	index := slices.IndexFunc(state.edits, func(edit textFieldEdit[I, W]) bool { return edit.id == id })
+	if index < 0 {
+		return 0, 0, false
+	}
+	selection := state.edits[index].selection.cutTo(state.edits[index].text)
+	return selection.from(), selection.to(), true
 }
 
 // AppendEditedWindows appends to windows those in which a text field is edited, each once, and
@@ -1035,10 +1059,7 @@ func (state *Interface[I, W, M, D, T]) pressNavigation(
 		return interactions
 	}
 	if event.Action == NavigationDismiss && !event.IsRepeat && state.findEdit(event.Window) != nil {
-		if focus != nil {
-			state.showLook(focus)
-		}
-		return state.endEditing(trees, event.Window, interactions)
+		return state.cancelEditing(trees, event.Window, interactions)
 	}
 	if focus == nil {
 		return interactions
@@ -1284,7 +1305,7 @@ func (state *Interface[I, W, M, D, T]) startEditing(
 	edit := textFieldEdit[I, W]{window: window, activeTime: state.time}
 	edit.id = id
 	edit.follow(trees)
-	edit.caret = len(edit.text)
+	edit.selection = makeCaretSelection(len(edit.text))
 	state.edits = append(state.edits, edit)
 	for index := range state.heldKeys {
 		state.heldKeys[index].isUsedUp = true
@@ -1318,6 +1339,17 @@ func (state *Interface[I, W, M, D, T]) endEditing(
 	return interactions
 }
 
+// cancelEditing ends the editing of window's text field, which there is, as the player cancels
+// it, for which what navigates counts as used, and appends the interactions.
+func (state *Interface[I, W, M, D, T]) cancelEditing(
+	trees PlacedTrees[I, W, M, D, T], window W, interactions []Interaction[I],
+) []Interaction[I] {
+	if focus := state.findFocused(window); focus != nil {
+		state.showLook(focus)
+	}
+	return state.endEditing(trees, window, interactions)
+}
+
 // submit ends the editing of window's text field, which there is, as one whose text is
 // finished, and appends the interactions.
 func (state *Interface[I, W, M, D, T]) submit(
@@ -1344,14 +1376,23 @@ func (state *Interface[I, W, M, D, T]) pressKey(
 	}
 	held := &state.heldKeys[index]
 	state.pressedKey = event.Key
+	state.pressedKeyTypesNothing = event.EditingAction != EditingActionNone
 	if !isEditing || held.isUsedUp {
 		return interactions
 	}
-	switch event.EditingAction {
-	case EditingActionEnter:
+	switch action := event.EditingAction; {
+	case action == EditingActionEnter:
 		held.isUsedUp = true
 		return state.submit(trees, event.Window, interactions)
-	case EditingActionDeleteBackward, EditingActionDeleteForward:
+	case action == EditingActionCancel:
+		if event.IsRepeat {
+			return interactions
+		}
+		held.isUsedUp = true
+		return state.cancelEditing(trees, event.Window, interactions)
+	case action.isMove():
+		state.moveCaret(trees, event, measurer)
+	case action.isDeletion():
 		return state.editText(trees, event, measurer, interactions)
 	}
 	return interactions
@@ -1360,6 +1401,7 @@ func (state *Interface[I, W, M, D, T]) pressKey(
 // releaseKey notes that key is not held.
 func (state *Interface[I, W, M, D, T]) releaseKey(key int32) {
 	state.heldKeys = slices.DeleteFunc(state.heldKeys, func(held heldKey) bool { return held.key == key })
+	state.pressedKeyTypesNothing = false
 }
 
 // isUsedUp is whether key, zero for none, is held and used up.
@@ -1380,10 +1422,19 @@ func (state *Interface[I, W, M, D, T]) typeCharacter(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
 ) []Interaction[I] {
 	isTyped := utf8.ValidRune(event.Character) && !unicode.In(event.Character, unicode.Cc, unicode.Zl, unicode.Zp)
-	if !isTyped || state.findEdit(event.Window) == nil || state.isUsedUp(state.pressedKey) {
+	if !isTyped || state.findEdit(event.Window) == nil || state.pressedKeyTypesNothing || state.isUsedUp(state.pressedKey) {
 		return interactions
 	}
 	return state.editText(trees, event, measurer, interactions)
+}
+
+// moveCaret moves the caret of the text field edited in event's window, which there is, or selects
+// in its text, as event does.
+func (state *Interface[I, W, M, D, T]) moveCaret(trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M) {
+	edit := state.findEdit(event.Window)
+	edited := state.makeEditedText(trees, edit, measurer)
+	edit.selection = edited.move(edited.findSelection(edit.selection), event.EditingAction, event.IsShiftHeld)
+	edit.activeTime = state.time
 }
 
 // editText changes the text of the text field edited in event's window, which there is, by
@@ -1392,27 +1443,38 @@ func (state *Interface[I, W, M, D, T]) editText(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], measurer M, interactions []Interaction[I],
 ) []Interaction[I] {
 	edit := state.findEdit(event.Window)
-	_, declared := trees.findTextField(edit.window, edit.id)
-	field := declared.textField
-	from := field.findCharacter(measurer, edit.text, edit.caret)
-	to := from
-	var inserted string
-	switch event.EditingAction {
-	case EditingActionDeleteBackward:
-		from = field.text.findPreviousCharacter(measurer, edit.text, from)
-	case EditingActionDeleteForward:
-		to = field.text.findNextCharacter(measurer, edit.text, from)
-	default:
-		inserted = string(event.Character)
-	}
+	edited := state.makeEditedText(trees, edit, measurer)
 	edit.activeTime = state.time
-	if from == to && inserted == "" {
+	selection := edited.findSelection(edit.selection)
+	var inserted string
+	switch {
+	case event.Kind == InputEventText:
+		inserted = string(event.Character)
+	case selection.caret == selection.otherEnd:
+		selection.otherEnd = edited.findDestination(event.EditingAction, selection.caret)
+	}
+	if selection.caret == selection.otherEnd && inserted == "" {
 		return interactions
 	}
-	edit.replace(from, to, inserted)
+	edit.replace(selection.from(), selection.to(), inserted)
 	interaction := edit.makeInteraction(InteractionEdit, ButtonNone, state.findPointer(event.Window).position)
 	interaction.Text = edit.text
 	return append(interactions, interaction)
+}
+
+// makeEditedText answers the text of edit's field, which trees have, as edit has it.
+func (state *Interface[I, W, M, D, T]) makeEditedText(
+	trees PlacedTrees[I, W, M, D, T], edit *textFieldEdit[I, W], measurer M,
+) editedText[M, D, T] {
+	_, declared := trees.findTextField(edit.window, edit.id)
+	return editedText[M, D, T]{
+		text:             edit.text,
+		measurer:         measurer,
+		field:            declared.textField.text,
+		states:           declared.visualStates,
+		size:             declared.findTextRoom(),
+		jumpsToWordStart: state.jumpsToWordStart,
+	}
 }
 
 // pointer is the pointer of one window.

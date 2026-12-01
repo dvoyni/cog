@@ -7,11 +7,11 @@ type textFieldEdit[I, W comparable] struct {
 	// followedElement is the field.
 	followedElement[I]
 	window W
-	// text is the field's, as the update's input has changed it, and caret where in it the
-	// caret is, in bytes, which may be past the end of a text the caller has made shorter,
-	// until the text reaches it.
-	text  string
-	caret int
+	// text is the field's, as the update's input has changed it, and selection what is selected
+	// in it, which may reach past the end of a text the caller has made shorter, until the text
+	// reaches it.
+	text      string
+	selection textSelection
 	// scroll is how far the text was moved to the left as it was last laid out, in units.
 	scroll float32
 	// activeTime is when the caret was last made to show, as the Interface counts time.
@@ -30,8 +30,9 @@ func (edit *textFieldEdit[I, W]) follow[M, D, T any](trees PlacedTrees[I, W, M, 
 	edit.scroll = declared.textField.edit.Or(InspectedEdit{}).Scroll
 }
 
-// replace puts inserted in place of the edit's text from from to to, and the caret behind it.
+// replace puts inserted in place of the edit's text from from to to, and the caret behind it,
+// with nothing selected.
 func (edit *textFieldEdit[I, W]) replace(from, to int, inserted string) {
 	edit.text = edit.text[:from] + inserted + edit.text[to:]
-	edit.caret = from + len(inserted)
+	edit.selection = makeCaretSelection(from + len(inserted))
 }

@@ -151,15 +151,18 @@ func (t Tree[ID]) Label(params TextParams) Element[ID] {
 // The text looks as a label's of the params does, in the content box, cut to the field where it
 // is longer, but is plain: Markup, Spans and WordWrapping are not read. It gives the field its
 // height, and no width. Element.TextStateParams gives it params for a state, whose Text is not
-// read either; Element.Visual sets a background, under the text and the caret, with
-// Element.StateParams for its states; and Element.Caret a caret, in place of one a point wide in
-// the text's colour. A placeholder is a child label with IgnoreHitTest, declared while the text is
+// read either; Element.Visual sets a background, under the selection, the text and the caret, with
+// Element.StateParams for its states; Element.Caret and Element.CaretWidth a caret, in place of one
+// a point wide in the text's colour; and Element.Selection a selection, in place of a faint one in
+// that colour. A placeholder is a child label with IgnoreHitTest, declared while the text is
 // empty.
 //
 // A field can have focus, and is edited apart from that, as libs/ui's Interface.ApplyInput says:
 // from a left press on it, or the gamepad's OK where it has focus, until Enter or OK, which
-// InteractionSubmit tells of, cancel, a press elsewhere, or focus moving. One that cannot be
-// edited is State(VisualStateFlagDisabled, 0).
+// InteractionSubmit tells of, Escape or cancel, a press elsewhere, or focus moving. The keyboard
+// moves the caret, selects and removes by character, word and line as the system's own fields have
+// it, arrows being mirrored in a paragraph that reads right to left. One that cannot be edited is
+// State(VisualStateFlagDisabled, 0).
 func (t Tree[ID]) TextField(id ID, params TextParams) Element[ID] {
 	return t.declarer.elements.TextField(id, textFieldVisual{}, textFieldVisual{}.ReplaceText(params, params.Text))
 }

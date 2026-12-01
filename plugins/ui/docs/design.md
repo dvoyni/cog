@@ -55,6 +55,8 @@ adjusts elements, scrolls around focus and shows tooltips on it, from
 [ui: adjustable elements, scrolling by stick, and tooltips on focus](https://github.com/dvoyni/cog/issues/1031),
 and has text fields of one line typed into and submitted, from
 [ui: a single-line text field: typing and submitting](https://github.com/dvoyni/cog/issues/1032),
+whose caret and selection the keyboard moves, from
+[ui: editing a field by keyboard](https://github.com/dvoyni/cog/issues/1033),
 and tells what the player let go of from what input did, from
 [input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074),
 and holds the keyboard gamepad off while a text field is edited, from
@@ -455,8 +457,9 @@ Settled after a review of the design, before
 - **An element is found by its ID in a table** that a layout fills as it goes, of every element with one, so finding one costs the same in a large tree, and what reads it needs no lock of its own. An element is found by the ID it had as it was laid out.
 - **Navigation compares rectangles in window points,** so it goes across cameras of different scale, and stays within a window. A tree on a texture camera takes neither pointer nor focus. One whose window shows nothing for now, as a minimized one, takes no pointer, and what has focus in it keeps it.
 - **Text fields.** `ApplyInput` is given the measuring object, as `LayOut` is, for the one call. A field's visual offers the queries a field asks as an optional interface, `TextFieldVisual`, which `TextField` requires of it.
-- **What is typed** goes in as characters, and the keyboard's keys as presses and releases, each with what it does in a field, an `EditingAction`, if anything, and a number of its caller's that tells it from the others, zero for none. A press of an action by a key of the keyboard carries that number too, and comes after the key's own press. So a key used up, as one held while editing started and one that ended it are, types nothing, does nothing in a field and presses no action until it is released or pressed anew, and a character is of the key pressed last. A key's press says too whether typing holds the key off, which then presses no action either where it was pressed while a field of its window was edited. The keys are let go of as the window loses them, by the releases input makes up.
-- **`SettleTextFields`** puts the fields edited in their state in the trees just laid out, after the other states are settled, as the caret is measured with the params they choose, and leaves in the trees where each caret lies, whether it shows and how far the text is moved. The next `ApplyInput` takes that from the trees it is given, so laying out leaves nothing to exchange.
+- **What is typed** goes in as characters, and the keyboard's keys as presses and releases, each with what it does in a field, an `EditingAction`, if anything, whether Shift is held, and a number of its caller's that tells it from the others, zero for none. A press of an action by a key of the keyboard, itself or through the keyboard gamepad, carries that number too, and comes after the key's own press. So a key used up, as one held while editing started and one that ended it are, types nothing, does nothing in a field and presses no action until it is released or pressed anew, and a character is of the key pressed last. A key's press says too whether typing holds the key off, which then presses no action either where it was pressed while a field of its window was edited. The keys are let go of as the window loses them, by the releases input makes up.
+- **Which key does what is the caller's,** which knows the system: the `Interface` is given actions, and is told by `SetWordJumpToStart` alone which way words are gone through. A key that does anything in a field types nothing, nor does one that is part of a shortcut, `EditingActionShortcut`, though macOS tells of the letter typed with Command all the same.
+- **`SettleTextFields`** puts the fields edited in their state in the trees just laid out, after the other states are settled, as the caret and the selection are measured with the params they choose, and leaves in the trees where each caret and selection lies, whether the caret shows and how far the text is moved. The next `ApplyInput` takes that from the trees it is given, so laying out leaves nothing to exchange.
 - **What is dropped.** What is kept by ID is kept while the element is not declared, but a scroll position of zero, and the caret and selection of a field no longer edited, are dropped then, so IDs made for each item of a list do not grow it.
 
 ### Pointer
@@ -502,6 +505,7 @@ Settled after a review of the design, before
 - Buttons are ui's own, numbered as v1's: `ButtonNone` is -1, and `ButtonLeft`, `ButtonRight`, `ButtonMiddle`, `Button4` and `Button5` run from 0, so a button's zero value is the left one.
 - A widget with parts, such as a scrollbar and its thumb, takes one ID, and ui adds a part number beside it.
 - `ui.Interactions[ID]` changes nothing when read: `All`, which answers a list, as ranging over a sequence an interface answers allocates, `Has(id, kind, button)` answering the latest match, `Clicked(id)`, `IsPointerTaken(window)`, `ScrollPosition(id)`, `Focused(window)`, `FocusInUse()`, `Editing(window)`, `Selection(id)` and `Rect(id)`. `Has` and `Clicked` match an element, not its parts.
+- **`Selection(id)`** answers where what is selected starts and ends, in bytes of the text the last `Edit` told, both the caret's place where nothing is, and whether the field is edited: one that is not has neither.
 - **Where an element is.** `Rect(id)` answers the rectangle, in its screen's units, of the element with that ID in the last tree laid out, and whether there is one: the whole rectangle, even where clipped or scrolled away, and the first declared's where several share the ID: first in the order of the tree, as v1's declaration order was, a parent before its children, whatever order the calls that make them run in. In `ui.ReactEvent` and `ui.DeclareEvent` that tree is the last update's, so an element declared for the first time is found an update later. A game draws beside an element or flies something to it this way, never from a visual's `Draw`; an ID given for that alone goes with `IgnoreHitTest`.
 
 ### Scrolling
@@ -560,7 +564,7 @@ Settled after a review of the design, before
 - A click, by any button, moves focus only if something already has it, or onto a text field, and only onto the target itself. It is told of after the click. The focused look shows only while ui's bindings were used last, unless `AlwaysShowFocus`: in each window its own, hidden until they are first used there, and hidden again by a pointer button pressed or the pointer moving in the window. `HoverTracker` counts dwell on the focused element while it shows, and on the pointer's otherwise; under `AlwaysShowFocus`, on whichever was used last. A fallback is the pointer's, so the focused element goes before it too.
 - **Which was used last** is `Interactions.FocusInUse()`: the element with focus in the window navigation was used in last, and none once a pointer is moved or pressed, in any window. With one window that is while the focused look shows.
 - **Focus a click gave a text field goes back,** when its editing ends, to what had it before, nothing included, unless it has moved since or that element is gone. A field navigation reached keeps it.
-- **While the focused look is hidden,** the first direction, next, previous or OK only shows it, so the player moves and presses nothing unseen. Cancel and scrolling, by stick or by page, act at once.
+- **While the focused look is hidden,** the first direction, next, previous or OK only shows it, so the player moves and presses nothing unseen, but on a text field being edited, whose caret shows where focus is, they act at once. Cancel and scrolling, by stick or by page, act at once.
 - Moving brings the new element into view. The right stick scrolls the area around the focus; page up and down move it by a box; a focusable scroll area with nothing focusable inside is scrolled by the directions until its end.
 - **Into view** is as `ScrollIntoView` brings it, for the player: a disabled area is not moved, nor does a glide of it go on. It is by the trees the input is applied to, and by where a glide or a coast that is on would end. A click and the game's `Focus` move nothing; a game that focuses what may be out of sight calls `ScrollIntoView` beside it.
 - **The area around the focus** is the innermost that can scroll along the axis, each axis on its own: the focused element or what it is in, with an ID, not disabled, and more content than shows. At its end it passes nothing on. The stick moves it at once, ending a glide and a coast of it along that axis, by how far it is pushed past `StickThreshold`, at its end `StickScrollSpeed`. What is pushed as the keyboard focus comes to a window scrolls nothing in it until it is pushed anew.
@@ -603,16 +607,36 @@ far to scroll and the time passed; the plugin makes them from input.
 - **A click elsewhere** ends editing as it is pressed, by any button, on anything but the field in its window, nothing included, so that focus has gone back before what is clicked takes it. The press that starts editing moves no focus, as the click does, so a field pressed and let go of elsewhere is edited without it. A press in another window ends nothing, and each window has one field edited at most. OK, cancel and the directions act at once on a field edited, whether the focused look shows or not, as its caret shows where it is; and cancel ends editing where nothing has focus too.
 - **A field gone while it was edited** gives focus a click gave it back where it took it from, as its editing ending would, and not to the nearest.
 - On one line, Enter submits and ends editing. A multi-line field breaks the line, unless `SubmitOnEnter`, when Shift+Enter breaks. A gamepad's OK on an edited field ends it, submitting where Enter would, and that press is used up until it is released, so it starts nothing again. A key whose press started the edit types nothing until it is released, its repeats and text included: no key held as editing starts does, whatever started it.
-- **What is typed** goes in at the caret but for control characters and line and paragraph separators. Backspace and Delete, the keys', remove a character as the player sees one, and repeat as the system has it. Of several changes in one update each is made to the one before.
+- **What is typed** goes in at the caret, or in place of what is selected, but for control characters and line and paragraph separators. Backspace and Delete, the keys', remove a character as the player sees one, or what is selected, and repeat as the system has it. Of several changes in one update each is made to the one before.
 - **Keys** follow the system: word and line jumps by Ctrl on Windows and Linux, Option and Cmd on macOS, Shift extending, select all by the key's label or its US position. Arrows move in reading order, mirrored in a right-to-left paragraph.
+
+  | What | Windows and Linux | macOS |
+  |---|---|---|
+  | a character | Left, Right | Left, Right |
+  | a word | Ctrl+Left, Ctrl+Right | Option+Left, Option+Right |
+  | the line's ends | Home, End | Home, End, Cmd+Left, Cmd+Right |
+  | the text's ends | Ctrl+Home, Ctrl+End | Cmd+Up, Cmd+Down |
+  | removing a word | Ctrl+Backspace, Ctrl+Delete | Option+Backspace, Option+Delete |
+  | removing up to the line's start | | Cmd+Backspace |
+  | all | Ctrl+A | Cmd+A |
+  | ending the editing, as cancel | Escape | Escape |
+
+  - A word forward ends where the next one starts on Windows, and where one ends elsewhere. One backward ends where a word starts.
+  - Left and Right without Shift leave a selection at its side that way. Any other move goes on from the caret. Any deletion removes what is selected alone.
+  - The caret shows at the selection's end that moves, and is solid as it is moved.
+  - Escape works with no keyboard gamepad. With one, or bound in `FocusKeys`, the press that ends the editing dismisses nothing.
+  - What else is held with Ctrl alone, or with Cmd or the Windows key, is a shortcut of the game's or the system's, and types nothing. Ctrl with Alt types, as AltGr may be told so.
+  - On macOS Home and End go to the line's ends, though its own fields only scroll, as there is nothing else for them to do.
+  - The keypad's arrows, with Num Lock off, do nothing.
 - **Pointer:** press places the caret, drag selects, Shift+click extends, double-click takes a word and triple-click a line. A field keeps its own drags.
 - `tree.SetSelection`, `StartEditing`, `StopEditing`, `InsertText` and `DeleteBackward` let a game, or its own on-screen keyboard, drive a field. `InsertText` and `DeleteBackward` act at the end of a field never edited, and the `Edit` they give is in the next update's interactions.
 - **When the game changes the text,** the caret keeps its place. Where the text is shorter the caret is drawn and edits at the text's end, its place kept until the text reaches it or the player moves it, so a game that answers an `Edit` an update late keeps the order typed. An edit starts from the text declared: of two typed before the game answers the first, only the second is kept, so a game answers in `ui.ReactEvent`.
 - While a field is edited in the focused window, ui tells input, and the keyboard gamepad ignores every keyboard key but Escape and Tab.
 - **ui tells input in which windows a field is edited** as each update ends, so that what a game says of those meanwhile does not stand, and takes back only what it told itself, so what others edit in another window is theirs to tell. Input goes by it from its next run, so what keys press on the keyboard gamepad in the run editing starts in is pressed still, and released, made up, in the next.
 - **A key bound straight into `FocusKeys` goes by the same rule:** any but Escape and Tab that is pressed while a field of its window is edited presses no action, until it is released and pressed anew, whether it types, edits or, as a function key, does neither. So a key acts alike bound straight and through the keyboard gamepad.
-- `Caret(width, visual, params)` and `Selection(visual, params)`, once for each line. With neither, a 1-point caret and a faint selection in the text's colour. The caret blinks every `CaretBlinkTime`, solid while typing, unless `SteadyCaret`. `Caret`'s width is in the screen's units, and the default caret's a point of its window, both whole pixels. It is as high as its line and stays inside the field. The text's own visual draws the default one, with the params it draws the text with.
-- **The measuring object** is asked where each character starts in the string and on screen, which is under a point, where words break, which line each is on, and the rectangles of a selection.
+- `Caret(visual, params)`, `CaretWidth(width)` and `Selection(visual, params)`, once for each line. With none, a 1-point caret and a faint selection in the text's colour. The caret blinks every `CaretBlinkTime`, solid while typing, unless `SteadyCaret`. `CaretWidth` is in the screen's units, whatever the caret is drawn with, zero meaning the default, a point of its window, both whole pixels. The caret is as high as its line and stays inside the field. The text's own visual draws the default ones, with the params it draws the text with.
+- **The selection lies under the text,** over the background, cut to the whole box as the text is. Text of both directions may take several stretches on a line, each drawn by itself. Its sides are on whole pixels, rounded alike, so that stretches that meet still do.
+- **The measuring object** is asked where each character starts in the string and on screen, which is under a point, where words break, which line each is on, which way that reads, and the rectangles of a selection.
 
 ### Cameras and screen
 
@@ -661,14 +685,10 @@ stays canvas's report.
 
 ### What ui needs of others
 
-Each is written into that module's design, decided and not built. input has the
-keyboard, the mouse and gamepads, `KeyGamepadOK` and `KeyGamepadCancel`, and the
-keyboard gamepad, which `input.EditedTextFields` holds off while typing, from
+Nothing that is not built. input has the keyboard, the mouse and gamepads,
+`KeyGamepadOK` and `KeyGamepadCancel`, and the keyboard gamepad, which
+`input.EditedTextFields` holds off while typing, from
 [platform: gamepads](https://github.com/dvoyni/cog/issues/979).
-
-| Module | What |
-|---|---|
-| [canvas](../../canvas/docs/design.md) | `IsLineRightToLeft` on `TextLayout` |
 
 ## v1's calls
 

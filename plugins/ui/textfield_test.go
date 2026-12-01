@@ -33,6 +33,8 @@ type fieldHarness struct {
 	// editedID is what Interactions answered last of the main window's edited field.
 	editedID  gameID
 	isEditing bool
+	// selection is what it did of the field's selection, "none" where the field was not edited.
+	selection string
 }
 
 // newFieldHarness answers a harness of a field of params at (100, 50), 100 units wide, set up by
@@ -68,6 +70,10 @@ func (h *fieldHarness) react(interactions interactions) {
 		}
 	}
 	h.editedID, h.isEditing = interactions.Editing(platform.Window{})
+	h.selection = "none"
+	if from, to, isEdited := interactions.Selection(fieldID); isEdited {
+		h.selection = fmt.Sprintf("%d-%d", from, to)
+	}
 }
 
 // stepAndExpect steps, and fails the test unless want was told of, and the field's text is text
@@ -250,8 +256,7 @@ func TestTheCaretStandsBehindTheTextAsItIsAligned(t *testing.T) {
 
 func TestACaretOfTheGamesIsDrawnInItsWidth(t *testing.T) {
 	h := newFieldHarness(t, nil, ui.TextParams{}, func(field element) element {
-		visual, params := ui.Text(ui.TextParams{Text: "|"})
-		return field.Caret(3, visual, params)
+		return field.Caret(ui.Text(ui.TextParams{Text: "|"})).CaretWidth(3)
 	})
 	h.Click(fieldID)
 	h.Step()
@@ -265,8 +270,7 @@ func TestACaretOfTheGamesIsDrawnInItsWidth(t *testing.T) {
 
 func TestACaretsVisualIsToldItsBox(t *testing.T) {
 	h := newFieldHarness(t, nil, ui.TextParams{}, func(field element) element {
-		visual, params := ui.Color(ui.ColorParams{Color: red})
-		return field.Caret(3, visual, params)
+		return field.Caret(ui.Color(ui.ColorParams{Color: red})).CaretWidth(3)
 	})
 	h.Click(fieldID)
 	h.Step()

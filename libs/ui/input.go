@@ -76,6 +76,9 @@ type InputEvent[W comparable] struct {
 	Key           int32
 	EditingAction EditingAction
 	Character     rune
+	// IsShiftHeld is whether Shift is held as a key is pressed, with which a move in a text field
+	// selects.
+	IsShiftHeld bool
 	// IsHeldOffByTyping is whether the key, pressed while a text field of the window is edited,
 	// presses no action until it is released, whether it types or not.
 	IsHeldOffByTyping bool

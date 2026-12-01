@@ -289,8 +289,9 @@
 // counts in: ClusterAt answers where a press puts the caret, ClusterPosition
 // where it is drawn and ClusterStart its byte of the text, ClusterUnder the
 // cluster a double press is inside, IsWordStart and IsWordEnd where words run,
-// and SelectionRects the rectangles of a selection, none of them allocating
-// once its slice has room:
+// IsLineRightToLeft which way an arrow key moves the caret on a line, and
+// SelectionRects the rectangles of a selection, none of them allocating once
+// its slice has room:
 //
 //	caret := layout.ClusterAt(point)
 //	selection = layout.SelectionRects(min(anchor, caret), max(anchor, caret), selection[:0])

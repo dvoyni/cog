@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"runtime"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
@@ -119,6 +120,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed.state.SetFocusRepeatInterval(uiConfig.FocusRepeatInterval)
 	installed.state.SetCaretBlinkTime(uiConfig.CaretBlinkTime)
 	installed.state.SetSteadyCaret(uiConfig.SteadyCaret)
+	installed.state.SetWordJumpToStart(runtime.GOOS == operatingSystemWindows)
 	request := &inspectionRequest{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},

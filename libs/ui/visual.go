@@ -84,11 +84,30 @@ type TextFieldVisual[M, D, T, P any] interface {
 	// which is then the one before it.
 	FindNextCharacter(measurer M, params P, offset int) int
 	FindPreviousCharacter(measurer M, params P, offset int) int
+	// FindNextWordStart answers where the first word after offset starts in the text of params,
+	// and FindNextWordEnd where the first that ends after it does, the text's length where none
+	// does. FindPreviousWordStart answers where the last word before offset starts, zero where
+	// there is none.
+	FindNextWordStart(measurer M, params P, offset int) int
+	FindNextWordEnd(measurer M, params P, offset int) int
+	FindPreviousWordStart(measurer M, params P, offset int) int
+	// FindLine answers where the line of the character at offset starts and ends, its line break
+	// left out, as the text of params lies in a content box of size, and whether the paragraph it
+	// is of reads right to left.
+	FindLine(measurer M, params P, size m.Vec2, offset int) (from, to int, isRightToLeft bool)
 	// FindCaretRect answers where a caret stands before the character at offset, or at the
 	// text's end, a rectangle of no width, as high as its line, and where the text lies, which
 	// may reach past the content box. An offset inside a character stands for that character's
 	// start.
 	FindCaretRect(measurer M, params P, size m.Vec2, offset int) (caret, text m.Rect)
+	// AppendSelectionRects appends to rects the rectangles covering the text from the character
+	// at from up to the one at to, and answers them: each a stretch of one line, as high as that,
+	// of which text of both directions may take several on a line. It allocates only where rects
+	// has no room.
+	AppendSelectionRects(measurer M, params P, size m.Vec2, from, to int, rects []m.Rect) []m.Rect
+	// DrawSelection draws a stretch of the selection of a field with no Element.Selection of its
+	// own, over element's Box, under the text.
+	DrawSelection(drawing D, element DrawnElement[M, T], params P)
 	// DrawCaret draws the caret of a field with no Element.Caret of its own, over element's
 	// Box.
 	DrawCaret(drawing D, element DrawnElement[M, T], params P)
