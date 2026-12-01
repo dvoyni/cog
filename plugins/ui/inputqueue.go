@@ -79,6 +79,8 @@ func appendKey(events []inputEvent, key input.KeyEvent) []inputEvent {
 		Key:           int32(key.Key),
 		EditingAction: findEditingAction(key.Key),
 		IsRepeat:      key.Repeat,
+
+		IsHeldOffByTyping: key.Key != input.KeyEscape && key.Key != input.KeyTab,
 	})
 }
 

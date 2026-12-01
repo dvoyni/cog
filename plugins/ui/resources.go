@@ -83,8 +83,9 @@ type WriteFocusKeys interface {
 	// SetKeys binds keys to action, in place of those bound to it, none unbinding them.
 	// Each is a single key: there are no chords. A gamepad button held moves focus or scrolls
 	// again as Config says, and a key of the keyboard as the system repeats it; neither presses or
-	// dismisses again until it is pressed anew. A mouse's button and an action that is none
-	// panic.
+	// dismisses again until it is pressed anew. A key of the keyboard but KeyEscape and KeyTab that
+	// is pressed while a text field of its window is edited does nothing until it is released. A
+	// mouse's button and an action that is none panic.
 	SetKeys(action NavigationAction, keys ...input.Key)
 	// SetMoveStick has stick move focus, StickNone for neither. A Stick that is none of
 	// them panics.
@@ -134,8 +135,9 @@ type Interactions[ID comparable] interface {
 	FocusInUse() (ID, bool)
 	// Editing answers the ID of the text field edited in window, and whether one is, as the
 	// update's input left it. While one is, what the player types in the window is the
-	// interface's, so a game that reads keys leaves them alone there. The zero Window is the
-	// main one, as for IsPointerTaken.
+	// interface's, so a game that reads keys leaves them alone there. ui tells input, whose
+	// EditedTextFields then holds the keyboard gamepad off. The zero Window is the main one, as
+	// for IsPointerTaken.
 	Editing(window platform.Window) (ID, bool)
 	// Rect answers the rectangle of the element with id, in its screen's units,
 	// and whether there is one: the whole rectangle, even where it is cut, and

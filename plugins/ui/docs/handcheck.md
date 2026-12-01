@@ -240,8 +240,9 @@ triggers. A gamepad, where there is one, does the same with its own.
 10. Close the window. The command ends by itself within a second, having logged no error.
 ## Text fields
 
-Enter is OK here, Tab moves focus on and Escape is cancel. A gamepad, where there is one, does the
-same with its own.
+The keyboard plays as a gamepad here as on every screen: Enter is OK, Escape is cancel, the arrows
+and W, A, S and D move focus, and Tab moves it on. A gamepad, where there is one, does the same with
+its own.
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen textfields`. At the left are
    `Name:` beside a dark field that reads `Zoë`, the two sitting on one line, and under some room
@@ -270,15 +271,20 @@ same with its own.
 11. Click the field whose text is cut off. Its end comes into view with a green caret four points
     wide behind it. Press Escape: the text shows its start again.
 12. Click the dim field: nothing happens.
-13. Click the name, press Tab and Enter, and type. Focus moves to the chat, and what you type is
-    in it.
+13. Click the name, press Tab and Enter, and type `wasd`, a space and an `i`. Focus moves to the
+    chat, and what you type is in it. Press Up and Down and hold them: the chat stays edited, and
+    focus stays on it.
 14. Press Escape. Nothing is edited, and focus stays on the chat. Press Escape again: nothing
-    happens.
-15. Click the name, switch to another application with Alt+Tab or Cmd+Tab and return. The name is
+    happens. Press Up: focus moves to the name. Press W, with focus on the topmost: it stays. Press
+    S: focus is on the chat again.
+15. Press Enter, type `hold` and press Enter again, and go on holding it for two seconds. `hold` is
+    over the field, and nothing is edited, then or as you release it. Press Enter once more and
+    release it: the chat is edited. Press Escape.
+16. Click the name, switch to another application with Alt+Tab or Cmd+Tab and return. The name is
     still edited: type, and it is in it.
-16. Hold down W, click the name while it is held, and go on holding it for two seconds: no `w` is
+17. Hold down W, click the name while it is held, and go on holding it for two seconds: no `w` is
     typed. Release it and press it again: `w` is typed.
-17. Close the window. The command ends by itself within a second, having logged no error.
+18. Close the window. The command ends by itself within a second, having logged no error.
 
 ## Drags
 

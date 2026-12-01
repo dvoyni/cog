@@ -158,8 +158,8 @@ The rest of [the design](../../plugins/ui/docs/design.md) is not built.
   `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
   scrolls, and how long it glides and content that was dragged coasts.
   `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
-  answers which is, **`EditingAction`** is what a key does in one, and `SetCaretBlinkTime` and
-  `SetSteadyCaret` say how its caret blinks.
+  answers which is, `AppendEditedWindows` in which windows one is, **`EditingAction`** is what a
+  key does in one, and `SetCaretBlinkTime` and `SetSteadyCaret` say how its caret blinks.
   `PlacedTrees.FindTarget` answers the **`Target`** at a point.
 - **`ScrollPositions[I]`** are where the scroll areas are and glide to while trees are laid out,
   between `Interface`'s `ReadScrollPositions` and `KeepScrollPositions`: `Tree.SetScrollPositions` has a

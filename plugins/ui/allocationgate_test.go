@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
@@ -139,12 +140,25 @@ func declareGateField(tree tree) element {
 		Visual(ui.Color(ui.ColorParams{Color: blue}))
 }
 
-// The caret blinks with each update, and the pointer moves.
+// The caret blinks with each update, the pointer moves, and a key is pressed that is mapped to the
+// keyboard gamepad and bound straight to an action, and presses neither.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 	h := uitest.NewHarness[gameID](t)
 	h.RecordNothing()
 	editedCount := 0
+	pressedCount := 0
+	bind := func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationDismiss, input.KeyF1) }
 	h.Spawn(nil, nil, &ui.Config{CaretBlinkTime: time.Second / 60},
+		makeFocusKeysPlugin(&bind),
+		testPlugin{name: "mapping", init: func(configurator *kernel.Configurator) {
+			joinReacting(configurator, configurator.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad], state kernel.Read[*input.State]) kernel.NoResult {
+				input.ElevateKeyboardGamepad(keyboardGamepad).MapButton(input.KeyF1, input.KeyGamepadEast)
+				if state.Get().GamepadJustPressed(input.Gamepad{}, input.KeyGamepadEast) {
+					pressedCount++
+				}
+				return kernel.NoResult{}
+			}), kernel.NoArg{})
+		}},
 		makeDeclaringPlugin(func(tree tree) {
 			tree.Add(0, declareGateField(tree), tree.TextField(gateFieldID+1, ui.TextParams{Text: "plain"}).Top(50))
 		}),
@@ -161,6 +175,8 @@ func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 	update := func() {
 		x = 100 - x
 		h.KeyboardMouse().MovePointer(window, platform.Point{X: x, Y: 5})
+		h.KeyboardMouse().PressKey(window, input.KeyF1)
+		h.KeyboardMouse().ReleaseKey(window, input.KeyF1)
 		h.Step()
 	}
 	for range gateWarmStepCount {
@@ -172,6 +188,10 @@ func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 
 	if editedCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found the field edited, want each of %d", editedCount, gateMeasuredStepCount+1)
+	}
+	// The field is clicked in the first.
+	if pressedCount > 1 {
+		t.Errorf("a key pressed its button on the keyboard gamepad in %d updates of the field being edited", pressedCount)
 	}
 	if allocations != 0 && !raceEnabled {
 		t.Errorf("a warm update and frame of a field being edited allocated %v times, want none", allocations)

@@ -145,9 +145,14 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	player.update(trees...)
 	shownCount := 0
 	var cursorShapes []ui.WindowCursorShape[windowID]
+	var windows []windowID
 	update := func() {
 		player.timePassed = 600 * time.Millisecond
+		// A key that types is bound to an action, which it does not press.
+		player.pressBoundKey(keyW, true, ui.NavigationDismiss, false)
+		player.releaseBoundKey(keyW, ui.NavigationDismiss)
 		player.updateAll(trees...)
+		windows = player.state.AppendEditedWindows(windows[:0])
 		tree.Reset()
 		tree.Add(0, declareGateFields(tree))
 		tree.LayOut(screen, measurer{})
