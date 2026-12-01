@@ -1035,8 +1035,8 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
 
 - **The keyboard** moves the caret as the system's own fields have it: by a character with the
   arrows, which go the other way through a paragraph that reads right to left, by a line with Up and
-  Down, by a word with Ctrl,
-  or Option on macOS, to the line's ends with Home and End, or Cmd and an arrow, and to the text's
+  Down, by as many lines as show with Page Up and Page Down, by a word with Ctrl, or Option on macOS,
+  to the line's ends with Home and End, or Cmd and an arrow, and to the text's
   with Ctrl+Home and Ctrl+End, or Cmd with Up and Down. With Shift each selects, and Ctrl+A or Cmd+A
   selects all. What is typed takes the place of what is selected, and Backspace and Delete remove
   that, or a character, or with Ctrl or Option a word. A key held does it again as the system repeats

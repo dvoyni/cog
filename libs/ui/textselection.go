@@ -7,8 +7,8 @@ import "github.com/dvoyni/cog/libs/m"
 type textSelection struct {
 	caret    int
 	otherEnd int
-	// lineMoveX is how far from the left of the field's content box the first of several moves by a
-	// line started, which the next goes by, absent where the last move was no such one.
+	// lineMoveX is how far from the left of the field's content box the first of several moves up or
+	// down started, which the next goes by, absent where the last move was no such one.
 	lineMoveX m.Maybe[float32]
 }
 

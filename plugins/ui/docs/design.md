@@ -634,6 +634,7 @@ far to scroll and the time passed; the plugin makes them from input.
   |---|---|---|
   | a character | Left, Right | Left, Right |
   | a line | Up, Down | Up, Down |
+  | as many lines as show | Page Up, Page Down | Page Up, Page Down |
   | a word | Ctrl+Left, Ctrl+Right | Option+Left, Option+Right |
   | the line's ends | Home, End | Home, End, Cmd+Left, Cmd+Right |
   | the text's ends | Ctrl+Home, Ctrl+End | Cmd+Up, Cmd+Down |
@@ -643,7 +644,8 @@ far to scroll and the time passed; the plugin makes them from input.
   | ending the editing, as cancel | Escape | Escape |
 
   - Up and Down go to the place nearest across to where the first of several started, through shorter lines too, until the caret is moved otherwise or typed at. From the first line and the last they go nowhere on Windows and Linux, and to the text's ends on macOS, on one line too.
-  - Home, End and what goes by them go by lines as they wrap. Behind the last character of a line that wraps with no space, as between ideographs, the caret's place is the next line's first, where End and a press past the line's end put it and where it shows; Up and Down go no further than before that character, so they never skip a line.
+  - Page Up and Page Down go as Up and Down do, by as many lines as show whole in the content box, one at least, and no further than the first line and the last, on macOS too. On a field of one line they do nothing.
+  - Home, End and what goes by them go by lines as they wrap. Behind the last character of a line that wraps with no space, as between ideographs, the caret's place is the next line's first, where End and a press past the line's end put it and where it shows; Up, Down and the page keys go no further than before that character, so Up and Down never skip a line.
   - A word forward ends where the next one starts on Windows, and where one ends elsewhere. One backward ends where a word starts.
   - Left and Right without Shift leave a selection at its side that way. Any other move goes on from the caret. Any deletion removes what is selected alone.
   - The caret shows at the selection's end that moves, and is solid as it is moved.
