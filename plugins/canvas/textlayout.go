@@ -194,7 +194,9 @@ func (l TextLayout) ClusterLine(cluster int) int { return l.layout.Clusters[clus
 // Unicode's (UAX #29) that starts with a letter or a number, or with a
 // connector, such as an underscore, that a letter or a number follows, so
 // spaces, other punctuation and icons are of none, and each ideograph is a
-// word.
+// word. A narrow no-break space, which Unicode takes for a connector, is of a
+// word only within it, as in 12 345 written with one, never where it starts or
+// ends.
 func (l TextLayout) IsWordStart(cluster int) bool { return l.layout.Clusters[cluster].IsWordStart }
 
 // IsWordEnd answers whether a word ends where cluster starts, the cluster

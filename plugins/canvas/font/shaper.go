@@ -134,7 +134,8 @@ type Glyph struct {
 // its line's paragraph reads right to left. A word is one of Unicode's (UAX
 // #29) that starts with a letter or a number, or with a connector, such as an
 // underscore, that a letter or a number follows, so spaces, other punctuation
-// and objects are of none.
+// and objects are of none. A narrow no-break space is of a word only within it,
+// never where it starts or ends.
 type Cluster struct {
 	Rune                  int
 	Line                  int
@@ -175,6 +176,11 @@ const objectCharacter = '￼'
 // between it and a letter beside it, where Unicode's line breaking (UAX
 // #14) breaks around the object replacement character.
 const objectBreakCharacter = 'A'
+
+// narrowNoBreakSpace is the narrow no-break space, which Unicode's word breaks
+// (UAX #29) take for a connector, as Mongolian writes its suffixes after one,
+// and which French writes beside its quotes and before some of its punctuation.
+const narrowNoBreakSpace = '\u202f'
 
 // Shaper lays runs of text out and fills glyphs' outlines. It holds
 // go-text's shaper, segmenters and line wrapper, a face of each font it
@@ -856,8 +862,8 @@ func (s *Shaper) findSkippedWords(start, end int) {
 		}
 	}
 	// Whether the runes before are of one of Unicode's words that is none of
-	// canvas's, such as one starting with a narrow no-break space, which a
-	// connector goes on with.
+	// canvas's, such as one starting with a modifier symbol, which a connector
+	// goes on with.
 	joined := false
 	for start < end {
 		character := s.runes[start]
@@ -877,13 +883,17 @@ func (s *Shaper) findConnectorWord(start, end int) int {
 	// A letter before a connector joins it and changes nothing after it, so
 	// with one put before it, go-text's iterator answers its word after the
 	// letter. The runes are segmented up to the next connector a word may start
-	// with, so a text of many is not segmented over and over.
+	// with, as findSkippedWords takes it, so a text of many is not segmented over
+	// and over.
 	s.wordRunes = append(s.wordRunes[:0], 'A', s.runes[start])
+	joined := true
 	for index := start + 1; index < end; index++ {
-		if isConnector(s.runes[index]) && !carriesWord(s.runes[index-1]) {
+		character := s.runes[index]
+		if isConnector(character) && !joined {
 			break
 		}
-		s.wordRunes = append(s.wordRunes, s.runes[index])
+		joined = isLetterOrNumber(character) || joined && carriesWord(character)
+		s.wordRunes = append(s.wordRunes, character)
 	}
 	s.wordSegmenter.Init(s.wordRunes)
 	words := s.wordSegmenter.WordIterator()
@@ -897,15 +907,26 @@ func (s *Shaper) findConnectorWord(start, end int) int {
 }
 
 // placeWord places the word of the runes from start to end: its start on the
-// cluster it starts in, and its end on the first cluster after it.
+// cluster it starts in, and its end on the first cluster after it. Narrow
+// no-break spaces at either end are left out, each with the marks on it. Where
+// nothing else is left, no word is placed: a halfwidth voicing mark, which
+// counts as a letter, may be on such a space.
 func (s *Shaper) placeWord(start, end int) {
 	first, found := slices.BinarySearch(s.graphemeStarts, start)
 	if !found {
 		first--
 	}
 	after, _ := slices.BinarySearch(s.graphemeStarts, end)
-	s.layout.Clusters[first].IsWordStart = true
-	s.layout.Clusters[after].IsWordEnd = true
+	for first < after && s.runes[s.graphemeStarts[first]] == narrowNoBreakSpace {
+		first++
+	}
+	for first < after && s.runes[s.graphemeStarts[after-1]] == narrowNoBreakSpace {
+		after--
+	}
+	if first < after {
+		s.layout.Clusters[first].IsWordStart = true
+		s.layout.Clusters[after].IsWordEnd = true
+	}
 }
 
 // fontFace is a face the shaper made of a font, and the font.
@@ -931,15 +952,17 @@ type lineCluster struct {
 }
 
 // isConnector answers whether character is one of Unicode's connectors, such
-// as an underscore, which joins the letters and numbers beside it into a word.
-func isConnector(character rune) bool { return unicode.Is(unicode.Pc, character) }
+// as an underscore, or a narrow no-break space, each of which joins the letters
+// and numbers beside it into a word.
+func isConnector(character rune) bool {
+	return character == narrowNoBreakSpace || unicode.Is(unicode.Pc, character)
+}
 
 // carriesWord answers whether a word may run over character into a connector
-// after it: a letter, a number, a connector, a narrow no-break space, which
-// Unicode takes for one, or a mark or control on one of those, which a zero
-// width space is not.
+// after it: a letter, a number, a connector, or a mark or control on one of
+// those, which a zero width space is not.
 func carriesWord(character rune) bool {
-	return unicode.In(character, unicode.L, unicode.N, unicode.Pc, unicode.M, unicode.Cf) && character != '\u200b' || character == '\u202f'
+	return isConnector(character) || unicode.In(character, unicode.L, unicode.N, unicode.M, unicode.Cf) && character != '\u200b'
 }
 
 // isLetterOrNumber answers whether character is a letter or a number.

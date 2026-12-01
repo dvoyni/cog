@@ -1376,7 +1376,9 @@ which stands for the text's end, and each is a place a caret stands:
   as a double press selects by.
 - `IsWordStart(cluster)` and `IsWordEnd(cluster)` mark Unicode's words, from a
   start up to, not including, an end, for moving and selecting by word. A word
-  may start with a connector, as `_foo` does.
+  may start with a connector, as `_foo` does. A narrow no-break space, as French
+  writes inside its quotes, is of a word only within it, as in a number's
+  thousands.
 - `IsLineRightToLeft(line)` is whether the line's paragraph reads right to left,
   where an arrow key moves the caret the other way through the text.
 - `SelectionRects(from, to, rects)` appends the rectangles covering the

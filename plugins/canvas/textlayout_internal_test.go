@@ -120,9 +120,22 @@ func TestAWordStartsAndEndsWhereUnicodeBreaksIt(t *testing.T) {
 		"a word starting with a marked connector": {text: Text{String: "_\u0301a"}, starts: []int{0}, ends: []int{2}},
 		"a connector after a word and a mark":     {text: Text{String: "a-_9-_b'c"}, starts: []int{0, 2, 5}, ends: []int{1, 4, 9}},
 		"connectors alone":                        {text: Text{String: "_ __ a_ (_)"}, starts: []int{5}, ends: []int{7}},
-		// To Unicode a narrow no-break space joins what a connector does, and
-		// starts no word of canvas's.
-		"a connector after a letter of no word": {text: Text{String: "\u202fa_b _c"}, starts: []int{5}, ends: []int{7}},
+		// To Unicode a modifier symbol is a letter, which starts no word of
+		// canvas's.
+		"a connector after a letter of no word": {text: Text{String: "\u02c2a_b _c"}, starts: []int{5}, ends: []int{7}},
+		// A circled letter is one to Unicode and a symbol to canvas, so a connector
+		// after it starts a word, whatever mark is on it.
+		"a connector after a marked symbol": {text: Text{String: "_\u24b6\u0301_x _\u24b6_x"}, starts: []int{2, 7}, ends: []int{4, 9}},
+		// To Unicode a narrow no-break space joins what a connector does.
+		"narrow no-break spaces around a word":            {text: Text{String: "a «\u202fmot\u202f» b"}, starts: []int{0, 4, 10}, ends: []int{1, 7, 11}},
+		"a narrow no-break space starting the run":        {text: Text{String: "\u202fa_b _c"}, starts: []int{1, 5}, ends: []int{4, 7}},
+		"narrow no-break spaces before punctuation":       {text: Text{String: "oui\u202f! non\u202f?"}, starts: []int{0, 6}, ends: []int{3, 9}},
+		"narrow no-break spaces in a row":                 {text: Text{String: "(\u202f\u202fmot\u202f\u202f)"}, starts: []int{3}, ends: []int{6}},
+		"narrow no-break spaces within words":             {text: Text{String: "12\u202f345 10\u202fkg _\u202f_a"}, starts: []int{0, 7, 13}, ends: []int{6, 12, 17}},
+		"narrow no-break spaces around connectors":        {text: Text{String: "(\u202f_a_\u202f)"}, starts: []int{2}, ends: []int{5}},
+		"narrow no-break spaces among ideographs":         {text: Text{String: "日\u202fmot\u202f日", Font: japanese}, starts: []int{0, 2, 6}, ends: []int{1, 5, 7}},
+		"narrow no-break spaces with marks around a word": {text: Text{String: "(\u202f\u0301mot\u202f\u0301) \u202f\uff9ea"}, starts: []int{2, 9}, ends: []int{5, 10}},
+		"narrow no-break spaces of no word":               {text: Text{String: "\u202f \u202f\u202f (\u202f_\u202f) \u202f\uff9e"}},
 		// Unicode breaks between an ideograph and a connector before it or after.
 		"connectors beside ideographs": {text: Text{String: "_日本_文_a", Font: japanese}, starts: []int{1, 2, 4, 5}, ends: []int{2, 3, 5, 7}},
 		"spaces alone":                 {text: Text{String: "  "}},
@@ -235,6 +248,7 @@ func TestADoublePressSelectsTheWordItIsInsideTheRightHalfOfItsLastLetterIncluded
 	}{
 		{text: Text{String: "日本語", Font: japanese, Size: 10}, words: []string{"日", "本", "語"}},
 		{text: Text{String: "a _foo can't", Font: arabic, Size: 10}, words: []string{"a", "_foo", "can't"}},
+		{text: Text{String: "a «\u202fmot\u202f» b", Size: 10}, words: []string{"a", "mot", "b"}},
 		{text: Text{String: "ab سسس ab", Font: arabic, Size: 10}, words: []string{"ab", "سسس", "ab"}},
 	} {
 		layout := library.Layout(want.text)
