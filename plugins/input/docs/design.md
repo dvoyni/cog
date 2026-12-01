@@ -273,8 +273,8 @@ alone.
   each key and then what it pressed.
 - **Typing holds it off.** While ui says a text field of the focused window is
   being edited, by writing a resource of its own, `EditedTextFields`, which holds
-  the windows and which a game replacing the map does not wipe, a keyboard key presses nothing, for the game as for ui, unless all
-  three hold: it is mapped to a button ui said is pressable meanwhile, it prints
+  the windows and which a game replacing the map does not wipe, a keyboard key
+  presses nothing, for the game as for ui, unless all three hold: it is mapped to a button ui said is pressable meanwhile, it prints
   no character, and ui did not say it edits. So input names no key in this. A
   button a key was holding is released as editing starts, unless the key may press
   it still, and a key that went down while held off presses nothing until it is
