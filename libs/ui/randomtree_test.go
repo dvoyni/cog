@@ -528,11 +528,8 @@ func (random *randomTree) declareField(index int) element {
 	if random.drawChance(3) {
 		field.TextStateParams(random.makeStates(), fieldParams{size: random.makeLength(20)})
 	}
-	if random.drawChance(3) {
-		field.Mask('*')
-	}
-	if random.drawChance(3) {
-		field.MaxLength(random.random.IntN(10)).AllowRunes(unicode.IsLetter)
+	if index%3 == 0 {
+		field.Mask('*').MaxLength(index).AllowRunes(unicode.IsLetter)
 	}
 	if random.drawChance(3) {
 		field.Caret(pictureVisual{}, pictureParams{})
