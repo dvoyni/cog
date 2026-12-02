@@ -1,0 +1,132 @@
+package mcp
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// PluginName is mcp's plugin name, and the prefix of the tools it binds
+// itself.
+const PluginName kernel.PluginName = "mcp"
+
+// defaultAddress is Config.Addr when it is empty: 127.0.0.1, never localhost,
+// whose IPv4 and IPv6 forms a client may resolve apart, at a port below every
+// system's ephemeral range, so a client's committed config keeps working.
+const defaultAddress = "127.0.0.1:7654"
+
+// defaultPath is Config.Path when it is empty.
+const defaultPath = "/mcp"
+
+// defaultTimeout is Config.Timeout when it is zero.
+const defaultTimeout = 30 * time.Second
+
+// serverName is how the server introduces itself to a client: it names the
+// engine, which is what the person attaching looks at.
+const serverName = "cog"
+
+// Config is mcp's part of the kernel's config, under PluginName. Each zero
+// field means its default.
+type Config struct {
+	// Addr is the host and port the server listens on; zero means
+	// "127.0.0.1:7654".
+	Addr string
+	// Path is the HTTP path the server answers at; zero means "/mcp".
+	Path string
+	// Timeout bounds how long a call waits for its capability's answer, not
+	// how long the capability works; zero means 30 s.
+	Timeout time.Duration
+}
+
+// Plugin is mcp, the broker: it declares the socket capabilities are bound
+// to, and serves every capability bound in its kernel to an agent as a tool,
+// over streamable HTTP. It installs no resource, registers no task, publishes
+// nothing and subscribes to nothing.
+type Plugin struct {
+	// address, path and timeout are Config's, each zero replaced by its
+	// default.
+	address string
+	path    string
+	timeout time.Duration
+	// socket is where providers bind their capabilities.
+	socket kernel.Socket[capability.Socket]
+	// server holds the tools Start rendered, and httpServer serves it, from
+	// Start until Stop.
+	server     *sdk.Server
+	httpServer *http.Server
+}
+
+// NewPlugin returns mcp.
+func NewPlugin() *Plugin { return &Plugin{} }
+
+// Name returns PluginName.
+func (*Plugin) Name() kernel.PluginName { return PluginName }
+
+// Dependencies names none: a provider binds to mcp's socket whether it is
+// listed before mcp or after, and mcp needs no plugin's resource.
+func (*Plugin) Dependencies() []kernel.PluginName { return nil }
+
+// Init reads Config and declares the socket of capability.Socket, optional, so
+// a kernel where nothing binds a capability runs. A config of another type
+// than *Config is a composition error, and panics.
+func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
+	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
+	p.address = cmp.Or(pluginConfig.Addr, defaultAddress)
+	p.path = cmp.Or(pluginConfig.Path, defaultPath)
+	p.timeout = cmp.Or(pluginConfig.Timeout, defaultTimeout)
+	p.socket = configurator.DeclareSocket[capability.Socket](true)
+	return nil
+}
+
+// Start renders every capability bound to mcp's socket as a tool named
+// <plugin>_<name>, after the plugin that bound it, listens on Config.Addr and
+// logs the URL an agent attaches to through LogDebug, "mcp:
+// http://127.0.0.1:7654/mcp", and nothing else. The tools are fixed from here
+// to the kernel's end. An address it cannot listen on fails Start, and so the
+// spawn, naming the address.
+//
+// A call may arrive as soon as Start returns, before the plugins listed after
+// mcp have started: list mcp last for its calls to find every plugin started.
+func (p *Plugin) Start(k *kernel.Kernel) error {
+	p.server = sdk.NewServer(&sdk.Implementation{Name: serverName}, &sdk.ServerOptions{
+		// The tools are advertised even when none is bound, and their list
+		// never changes, so no client waits for a change.
+		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
+	})
+	for _, entry := range p.socket.Entries() {
+		addTool(p.server, k, entry)
+	}
+	listener, err := net.Listen("tcp", p.address)
+	if err != nil {
+		return fmt.Errorf("mcp: listening on %s: %w", p.address, err)
+	}
+	handler := http.NewServeMux()
+	handler.Handle(p.path, sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return p.server },
+		&sdk.StreamableHTTPOptions{
+			// Stateless, so the newest protocol revision is served and the
+			// agent's hang-up reaches its call; no session outlives a call.
+			Stateless:                    true,
+			JSONResponse:                 true,
+			PropagateRequestCancellation: true,
+		}))
+	p.httpServer = &http.Server{Handler: handler}
+	go p.httpServer.Serve(listener)
+	k.Logger().LogDebug("mcp: http://" + listener.Addr().String() + p.path)
+	return nil
+}
+
+// Stop stops accepting calls and waits for the calls in flight to be
+// answered: a capability's job still runs while Stop runs.
+func (p *Plugin) Stop(*kernel.Kernel) error {
+	return p.httpServer.Shutdown(context.Background())
+}
+
+// Destroy has nothing left to do.
+func (*Plugin) Destroy() error { return nil }
