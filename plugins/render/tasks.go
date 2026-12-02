@@ -12,8 +12,9 @@ import (
 // recordFrame is Handlers.RecordFrame: it schedules writeLoadsTask for the
 // loads pending since the last frame, to run beside the recording; after
 // gfx's acquire, it schedules beginFrameTask, which keeps the draw event's
-// frame as the one being recorded and begins its inspection when one is
-// requested and its timing while pass timings are on, and publishes
+// frame as the one being recorded, begins its inspection when one is
+// requested and its timing while pass timings are on, and asks for the
+// captures of render_capture's stills held back that are due, and publishes
 // FrameEvent inside
 // gfx.DrawEvent, with the draw event's beat and timing signals and that job
 // as its Ready; and after the nested publication's out dependency and the
@@ -89,10 +90,11 @@ func publishReadback(ex *kernel.Executor, in kernel.JobHandle, event readbackDel
 	return event, ex.Schedule(releaseReadbackTask, event.delivered.Readback, out).Handle()
 }
 
-// armCapture asks gfx for the capture slot's call of render_capture names,
-// as pendingCaptures.arm does.
-func armCapture(k *kernel.Kernel, slot captureSlot, frame Frame, captures kernel.Read[*pendingCaptures], manager kernel.Read[*platform.WindowManager]) kernel.NoResult {
-	captures.Get().arm(slot, frame, manager.Get())
+// armCapture keeps the still of render_capture event carries, asking gfx
+// for its capture unless an interval holds it back, as pendingCaptures.arm
+// does.
+func armCapture(k *kernel.Kernel, event captureArmingEvent, frame Frame, captures kernel.Read[*pendingCaptures], manager kernel.Read[*platform.WindowManager]) kernel.NoResult {
+	captures.Get().arm(event, frame, manager.Get())
 	return kernel.NoResult{}
 }
 
@@ -107,13 +109,16 @@ func answerCapture(k *kernel.Kernel, event CapturedEvent, frame Frame, captures 
 // calls, begins its inspection, of event's beat, when one is requested, and
 // its timing while pass timings are on, and swaps in the textures and
 // buffers reloaded since the last frame began, requesting the mips of those
-// with Mipmaps.
-func beginFrame(k *kernel.Kernel, event gfx.DrawEvent, state kernel.Read[*frameState], table kernel.Read[*assetTable], device kernel.Read[gfx.Device]) kernel.NoResult {
+// with Mipmaps; and it asks gfx for the captures of render_capture's stills
+// held back that the next frame may be taken for, as
+// pendingCaptures.requestDue does.
+func beginFrame(k *kernel.Kernel, event gfx.DrawEvent, state kernel.Read[*frameState], table kernel.Read[*assetTable], device kernel.Read[gfx.Device], captures kernel.Read[*pendingCaptures]) kernel.NoResult {
 	frameState := state.Get()
 	frameState.setRecordingFrame(event.Frame, event.Beat.Tick)
 	frameState.inspector.begin(event.Beat)
 	frameState.passTimer.begin(event.Beat, device.Get(), frameState.reporter)
 	frameState.mips.request(table.Get().swapReloads(device.Get())...)
+	captures.Get().requestDue(device.Get(), event.Beat.Tick)
 	return kernel.NoResult{}
 }
 
