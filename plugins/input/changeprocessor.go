@@ -3,6 +3,7 @@ package input
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -37,8 +38,8 @@ type changeProcessor struct {
 }
 
 // followWindows brings state in step with platform's window state in manager,
-// ahead of the run's changes: it releases every held key when the window that
-// had the focus is gone, forgets the pointer of each window gone and tracks
+// ahead of the run's changes: it releases every held key but the agent's when
+// the window that had the focus is gone, forgets the pointer of each window gone and tracks
 // that of each new one, puts a pointer where the pump moved its cursor since
 // the last run, takes out of hiddenPointers and editedTextFields each window
 // gone, and hides and shows each pointer as hiddenPointers says, adding its leave
@@ -98,7 +99,7 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 // and a change naming a window state does not know, which make none, a pointer
 // move, which replaces the window's earlier move of the run, its motion added,
 // and a focus change, which makes none of its own, its loss releasing every held
-// key whichever window it names. A layout change rebuilds the labels. A pointer
+// key but the agent's whichever window it names. A layout change rebuilds the labels. A pointer
 // move in a locked window keeps the position and moves by its PointerDelta. A key
 // change is foldKey's, and a gamepad's foldGamepad's.
 func (processor *changeProcessor) fold(state *State, manager *platform.WindowManager, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, change Change) {
@@ -153,9 +154,13 @@ func (processor *changeProcessor) fold(state *State, manager *platform.WindowMan
 // key not held makes none. A key change carries its label as of its place in the
 // run, and is a repeat when it presses a keyboard key already held. A press of a
 // key already held presses nothing on the keyboard gamepad, and nor does one that
-// typing in its window holds off.
+// typing in its window holds off. A release, whoever's, ends the agent's hold of
+// the key, and the agent's press begins it; the agent's change carries the
+// modifiers of the keys held once it is folded.
 func (processor *changeProcessor) foldKey(state *State, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, change Change) {
-	processor.modifiers = change.Modifiers
+	if !change.agent {
+		processor.modifiers = change.Modifiers
+	}
 	held := state.keyboardMouse.held.has(change.Key)
 	if !change.Pressed && !held {
 		return
@@ -166,6 +171,14 @@ func (processor *changeProcessor) foldKey(state *State, keyboardGamepad *keyboar
 		state.keyboardMouse.press(change.Key)
 	} else {
 		state.keyboardMouse.release(change.Key)
+		state.agentKeys.remove(change.Key)
+	}
+	if change.agent {
+		change.Modifiers = processor.findModifiers(state.keyboardMouse.held)
+		processor.modifiers = change.Modifiers
+		if change.Pressed {
+			state.agentKeys.add(change.Key)
+		}
 	}
 	processor.events = append(processor.events, change)
 	window := change.Window
@@ -178,6 +191,120 @@ func (processor *changeProcessor) foldKey(state *State, keyboardGamepad *keyboar
 	case !held:
 		processor.pressMapped(state, window, change.Key, keyboardGamepad.targetIn(change.Window, change.Key, editedTextFields))
 	}
+}
+
+// foldAgentCalls folds the steps of each call in queue that are due, in the
+// order the calls came, each up to its next delay, from which the steps after it
+// fall due once the delays in a row before them have passed. Then it answers
+// each call whose steps are all folded and whose last delay has passed with the
+// state as the run leaves it, and takes it out of queue, as it does each call
+// that gave up, folding no more of it.
+func (processor *changeProcessor) foldAgentCalls(queue *agentQueue, state *State, manager *platform.WindowManager, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields) {
+	if len(queue.calls) == 0 {
+		return
+	}
+	now := time.Now()
+	for index := range queue.calls {
+		call := &queue.calls[index]
+		request, waiting := call.slot.Request()
+		call.gaveUp = !waiting
+		if call.gaveUp || now.Before(call.due) {
+			continue
+		}
+		steps := request.Steps
+		for ; call.nextStep < len(steps) && steps[call.nextStep].Kind != "delay"; call.nextStep++ {
+			processor.foldStep(state, manager, keyboardGamepad, editedTextFields, steps[call.nextStep], call.windows[call.nextStep])
+		}
+		call.due = now
+		for ; call.nextStep < len(steps) && steps[call.nextStep].Kind == "delay"; call.nextStep++ {
+			call.due = call.due.Add(time.Duration(steps[call.nextStep].Milliseconds) * time.Millisecond)
+		}
+	}
+	waitingCalls := queue.calls[:0]
+	for _, call := range queue.calls {
+		switch {
+		case call.gaveUp:
+		case call.nextStep < len(call.windows) || now.Before(call.due):
+			waitingCalls = append(waitingCalls, call)
+		default:
+			call.slot.Answer(makeStateResponse(state, processor, manager), nil)
+		}
+	}
+	clear(queue.calls[len(waitingCalls):])
+	queue.calls = waitingCalls
+}
+
+// foldStep folds one of the agent's steps, but a delay, as the changes a source
+// would report for it, acting in window, and adds the events they make to the
+// run's. A key goes to the focused window, a mouse button to the one whose
+// pointer is inside, at its position, either to window when there is none, and
+// carries the modifiers of the keys held once it is folded; a key it presses is
+// the agent's. A move or move_by puts window's pointer where it says, entering
+// window first, after the leave of the window the pointer was inside, unless it
+// is inside window already. A scroll is at window's pointer, with the modifiers
+// of the keys held, and text is typed in the focused window, or window. A step
+// in a window the state no longer knows does nothing, as a source's change in
+// one does.
+func (processor *changeProcessor) foldStep(state *State, manager *platform.WindowManager, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, step SendStep, window platform.Window) {
+	keyWindow := cmp.Or(processor.focused, window)
+	switch step.Kind {
+	case "key_down", "key_up":
+		change := Change{Kind: ChangeKey, Window: keyWindow, Key: step.Key, Pressed: step.Kind == "key_down", agent: true}
+		if step.Key.IsMouseButton() {
+			change.Window = window
+			if index := slices.IndexFunc(state.pointers, func(pointer windowPointer) bool { return pointer.inside }); index >= 0 {
+				change.Window = state.pointers[index].window
+			}
+			change.Position = state.pointer(change.Window).position
+		}
+		processor.fold(state, manager, keyboardGamepad, editedTextFields, change)
+	case "move", "move_by":
+		index := state.findPointer(window)
+		if index < 0 {
+			return
+		}
+		pointer := state.pointers[index]
+		position := platform.Point{X: step.X, Y: step.Y}
+		if step.Kind == "move_by" {
+			position = platform.Point{X: pointer.position.X + step.DeltaX, Y: pointer.position.Y + step.DeltaY}
+		}
+		if !pointer.inside {
+			for _, other := range state.pointers {
+				if other.inside {
+					processor.fold(state, manager, keyboardGamepad, editedTextFields, Change{Kind: ChangePointerLeave, Window: other.window})
+				}
+			}
+			processor.fold(state, manager, keyboardGamepad, editedTextFields, Change{Kind: ChangePointerEnter, Window: window, Position: position})
+		}
+		motion := platform.Point{X: position.X - pointer.position.X, Y: position.Y - pointer.position.Y}
+		processor.fold(state, manager, keyboardGamepad, editedTextFields, Change{Kind: ChangePointerMove, Window: window, Position: position, PointerDelta: motion})
+	case "scroll":
+		processor.fold(state, manager, keyboardGamepad, editedTextFields, Change{
+			Kind:        ChangeScroll,
+			Window:      window,
+			ScrollDelta: platform.Point{X: step.DeltaX, Y: step.DeltaY},
+			ScrollLines: step.Lines,
+			Position:    state.pointer(window).position,
+			Modifiers:   processor.findModifiers(state.keyboardMouse.held),
+		})
+	case "text":
+		for _, character := range step.Text {
+			processor.fold(state, manager, keyboardGamepad, editedTextFields, Change{Kind: ChangeText, Window: keyWindow, Char: character})
+		}
+	}
+}
+
+// findModifiers answers the modifiers in force while the keys of held are held:
+// those of its modifier keys, and the lock states as the sources last reported
+// them.
+func (processor *changeProcessor) findModifiers(held keySet) Modifiers {
+	modifiers := processor.modifiers & (ModifierCapsLock | ModifierNumLock)
+	for key := KeyLeftShift; key <= KeyRightSuper; key++ {
+		if held.has(key) {
+			modifiers |= key.modifier()
+		}
+	}
+	return modifiers
 }
 
 // coalesceMove takes the earlier move of move's window out of the run's
@@ -195,14 +322,15 @@ func (processor *changeProcessor) coalesceMove(move *Change) {
 	processor.events = slices.Delete(processor.events, index, index+1)
 }
 
-// releaseKeys releases every held key of the keyboard and mouse, and adds the
-// releases, made up, to the run's events, in Key order, naming window, with the
-// lock states alone for modifiers, and a mouse button's at window's pointer, each
-// followed by those of what the key pressed on the keyboard gamepad.
+// releaseKeys releases every held key of the keyboard and mouse but those the
+// agent pressed, and adds the releases, made up, to the run's events, in Key
+// order, naming window, with the lock states alone for modifiers, and a mouse
+// button's at window's pointer, each followed by those of what the key pressed
+// on the keyboard gamepad.
 func (processor *changeProcessor) releaseKeys(state *State, window platform.Window) {
 	processor.modifiers &= ModifierCapsLock | ModifierNumLock
 	for key := range keyCount {
-		if !state.keyboardMouse.held.has(key) {
+		if !state.keyboardMouse.held.has(key) || state.agentKeys.has(key) {
 			continue
 		}
 		state.keyboardMouse.release(key)

@@ -218,12 +218,21 @@ func (*harness) LogWarn(source kernel.KernelID, message string, args ...any) {}
 
 func (*harness) LogDebug(source kernel.KernelID, message string, args ...any) {}
 
-// subscribeRecord records every E into h.published.
-func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
+func (h *harness) record(event any) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	h.published = append(h.published, event)
+}
+
+// recorder is a harness that records the events published to it.
+type recorder interface {
+	record(event any)
+}
+
+// subscribeRecord has h record every E.
+func subscribeRecord[E any](c *kernel.Configurator, h recorder) {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event E) (E, kernel.JobHandle) {
-		h.mutex.Lock()
-		defer h.mutex.Unlock()
-		h.published = append(h.published, event)
+		h.record(event)
 		return event, in
 	})
 }
@@ -246,6 +255,23 @@ func (h *harness) pump() {
 			h.t.Fatal("a pump did not finish in 5s")
 		}
 		runtime.Gosched()
+	}
+}
+
+// pumpUntil pumps until done delivers, failing the test after 5s.
+func (h *harness) pumpUntil(done <-chan struct{}) {
+	h.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.pump()
+		select {
+		case <-done:
+			return
+		default:
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatal("a call was not answered in 5s")
+		}
 	}
 }
 

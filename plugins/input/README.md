@@ -64,6 +64,12 @@ gamepads a test plays.
   is held: the keys, those it pressed marked, the modifiers, each window's
   pointer by its title, and each gamepad's slot, name, type, buttons held and
   axes.
+- **`SendRequest`** and **`SendStep`** are `input_send`'s, the capability
+  through which an agent presses and releases keys, moves the pointer, scrolls
+  and types as a player would: a list of steps, those with no delay between
+  them folded in one `ProcessInput` run, after the sources' changes, applied
+  whole or refused. A key the agent pressed outlasts the focus, until the agent
+  releases it. It answers a `StateResponse`, as `input_state` does.
 - **`KeyboardMouseSocket`** and **`GamepadSocket`** are the seams, with
   **`Change`** and **`ChangeKind`**, what they report.
 - **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the
@@ -86,23 +92,31 @@ gamepads a test plays.
     what keys still press on the keyboard gamepad there, written under its write
     lock by whoever edits text; `ProcessInput` takes out those that closed.
   - a private resource of what `ProcessInput` keeps between runs.
+  - a private resource of the `input_send` calls queued, which `ProcessInput`
+    folds and answers.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
   read, in `ProcessInput`: which windows its window state knows, which has the
-  focus, each one's effective cursor mode and the cursor position last applied;
-  and in `input_state`'s task, each window's title.
+  focus, each one's effective cursor mode and the cursor position last applied,
+  and their titles as it answers an `input_send` call; in `input_state`'s task, each window's title, and in the task queueing an
+  `input_send` call, each window's title and size.
 - **Events it publishes**, from `ProcessInput`: `KeyEvent`, `TextEvent`,
   `LayoutChangedEvent`, `PointerMoveEvent`, `ScrollEvent`, `PointerEnterEvent`,
-  `PointerLeaveEvent`, `GamepadConnectedEvent` and `GamepadDisconnectedEvent`.
-- **Events it subscribes to:** none of its own, so it has no `Handlers`
-  resource: `capability.Task` subscribes `input_state`'s private call event,
-  which schedules its task.
+  `PointerLeaveEvent`, `GamepadConnectedEvent` and `GamepadDisconnectedEvent`;
+  and from `input_send`'s body, outside the kernel, its own private event,
+  carrying the call's slot.
+- **Events it subscribes to:** private ones alone, so it has no `Handlers`
+  resource, no other plugin being able to order a handler around them:
+  `capability.Task` subscribes `input_state`'s private call event, which
+  schedules its task, and input its own private event, which `input_send`
+  publishes and whose handler schedules the task queueing the call.
 - **Sockets it declares:**
   - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse:
     bound by gogpu, or by a test's plugin with `headless.NewKeyboardMouse`.
   - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
     or by a test's plugin with `headless.NewGamepads`.
-- **Sockets it binds:** mcp's `capability.Socket`, with `input_state`, by
-  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
+- **Sockets it binds:** mcp's `capability.Socket`, with `input_state` and
+  `input_send`, by `BindSocketIfDeclared`, so a kernel that lists no mcp runs
+  without them.
 
 input is listed after platform, and a plugin that reads `Tasks` in its `Init`
 after input. Plugins binding its sockets go anywhere. gogpu binds it always, so

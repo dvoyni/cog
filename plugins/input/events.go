@@ -5,7 +5,8 @@ import "github.com/dvoyni/cog/plugins/platform"
 // KeyEvent is published when a Key is pressed, repeats or is released, while
 // Window has focus. Losing focus releases every held key of the keyboard and
 // mouse, each with its own KeyEvent, which follow platform's FocusEvent, and so
-// does the focused window going away.
+// does the focused window going away, but for a key an agent pressed through
+// input_send, which stays held until the agent, or the player, releases it.
 //
 // A gamepad button carries its Gamepad, and no modifiers, label or position. It
 // is released when its gamepad disconnects, and when no window has the focus,

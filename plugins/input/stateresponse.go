@@ -73,13 +73,12 @@ type GamepadAxisEntry struct {
 // any of them.
 func makeStateResponse(state *State, processor *changeProcessor, manager *platform.WindowManager) StateResponse {
 	response := StateResponse{Keys: []HeldKeyEntry{}, Modifiers: []string{}, Pointers: []PointerEntry{}, Gamepads: []GamepadEntry{}}
-	modifiers := processor.modifiers & (ModifierCapsLock | ModifierNumLock)
 	for key := range keyCount {
 		if state.keyboardMouse.held.has(key) {
 			response.Keys = append(response.Keys, HeldKeyEntry{Key: key, Agent: state.agentKeys.has(key)})
-			modifiers |= key.modifier()
 		}
 	}
+	modifiers := processor.findModifiers(state.keyboardMouse.held)
 	for bit, name := range modifierNames {
 		if modifiers&(1<<bit) != 0 {
 			response.Modifiers = append(response.Modifiers, name)

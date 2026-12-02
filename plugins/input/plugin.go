@@ -12,8 +12,8 @@ const PluginName kernel.PluginName = "input"
 // Plugin is input: it declares the sockets the keyboard and mouse, and the
 // gamepads, are bound to, installs the State, HiddenPointers, KeyboardGamepad,
 // EditedTextFields and Tasks, and registers ProcessInput. It binds its
-// capabilities to mcp's socket when a plugin declares it. It subscribes to
-// nothing.
+// capabilities to mcp's socket when a plugin declares it. It subscribes to no
+// event but its own private one, through which input_send queues a call.
 type Plugin struct{}
 
 // NewPlugin returns input.
@@ -32,8 +32,10 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // the gamepads, and installs *State, *HiddenPointers, KeyboardGamepad,
 // EditedTextFields and Tasks. ProcessInput is registered pinned to the main thread and scheduled nowhere. The kernel reports a socket
 // bound twice. It binds input_state, a read-only capability.Task answering what
-// State holds, with BindSocketIfDeclared, so a kernel that lists no mcp runs
-// without it.
+// State holds, and input_send, a capability.Func queueing an agent's steps for
+// ProcessInput to fold, with BindSocketIfDeclared, so a kernel that lists no
+// mcp runs without them. input_send's call reaches its queue through a private
+// event, whose handler schedules the task that queues it.
 func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.InitResource(&State{})
 	configurator.InitResource(&HiddenPointers{})
@@ -43,10 +45,16 @@ func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 		keyboardMouse: configurator.DeclareExclusiveSocket[KeyboardMouseSocket](true),
 		gamepads:      configurator.DeclareExclusiveSocket[GamepadSocket](true),
 	})
-	tasks := Tasks{ProcessInput: configurator.RegisterTask6(processInput)}
+	configurator.InitResource(&agentQueue{})
+	tasks := Tasks{ProcessInput: configurator.RegisterTask7(processInput)}
 	configurator.PinToMainThread(tasks.ProcessInput)
 	configurator.InitResource(tasks)
+	queueSendTask := configurator.RegisterTask2(queueSend)
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event sendEvent) (sendEvent, kernel.JobHandle) {
+		return scheduleQueueSend(ex, in, event, queueSendTask)
+	})
 	configurator.BindSocketIfDeclared(capability.Task(configurator, "state", stateDescription, makeAnswerState, capability.ReadOnly()))
+	configurator.BindSocketIfDeclared(capability.Func("send", sendDescription, send))
 	return nil
 }
 

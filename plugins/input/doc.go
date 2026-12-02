@@ -43,7 +43,9 @@
 //
 // An agent reads what input holds through input_state, a read-only capability
 // input binds to mcp's socket when a plugin declares it, answering a
-// StateResponse.
+// StateResponse, and sends input as a player would through input_send, a
+// SendRequest of steps input queues and folds after the sources' changes, the
+// keys it presses held until it releases them, whatever the focus does.
 //
 // ProcessInput is pinned to the main thread and scheduled nowhere by input.
 // The application schedules it, from the Tasks resource, right after

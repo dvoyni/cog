@@ -99,6 +99,10 @@ type Change struct {
 	label  rune
 	// madeUp is whether a ChangeKey is a release that input made up.
 	madeUp bool
+	// agent is whether a ChangeKey is the agent's, which carries the modifiers
+	// of the keys held once it is folded, and whose press makes the key the
+	// agent's. No event carries it.
+	agent bool
 	// Char is a ChangeText's character.
 	Char rune
 	// Focused is a ChangeFocus's: false when the focus is lost.
