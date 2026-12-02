@@ -180,15 +180,16 @@ func (k *Kernel) init() error {
 
 // resolveSockets hands every declared socket its bindings, wrapped, once
 // every plugin has initialized. A binding or a wrap of a socket no plugin
-// declares is a composition error, and panics; so is a binding a socket
-// refuses, and a wrap answering nil.
+// declares is a composition error, and panics, unless BindSocketIfDeclared
+// made the binding, which is dropped; so is a binding a socket refuses, and a
+// wrap answering nil.
 func (k *Kernel) resolveSockets() {
 	for _, entries := range []struct {
 		verb     string
 		bindings []socketBinding
 	}{{"binds", k.socketBindings}, {"wraps", k.socketWraps}} {
 		for _, binding := range entries.bindings {
-			if _, declared := k.sockets[binding.socket]; !declared {
+			if _, declared := k.sockets[binding.socket]; !declared && !binding.ifDeclared {
 				panic(fmt.Sprintf("kernel: plugin %q %s socket %v, which no plugin declares", binding.plugin, entries.verb, binding.socket))
 			}
 		}
