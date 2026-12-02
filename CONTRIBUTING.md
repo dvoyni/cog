@@ -28,8 +28,8 @@ your own checkout of one, clone it into `../cog_locals` and copy
   part's `CONTEXT.md` defines its terms; use them in names and docs.
 - A plugin's `docs/README.md` is its guide, and `docs/design.md` says why it is
   as it is.
-- [AGENTS.md](AGENTS.md) and [the shared rules](https://github.com/dvoyni/rules) are the coding
-  rules, for people and AI agents alike. A part's own `AGENTS.md` adds to them.
+- [AGENT-RULES.md](AGENT-RULES.md) and [the shared rules](https://github.com/dvoyni/rules) are the coding
+  rules, for people and AI agents alike. A part's own `AGENT-RULES.md` adds to them.
   To have your agent follow the shared ones, clone them into `../rules` and write
   `Before any work, read and follow ../rules/AGENTS.md.` in an `AGENTS.local.md`
   at the root, which git ignores.
@@ -38,7 +38,7 @@ your own checkout of one, clone it into `../cog_locals` and copy
 
 - Keep it to one thing, formatted with `gofmt`.
 - Test it. A bug's test fails without the fix.
-- Keep a steady frame free of allocations where the part's `AGENTS.md` asks it.
+- Keep a steady frame free of allocations where the part's `AGENT-RULES.md` asks it.
 - Update the docs the change makes wrong.
 - Changes to gogpu, wgpu or goffi go to their own repositories, and reach Cog
   when its `go.mod` names their new commit.

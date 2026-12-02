@@ -1202,7 +1202,7 @@ type Converter interface {
 
 ([canvas: the per-frame bar, its allocation gate and benchmarks](https://github.com/dvoyni/cog/issues/875))
 
-- **A steady frame allocates nothing once warm.** This is a rule in canvas's `AGENTS.md`, as render's is in render's, enforced by an allocation gate (see *Testing Decisions*).
+- **A steady frame allocates nothing once warm.** This is a rule in canvas's `AGENT-RULES.md`, as render's is in render's, enforced by an allocation gate (see *Testing Decisions*).
 - **A steady frame holds only content already seen:**
   - sprites, shapes and mesh files, recorded singly and in bulk;
   - entries of every kind recorded through a narrowed list, and `NextEntry`;

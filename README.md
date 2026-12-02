@@ -29,7 +29,7 @@ service: you pick the plugins, and Cog runs them.
   system, pinned main-thread work for windows and GPUs, and benchmarks that
   guard the numbers.
 - **AI ready.** Your agent knows how to work with Cog, because what it needs is
-  in the repository beside the code: rules in `AGENTS.md`, each part's terms in
+  in the repository beside the code: rules in `AGENT-RULES.md`, each part's terms in
   `CONTEXT.md`, guides with examples, and designs that say why. It can check
   its work too: tests run in a real kernel with no window or GPU, and a drawn
   frame can be captured as a picture or inspected as data. And a game built on

@@ -498,7 +498,7 @@ what `HostLoop` or the OS requires:
 
 Each is its own upstream PR, stacked on the window-less start, its title and
 description approved by the owner before it is opened. Its `CHANGELOG.md`
-entry follows gogpu's `CONTRIBUTING.md`, as cog's `AGENTS.md` says.
+entry follows gogpu's `CONTRIBUTING.md`, as cog's `AGENT-RULES.md` says.
 
 - **Start with no window**, and one method that opens any window with its
   surface.

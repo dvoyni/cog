@@ -1879,7 +1879,7 @@ range as a `@group(0)` storage parameter make. render's own gate,
 `rendertest/allocationgate_test.go`, checks it with
 `testing.AllocsPerRun(...) == 0` over whole beats, the harness's `Step`, on
 gfx's recording adapter recording nothing; design.md's *Performance* gives
-what it covers and the time per draw against gfx, and render's `AGENTS.md`
+what it covers and the time per draw against gfx, and render's `AGENT-RULES.md`
 how a change to the per-frame path is checked.
 
 The harness's recording adapter keeps every call it records, which

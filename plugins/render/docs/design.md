@@ -670,7 +670,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
 
 ([render: the per-frame bar](https://github.com/dvoyni/cog/issues/819))
 
-- **Nothing render does per frame allocates once its pools have grown.** This is a rule in render's `AGENTS.md`, enforced by an allocation gate (see *Testing Decisions*).
+- **Nothing render does per frame allocates once its pools have grown.** This is a rule in render's `AGENT-RULES.md`, enforced by an allocation gate (see *Testing Decisions*).
 - **Allowed to allocate:**
   - each material version: 2, gfx's copies of its bind group's entries and of what the group depends on, and 2 more in the next frame, when the material makes its own bind group again;
   - each pass given a temporary range as a `@group(0)` storage parameter where the range moved since the frames before: 5, its bind group, gfx's two copies, and render's key and entry for it, with the buffers the entry names. A range that stays where it was binds the bind group kept for it, allocating nothing;

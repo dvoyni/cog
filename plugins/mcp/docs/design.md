@@ -98,7 +98,7 @@ v1, and why* lists it.
   `capability.InspectionResponse` with `capability.JoinInspectionLayers`, the
   text files' `capability.PrepareTextFile` and `capability.WriteTextFile`, and
   `capability.Caller`, the helper providers test with. It imports neither library, and Go does not import a
-  parent package with its child. This narrows the root `AGENTS.md` rule that a
+  parent package with its child. This narrows the root `AGENT-RULES.md` rule that a
   socket's interface lives in the declaring plugin's `sockets.go`: here it lives
   in a subpackage, so that the socket costs a provider no protocol.
 - An imports test, as v1's was, checks that no package but `plugins/mcp` imports
