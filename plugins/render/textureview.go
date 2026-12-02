@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/render/internal/handle"
 )
 
 // TextureView is part of a texture, or the texture seen another way, bound
@@ -37,6 +38,26 @@ func makeInspectedTextureView(texture Texture, descriptor gfx.TextureViewDescrip
 		Dimension:     TextureViewDimension(descriptor.Dimension),
 		Aspect:        TextureAspect(descriptor.Aspect),
 	}
+}
+
+// describe answers v as an inspection's text writes it: its texture, then
+// its dimension, its mip levels, its layers and its aspect, each where it
+// is not zero, as an inspection's views are filled in.
+func (v TextureView) describe() string {
+	description := handle.Describe(v.Texture)
+	if v.Dimension != 0 {
+		description += " as " + describeEnum(textureViewDimensionNames, v.Dimension)
+	}
+	if v.MipLevelCount != 0 {
+		description += ", " + describeSpan("mip", "mips", v.BaseMipLevel, v.MipLevelCount)
+	}
+	if v.LayerCount != 0 {
+		description += ", " + describeSpan("layer", "layers", v.BaseLayer, v.LayerCount)
+	}
+	if v.Aspect != 0 {
+		description += ", aspect " + describeEnum(textureAspectNames, v.Aspect)
+	}
+	return description
 }
 
 // makeViewDescriptor answers the gfx view binding sees of v's texture, which
@@ -137,3 +158,23 @@ const (
 	TextureViewDimensionCube      = TextureViewDimension(gfx.TextureViewDimensionCube)
 	TextureViewDimensionCubeArray = TextureViewDimension(gfx.TextureViewDimensionCubeArray)
 )
+
+// textureViewDimensionNames are the names of the view dimensions, by their
+// values, gfx's 1D and 3D among them.
+var textureViewDimensionNames = []string{
+	gfx.TextureViewDimension1D:    "1d",
+	TextureViewDimension2D:        "2d",
+	TextureViewDimension2DArray:   "2d-array",
+	TextureViewDimensionCube:      "cube",
+	TextureViewDimensionCubeArray: "cube-array",
+	gfx.TextureViewDimension3D:    "3d",
+}
+
+// describeSpan answers count things from first, named singular when there
+// is one and plural otherwise, such as "mip 2" or "layers 1–3".
+func describeSpan(singular, plural string, first, count uint32) string {
+	if count == 1 {
+		return fmt.Sprintf("%s %d", singular, first)
+	}
+	return fmt.Sprintf("%s %d–%d", plural, first, first+count-1)
+}

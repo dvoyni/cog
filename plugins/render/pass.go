@@ -9,6 +9,7 @@ import (
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/render/internal/handle"
 )
 
 // PassDescriptor is what a pass declares: its label, for reports and
@@ -43,6 +44,22 @@ type ColorTarget struct {
 	Resolve ResolveTarget
 }
 
+// describe answers t as an inspection's text writes it: what it draws
+// into, then how the pass clears, discards and resolves it, where it does.
+func (t ColorTarget) describe() string {
+	description := describeDrawnTarget(t.Window, t.Texture, t.MipLevel, t.Layer)
+	if t.Clear {
+		description += fmt.Sprintf(", cleared to (%g, %g, %g, %g)", t.ClearColor.R, t.ClearColor.G, t.ClearColor.B, t.ClearColor.A)
+	}
+	if t.Discard {
+		description += ", discarded"
+	}
+	if t.Resolve != (ResolveTarget{}) {
+		description += ", resolved into " + describeDrawnTarget(t.Resolve.Window, t.Resolve.Texture, t.Resolve.MipLevel, t.Resolve.Layer)
+	}
+	return description
+}
+
 // ResolveTarget is where a multisampled colour target resolves: a window, or
 // a texture of the target's format, with one sample, at one mip level and
 // one layer, of the target's size. It names one of the two, or neither for
@@ -72,6 +89,35 @@ type DepthStencilTarget struct {
 	// it, so they may sample it too. A read-only target is neither cleared
 	// nor discarded: a pass declaring one so is refused.
 	ReadOnly bool
+}
+
+// describe answers t as an inspection's text writes it: its texture, then
+// how the pass clears, discards or only reads it, where it does.
+func (t DepthStencilTarget) describe() string {
+	description := "depth-stencil " + describeDrawnTarget(platform.Window{}, t.Texture, t.MipLevel, t.Layer)
+	if t.Clear {
+		description += fmt.Sprintf(", cleared to depth %g and stencil %d", t.ClearDepth, t.ClearStencil)
+	}
+	if t.Discard {
+		description += ", discarded"
+	}
+	if t.ReadOnly {
+		description += ", read-only"
+	}
+	return description
+}
+
+// describeDrawnTarget answers what a target or a resolve target draws into,
+// as an inspection's text writes it: window, or texture, with its mip level
+// and layer where either is not zero.
+func describeDrawnTarget(window platform.Window, texture Texture, mipLevel, layer uint32) string {
+	if texture == (Texture{}) {
+		return fmt.Sprintf("window %v", window)
+	}
+	if mipLevel == 0 && layer == 0 {
+		return handle.Describe(texture)
+	}
+	return fmt.Sprintf("%s mip %d layer %d", handle.Describe(texture), mipLevel, layer)
 }
 
 // Color is a linear RGBA colour.

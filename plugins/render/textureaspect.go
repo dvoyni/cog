@@ -16,6 +16,9 @@ const (
 	TextureAspectDepthOnly   = TextureAspect(gfx.TextureAspectDepthOnly)
 )
 
+// textureAspectNames are the names of the aspects, by their values.
+var textureAspectNames = []string{TextureAspectAll: "all", TextureAspectStencilOnly: "stencil-only", TextureAspectDepthOnly: "depth-only"}
+
 // makeBindingAspect answers the gfx aspect binding sees of a texture of
 // format through a, a zero a the one binding reads: the depth aspect for a
 // depth binding, the stencil aspect for an unsigned-integer binding of a

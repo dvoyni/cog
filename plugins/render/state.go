@@ -2,6 +2,8 @@ package render
 
 import (
 	"cmp"
+	"fmt"
+	"strings"
 
 	"github.com/dvoyni/cog/plugins/gfx"
 )
@@ -103,6 +105,56 @@ func (s State) makeDepthStencilState(format TextureFormat) gfx.DepthStencilState
 	}
 }
 
+// describe answers s as an inspection's text writes it: each part of it
+// that is not its field's default, joined by " · ", or "default state" when
+// none is. Each blend is its source factor, its destination factor and its
+// operation.
+func (s State) describe() string {
+	var parts []string
+	for index, target := range s.ColorTargets {
+		if target.Blend != (BlendState{}) {
+			parts = append(parts, fmt.Sprintf("target %d blends colour %s and alpha %s", index, target.Blend.Color.describe(), target.Blend.Alpha.describe()))
+		}
+		if target.UnwrittenChannels != 0 {
+			parts = append(parts, fmt.Sprintf("target %d leaves %s unwritten", index, target.UnwrittenChannels.describe()))
+		}
+	}
+	if s.Depth.Compare != 0 {
+		parts = append(parts, "depth test "+describeEnum(compareFunctionNames, s.Depth.Compare))
+	}
+	if s.Depth.Write {
+		parts = append(parts, "depth written")
+	}
+	if s.Depth.Bias != 0 || s.Depth.BiasSlopeScale != 0 || s.Depth.BiasClamp != 0 {
+		parts = append(parts, fmt.Sprintf("depth bias %d, slope scale %g, clamp %g", s.Depth.Bias, s.Depth.BiasSlopeScale, s.Depth.BiasClamp))
+	}
+	if s.Stencil.Front != (StencilFaceState{}) {
+		parts = append(parts, "stencil front "+s.Stencil.Front.describe())
+	}
+	if s.Stencil.Back != (StencilFaceState{}) {
+		parts = append(parts, "stencil back "+s.Stencil.Back.describe())
+	}
+	if s.Stencil.UnreadBits != 0 {
+		parts = append(parts, fmt.Sprintf("stencil bits %#x unread", s.Stencil.UnreadBits))
+	}
+	if s.Stencil.UnwrittenBits != 0 {
+		parts = append(parts, fmt.Sprintf("stencil bits %#x unwritten", s.Stencil.UnwrittenBits))
+	}
+	if s.CullMode != CullModeNone {
+		parts = append(parts, "cull "+describeEnum(cullModeNames, s.CullMode))
+	}
+	if s.FrontFace != FrontFaceCounterClockwise {
+		parts = append(parts, "front "+describeEnum(frontFaceNames, s.FrontFace))
+	}
+	if s.AlphaToCoverage {
+		parts = append(parts, "alpha to coverage")
+	}
+	if len(parts) == 0 {
+		return "default state"
+	}
+	return strings.Join(parts, " · ")
+}
+
 // ColorTargetState is how a draw writes one colour target: its blending, a
 // zero value blending none, and the channels it leaves unwritten, zero
 // writing every one.
@@ -145,6 +197,15 @@ func (c BlendComponent) makeKeyComponent() BlendComponent {
 		DestinationFactor: spellDefaultZero(c.DestinationFactor, BlendFactorZero),
 		Operation:         spellDefaultZero(c.Operation, BlendOperationAdd),
 	}
+}
+
+// describe answers c as an inspection's text writes it: its source factor,
+// its destination factor and its operation, each zero spelt as its default.
+func (c BlendComponent) describe() string {
+	return fmt.Sprintf("%s, %s, %s",
+		describeEnum(blendFactorNames, cmp.Or(c.SourceFactor, BlendFactorOne)),
+		describeEnum(blendFactorNames, cmp.Or(c.DestinationFactor, BlendFactorZero)),
+		describeEnum(blendOperationNames, cmp.Or(c.Operation, BlendOperationAdd)))
 }
 
 // makeBlendComponent answers gfx's blending of c, its zero values WebGPU's
@@ -196,6 +257,16 @@ func (f StencilFaceState) makeKeyFace() StencilFaceState {
 	}
 }
 
+// describe answers f as an inspection's text writes it: its comparison and
+// its three operations, each zero spelt as its default.
+func (f StencilFaceState) describe() string {
+	return fmt.Sprintf("compare %s, fail %s, depth fail %s, pass %s",
+		describeEnum(compareFunctionNames, cmp.Or(f.Compare, CompareFunctionAlways)),
+		describeEnum(stencilOperationNames, cmp.Or(f.FailOperation, StencilOperationKeep)),
+		describeEnum(stencilOperationNames, cmp.Or(f.DepthFailOperation, StencilOperationKeep)),
+		describeEnum(stencilOperationNames, cmp.Or(f.PassOperation, StencilOperationKeep)))
+}
+
 // makeStencilFaceState answers gfx's stencil test of f, its zero values
 // WebGPU's defaults.
 func (f StencilFaceState) makeStencilFaceState() gfx.StencilFaceState {
@@ -229,6 +300,23 @@ const (
 	BlendFactorOneMinusConstant         = BlendFactor(gfx.BlendFactorOneMinusConstant)
 )
 
+// blendFactorNames are the names of the blend factors, by their values.
+var blendFactorNames = []string{
+	BlendFactorZero:                     "zero",
+	BlendFactorOne:                      "one",
+	BlendFactorSource:                   "source",
+	BlendFactorOneMinusSource:           "one-minus-source",
+	BlendFactorSourceAlpha:              "source-alpha",
+	BlendFactorOneMinusSourceAlpha:      "one-minus-source-alpha",
+	BlendFactorDestination:              "destination",
+	BlendFactorOneMinusDestination:      "one-minus-destination",
+	BlendFactorDestinationAlpha:         "destination-alpha",
+	BlendFactorOneMinusDestinationAlpha: "one-minus-destination-alpha",
+	BlendFactorSourceAlphaSaturated:     "source-alpha-saturated",
+	BlendFactorConstant:                 "constant",
+	BlendFactorOneMinusConstant:         "one-minus-constant",
+}
+
 // BlendOperation combines the scaled source and destination in blending,
 // each operation gfx's of the same name. A zero operation adds them.
 type BlendOperation uint32
@@ -241,6 +329,16 @@ const (
 	BlendOperationMax             = BlendOperation(gfx.BlendOperationMax)
 )
 
+// blendOperationNames are the names of the blend operations, by their
+// values.
+var blendOperationNames = []string{
+	BlendOperationAdd:             "add",
+	BlendOperationSubtract:        "subtract",
+	BlendOperationReverseSubtract: "reverse-subtract",
+	BlendOperationMin:             "min",
+	BlendOperationMax:             "max",
+}
+
 // ColorWriteFlags is a set of a colour target's channels, each flag gfx's of
 // the same name.
 type ColorWriteFlags uint32
@@ -252,6 +350,21 @@ const (
 	ColorWriteFlagAlpha = ColorWriteFlags(gfx.ColorWriteFlagAlpha)
 	ColorWriteFlagAll   = ColorWriteFlags(gfx.ColorWriteFlagAll)
 )
+
+// describe answers the channels of f as an inspection's text writes them,
+// such as "red and alpha".
+func (f ColorWriteFlags) describe() string {
+	var channels []string
+	for _, channel := range []struct {
+		flag ColorWriteFlags
+		name string
+	}{{ColorWriteFlagRed, "red"}, {ColorWriteFlagGreen, "green"}, {ColorWriteFlagBlue, "blue"}, {ColorWriteFlagAlpha, "alpha"}} {
+		if f&channel.flag != 0 {
+			channels = append(channels, channel.name)
+		}
+	}
+	return strings.Join(channels, " and ")
+}
 
 // CompareFunction is how a depth or stencil test compares a draw's value
 // with the one held, each function gfx's of the same name. A zero function
@@ -268,6 +381,19 @@ const (
 	CompareFunctionGreaterEqual = CompareFunction(gfx.CompareFunctionGreaterEqual)
 	CompareFunctionAlways       = CompareFunction(gfx.CompareFunctionAlways)
 )
+
+// compareFunctionNames are the names of the compare functions, by their
+// values.
+var compareFunctionNames = []string{
+	CompareFunctionNever:        "never",
+	CompareFunctionLess:         "less",
+	CompareFunctionEqual:        "equal",
+	CompareFunctionLessEqual:    "less-equal",
+	CompareFunctionGreater:      "greater",
+	CompareFunctionNotEqual:     "not-equal",
+	CompareFunctionGreaterEqual: "greater-equal",
+	CompareFunctionAlways:       "always",
+}
 
 // makeCompareFunction answers gfx's function of f, passing always for zero.
 func (f CompareFunction) makeCompareFunction() gfx.CompareFunction {
@@ -289,6 +415,19 @@ const (
 	StencilOperationDecrementWrap  = StencilOperation(gfx.StencilOperationDecrementWrap)
 )
 
+// stencilOperationNames are the names of the stencil operations, by their
+// values.
+var stencilOperationNames = []string{
+	StencilOperationKeep:           "keep",
+	StencilOperationZero:           "zero",
+	StencilOperationReplace:        "replace",
+	StencilOperationInvert:         "invert",
+	StencilOperationIncrementClamp: "increment-clamp",
+	StencilOperationDecrementClamp: "decrement-clamp",
+	StencilOperationIncrementWrap:  "increment-wrap",
+	StencilOperationDecrementWrap:  "decrement-wrap",
+}
+
 // makeStencilOperation answers gfx's operation of o, keeping for zero.
 func (o StencilOperation) makeStencilOperation() gfx.StencilOperation {
 	return cmp.Or(gfx.StencilOperation(o), gfx.StencilOperationKeep)
@@ -304,6 +443,9 @@ const (
 	CullModeBack  = CullMode(gfx.CullModeBack)
 )
 
+// cullModeNames are the names of the cull modes, by their values.
+var cullModeNames = []string{CullModeNone: "none", CullModeFront: "front", CullModeBack: "back"}
+
 // FrontFace is the winding of a triangle facing the front, each gfx's of the
 // same name with its words in full, CCW as CounterClockwise and CW as
 // Clockwise. Its zero value is counter-clockwise.
@@ -313,6 +455,9 @@ const (
 	FrontFaceCounterClockwise = FrontFace(gfx.FrontFaceCCW)
 	FrontFaceClockwise        = FrontFace(gfx.FrontFaceCW)
 )
+
+// frontFaceNames are the names of the windings, by their values.
+var frontFaceNames = []string{FrontFaceCounterClockwise: "counter-clockwise", FrontFaceClockwise: "clockwise"}
 
 // spellDefaultZero answers value, or zero when it is defaultValue.
 func spellDefaultZero[T comparable](value, defaultValue T) T {

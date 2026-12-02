@@ -545,7 +545,7 @@ render republishes gfx's events as its own, each nested inside gfx's publication
   - the pass timings when they are on.
 
   A uniform block's value is its bytes.
-- **`Inspection.String` writes it as text,** as canvas's inspection's does, for an agent to read and `render_inspection` to answer: the frame's beat, then each command list with its passes, draws, materials and parameters, the loads and writes, the pipelines and bind groups made, the reports, and the pass timings when they are on.
+- **`Inspection.String` writes it as text,** as canvas's inspection's does, for an agent to read and `render_inspection` to answer: the frame's beat, then each command list with its passes, draws, materials and parameters, the loads and writes, the pipelines and bind groups made, the reports, and the pass timings when they are on. Equal lines in a row, such as a run of equal draws, are written once and counted, as canvas's equal entries are.
 - **Shared types:** the inspection's types are exported and are the same ones `rendertest`'s reader produces from gfx's recording.
   - Each list's gfx frame encoder carries the list's label, so the reader reads it.
   - What gfx's recording cannot show, the reader leaves empty: the temporaries, a reused one making no gfx call; the versioned materials; and each draw's material handle. The harness gives each frame the beat of the `Step` that drew it and the reports logged during that `Step`.

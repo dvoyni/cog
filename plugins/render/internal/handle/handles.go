@@ -94,11 +94,17 @@ const (
 	MipBindGroupLabel       = "render: a bind group of mips"
 )
 
-// MakeLabel answers the label of the gfx object behind h, naming h and then
-// label, the one its user gave.
-func MakeLabel[H Handle](h H, label string) string {
+// Describe answers h as text names it: the kind of asset it names, its slot
+// and the generation the slot was handed out under, such as "texture 3.1".
+func Describe[H Handle](h H) string {
 	key := struct{ handle }(h).handle
-	return fmt.Sprintf("render %s %d.%d: %s", h.labelKind(), key.index, key.generation, label)
+	return fmt.Sprintf("%s %d.%d", h.labelKind(), key.index, key.generation)
+}
+
+// MakeLabel answers the label of the gfx object behind h, naming h as
+// Describe does and then label, the one its user gave.
+func MakeLabel[H Handle](h H, label string) string {
+	return "render " + Describe(h) + ": " + label
 }
 
 // ParseLabel answers the handle a gfx object's label names, and false for a

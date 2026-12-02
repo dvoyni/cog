@@ -1,13 +1,16 @@
 package rendertest_test
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/render/internal/handle"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 )
 
@@ -466,5 +469,104 @@ func TestAFrameNotInspectedAllocatesNothingForTheInspection(t *testing.T) {
 		case count != 0:
 			t.Errorf("frame %d, not inspected, allocated %v times a draw, want none", frameIndex, count)
 		}
+	}
+}
+
+func TestAnInspectionsStringWritesEveryPartOfATimedFrameUsingEveryKindOfCallInOrder(t *testing.T) {
+	h := rendertest.NewHarness(t)
+	h.EnableTimestamps()
+	h.ExpectReport(render.ReportKindCopyRefused)
+	inspections := make(chan render.Inspection, 4)
+	var scene everyCallScene
+	spawnInspectionHarness(t, h, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
+		switch frameIndex {
+		case 0:
+			frame.SetPassTimings(true)
+			frame.RequestInspection()
+		case 1:
+			scene = makeEveryCallScene(inventory)
+			recordEveryCall(scene, inventory, frame)
+		}
+	}, inspections)
+
+	for range 4 {
+		h.Step()
+	}
+
+	inspection := receiveInspection(t, inspections)
+	text := inspection.String()
+	// Each part is written after the one before it.
+	parts := []string{
+		fmt.Sprintf("frame %d, interpolated tick %d\n", inspection.Beat.Tick, inspection.Beat.InterpolatedTick),
+		`  list 1 "render: mips"`,
+		`  list 2 "loader"`,
+		`  list 3 "everything"`,
+		`    pass "scene" → ` + handle.Describe(scene.color) + ", cleared to (0, 0, 0, 0) · depth-stencil " + handle.Describe(scene.depth) + ", cleared to depth 1 and stencil 0\n",
+		"      pass parameter @group(0) @binding(0) camera = uniform 0000803f",
+		"      " + handle.Describe(scene.material) + " of " + handle.Describe(scene.shader),
+		"        parameter @group(1) @binding(0) albedo = " + handle.Describe(scene.albedo),
+		"        draw index count 6, instance count 2",
+		"      " + handle.Describe(scene.lit) + " of ",
+		"depth test less · depth written · cull back\n",
+		`    pass "kept"`,
+		`    compute pass "cull"`,
+		"      dispatch 4×1×1 of " + handle.Describe(scene.cull) + ", compute cull",
+		"    copy " + handle.Describe(scene.visible) + ", 8 bytes at 4 → " + handle.Describe(scene.copied),
+		"    clear " + handle.Describe(scene.copied) + ", 8 bytes at 8",
+		"    readback " + handle.Describe(scene.visible) + ", 8 bytes at 0",
+		"\n  made texture",
+		"  wrote " + handle.Describe(scene.lightGrid),
+		"  took temporary texture",
+		"  took temporary buffer",
+		"  took temporary mesh",
+		"  versioned " + handle.Describe(scene.lit) + "\n",
+		"\n  made pipeline of ",
+		"  made pipeline of " + handle.Describe(scene.cull) + ", compute cull",
+		"  made pipeline of render's own shader",
+		"  made bind group of ",
+		"\n  ! ",
+		"\n  pass timings\n",
+		`    render's own list, pass "`,
+		`, pass "scene": `,
+	}
+	rest := text
+	for _, part := range parts {
+		index := strings.Index(rest, part)
+		if index < 0 {
+			t.Fatalf("String writes no %q after the parts before it, in\n%s", part, text)
+		}
+		rest = rest[index+len(part):]
+	}
+}
+
+func TestAnInspectionsStringWritesEqualDrawsInARowOnceCounted(t *testing.T) {
+	h := rendertest.NewHarness(t)
+	inspections := make(chan render.Inspection, 4)
+	spawnInspectionHarness(t, h, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
+		switch frameIndex {
+		case 0:
+			frame.RequestInspection()
+		case 1:
+			scene := makeDrawScene(inventory)
+			list := frame.BeginCommandList("draws", drawOrder)
+			pass := list.BeginPass(scene.colorPass("scene"))
+			pass.SetMaterial(inventory.MakeMaterial(render.MaterialDescriptor{Label: "plain", Shader: inventory.AcquireShader("plain.wgsl")}))
+			for range 3 {
+				pass.Draw(scene.indexedMesh, render.DrawArgs{})
+			}
+			pass.Draw(scene.indexedMesh, render.DrawArgs{InstanceCount: 2})
+			pass.End()
+			list.End()
+		}
+	}, inspections)
+
+	for range 3 {
+		h.Step()
+	}
+
+	text := receiveInspection(t, inspections).String()
+	want := "        draw index count 6, instance count 1 ×3\n        draw index count 6, instance count 2\n"
+	if !strings.Contains(text, want) {
+		t.Errorf("String writes no\n%s\nin\n%s", want, text)
 	}
 }

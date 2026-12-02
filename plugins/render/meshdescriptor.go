@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/render/internal/handle"
 )
 
 // MeshDescriptor is what a mesh is made of: its vertex buffers, each a range
@@ -23,6 +24,15 @@ type MeshDescriptor struct {
 type BufferRange struct {
 	Buffer       Buffer
 	Offset, Size uint64
+}
+
+// describe answers r as an inspection's text writes it: its buffer, and
+// its size and offset, or its offset alone where it has no size.
+func (r BufferRange) describe() string {
+	if r.Size == 0 {
+		return fmt.Sprintf("%s at %d", handle.Describe(r.Buffer), r.Offset)
+	}
+	return fmt.Sprintf("%s, %d bytes at %d", handle.Describe(r.Buffer), r.Size, r.Offset)
 }
 
 // findBuffer answers the gfx buffer behind r's buffer in table and r's size,
