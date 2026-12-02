@@ -9,16 +9,12 @@ links the ticket that holds its decisions. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md). What each plugin offers an agent is in that
 plugin's own design, listed under *The capabilities*.
 
-Status: being built. The broker, the `capability` contract and
-`mcp_architecture` are built, and of the providers' capabilities,
-`input_state`, `sfx_voices`, `metronome_time`, `render_inspection`,
-`canvas_inspection` and `ui_inspection`, with `capability.InspectionResponse`, the text files'
-`capability.PrepareTextFile` and `capability.WriteTextFile`, and
-`capability.JoinInspectionLayers`, as the [README](../README.md) gives. Not yet
-in the code:
-
-- the other capabilities under *The capabilities*;
-- `plugins/mcp/cmd/mcpcheck` and its end-to-end test.
+Status: built. The broker, the `capability` contract, `mcp_architecture` and
+every provider's capability under *The capabilities* are built, with
+`capability.InspectionResponse`, the text files' `capability.PrepareTextFile`
+and `capability.WriteTextFile`, and `capability.JoinInspectionLayers`, as the
+[README](../README.md) gives; `plugins/mcp/cmd/mcpcheck` checks every tool by
+hand, and its end-to-end test over HTTP.
 
 ## Problem Statement
 
@@ -323,7 +319,8 @@ answer and refusal, never the broker's internals.
   then ask for each tool in turn, each step saying what should come back.
 - **An end-to-end test** in mcpcheck's package spawns that composition headless,
   over the recording backend and input's and sfx's headless sources, and calls
-  every tool once over HTTP.
+  every tool once over HTTP, on `uitest`'s harness, mcp listening on a port the
+  system picks.
 
 Prior art: storefront's tests through a kernel over a fake backend, the
 harnesses above, and the allocation gates of canvas and ecs.
