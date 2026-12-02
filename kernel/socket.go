@@ -22,6 +22,19 @@ type Socket[T any] interface {
 	// must not change. It takes no lock, and panics in Init, before the
 	// bindings resolve.
 	GetAll() []T
+	// Entries answers the bindings GetAll answers, in the same order and
+	// wrapped the same way, each with the plugin that bound it, for a
+	// declarer that must know who bound what. The caller must not change
+	// them. It takes no lock, and panics in Init, as GetAll does.
+	Entries() []SocketEntry[T]
+}
+
+// SocketEntry is one binding of a socket, as Socket.Entries answers it.
+type SocketEntry[T any] struct {
+	// Value is the bound value, as the socket's wraps answer it.
+	Value T
+	// Plugin is the plugin that bound Value.
+	Plugin PluginName
 }
 
 // socket is a declared socket of T, both an ExclusiveSocket and a Socket.
@@ -29,8 +42,10 @@ type socket[T any] struct {
 	// plugin declared the socket.
 	plugin              PluginName
 	exclusive, optional bool
-	// values are the bindings in plugin order, nil until they resolve.
-	values []T
+	// values are the bindings in plugin order, nil until they resolve, and
+	// entries the same bindings, each with the plugin that bound it.
+	values  []T
+	entries []SocketEntry[T]
 }
 
 // Get answers the one binding, or the zero T when there is none.
@@ -51,6 +66,14 @@ func (s *socket[T]) GetAll() []T {
 	return s.values
 }
 
+// Entries answers the bindings in plugin order, each with its plugin.
+func (s *socket[T]) Entries() []SocketEntry[T] {
+	if s.values == nil {
+		panic(fmt.Sprintf("kernel: socket %v read in Init, before the bindings resolve; read it from Start on", reflect.TypeFor[T]()))
+	}
+	return s.entries
+}
+
 // declaredBy answers the plugin that declared s.
 func (s *socket[T]) declaredBy() PluginName { return s.plugin }
 
@@ -59,19 +82,21 @@ func (s *socket[T]) declaredBy() PluginName { return s.plugin }
 // is not optional, or a wrap answering nil.
 func (s *socket[T]) resolve(bindings, wraps []socketBinding) {
 	t := reflect.TypeFor[T]()
-	values := []T{}
-	var plugins []string
+	entries := []SocketEntry[T]{}
 	for _, binding := range bindings {
 		if binding.socket == t {
-			values = append(values, binding.value.(T))
-			plugins = append(plugins, fmt.Sprintf("%q", binding.plugin))
+			entries = append(entries, SocketEntry[T]{Value: binding.value.(T), Plugin: binding.plugin})
 		}
 	}
-	if s.exclusive && len(values) > 1 {
+	if s.exclusive && len(entries) > 1 {
+		plugins := make([]string, len(entries))
+		for index, entry := range entries {
+			plugins[index] = fmt.Sprintf("%q", entry.Plugin)
+		}
 		panic(fmt.Sprintf("kernel: exclusive socket %v, declared by plugin %q, has %d bindings, from plugins %s",
-			t, s.plugin, len(values), strings.Join(plugins, ", ")))
+			t, s.plugin, len(entries), strings.Join(plugins, ", ")))
 	}
-	if !s.optional && len(values) == 0 {
+	if !s.optional && len(entries) == 0 {
 		panic(fmt.Sprintf("kernel: socket %v, declared by plugin %q, has no binding", t, s.plugin))
 	}
 	for _, wrap := range wraps {
@@ -79,14 +104,20 @@ func (s *socket[T]) resolve(bindings, wraps []socketBinding) {
 			continue
 		}
 		wrapValue := wrap.value.(func(T) T)
-		for index, value := range values {
-			values[index] = wrapValue(value)
-			if any(values[index]) == nil {
-				panic(fmt.Sprintf("kernel: plugin %q wraps socket %v, bound by plugin %s, in nil", wrap.plugin, t, plugins[index]))
+		for index := range entries {
+			entry := &entries[index]
+			entry.Value = wrapValue(entry.Value)
+			if any(entry.Value) == nil {
+				panic(fmt.Sprintf("kernel: plugin %q wraps socket %v, bound by plugin %q, in nil", wrap.plugin, t, entry.Plugin))
 			}
 		}
 	}
+	values := make([]T, len(entries))
+	for index, entry := range entries {
+		values[index] = entry.Value
+	}
 	s.values = values
+	s.entries = entries
 }
 
 // resolvableSocket is a socket of any T, as the kernel holds it until its
@@ -108,4 +139,8 @@ type socketBinding struct {
 	socket reflect.Type
 	plugin PluginName
 	value  any
+	// ifDeclared drops the binding, instead of panicking, when no plugin
+	// declares its socket, as BindSocketIfDeclared binds. A wrap never sets
+	// it.
+	ifDeclared bool
 }

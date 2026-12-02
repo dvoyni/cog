@@ -99,11 +99,17 @@ func (c *Configurator) DeclareSocket[T any](optional bool) Socket[T] {
 // nil. Go infers T from value, so a concrete value for an interface socket
 // names T: BindSocket[platform.WindowsSocket](windows).
 func (c *Configurator) BindSocket[T any](value T) {
-	t := reflect.TypeFor[T]()
-	if any(value) == nil {
-		panic(fmt.Sprintf("kernel: plugin %q binds a nil %v", c.plugin, t))
-	}
-	c.kernel.socketBindings = append(c.kernel.socketBindings, socketBinding{socket: t, plugin: c.plugin, value: value})
+	c.bindSocket(value, false)
+}
+
+// BindSocketIfDeclared binds value to the socket of T as BindSocket does, but
+// when no plugin declares the socket it drops the binding instead of
+// panicking, so listing the declaring plugin is what turns the binding on: a
+// plugin offering something to a socket that may be absent binds it this
+// way. Only the check against a misspelt or missing socket is lost: a nil
+// value, or two bindings of an exclusive socket, still panic.
+func (c *Configurator) BindSocketIfDeclared[T any](value T) {
+	c.bindSocket(value, true)
 }
 
 // WrapSocket puts what wrap answers in front of each value bound to the
@@ -210,6 +216,17 @@ func (c *Configurator) OrderSubscriptions[E any](before, after Sub[E]) {
 		}
 	}
 	d.orders = append(d.orders, [2]int32{before.index - 1, after.index - 1})
+}
+
+// bindSocket binds value to the socket of T, panicking if it is nil, and
+// marks the binding to be dropped if no plugin declares the socket when
+// ifDeclared is set.
+func (c *Configurator) bindSocket[T any](value T, ifDeclared bool) {
+	t := reflect.TypeFor[T]()
+	if any(value) == nil {
+		panic(fmt.Sprintf("kernel: plugin %q binds a nil %v", c.plugin, t))
+	}
+	c.kernel.socketBindings = append(c.kernel.socketBindings, socketBinding{socket: t, plugin: c.plugin, value: value, ifDeclared: ifDeclared})
 }
 
 // declareSocket declares the socket of T, panicking if one is declared.

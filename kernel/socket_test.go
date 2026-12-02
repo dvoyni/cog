@@ -22,6 +22,12 @@ func binder[T any](name PluginName, value T) hookPlugin {
 	return hookPlugin{name: name, init: func(c *Configurator) { c.BindSocket[T](value) }}
 }
 
+// makeBinderIfDeclared makes a plugin binding value to the socket of T with
+// BindSocketIfDeclared.
+func makeBinderIfDeclared[T any](name PluginName, value T) hookPlugin {
+	return hookPlugin{name: name, init: func(c *Configurator) { c.BindSocketIfDeclared[T](value) }}
+}
+
 func TestBindingsResolveWhateverThePluginOrder(t *testing.T) {
 	s := NewSupervisor(nil)
 	t.Cleanup(s.Quit)
@@ -91,6 +97,7 @@ func TestGetBeforeTheBindingsResolvePanics(t *testing.T) {
 	}{
 		{"exclusive", func(c *Configurator) { c.DeclareExclusiveSocket[greeterSocket](true).Get() }},
 		{"multiple", func(c *Configurator) { c.DeclareSocket[numberSocket](true).GetAll() }},
+		{"entries", func(c *Configurator) { c.DeclareSocket[numberSocket](true).Entries() }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			expectPanicSaying(t, "read in Init", func() {
@@ -128,6 +135,13 @@ func TestSocketCompositionErrorsPanic(t *testing.T) {
 			[]string{`"stray"`, "string", "no plugin declares"}},
 		{"a nil binding", []Plugin{declare("consumer", true), binder[greeterSocket]("nil", nil)},
 			[]string{`"nil"`, "nil", "kernel.greeterSocket"}},
+		{"a nil binding if declared", []Plugin{declare("consumer", true), makeBinderIfDeclared[greeterSocket]("nil", nil)},
+			[]string{`"nil"`, "nil", "kernel.greeterSocket"}},
+		{"a nil binding if declared, of a socket nobody declares", []Plugin{makeBinderIfDeclared[greeterSocket]("nil", nil)},
+			[]string{`"nil"`, "nil", "kernel.greeterSocket"}},
+		{"two bindings if declared of an exclusive socket", []Plugin{
+			declare("consumer", false), makeBinderIfDeclared[greeterSocket]("one", greeting("1")), makeBinderIfDeclared[greeterSocket]("two", greeting("2")),
+		}, []string{"kernel.greeterSocket", "2 bindings", `"one"`, `"two"`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			expectPanicSaying(t, strings.Join(test.want, "\x00"), func() {
@@ -136,6 +150,83 @@ func TestSocketCompositionErrorsPanic(t *testing.T) {
 				s.Spawn(nil, 1, test.plugins...)
 			})
 		})
+	}
+}
+
+func TestABindingIfDeclaredOfASocketNobodyDeclaresIsDropped(t *testing.T) {
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	if _, err := s.Spawn(nil, 1, makeBinderIfDeclared[greeterSocket]("stray", greeting("hello"))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEntriesAnswerEachBindingWithItsPluginInPluginOrderAsTheWrapsAnswerIt(t *testing.T) {
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	var many Socket[greeterSocket]
+	var got []SocketEntry[greeterSocket]
+	var values []greeterSocket
+	_, err := s.Spawn(nil, 1,
+		binder[greeterSocket]("first", greeting("hello")),
+		hookPlugin{
+			name: "consumer",
+			init: func(c *Configurator) { many = c.DeclareSocket[greeterSocket](false) },
+			start: func(*Kernel) {
+				got = many.Entries()
+				values = many.GetAll()
+			},
+		},
+		wrapper("outer"),
+		makeBinderIfDeclared[greeterSocket]("second", greeting("again")),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SocketEntry[greeterSocket]{
+		{Value: wrappedGreeting{inner: greeting("hello"), by: "outer"}, Plugin: "first"},
+		{Value: wrappedGreeting{inner: greeting("again"), by: "outer"}, Plugin: "second"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the socket's entries are %v, want %v", got, want)
+	}
+	if !slices.Equal(values, []greeterSocket{want[0].Value, want[1].Value}) {
+		t.Errorf("GetAll answers %v, not the entries' values %v", values, want)
+	}
+}
+
+func TestReadingASocketAllocatesNothing(t *testing.T) {
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	var one ExclusiveSocket[greeterSocket]
+	var many Socket[numberSocket]
+	_, err := s.Spawn(nil, 1,
+		binder[greeterSocket]("greeter", greeting("hello")),
+		makeBinderIfDeclared[numberSocket]("number", 1),
+		hookPlugin{
+			name: "consumer",
+			init: func(c *Configurator) {
+				one = c.DeclareExclusiveSocket[greeterSocket](false)
+				many = c.DeclareSocket[numberSocket](false)
+			},
+			start: func(*Kernel) {
+				for _, test := range []struct {
+					name string
+					read func()
+				}{
+					{"Get", func() { one.Get() }},
+					{"GetAll", func() { many.GetAll() }},
+					{"Entries", func() { many.Entries() }},
+				} {
+					if got := testing.AllocsPerRun(100, test.read); got != 0 {
+						t.Errorf("%s allocates %v times, want none", test.name, got)
+					}
+				}
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
