@@ -129,8 +129,13 @@ func (h *agentWorlds) callEntity(request entityRequest) (entityResponse, error) 
 	return h.agent.caller.Call[entityResponse](h.agent.kernel, PluginName, "entity", request)
 }
 
-// ecs offers an agent ecs_world and ecs_entity, both looks.
-func TestEcsOffersTheWorldAndEntityLooksReadOnly(t *testing.T) {
+// callQuery calls ecs_query with request.
+func (h *agentWorlds) callQuery(request queryRequest) (queryResponse, error) {
+	return h.agent.caller.Call[queryResponse](h.agent.kernel, PluginName, "query", request)
+}
+
+// ecs offers an agent ecs_world, ecs_entity and ecs_query, all looks.
+func TestEcsOffersItsLooksReadOnly(t *testing.T) {
 	mcp := &socketPlugin{}
 	s := kernel.NewSupervisor(nil)
 	quitAfter(t, s)
@@ -147,7 +152,7 @@ func TestEcsOffersTheWorldAndEntityLooksReadOnly(t *testing.T) {
 			t.Errorf("ecs_%s is not read-only", entry.Value.Name())
 		}
 	}
-	if want := []string{"world", "entity"}; !slices.Equal(offered, want) {
+	if want := []string{"world", "entity", "query"}; !slices.Equal(offered, want) {
 		t.Fatalf("ecs offers %v, want %v", offered, want)
 	}
 }
@@ -312,6 +317,111 @@ func TestTheEntityCapabilityRefusesWhatItCannotAnswer(t *testing.T) {
 	}
 	if _, err := h.callEntity(entityRequest{World: "game", Entity: "999v1"}); err == nil || strings.Contains(err.Error(), "now holds") {
 		t.Errorf("ecs_entity of an index never handed out answered %v, want a refusal naming no holder", err)
+	}
+}
+
+// ecs_query answers the live entities holding every named component, in
+// index order, each with only those components, sorted by name and valued as
+// ecs_entity values them; a name given twice counts once.
+func TestTheQueryCapabilityAnswersEveryMatchInIndexOrder(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	a := h.game.Spawn()
+	b := h.game.Spawn()
+	c := h.game.Spawn()
+	d := h.game.Spawn()
+	h.game.Add(a, position{X: 1})
+	h.game.Add(a, velocity{X: 2})
+	h.game.Add(a, frozen{})
+	h.game.Add(b, position{X: 3})
+	h.game.Add(c, velocity{X: 4, Y: 5})
+	h.game.Add(c, position{Y: 6})
+	h.game.Add(d, position{})
+	h.game.Add(d, velocity{})
+	h.game.Despawn(d)
+	h.sim.Add(h.sim.Spawn(), position{})
+
+	got, err := h.callQuery(queryRequest{World: "game", Components: []ComponentName{"velocity", "position", "velocity"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := func(x, y string) map[string]any { return map[string]any{"X": json.Number(x), "Y": json.Number(y)} }
+	want := queryResponse{World: "game", Total: 2, Entities: []queryMatchEntry{
+		{Entity: formatEntity(a), Components: []componentValueEntry{{Name: "position", Value: value("1", "0")}, {Name: "velocity", Value: value("2", "0")}}},
+		{Entity: formatEntity(c), Components: []componentValueEntry{{Name: "position", Value: value("0", "6")}, {Name: "velocity", Value: value("4", "5")}}},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ecs_query of position and velocity answered %+v, want %+v", got, want)
+	}
+
+	got, err = h.callQuery(queryRequest{World: "game", Components: []ComponentName{"holder"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (queryResponse{World: "game", Entities: []queryMatchEntry{}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ecs_query of a component no entity holds answered %+v, want %+v", got, want)
+	}
+}
+
+// ecs_query answers the first limit matches, 50 when it is left out, with how
+// many matched and whether fewer came back.
+func TestTheQueryCapabilityAnswersTheFirstLimitMatchesWithTheirTotal(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	matches := make([]Entity, 600)
+	for i := range matches {
+		matches[i] = h.game.Spawn()
+		h.game.Add(matches[i], frozen{})
+		h.game.Add(h.game.Spawn(), position{})
+	}
+	for _, test := range []struct {
+		limit, total, shown int
+	}{
+		{0, 600, 50},
+		{3, 600, 3},
+		{500, 600, 500},
+		{500, 450, 450},
+		{450, 450, 450},
+	} {
+		for _, e := range matches[test.total:] {
+			h.game.Remove[frozen](e)
+		}
+		got, err := h.callQuery(queryRequest{World: "game", Components: []ComponentName{"frozen"}, Limit: test.limit})
+		if err != nil {
+			t.Fatalf("ecs_query of limit %d answered %v", test.limit, err)
+		}
+		if got.Total != test.total || got.Truncated != (test.shown < test.total) || len(got.Entities) != test.shown {
+			t.Fatalf("ecs_query of limit %d over %d matches answered %d of %d, truncated %t, want %d", test.limit, test.total, len(got.Entities), got.Total, got.Truncated, test.shown)
+		}
+		for i, entry := range got.Entities {
+			if want := []componentValueEntry{{Name: "frozen", Value: map[string]any{}}}; entry.Entity != formatEntity(matches[i]) || !reflect.DeepEqual(entry.Components, want) {
+				t.Fatalf("ecs_query of limit %d answered %+v at %d, want %s holding %+v", test.limit, entry, i, formatEntity(matches[i]), want)
+			}
+		}
+	}
+}
+
+// ecs_query refuses, as Unavailable, no component name, a name its world does
+// not have, a limit below 0 or above 500, and a world it cannot tell.
+func TestTheQueryCapabilityRefusesWhatItCannotAnswer(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	h.game.Add(h.game.Spawn(), position{})
+	components := "frozen, holder, position, reading, velocity"
+	for _, test := range []struct {
+		request queryRequest
+		want    string
+	}{
+		{queryRequest{World: "game"}, "a query names at least one component; the components of world game are " + components},
+		{queryRequest{World: "game", Components: []ComponentName{}}, "names at least one component"},
+		{queryRequest{World: "game", Components: []ComponentName{"position", "speed"}}, `no component of world game is named "speed"; its components are ` + components},
+		{queryRequest{World: "game", Components: []ComponentName{"position"}, Limit: -1}, "limit -1 is out of range: give 1 to 500, or 0 for 50"},
+		{queryRequest{World: "game", Components: []ComponentName{"position"}, Limit: 501}, "limit 501 is out of range"},
+		{queryRequest{World: "nowhere", Components: []ComponentName{"position"}}, `no world is named "nowhere"`},
+		{queryRequest{Components: []ComponentName{"position"}}, "the game has 2 worlds"},
+	} {
+		_, err := h.callQuery(test.request)
+		var unavailable capability.Unavailable
+		if !errors.As(err, &unavailable) || !strings.Contains(unavailable.Reason, test.want) {
+			t.Errorf("ecs_query of %+v answered %v, want Unavailable saying %q", test.request, err, test.want)
+		}
 	}
 }
 

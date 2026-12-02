@@ -7,12 +7,13 @@ import (
 	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
-// worldCapabilityName and entityCapabilityName are the names ecs binds its
-// capabilities under, which the broker prefixes with ecs's: the agent calls
-// ecs_world and ecs_entity.
+// worldCapabilityName, entityCapabilityName and queryCapabilityName are the
+// names ecs binds its capabilities under, which the broker prefixes with
+// ecs's: the agent calls ecs_world, ecs_entity and ecs_query.
 const (
 	worldCapabilityName  = "world"
 	entityCapabilityName = "entity"
+	queryCapabilityName  = "query"
 )
 
 // lookCost is what every look of ecs's costs the game, said in each one's
@@ -46,6 +47,17 @@ const entityDescription = "One entity of a world and every component it holds, s
 	"unexported, shows as `{}`: a missing field is not a zero one. A component with an `error` instead " +
 	"of a value could not be encoded, and the error says why.\n\n" + lookCost
 
+// queryDescription is the prose an agent reads of ecs_query.
+const queryDescription = "The entities of a world that hold every one of the named components, in " +
+	"ascending index order, each with the values of only those components, sorted by name: call " +
+	"`ecs_entity` for the rest of one. Name components as `ecs_world` lists them, and give `world` as it " +
+	"names it, or leave it out when the game has one world; values are as `ecs_entity` describes them. At " +
+	"most `limit` entities come back: 50 when you give none, and never more than 500. `total` is how many " +
+	"matched and `truncated` is true when you were shown fewer, so never read a truncated answer as the " +
+	"whole world.\n\n" + lookCost + " A query walks every live entity of its world, so it holds the world " +
+	"longer the more entities it has and the more it answers: keep `limit` small in a busy game, and do " +
+	"not loop it every tick."
+
 // agentCapabilities is the bodies of the capabilities ecs offers an agent,
 // each a capability.Func: it finds the world a call names in the plugin's
 // list, publishes the world's event with the call's slot, and waits for the
@@ -78,4 +90,15 @@ func (c agentCapabilities) answerEntity(ctx context.Context, k *kernel.Kernel, r
 	}
 	slot := capability.MakeSlot[entityRequest, entityResponse](request)
 	return world.call(ctx, k, worldCall{entity: slot}, slot)
+}
+
+// answerQuery is ecs_query's body: the matches in the world the request
+// names, found under that world's barrier.
+func (c agentCapabilities) answerQuery(ctx context.Context, k *kernel.Kernel, request queryRequest) (queryResponse, error) {
+	world, err := c.plugin.worlds.find(request.World)
+	if err != nil {
+		return queryResponse{}, err
+	}
+	slot := capability.MakeSlot[queryRequest, queryResponse](request)
+	return world.call(ctx, k, worldCall{query: slot}, slot)
 }

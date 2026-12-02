@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
+	"strings"
 	"unsafe"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
 // WorldID is the constraint over world IDs. A world ID is a named array of
@@ -408,4 +411,30 @@ func (w *worldResource[W]) storeOf(t reflect.Type) *storeResource {
 		panic(fmt.Sprintf("ecs: component %v is not registered in world %v", t, reflect.TypeFor[W]()))
 	}
 	return s
+}
+
+// findStores answers the store of the component each of names names, for an
+// agent's capabilities. A name no component of the world has is refused as
+// capability.Unavailable, listing every name the world has.
+func (w *worldResource[W]) findStores(names []ComponentName) ([]*storeResource, error) {
+	stores := make([]*storeResource, len(names))
+	for i, name := range names {
+		s, ok := w.storesByName[name]
+		if !ok {
+			return nil, capability.Unavailable{Reason: fmt.Sprintf("no component of world %s is named %q; its components are %s", reflect.TypeFor[W]().Name(), name, w.joinComponentNames())}
+		}
+		stores[i] = s
+	}
+	return stores, nil
+}
+
+// joinComponentNames answers the name of every component of the world,
+// sorted and joined, for a refusal.
+func (w *worldResource[W]) joinComponentNames() string {
+	names := make([]string, len(w.stores))
+	for i, s := range w.stores {
+		names[i] = string(s.component.Name)
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
 }

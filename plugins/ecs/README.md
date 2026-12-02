@@ -33,7 +33,8 @@ protocol.
   markers, allocation ranges and placement at exact ids let a replication
   layer mirror a world without the ECS knowing about it.
 - **Agent tools.** A game that lists mcp lets an agent list its worlds with
-  `ecs_world` and read an entity's components by name with `ecs_entity`.
+  `ecs_world`, read an entity's components by name with `ecs_entity`, and
+  find the entities holding a set of components with `ecs_query`.
 - **Pointer-free and alloc-free.** Components hold no pointers, so the GC
   never scans a store. Once the containers have grown, nothing on the hot
   path allocates, which the tests assert.
@@ -70,9 +71,9 @@ protocol.
   so none has a handler to order around it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** mcp's `capability.Socket`, with the read-only
-  capabilities `world` and `entity`, which an agent calls as `ecs_world` and
-  `ecs_entity`, by `BindSocketIfDeclared`, so a game that lists no mcp binds
-  neither and runs as before.
+  capabilities `world`, `entity` and `query`, which an agent calls as
+  `ecs_world`, `ecs_entity` and `ecs_query`, by `BindSocketIfDeclared`, so a
+  game that lists no mcp binds none of them and runs as before.
 
 A plugin that registers a world is listed after the ECS.
 
