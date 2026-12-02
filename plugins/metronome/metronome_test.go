@@ -313,10 +313,13 @@ func (c *testClock) lastReset(index int) time.Duration {
 	return c.timers[index].resetAt
 }
 
+// Reset drops a fire not yet received, as Timer's contract asks, and fires
+// at once if autoFire.
 func (t *testTimer) Reset(at time.Duration) {
 	t.clock.mutex.Lock()
 	t.resetAt = at
 	t.clock.mutex.Unlock()
+	t.drain()
 	if t.clock.autoFire {
 		t.fire()
 	}
@@ -324,11 +327,19 @@ func (t *testTimer) Reset(at time.Duration) {
 
 func (t *testTimer) C() <-chan struct{} { return t.channel }
 
-func (t *testTimer) Stop() {}
+// Stop drops a fire not yet received; the test's later fires still come.
+func (t *testTimer) Stop() { t.drain() }
 
 func (t *testTimer) fire() {
 	select {
 	case t.channel <- struct{}{}:
+	default:
+	}
+}
+
+func (t *testTimer) drain() {
+	select {
+	case <-t.channel:
 	default:
 	}
 }

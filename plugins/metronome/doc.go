@@ -61,14 +61,23 @@
 // the reference track is in debt, Alpha is the largest float32 below 1, so
 // the beat shows the newest state.
 //
+// A task holding kernel.Write[metronome.PauseControl] pauses and resumes
+// tracks by name, and only the tracks it names stop: pausing the update track
+// and leaving the render track beating freezes the game while it still draws.
+// The time a track spends paused does not exist for it: once resumed, it owes
+// nothing for that time, and its TimeFromStart leaves it out. A track
+// interpolating against a paused track shows its last tick, at the largest
+// Alpha below 1.
+//
 // metronome reads time only through its Clock. The default, a WallClock,
 // reads monotonic time with the epoch at Start; Config.Clock gives another. A
 // ManualClock moves only when told: Advance walks every track deadline by
 // deadline, letting each beat due publish and settle, and Jump moves time at
 // once, as a stall would, so debt builds. A variable track beats at most once
-// per Advance or Jump, at its target time. metronome hands its clock a wait
-// callback, through which ManualClock.Wait returns once every track has
-// settled: no beat in flight and no debt.
+// per Advance or Jump, at its target time, and both skip a paused track.
+// metronome hands its clock a wait callback, through which ManualClock.Wait
+// returns once every track has settled: no beat in flight and no debt, or
+// paused.
 //
 // metronome knows nothing of rendering, windows, input or the ECS.
 //
