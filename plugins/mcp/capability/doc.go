@@ -17,6 +17,10 @@
 //
 // InspectionResponse is the answer the inspection capabilities share: a
 // frame's beat with its text inline or the path of the file it was written to.
+// JoinInspectionLayers writes the text of one holding the layers below it,
+// each under a heading naming its plugin. PrepareTextFile checks the .txt
+// path an agent names for a capability's text, and creates its directories,
+// before the capability does any work for the call; WriteTextFile writes it.
 //
 // The package imports neither the protocol's library nor its schema library,
 // so binding a capability costs a provider no protocol: the broker, in

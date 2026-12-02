@@ -7,6 +7,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas/font"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -117,7 +118,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // are more, and its page side raised to the smallest on its atlas grid and
 // reported when config's is not; the window list, Targets, and FontLibrary, its
 // current language config's and its default set JetBrains Mono until Start
-// makes it of config's; binds
+// makes it of config's, and the private resource of canvas_inspection's
+// calls waiting; binds
 // canvas's built-in assets as a read
 // mount under the prefix cog.canvas, at the lowest priority, so any other
 // mount holding one of their names overrides it; subscribes to
@@ -125,7 +127,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // platform.WindowClosedEvent and render.InspectedEvent, the Subs kept in the
 // Handlers resource; and
 // subscribes to its own private events delivering inspections, starting and
-// reloading font files. A config of
+// reloading font files, and arming canvas_inspection's calls; and binds
+// canvas_inspection, a read-only capability.Func, with BindSocketIfDeclared,
+// so a kernel that lists no mcp runs without it. A config of
 // another type than *Config is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	canvasConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -162,6 +166,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&windowList{})
 	configurator.InitResource[Targets](&drawnTargets{})
 	configurator.InitResource[FontLibrary](newFontLibrary(canvasReporter, canvasConfig))
+	configurator.InitResource(&pendingInspectionCalls{})
 	configurator.BindSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
 	configurator.BindSocket(platform.ReadMountSocket{FS: font.BuiltInFiles(), Priority: math.MinInt, Prefix: assetPrefix})
 	openFrameTask := configurator.RegisterTask1(openFrame)
@@ -173,6 +178,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	removeWindowTask := configurator.RegisterTask1(removeWindow)
 	matchInspectionTask := configurator.RegisterTask2(matchInspection)
 	dropInspectionTask := configurator.RegisterTask1(dropInspection)
+	armInspectionCallTask := configurator.RegisterTask2(armInspectionCall)
+	answerInspectionCallsTask := configurator.RegisterTask2(answerInspectionCalls)
 	makeDefaultFontSetTask := configurator.RegisterTask2(makeDefaultFontSet)
 	reloadChangedFontsTask := configurator.RegisterTask2(reloadChangedFonts)
 	configurator.InitResource(Handlers{
@@ -193,7 +200,10 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent) (inspectionDeliveryEvent, kernel.JobHandle) {
-		return publishInspection(ex, in, event, dropInspectionTask)
+		return publishInspection(ex, in, event, answerInspectionCallsTask, dropInspectionTask)
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionCallEvent) (inspectionCallEvent, kernel.JobHandle) {
+		return armInspectionCallOnEvent(ex, in, event, armInspectionCallTask)
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event startEvent) (startEvent, kernel.JobHandle) {
 		return makeDefaultFontSetOnStart(ex, in, event, makeDefaultFontSetTask)
@@ -201,6 +211,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event fontReloadEvent) (fontReloadEvent, kernel.JobHandle) {
 		return reloadChangedFontsOnRequest(ex, in, event, reloadChangedFontsTask)
 	})
+	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil
 }
 

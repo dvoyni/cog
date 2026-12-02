@@ -11,8 +11,10 @@ plugin's own design, listed under *The capabilities*.
 
 Status: being built. The broker, the `capability` contract and
 `mcp_architecture` are built, and of the providers' capabilities,
-`input_state`, `sfx_voices`, `metronome_time` and `render_inspection`, with
-`capability.InspectionResponse`, as the [README](../README.md) gives. Not yet
+`input_state`, `sfx_voices`, `metronome_time`, `render_inspection` and
+`canvas_inspection`, with `capability.InspectionResponse`, the text files'
+`capability.PrepareTextFile` and `capability.WriteTextFile`, and
+`capability.JoinInspectionLayers`, as the [README](../README.md) gives. Not yet
 in the code:
 
 - the other capabilities under *The capabilities*;
@@ -97,7 +99,9 @@ v1, and why* lists it.
   socket type, `capability.Socket`, its constructors `capability.Task` and
   `capability.Func`, the option `capability.ReadOnly()`, `capability.Unavailable`,
   `capability.TextValued`, the per-call slot a `Func` waits on,
-  `capability.InspectionResponse`, and `capability.Caller`, the helper providers test with. It imports neither library, and Go does not import a
+  `capability.InspectionResponse` with `capability.JoinInspectionLayers`, the
+  text files' `capability.PrepareTextFile` and `capability.WriteTextFile`, and
+  `capability.Caller`, the helper providers test with. It imports neither library, and Go does not import a
   parent package with its child. This narrows the root `AGENTS.md` rule that a
   socket's interface lives in the declaring plugin's `sockets.go`: here it lives
   in a subpackage, so that the socket costs a provider no protocol.
@@ -253,11 +257,15 @@ Rules the tools share:
 - **The agent reaches the game** through synthetic input, or through ecs's
   write tools. No tool takes a command or task by name.
 - **Every file path is the agent's,** absolute; directories are created and an
-  existing file is overwritten.
+  existing file is overwritten. A text answer's `.txt` path is checked, and its
+  directories made, by `capability.PrepareTextFile` before the capability does
+  any work for the call, and the file written by `capability.WriteTextFile`,
+  each answering `Unavailable` naming why it cannot.
 - **Inspections answer text.** Each plugin's inspection has a `String`,
   render's new for this. ui's inspection holds canvas's of the same frame, which
   holds render's, so one call answers one moment: a tool answers its own layer's
-  text followed by the layers it holds, each under a heading. The answer,
+  text followed by the layers it holds, each under a heading,
+  `# <plugin> inspection`, joined by `capability.JoinInspectionLayers`. The answer,
   `{tick, interpolatedTick, path, text}`, is `capability.InspectionResponse`,
   shared by the three.
 - **Pairing a moment:** a capture and an inspection show one moment when their

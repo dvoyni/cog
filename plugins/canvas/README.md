@@ -4,7 +4,8 @@
 that draws 2D: sprites, shapes, text and meshes, recorded as entries every
 frame and drawn through 2D materials. It imports [kernel](../../kernel),
 [metronome](../metronome), [platform](../platform), render,
-[libs/m](../../libs/m), [libs/meshfile](../../libs/meshfile) and go-text's
+[libs/m](../../libs/m), [libs/meshfile](../../libs/meshfile), mcp's
+[capability](../mcp/capability) contract and go-text's
 [typesetting](https://github.com/go-text/typesetting), and reaches no gfx.
 
 ## Features
@@ -76,7 +77,11 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
   of a target.
 - **`Image`**, **`MeshFile`**, **`Material`** and **`FontSet`** are
   pointer-free names an ECS component can hold.
-- **`Inspection`** is one frame in canvas's words. **`Report`** is a mistake
+- **`Inspection`** is one frame in canvas's words. **`InspectionRequest`** is
+  `canvas_inspection`'s, the read-only capability through which an agent
+  reads the next frame's inspection, canvas's text followed by render's, each
+  under a heading, inline or written to a `.txt` file it names, answered as
+  `capability.InspectionResponse`. **`Report`** is a mistake
   canvas finds at run time, logged once and carried past, its `ReportKind`
   naming it for tests.
 - **`atlas.Atlas`**, in the `atlas` subpackage, is one atlas of one format,
@@ -104,8 +109,8 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
   handlers around; `Targets`, written by canvas's own task after each frame's
   drawing; `FontLibrary`, written only through `ElevateFontLibrary` and by
   canvas's own tasks making the default set and reloading font files; a
-  private draw state, a private renderer and a private list of the open
-  windows.
+  private draw state, a private renderer, a private list of the open
+  windows and a private resource of `canvas_inspection`'s calls waiting.
 - **Resources it reads from other plugins:** render's, for read through
   `render.Frame` and `render.Inventory`; `platform.FS`, for read, as images,
   fonts and mesh files load; `platform.WindowManager`, for read, for a
@@ -117,12 +122,15 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
   inspection of a frame canvas was asked to inspect.
 - **Events it subscribes to:** `render.FrameEvent`, `render.RecoveredEvent`,
   `render.InspectedEvent`, `platform.WindowOpenedEvent` and
-  `platform.WindowClosedEvent`.
+  `platform.WindowClosedEvent`; and its own private events, among them the
+  one each `canvas_inspection` call publishes to arm, kept in no `Handlers`
+  field, as no plugin orders around them.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.ReadMountSocket`, twice, its built-in
   assets under the prefix `cog.canvas`, at the lowest priority: its include
   and its materials' shaders, then the font package's JetBrains Mono and its
-  licence.
+  licence; and mcp's `capability.Socket`, with `canvas_inspection`, by
+  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
 
 canvas is listed after render, platform and metronome, and a plugin that
 records into canvas is listed after canvas.

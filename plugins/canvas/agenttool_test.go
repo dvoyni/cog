@@ -1,0 +1,245 @@
+package canvas_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/canvas/canvastest"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/render/rendertest"
+)
+
+// spawnInspectionAgent spawns a canvastest harness with agent listed after
+// canvas and opens a window.
+func spawnInspectionAgent(t *testing.T, agent *inspectionAgent) *canvastest.Harness {
+	t.Helper()
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, agent)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+	return h
+}
+
+// makeWantedInspectionText answers the text canvas_inspection answers of
+// frame: canvas's layer, then render's, each under its heading.
+func makeWantedInspectionText(frame canvas.Inspection) string {
+	return capability.JoinInspectionLayers(
+		capability.InspectionLayer{Plugin: canvas.PluginName, Text: frame.String()},
+		capability.InspectionLayer{Plugin: render.PluginName, Text: frame.Render.String()},
+	)
+}
+
+func TestCanvasOffersInspectionReadOnlyDescribingBothLayersThePathTheWaitAndPairing(t *testing.T) {
+	mcp := &mcpSocketPlugin{}
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, mcp)
+
+	var inspection *capability.Socket
+	for _, entry := range mcp.socket.Entries() {
+		if entry.Plugin == canvas.PluginName && entry.Value.Name() == "inspection" {
+			inspection = &entry.Value
+		}
+	}
+	if inspection == nil {
+		t.Fatal("canvas bound no capability inspection")
+	}
+	if !inspection.ReadOnly() {
+		t.Error("inspection is not read-only")
+	}
+	if inspection.RequestType() != reflect.TypeFor[canvas.InspectionRequest]() || inspection.ResponseType() != reflect.TypeFor[capability.InspectionResponse]() {
+		t.Errorf("inspection takes %v and answers %v", inspection.RequestType(), inspection.ResponseType())
+	}
+	for _, said := range []string{
+		"then the renderer's account of the same frame, each under a heading",
+		"never steps or changes the game",
+		"A call while another waits shares its frame",
+		"within 2s",
+		"pass `path`, an absolute path ending in .txt",
+		"`interpolatedTick`s match",
+	} {
+		if !strings.Contains(inspection.Description(), said) {
+			t.Errorf("the description never says %q", said)
+		}
+	}
+}
+
+func TestInspectionAnswersCanvassTextThenRendersOfTheNextFrameAndItsBeatInline(t *testing.T) {
+	agent := newInspectionAgent()
+	h := spawnInspectionAgent(t, agent)
+	h.Step()
+
+	answers := agent.armCall(t, canvas.InspectionRequest{})
+	h.Record(func(list canvas.CommandList) {
+		list.DrawShape(canvas.Shape{Rect: m.Rect{Width: 8, Height: 8}, Tint: m.White})
+	})
+	h.Step()
+	answer := receiveAnswer(t, answers)
+
+	if answer.err != nil {
+		t.Fatalf("canvas_inspection answered %v", answer.err)
+	}
+	frames := h.Frames()
+	frame := frames[len(frames)-1]
+	if answer.response.Tick != frame.Beat.Tick || answer.response.InterpolatedTick != frame.Beat.InterpolatedTick {
+		t.Errorf("canvas_inspection answered beat %d, interpolated tick %d, want the frame after the call's, %d and %d",
+			answer.response.Tick, answer.response.InterpolatedTick, frame.Beat.Tick, frame.Beat.InterpolatedTick)
+	}
+	if want := makeWantedInspectionText(frame); answer.response.Text != want {
+		t.Errorf("canvas_inspection answered the text\n%s\nwant canvas's and render's of the frame, each under its heading,\n%s", answer.response.Text, want)
+	}
+	if !strings.Contains(answer.response.Text, ": fill") || !strings.Contains(answer.response.Text, `list 1 "canvas"`) {
+		t.Errorf("canvas_inspection's text\n%s\nwant canvas's layer drawing the shape's fill and render's holding canvas's command list", answer.response.Text)
+	}
+	if answer.response.Path != "" {
+		t.Errorf("canvas_inspection named no path asked, answered the path %q", answer.response.Path)
+	}
+}
+
+func TestInspectionWritesTheTextToThePathNamedCreatingItsDirectoriesAndOverwritingTheFile(t *testing.T) {
+	agent := newInspectionAgent()
+	h := spawnInspectionAgent(t, agent)
+	path := filepath.Join(t.TempDir(), "inspections", "frame.TXT")
+
+	for call := range 2 {
+		answers := agent.armCall(t, canvas.InspectionRequest{Path: path})
+		h.Step()
+		answer := receiveAnswer(t, answers)
+
+		if answer.err != nil {
+			t.Fatalf("call %d: canvas_inspection answered %v", call, answer.err)
+		}
+		frames := h.Frames()
+		frame := frames[len(frames)-1]
+		if answer.response.Path != path || answer.response.Text != "" || answer.response.Tick != frame.Beat.Tick {
+			t.Errorf("call %d: canvas_inspection answered the path %q, beat %d and %d bytes of text, want %q, %d and the text in the file alone",
+				call, answer.response.Path, answer.response.Tick, len(answer.response.Text), path, frame.Beat.Tick)
+		}
+		written, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("call %d: reading the file written: %v", call, err)
+		}
+		if want := makeWantedInspectionText(frame); string(written) != want {
+			t.Errorf("call %d: the file holds\n%s\nwant the inspection of beat %d\n%s", call, written, frame.Beat.Tick, want)
+		}
+	}
+}
+
+func TestTwoInspectionCallsAtOnceShareOneFrame(t *testing.T) {
+	agent := newInspectionAgent()
+	h := spawnInspectionAgent(t, agent)
+
+	first := agent.armCall(t, canvas.InspectionRequest{})
+	second := agent.armCall(t, canvas.InspectionRequest{Path: filepath.Join(t.TempDir(), "frame.txt")})
+	h.Step()
+	firstAnswer := receiveAnswer(t, first)
+	secondAnswer := receiveAnswer(t, second)
+
+	if firstAnswer.err != nil || secondAnswer.err != nil {
+		t.Fatalf("canvas_inspection answered %v and %v", firstAnswer.err, secondAnswer.err)
+	}
+	if firstAnswer.response.Tick != secondAnswer.response.Tick || firstAnswer.response.Tick != h.Frames()[0].Beat.Tick {
+		t.Errorf("two calls at once were answered beats %d and %d, want the one frame stepped, %d", firstAnswer.response.Tick, secondAnswer.response.Tick, h.Frames()[0].Beat.Tick)
+	}
+}
+
+func TestInspectionRefusesABadPathBeforeArming(t *testing.T) {
+	agent := newInspectionAgent()
+	spawnInspectionAgent(t, agent)
+	directory := t.TempDir()
+
+	for _, test := range []struct {
+		path, want string
+	}{
+		{"frame.txt", "is relative"},
+		{filepath.Join(directory, "frame.png"), "does not end in .txt"},
+	} {
+		_, err := agent.caller.Call[capability.InspectionResponse](agent.kernel, canvas.PluginName, "inspection", canvas.InspectionRequest{Path: test.path})
+		var unavailable capability.Unavailable
+		if !errors.As(err, &unavailable) || !strings.Contains(unavailable.Reason, test.want) {
+			t.Errorf("canvas_inspection given %q answered %v, want Unavailable saying it %s", test.path, err, test.want)
+		}
+	}
+	if len(agent.armJobs) != 0 {
+		t.Errorf("%d calls given a bad path were armed, want none", len(agent.armJobs))
+	}
+}
+
+func TestInspectionWithNoFrameWithinTwoSecondsAnswersUnavailableNamingTheLikelyCauses(t *testing.T) {
+	agent := newInspectionAgent()
+	h := spawnInspectionAgent(t, agent)
+
+	called := time.Now()
+	answer := receiveAnswer(t, agent.armCall(t, canvas.InspectionRequest{}))
+
+	var unavailable capability.Unavailable
+	if !errors.As(answer.err, &unavailable) || !strings.Contains(unavailable.Reason, "within 2s") || !strings.Contains(unavailable.Reason, "minimised") {
+		t.Errorf("canvas_inspection with no frame drawn answered %v, want Unavailable naming the likely causes", answer.err)
+	}
+	if waited := time.Since(called); waited < 2*time.Second {
+		t.Errorf("canvas_inspection gave up after %v, want 2s", waited)
+	}
+
+	// The call that gave up holds back no other.
+	answers := agent.armCall(t, canvas.InspectionRequest{})
+	h.Step()
+	if answer := receiveAnswer(t, answers); answer.err != nil {
+		t.Errorf("a call after one gave up answered %v", answer.err)
+	}
+}
+
+func TestInspectionCallsArmedWhileFramesDrawAreEachAnsweredByAFrameDrawnSince(t *testing.T) {
+	// A task starts a call of canvas_inspection while canvas draws each of
+	// the first frames, as the drawing job writes its frame down for the
+	// harness's request: each call is answered by the frame it started in,
+	// or a later one, never one written down before.
+	const callCount = 4
+	agent := newInspectionAgent()
+	startedAnswers := make(chan startedInspectionAnswer, callCount)
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, agent, &concurrentUser{
+		records: []recordFunc{func(list canvas.CommandList, _ canvas.Assets, _ int) { list.DrawShape(canvas.Shape{}) }},
+		whileDrawing: []func(canvas.Assets, int){func(_ canvas.Assets, frame int) {
+			if frame >= callCount {
+				return
+			}
+			go func() {
+				response, err := agent.caller.Call[capability.InspectionResponse](agent.kernel, canvas.PluginName, "inspection", canvas.InspectionRequest{})
+				startedAnswers <- startedInspectionAnswer{frame: frame, answer: inspectionAnswer{response: response, err: err}}
+			}()
+		}},
+	})
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	for range callCount + 2 {
+		h.Step()
+	}
+
+	frames := h.Frames()
+	for range callCount {
+		var started startedInspectionAnswer
+		select {
+		case started = <-startedAnswers:
+		case <-time.After(rendertest.Timeout):
+			t.Fatal("canvas_inspection never answered")
+		}
+		answer := started.answer
+		if want := frames[started.frame].Beat.Tick; answer.err != nil || answer.response.Tick < want || !strings.HasPrefix(answer.response.Text, "# canvas inspection\n") {
+			t.Errorf("a call armed while frame %d drew answered beat %d, %v, and the text\n%s\nwant that frame's beat, %d, or a later one, and its text", started.frame, answer.response.Tick, answer.err, answer.response.Text, want)
+		}
+	}
+}
+
+// startedInspectionAnswer is what a call of canvas_inspection answered, with
+// the index of the frame it was started in.
+type startedInspectionAnswer struct {
+	frame  int
+	answer inspectionAnswer
+}

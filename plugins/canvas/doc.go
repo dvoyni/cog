@@ -310,7 +310,12 @@
 // was seen through, its batches and their entries, and what it culled; the
 // frame's first uses and reports; how long canvas took to sort and draw it;
 // with render's own inspection of the frame beside it. Its String writes it
-// as text for an agent to log. Every other frame pays one check:
+// as text for an agent to log. Every other frame pays one check. An agent
+// reads the next frame's inspection, canvas's text followed by render's,
+// through canvas_inspection, a read-only capability canvas binds to mcp's
+// socket when a plugin declares it, taking an InspectionRequest and
+// answering a capability.InspectionResponse. A tool of the game's own reads
+// it so:
 //
 //	func inspect(k *kernel.Kernel, event canvas.InspectedEvent, assets canvas.Assets) kernel.NoResult {
 //		inspection, err := assets.ReadInspection(event)

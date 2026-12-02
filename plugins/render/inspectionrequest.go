@@ -3,9 +3,6 @@ package render
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
@@ -45,25 +42,16 @@ type InspectionRequest struct {
 	Path string `json:"path,omitempty" jsonschema:"an absolute path ending in .txt to write the text to, for a busy frame; omit it to get the text inline"`
 }
 
-// inspect is render_inspection's body: it checks the request's path, creating
-// its directories, arms a call for the next frame's inspection by publishing
-// inspectionCallEvent, and waits for it at most inspectionWaitLimit, writing
-// the text to the path when there is one. A path that is not absolute or does
-// not end in .txt, and a directory that cannot be created, answer
-// capability.Unavailable naming why before arming, as mcp_architecture's do;
-// so does a file that cannot be written.
+// inspect is render_inspection's body: it prepares the request's path with
+// capability.PrepareTextFile, arms a call for the next frame's inspection by
+// publishing inspectionCallEvent, and waits for it at most
+// inspectionWaitLimit, writing the text to the path when there is one. A path
+// PrepareTextFile refuses answers capability.Unavailable naming why before
+// arming, as mcp_architecture's does; so does a file that cannot be written.
 func inspect(ctx context.Context, k *kernel.Kernel, request InspectionRequest) (capability.InspectionResponse, error) {
 	if request.Path != "" {
-		if !filepath.IsAbs(request.Path) {
-			return capability.InspectionResponse{}, capability.Unavailable{Reason: fmt.Sprintf(
-				"the path %s is relative: pass an absolute one, since a relative path resolves against the game's working directory rather than yours", request.Path)}
-		}
-		if !strings.EqualFold(filepath.Ext(request.Path), ".txt") {
-			return capability.InspectionResponse{}, capability.Unavailable{Reason: fmt.Sprintf(
-				"the path %s does not end in .txt, and the inspection is text", request.Path)}
-		}
-		if err := os.MkdirAll(filepath.Dir(request.Path), 0o755); err != nil {
-			return capability.InspectionResponse{}, capability.Unavailable{Reason: fmt.Sprintf("cannot create the directory of %s: %v", request.Path, err)}
+		if err := capability.PrepareTextFile(request.Path); err != nil {
+			return capability.InspectionResponse{}, err
 		}
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, inspectionWaitLimit, capability.Unavailable{Reason: fmt.Sprintf(
@@ -75,8 +63,8 @@ func inspect(ctx context.Context, k *kernel.Kernel, request InspectionRequest) (
 	if err != nil || request.Path == "" {
 		return response, err
 	}
-	if err := os.WriteFile(request.Path, []byte(response.Text), 0o644); err != nil {
-		return capability.InspectionResponse{}, capability.Unavailable{Reason: fmt.Sprintf("cannot write %s: %v", request.Path, err)}
+	if err := capability.WriteTextFile(request.Path, response.Text); err != nil {
+		return capability.InspectionResponse{}, err
 	}
 	response.Path = request.Path
 	response.Text = ""

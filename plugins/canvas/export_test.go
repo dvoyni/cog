@@ -19,3 +19,7 @@ func CountGlyphs(fonts FontLibrary) int {
 	defer library.glyphs.mutex.Unlock()
 	return len(library.glyphs.fields)
 }
+
+// InspectionCallEvent is the private event arming a call of
+// canvas_inspection, for canvas's tests to see each call armed.
+type InspectionCallEvent = inspectionCallEvent

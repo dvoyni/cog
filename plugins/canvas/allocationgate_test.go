@@ -1,11 +1,13 @@
 package canvas_test
 
 import (
+	"fmt"
 	"image/color"
 	"maps"
 	"testing"
 	"testing/fstest"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
@@ -56,7 +58,14 @@ const gateMeasuredFrameCount = 10
 // window of gateWindowSize.
 func spawnGateHarness(t testing.TB, h *canvastest.Harness, records ...recordFunc) {
 	t.Helper()
-	h.Spawn(nil, nil, &fileMounter{files: makeGateFiles(t)}, &concurrentUser{records: records})
+	spawnGateHarnessListing(t, h, nil, records...)
+}
+
+// spawnGateHarnessListing spawns h as spawnGateHarness does, with plugins
+// listed after the concurrentUser.
+func spawnGateHarnessListing(t testing.TB, h *canvastest.Harness, plugins []kernel.Plugin, records ...recordFunc) {
+	t.Helper()
+	h.Spawn(nil, nil, append([]kernel.Plugin{&fileMounter{files: makeGateFiles(t)}, &concurrentUser{records: records}}, plugins...)...)
 	h.OpenWindow(gateWindowSize)
 }
 
@@ -176,14 +185,23 @@ func TestASteadyFrameOfACameraThatDrawsTheLayersOthersLeaveItAllocatesNothingOnc
 	}
 }
 
+// TestASteadyFrameAllocatesNothingOnceWarm measures each scenario again with
+// mcp listed, an inspectionAgent declaring its socket, so canvas binds
+// canvas_inspection, and nothing called.
 func TestASteadyFrameAllocatesNothingOnceWarm(t *testing.T) {
 	for _, scenario := range makeGateScenarios() {
-		t.Run(scenario.String(), func(t *testing.T) {
-			h := canvastest.NewHarness(t)
-			h.RecordNothing()
-			spawnGateHarness(t, h, makeGateRecords(scenario)...)
-			expectNoWarmAllocations(t, h)
-		})
+		for _, mcpListed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%v/mcp=%t", scenario, mcpListed), func(t *testing.T) {
+				var plugins []kernel.Plugin
+				if mcpListed {
+					plugins = []kernel.Plugin{newInspectionAgent()}
+				}
+				h := canvastest.NewHarness(t)
+				h.RecordNothing()
+				spawnGateHarnessListing(t, h, plugins, makeGateRecords(scenario)...)
+				expectNoWarmAllocations(t, h)
+			})
+		}
 	}
 }
 

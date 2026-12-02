@@ -2,10 +2,6 @@ package mcp
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/mcp/capability"
@@ -56,26 +52,18 @@ type architectureResponse struct {
 // answerArchitecture is the body of mcp_architecture: it answers the text of
 // k's description, which is fixed from Start on, so it takes no lock and
 // waits for nothing, or writes it to request.Path, creating its directories
-// and overwriting the file, and answers the path alone. A path that is not
-// absolute or does not end in .txt, and a file that cannot be written, answer
-// capability.Unavailable naming why.
+// and overwriting the file, and answers the path alone. A path that
+// capability.PrepareTextFile refuses, and a file that cannot be written,
+// answer capability.Unavailable naming why.
 func answerArchitecture(_ context.Context, k *kernel.Kernel, request architectureRequest) (architectureResponse, error) {
 	if request.Path == "" {
 		return architectureResponse{Text: k.Describe().String()}, nil
 	}
-	if !filepath.IsAbs(request.Path) {
-		return architectureResponse{}, capability.Unavailable{Reason: fmt.Sprintf(
-			"the path %s is relative: pass an absolute one, since a relative path resolves against the game's working directory rather than yours", request.Path)}
+	if err := capability.PrepareTextFile(request.Path); err != nil {
+		return architectureResponse{}, err
 	}
-	if !strings.EqualFold(filepath.Ext(request.Path), ".txt") {
-		return architectureResponse{}, capability.Unavailable{Reason: fmt.Sprintf(
-			"the path %s does not end in .txt, and the description is text", request.Path)}
-	}
-	if err := os.MkdirAll(filepath.Dir(request.Path), 0o755); err != nil {
-		return architectureResponse{}, capability.Unavailable{Reason: fmt.Sprintf("cannot create the directory of %s: %v", request.Path, err)}
-	}
-	if err := os.WriteFile(request.Path, []byte(k.Describe().String()), 0o644); err != nil {
-		return architectureResponse{}, capability.Unavailable{Reason: fmt.Sprintf("cannot write %s: %v", request.Path, err)}
+	if err := capability.WriteTextFile(request.Path, k.Describe().String()); err != nil {
+		return architectureResponse{}, err
 	}
 	return architectureResponse{Path: request.Path}, nil
 }
