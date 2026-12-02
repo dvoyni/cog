@@ -144,8 +144,11 @@ type BackendDevice interface {
 	// surface textures cannot be stores an offscreen texture of the
 	// surface's format, and draws it onto the surface at the present.
 	AcquireFramebuffer(window platform.Window, texture Texture, view TextureView, captured bool) (status AcquireStatus, err error)
-	// Present presents window's acquired framebuffer.
-	Present(window platform.Window) error
+	// Present presents window's acquired framebuffer, which is the
+	// backend's no more whatever it answers: Presented, or Outdated or Lost
+	// when its surface no longer matches the window or is gone, an error for
+	// any other failure.
+	Present(window platform.Window) (status PresentStatus, err error)
 
 	WaitIdle() error
 	// Release releases the device with every object it still holds, since

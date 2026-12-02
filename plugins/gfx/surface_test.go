@@ -394,63 +394,100 @@ func TestASuboptimalFramebufferIsDrawnAndItsSurfaceConfiguredAgain(t *testing.T)
 	}
 }
 
-func TestAnOutdatedFramebufferIsNotDrawnAndItsSurfaceConfiguredAgain(t *testing.T) {
-	h := newHarness(t)
-	h.mustSpawn(nil)
-	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
-	h.advance(time.Millisecond)
-	before := len(surfaceCalls(h.instance.Recording().Calls))
+func TestAnOutdatedSurfaceOrAFailedPresentDrawsNothingMoreAndIsConfiguredBeforeTheNextAcquire(t *testing.T) {
+	failure := errors.New("present failed")
+	for _, test := range []struct {
+		name string
+		kind recording.CallKind
+		// answer is what the call of kind answers once.
+		answer recording.Answer
+		// failedCalls are the surface calls of the frame that answer ends.
+		failedCalls []recording.CallKind
+		// logged is the error logged once, none when nil.
+		logged error
+	}{
+		{"outdated at the acquire", recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusOutdated)}, []recording.CallKind{recording.CallKindAcquireFramebuffer}, nil},
+		{"outdated at the present", recording.CallKindPresent, recording.Answer{Status: uint8(gfx.PresentStatusOutdated)}, []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindPresent}, nil},
+		{"a present that fails", recording.CallKindPresent, recording.Answer{Error: failure}, []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindPresent}, failure},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawn(nil)
+			h.openWindow()
+			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.advance(time.Millisecond)
+			before := len(surfaceCalls(h.instance.Recording().Calls))
 
-	h.instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusOutdated)})
-	h.advance(time.Millisecond)
-	h.advance(time.Millisecond)
+			h.instance.AnswerNext(test.kind, test.answer)
+			h.advance(time.Millisecond)
+			h.advance(time.Millisecond)
 
-	if got := kinds(surfaceCalls(h.instance.Recording().Calls)[before:]); !slices.Equal(got, []recording.CallKind{
-		recording.CallKindAcquireFramebuffer,
-		recording.CallKindSurfaceCapabilities, recording.CallKindConfigureSurface,
-		recording.CallKindAcquireFramebuffer, recording.CallKindPresent,
-	}) {
-		t.Errorf("surface calls after an outdated acquire = %v, want nothing presented, then a configure before the next acquire", got)
-	}
-	if logged := h.takeLogged(); len(logged) != 0 {
-		t.Errorf("logged %v, want nothing", logged)
+			want := slices.Concat(test.failedCalls, []recording.CallKind{
+				recording.CallKindSurfaceCapabilities, recording.CallKindConfigureSurface,
+				recording.CallKindAcquireFramebuffer, recording.CallKindPresent,
+			})
+			if got := kinds(surfaceCalls(h.instance.Recording().Calls)[before:]); !slices.Equal(got, want) {
+				t.Errorf("surface calls = %v, want %v: nothing more drawn, then a configure before the next acquire", got, want)
+			}
+			logged := h.takeLogged()
+			if test.logged == nil && len(logged) != 0 {
+				t.Errorf("logged %v, want nothing", logged)
+			}
+			if test.logged != nil && (len(logged) != 1 || !errors.Is(logged[0], test.logged)) {
+				t.Errorf("logged %v, want %v once", logged, test.logged)
+			}
+		})
 	}
 }
 
 func TestALostSurfaceIsRecreatedFromItsNativeHandleAndConfiguredAgain(t *testing.T) {
-	h := newHarness(t)
-	h.mustSpawn(nil)
-	window := h.openWindow()
-	var native platform.NativeHandle
-	h.editWindows(func(manager *platform.WindowManager) { native = manager.Native(window) })
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
-	h.advance(time.Millisecond)
-	before := len(surfaceLifeCalls(h.instance.Recording().Calls))
+	for _, test := range []struct {
+		name string
+		kind recording.CallKind
+		// status is what the call of kind answers once: the surface lost.
+		status uint8
+		// failedCalls are the surface calls of the frame that status ends.
+		failedCalls []recording.CallKind
+	}{
+		{"at the acquire", recording.CallKindAcquireFramebuffer, uint8(gfx.AcquireStatusLost), []recording.CallKind{recording.CallKindAcquireFramebuffer}},
+		{"at the present", recording.CallKindPresent, uint8(gfx.PresentStatusLost), []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindPresent}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawn(nil)
+			window := h.openWindow()
+			var native platform.NativeHandle
+			h.editWindows(func(manager *platform.WindowManager) { native = manager.Native(window) })
+			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.advance(time.Millisecond)
+			before := len(surfaceLifeCalls(h.instance.Recording().Calls))
 
-	h.instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusLost)})
-	h.advance(time.Millisecond)
-	h.advance(time.Millisecond)
+			h.instance.AnswerNext(test.kind, recording.Answer{Status: test.status})
+			h.advance(time.Millisecond)
+			h.advance(time.Millisecond)
 
-	calls := surfaceLifeCalls(h.instance.Recording().Calls)[before:]
-	if got := kinds(calls); !slices.Equal(got, []recording.CallKind{
-		recording.CallKindAcquireFramebuffer,
-		recording.CallKindReleaseSurface, recording.CallKindCreateSurface,
-		recording.CallKindSurfaceCapabilities, recording.CallKindConfigureSurface,
-		recording.CallKindAcquireFramebuffer, recording.CallKindPresent,
-	}) {
-		t.Fatalf("surface calls after a lost acquire = %v, want nothing presented, then the surface recreated and configured before the next acquire", got)
-	}
-	if created := calls[2].Arguments; created != (recording.CreateSurfaceArguments{Window: window, Native: native}) {
-		t.Errorf("recreated %+v, want %v from %+v", created, window, native)
-	}
-	for _, call := range calls {
-		if call.Error != nil {
-			t.Errorf("%v answered %v", call.Kind, call.Error)
-		}
-	}
-	if logged := h.takeLogged(); len(logged) != 0 {
-		t.Errorf("logged %v, want nothing", logged)
+			calls := surfaceLifeCalls(h.instance.Recording().Calls)[before:]
+			want := slices.Concat(test.failedCalls, []recording.CallKind{
+				recording.CallKindReleaseSurface, recording.CallKindCreateSurface,
+				recording.CallKindSurfaceCapabilities, recording.CallKindConfigureSurface,
+				recording.CallKindAcquireFramebuffer, recording.CallKindPresent,
+			})
+			if got := kinds(calls); !slices.Equal(got, want) {
+				t.Fatalf("surface calls = %v, want %v: nothing more drawn, then the surface recreated and configured before the next acquire", got, want)
+			}
+			created := calls[slices.IndexFunc(calls, func(call recording.Call) bool { return call.Kind == recording.CallKindCreateSurface })]
+			if created.Arguments != (recording.CreateSurfaceArguments{Window: window, Native: native}) {
+				t.Errorf("recreated %+v, want %v from %+v", created.Arguments, window, native)
+			}
+			for _, call := range calls {
+				if call.Error != nil {
+					t.Errorf("%v answered %v", call.Kind, call.Error)
+				}
+			}
+			if logged := h.takeLogged(); len(logged) != 0 {
+				t.Errorf("logged %v, want nothing", logged)
+			}
+		})
 	}
 }
 

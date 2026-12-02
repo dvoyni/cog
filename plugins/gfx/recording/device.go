@@ -566,20 +566,26 @@ func (d *device) AcquireFramebuffer(window platform.Window, texture gfx.Texture,
 	return gfx.AcquireStatus(answer.Status), answer.Error
 }
 
-// Present records the present and drops window's framebuffer; an error when
-// window has none acquired.
-func (d *device) Present(window platform.Window) error {
-	return d.instance.record(CallKindPresent, window, func() error {
-		windowSurface, exists := d.instance.surfaces[window]
-		if !exists || windowSurface.framebuffer == (gfx.TextureView{}) {
+// Present records the present and answers the status AnswerNext queued,
+// Presented when none is, and drops window's framebuffer whatever it
+// answers, an error queued included, as a real present gives the surface's
+// texture up even when it fails; an error when window has none acquired.
+func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
+	answer := d.instance.record(CallKindPresent, window, func() error {
+		if windowSurface, exists := d.instance.surfaces[window]; !exists || windowSurface.framebuffer == (gfx.TextureView{}) {
 			return fmt.Errorf("recording: presenting %v, which holds no framebuffer", window)
 		}
+		return nil
+	})
+	d.instance.mutex.Lock()
+	defer d.instance.mutex.Unlock()
+	if windowSurface, exists := d.instance.surfaces[window]; exists {
 		windowSurface.framebufferTexture = gfx.Texture{}
 		windowSurface.framebuffer = gfx.TextureView{}
 		windowSurface.captured = false
 		d.instance.surfaces[window] = windowSurface
-		return nil
-	}).Error
+	}
+	return gfx.PresentStatus(answer.Status), answer.Error
 }
 
 // WaitIdle records the wait, and answers what AnswerNext queued for it.

@@ -262,7 +262,12 @@ what `HostLoop` or the OS requires:
   pumps. gogpu offers no surface texture, so the texture's index stays
   empty. Nothing to draw to is gfx's `Timeout`, an outdated or lost surface
   its `Outdated` or `Lost`, and an error is answered, not logged.
-- **`Present`** is `HostLoop.EndFrame`, its error answered.
+- **`Present`** is `HostLoop.EndFrame`. Its outdated surface, which
+  `EndFrame` has already reconfigured for the frame it dropped, is gfx's
+  `Outdated`, and its lost surface gfx's `Lost`, so gfx configures the
+  surface again from its own configuration and the window's size before the
+  next acquire, rather than keep one gogpu has replaced; a device lost is
+  gfx's `ErrDeviceLost`, and any other error is answered, not logged.
 - **A captured frame is drawn offscreen.** When gfx's acquire says the window
   is captured that frame, the plugin still begins it and keeps the surface's
   view, but hands gfx an offscreen texture of the surface's format and size

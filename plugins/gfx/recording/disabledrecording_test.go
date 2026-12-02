@@ -25,7 +25,8 @@ func TestWithRecordingDisabledNothingIsKeptAndCallsAnswerAsBefore(t *testing.T) 
 	mustSucceed(t, err)
 	index, err := device.Submit(commandBuffer)
 	mustSucceed(t, err)
-	mustSucceed(t, device.Present(frame.window))
+	_, err = device.Present(frame.window)
+	mustSucceed(t, err)
 
 	if status != gfx.AcquireStatusSuboptimal {
 		t.Errorf("the acquire answered %v, want the status queued", status)
@@ -125,7 +126,8 @@ func (frame *frameRecorder) record() error {
 	frame.commandBuffers[0] = commandBuffer
 	_, submitErr := device.Submit(frame.commandBuffers...)
 	device.ReleaseBindGroup(frame.group)
-	return cmp.Or(submitErr, device.Present(frame.window))
+	_, presentErr := device.Present(frame.window)
+	return cmp.Or(submitErr, presentErr)
 }
 
 // requestDeviceRecordingNothing answers a recording instance with its

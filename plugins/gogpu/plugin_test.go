@@ -2161,6 +2161,29 @@ func TestADeviceLossIsGfxsAndAnotherErrorIsAnsweredAsItIs(t *testing.T) {
 	}
 }
 
+func TestAnOutdatedOrLostSurfaceAtPresentIsAStatusAndAnotherErrorIsAnswered(t *testing.T) {
+	loss := fmt.Errorf("wgpu: present failed: %w", wgpu.ErrDeviceLost)
+	other := errors.New("gogpu: not a surface's")
+	for _, test := range []struct {
+		err    error
+		status gfx.PresentStatus
+	}{
+		{nil, gfx.PresentStatusPresented},
+		{fmt.Errorf("gogpu: presenting: %w", wgpu.ErrSurfaceOutdated), gfx.PresentStatusOutdated},
+		{fmt.Errorf("gogpu: presenting: %w", wgpu.ErrSurfaceLost), gfx.PresentStatusLost},
+	} {
+		if status, err := gogpu.MapPresentError(test.err); status != test.status || err != nil {
+			t.Errorf("%v is answered as %v and %v, want %v and no error", test.err, status, err, test.status)
+		}
+	}
+	if _, err := gogpu.MapPresentError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
+		t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+	}
+	if _, err := gogpu.MapPresentError(other); err != other {
+		t.Errorf("%v is answered as %v, not as it is", other, err)
+	}
+}
+
 // triangleWGSL draws an orange triangle over a black window, from its vertex
 // indices alone.
 const triangleWGSL = `

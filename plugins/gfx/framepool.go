@@ -327,13 +327,16 @@ func (pool *framePool) forgetSubmissions() {
 	pool.submissions = pool.submissions[:0]
 }
 
-// markLost marks window's surface lost, to be recreated before it is
-// configured again.
+// markLost marks window's surface lost and for configuring, so the
+// configure before the next acquire recreates it first.
 func (pool *framePool) markLost(window platform.Window) {
 	pool.mutex.Lock()
 	defer pool.mutex.Unlock()
 	if !slices.Contains(pool.lostWindows, window) {
 		pool.lostWindows = append(pool.lostWindows, window)
+	}
+	if !slices.Contains(pool.unconfiguredWindows, window) {
+		pool.unconfiguredWindows = append(pool.unconfiguredWindows, window)
 	}
 }
 
@@ -434,7 +437,6 @@ func acquireFramebuffers(k *kernel.Kernel, frame Frame, manager kernel.Read[*pla
 			d.frames.markUnconfigured(window)
 		case status == AcquireStatusLost:
 			d.frames.markLost(window)
-			d.frames.markUnconfigured(window)
 		}
 		if err != nil || (status != AcquireStatusAcquired && status != AcquireStatusSuboptimal) {
 			_ = d.textureViews.retire(view)
@@ -504,14 +506,25 @@ func flushFrame(k *kernel.Kernel, frame Frame, deviceHandle kernel.Read[Device])
 }
 
 // presentFramebuffers presents each framebuffer frame acquired, under the
-// read lock, makes its view and texture stale, and releases the frame. A
-// present that fails goes to LogErr. A lost device presents nothing.
+// read lock, makes its view and texture stale, and releases the frame; and
+// handles the status the backend answers alike on every backend, as
+// acquireFramebuffers does: Outdated marks the surface for configuring, and
+// Lost marks it lost and for configuring, so the configure before the next
+// acquire recreates it first. An error goes to LogErr and marks the surface.
+// A lost device presents nothing.
 func presentFramebuffers(k *kernel.Kernel, frame Frame, deviceHandle kernel.Read[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)
 	for _, acquired := range d.frames.framebuffers(frame) {
 		if !d.lost.Load() {
-			if err := d.backend.Present(acquired.window); err != nil {
+			status, err := d.backend.Present(acquired.window)
+			switch {
+			case err != nil:
 				d.logErr(fmt.Errorf("gfx: presenting %v: %w", acquired.window, err))
+				d.frames.markUnconfigured(acquired.window)
+			case status == PresentStatusOutdated:
+				d.frames.markUnconfigured(acquired.window)
+			case status == PresentStatusLost:
+				d.frames.markLost(acquired.window)
 			}
 		}
 		_ = d.textureViews.retire(acquired.view)

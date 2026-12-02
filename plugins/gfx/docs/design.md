@@ -401,7 +401,8 @@ device's release and the recovery among them, for a backend to pin.
   public surface handle.
 - **Configured in the frame chain, between frames.** A surface is marked for
   configuring when it is new, resized (`ResizeSurface` on `ResizeEvent` only
-  marks it), reported suboptimal, outdated or lost, or the request changes.
+  marks it), reported suboptimal, outdated or lost at an acquire, outdated or
+  lost at a present, or the request changes.
   `Draw` schedules the configure under the write lock, after the last
   present and before the acquire. A window that is hidden, as its entry
   requests, or has a zero framebuffer is neither configured nor acquired; it
@@ -427,6 +428,14 @@ device's release and the recovery among them, for a backend to pin.
   handle and marks, its configure recreating it first; `Timeout` skips the
   window, with no reconfigure. Any other error goes to `LogErr`, draws
   nothing in that window and marks.
+- **Present results** reach gfx as a `PresentStatus` the backend maps from
+  its errors, handled as the acquire's: the framebuffer is the backend's no
+  more whatever it answers; `Outdated` marks the surface, the frame dropped;
+  `Lost` marks it lost and for configuring, so the configure between this
+  present and the next acquire recreates it first. Any other error goes to
+  `LogErr` and marks. Neither status is logged: an outdated or lost surface
+  comes of a resize, a minimize or a DPI change, and the game keeps running
+  ([gfx: an outdated or lost surface at present panics instead of being configured again](https://github.com/dvoyni/cog/issues/1128)).
 
 ## Readback and capture
 

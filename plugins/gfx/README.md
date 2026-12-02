@@ -23,7 +23,8 @@ acquire and again once resized or `RequestSurface` changes the request, skipped 
 released after the last present when it closes, and each render beat
 acquires every window's framebuffer, handling each acquire status as
 the design says, publishes `DrawEvent`, submits the
-frame's encoders in submit order and presents, writes reach the
+frame's encoders in submit order and presents, handling each present status
+as the acquire's, writes reach the
 backend, and buffers map asynchronously, `BufferMappedEvent` published
 from the poll that finds a map resolved or failed, the failure's error
 logged, and the device's release unmaps and releases the buffers of the

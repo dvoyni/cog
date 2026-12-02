@@ -96,6 +96,23 @@ const (
 	AcquireStatusTimeout
 )
 
+// PresentStatus is what presenting a window's framebuffer answered, mapped by
+// the backend from its own errors so gfx handles every backend alike. The
+// framebuffer is the backend's no more, whatever the status.
+type PresentStatus uint8
+
+const (
+	// PresentStatusPresented is the framebuffer presented.
+	PresentStatusPresented PresentStatus = iota
+	// PresentStatusOutdated is the frame dropped: the surface is configured
+	// again before the next acquire.
+	PresentStatusOutdated
+	// PresentStatusLost is the frame dropped: the surface is recreated from
+	// the window's native handle and configured again before the next
+	// acquire.
+	PresentStatusLost
+)
+
 // createSurface creates window's surface from its native handle, under the
 // write lock, and marks it for configuring; a failure goes to LogErr, and
 // window stays without a surface.

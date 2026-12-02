@@ -686,24 +686,29 @@ func (d *device) AcquireFramebuffer(window platform.Window, texture gfx.Texture,
 }
 
 // Present ends window's frame through the HostLoop, on the main thread,
-// which submits gogpu's own work and presents, and answers its error, a
-// device lost as gfx's ErrDeviceLost. A captured frame's offscreen texture is
-// drawn onto the surface first, then released, and the frame still ends when
-// that draw fails. The views and texture stored at the acquire are dropped.
-func (d *device) Present(window platform.Window) error {
+// which submits gogpu's own work and presents, and answers what it answers
+// as mapPresentError maps it. A captured frame's offscreen texture is drawn
+// onto the surface first, then released, and the frame still ends when that
+// draw fails, the draw's error answered with the present's. The views and
+// texture stored at the acquire are dropped.
+func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 	frame, ok := d.frames[window]
 	if !ok {
-		return fmt.Errorf("gogpu: presenting %v, whose frame was not acquired", window)
+		return 0, fmt.Errorf("gogpu: presenting %v, whose frame was not acquired", window)
 	}
 	delete(d.frames, window)
 	d.textureViews.At(frame.view.Index()).Store(nil)
 	if frame.offscreen == nil {
-		return markDeviceLoss(d.loop.EndFrame(frame.context))
+		return mapPresentError(d.loop.EndFrame(frame.context))
 	}
 	d.textures.At(frame.texture.Index()).Store(nil)
 	err := d.drawOffscreenTexture(frame.offscreen, frame.surfaceView)
 	frame.offscreen.destroy()
-	return markDeviceLoss(errors.Join(err, d.loop.EndFrame(frame.context)))
+	presentErr := d.loop.EndFrame(frame.context)
+	if err != nil {
+		return 0, markDeviceLoss(errors.Join(err, presentErr))
+	}
+	return mapPresentError(presentErr)
 }
 
 func (*device) WaitIdle() error { return unbuilt("WaitIdle") }
@@ -717,7 +722,7 @@ func (*device) WaitIdle() error { return unbuilt("WaitIdle") }
 // adapter's next RequestDevice makes.
 func (d *device) Release() {
 	for window := range d.frames {
-		_ = d.Present(window)
+		_, _ = d.Present(window)
 	}
 	releaseEvery(&d.bindGroups)
 	releaseEvery(&d.renderPipelines)
@@ -826,6 +831,23 @@ func blendComponent(component gfx.BlendComponent) gputypes.BlendComponent {
 
 // unbuilt answers the error of a backend method not built yet, naming it.
 func unbuilt(method string) error { return fmt.Errorf("gogpu: %s is not built yet", method) }
+
+// mapPresentError answers the HostLoop's EndFrame's err as gfx's present
+// status: none is PresentStatusPresented, wgpu's outdated surface, which
+// EndFrame has reconfigured for the frame dropped, PresentStatusOutdated, and
+// its lost surface PresentStatusLost, so gfx configures each again from its
+// own configuration; any other err is answered as markDeviceLoss answers it.
+func mapPresentError(err error) (gfx.PresentStatus, error) {
+	switch {
+	case err == nil:
+		return gfx.PresentStatusPresented, nil
+	case errors.Is(err, wgpu.ErrSurfaceOutdated):
+		return gfx.PresentStatusOutdated, nil
+	case errors.Is(err, wgpu.ErrSurfaceLost):
+		return gfx.PresentStatusLost, nil
+	}
+	return 0, markDeviceLoss(err)
+}
 
 // markDeviceLoss answers err as gfx's ErrDeviceLost, wrapping it, when it is
 // a device loss: wgpu's typed one, which Vulkan answers, or DX12's removed

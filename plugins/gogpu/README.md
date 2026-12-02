@@ -12,7 +12,8 @@ and labels in the current layout, the layout's changes, typed text, the
 pointer's moves, enter and leave and buttons, and scroll are reported,
 a locked cursor's motion as its delta, each window's cursor shape, mode and
 position are set, each beat acquires and presents every shown
-window's framebuffer,
+window's framebuffer, a surface outdated or lost at either answering gfx's
+status,
 encoders record render passes that clear, finish and submit, buffers are
 created, written and mapped, textures are created and written,
 with views and samplers, shader modules, bind group layouts, bind groups and

@@ -242,7 +242,8 @@ func TestAnAcquiredFramebufferIsARenderAttachmentUntilItsPresent(t *testing.T) {
 	if _, err := acquired.Finish(); err != nil {
 		t.Fatalf("a pass on the acquired framebuffer answered %v at Finish", err)
 	}
-	mustSucceed(t, device.Present(window))
+	_, err := device.Present(window)
+	mustSucceed(t, err)
 	presented := createEncoder(t, device)
 	presented.BeginRenderPass(gfx.RenderPassDescriptor{ColorAttachments: attachments}).End()
 	if _, err := presented.Finish(); err == nil {
@@ -305,7 +306,8 @@ func TestAnAcquiredFramebufferIsACopySourceWhenItsAcquireIsCapturedUntilItsPrese
 			if _, err := acquired.Finish(); (err == nil) != test.captured {
 				t.Fatalf("a copy out of the acquired framebuffer answered %v at Finish, want an error only when not captured", err)
 			}
-			mustSucceed(t, device.Present(window))
+			_, err := device.Present(window)
+			mustSucceed(t, err)
 			presented := createEncoder(t, device)
 			presented.CopyTextureToBuffer(framebuffer, buffer, regions)
 			if _, err := presented.Finish(); err == nil {

@@ -1,6 +1,7 @@
 package gogpu
 
 import (
+	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/gogpu/gpucontext"
 )
@@ -61,3 +62,7 @@ func ReportFocus(p *Plugin, window platform.Window, focused bool) {
 // MarkDeviceLoss answers err as the device's acquire, present and submit
 // answer it.
 func MarkDeviceLoss(err error) error { return markDeviceLoss(err) }
+
+// MapPresentError answers err as the device's present maps the HostLoop's
+// EndFrame's.
+func MapPresentError(err error) (gfx.PresentStatus, error) { return mapPresentError(err) }

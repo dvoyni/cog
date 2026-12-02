@@ -181,11 +181,11 @@ var SurfaceCapabilities = gfx.SurfaceCapabilities{
 	AlphaModes: []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeOpaque},
 }
 
-// Answer is what AnswerNext makes a call answer: Status for an acquire,
-// Capabilities for a surface's capabilities, zero for SurfaceCapabilities,
-// BindGroupLayouts for a pipeline's reflection, VertexInputs for a vertex
-// entry point's, Bindings and EntryPoints for a module's, each none when
-// nil, Error for any call.
+// Answer is what AnswerNext makes a call answer: Status for an acquire or a
+// present, Capabilities for a surface's capabilities, zero for
+// SurfaceCapabilities, BindGroupLayouts for a pipeline's reflection,
+// VertexInputs for a vertex entry point's, Bindings and EntryPoints for a
+// module's, each none when nil, Error for any call.
 type Answer struct {
 	Status           uint8
 	Capabilities     gfx.SurfaceCapabilities
