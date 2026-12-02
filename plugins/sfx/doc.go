@@ -55,6 +55,13 @@
 // m.QuatRotationZ(θ).Mul(m.QuatRotationX(-math.Pi / 2)), facing up the
 // screen at θ of 0.
 //
+// A kernel that lists mcp, or any plugin declaring mcp's capability socket,
+// gets sfx's one capability, which an agent calls as sfx_voices: every live
+// voice with its audibility and, when positional, its bearing, the listener,
+// the device, each bus off unity, and the last Config.EndingsHeld endings with
+// why, each stamped with the count of the flush it happened in. It is the
+// agent's alone: a game reads every ending from VoiceEndedEvent.
+//
 // BackendSocket is the seam. A backend is told how many slots exist once,
 // receives one FlushChanges per flush, multiplies a gain matrix it did not
 // compute, prepares the clips whose bytes it is handed, and answers the

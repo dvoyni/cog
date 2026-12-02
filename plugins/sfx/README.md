@@ -6,7 +6,8 @@ from one listener, with all of the arithmetic computed in sfx and none of it
 below. It is an interface plugin, as [gfx](../gfx) is: a backend binds its
 socket and mixes what it is handed, [otosound](../otosound) in a game, or the
 headless backend in `sfx/headless` in tests and runs no one hears. It imports
-[kernel](../../kernel), [platform](../platform) and [libs/m](../../libs/m),
+[kernel](../../kernel), [platform](../platform), [libs/m](../../libs/m) and
+[mcp's capability contract](../mcp/capability), which carries no protocol,
 with [metronome](../metronome) in `sfxtest`. It carries no decoder: the
 headless backend reads a clip's headers itself. It knows nothing of rendering,
 cameras or the ECS.
@@ -44,11 +45,16 @@ cameras or the ECS.
 - **Zero allocations per steady flush** once warm, which the tests assert,
   but for a first play or preload of a path, its read, its prepare and its
   reports.
+- **An agent's view.** A game that lists [mcp](../mcp) gets `sfx_voices`:
+  what is playing and how audibly, the last endings and why, the listener,
+  the device and the buses off unity, so an agent that cannot hear learns
+  whether the game made a noise.
 
 ## Shape
 
 - **`Plugin`**, from `NewPlugin()`, is sfx. **`Config`** is its part of the
-  kernel's config: `MaxVoices`, zero meaning 64, and `MaxBuses`, zero meaning
+  kernel's config: `MaxVoices`, zero meaning 64, `MaxBuses`, zero meaning
+  32, and `EndingsHeld`, how many endings `sfx_voices` answers, zero meaning
   32.
 - **`Tasks.Flush`** is the task the game schedules on each update beat, after
   its recorders, given the beat's `Delta + Lost`.
@@ -85,18 +91,25 @@ cameras or the ECS.
   `Init`, for the game to schedule; `Queue`, written under
   `kernel.Write[sfx.Queue]` by every recorder; `LiveVoices`, `ClipTable`,
   `BusVolumes`, `Listener` and `DeviceView`, read under `kernel.Read` and
-  written by sfx's flush alone; and a private flush state, the bound backend
-  and the flush's scratch.
+  written by sfx's flush alone; a private flush state, the bound backend and
+  the flush's scratch; and a private ring of the last `Config.EndingsHeld`
+  endings and the flush count, written by the flush and read by
+  `sfx_voices`'s task.
 - **Resources it reads from other plugins:** `platform.FS`, for read, in the
   flush, as a clip's bytes are read at the first play or preload of its path.
 - **Tasks it offers:** `Tasks.Flush`, which sfx schedules nowhere.
 - **Events it publishes:** `VoiceEndedEvent`, one per ending, from inside the
   flush.
-- **Events it subscribes to:** none, so it has no `Handlers` resource.
+- **Events it subscribes to:** none of its own, so it has no `Handlers`
+  resource: `capability.Task` subscribes the handler that schedules
+  `sfx_voices`'s task to a private event of `capability`'s, which no plugin
+  orders around.
 - **Sockets it declares:** `BackendSocket`, exclusive and not optional, so a
   kernel no backend binds panics in `Spawn`: bound by otosound, or by a
   plugin binding `headless.NewBackend`.
-- **Sockets it binds:** none.
+- **Sockets it binds:** mcp's `capability.Socket`, its read-only capability
+  `voices`, which an agent calls as `sfx_voices`, through
+  `BindSocketIfDeclared`, so a kernel that lists no mcp drops it.
 
 sfx is listed after platform, and a plugin that records into sfx or
 schedules its flush is listed after sfx, since its `Init` reads `sfx.Tasks`.

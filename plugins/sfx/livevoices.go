@@ -76,10 +76,10 @@ func (v liveVoices) findSlot(voice Voice) *tableSlot {
 // stolen now or ended earlier in this flush, is owed its stop, appended to
 // stops here, which the backend applies before the start that takes the slot
 // over: nothing of stealing crosses the seam but an ordinary stop.
-func (v liveVoices) start(play operation, endings *[]VoiceEndedEvent, stops *[]VoiceSlot) {
+func (v liveVoices) start(play operation, endings *[]voiceEnding, stops *[]VoiceSlot) {
 	index := int(play.voice.index())
 	if index >= len(v.table.slots) {
-		*endings = append(*endings, VoiceEndedEvent{Voice: play.voice, Reason: ReasonStolen})
+		*endings = append(*endings, voiceEnding{event: VoiceEndedEvent{Voice: play.voice, Reason: ReasonStolen}, path: play.path})
 		return
 	}
 	slot := &v.table.slots[index]
@@ -108,7 +108,7 @@ func (v liveVoices) start(play operation, endings *[]VoiceEndedEvent, stops *[]V
 // stop ends voice with ReasonStopped. It is a no-op on a voice that is gone,
 // which covers a stop racing a clip that finished and a second stop in one
 // flush alike.
-func (v liveVoices) stop(voice Voice, endings *[]VoiceEndedEvent) {
+func (v liveVoices) stop(voice Voice, endings *[]voiceEnding) {
 	if slot := v.findSlot(voice); slot != nil {
 		v.end(slot, ReasonStopped, endings)
 	}
@@ -142,7 +142,7 @@ func (v liveVoices) set(change operation) {
 // on its clip has no end to be past, and moves only the offset it will start
 // from, which bind reads as a seek's. A voice the backend holds is restarted
 // where the seek put it, which is how the seam says a seek.
-func (v liveVoices) seek(voice Voice, offset time.Duration, endings *[]VoiceEndedEvent) {
+func (v liveVoices) seek(voice Voice, offset time.Duration, endings *[]voiceEnding) {
 	slot := v.findSlot(voice)
 	if slot == nil {
 		return
@@ -164,7 +164,7 @@ func (v liveVoices) seek(voice Voice, offset time.Duration, endings *[]VoiceEnde
 // stopBus ends every live voice on bus with ReasonStopped, as a Stop naming
 // each would, and every live voice when bus is Master, since every bus sits
 // directly under it.
-func (v liveVoices) stopBus(bus Bus, endings *[]VoiceEndedEvent) {
+func (v liveVoices) stopBus(bus Bus, endings *[]voiceEnding) {
 	for index := range v.table.slots {
 		if slot := &v.table.slots[index]; slot.state.live() && (bus == Master || slot.bus == bus) {
 			v.end(slot, ReasonStopped, endings)
@@ -176,7 +176,7 @@ func (v liveVoices) stopBus(bus Bus, endings *[]VoiceEndedEvent) {
 // ReasonReleased, one still waiting on it included: nothing failed, the game
 // changed its mind, and it is the game's own verb, so the flush that applies
 // it answers it.
-func (v liveVoices) release(path string, endings *[]VoiceEndedEvent) {
+func (v liveVoices) release(path string, endings *[]voiceEnding) {
 	for index := range v.table.slots {
 		if slot := &v.table.slots[index]; slot.state.live() && slot.path == path {
 			v.end(slot, ReasonReleased, endings)
@@ -186,7 +186,7 @@ func (v liveVoices) release(path string, endings *[]VoiceEndedEvent) {
 
 // releaseAll ends every live voice with ReasonReleased, as release does each
 // voice on a clip.
-func (v liveVoices) releaseAll(endings *[]VoiceEndedEvent) {
+func (v liveVoices) releaseAll(endings *[]voiceEnding) {
 	for index := range v.table.slots {
 		if slot := &v.table.slots[index]; slot.state.live() {
 			v.end(slot, ReasonReleased, endings)
@@ -212,7 +212,7 @@ func (v liveVoices) restate() {
 // failure ends a voice one or more flushes after its play and never in the
 // same one, so a game cannot write "play it, and if it fails this frame, do
 // X".
-func (v liveVoices) resolve(clips clipTable, endings *[]VoiceEndedEvent) {
+func (v liveVoices) resolve(clips clipTable, endings *[]voiceEnding) {
 	for index := range v.table.slots {
 		slot := &v.table.slots[index]
 		if slot.state != slotWaiting {
@@ -242,7 +242,7 @@ func (v liveVoices) resolve(clips clipTable, endings *[]VoiceEndedEvent) {
 // advance: it starts from its offset once the clip is ready, with no catch-up.
 // A suspended voice does not advance either, so it resumes on the same sample.
 // The offset of a start owed in this flush stays where it was.
-func (v liveVoices) advance(delta time.Duration, endings *[]VoiceEndedEvent) {
+func (v liveVoices) advance(delta time.Duration, endings *[]voiceEnding) {
 	for index := range v.table.slots {
 		slot := &v.table.slots[index]
 		if slot.state != slotStarting && slot.state != slotSounding || slot.suspended(v.table.paused) {
@@ -320,8 +320,8 @@ func (v liveVoices) collect(changes *FlushChanges) {
 // end ends the live voice in slot for reason. A voice the backend holds keeps
 // its slot until the flush's changes are collected, or a play takes the slot
 // over, so the backend gets its stop; any other is emptied at once.
-func (v liveVoices) end(slot *tableSlot, reason Reason, endings *[]VoiceEndedEvent) {
-	*endings = append(*endings, VoiceEndedEvent{Voice: slot.voice, Reason: reason})
+func (v liveVoices) end(slot *tableSlot, reason Reason, endings *[]voiceEnding) {
+	*endings = append(*endings, voiceEnding{event: VoiceEndedEvent{Voice: slot.voice, Reason: reason}, path: slot.path})
 	v.table.liveCount--
 	if slot.state == slotSounding {
 		slot.state = slotStopping

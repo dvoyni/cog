@@ -28,6 +28,7 @@ mixer, and picks its backend once, in `main`.
 - [Failures and reports](#failures-and-reports)
 - [The device](#the-device)
 - [The cap and stealing](#the-cap-and-stealing)
+- [An agent's view: sfx_voices](#an-agents-view-sfx_voices)
 - [Testing with sfxtest](#testing-with-sfxtest)
 - [Rules](#rules)
 
@@ -52,7 +53,7 @@ mixer, and picks its backend once, in `main`.
 | Type | What it is |
 |---|---|
 | `Plugin` | The kernel plugin, from `NewPlugin()`. |
-| `Config` | sfx's part of the kernel's config: the voice cap and the bus count. |
+| `Config` | sfx's part of the kernel's config: the voice cap, the bus count and the endings an agent reads. |
 | `Tasks` | The resource holding `Flush`, the task the game schedules on each update beat. |
 | `Queue` | The resource every operation is recorded on, under `kernel.Write`. |
 | `LiveVoices`, `VoiceEntry` | The view of the live voices, and one voice in it. |
@@ -228,6 +229,8 @@ var soundConfig = map[kernel.PluginName]any{
 		MaxVoices: 32,
 		// Master and the game's two buses; zero means 32.
 		MaxBuses: 3,
+		// The endings sfx_voices answers an agent; zero means 32.
+		EndingsHeld: 64,
 	},
 }
 ```
@@ -266,8 +269,8 @@ func (silentServer) Stop(*kernel.Kernel) error  { return nil }
 func (silentServer) Destroy() error             { return nil }
 ```
 
-sfx subscribes to no event, so it has no `Handlers` resource to order
-around.
+sfx subscribes to no event of its own, so it has no `Handlers` resource to
+order around.
 
 ## The flush
 
@@ -844,6 +847,28 @@ play still answers a real handle.
   `ReasonStolen` plays it again from the playhead plus the time since the
   copy. `Example_playAStolenVoiceAgain`, in
   [example_test.go](../example_test.go), runs that recipe.
+
+## An agent's view: sfx_voices
+
+A game that lists [mcp](../../mcp/docs/design.md) gets one tool from sfx,
+`sfx_voices`, with nothing to write: sfx binds its capability, `voices`, to
+mcp's socket in its `Init`, and a game that lists no mcp drops it. An agent
+cannot hear, so the tool answers whether the game made a noise, as of the
+last flush and costing none:
+
+- every live voice: its clip's path, its bus, its playhead and duration in
+  seconds, whether it loops and is paused, its audibility, and, when it is
+  positional, its position, distance and bearing, azimuth and elevation in
+  degrees;
+- the voices in use and `Config.MaxVoices`, the listener's position and axes,
+  the device, and each bus whose volume is not 1;
+- the last `Config.EndingsHeld` endings, oldest first, each its clip's path,
+  its reason and the count of the flush it happened in, beside the count of
+  the last flush, so a one-shot over between two calls is still seen.
+
+The ring of endings is the agent's alone, written by every flush that ends a
+voice whether or not an agent reads it, allocating nothing. A game and its
+tests read every ending from `VoiceEndedEvent`, which loses none.
 
 ## Testing with sfxtest
 
