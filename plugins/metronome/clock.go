@@ -47,10 +47,13 @@ type Stopwatch interface {
 // deadline counts as reached: it may fire on time, late, on an outside event,
 // or never.
 type Timer interface {
-	// Reset arms the timer to fire once Now has reached at.
+	// Reset arms the timer to fire once Now has reached at, dropping a fire
+	// of an earlier arm not yet received, as a track rearming its timer on
+	// resume may leave waiting.
 	Reset(at time.Duration)
 	// C is the channel a fire is delivered on, one value per fire.
 	C() <-chan struct{}
-	// Stop disarms the timer. A track stops its timer as it ends.
+	// Stop disarms the timer and drops a fire not yet received. A track stops
+	// its timer as it ends, and while it is paused.
 	Stop()
 }

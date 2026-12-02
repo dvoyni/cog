@@ -11,6 +11,7 @@ behind each choice, see [design.md](design.md). It assumes the
 - [Variable tracks](#variable-tracks)
 - [In flight](#in-flight)
 - [Interpolation](#interpolation)
+- [Pausing](#pausing)
 - [Clocks](#clocks)
 - [Testing with a ManualClock](#testing-with-a-manualclock)
 - [Lifecycle](#lifecycle)
@@ -33,6 +34,7 @@ Clock ── Now, a Timer per track, the wait callback
 | `Settings` | A track's pacing. Presets `FixedStep(hz)` and `Variable()`. |
 | `Beat` | The header every track event embeds, stamped by metronome on each beat. |
 | `UpdateEvent` | The one event metronome ships: `struct{ Beat }`, for an update track. |
+| `PauseControl` | The resource that pauses and resumes tracks by name. |
 | `Clock` / `Timer` | Where time comes from, and how a track waits for its next deadline. |
 | `Stopwatch` | A named measure of the time since its `Start`, made by a clock, for a plugin that reads time without keeping the clock. |
 | `WallClock` | The default clock: monotonic time, with the epoch at `Start`. |
@@ -275,6 +277,37 @@ render.InterpolateAgainst = reflect.TypeFor[metronome.UpdateEvent]()
 
 A reference that is not a declared fixed-step track panics at `Start`.
 
+## Pausing
+
+A task holding `kernel.Write[metronome.PauseControl]` pauses and resumes
+tracks by their names, and only the tracks it names stop. A debug key that
+freezes the game while it still draws pauses the update track and leaves the
+render track beating:
+
+```go
+pauseGame := configurator.RegisterTask1(func(_ *kernel.Kernel, pause bool, control kernel.Write[metronome.PauseControl]) kernel.NoResult {
+	if pause {
+		control.Get().Pause("update")
+	} else {
+		control.Get().Resume("update")
+	}
+	return kernel.NoResult{}
+})
+```
+
+- **A paused track publishes nothing** until it is resumed; its beats in
+  flight finish as they would. `Paused(name)` answers whether it is paused.
+- **Paused time does not exist for it.** Once resumed, its deadlines are
+  shifted by the time it spent paused: it owes no debt for it, shows none of
+  it in `Lost`, and leaves it out of `TimeFromStart`, so `TimeFromStart` is
+  still the sum of `Delta` + `Lost`. `Clock.Now` and stopwatches keep reading
+  real time, which the tracks still running need.
+- **A paused reference.** A track interpolating against a paused track keeps
+  its `InterpolatedTick` at the paused track's last tick, with `Alpha` the
+  largest `float32` below 1, as in debt.
+- **Pausing a paused track, or resuming a running one,** changes nothing.
+- **Misuse panics:** a name of no track, or a call naming none.
+
 ## Clocks
 
 metronome reads time only through its `Clock`:
@@ -287,9 +320,9 @@ type Clock interface {
 }
 
 type Timer interface {
-	Reset(at time.Duration) // fire once Now has reached at; the clock decides when that is
+	Reset(at time.Duration) // fire once Now has reached at; the clock decides when that is; drops a fire not received
 	C() <-chan struct{}
-	Stop()
+	Stop() // disarm, and drop a fire not received
 }
 ```
 
@@ -342,6 +375,7 @@ if err := clock.Wait(t.Context()); err != nil {
 - **`Wait(ctx)`** returns once every track has settled.
 - A variable track beats at most once per `Advance` or `Jump`, at the target
   time.
+- A paused track counts as settled, and `Advance` and `Jump` skip it.
 
 ## Lifecycle
 
@@ -367,6 +401,6 @@ if err := clock.Wait(t.Context()); err != nil {
 - **Composition errors panic.** A config of another type than `Config`, a
   track name that is not a lowercase identifier, two tracks of one name or of
   one event type, a negative setting, or a reference that is not a fixed-step
-  track.
+  track. So does a `PauseControl` call naming no track, or a name of none.
 - **Zero allocations per beat.** Publishing a beat and waiting on it allocate
-  nothing; the tests assert it.
+  nothing, and neither do pausing and resuming; the tests assert it.

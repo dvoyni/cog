@@ -9,7 +9,8 @@ import (
 // ManualClock is a Clock driven by hand, for tests and deterministic runs. It
 // starts at 0 and moves only when told: Advance walks time deadline by
 // deadline, and Jump moves it at once. A variable track beats at most once per
-// Advance or Jump, at its target time.
+// Advance or Jump, at its target time. A paused track stops its timer, so both
+// skip it, and counts as settled, so neither waits on it.
 type ManualClock struct {
 	mutex  sync.Mutex
 	now    time.Duration
@@ -187,12 +188,16 @@ func (s *manualStopwatch) Elapsed() time.Duration {
 	return s.clock.now - s.startedAt + s.lengthening
 }
 
-// Reset arms the timer to fire at at. A fixed-step track's timer fires at once
-// if the clock has reached at; a variable track's waits for the end of the
-// next Advance or Jump.
+// Reset arms the timer to fire at at, dropping a fire not yet received. A
+// fixed-step track's timer fires at once if the clock has reached at; a
+// variable track's waits for the end of the next Advance or Jump.
 func (t *manualTimer) Reset(at time.Duration) {
 	t.clock.mutex.Lock()
 	defer t.clock.mutex.Unlock()
+	select {
+	case <-t.channel:
+	default:
+	}
 	t.deadline = at
 	t.armed = true
 	t.fired = false

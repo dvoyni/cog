@@ -19,6 +19,9 @@ depends on nothing but the standard library and [kernel](../../kernel).
   while fewer than its limit are in flight.
 - **Interpolation.** A track can interpolate against a fixed-step track,
   each beat carrying the tick whose state it reads and how far past it falls.
+- **Pause by name.** A game's debug key, a test or an agent pauses and
+  resumes the tracks it names, and only those: the time a track spends
+  paused does not exist for it, so it owes nothing when it resumes.
 - **Replaceable time.** metronome reads time only through its `Clock`. The
   default is wall time; `ManualClock` moves only when told, for tests and
   deterministic runs, and a custom clock can be driven by anything, such as
@@ -30,7 +33,7 @@ depends on nothing but the standard library and [kernel](../../kernel).
 ## Shape
 
 - **`Plugin`** is the kernel plugin, from `NewPlugin()`. It installs its
-  `Clock` as a resource.
+  `Clock` as a resource, and `PauseControl` beside it.
 - **`Config`** is its part of the kernel's config: the `Clock` and the
   `Tracks`, each made by `NewTrack[E](name, settings)`, its name a
   lowercase identifier unique within the metronome.
@@ -39,12 +42,16 @@ depends on nothing but the standard library and [kernel](../../kernel).
   application's payload. `UpdateEvent` is the one event metronome ships.
 - **`Settings`** paces a track, with the presets `FixedStep(hz)` and
   `Variable()`.
+- **`PauseControl`** pauses and resumes tracks by name: `Pause`, `Resume`,
+  `Paused`.
 
 ## Kernel surface
 
 - **Resources it installs:** `Clock`, `Config.Clock` or the `WallClock`
   metronome made, read in a later plugin's `Init` with
-  `configurator.Resource[metronome.Clock]()` to make its stopwatches.
+  `configurator.Resource[metronome.Clock]()` to make its stopwatches; and
+  `PauseControl`, which a task holding `kernel.Write[metronome.PauseControl]`
+  pauses and resumes tracks by name with.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes:** each track's event, a beat at a time, on the
   track's own goroutine: the types declared in `Config.Tracks`, which

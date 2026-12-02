@@ -49,9 +49,10 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init takes the clock and the tracks from config, a *Config or nil, installs
-// the clock as the Clock resource, and builds each track's state. A config of
-// another type, or two tracks of one name or of one event type, is a
-// composition error, and panics naming the tracks.
+// the clock as the Clock resource, builds each track's state, and installs the
+// PauseControl resource over the tracks. A config of another type, or two
+// tracks of one name or of one event type, is a composition error, and panics
+// naming the tracks.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	metronomeConfig := kernel.PluginConfigOrDefault[Config](config)
 	p.clock = metronomeConfig.Clock
@@ -79,8 +80,10 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 			nextDeadline: declared.settings.Step + declared.settings.MinInterval,
 			signals:      signals,
 			publish:      declared.newPublish(),
+			pause:        trackPause{changed: make(chan struct{}, 1)},
 		})
 	}
+	configurator.InitResource[PauseControl](pauseControl{state: &pauseState{clock: p.clock, tracks: p.tracks}})
 	return nil
 }
 
@@ -143,7 +146,8 @@ func (*Plugin) Destroy() error { return nil }
 
 // wait is the clock's wait callback: it returns once every track has settled,
 // none with a beat in flight nor owing one, or with ctx's error if ctx ends
-// first. A track not running counts as settled.
+// first. A track not running, or paused, counts as settled; a track resumed
+// does not, until its goroutine has shifted its deadlines.
 func (p *Plugin) wait(ctx context.Context) error {
 	// A context that is never done needs no waking, and Advance waits on one
 	// every step: skipping AfterFunc keeps that wait from allocating.
@@ -169,8 +173,16 @@ func (p *Plugin) wait(ctx context.Context) error {
 // settled answers whether every track has settled. The caller holds the
 // mutex.
 func (p *Plugin) settled() bool {
+	now := p.clock.Now()
 	for _, t := range p.tracks {
-		if t.running && (t.inFlightCount > 0 || t.owes(p.clock.Now())) {
+		if !t.running {
+			continue
+		}
+		paused, spentPaused := t.pause.load()
+		if paused {
+			continue
+		}
+		if t.paused || spentPaused != t.spentPaused || t.inFlightCount > 0 || t.owes(now) {
 			return false
 		}
 	}
