@@ -145,11 +145,11 @@ A font file in a font set and the options it is drawn with, such as whether its 
 _Avoid_: Face, typeface, font asset
 
 **Font set**:
-The fonts text draws with: a default font, and the fonts serving each language. A character is drawn by the language's fonts that have it, or else by the default font. Text names a font set and a size, never a font. A set is made and destroyed on purpose, never loaded by drawing; destroying it, or making it again when its files change, lets go of the glyphs drawn in its fonts.
+The fonts text draws with: a default font, and the fonts serving each language. A character is drawn by the language's fonts that have it, or else by the default font, or else by the first other font of the set that has it. Text names a font set and a size, never a font. A set is made and destroyed on purpose, never loaded by drawing; destroying it, or making it again when its files change, lets go of the glyphs drawn in its fonts.
 _Avoid_: Font family, font stack, fallback chain, font asset
 
 **Language**:
-What text is written in, which picks a font set's fonts and the forms a font draws: the current language, unless a run, or a span of it, names its own. Languages are not mixed: a character the language's fonts lack is drawn by the default font.
+What text is written in, which picks a font set's fonts and the forms a font draws: the current language, unless a run, or a span of it, names its own. A character the language's fonts lack is drawn by the default font, or else by another font of the set, shaped in the text's language.
 _Avoid_: Locale, culture, script
 
 **Glyph**:

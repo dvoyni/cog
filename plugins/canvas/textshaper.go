@@ -40,11 +40,12 @@ type textShaper struct {
 // layOut answers the layout of input, its text laid out in its set at its
 // em, in world units, shaped in its language, a span naming its own in
 // that: each character drawn by the first of the language's fonts that has
-// it, else by the default font, and its lines measured by the font
-// measuring the input's language, as FontLibrary.Metrics reads. A spanned
-// input's icons are those registered in icons under their names; a name
-// none is registered under is reported once, as is, once for the set, a
-// character no font of it has.
+// it, else by the default font, else by the first other font of the set
+// that has it, and its lines measured by the font measuring the input's
+// language, as FontLibrary.Metrics reads. A spanned input's icons are those
+// registered in icons under their names; a name none is registered under
+// is reported once, as is, once for the set, a character no font of it
+// has.
 func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) TextLayout {
 	measuringFont := input.set.fonts.LanguageFont(input.language)
 	layout := TextLayout{em: input.em, fontFilter: FilterLinear}

@@ -15,7 +15,8 @@ type Set struct {
 	defaultFont *Loaded
 	// languageFonts are the fonts serving each language that has any, in
 	// the order its descriptor lists them, and loadedFonts each font of the
-	// set once, the default font first.
+	// set once, the default font first, the order a character its
+	// language's fonts lack is looked for in.
 	languageFonts map[string][]*Loaded
 	loadedFonts   []*Loaded
 	// characterFonts are the font drawing each character in each language,
@@ -91,10 +92,11 @@ func (s *Set) LanguageFont(language string) *Loaded {
 }
 
 // CharacterFont answers the font drawing character in language: the first
-// of the language's fonts that has it, else the default font, and whether
-// that font has it, false when no font of the set does, so the default
-// font draws it as its missing-glyph box. It is found the first time,
-// then kept.
+// of the language's fonts that has it, else the default font, else the
+// first font of the set that has it, in the order Fonts answers them, and
+// whether that font has it, false when no font of the set does, so the
+// default font draws it as its missing-glyph box. It is found the first
+// time, then kept.
 func (s *Set) CharacterFont(language string, character rune) (*Loaded, bool) {
 	key := languageCharacter{language: language, character: character}
 	s.characterMutex.RLock()
@@ -103,15 +105,15 @@ func (s *Set) CharacterFont(language string, character rune) (*Loaded, bool) {
 	if cached {
 		return drawingFont.font, drawingFont.hasCharacter
 	}
-	for _, languageFont := range s.languageFonts[language] {
-		if _, has := languageFont.parsed.NominalGlyph(character); has {
-			drawingFont = characterFont{font: languageFont, hasCharacter: true}
-			break
+	drawingFont = characterFont{font: s.defaultFont}
+search:
+	for _, fonts := range [2][]*Loaded{s.languageFonts[language], s.loadedFonts} {
+		for _, candidate := range fonts {
+			if _, has := candidate.parsed.NominalGlyph(character); has {
+				drawingFont = characterFont{font: candidate, hasCharacter: true}
+				break search
+			}
 		}
-	}
-	if drawingFont.font == nil {
-		drawingFont.font = s.defaultFont
-		_, drawingFont.hasCharacter = s.defaultFont.parsed.NominalGlyph(character)
 	}
 	s.characterMutex.Lock()
 	s.characterFonts[key] = drawingFont
@@ -119,8 +121,10 @@ func (s *Set) CharacterFont(language string, character rune) (*Loaded, bool) {
 	return drawingFont.font, drawingFont.hasCharacter
 }
 
-// Fonts answers each font of the set once, the default font first: what a
-// set replaced lets go of.
+// Fonts answers each font of the set once, the default font first, then
+// each LanguageFonts entry's in the descriptor's order: what a set replaced
+// lets go of, and the order CharacterFont looks for a character its
+// language's fonts lack in.
 func (s *Set) Fonts() iter.Seq[*Loaded] { return slices.Values(s.loadedFonts) }
 
 // languageCharacter is a character laid out in a language, by its tag.

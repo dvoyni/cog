@@ -243,7 +243,8 @@
 // purpose, at a start or behind a loading screen, through FontLibrary's writing
 // side, which only a write handle gives, so a task reading FontLibrary cannot:
 // every font file the set names loads then, each language served by its
-// own fonts and the rest by the default font. The zero FontSet is the
+// own fonts and the rest by the default font, a character neither has drawn
+// by the first other font of the set that has it. The zero FontSet is the
 // default set, Config.DefaultFontSet, JetBrains Mono alone unless it names
 // others. A set is described in the public package font, its default font
 // and the fonts serving each language each a font.Font, and a font's

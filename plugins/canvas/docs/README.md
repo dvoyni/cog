@@ -1245,7 +1245,9 @@ Text names a font set and a size, never a font, so switching the language
 switches the typeface. A task makes a set on purpose, at a start or behind a
 loading screen, through `FontLibrary`'s writing side, which only a write
 handle gives: every font file the set names loads then, each language served
-by its own fonts and the rest by the default font. The zero `FontSet` is the
+by its own fonts and the rest by the default font, a character neither has
+drawn by the first other font of the set that has it, in the set's order, so a
+player's name typed in another script draws untagged. The zero `FontSet` is the
 default set, `Config.DefaultFontSet`, JetBrains Mono alone unless it names
 others.
 
@@ -1477,8 +1479,8 @@ typed, is drawn as written.
 
 A span may name a `Language` of its own, which markup sets with
 `\l:ja{text}`, for a name or a quotation in another language: its characters
-are drawn by that language's fonts in the set, else by the default font, and
-shaped in that language, so a Han character takes its forms. The run's
+are drawn by that language's fonts in the set, else by the default font, else
+by the first other font of the set having them, and shaped in that language, so a Han character takes its forms. The run's
 language still measures the lines and sizes the icons. A tag no font of the
 set serves is drawn by the default font, as a run in it is. Text of two
 languages is shaped apart, so no kern or ligature forms between them.

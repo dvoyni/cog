@@ -115,6 +115,28 @@ func TestACharacterNoFontOfTheSetHasDrawsTheDefaultFontsMissingGlyphBoxReportedO
 	}
 }
 
+func TestUntaggedLatinTextWithAnEmbeddedJapaneseNameDrawsEveryCharacter(t *testing.T) {
+	// A set of JetBrains Mono, its default font, and Noto Sans JP serving
+	// ja lays out a run in no language naming 東京: no character is missing,
+	// so nothing is reported, and the run is as wide as its Latin part in
+	// JetBrains Mono and the name in Noto Sans JP.
+	set := font.SetDescriptor{Languages: []font.LanguageFonts{
+		{Languages: []string{"ja"}, Fonts: []font.Font{{Path: japaneseFontPath}}},
+	}}
+	var mixed, latin, name float32
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, &canvas.Config{DefaultFontSet: set}, &fileMounter{files: os.DirFS("testdata/fonts")}, &fontLibraryUser{
+		read: func(fonts canvas.FontLibrary, frame int) {
+			mixed = fonts.Layout(canvas.Text{String: "Hi 東京!", Size: 10}).LineWidth(0)
+			latin = fonts.Layout(canvas.Text{String: "Hi !", Size: 10}).LineWidth(0)
+			name = fonts.Layout(canvas.Text{String: "東京", Size: 10, Language: "ja"}).LineWidth(0)
+		},
+	})
+	h.Step()
+
+	expectNear(t, "the run's width, its Latin part's and its name's", mixed, latin+name)
+}
+
 func TestChangingTheLanguageClearsNothing(t *testing.T) {
 	// The label is laid out in ja in frame 0, in zh-Hans in frame 1, then
 	// in ja again in frame 2, which finds the layout of frame 0 kept.

@@ -18,7 +18,7 @@ type characterLookup struct {
 // makeCharacterLookups answers the lookups of set, of JetBrains Mono's
 // default font and Go Regular then hanzi.ttf for zh-Hans: each language's
 // first font having a character draws it, else the default font, which
-// has neither ideographs nor Hangul.
+// has neither ideographs nor Hangul, else the set's first font having it.
 func makeCharacterLookups(set *font.Set) []characterLookup {
 	goFont := set.LanguageFont("zh-Hans")
 	hanzi := slices.Collect(set.Fonts())[2]
@@ -27,6 +27,7 @@ func makeCharacterLookups(set *font.Set) []characterLookup {
 		{"zh-Hans", '今', hanzi, true},
 		{"zh-Hans", '한', set.Default(), false},
 		{"", 'a', set.Default(), true},
-		{"", '今', set.Default(), false},
+		{"", '今', hanzi, true},
+		{"", '한', set.Default(), false},
 	}
 }

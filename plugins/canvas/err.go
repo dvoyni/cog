@@ -99,9 +99,9 @@ const (
 	// reported once for the font's path as its set is made.
 	ReportKindVariationIgnored
 	// ReportKindCharacterMissing is a character laid out in a font set none
-	// of whose fonts has it, neither its language's nor its default font,
-	// which is drawn as the default font's missing-glyph box. It is
-	// reported once for the set.
+	// of whose fonts has it, neither its language's, nor its default font,
+	// nor any other, which is drawn as the default font's missing-glyph box.
+	// It is reported once for the set.
 	ReportKindCharacterMissing
 	// ReportKindIconNotRegistered is an icon a run of text names under a
 	// name no icon is registered under, which is drawn as the default

@@ -46,9 +46,11 @@ type Text struct {
 	// Language is the tag of the language the run is written in, matched
 	// exactly, zero meaning the current language: a character is drawn by
 	// the first of its set's fonts for the language that has it, else by
-	// the set's default font, and the language goes to the shaper, so a
-	// font draws its own forms of it. A name in another language takes its
-	// own, as a run of its own or as a Span of this one.
+	// the set's default font, else by the first other font of the set that
+	// has it, and the language goes to the shaper, so a font draws its own
+	// forms of it. A name in another language takes its own forms, not
+	// those of the font the set lists first, as a run of its own or as a
+	// Span of this one.
 	Language string
 	// WrapWidth is the width, in world units, its lines break at, on
 	// Unicode's line-break opportunities (UAX #14), so text in Chinese or
@@ -125,8 +127,9 @@ type Span struct {
 	// Language is the tag of the language the span's text is written in,
 	// matched exactly, zero meaning the run's: its characters are drawn by
 	// the first of the set's fonts for it that has them, else by the set's
-	// default font, and it goes to the shaper, so a name in another script
-	// takes its own forms. The run's language alone measures the lines,
+	// default font, else by the first other font of the set that has them,
+	// and it goes to the shaper, so a name in another script takes its own
+	// forms. The run's language alone measures the lines,
 	// sizes icons, rounds the size and picks the filter, as Text.Size and
 	// Text.Filter say. The text is shaped apart from that beside it in
 	// another language, so no kern or ligature forms across the change.

@@ -35,15 +35,28 @@ func TestARuneOfALanguageOfItsOwnIsDrawnByThatLanguagesFontAndShapedInIt(t *test
 	expectNear(t, "the line's height, the run's language's", layout.Size.Y, set.LanguageFont("en").Metrics(10).LineHeight)
 }
 
-func TestACharacterMissingInItsRunesLanguageAloneIsMissing(t *testing.T) {
-	// 今 is in Noto Sans JP, which serves ja, and not in JetBrains Mono: of
-	// two in a run in ja, the second is in en, whose fonts lack it.
+func TestARunFallingBackForSomeCharactersIsShapedBySegmentsOfOneFont(t *testing.T) {
+	// 東京 is in Noto Sans JP, which serves ja, and not in JetBrains Mono, the
+	// default font: a run in en, whose fonts are the default font's, draws
+	// a and b in JetBrains Mono, the name in Noto Sans JP, each glyph as its
+	// font alone shapes it, and misses nothing.
 	set := loadSetServingJapanese(t)
 	var shaper font.Shaper
-	layout := shaper.LayOut(font.Input{Set: set, Runes: []rune("今今"), RuneLanguages: []string{"", "en"}, Language: "ja", Em: 10})
+	layout := shaper.LayOut(font.Input{Set: set, Runes: []rune("ab東京"), Language: "en", Em: 10})
+	latin := shaper.LayOut(font.Input{Set: set, Runes: []rune("ab"), Language: "en", Em: 10}).Glyphs
+	name := shaper.LayOut(font.Input{Set: set, Runes: []rune("東京"), Language: "ja", Em: 10}).Glyphs
 
-	if !slices.Equal(layout.MissingRunes, []int{1}) {
-		t.Errorf("the runes missing are %v, want the second alone", layout.MissingRunes)
+	if len(layout.MissingRunes) != 0 {
+		t.Errorf("the runes missing are %v, want none", layout.MissingRunes)
+	}
+	want := slices.Concat(latin, name)
+	if len(layout.Glyphs) != len(want) {
+		t.Fatalf("ab東京 is drawn by %d glyphs, want %d", len(layout.Glyphs), len(want))
+	}
+	for index, got := range layout.Glyphs {
+		if got.Font != want[index].Font || got.ID != want[index].ID {
+			t.Errorf("glyph %d is glyph %d of %+v, want glyph %d of %+v", index, got.ID, got.Font.Font(), want[index].ID, want[index].Font.Font())
+		}
 	}
 }
 

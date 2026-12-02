@@ -92,7 +92,7 @@ func (s *fontSetSlot) namesChangedFile(files fs.FS) bool {
 // one is laid out.
 func (s *fontSetSlot) reportCharacterMissing(language string, character rune) {
 	if !s.characterMissingReported.Swap(true) {
-		missing := Report{Kind: ReportKindCharacterMissing, Err: fmt.Errorf("canvas: font set %q, %v, has no font drawing %q in language %q, neither the language's fonts nor its default font, so it is drawn as the default font's missing-glyph box", s.fonts.Descriptor().Label, s.set, character, language)}
+		missing := Report{Kind: ReportKindCharacterMissing, Err: fmt.Errorf("canvas: font set %q, %v, has no font drawing %q in language %q, neither the language's fonts, nor its default font, nor any other, so it is drawn as the default font's missing-glyph box", s.fonts.Descriptor().Label, s.set, character, language)}
 		s.reporter.reportOnce(characterMissingLogKey+fmt.Sprint(s.set), missing)
 	}
 }

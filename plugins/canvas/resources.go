@@ -64,7 +64,8 @@ type FontLibrary interface {
 	// rules, ordered by Unicode's bidi algorithm, in text's set and
 	// language, its own or the current one, a Span naming one in that: each
 	// character in the first of the language's fonts that has it, else in
-	// the set's default font, its lines measured by the font measuring the
+	// the set's default font, else in the first other font of the set that
+	// has it, in the set's order, its lines measured by the font measuring the
 	// run's language, at text's Size, zero meaning Config.TextSize. A
 	// character no font of the set has is drawn as the default font's
 	// missing-glyph box, reported once for the set as

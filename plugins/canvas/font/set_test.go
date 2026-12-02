@@ -66,6 +66,50 @@ func TestEachCharacterIsDrawnByTheFirstFontOfItsLanguageHavingItElseTheDefaultFo
 	}
 }
 
+func TestACharacterNeitherItsLanguagesFontsNorTheDefaultFontHaveIsDrawnByTheFirstFontOfTheSetHavingIt(t *testing.T) {
+	// JetBrains Mono, the default font, has no ideographs. 今 is in jp.ttf
+	// and hanzi.ttf, and 東 in jp.ttf alone.
+	for _, test := range []struct {
+		name    string
+		entries []font.LanguageFonts
+		lookups []fallbackLookup
+	}{
+		{
+			name: "ja listed first",
+			entries: []font.LanguageFonts{
+				{Languages: []string{"ja"}, Fonts: []font.Font{{Path: "jp.ttf"}}},
+				{Languages: []string{"zh-Hans"}, Fonts: []font.Font{{Path: "go.ttf"}, {Path: "hanzi.ttf"}}},
+			},
+			lookups: []fallbackLookup{{"", '今', "jp.ttf"}, {"zh-Hans", '今', "hanzi.ttf"}, {"zh-Hans", '東', "jp.ttf"}},
+		},
+		{
+			name: "zh-Hans listed first",
+			entries: []font.LanguageFonts{
+				{Languages: []string{"zh-Hans"}, Fonts: []font.Font{{Path: "go.ttf"}, {Path: "hanzi.ttf"}}},
+				{Languages: []string{"ja"}, Fonts: []font.Font{{Path: "jp.ttf"}}},
+			},
+			lookups: []fallbackLookup{{"", '今', "hanzi.ttf"}, {"ja", '今', "jp.ttf"}, {"", '東', "jp.ttf"}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			set, _ := font.Load(makeFontFiles(t), font.SetDescriptor{Languages: test.entries})
+			for _, lookup := range test.lookups {
+				if got, hasCharacter := set.CharacterFont(lookup.language, lookup.character); got.Font().Path != lookup.path || !hasCharacter {
+					t.Errorf("%q in %q is drawn by %q, having it %v, want %q having it", lookup.character, lookup.language, got.Font().Path, hasCharacter, lookup.path)
+				}
+			}
+		})
+	}
+}
+
+// fallbackLookup is a character asked in a language, and the path of the
+// font drawing it.
+type fallbackLookup struct {
+	language  string
+	character rune
+	path      string
+}
+
 func TestACharactersFontIsKeptAsTheLanguageChanges(t *testing.T) {
 	set, _ := font.Load(makeFontFiles(t), font.SetDescriptor{Languages: []font.LanguageFonts{
 		{Languages: []string{"zh-Hans"}, Fonts: []font.Font{{Path: "hanzi.ttf"}}},
@@ -175,8 +219,9 @@ func TestABitmapFontsSizeIsDrawnAtAWholeMultipleOfItsPixelSize(t *testing.T) {
 }
 
 // makeFontFiles answers files holding Go Regular at go.ttf, Noto Sans SC's
-// ideographs at hanzi.ttf, a file that is no font at broken.ttf, and a
-// collection of JetBrains Mono, then Go Regular, at pair.ttc.
+// ideographs at hanzi.ttf, Noto Sans JP's subset at jp.ttf, a file that is
+// no font at broken.ttf, and a collection of JetBrains Mono, then Go
+// Regular, at pair.ttc.
 func makeFontFiles(t *testing.T) fstest.MapFS {
 	t.Helper()
 	builtIn, err := fs.ReadFile(font.BuiltInFiles(), "jetbrainsmono.ttf")
@@ -187,9 +232,14 @@ func makeFontFiles(t *testing.T) fstest.MapFS {
 	if err != nil {
 		t.Fatal(err)
 	}
+	japanese, err := os.ReadFile("../testdata/fonts/notosansjp.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
 	return fstest.MapFS{
 		"go.ttf":     {Data: goregular.TTF},
 		"hanzi.ttf":  {Data: hanzi},
+		"jp.ttf":     {Data: japanese},
 		"broken.ttf": {Data: []byte("no font")},
 		"pair.ttc":   {Data: makeCollection(builtIn, goregular.TTF)},
 	}
