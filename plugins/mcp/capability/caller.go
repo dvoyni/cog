@@ -1,6 +1,7 @@
 package capability
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 
@@ -30,9 +31,10 @@ func NewCaller(configurator *kernel.Configurator) *Caller {
 
 // Call calls the capability named name that plugin bound, in k, the kernel the
 // Caller was made in, with request, and answers its response and its error, as
-// the capability returned them, or ErrUnanswered as Socket.Call does. It
-// waits for the answer, so it is called from outside the kernel once it is
-// spawned, never from a task or handler. A capability that is not bound, or
+// the capability returned them, or ErrUnanswered as Socket.Call does. It calls
+// a Func as it calls a Task, with no deadline: a Func's body bounds its own
+// wait. It waits for the answer, so it is called from outside the kernel once
+// it is spawned, never from a task or handler. A capability that is not bound, or
 // whose request or response is not of type Req or Resp, is the test's
 // mistake, and panics.
 func (c *Caller) Call[Resp, Req any](k *kernel.Kernel, plugin kernel.PluginName, name string, request Req) (Resp, error) {
@@ -41,7 +43,7 @@ func (c *Caller) Call[Resp, Req any](k *kernel.Kernel, plugin kernel.PluginName,
 		panic(fmt.Sprintf("capability: %q of plugin %q takes %v and answers %v, called as taking %v and answering %v",
 			name, plugin, capability.RequestType(), capability.ResponseType(), reflect.TypeFor[Req](), reflect.TypeFor[Resp]()))
 	}
-	answer, err := capability.Call(k, request)
+	answer, err := capability.Call(context.Background(), k, request)
 	response, _ := answer.(Resp)
 	return response, err
 }

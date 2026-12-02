@@ -61,6 +61,10 @@ type Plugin struct {
 	// Start until Stop.
 	server     *sdk.Server
 	httpServer *http.Server
+	// stopping ends when Stop begins, its cause the Unavailable that the game
+	// is shutting down, and so ends every call in flight; cancelCalls ends it.
+	stopping    context.Context
+	cancelCalls context.CancelCauseFunc
 }
 
 // NewPlugin returns mcp.
@@ -107,6 +111,7 @@ func (p *Plugin) Start(k *kernel.Kernel) error {
 		// never changes, so no client waits for a change.
 		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
 	})
+	p.stopping, p.cancelCalls = context.WithCancelCause(context.Background())
 	entryByToolName := map[string]kernel.SocketEntry[capability.Socket]{}
 	for _, entry := range p.socket.Entries() {
 		name := string(entry.Plugin) + "_" + entry.Value.Name()
@@ -115,7 +120,7 @@ func (p *Plugin) Start(k *kernel.Kernel) error {
 				name, firstEntry.Plugin, firstEntry.Value.Name(), firstEntry.Value.Description(), entry.Plugin, entry.Value.Name(), entry.Value.Description()))
 		}
 		entryByToolName[name] = entry
-		addTool(p.server, k, name, entry.Value)
+		addTool(p.server, k, name, entry.Value, p.makeCallContext)
 	}
 	listener, err := net.Listen("tcp", p.address)
 	if err != nil {
@@ -139,11 +144,32 @@ func (p *Plugin) Start(k *kernel.Kernel) error {
 	return nil
 }
 
-// Stop stops accepting calls and waits for the calls in flight to be
-// answered: a capability's job still runs while Stop runs.
+// Stop ends every call in flight, so each answers Unavailable, "the game is
+// shutting down", stops accepting calls, and waits for the calls' handlers to
+// return. A Task's job in flight runs on, since jobs still run while Stop
+// runs, and its answer is dropped.
 func (p *Plugin) Stop(*kernel.Kernel) error {
+	p.cancelCalls(capability.Unavailable{Reason: "the game is shutting down"})
 	return p.httpServer.Shutdown(context.Background())
 }
 
 // Destroy has nothing left to do.
 func (*Plugin) Destroy() error { return nil }
+
+// makeCallContext answers the context of one call, made from requestContext,
+// which ends when the agent hangs up, and the function that releases it. It
+// ends then, once Config.Timeout has passed and when Stop begins, its cause an
+// Unavailable naming which.
+func (p *Plugin) makeCallContext(requestContext context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(requestContext))
+	stopWatchingHangUp := context.AfterFunc(requestContext, func() { cancel(capability.Unavailable{Reason: "the agent hung up"}) })
+	stopWatchingStop := context.AfterFunc(p.stopping, func() { cancel(context.Cause(p.stopping)) })
+	ctx, cancelTimeout := context.WithTimeoutCause(ctx, p.timeout, capability.Unavailable{Reason: fmt.Sprintf(
+		"the game did not answer within %s: it may be paused, or another call may hold what this one needs", p.timeout)})
+	return ctx, func() {
+		cancelTimeout()
+		stopWatchingHangUp()
+		stopWatchingStop()
+		cancel(nil)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/mcp/capability"
@@ -14,15 +15,24 @@ import (
 
 // addTool renders offered as a tool of server named name, <plugin>_<name>
 // after the plugin that bound it, so no provider chooses its prefix, and
-// answers its calls by calling offered in k. Its input and output schemas are
-// its request's and response's types, so the SDK refuses arguments they do not
-// describe before the capability is called. It is marked read-only as the
-// capability is, never destructive, and closed to the world outside the game.
+// answers its calls by calling offered in k, under the context makeCallContext
+// makes of the call's own. Its input and output schemas are its request's and
+// response's types, so the SDK refuses arguments they do not describe before
+// the capability is called. It is marked read-only as the capability is,
+// never destructive, and closed to the world outside the game.
 //
 // An answer is the response as structured content. Unavailable is a tool
 // error the agent reads as its Reason, and any other error, ErrUnanswered for
-// a task that panicked among them, a tool error of its text.
-func addTool(server *sdk.Server, k *kernel.Kernel, name string, offered capability.Socket) {
+// a task that panicked among them, a tool error of its text. A call that gave
+// up answers Unavailable naming why, and a Func that panicked a tool error
+// pointing at the game's log.
+func addTool(
+	server *sdk.Server,
+	k *kernel.Kernel,
+	name string,
+	offered capability.Socket,
+	makeCallContext func(ctx context.Context) (context.Context, context.CancelFunc),
+) {
 	tool := &sdk.Tool{
 		Name:         name,
 		Description:  offered.Description(),
@@ -34,14 +44,35 @@ func addTool(server *sdk.Server, k *kernel.Kernel, name string, offered capabili
 			OpenWorldHint:   new(false),
 		},
 	}
-	sdk.AddTool(server, tool, func(_ context.Context, _ *sdk.CallToolRequest, arguments json.RawMessage) (*sdk.CallToolResult, any, error) {
+	sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, arguments json.RawMessage) (*sdk.CallToolResult, any, error) {
 		request := reflect.New(offered.RequestType())
 		if err := json.Unmarshal(arguments, request.Interface()); err != nil {
 			return nil, nil, err
 		}
-		response, err := offered.Call(k, request.Elem().Interface())
+		ctx, release := makeCallContext(ctx)
+		defer release()
+		response, err := callCapability(ctx, k, name, offered, request.Elem().Interface())
 		return nil, response, err
 	})
+}
+
+// callCapability calls offered, the capability of the tool named name, in k
+// with request under ctx, and answers what it answered, but for two cases. A
+// call that gave up, its ctx ended, answering an error answers ctx's cause, the
+// Unavailable naming why. A Func that panicked is recovered, its panic logged
+// through k's Logger, and answers a tool error pointing at the game's log.
+func callCapability(ctx context.Context, k *kernel.Kernel, name string, offered capability.Socket, request any) (response any, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			k.Logger().LogErr(fmt.Errorf("mcp: tool %s panicked: %v\n%s", name, recovered, debug.Stack()))
+			err = fmt.Errorf("mcp: tool %s failed; see the game's log", name)
+		}
+	}()
+	response, err = offered.Call(ctx, k, request)
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return response, err
 }
 
 // makeSchema answers the schema of payload, a request or response of the tool
