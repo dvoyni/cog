@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/filesystems"
 	"github.com/dvoyni/cog/plugins/render"
@@ -21,10 +22,10 @@ const gateWarmFrameCount = 4
 const gateMeasuredFrameCount = 10
 
 // spawnGateHarness spawns h with scenario's gatePlugin and makeGateFiles'
-// files mounted, and opens a window.
-func spawnGateHarness(t testing.TB, h *rendertest.Harness, scenario gateScenario) {
+// files mounted, and plugins after it, and opens a window.
+func spawnGateHarness(t testing.TB, h *rendertest.Harness, scenario gateScenario, plugins ...kernel.Plugin) {
 	t.Helper()
-	h.Spawn(nil, &gatePlugin{files: makeGateFiles(t), scenario: scenario})
+	h.Spawn(nil, append([]kernel.Plugin{&gatePlugin{files: makeGateFiles(t), scenario: scenario}}, plugins...)...)
 	h.OpenWindow(platform.Size{Width: 64, Height: 48})
 }
 
@@ -41,17 +42,17 @@ func makeGateFiles(t testing.TB) *filesystems.MemoryFS {
 	})
 }
 
-// measureFrameAllocations spawns a harness as spawnGateHarness does, steps
-// it gateWarmFrameCount frames, and answers how many times a frame
-// allocates after them, on gfx's recording adapter recording nothing, and
-// checks that the harness then answers no frames.
+// measureFrameAllocations spawns a harness as spawnGateHarness does, with
+// plugins, steps it gateWarmFrameCount frames, and answers how many times a
+// frame allocates after them, on gfx's recording adapter recording nothing,
+// and checks that the harness then answers no frames.
 // Under the race detector, whose runtime allocates on its own, it steps the
 // frames and answers none.
-func measureFrameAllocations(t *testing.T, scenario gateScenario) float64 {
+func measureFrameAllocations(t *testing.T, scenario gateScenario, plugins ...kernel.Plugin) float64 {
 	t.Helper()
 	h := rendertest.NewHarness(t)
 	h.RecordNothing()
-	spawnGateHarness(t, h, scenario)
+	spawnGateHarness(t, h, scenario, plugins...)
 	for range gateWarmFrameCount {
 		h.Step()
 	}
@@ -127,13 +128,22 @@ func makeGateScenarios() []gateScenario {
 	return scenarios
 }
 
+// TestEveryPerFrameOperationAllocatesNothingOnceWarm measures each scenario
+// again with mcp listed, a callerPlugin declaring its socket, so render binds
+// its agent tools, and nothing called.
 func TestEveryPerFrameOperationAllocatesNothingOnceWarm(t *testing.T) {
 	for _, scenario := range makeGateScenarios() {
-		t.Run(scenario.String(), func(t *testing.T) {
-			if allocations := measureFrameAllocations(t, scenario); allocations != 0 {
-				t.Errorf("a warm frame allocated %v times, want none", allocations)
-			}
-		})
+		for _, mcpListed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%v/mcp=%t", scenario, mcpListed), func(t *testing.T) {
+				var plugins []kernel.Plugin
+				if mcpListed {
+					plugins = []kernel.Plugin{&callerPlugin{}}
+				}
+				if allocations := measureFrameAllocations(t, scenario, plugins...); allocations != 0 {
+					t.Errorf("a warm frame allocated %v times, want none", allocations)
+				}
+			})
+		}
 	}
 }
 

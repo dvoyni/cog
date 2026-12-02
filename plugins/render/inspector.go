@@ -23,11 +23,13 @@ type inspector struct {
 	// mutex, so every call of render's checks it, the one cost a frame not
 	// inspected pays, and changed under it.
 	phase atomic.Uint32
-	// mutex guards the rest: the inspection recording, its command lists
-	// with their orders, sorted by them at the frame's end, and whether its
-	// frame is timed; the inspections of frames ended that wait for their
-	// pass timings; and those delivered, whose InspectedEvent's jobs run.
+	// mutex guards the rest: the tick of the last frame begun, inspected or
+	// not; the inspection recording, its command lists with their orders,
+	// sorted by them at the frame's end, and whether its frame is timed; the
+	// inspections of frames ended that wait for their pass timings; and those
+	// delivered, whose InspectedEvent's jobs run.
 	mutex                sync.Mutex
+	lastBegunTick        uint64
 	inspection           Inspection
 	lists                []orderedInspectedList
 	passTimingsAwaited   bool
@@ -42,17 +44,24 @@ func (i *inspector) isRecording() bool {
 }
 
 // request asks for an inspection of the next frame to begin; a request
-// while one is requested or recording joins it.
-func (i *inspector) request() {
+// while one is requested or recording joins it. It answers the tick of the
+// frame whose inspection serves it: the frame recording when it joins one,
+// else the next to begin.
+func (i *inspector) request() uint64 {
 	i.mutex.Lock()
 	defer i.mutex.Unlock()
 	i.phase.CompareAndSwap(uint32(inspectionPhaseIdle), uint32(inspectionPhaseRequested))
+	if i.isRecording() {
+		return i.inspection.Beat.Tick
+	}
+	return i.lastBegunTick + 1
 }
 
 // begin begins the inspection of the frame of beat, when one is requested.
 func (i *inspector) begin(beat metronome.Beat) {
 	i.mutex.Lock()
 	defer i.mutex.Unlock()
+	i.lastBegunTick = beat.Tick
 	if inspectionPhase(i.phase.Load()) != inspectionPhaseRequested {
 		return
 	}

@@ -77,6 +77,10 @@ which imports kernel and the standard library and carries no protocol.
   - **`TextValued`** is a type of a request or response that crosses as a
     string: a text marshaller that answers the strings it accepts, and a
     pattern for others when it has one.
+  - **`InspectionResponse`** is the answer the inspection capabilities share,
+    `render_inspection` the first: the inspected frame's `Tick` and
+    `InterpolatedTick`, and its `Text` inline or the `Path` of the file it was
+    written to.
   - **`Caller`**, from **`NewCaller(configurator)`**, calls the capabilities
     bound in a kernel that lists no mcp, for a provider's tests.
 
