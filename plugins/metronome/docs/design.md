@@ -1,16 +1,19 @@
 # metronome: design
 
 `github.com/dvoyni/cog/plugins/metronome` paces the work a kernel does over time. An
-application declares **tracks**; each track publishes its own event type as
-**beats**, on a fixed or a variable step, with its own settings. metronome
+application declares named **tracks**; each track publishes its own event type
+as **beats**, on a fixed or a variable step, with its own settings. metronome
 knows nothing about rendering, windows, input or the ECS: a server declares an
 update track, a client adds a render track carrying gfx's `RenderEvent`, and
 gfx's draw chain hangs off it. Nothing in `main` drives frames (see the
 kernel's *The main thread and pacing*); metronome is what keeps the beat.
 
-Status: built. The decisions come from the
-[metronome map](https://github.com/dvoyni/cog/issues/609); each section links
-the ticket that holds its detail.
+Status: built, but for what the
+[mcp map](https://github.com/dvoyni/cog/issues/1082) added: track names,
+*Pause and step once* and the *Agent tool* are designed, not yet built. The
+decisions come from the
+[metronome map](https://github.com/dvoyni/cog/issues/609) and that one; each
+section links the ticket that holds its detail.
 
 ## Constraints
 
@@ -18,19 +21,23 @@ the ticket that holds its detail.
   gfx, platform and the ECS hang off its events; it never imports them.
 - **Alloc-free per beat.** Once started, publishing a beat, waiting for the
   next one and tracking what is in flight allocate nothing: timers and
-  signals are made once per track and reused.
+  signals are made once per track and reused. Pausing, resuming and
+  stepping once allocate nothing either.
 - **One clock.** metronome reads time only through its `Clock`, never the
   standard library's clock, so a test or an agent can replace time entirely.
-- **No pause, no time scale.** A track ticks from `Start` to `Stop`. A scaled
-  or paused clock is a game clock, above metronome.
+- **No time scale.** A track ticks from `Start` to `Stop`, stopping between
+  them only while paused by name (see
+  [Pause and step once](#pause-and-step-once)). A scaled clock is a game
+  clock, above metronome.
 
 ## Shape
 
 | Type | Role |
 |---|---|
-| `Plugin` | The kernel plugin, from `NewPlugin()`. Runs one goroutine per track between `Start` and `Stop`. It installs its `Clock` as a resource, for a plugin listed after it, such as gfx, to make stopwatches from. |
+| `Plugin` | The kernel plugin, from `NewPlugin()`. Runs one goroutine per track between `Start` and `Stop`. It installs its `Clock` as a resource, for a plugin listed after it, such as gfx, to make stopwatches from, and `PauseControl` beside it. It binds `metronome_time` when mcp is listed. |
 | `Config` | metronome's part of the kernel's config, under `PluginName`: its `Clock` and its `Tracks`. |
-| `NewTrack[E]` | Declares a track publishing `E`, with its `Settings`, for `Config.Tracks`. |
+| `NewTrack[E]` | Declares a track publishing `E`, by its name and its `Settings`, for `Config.Tracks`: `NewTrack[E](name, settings)`. |
+| `PauseControl` | The resource that pauses, resumes and steps once the tracks it names: `Pause`, `Resume`, `StepOnce`, `Paused`. |
 | `Beat` | The header every track event embeds: `Tick`, `Delta`, `Lost`, `TimeFromStart`, `Alpha`, `InterpolatedTick`. |
 | `Settings` | A track's pacing: step or interval, in-flight limit, debt cap, delta clamp, reference track. Presets `FixedStep(hz)` and `Variable()`. |
 | `UpdateEvent` | The one event metronome ships: a plain `struct{ Beat }` for an update track. |
@@ -40,11 +47,23 @@ the ticket that holds its detail.
 
 ## Tracks
 
-([Update and draw event shapes](https://github.com/dvoyni/cog/issues/627))
+([Update and draw event shapes](https://github.com/dvoyni/cog/issues/627),
+[mcp: pause, step and hold, v1's app_time, on metronome's tracks](https://github.com/dvoyni/cog/issues/1086))
 
 - **No built-in tracks.** A track exists only when the application declares
-  it in metronome's `Config`, as `NewTrack[E](settings)` in `Tracks`. A
-  server declares one track, a client two or more.
+  it in metronome's `Config`, as `NewTrack[E](name, settings)` in `Tracks`.
+  A server declares one track, a client two or more.
+- **Every track is named.** The name is required, a lowercase identifier,
+  unique within the metronome; anything else panics, naming the track:
+  `NewTrack` checks its form, and metronome's `Init` that no two tracks
+  share it. The
+  name is how people, tests and agents refer to a track: every call that
+  pauses, resumes or steps names the tracks it means.
+
+  ```go
+  metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
+  metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable()),
+  ```
 - **Tracks are config.** No plugin reaches metronome to add one: the
   application, which spawns the kernel, decides every track and its
   settings, as it decides everything else in the config.
@@ -64,8 +83,9 @@ the ticket that holds its detail.
 
   metronome stamps the header through an unexported method on `*Beat`,
   promoted through the embedding, so `NewTrack` is constrained to
-  `[E any, P interface{ *E; beater }]`. A track's event type is its identity:
-  two tracks of one event type are a composition error and panic.
+  `[E any, P interface{ *E; beater }]`. A track's event type stays its
+  identity in the kernel, beside its name: two tracks of one event type are
+  a composition error and panic.
 - **Tracks are independent.** Each runs on its own goroutine and publishes on
   it, so its handlers run there and a slow handler delays no other track.
   Locks order the work: a render task that reads the world waits for the
@@ -84,7 +104,7 @@ the ticket that holds its detail.
 | `Tick` | `uint64` | This beat's number on its own track, from 1, never reset. Dropped steps get no number, so it stays contiguous. |
 | `Delta` | `time.Duration` | On a fixed-step track, the step. On a variable track, the clock time since the previous beat, raw and unsmoothed, clamped to `MaxDelta` when set. |
 | `Lost` | `time.Duration` | Time thrown away just before this beat, by dropped steps or the `MaxDelta` clamp; 0 when on pace. On a fixed-step track, a whole multiple of the step. |
-| `TimeFromStart` | `time.Duration` | On a fixed-step track, the tick's deadline from the epoch; on a variable track, the publish time from the epoch. |
+| `TimeFromStart` | `time.Duration` | On a fixed-step track, the tick's deadline from the epoch; on a variable track, the publish time from the epoch. Either leaves out the time the track spent paused. |
 | `Alpha` | `float32` | In [0,1): how far past `InterpolatedTick` this beat falls, for blending its predecessor into it. |
 | `InterpolatedTick` | `uint64` | The last tick of the reference track published before this beat. |
 
@@ -102,8 +122,9 @@ the ticket that holds its detail.
 ([Catch-up cap](https://github.com/dvoyni/cog/issues/628),
 [Clock source](https://github.com/dvoyni/cog/issues/629))
 
-- **Deadlines are computed:** tick n is due at epoch + n × step, never summed
-  from sleeps, so timer jitter never becomes drift.
+- **Deadlines are computed:** tick n is due at epoch + n × step, shifted by
+  the time the track spent paused, never summed from sleeps, so timer jitter
+  never becomes drift.
 - **Debt.** Being past the next deadline is debt: steps owed but not yet
   published. `MaxDebt` caps it, 4 by default; a step owed past the cap is
   dropped, and its time shows in the next beat's `Lost`.
@@ -135,6 +156,8 @@ the ticket that holds its detail.
 - **`MaxInFlight N`:** a new beat starts only while fewer than N of the
   track's beats are in flight. Zero, the default, is no limit.
 - **A track is settled** when no beat of it is in flight and it owes no debt.
+  A paused track counts as settled, so the clock's wait callback does not
+  wait on it.
 - **The draw modes are setting combinations,** documented, not built in:
 
   | Mode | Settings |
@@ -172,12 +195,75 @@ the ticket that holds its detail.
 - Tracks share only the reference track's last published tick and its
   deadline, through atomics.
 - At a beat's publish, `InterpolatedTick` is that tick T, and `Alpha` is
-  (now − deadline(T)) / step. While the reference track is in debt, `Alpha`
-  is clamped to the largest `float32` below 1, so the beat shows T, the
-  newest state.
+  (now − deadline(T)) / step. While the reference track is in debt, or
+  paused (see [Pause and step once](#pause-and-step-once)), `Alpha` is
+  clamped to the largest `float32` below 1, so the beat shows T, the newest
+  state.
 - `InterpolatedTick`'s state is the one the beat's tasks read: locks order
   them after the writes T's publication scheduled. It also lets agents match
   a frame to the tick it shows.
+
+## Pause and step once
+
+([mcp: pause, step and hold, v1's app_time, on metronome's tracks](https://github.com/dvoyni/cog/issues/1086))
+
+- **Pause is per track, by name.** Every call names the tracks it means, and
+  only those stop: an agent, a test or a game's debug key pauses, resumes
+  and steps the tracks it names, and nothing else moves. v1 stopped the
+  tick, not the frame; here that is the caller's choice: pause `update` and
+  leave `render` beating, and captures and inspections still have frames.
+- **Pause lives in metronome,** as porting v1's `app_time` forces. A paused
+  track's goroutine publishes nothing. An agent-driven `Clock`, the seam
+  metronome had left, cannot do it: a metronome has one clock, and its
+  timers do not know their track, so pausing it stops every track, the
+  render track with them.
+- **Paused time does not exist for a paused track.** When it resumes, its
+  deadlines shift by the span it was paused, so it owes no debt and shows
+  nothing in `Lost`. `TimeFromStart` leaves the span out, so `TimeFromStart`
+  = Σ (`Delta` + `Lost`) still holds. `Clock.Now` and stopwatches keep
+  reading real time, which the tracks still running need.
+- **A paused reference.** A running track interpolating against a paused
+  reference track keeps `InterpolatedTick` at the reference's last tick,
+  with `Alpha` clamped just below 1 as in debt, so every beat shows that
+  tick's state.
+- **Step once.** A paused track is stepped once a given number of times, at
+  most 600:
+  - The count is beats of the first track named, which must be fixed-step.
+  - The other tracks named publish whatever falls due in that span, deadline
+    by deadline as `ManualClock.Advance` walks them; a variable track among
+    them beats once per call, at the end, with `Delta` the whole span.
+    Tracks not named do not move.
+  - Stepping a running track pauses it first.
+  - The beats publish back to back, ignoring `MaxDebt`, as v1's step ignored
+    its cap, and still wait for the in-flight limit.
+  - A step is done once its last beat has settled.
+  - *Step* keeps meaning the span a fixed-step track's beats stand for; the
+    action is *step once*, so the word has one meaning.
+- **`PauseControl`** is the Go API, a resource reached with
+  `kernel.Write[metronome.PauseControl]`:
+
+  ```go
+  Pause(tracks ...string)
+  Resume(tracks ...string)
+  StepOnce(times int, tracks ...string) // asks and returns: a task never waits
+  Paused(track string) bool
+  ```
+
+  Misuse panics: in game code it is a programming mistake. That is an
+  unknown name, no track named, a variable track first in `StepOnce`, or
+  `times` outside 1–600.
+- **The pause state** is a private value of metronome's own, all atomics.
+  The `PauseControl` resource and `metronome_time`'s body both hold it, and
+  the track goroutines read it outside the kernel. When a step's last beat
+  has settled, the track goroutines fire a signal on it, which
+  `metronome_time` waits on.
+- **No hold and no auto-step.** v1 needed both because a snapshot under
+  pause had nothing to read until a tick ran, and its arms raced the frame
+  clock. Render tracks beating under pause remove that race, and every
+  answer of [`metronome_time`](#agent-tool) carries each track's last
+  `Tick`. How an update-beat snapshot is served under pause was left to
+  [mcp: canvas and ui snapshots on v2's beats](https://github.com/dvoyni/cog/issues/1088),
+  which would reopen the hold if it needed one.
 
 ## Clocks
 
@@ -223,6 +309,7 @@ type Stopwatch interface {
   - `Jump(d)` moves to the target at once, as a stall would, so debt,
     `MaxDebt` and `Lost` can be tested.
   - A variable track beats at most once per call, at the target time.
+  - Both skip paused tracks.
   - `LengthenNext(name, d)` lengthens the next measurement of a stopwatch
     named `name` by `d`, as work that takes time would, without moving the
     clock under a track. Calls queue, one per `Start`.
@@ -268,6 +355,47 @@ type Stopwatch interface {
   stall as `Delta`, unless `MaxDelta` clamps it. A long stall has no special
   case.
 
+## Agent tool
+
+([mcp: pause, step and hold, v1's app_time, on metronome's tracks](https://github.com/dvoyni/cog/issues/1086))
+
+- **`metronome_time`** is v1's `app_time`, on the plugin that now owns the
+  beats. metronome binds it with `configurator.BindSocketIfDeclared`, so a
+  game that lists no mcp runs without it, and the broker prefixes it with
+  the name of the plugin that bound it.
+- **One `capability.Func`,** from `plugins/mcp/capability`, not read-only: it
+  pauses, resumes and steps once, and a step waits for its last beat to
+  settle, which a task never does. Its body calls the pause state directly,
+  not through the `PauseControl` resource, and waits for a step on the
+  state's signal (see [Pause and step once](#pause-and-step-once)).
+
+  ```go
+  type TimeRequest struct {
+  	Action string   // pause | resume | stepOnce | status
+  	Tracks []string // for pause, resume and stepOnce
+  	Times  int      // for stepOnce: default 1, max 600
+  }
+  type TimeResponse struct {
+  	Tracks []TrackStatus // every track: name, fixed-step or variable, step or interval, paused, last tick
+  	Beats  int           // beats the first named track published in this call
+  }
+  ```
+
+  A variable track's interval is its `MinInterval`.
+
+- **Every call answers the state,** `status` included, which is how an
+  agent learns the tracks' names.
+- **Pausing a paused track or resuming a running one** changes nothing and
+  is no error.
+- **`Unavailable`** answers an unknown name, an empty `tracks` for an action
+  that needs one, a variable track first in a step, or more than 600 times,
+  naming the tracks there are where it helps. It checks these before it
+  calls the pause state, which panics on them as `PauseControl` does.
+- **A step that outlives the broker's timeout** keeps publishing what it was
+  asked; the next `status` shows where it got to.
+- v1's `step` is `stepOnce`; its `hold` and `release` are gone (see
+  [Pause and step once](#pause-and-step-once)).
+
 ## Testing
 
 - **One seam: the public API in a real kernel.** A test spawns a kernel
@@ -277,7 +405,8 @@ type Stopwatch interface {
   `Delta`/`Lost`/`TimeFromStart` invariant, debt and `MaxDebt`,
   `MaxInFlight` (with handlers that hold their out dependency open),
   `MinInterval`, `MaxDelta`, `Alpha` and `InterpolatedTick`, and that
-  nothing publishes after `Stop`.
+  nothing publishes after `Stop`. Pausing, resuming and stepping once are
+  tested the same way, through `PauseControl` on a `ManualClock`.
 - **No tests of internals,** such as the deadline arithmetic or the signal
   ring: they are reached through the seam.
 - **`WallClock`** gets a few thin tests against real time with loose
@@ -285,14 +414,14 @@ type Stopwatch interface {
 - **Concurrency** runs under `go test -race`, checked by breaking the code
   it guards and seeing it fail.
 - **Alloc-free:** `testing.AllocsPerRun` is zero for a beat's publish and
-  wait, as the kernel asserts for its own paths.
+  wait, and for pausing, resuming and stepping once, as the kernel asserts
+  for its own paths.
 - Prior art: the kernel's and the ECS's tests, which drive a spawned kernel
   through its public API.
 
 ## Out of scope
 
-- Animation timelines, a time scale, pause and single-step, and any game
-  clock above ticks.
+- Animation timelines, a time scale, and any game clock above ticks.
 - Recording or replaying input.
 - Overriding track settings from the config part; it can be added later
   without breaking anything.

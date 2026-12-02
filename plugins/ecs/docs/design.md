@@ -677,6 +677,127 @@ exists:
 - **Spawning with a mask and bytes** under the barrier gives a mirrored entity
   all its components at once, seen by observers as one spawn.
 
+## Agent tools
+
+([mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089),
+on the contract of
+[mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083)
+and
+[mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084))
+
+ecs offers an agent v1's six tools over a game's worlds, so it can look at the
+running game and set up the situation it tests without the game adding a tool
+for each case. Each is a capability from `plugins/mcp/capability`, bound with
+`BindSocketIfDeclared`, so a game that lists ecs and not mcp binds nothing and
+runs; the broker names each tool `ecs_` and the capability's name. They are
+v1's, in `_legacy/bundles/ecs/docs/specs/mcp.md`, ported as they were, their
+refusals, outcomes and `agentWrites` included, and reshaped only where v2's
+worlds differ from v1's one. Not built yet.
+
+| Tool | What it answers or does | Read-only |
+|---|---|---|
+| `ecs_world` | Every world, with its entity count, how many indices wait on the free list (`freeIndices`), every index ever allocated (`indexSpace`), each component's name and how many entities hold it, and its `agentWrites`. | yes |
+| `ecs_entity` | One entity and every component it holds, sorted by name, each with its value; given `components`, only those, a named one it lacks left out. | yes |
+| `ecs_query` | The entities holding every named component, each with only those components. | yes |
+| `ecs_spawn` | Spawns one entity holding the components given, name to value; none spawns a bare entity. | no |
+| `ecs_despawn` | Despawns one entity; `wasAlive` is false when it had already gone, and nothing happened. | no |
+| `ecs_update` | `set` maps names to values, merged into a component the entity holds or added over zero; `remove` lists names to take away. Answers each named component's outcome, sorted by name. | no |
+
+- **Each tool is a `capability.Func`** that hands its request to a task of
+  the world it names, as render's and ui's tools hand theirs to a task of
+  render's or ui's. `RegisterWorld[W]` adds the world to a private list of
+  ecs's, and registers the world's typed tasks, each taking `World[W]`, and
+  a private event of the world's whose handler schedules them. A tool's body
+  runs on the broker's goroutine and touches no resource: it looks the named
+  world up in ecs's list, publishes that world's event with the request's
+  slot, and waits on the slot, bounded by its `ctx`. The task answers the
+  slot. ecs binds one set of tools, not a set per world.
+- **A world is named by its type's short name,** in `world`: `"Game"` for
+  `type Game [2]uint64`. It may be left out when the kernel has exactly one
+  world. A name two world types share is refused, listing their qualified
+  names, and a name no world has is refused, listing the worlds. v1 had one
+  world and no `world` parameter.
+- **A task holds the world's barrier.** Taking `World[W]`, it waits for the
+  systems of its world and holds them off until it answers, as v1's tools
+  waited on its write lock; other worlds run on. The looks hold it too: raw
+  access by `ComponentID` is barrier work (see Locking). A task copies its
+  answer out under the barrier and keeps no slice `ReadRaw` returned, as
+  every task answering a slot must. `ecs_world`, v1's census over every
+  world, takes each world's barrier in turn, one world at a time, never
+  several at once.
+- **A component is named by its `ComponentName`,** the one it was registered
+  under, which the schema lists and saves use. A name no component of the
+  world has is refused, listing every registered name, as in v1. A name is
+  unique in its world, since registering one twice panics, so v1's refusal of
+  a name two types render has no counterpart.
+- **An entity is given as its decimal handle, as `7v2` or as `Entity(7v2)`,**
+  index and generation, the forms v1 took, and is answered as `7v2`. A
+  malformed one, naming the forms, `NoEntity`, and one not alive are
+  refused, as in v1; a dead one's refusal names the entity that holds its
+  index now, when one does. `ecs_despawn` alone answers a dead entity rather
+  than refusing it, so a cleanup an agent repeats does no harm.
+- **Values are JSON over raw bytes.** A component is read with `ReadRaw`,
+  made a typed value with `reflect.NewAt` on its schema's
+  `ComponentInfo.Type`, and written as JSON: unexported fields do not show,
+  so a tag and a component of unexported fields alone show as `{}`. An
+  `Entity` and a `Ref` are written and read through the marshalers
+  `World.Save` and `Load` use, `SerializeEntity` and `SerializeRef`, so a
+  component looks the same in a tool's answer as in a save. A component
+  whose value cannot be encoded, such as one holding a NaN, carries an error
+  in place of its value, that component alone. A write decodes the JSON over
+  the zero value, or over the current value when `ecs_update` sets a
+  component the entity holds, so a field it leaves out keeps its value there
+  and is zero elsewhere, and an unexported one, which it cannot name, does
+  the same. It stores the value with `AddRaw`, or with `WriteRaw` in place.
+- **A query** matches every named component, AND, walking the live entities
+  and comparing each one's `ComponentMask`. It answers the first `limit`
+  matches in index order: 50 when `limit` is left out or 0, at most 500, with
+  `total`, how many matched, and `truncated`, whether fewer came back. There
+  is no cursor, as in v1. No name at all, and a limit below 0 or above 500,
+  are refused.
+- **The writes are ported as v1 had them.**
+  - **All or nothing.** Every name is resolved, the entity checked and every
+    value decoded before anything is applied. A refusal answers the whole
+    call, naming every entry that failed, and applies nothing: an unknown
+    name, a value that does not decode into its component, a field the
+    component does not have, one component named twice in a request or in
+    both `set` and `remove`, and an update that names nothing.
+  - **A spawn with the allocation range used up** answers `Unavailable` and
+    spawns nothing.
+  - **Outcomes.** `ecs_update` answers `added`, `changed`, `unchanged`,
+    `removed` or `absent` for each named component. A value that encodes as
+    the one the entity has is `unchanged` and not written, so a value read
+    with `ecs_entity` and sent back unedited writes nothing; removing a
+    component the entity lacks is `absent`, not an error.
+  - **Counted per world.** Every write call that changed a world is counted
+    in that world's `agentWrites`, which `ecs_world` answers, so an agent, or
+    a human reading its transcript, knows whether a run is the game's alone.
+    There is no write log: the calls are the agent's to keep.
+  - **Observed as the game's.** `AddRaw` and `WriteRaw` mark rows as any
+    write does, so an observer sees a tool's spawn, add, change or removal
+    as it would a system's.
+  - **No batch form.** One call writes one entity, in one hold of the
+    barrier.
+- **The looks are read-only; the writes are not.** `ecs_world`, `ecs_entity`
+  and `ecs_query` are bound with `capability.ReadOnly()`, so a client may
+  approve them unasked; `ecs_spawn`, `ecs_despawn` and `ecs_update` are not,
+  so it asks before each. Read-only says what a tool changes, not what it
+  locks: the looks' tasks hold the barrier as the writes' do.
+- **Descriptions are written fresh for v2** when the tools are built. v1's
+  prose speaks of hooks, lists, blobs and its contention report's command
+  names, none of which v2 has.
+
+### Testing the tools
+
+([mcp: how the broker and its providers are tested, and the check by hand](https://github.com/dvoyni/cog/issues/1090))
+
+- **Without the broker.** Each tool is called through
+  `plugins/mcp/capability`'s test helper, which finds a capability bound in a
+  kernel by its plugin and name and calls it with a request, on a spawned
+  kernel without the broker: its answers, refusals and outcomes.
+- **The allocation gate** also runs with mcp listed and no tool called, and
+  still answers zero.
+
 ## Decided against
 
 - **Archetypes.** Moving rows between tables on every add and remove, and no

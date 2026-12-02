@@ -17,7 +17,10 @@ but for what follows, which is not in the code:
   formats such as Aseprite's or TexturePacker's with per-frame pivots, and
   a one-pixel outline on a pixel font;
 - marked as an improvement not built: spreading a frame's glyph generation
-  across frames.
+  across frames;
+- the capability through which an agent reads canvas's inspection,
+  `canvas_inspection` (*Agent tool*), designed under the map
+  [mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082).
 
 What is ruled out, or kept in the improvement plans, is under *Out of Scope*.
 
@@ -202,14 +205,23 @@ author** testing canvas or a plugin on it.
 89. As a game developer, I want to reload every changed image, font, mesh file and 2D material's shader with one call, so that I iterate on art without restarting.
 90. As a game developer, I want each failure reported once, and again only after its cause was repaired and failed anew, so that the log isn't flooded and a new failure isn't hidden.
 
+### Agent tool
+
+91. As an agent, I want the next frame's inspection from canvas, as canvas's text followed by render's of the same frame, inline or written to a `.txt` file I name for a busy frame, so that one call shows me one moment in both accounts.
+92. As an agent, I want a path that is not absolute or does not end in `.txt` refused before a frame is spent, so that I learn my mistake at once.
+93. As an agent, I want a second inspection asked for while one is pending to join it, so that two calls at once share one frame rather than one failing as busy.
+94. As an agent, I want an inspection that no frame serves within 2 s to say so with the likely causes, so that a paused or minimised game does not leave me waiting.
+95. As an agent, I want the tool never to step or change the game, writing only the file I named, so that looking never disturbs what I look at.
+96. As a game developer, I want canvas's tool offered only when my game lists mcp, and to cost nothing while no agent calls, so that a game without mcp runs as it did.
+
 ### Testing and performance
 
-91. As a test author, I want a harness that runs canvas on render's fake GPU in a real kernel, so that my plugin's frames are tested without a GPU.
-92. As a test author, I want to record a frame from my test without writing a plugin, so that a test states its entries where it asserts them.
-93. As a test author, I want frames read back in canvas's terms (cameras, batches, entries, culls), so that a UI test asserts its button's entries without reading draws.
-94. As a test author, I want to expect canvas's reports by kind, so that a test of a refusal passes and any other report fails it.
-95. As a test author, I want pixel tests on wgpu's software adapter, so that slicing, profiles and pixel-perfect snapping are checked for real.
-96. As a plugin author, I want canvas to allocate nothing in a steady frame once warm, so that drawing doesn't feed the garbage collector.
+97. As a test author, I want a harness that runs canvas on render's fake GPU in a real kernel, so that my plugin's frames are tested without a GPU.
+98. As a test author, I want to record a frame from my test without writing a plugin, so that a test states its entries where it asserts them.
+99. As a test author, I want frames read back in canvas's terms (cameras, batches, entries, culls), so that a UI test asserts its button's entries without reading draws.
+100. As a test author, I want to expect canvas's reports by kind, so that a test of a refusal passes and any other report fails it.
+101. As a test author, I want pixel tests on wgpu's software adapter, so that slicing, profiles and pixel-perfect snapping are checked for real.
+102. As a plugin author, I want canvas to allocate nothing in a steady frame once warm, so that drawing doesn't feed the garbage collector.
 
 ## Implementation Decisions
 
@@ -217,7 +229,7 @@ author** testing canvas or a plugin on it.
 
 ([canvas: the feature list, where 2D ends and its users begin, and its name](https://github.com/dvoyni/cog/issues/864), [canvas on the kernel: its resources, tasks and parameters, and how its frame hangs off render's](https://github.com/dvoyni/cog/issues/873), with the naming rule from [canvas prototype: the calls a user makes to draw one 2D frame](https://github.com/dvoyni/cog/issues/871))
 
-- **A package of its own,** `plugins/canvas`, importing kernel, metronome, platform, render, libs/m and libs/meshfile, and `go-text/typesetting`, imported by its font package alone. It imports no ECS, and reaches no gfx: what canvas needs that render lacks is a delta to render.
+- **A package of its own,** `plugins/canvas`, importing kernel, metronome, platform, render, libs/m and libs/meshfile, `plugins/mcp/capability` for its agent tool, which imports neither the protocol's SDK nor its schemas (see *Agent tool*), and `go-text/typesetting`, imported by its font package alone. It imports no ECS, and reaches no gfx: what canvas needs that render lacks is a delta to render.
 - **The name** is `canvas`. "2D" was its codename while charting, and "2d" cannot be a Go package name. gfx's glossary avoids "canvas" for the Surface, which now points at the plugin; v1's canvas stays under `_legacy`.
 - **`canvas.PluginName`** is `"canvas"`, listed after render, platform and metronome, whose `Clock` times its jobs for the inspection. A plugin that records into canvas is listed after canvas.
 - **An immediate-mode API.** A user records entries every frame, and no sprite object persists. canvas buffers the frame's entries, sorts and batches them, records them into render, and forgets them. It cannot draw each call straight into render, because sorting and batching need the whole frame. Only its atlases, its glyphs and layouts, and the assets it loaded outlive a frame.
@@ -259,7 +271,9 @@ author** testing canvas or a plugin on it.
   canvas's drawing declares render's `Frame` and `Inventory`, both reads, and reads canvas's state.
 - **Events it publishes:** `FrameEvent`, inside its handler of `render.FrameEvent`, and `InspectedEvent`.
 - **Events it subscribes to:** `render.FrameEvent`; `render.RecoveredEvent`, which is a fresh start (see *Device loss*); and `render.InspectedEvent`, after which it publishes its own `InspectedEvent` for a frame it was asked to inspect (see *Inspection*).
-- **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets embedded and mounted under `cog.canvas` at the lowest priority, as render binds `cog.render`: the include and the shipped materials' shaders, and, as a mount of its own under the same prefix, the font package's `BuiltInFiles`, JetBrains Mono and its licence.
+- **Sockets it binds:**
+  - `platform.ReadMountSocket`, its built-in assets embedded and mounted under `cog.canvas` at the lowest priority, as render binds `cog.render`: the include and the shipped materials' shaders, and, as a mount of its own under the same prefix, the font package's `BuiltInFiles`, JetBrains Mono and its licence;
+  - mcp's `capability.Socket`, if a plugin declares it, with its inspection capability (see *Agent tool*).
 
 ### The frame on the kernel
 
@@ -1139,7 +1153,35 @@ type Converter interface {
 - **First uses and reports are noted wherever they happen,** in the jobs recording text, in the drawing job, or in a job between, but only while a request is pending, at the one check a report or a first use then pays. Each frame written down takes what was noted since the frame before it was, and a delivery forgets the rest, so a frame drawn while the request is pending, and not written down, leaves its own to the next.
 - **`String()`** writes it as the prototype printed its frames, for an agent to log: the beat, the first uses and reports one a line, the two jobs' times, then each camera in order with its target, viewport, scale and the world it sees, its clear, its batches under their layers, each with its material's and texture's labels, filter, clip, instance count and entries, equal entries in a row written once and counted, then what it drew and culled, the culled named.
 - **canvastest reads frames through it** (see *Testing Decisions*): its `Step` asks for an inspection before each beat and returns once it is delivered, and `Frames` answers them. After `RecordNothing` it asks for none, so the allocation gate counts only canvas's and render's own.
-- **Not canvas's:** a tool through which an agent reads it, a later MCP plugin's, cog-wide, serving render's inspection too.
+- **An agent reads it** through canvas's own capability, `canvas_inspection` (see *Agent tool*).
+
+### Agent tool
+
+([mcp: canvas and ui snapshots on v2's beats](https://github.com/dvoyni/cog/issues/1088), on the contract of [mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083), [mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084) and [mcp's server: transport, Config, lifecycle and its own tool](https://github.com/dvoyni/cog/issues/1085))
+
+- **`canvas_inspection`** answers canvas's inspection of the next frame, which holds render's of the same frame, as text, and replaces v1's `canvas_draws`. One call answers one moment, so nothing needs pairing.
+  - The text is canvas's own layer followed by the one it holds, each under a heading: canvas's inspection's `String`, then render's inspection's `String`, render's own. Each `String` writes its own layer alone, for agents and tests to read.
+  - An agent asks the highest layer it cares about: ui's `ui_inspection` for ui's trees with canvas's inspection of their frame, `canvas_inspection` for canvas's, and render's `render_inspection` for render's alone.
+- **It is a `capability.Func`,** of `plugins/mcp/capability`, named `inspection` and marked `capability.ReadOnly()`, bound in `Init` with `configurator.BindSocketIfDeclared`. A game that lists no mcp drops the binding, and one that does gets the tool, which the broker names `canvas_inspection` from the plugin that bound it. `capability` imports no protocol SDK, so canvas brings none in.
+- **Its request** has one optional field, `Path`, absolute and ending in `.txt`; any other path answers `Unavailable` before the call arms, so no frame is spent on it. With a path the whole text is written to that file, its directories created and an existing file overwritten, and the inline answer keeps only the beat and the path; without one the whole text is inline. Its description tells the agent to pass a path for a busy frame and search the file.
+- **No filters and no size cap.** v1's layer range and kinds made up for JSON built in the tick and answered inline; canvas records the whole frame regardless, and v1 had no cap.
+- **Its answer** is `capability.InspectionResponse`, in `plugins/mcp/capability`, which all three inspection capabilities share:
+
+  ```go
+  type InspectionResponse struct {
+  	Tick, InterpolatedTick uint64 // the inspected frame's render beat
+  	Path                   string // set when written to a file
+  	Text                   string // the plugin's text, when no path
+  }
+  ```
+
+  The ticks are those of the `Beat` of the `canvas.InspectedEvent` that delivered it. A capture's still shows the same moment when its `interpolatedTick` is this one.
+- **It arms and waits,** as a `capability.Func` does: its body publishes an event of canvas's own, whose task asks with `Assets.RequestInspection` and keeps the call's slot in a private resource, and the slot is answered as canvas delivers the frame, from `Assets.ReadInspection` while `canvas.InspectedEvent`'s jobs run. The body touches no resource.
+- **Joining, not busy.** A call while one is pending joins it, as `RequestInspection` joins a pending request, so two calls at once share one frame, and v1's `ErrDrawsBusy` goes.
+- **Under pause it needs no step:** an inspection rides the render beat, which keeps beating unless its track is paused. Only a paused render track holds one back, until it is stepped once.
+- **The wait is bounded at v1's 2 s,** answering `Unavailable` with the likely causes: the window minimised, the render track paused with nothing stepping it, or nothing rendering. A kernel shutting down answers as decided for mcp's server: mcp's `Stop` cancels the call's `ctx`, and the agent gets `Unavailable`, the game shutting down.
+- **Read-only, with no exception:** it steps nothing, unlike v1's snapshots under pause, and writes only the file it is told to.
+- **A tool over canvas's inspection was left out of canvas** by [canvas: what v1 offered that v2's design lacks](https://github.com/dvoyni/cog/issues/878), as a later MCP plugin's, cog-wide. mcp's map made each plugin bind its own capabilities, as v1's providers did, so the broker knows none of them, and canvas offers this one.
 
 ### Hot reload
 
@@ -1256,6 +1298,7 @@ Each change was checked for a 3D renderer's needs too, drawbridge's forward+ or 
   - **Its frame,** drawn by a test plugin's recording tasks, each a command list: sprites in bulk, half of them culled, a sliced one and a tiled one, some switching to a second material every 16 and spread over 16 layers; a sprite and a fill given a material argument; a mesh file's meshes in bulk and one alone; fills, strokes and lines, hairlines, a rounded corner and a clip; a plain and a marked-up run of text, a word of it in a language of its own; per-frame triangles. One camera draws it, or strips of a split window under a UI camera of another order.
   - **Its scenarios:** 16, 1,024 and 16,384 sprites, split among 1, 4 and 16 tasks, through 1, 2 and 4 cameras, with one material in one layer and with the switch over 16 layers.
 - **Under `go test -race`** the gate steps its frames for the detector and checks no count, and leaves out its scenarios of 16,384 sprites.
+- **With mcp listed,** the gate runs again with nothing called, and must still answer zero, so the agent tool costs a steady frame nothing while no agent calls, the inspection's pending check among what it covers ([mcp: how the broker and its providers are tested, and the check by hand](https://github.com/dvoyni/cog/issues/1090)).
 - **Benchmarks** time each entry against the same frame drawn by hand on render: sprites alone, which a test plugin on render writes as canvas's instance data into one temporary buffer and draws through each camera with canvas's default shader, a draw for each run of one material, skipping what canvas does besides.
   - **Operations:** recording, single calls and bulk; the command lists' merge and the sort; culling, batching, the instance data written, and render's command lists recorded; text drawn from the cache; per-frame triangles copied.
   - **Counts:** 1,000, 10,000 and 100,000 sprites; 1, 4 and 16 recording tasks; 1, 2 and 4 cameras; one material against a switch every 16 entries; few layers against many, for the radix sort's passes.
@@ -1275,6 +1318,8 @@ Each change was checked for a 3D renderer's needs too, drawbridge's forward+ or 
 - `RequestInspection` called while canvas draws, the pending request an atomic.
 
 The whole suite runs under the detector, pixel tests included, canvastest waiting render's `rendertest.Timeout`, ten times as long under it.
+
+**The agent tool is tested without the broker** ([mcp: how the broker and its providers are tested, and the check by hand](https://github.com/dvoyni/cog/issues/1090)): `plugins/mcp/capability`'s test helper finds the capability canvas bound in a canvastest kernel by its plugin and name and calls it with a request, headless, with no SDK or client in canvas's tests. mcp's broker and its end-to-end test, in `plugins/mcp/cmd/mcpcheck`, cover the rest.
 
 **Prior art:**
 - render's tests on rendertest's harness and the recording adapter, and its pixel tests on the software adapter;
@@ -1300,9 +1345,7 @@ The whole suite runs under the detector, pixel tests included, canvastest waitin
   - from [canvas: what v1 offered that v2's design lacks](https://github.com/dvoyni/cog/issues/878): hinted bitmap glyphs for small text.
 - **Designed for, built later:** the atlas's compaction; sidecar formats such as Aseprite's or TexturePacker's, with per-frame pivots; a one-pixel outline on a pixel font.
 - **Another plugin's question:** whether render loads mesh files by path, with its loader's sharing and reload, is the 3D plugin's.
-- **Not canvas's:**
-  - a tool through which an agent reads canvas's inspection: a later MCP plugin's, cog-wide, serving render's inspection too, ruled out by [canvas: what v1 offered that v2's design lacks](https://github.com/dvoyni/cog/issues/878);
-  - 3D: drawbridge's and scene's.
+- **Not canvas's:** 3D, drawbridge's and scene's.
 
 ## Further Notes
 

@@ -69,9 +69,9 @@ One analog input of a gamepad: where a stick is along one direction, or how far 
 _Avoid_: Analog button
 
 **Input source**:
-A plugin that produces input: the operating system's keyboard and mouse through gogpu, the machine's gamepads, or a scripted one.
+What produces input: a plugin, for the operating system's keyboard and mouse through gogpu, the machine's gamepads, or a test's scripted ones, or an agent, whose synthetic input input takes into a queue of its own and folds as it folds a plugin's.
 _Avoid_: Driver, input backend
 
 **Input change**:
-One raw change an input source reports, which input folds into the input state and an input event.
+One raw change an input source reports, or an agent's queued, which input folds into the input state and an input event.
 _Avoid_: Raw event, input delta

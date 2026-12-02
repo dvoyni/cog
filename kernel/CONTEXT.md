@@ -33,6 +33,10 @@ _Avoid_: Adapter, provider
 What a plugin puts in front of each binding of a socket, holding the binding and handed to the declarer in its place; for tests and tools that must see what a plugin is handed.
 _Avoid_: Decorator, interceptor, middleware
 
+**Description**:
+What a kernel tells of its own composition, fixed from its start: its plugins, resources, sockets, tasks with their lock sets, and events with their handlers in order. It does not tell which tasks a handler schedules.
+_Avoid_: Architecture, dump, manifest
+
 ## Work
 
 **Resource**:
@@ -45,6 +49,10 @@ _Avoid_: System, command, handler
 
 **Lock set**:
 The resources a task reads and the resources it writes. Requesting a resource handle is what adds to it.
+
+**Contention**:
+Two tasks whose lock sets conflict, one writing a resource the other reads or writes, so that their jobs never run at the same time. It is how shared state works, not a defect.
+_Avoid_: Lock conflict, deadlock, bottleneck
 
 **Job**:
 One scheduled run of a task, with one arg and one result.

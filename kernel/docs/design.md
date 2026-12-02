@@ -25,8 +25,9 @@ shape that cannot is wrong.
   stays on the caller's stack.
 - **`Broadcast`** allocates nothing, so an event published into other
   kernels is never boxed into an `any`.
-- **Exempt:** `Spawn`, `Destroy` and plugin `Init`/`Start`/`Stop`/`Destroy` are cold
-  paths and allocate freely. Logging is too: `LogWarn`/`LogDebug` take
+- **Exempt:** `Spawn`, `Destroy`, plugin `Init`/`Start`/`Stop`/`Destroy`,
+  and `Kernel.Describe` and its `String` are cold paths and allocate freely
+  (see Description). Logging is too: `LogWarn`/`LogDebug` take
   `...any`, and boxing those args allocates at the call site, so they do not
   belong on a per-frame path.
 
@@ -44,12 +45,12 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 | Type         | Role                                                              |
 |--------------|-------------------------------------------------------------------|
 | `Supervisor` | Spawns and destroys kernels, runs pinned jobs on the main thread, ends the application (`Spawn`, `GetKernel`, `Destroy`, `Broadcast`, `TickMainThread`, `WaitMainThread`, `Quit`, `Done`); owns the one `LogHandler`. |
-| `Kernel`     | Runtime handle given to handlers, tasks and the main loop: `ID`, `Publish`, `Notify`, `Logger`. It manages no kernels and schedules nothing directly. |
+| `Kernel`     | Runtime handle given to handlers, tasks and the main loop: `ID`, `Publish`, `Notify`, `Logger`, `Describe`. It manages no kernels and schedules nothing directly. |
 | `Logger`     | A kernel's way to the `LogHandler`, from `Kernel.Logger()`, or `Configurator.Logger()` for a value a plugin makes in `Init`: `LogErr`, `LogWarn`, `LogDebug`, their `Once` forms and `ForgetLogOnce`. |
 | `Signal`     | Reusable completion signal for code outside the kernel; armed by `Kernel.Notify`, read through `C()`. |
 | `Executor`   | One publication's work batch, handed to its handlers: `Schedule`, `ScheduleAfter`, `Join`, `Publish`. |
-| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `Subscribe`, `OrderSubscriptions`. |
-| `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers its binding, `Socket.GetAll()` its bindings in plugin order, from `Start` on. One private socket type implements both. |
+| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `Subscribe`, `OrderSubscriptions`. |
+| `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers its binding, `Socket.GetAll()` its bindings in plugin order, and `Socket.Entries()` the same bindings in the same order as `SocketEntry[T]`s, each with the `Plugin` that bound its `Value`, from `Start` on. One private socket type implements both. |
 | `Access`     | Handed to a task's constructor: `Read[T]`, `Write[T]` and `Use(task)` declare its locks and return what the body uses. |
 | `*Task[A, B]`| Registered code with pointer-free arg `A` and pointer-free result `B`; returned by `RegisterTask`. |
 | `Job[T]`     | One scheduled run answering `T`; what `ScheduleAfter` feeds from. |
@@ -154,12 +155,17 @@ silently.
 - **A plugin is never a resource,** so nothing reaches its lifecycle
   methods. What it offers others is an interface it implements, bound to
   the socket that needs it; such small interfaces live in the declaring
-  plugin package's `sockets.go`, its resources in `resources.go`.
+  plugin package's `sockets.go`, its resources in `resources.go`. mcp's
+  socket type is the exception: it lives in `plugins/mcp/capability`, which
+  imports neither of the protocol libraries the broker in `plugins/mcp`
+  does, so a provider binding it imports neither
+  ([mcp's socket](https://github.com/dvoyni/cog/issues/1083)).
 - **Sockets bind plugins to each other, and are no resources.** v1's Ports
   and Adapters, renamed. A plugin that needs an implementation declares a
   socket of `T` in `Init`, `DeclareExclusiveSocket[T](optional)` for one
   binding or `DeclareSocket[T](optional)` for any number, and the plugins
-  that implement it call `BindSocket[T](impl)`.
+  that implement it call `BindSocket[T](impl)`, or
+  `BindSocketIfDeclared[T](impl)` (below).
   - The handle the declaration answers is the only way to the bindings: a
     socket takes no lock and has no lookup, so no task reaches an
     implementation but through what the declaring plugin offers, in the
@@ -172,8 +178,27 @@ silently.
     `platform.WriteFSSocket`, `platform.ReadMountSocket`. Two
     sockets of one interface need two named types. Declaring one twice, two bindings of an exclusive socket,
     none of a socket that is not optional, a binding to a socket nobody
-    declares and a nil binding are composition errors, and `Spawn` panics
-    naming the socket and the plugins.
+    declares, other than one made with `BindSocketIfDeclared`, and a nil
+    binding are composition errors, and `Spawn` panics naming the socket and
+    the plugins.
+  - A plugin offering something to a socket that may be absent binds it with
+    `BindSocketIfDeclared[T](impl)`. It binds as `BindSocket` does, but a
+    socket no plugin declares drops the binding instead of panicking, so
+    listing the declaring plugin stays the gate. Every mcp provider binds
+    its capabilities this way: a game that lists ecs and not mcp runs, and a
+    game that lists mcp gets ecs's tools. The check the panic gives against
+    a misspelt or missing socket is lost only where this call is used. Its
+    other composition errors stay: a nil binding, or two bindings of an
+    exclusive socket, still panic
+    ([mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083)).
+  - A declarer that must know who bound each value reads
+    `Socket.Entries()`, beside `GetAll`: the same bindings, in plugin order,
+    each a `SocketEntry[T]` holding the binding's `Value`, as the wraps
+    answer it, and the `Plugin`, the `PluginName` of the plugin that bound
+    it. Like `GetAll`, it panics in `Init`. mcp's broker names each tool `<plugin>_<name>` from it, so no
+    provider chooses or forges its prefix, and the kernel's unique plugin
+    names keep tools apart across plugins
+    ([mcp's socket](https://github.com/dvoyni/cog/issues/1083)).
   - A plugin may put a wrap in front of a socket's bindings,
     `WrapSocket[T](func(T) T)`: the declarer gets each binding as the wraps
     answer it, in plugin order, the first listed innermost. A wrap reaches
@@ -458,6 +483,74 @@ game.Notify(sig, done) // signals once done finishes, or now if it has
 - **A `JobHandle` means something only in its own kernel.** An event carrying
   one into another kernel arrives meaningless.
 
+## Description
+
+A kernel describes its own composition: `Kernel.Describe()` answers a plain
+value, with a `String` that writes it as text. mcp's `mcp_architecture` tool
+answers that text, and tests and a debug print may call it as mcp does
+([kernel: a description of a kernel's composition, and mcp_architecture serving it](https://github.com/dvoyni/cog/issues/1091)).
+
+- **Recorded at registration, fixed from `Start`.** The kernel records each
+  part as plugins register in `Init`, a cold path the alloc-free exemption
+  covers, and from `Start` on the description no longer changes. A caller
+  outside any task, as mcp's tool is, reads it without taking a lock.
+  `Describe` and `String` are cold paths too, exempt from the alloc-free
+  rule, so they belong in tools, tests and debug prints, not on a per-frame
+  path.
+- **What it holds,** each part in order:
+  - **plugins**, as given to `Spawn`;
+  - **resources**: each type, and the plugin that initialized it;
+  - **sockets**: each type, its declaring plugin, whether it is exclusive,
+    whether it is optional, the plugins binding it and those wrapping it;
+  - **tasks**: each name, its registering plugin, the resources it reads and
+    writes, and whether it is pinned to the main thread. The locks of the
+    tasks it `Use`s and of its `Parameter`s, such as ecs's queries, are
+    already folded in;
+  - **events**: each type, its handlers in their settled order with each
+    one's plugin and name, and the `OrderSubscriptions` declarations;
+  - **contention** (below).
+- **It does not tell which tasks a handler schedules.** That is code, not a
+  declaration as v1's declared dispatch was. The description says so, so
+  that nobody reads the absence as "none".
+
+### Names
+
+Every name in the description is one an agent can grep for.
+
+- **Types are named by `kernel.TypeName`,** ported from v1 and public, as
+  it was there: `reflect.Type.String()`
+  with one rule added. A type is qualified by its package's short name,
+  `render.Frame`. A named type declared in a package whose import path has an
+  `internal` segment is named under its enclosing package, the segment before
+  the last `internal`, since that is the name of the alias a caller writes:
+  `plugins/render/internal/handle.Texture` reads `render.Texture`. The rule
+  holds inside pointers, slices, arrays, maps, channels, functions and
+  generic type arguments, whose import paths are shortened the same way.
+- **Tasks and handlers are named from their function,** through
+  `runtime.FuncForPC` at registration: a task registered with
+  `RegisterTask0` … `RegisterTask8` from its body, one registered with
+  `RegisterTask` from its constructor, and a handler from its
+  `SubscriptionFunc`. `RegisterTask2(processEvents)` reads
+  `input.processEvents`, and a closure reads as the compiler names it,
+  `ui.(*Plugin).Init.func3`. A task's body is a named function wherever it
+  can be, which keeps most names clean. `RegisterTask` takes no name.
+
+### Contention
+
+Two tasks contend when their lock sets conflict, one writing a resource the
+other reads or writes, so that their jobs never run at the same time. v2 has
+no phases, and which tasks run together depends on what is scheduled, so the
+description reports the static fact:
+
+- the resources, ranked by how many task pairs conflict on them, each with
+  the tasks writing it and a count of the tasks reading it;
+- the ten task pairs sharing the most conflicting resources, and a count of
+  the rest;
+- `contended`, false when no pair conflicts.
+
+Its text says, as v1's did, that contention is how shared state works and
+not a defect: it is read to find what serialises, not to report a bug.
+
 ## Errors and logging
 
 There is one `LogHandler` per supervisor, given to `NewSupervisor`.
@@ -568,6 +661,6 @@ comments carry the detail; this is the shape.
 
 ## Deferred
 
-- **Introspection.** v1 could describe its handlers and lock sets, report
-  contention, and trace the scheduler. Each task's lock set is known at
-  registration, so this can be added without changing the API.
+- **Tracing the scheduler.** v1 could describe its handlers and lock sets,
+  report contention, and trace the scheduler. The first two are the
+  description (see Description); tracing is not yet carried over.

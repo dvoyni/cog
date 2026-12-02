@@ -18,7 +18,7 @@ the v1 tickets it came from as provenance, and the map's tickets that changed
 it. *Further Notes* ends with every change from v1 and the ticket that decided
 it. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
-Status: built, ticket by ticket on the [map](https://github.com/dvoyni/cog/issues/945), from [sfx: the seam and the headless backend](https://github.com/dvoyni/cog/issues/953) to [sfx: README, guide and AGENTS.md](https://github.com/dvoyni/cog/issues/964); each section links the tickets that decided it.
+Status: built, ticket by ticket on the [map](https://github.com/dvoyni/cog/issues/945), from [sfx: the seam and the headless backend](https://github.com/dvoyni/cog/issues/953) to [sfx: README, guide and AGENTS.md](https://github.com/dvoyni/cog/issues/964); each section links the tickets that decided it. *Agent tool*, `sfx_voices` and its ring of endings, is decided on the [mcp map](https://github.com/dvoyni/cog/issues/1082) and not yet built.
 
 ## Problem Statement
 
@@ -73,6 +73,8 @@ sfx is the machine, not a convenience layer.
   IDs, and knows nothing of handles, buses, priorities, positions or the cap.
 - **`sfxtest`**, a harness over the headless backend, runs a game's sound in a
   real kernel with no device.
+- An **agent** attached through mcp asks what plays, what just ended and
+  whether anything could be heard with one read-only tool, `sfx_voices`.
 
 The design is bound by v1's four requirements, in this order, and every
 decision below was taken against them:
@@ -200,7 +202,7 @@ backend or a game's sound.
 
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), from v1's [sound: a Slot beneath audio, the way gfx sits beneath canvas](https://github.com/dvoyni/cog/issues/373))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform and libs/m.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform, libs/m and `plugins/mcp/capability`, the capability contract, which imports no protocol SDK (see *Agent tool*).
   - It imports no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin imports nothing an implementation of its socket needs; the Vorbis decoder, through cog's forks, is otosound's alone.
   - Its `loopregion` package reads a clip's `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` comments into a `LoopRegion`, or the `ErrLoopRegionIgnored` of a region dropped whole (see *The loop region*), working on the plain comments and the clip's length in frames. The headless backend and otosound both import it, so they run one arithmetic.
   - Its `sfxtest` package also imports metronome.
@@ -213,7 +215,8 @@ backend or a game's sound.
 - **`Config`,** under `PluginName`, given as a pointer and read with `kernel.PluginConfigOrDefault`:
   - `MaxVoices`, how many voices may exist at once; zero means 64 (see *The voice: its handle, the cap and stealing*);
   - `MaxBuses`, how many buses exist, `Master` among them; zero means 32. v1 fixed the count at 32; the root `AGENTS.md` rule that a count a plugin is tuned by is a field of its `Config` makes it one.
-  - A negative value in either panics in `Init` as a composition error, where v1 returned `ErrInvalidMaxVoices` or `ErrInvalidConfig`.
+  - `EndingsHeld`, how many endings the ring `sfx_voices` reads keeps; zero means 32 (see *Agent tool*). v1 fixed it at 32, and the same rule makes it a field.
+  - A negative value in any of them panics in `Init` as a composition error, where v1 returned `ErrInvalidMaxVoices` or `ErrInvalidConfig`.
 - **Resources it installs,** `Tasks` first in `resources.go`, each other one a private type in a file of its own named by a public alias there:
 
   | Resource | Lock | What it is |
@@ -226,12 +229,13 @@ backend or a game's sound.
   | `Listener` | `kernel.Read[sfx.Listener]` | Where the game is heard from, as of the last flush |
   | `DeviceView` | `kernel.Read[sfx.DeviceView]` | What the device is now, as the `Device` the backend answered |
   | a private one | the flush's alone | The bound backend, read from the socket in `Start`, and the flush's scratch: its `FlushChanges` and its endings |
+  | a private one | written by the flush, read by `sfx_voices`'s task | The ring of the last `Config.EndingsHeld` endings and the flush count (see *Agent tool*) |
 
   - The five views have no mutators, and the flush alone writes them. They are several, and apart from the queue, so that a job asking a question never contends with the jobs recording operations. v1's `Voices`, `Clips` and `Buses` are renamed because a type name is not a bare plural.
   - There is no `Handlers` resource, since sfx subscribes to nothing.
 - **Events it publishes:** `VoiceEndedEvent{Voice, Reason}`, from inside the flush (see *Endings*).
 - **Events it subscribes to:** none.
-- **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It binds none.
+- **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It binds one: mcp's `capability.Socket`, with its capability `voices`, through `BindSocketIfDeclared`, which drops the binding in a kernel that lists no mcp (see *Agent tool*).
 - **Where things live:** `sockets.go` holds `BackendSocket` alone. `FlushChanges`, `VoiceStart`, `VoiceUpdate`, `VoiceParams`, `PreparedClip`, `Prepared`, `VoiceSlot` and `LoopRegion`, which v1 declared beside its `Backend` interface, are in files of their own. The flush's body is a named function in `tasks.go`. The handles, `Voice` and the backend's `ClipID`, are collected in `handles.go`, as the root `AGENTS.md` collects a package's handle types. v1's `internal/` package and the friend functions it needed go: v2 has one package, and unexported methods do their work.
 - **Lifetime:**
   - sfx reads the bound backend from its socket in `Start`, keeps it in its private resource beside the flush's scratch, and calls `Voices(n)` there, before any flush. That is when otosound opens its player.
@@ -255,7 +259,8 @@ the game's handler of its update beat:
     5. Emit the flush's changes
     6. end the flush: rebuild the free slots, the steal order and the ranking
        context the next flush's plays are minted against
-    7. publish one VoiceEndedEvent per ending, in order
+    7. publish one VoiceEndedEvent per ending, in order, each written beside
+       it into the ring of endings, stamped with the flush's count
   joined into the handler's out dependency
 ```
 
@@ -292,9 +297,9 @@ the game's handler of its update beat:
   - An operation recorded by a job the game did not order before the flush is applied by whichever flush next takes the queue's lock: if the flush holds it, the operation waits and lands in the next flush. It is never lost.
   - `Flush` is the one verb that moves time, in place of v1's "there is no `Update` or `Tick` verb". Audio runs on its own clock, so a game that stops scheduling the flush keeps hearing whatever plays, and nothing new applies.
   - The device's readiness is noticed on the flush, which polls it once.
-- **The flush is one named body in `tasks.go` over eight handles,** registered with `RegisterTask8`: writes of `Queue`, `LiveVoices`, `ClipTable`, `BusVolumes`, `Listener`, `DeviceView` and the private resource, and a read of `platform.FS`, through which a new clip's bytes are read.
+- **The flush is one named body in `tasks.go` over nine handles:** writes of `Queue`, `LiveVoices`, `ClipTable`, `BusVolumes`, `Listener`, `DeviceView`, the flush's private resource and the private ring of endings (see *Agent tool*), and a read of `platform.FS`, through which a new clip's bytes are read. Past eight, the kernel's `RegisterTaskN` helpers end, so it is registered with `RegisterTask` and a constructor that requests its handles from `*kernel.Access`.
   - It holds every one of sfx's resources at once, which is what "applied atomically" means in lock terms: no recorder is mid-append while the queue is drained, and no reader sees half a flush's voices.
-  - v1's flush held a ninth, `lastFlush`, and its `endingsHeld` and `voicesCmd` beside it, all of which served the MCP provider alone and go with it. The backend, which in v2 must live in a resource, shares the private one with the scratch.
+  - v1's flush held a ninth, `lastFlush`, the ring of endings and the tick, which served the MCP provider alone, with `endingsHeld`, the ring's size, and `voicesCmd`, the command the provider dispatched. The ring comes back for `sfx_voices` as v2's ninth, a private resource of its own, stamped with a count of sfx's flushes in place of the tick and sized by `Config.EndingsHeld` in place of `endingsHeld` (see *Agent tool*); `voicesCmd` goes, a `capability.Task` doing its work. The backend, which in v2 must live in a resource, shares the private one with the scratch.
 - **The flush in order,** as v1 settled it:
   1. **Drain `TakePrepared()`** into the clip table: install each completion whose entry is still live at the epoch its token names, and drop the rest. A completion that carries an error fails its entry, and a clip that installs with a dropped loop region has it reported, each once under the clip's path (see *Reports*).
   2. **Apply the operations,** in the order they were recorded. A `Play` or `Preload` naming a path the table does not hold reads its bytes and calls `Prepare` here; a `Release` stops the voices on that clip and queues its destroy. The coalesced values land where the ordered operations end, since none of them is one: the bus volumes, the listener and the pause, each the last value recorded.
@@ -302,7 +307,7 @@ the game's handler of its update beat:
   4. **Poll `Device()`** once, writing the `DeviceView` resource. A device that became ready since the last flush has every live voice restated in this flush's changes (see *The device*). Ready going false is not acted on at all.
   5. **`Emit(changes)`** once.
   6. **End the flush:** clear the slots whose voices ended, and rebuild the free slots, the steal order and the ranking context the next flush's plays are minted against. The slots come back only now, after the changes carrying their stops have been handed over, which is what "a slot is stopped before sfx reuses it" costs: one pass, once a flush.
-  7. **Publish** one `VoiceEndedEvent` per ending, in the order they happened.
+  7. **Publish** one `VoiceEndedEvent` per ending, in the order they happened, and write each beside its event into the ring of endings, stamped with sfx's count of its flushes (see *Agent tool*).
 
   Draining first is what makes a release recorded against an in-flight `Prepare` cost nothing: by the time the completion arrives its entry is gone, so no `ClipID` is ever minted only to be destroyed.
 
@@ -495,6 +500,7 @@ func (v Voice) String() string // "Voice(7v2)" is index 7 at generation 2
 - **The reader can rely on this: every voice that ever existed is observable exactly once. It is in the live view now, or its `VoiceEndedEvent` has fired.**
   - It holds in the hard cases. A play stolen in the flush that applies it never appears in the view, but fires `ReasonStolen` in that flush. A clip that cannot be prepared fires `ReasonFailed` a flush or more later.
   - **Its cost, stated:** a voice stolen at once leaves behind only its reason; the options it would have played with are gone, since the view is where options live and it never appeared there. A test that must assert on the options of a voice that may be stolen asserts on them before the flush that steals it.
+  - **An agent, which cannot subscribe, reads it through `sfx_voices`:** a voice is in the answer's live voices, or its ending is in the ring of the last `Config.EndingsHeld` (see *Agent tool*).
 - **The playhead is flush-accurate, not sample-accurate.** sfx computes it from the clip's duration and the voice's rate, the same way it computes endings, and the device is somewhere inside its current block whenever anyone reads it. `Seek` being block-accurate is the same admission from the other side, so a reader meets the granularity once.
 - **The view carries audibility and distance, never the pan.** A game's test asserts what it commanded and what sfx derived from it: that the alarm is playing, on the right bus, audible at 0.4 rather than 0. The pan is sfx's arithmetic, pinned once by sfx's own tests against W3C's published numbers, not re-asserted by every game that makes a noise. A game checking that its sound is on the player's right checks where it put the source, which is its own data.
 
@@ -1157,6 +1163,42 @@ outcome rather than an exemption.
   - decoding fully and discarding, which buys real durations that parsing the header already gives exactly, and charges a test suite 595× for them on a music-length clip.
 - **It is a precedent as v1's nosound was:** fill the socket, keep what the contract must be able to report, keep nothing else, as gfx's recording adapter and platform's headless windows do for their sockets.
 
+### Agent tool
+
+([mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089), on the contract of [mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083) and [mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084), mapped in [mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082), from v1's [The agent-facing capability: what an agent that cannot hear should ask](https://github.com/dvoyni/cog/issues/305) and its specification, `_legacy/slots/sound/docs/specs/mcp.md`)
+
+sfx offers an agent one tool, **`sfx_voices`**, v1's `sound_voices` on v2: what
+is playing, what just ended, and whether anything could have been heard at all.
+It answers the one question no other tool can, whether the game made a noise: a
+game that signals with sound, an alarm or a voice line gating a cutscene, is
+partly invisible to an agent that cannot hear, and a capture shows it a frame in
+which nothing changed.
+
+#### The capability
+
+- **A read-only `capability.Task`, named `voices`,** from `plugins/mcp/capability`, bound in sfx's `Init` with `configurator.BindSocketIfDeclared`, so a game that lists no mcp drops the binding and a game that lists it gets the tool. The broker prefixes the name with the plugin that bound it, so the agent sees `sfx_voices`.
+- **One call is one job under read locks** of the views it answers from and of the ring. It runs between flushes, never inside one, and beside any other reader, so it describes the last flush and costs none: voices are retained and sit still between flushes, so there is nothing to step.
+- **One capability, not several,** as in v1: its parts are one answer to one question, and split, an agent would take three calls to learn that it heard nothing because there is no device.
+- **It answers alike over every backend,** otosound or the headless backend, since everything it reads is sfx's: an agent on otosound hears the game no better than one on the headless backend.
+
+#### The answer
+
+- **Each live voice:** its clip's path, its bus, its playhead and its clip's duration, whether it loops, whether it is paused, and its audibility, with its position, its distance from the listener and its bearing, v1's `azimuth` and `elevation` in degrees, when it is positional. The bearing is not on the game-facing view, which keeps the pan out of what a game's test asserts; an agent reads it because an unrotated 2D listener (see *2D, precisely*) shows as every positional voice at one azimuth, where positions and the listener's axes alone would have it re-derive W3C's projection. **Audibility is the point of the tool:** the scalar before panning that stealing ranks on and `VoiceEntry` carries, so a voice at full volume on a bus at zero, or far behind its falloff, reads as playing and inaudible, and an agent is not told a sound beside the listener is louder than the same sound in front of it.
+- **The voices in use and the maximum,** `LiveVoices.Len()` and `Cap()`, read under one lock so that the two agree: a game at its cap is one where sounds are being stolen.
+- **The listener's position and axes, forward and up,** as v1's were, since every distance and bearing is from it.
+- **The device,** as `DeviceView` answers it, so that *nothing is playing* and *nothing could be heard* are different answers.
+- **The ring's endings,** oldest first, each with its clip's path, its reason and the count of the flush it happened in, and **sfx's flush count now** beside them. v1 stamped an ending with app's tick; v2's sfx sees no beat, only the duration its flush is given, so it counts its own flushes, a `uint64` that is 1 at the first flush, and an agent reads how many flushes ago an ending was from the two numbers.
+- **Each bus whose volume is not 1,** with its volume, which v1's answer did not carry.
+- **No voice handle,** as in v1: an agent cannot stop, seek or play one, so it could do nothing with it.
+
+#### The ring of endings
+
+- **sfx keeps v1's ring of the last endings,** in a private resource of its own, with no game-facing type. Each is written beside its `VoiceEndedEvent`, at step 7 of *The flush on the kernel*, over the oldest. The flush writes it and `sfx_voices`'s task reads it, so the flush's own private resource, the backend and the scratch, stays the flush's alone.
+- **It holds `Config.EndingsHeld` endings, zero meaning 32,** v1's constant made a field by the root `AGENTS.md` rule that a count a plugin is tuned by is one. It is made that long once, in `Init`, and allocation-free after: an ending overwrites an entry in place, so a steady flush that writes it still allocates nothing.
+- **An entry is the ending's clip path, its reason and the count of its flush.** The count is a `uint64` sfx keeps beside the ring, 1 at the first flush, since no beat reaches sfx. The path is taken as the voice ends, since its slot is cleared at step 6, before the endings are published.
+- **The ring is the agent's alone.** A game and its tests subscribe to `VoiceEndedEvent`, which is unbounded and ordered, and handing a reader with that choice a capped, lossy ring would be strictly worse for it. An agent cannot subscribe to anything, and the ring exists because one reader has no choice.
+- **With the live voices it closes the closure property for an agent:** every voice ever played is live, or in the ring. A one-shot of 400 ms is over between two calls however fast the agent is, so *did the alarm sound* is answered by the ring, which also tells finished from stolen from failed.
+
 ## Testing Decisions
 
 ([sfx: how sfx, otosound and the headless backend are tested on v2](https://github.com/dvoyni/cog/issues/951), from v1's [How a game tests its sound](https://github.com/dvoyni/cog/issues/467))
@@ -1201,7 +1243,8 @@ testing story; it is the testing story.
 
 - **It asserts** that a clip is playing, on the right bus, at an audibility of 0.4 rather than 0; that a one-shot ended, and why; that the right voice was stolen; which ending fires at which step; what a clip's state and facts are; which reports a step raised.
 - **It never asserts** the gain matrix, the azimuth, samples, or anything below the seam. sfx's arithmetic is pinned once by its own package tests against W3C's numbers.
-- **History is `VoiceEndedEvent`,** read through `Endings()`: a test can subscribe, so it reads the event stream, which is unbounded and ordered. v1's endings ring served the MCP provider, a reader that could not subscribe, and goes with it.
+- **History is `VoiceEndedEvent`,** read through `Endings()`: a test can subscribe, so it reads the event stream, which is unbounded and ordered. The ring of endings is `sfx_voices`'s, for a reader that cannot subscribe, and a test of a game's sound never reads it.
+- **`sfx_voices` is tested on sfxtest, without the broker,** through the helper `plugins/mcp/capability` offers to find a capability bound in a kernel by its plugin and name and call it ([mcp: how the broker and its providers are tested, and the check by hand](https://github.com/dvoyni/cog/issues/1090)). v1's eleven tests of its MCP provider and `TestTheRingNamesTheClipOfAReleasedVoice` carry over as tests of `sfx_voices` where they still apply, their names the implementer's ([#1089](https://github.com/dvoyni/cog/issues/1089)).
 
 **v1's test cases move by case.** Each is carried over with its name and its
 assertion, and its setup is rewritten onto sfxtest; v1's harness code is not
@@ -1220,13 +1263,14 @@ ported. By v1's file:
 - **v1's nosound, in the headless backend's package tests:** `TestPrepareReportsTheHeaderExactly`, `TestPrepareRefusesAStreamWithNoLength`, `TestPrepareRefusesBytesThatAreNotOggVorbis`, `TestTheDeviceIsReadyAndSilent`, `TestInstallMintsANonZeroIdPerClip`, `TestEverythingElseIsAcceptedAndKeptNowhere`, `TestHeadlessReportsTheLoopRegionFromTheHeaderPass`, `TestHeadlessSaysNothingAboutAnUntaggedClip`, and the drop half of `TestHeadlessDropsAMalformedRegionWholeAndReportsItOncePerClip`, asserting `LoopRegionErr()`.
 - **v1's nosound, on sfxtest:** `TestAOneShotUnderHeadlessEndsOnTheFlushItsDurationSaysItShould`, `TestAStoppedVoiceEndsAsStopped`, `TestAClipThatIsNotThereEndsItsVoicesAsFailed`, `TestSfxReportsTheHeadlessDevice`, and the report half of `TestHeadlessDropsAMalformedRegionWholeAndReportsItOncePerClip`, asserting through `Reports()` that sfx reports the drop once for the clip, since the report is sfx's now.
 - **New: where a voice is in its clip,** on sfxtest, asserting the playhead, the ending and the offset of the start: `TestANegativePlayOffsetIsTheHead`, `TestALoopingPlayPastItsLoopEndIsCarriedBackByWholeLoops`, `TestAOneShotPlayedPastItsEndFinishesWithoutStarting`, `TestAPlayPastTheEndMadeLoopingInTheSameFlushLoops`, `TestASeekIntoTheTailOfALoopingVoiceIsCarriedBack`, `TestTurningLoopOnInTheTailRestartsInsideTheLoop`, and over the fake backend `TestAPendingVoiceIsSettledOnceItsClipInstalls`, `TestAPendingVoiceShowsANegativeOffsetAsTheHead` and `TestAPendingOneShotPastTheEndFinishesWhenItsClipInstalls`.
-- **Going with what they tested:** `TestEqualIsClipIdentity`, `TestBytesAreIdentifiedByTheirRunAndNotTheirContents` and `TestAReleaseCutsOnClipIdentityRatherThanFieldIdentity`, with `ClipRef`; `TestTheRingNamesTheClipOfAReleasedVoice` and the eleven tests of the MCP provider, with the provider and its ring.
+- **Going with what they tested:** `TestEqualIsClipIdentity`, `TestBytesAreIdentifiedByTheirRunAndNotTheirContents` and `TestAReleaseCutsOnClipIdentityRatherThanFieldIdentity`, with `ClipRef`.
 
 **The allocation gates.**
 
 - **The mixer allocates nothing over a full block,** as v1 required, gated in otosound's package tests.
 - **New: a steady flush allocates nothing once warm,** checked with `testing.AllocsPerRun(...) == 0` over sfxtest's `Step`, as canvas gates its frame. A steady flush holds only what is not a first: voices advancing and ending, plays, stops and seeks of clips already resident, options, bus volumes, the listener and the pause changing, positional voices moving, and the endings published. **Outside it, by nature:** a first play or preload of a path, its read, its prepare, and its reports, whose once-keys allocate. v1 never measured its flush, so this is an addition, not a port.
   - `TestASteadyFlushAllocatesNothingOnceWarm` steps a game's beats of all of these after its warm beats, over a table that never fills and one at its cap, every play stealing; `TestTheFlushWhereTheDeviceArrivesAllocatesNothingOnceWarm` counts the one flush where a device arrives and every live voice restarts, more starts than any flush before it.
+  - The gate also runs with mcp listed and nothing called, and still answers zero: the ring of endings is written on every flush that ends a voice, whether or not an agent ever reads it ([#1090](https://github.com/dvoyni/cog/issues/1090)).
 - Under `go test -race` the gates step their beats for the detector and check no count: the race runtime allocates on its own.
 
 **Concurrency under `go test -race`,** each test checked by breaking what it
@@ -1234,6 +1278,7 @@ guards, run in WSL on Windows. They replace v1's `-count=10`, run for want of a
 race detector:
 
 - sfx's recorders against the flush: recording tasks writing the queue while a flush drains it, none ordered before it, losing no operation (`TestRecordersBesideTheFlushLoseNoOperation`, failing with the queue taken out of the flush's locks), and tasks reading the views beside them, never seeing half a flush (`TestReadersOfTheViewsNeverSeeHalfAFlush`, failing with the flush holding `LiveVoices` under a read lock);
+- sfx's ring of endings, written by the flush and read by `sfx_voices`'s task ([#1090](https://github.com/dvoyni/cog/issues/1090));
 - otosound's handoff ring between the flush and its device side, its read-ahead goroutines, its prepare goroutine drained through `TakePrepared`, and its logging from its own goroutine: otosound's design's.
 
 The PulseAudio data race jfreymuth/pulse#53, inside the `Err` that otosound polls,
@@ -1252,7 +1297,7 @@ own obligations in its own package.
 - **Ruled out by the map** ([sfx: v1's sound, otosound and nosound carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/945)):
   - **v1's jssound,** the Web Audio backend. v2 has no web build yet, so it stays with v1 until v2 targets the web. The arithmetic stays W3C's so that it, or a `PannerNode` backend, agrees by construction when it comes.
   - **v1's ecsaudio,** the ECS face. It would be the first ECS face in v2 and would set the convention for every other, so it is an effort of its own. sfx's queue and `VoiceOptions` stay shaped for it.
-  - **v1's MCP provider,** its capability listing what plays, its endings ring and its command. v2 has no mcp plugin to contribute it to.
+  - **v1's MCP provider,** its capability listing what plays, its endings ring and its command, while v2 had no mcp plugin to contribute it to. [mcp's map](https://github.com/dvoyni/cog/issues/1082) brings the capability and the ring back as `sfx_voices`, and the command goes (see *Agent tool*).
   - **Moving to oto v3.6.0** once it ships, and **measuring otosound's 10 ms default buffer on macOS and Linux**: otosound's.
 - **Ruled out by [what pauses sound](https://github.com/dvoyni/cog/issues/950):** a pause on focus or minimizing, which is the game's own; an event for minimizing; a pause per bus.
 - **Ruled out by v1, and still out:**
@@ -1321,7 +1366,7 @@ names the map ticket that decided it. Everything else is v1's.
 - **v1's sound Slot is the interface plugin sfx,** its Port and Adapters a socket and backends: `Backend` and `BackendPort` are `sfx.BackendSocket`, exclusive and required, so a missing backend panics in `Spawn` where v1 failed with `ErrMissingAdapter`. otosound is a plugin; v1's nosound is the headless backend, an adapter made with `headless.NewBackend(sampleRate)`, which takes what nosound's `Config` held ([#948](https://github.com/dvoyni/cog/issues/948), from [#946](https://github.com/dvoyni/cog/issues/946)). The glossary's *Backend* replaces v1's *Adapter* ([#945](https://github.com/dvoyni/cog/issues/945)).
 - **The flush is a task the game schedules,** `Tasks.Flush` given `Delta + Lost`, where v1's ran last on app's `UpdateEvent` through `.Last()`, which v2 has no counterpart for. v1's per-tick guarantees hold per flush, and an operation recorded outside the flush's order lands in the next one. Passing the lost time keeps playheads in step after a stall, where v1's lagged ([#948](https://github.com/dvoyni/cog/issues/948)).
 - **The resources are `Queue`, `LiveVoices`, `ClipTable`, `BusVolumes`, `Listener` and `DeviceView`,** v1's `Voices`, `Clips` and `Buses` renamed because a type name is not a bare plural; each a private type aliased in `resources.go` after `Tasks`, with no `Handlers` since sfx subscribes to nothing. `Params` and `ListenerParams` are `VoiceOptions` and `ListenerOptions`, since a struct that is only a call's parameter is named `…Options` ([#948](https://github.com/dvoyni/cog/issues/948)).
-- **The flush is one task over eight handles,** the backend kept in a private resource beside the scratch; v1's `lastFlush`, `endingsHeld` and `voicesCmd` go with the MCP provider ([#948](https://github.com/dvoyni/cog/issues/948)).
+- **The flush is one task,** the backend kept in a private resource beside the scratch ([#948](https://github.com/dvoyni/cog/issues/948)). v1's `lastFlush`, `endingsHeld` and `voicesCmd` went with the MCP provider there, which left eight handles; the ring comes back with the provider below as a ninth, a private resource of its own, so the flush is registered with `RegisterTask` and an `Access` constructor rather than `RegisterTask8` ([#1089](https://github.com/dvoyni/cog/issues/1089)).
 - **`Config` gains `MaxBuses`,** zero meaning 32, in place of v1's fixed `MaxBuses` constant, by the rule that a count a plugin is tuned by is a field of its `Config`; and a negative field panics where v1 returned `ErrInvalidMaxVoices`, a composition error panicking in v2. v1's `ErrInvalidConfig` goes with config by value ([#948](https://github.com/dvoyni/cog/issues/948)).
 - **v1's promise that every live voice resumes on recovery** is replaced by what otosound can recover, since oto's failed context never comes back ([#948](https://github.com/dvoyni/cog/issues/948), from [#947](https://github.com/dvoyni/cog/issues/947)).
 - **A clip is a plain path.** `ClipRef`, `ClipWithResource`, `ClipWithBytes` and `Equal` go with libs/assets' Blob, which v2 lacks; bytes a game holds go through a memory mount, at the cost of a copy held by the mount, which v1's Blob did not pay ([#949](https://github.com/dvoyni/cog/issues/949)).
@@ -1344,4 +1389,5 @@ names the map ticket that decided it. Everything else is v1's.
 - **`MakeDefaultFalloff()` and `MakeDefaultCone()` replace v1's `DefaultFalloff` and `DefaultCone`,** a constructor answering a value being `make*` (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **Every time a game gives or reads is a `time.Duration`:** `Play`'s and `Seek`'s offsets, a `VoiceEntry`'s `Playhead` and `Duration`, and `ClipInfo.Duration`, where v1 gave the game `float32` seconds. The seam's values, `VoiceStart.Offset`, `LoopRegion` and `PreparedClip.Duration()`, seen only by sfx and its backends, stay as v1 had them (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **`Device.Latency` is the length of the output buffer in force,** which is all oto offers, where v1 promised the device's own output latency (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
-- **jssound, ecsaudio and the MCP provider are out of scope** ([#945](https://github.com/dvoyni/cog/issues/945)).
+- **jssound and ecsaudio are out of scope** ([#945](https://github.com/dvoyni/cog/issues/945)), and so was the MCP provider, until mcp's map brought it back ([#1082](https://github.com/dvoyni/cog/issues/1082)).
+- **v1's `sound_voices` is `sfx_voices`,** a read-only `capability.Task` bound with `BindSocketIfDeclared`, where v1's was an `mcp.Func` dispatching `voicesCmd`, a command sound kept to itself so that its response was no game-facing type; the command goes. The ring of endings is v1's, each ending keeping its clip's path, but sized by `Config.EndingsHeld`, zero meaning 32, where v1 fixed it at 32, by the rule that a count a plugin is tuned by is a field of its `Config`; and stamped with sfx's own count of its flushes, a `uint64` from 1, where v1's carried app's tick, since sfx sees no beat. The answer keeps v1's fields, `azimuth` and `elevation` among them, its listener's axes forward and up, and gains each bus whose volume is not 1 ([#1089](https://github.com/dvoyni/cog/issues/1089)).

@@ -7,7 +7,9 @@ are v1's `bundles/ui` carried onto the v2 kernel.
 Status: built, every section, by the tickets of the map
 [ui: v1's UI carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/975),
 whose closed tickets hold the reasoning; each section links the one it comes
-from. What it comes to is listed in the READMEs of
+from. *Agent tool* is not built: it was designed under the map
+[mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082).
+What it comes to is listed in the READMEs of
 [`libs/ui`](../../../libs/ui/README.md) and [`plugins/ui`](../README.md), and the
 vocabulary is in [`CONTEXT.md`](../CONTEXT.md). Two throwaway prototypes sit
 beside this document, [declaring](prototype-declaring/README.md) and
@@ -135,6 +137,15 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 55. As a cog maintainer, I want a gate that a steady frame allocates nothing, and benchmarks with a baseline, so that speed does not rot.
 56. As a game developer porting from v1, I want every v1 call mapped to its v2 form or marked dropped, so that the port is mechanical.
 
+### Agent tool
+
+57. As an agent, I want the next frame's inspection from ui, as ui's text followed by canvas's and render's of the same frame, inline or written to a `.txt` file I name for a busy frame, so that one call shows me one moment in every account.
+58. As an agent, I want each element's rectangle in window points and each tree's update in that answer, so that I can click an element and line the frame up with the game's ticks.
+59. As an agent, I want a path that is not absolute or does not end in `.txt` refused before a frame is spent, so that I learn my mistake at once.
+60. As an agent, I want a second inspection asked for while one is pending to join it, and one that no frame serves within 2 s to say so with the likely causes, so that two calls share one frame and a paused or minimised game does not leave me waiting.
+61. As an agent, I want the tool never to step or change the game, writing only the file I named, so that looking never disturbs what I look at.
+62. As a game developer, I want ui's tool offered only when my game lists mcp, whatever my ID type, and to cost nothing while no agent calls, so that a game without mcp runs as it did.
+
 ## Implementation Decisions
 
 ### Modules
@@ -146,6 +157,7 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 - Visuals do the measuring and drawing, so the library only hands their measuring and drawing objects through. It is generic over those two, the ID and the material.
 - **`plugins/ui`** holds the kernel wiring, the cameras, the built-in visuals over canvas and the translation of input. Its type aliases hide the library's type parameters from games.
 - It depends on metronome, input and canvas, and uses platform's windows and cursor. The application declares the update track.
+- It imports `plugins/mcp/capability` for its agent tool, which imports neither the protocol's SDK nor its schemas (*Agent tool*).
 - **Widgets are behaviour and layout only:** button, scroll area and text field. The caller passes the visuals.
 
 ### Declaring
@@ -655,6 +667,42 @@ far to scroll and the time passed; the plugin makes them from input.
 - **Its rectangle in window points** is found by what takes the pointer's place to the screen, as it was laid out, the rectangle around it where the camera is turned. A texture's tree has none.
 - **Its reports** are those logged since the request, all of them in each frame written down. One logged before is not logged again, so it is not there.
 - Canvas's inspection is written by its own `String`, as render's is, so ui's writes its trees alone.
+- An agent reads it through ui's own capability, `ui_inspection` (*Agent tool*).
+
+### Agent tool
+
+[mcp: canvas and ui snapshots on v2's beats](https://github.com/dvoyni/cog/issues/1088),
+on the contract of
+[mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083),
+[mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084) and
+[mcp's server: transport, Config, lifecycle and its own tool](https://github.com/dvoyni/cog/issues/1085)
+
+- **`ui_inspection`** answers ui's inspection of the next frame as text: its trees, with canvas's inspection of that frame, which holds render's. It replaces v1's `ui_layout`. One call answers one moment, so nothing needs pairing.
+  - The text is ui's own layer followed by the layers it holds, each under a heading: ui's inspection's `String`, its trees, then canvas's inspection's `String`, then render's, each `String` writing its own layer alone, for agents and tests to read. A game's ID is written as ui's inspection writes it, so no JSON rule is needed for the game's type.
+  - An agent asks the highest layer it cares about: `ui_inspection` for ui's trees with canvas's inspection of their frame, canvas's `canvas_inspection` for canvas's, and render's `render_inspection` for render's alone.
+- **It is a `capability.Func`,** of `plugins/mcp/capability`, named `inspection` and marked `capability.ReadOnly()`, bound in `Init` with `configurator.BindSocketIfDeclared`. A game that lists no mcp drops the binding, and one that does gets the tool, which the broker names `ui_inspection` from the plugin that bound it. `capability` imports no protocol SDK, so ui brings none in.
+- **Generic over the game's ID type, bound once.** `Plugin[ID]` builds the capability for its own ID type, its body reading a `ui.Inspection[ID]`, while its request and answer name no ID type. A kernel lists ui once, under `PluginName`, so it binds one `ui_inspection`, whatever the ID type.
+- **Its request** has one optional field, `Path`, absolute and ending in `.txt`; any other path answers `Unavailable` before the call arms, so no frame is spent on it. With a path the whole text is written to that file, its directories created and an existing file overwritten, and the inline answer keeps only the beat and the path; without one the whole text is inline. Its description tells the agent to pass a path for a busy frame and search the file.
+- **No filters and no size cap.** v1's subtree and depth made up for JSON built in the tick and answered inline; ui writes the whole frame down regardless, and v1 had no cap.
+- **Its answer** is `capability.InspectionResponse`, in `plugins/mcp/capability`, which all three inspection capabilities share:
+
+  ```go
+  type InspectionResponse struct {
+  	Tick, InterpolatedTick uint64 // the inspected frame's render beat
+  	Path                   string // set when written to a file
+  	Text                   string // the plugin's text, when no path
+  }
+  ```
+
+  - The ticks are those of the `Beat` of the `ui.InspectedEvent` that delivered it. A capture's still shows the same moment when its `interpolatedTick` is this one.
+  - Each tree's text names the update it was laid out in, which lines it up with `metronome_time`'s ticks.
+  - v1's six window and viewport sizes go: the inspection gives each element's rectangle in window points, the number they existed to work out for a click.
+- **It arms and waits,** as a `capability.Func` does: its body publishes an event of ui's own, whose task asks with `Inspector.RequestInspection` and keeps the call's slot in a private resource, and the slot is answered as ui delivers the frame, from `Inspector.ReadInspection` while `ui.InspectedEvent`'s jobs run. The body touches no resource.
+- **Joining, not busy.** A call while one is pending joins it, as ui's inspection joins a pending request, so two calls at once share one frame, and v1's `ErrLayoutBusy` goes.
+- **Under pause it needs no step:** an inspection rides the render beat, and ui's trees show the last layout. Only a paused render track holds one back, until it is stepped once.
+- **The wait is bounded at v1's 2 s,** answering `Unavailable` with the likely causes: the window minimised, the render track paused with nothing stepping it, or nothing rendering. A kernel shutting down answers as decided for mcp's server: mcp's `Stop` cancels the call's `ctx`, and the agent gets `Unavailable`, the game shutting down.
+- **Read-only, with no exception:** it steps nothing, unlike v1's snapshots under pause, and writes only the file it is told to.
+- A debug overlay over the inspection stays out, as v1 ruled (*Out of Scope*).
 
 ### Mistakes
 
@@ -782,6 +830,8 @@ see: rectangles, interactions and what reached canvas. There are two seams.
 - **`plugins/ui/uitest`,** public, built on canvas's harness: it starts canvas, input with a fake keyboard, mouse and gamepads, ui and the test's plugins, and fails on any error not expected. It is generic over the ID type, and may be handed a function declaring a screen. Input calls queue; `Step` runs one update and draws one frame. `Click`, hover and drag by ID send real input at the element's middle and **fail if something else would get it**, before the first step, or when it is clipped or scrolled away. It reads layout from the inspection, with `Rect(id)` over it, keeps every update's interactions, reads drawing from canvas's inspection, takes the window's focus away and reads the cursor shape asked for. ui has no pixel tests.
 
 - **Allocation gates,** at both seams: nothing allocated for an unchanged screen, nor while the pointer moves, a drag, glide or coast goes on, focus moves, a field is edited or a caret blinks. Typing is left out. Counts are not checked under `-race`.
+  - The plugin's gate runs again with mcp listed and nothing called, and must still answer zero, so the agent tool costs nothing while no agent calls, the inspection's pending check among what it covers ([mcp: how the broker and its providers are tested, and the check by hand](https://github.com/dvoyni/cog/issues/1090)).
+- **The agent tool is tested without the broker** (same ticket): `plugins/mcp/capability`'s test helper finds the capability ui bound in a uitest kernel by its plugin and name and calls it with a request, headless, with no SDK or client in ui's tests. mcp's broker and its end-to-end test, in `plugins/mcp/cmd/mcpcheck`, cover the rest.
 - **Benchmarks:** declaring, laying out and applying input at about 50, 400 and 4,000 elements, wrapped text, a large grid, scrollbars and text fields among what is laid out, and clicks, a drag of content, a drag of a thumb and the editing of a field among what is applied; one update and frame in the plugin, left alone, with content dragged and with a field edited. Baselines beside each module's docs, compared with `benchstat`; no speed target.
 - **v1's tests** of behaviour kept are rewritten in v2's calls, asserting the new result where v2 decided otherwise. The passes prototype's acceptance cases become `libs/ui` tests.
 - **Random trees** from a fixed seed: the same result laid out twice, no negative or NaN size, whole pixels, children of a fitting horizontal or vertical inside it.
@@ -799,7 +849,7 @@ see: rectangles, interactions and what reached canvas. There are two seams.
 - Right-to-left mirroring of layout.
 - A default theme, and further widgets such as checkboxes, sliders and dropdowns.
 - A compatibility layer for v1's API.
-- An agent tool and a debug overlay over the inspection.
+- A debug overlay over the inspection.
 - Per-player focus.
 
 ## Further Notes

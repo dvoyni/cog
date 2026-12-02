@@ -28,7 +28,7 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 | Type | What it is |
 |---|---|
 | `Supervisor` | Spawns and destroys kernels, runs main-thread jobs, ends the application. Owns the one `LogHandler`. |
-| `Kernel` | Runtime handle passed to handlers and tasks: `ID`, `Publish`, `Notify`, `Logger`. |
+| `Kernel` | Runtime handle passed to handlers and tasks: `ID`, `Publish`, `Notify`, `Logger`, `Describe`. |
 | `Plugin` | Your code: `Init`, `Start`, `Stop`, `Destroy`. |
 | `Configurator` | Handed to `Plugin.Init`: declares resources, sockets, tasks and subscriptions, and binds to other plugins' sockets. |
 | `ExclusiveSocket[T]` / `Socket[T]` | The one handle to a socket a plugin declared: its binding, or its bindings, from `Start` on. |
@@ -317,11 +317,14 @@ c.BindSocket(platform.ReadMountSocket{FS: assets})
 - **The declaration's handle is the only way to the bindings.**
   `ExclusiveSocket.Get` answers the binding, or the zero `T` for an optional
   socket left unbound; `Socket.GetAll` answers the bindings in plugin order.
-  A socket takes no lock and has no lookup, so no task reaches an
+  `Socket.Entries` answers the same bindings in the same order, each a
+  `SocketEntry` with the binding's `Value` and the `Plugin` that bound it,
+  for a declarer that must know who bound what, as mcp's broker prefixes
+  each tool with its plugin's name. A socket takes no lock and has no lookup, so no task reaches an
   implementation but through the resources the declaring plugin installs.
 - **Bindings resolve after every `Init` and before any `Start`**, so the
-  order of plugins in `Spawn` does not matter to them. `Get` and `GetAll`
-  panic in `Init`: keep the handle, and read it from `Start` on, or when the
+  order of plugins in `Spawn` does not matter to them. `Get`, `GetAll` and
+  `Entries` panic in `Init`: keep the handle, and read it from `Start` on, or when the
   resource is used.
 - **A socket is its type**, named with the suffix `Socket`. Two sockets of
   one interface need two named types. Go infers `T` from the value, so a
@@ -329,7 +332,19 @@ c.BindSocket(platform.ReadMountSocket{FS: assets})
   `BindSocket[platform.WindowsSocket](implementation)`.
 - **Composition errors panic** at `Spawn`, naming the socket and the
   plugins: declaring one twice, two bindings of an exclusive socket, none of
-  one that is not optional, a binding nobody declares, and a nil binding.
+  one that is not optional, a binding nobody declares, other than one made
+  with `BindSocketIfDeclared` (below), and a nil binding.
+- **A socket that may be absent** is bound with `BindSocketIfDeclared`. It
+  binds as `BindSocket` does, but when no plugin declares the socket the
+  binding is dropped instead of panicking, so listing the declaring plugin
+  is what turns it on: every mcp provider binds its capabilities this way,
+  and a game that does not list mcp still runs. A nil binding, or two
+  bindings of an exclusive socket, still panic. Only the check against a
+  misspelt or missing socket is lost, and only where this call is used.
+
+  ```go
+  c.BindSocketIfDeclared(capability.Func("world", "Lists the worlds...", world, capability.ReadOnly()))
+  ```
 
 ### Wraps
 

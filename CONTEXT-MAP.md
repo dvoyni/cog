@@ -15,6 +15,7 @@
 - [Sfx](./plugins/sfx/CONTEXT.md): sound as a kernel sees it, clips played as voices on buses and heard from a listener, mixed by a backend plugin beneath it
 - [UI](./plugins/ui/CONTEXT.md): a game's interface, declared each update as trees of elements that are sized, placed, drawn and given input
 - [Storefront](./plugins/storefront/CONTEXT.md): the service a game ships on, its achievements, stats, player and on-screen keyboard, reached through a backend beneath it
+- [MCP](./plugins/mcp/CONTEXT.md): a running game as an agent sees it, the capabilities its plugins bind, served over the Model Context Protocol by a broker that knows none of them
 
 ## Relationships
 

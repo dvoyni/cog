@@ -16,6 +16,9 @@ makes up marked in
 [input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074),
 and what typing leaves of the keyboard gamepad told by ui in
 [ui: the keys that act while a field is edited follow the bindings](https://github.com/dvoyni/cog/issues/1075).
+[Synthetic input](#synthetic-input) and the [Agent tools](#agent-tools), decided
+in [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089),
+are designed and not yet built.
 Keys, text, the pointer and scroll were built inside
 platform, by the decisions each section links, and moved here as they were, but
 for what [Names that moved](#names-that-moved) and
@@ -25,7 +28,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 ## Constraints
 
 - **No device code.** input imports the kernel, platform and the standard
-  library only.
+  library only, and `plugins/mcp/capability` for its
+  [Agent tools](#agent-tools), which imports no protocol library.
 - **Pointer-free work,** as the kernel requires: names live in resources.
 - **Main thread.** `ProcessInput` is pinned: the layout APIs behind key labels
   and the gamepad backends are asked from it.
@@ -56,16 +60,19 @@ is in [`CONTEXT.md`](../CONTEXT.md).
   wants no input leaves it out. gogpu binds the keyboard and mouse always, so a
   kernel that lists gogpu lists input all the same.
 - **One run:**
-  1. collect the keyboard and mouse changes, then the gamepads';
+  1. collect the keyboard and mouse changes, then the gamepads', then what the
+     agent queued ([Synthetic input](#synthetic-input));
   2. bring `State` in step with platform's window state and with
      `HiddenPointers`, `KeyboardGamepad` and `EditedTextFields`, under its write
      lock: release the keys held when the focused window is gone, forget and
      track the pointers of windows gone and new, put each pointer where the pump
      moved its cursor, hide and show, put the gamepads at rest when no window has
      the focus, and connect, disconnect and release the keyboard gamepad as its
-     map and typing say;
-  3. fold the changes in the order they arrived;
-  4. publish the events of both, in that order.
+     map and typing say, releasing no key the agent pressed and leaving the
+     agent's gamepad as it is;
+  3. fold the changes in the order they arrived, the sources' before the
+     agent's;
+  4. publish the events of all three, in that order.
 
   So everything read from the window state comes before the run's changes, and
   what they do counts from it.
@@ -104,7 +111,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
     holds.
 - **What a focus loss or a window gone releases is the keyboard's and the
   mouse's keys.** A gamepad's are released when no window has the focus, as
-  [Gamepads](#gamepads) says.
+  [Gamepads](#gamepads) says. Neither releases a key the agent pressed, as
+  [Synthetic input](#synthetic-input) says.
 - **Releases on focus loss follow `FocusEvent`,** which platform publishes from
   its own task, ahead of input's.
 
@@ -168,8 +176,10 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   AltGr is `KeyRightAlt` with no Control.
 - **Focus loss releases every held key** of the keyboard and mouse, so none
   stays stuck after Alt-Tab: in `Key` order, carrying only the lock states for
-  modifiers, a mouse button's with the window's pointer position. A release of a
-  key not held is dropped, so every published release follows a published press.
+  modifiers, a mouse button's with the window's pointer position. A key the
+  agent pressed is the exception, held until the agent releases it
+  ([Synthetic input](#synthetic-input)). A release of a key not held is dropped,
+  so every published release follows a published press.
 - **Text is not keys.** `TextEvent` carries one committed character, after the
   layout, dead keys and the IME, in order with the key events, which no key's
   label need match. The state holds no text. IME composition is out of scope.
@@ -191,6 +201,10 @@ From [input: a scroll's place and modifiers, and the releases input makes up](ht
     key is no longer mapped to it, or as typing holds it off.
 
   OK's and cancel's are made up where those of the buttons that mean them are.
+- **None is made up for a key or button the agent pressed** as the focus is
+  lost, the focused window goes away or no window has the focus: only the
+  agent's own release ends it, as [Synthetic input](#synthetic-input) says.
+  The player's keys keep these rules.
 - **A release a source reports is never one.** One reported before the change
   that would have made it up, in the same run, is the player's, and so is the
   last of two keys on one button, the other unmapped before.
@@ -342,7 +356,8 @@ learns that the mouse moved, to bring it back. v1 had this.
   `GamepadAxisLeftX`, `LeftY`, `RightX`, `RightY` run from -1 to 1, left and up
   negative; `GamepadAxisLeftTrigger`, `RightTrigger` from 0 to 1. Values are raw
   `float32`s with no dead zone, which is the game's to choose. A trigger is both
-  an axis and a button.
+  an axis and a button. A `GamepadAxis` prints as its name and parses back
+  (`"GamepadAxisLeftX"`), as a `Key` does, so the agent's steps name it.
 - **`GamepadType`** says what is printed on the buttons: Xbox, PlayStation,
   Switch, Steam Deck, keyboard or unknown. Keyboard is the keyboard gamepad's
   alone, whose button hints are the game's mapped keys.
@@ -359,7 +374,106 @@ learns that the mouse moved, to bring it back. v1 had this.
   A run with no window at all is left alone. When the focus returns, the axes
   show their positions at once, and a button still held stays released until it
   is pressed again. The keyboard gamepad is exempt: its keys are released by the
-  keyboard's own rules.
+  keyboard's own rules. So is the agent's gamepad, whose buttons only the agent
+  releases and whose axes stay where the agent put them
+  ([Synthetic input](#synthetic-input)).
+
+## Synthetic input
+
+From [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089).
+*Synthetic input* is the input an agent sends, as
+[mcp's glossary](../../mcp/CONTEXT.md) defines it: v1's, carried over.
+
+- **It enters through a queue of input's own,** private, which
+  [`input_send`](#input_send) fills. Each `ProcessInput` run folds it after the
+  bound sources' own changes, and works out repeats and made-up releases for it
+  as for any source's.
+- **Nothing marks it,** as in v1: no change, event or answer of `State` says
+  which input was the agent's, so the game reacts to it as to a player's. The
+  player's input and the agent's arrive together.
+- **No socket carries it.** Wrapping the sockets was rejected, since a game with
+  no gamepad plugin would have no gamepad to wrap, and so was this design's
+  earlier plan of a plugin binding `KeyboardMouseSocket` in gogpu's place, which
+  would shut the player out.
+- **A key or button the agent pressed outlasts the focus.** input makes up no
+  release for it as the focus goes, and only the agent's own release ends it, as
+  v1's held keys did: an agent drives the game while its own window, not the
+  game's, has the focus, so otherwise every key and gamepad button it held would
+  be undone at once. The player's keys keep the focus rules. The focused window
+  going away counts as a focus loss here, as everywhere in input.
+- **The agent's gamepad** connects on the first gamepad step, in a slot of
+  input's own, named "Agent", of `GamepadTypeUnknown`, as v1's synthetic
+  gamepad was. There is one, and it never disconnects. It is a gamepad as a
+  source's is, with its own `Gamepad` and connection event, but its whole state
+  is exempt from the focus rules: while no window has the focus, its buttons
+  stay held and its axes stay where the agent put them.
+- **Modifiers are worked out from every key held,** as v1 did: each change the
+  agent sends carries those of the modifier keys held as it is folded, the
+  player's and the agent's together, with the lock states as the sources last
+  reported them.
+
+## Agent tools
+
+From [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089),
+on the contract of
+[mcp's socket](https://github.com/dvoyni/cog/issues/1083) and
+[mcp on the kernel](https://github.com/dvoyni/cog/issues/1084). v1's two tools
+carry over, `input_send` to act and `input_state` to look, as v1's
+`_legacy/bundles/input/docs/specs/mcp.md` gives them but for what follows.
+
+- **input binds each** of `plugins/mcp/capability` with
+  `BindSocketIfDeclared`, so a game that does not list mcp runs without them,
+  and the broker names them `input_` for the plugin that bound them.
+
+### `input_send`
+
+- **A `capability.Func`,** since it waits between batches, and not read-only:
+  it changes the game.
+- **The request is v1's flat list of steps,** applied in order, of ten kinds:
+  `key_down`, `key_up`, `move`, `move_by`, `scroll`, `text`, `delay`,
+  `gamepad_down`, `gamepad_up` and `gamepad_axis`.
+- **Keys by input's own names,** `KeyW`, `KeyMouseLeft`, as `Key.MarshalText`
+  writes them, so the schema refuses a name no `Key` has.
+- **Gamepad steps name a button by its key name,** `KeyGamepadSouth`, and an
+  axis by its own, `GamepadAxisLeftX`, which `GamepadAxis` writes and parses as
+  a `Key` does (see [Gamepads](#gamepads)). They take no slot: they all press
+  and move the agent's one gamepad.
+- **Pointer and scroll steps take an optional `window`,** by title. Left out,
+  it is the main window: the first opened of those still open, as canvas
+  defines it and render applies it for `render_capture`. A title no open window
+  has, or that more than one has, answers `Unavailable`, listing the open
+  windows' titles and sizes, as `render_capture`'s does. Positions are in that
+  window's points, as the pointer is kept, which ui's inspection already gives
+  each element.
+- **A `scroll` carries `dx` and `dy`** in window points, and an optional
+  `lines` that makes them count lines, as a source's scroll change and
+  `ScrollEvent` carry them.
+- **Each change's modifiers are worked out from every key held,** as
+  [Synthetic input](#synthetic-input) says.
+- **Steps with no `delay` between them land in one run.** A `delay` is
+  wall-clock milliseconds, and while the game is paused it separates nothing,
+  as in v1.
+- **v1's caps:** 256 steps, and 10 s of delays in all.
+- **A request is applied whole or refused.** Its caps and its steps, an unknown
+  kind among them, are checked before anything is applied, and a refusal
+  answers `Unavailable`.
+- **The first gamepad step connects the agent's gamepad,** "Agent", as
+  [Synthetic input](#synthetic-input) says.
+- **It answers once its last batch is folded,** with the state below as that
+  run left it.
+
+### `input_state`
+
+- **A read-only `capability.Task`:** it reads input's state and changes
+  nothing, so an agent asks what is held without pressing anything.
+
+### What both answer
+
+- **The same state:** the keys held, those the agent pressed marked; the
+  modifiers; each window's pointer position and whether it is inside; and each
+  gamepad's slot, name, type, buttons held and axes.
+- **input reads its own state** for it, so `State`'s lack of a list of the keys
+  held is no obstacle.
 
 ## Names that moved
 
@@ -393,6 +507,14 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 - **input's own tests** assert through `State` and the events alone, over a fake
   of platform's and input's sockets, which reports the raw changes of each run,
   and over the headless windows, keyboard and mouse.
+- **The [Agent tools](#agent-tools)** are tested without the broker, through
+  `plugins/mcp/capability`'s test helper, which calls a capability bound in a
+  kernel by its plugin and name, on input's own kernels with the headless
+  sources
+  ([mcp: how the broker and its providers are tested](https://github.com/dvoyni/cog/issues/1090)).
+  The agent's queue, filled from the broker's goroutine and emptied by
+  `ProcessInput`, gets race tests, run in WSL. input's allocation gate also runs
+  with mcp listed and nothing called, and still answers zero.
 
 ## Out of scope
 
@@ -400,7 +522,4 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 - **IME composition:** preedit text, its cursor and the candidate window's
   position. Committed text works; composition returns as its own effort once
   the gogpu fork implements it, beside `TextEvent`, which does not change.
-- **Scripted input:** a later plugin on the keyboard and mouse seam, an
-  MCP-driven one among them, beside gogpu's windows or the headless ones. It
-  binds `KeyboardMouseSocket` in gogpu's place.
 - **The clipboard:** later.
