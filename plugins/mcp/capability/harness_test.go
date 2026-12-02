@@ -1,6 +1,7 @@
 package capability_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -61,8 +62,21 @@ type failRequest struct {
 type emptyMessage struct{}
 
 // beatEvent schedules the fake provider's beat, a task reading the inventory,
-// as a provider's own work runs while no agent calls.
+// as a provider's own work runs while no agent calls, and the task serving
+// the calls of "later" armed before it.
 type beatEvent struct{}
+
+// laterEvent arms a call of the "later" capability: its task keeps the slot
+// until the next beat.
+type laterEvent struct {
+	slot capability.Slot[itemsRequest, itemsResponse]
+}
+
+// laterSlots is the fake provider's private resource of the calls of "later"
+// armed and not yet served.
+type laterSlots struct {
+	slots []capability.Slot[itemsRequest, itemsResponse]
+}
 
 // provider is a fake providing plugin: it installs the inventory and binds its
 // capabilities with BindSocketIfDeclared, as every provider does:
@@ -72,10 +86,21 @@ type beatEvent struct{}
 //   - "fail" answers Unavailable or errFake;
 //   - "panic" panics;
 //   - "meet", read-only, waits until another call of it has started;
-//   - "count", writing, records whether two of its calls ran at once.
+//   - "count", writing, records whether two of its calls ran at once;
+//   - "hold", writing, sends on holdStarted as its job starts, and answers
+//     the request once the test closes holdRelease;
+//   - "later", a Func, arms a slot that the next beat answers with the names
+//     at the indices asked for, as "items" does.
 type provider struct {
 	// itemsRunCount counts the jobs "items" has run.
 	itemsRunCount atomic.Int32
+	holdStarted   chan struct{}
+	holdRelease   chan struct{}
+	// laterArmed is sent on as a call of "later" is armed, and
+	// laterDropCount counts those a beat dropped, their calls having given
+	// up.
+	laterArmed     chan struct{}
+	laterDropCount atomic.Int32
 	// meetArrivalCount counts the calls of "meet" that have started, and
 	// met is closed once two have.
 	meetArrivalCount atomic.Int32
@@ -157,12 +182,54 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return emptyMessage{}, nil
 			}
 		}))
+	c.BindSocketIfDeclared(capability.Task(c, "hold", "Answers once the test lets it.",
+		func(access *kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
+			access.Write[inventory]()
+			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
+				p.holdStarted <- struct{}{}
+				<-p.holdRelease
+				return emptyMessage{}, nil
+			}
+		}))
+	c.InitResource(laterSlots{})
+	c.BindSocketIfDeclared(capability.Func("later", "Lists the names of the items at the indices asked for, at the next beat.",
+		func(ctx context.Context, k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
+			slot := capability.MakeSlot[itemsRequest, itemsResponse](request)
+			k.Publish(laterEvent{slot: slot})
+			return slot.Wait(ctx)
+		}, capability.ReadOnly()))
+	arm := c.RegisterTask1(func(k *kernel.Kernel, slot capability.Slot[itemsRequest, itemsResponse], pending kernel.Write[laterSlots]) kernel.NoResult {
+		pending.Set(laterSlots{slots: append(pending.Get().slots, slot)})
+		p.laterArmed <- struct{}{}
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event laterEvent) (laterEvent, kernel.JobHandle) {
+		return event, ex.Schedule(arm, event.slot, in).Handle()
+	})
 	beat := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, items kernel.Read[inventory]) kernel.NoResult {
 		_ = items.Get().names[0]
 		return kernel.NoResult{}
 	})
+	serve := c.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, pending kernel.Write[laterSlots], items kernel.Read[inventory]) kernel.NoResult {
+		names := items.Get().names
+		for _, slot := range pending.Get().slots {
+			request, waiting := slot.Request()
+			if !waiting {
+				p.laterDropCount.Add(1)
+				continue
+			}
+			response := itemsResponse{Names: make([]string, len(request.Indices))}
+			for i, index := range request.Indices {
+				response.Names[i] = names[index]
+			}
+			slot.Answer(response, nil)
+		}
+		pending.Set(laterSlots{slots: pending.Get().slots[:0]})
+		return kernel.NoResult{}
+	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event beatEvent) (beatEvent, kernel.JobHandle) {
-		return event, ex.Schedule(beat, kernel.NoArg{}, in).Handle()
+		beaten := ex.Schedule(beat, kernel.NoArg{}, in).Handle()
+		return event, ex.Schedule(serve, kernel.NoArg{}, beaten).Handle()
 	})
 	return nil
 }
@@ -194,6 +261,44 @@ func (*callerPlugin) Stop(*kernel.Kernel) error { return nil }
 
 func (*callerPlugin) Destroy() error { return nil }
 
+// socketReader declares mcp's socket, as the broker does, and keeps the
+// entries it reads in Start.
+type socketReader struct {
+	socket  kernel.Socket[capability.Socket]
+	entries []kernel.SocketEntry[capability.Socket]
+}
+
+func (*socketReader) Name() kernel.PluginName { return "reader" }
+
+func (*socketReader) Dependencies() []kernel.PluginName { return nil }
+
+func (r *socketReader) Init(c *kernel.Configurator, _ any) error {
+	r.socket = c.DeclareSocket[capability.Socket](true)
+	return nil
+}
+
+func (r *socketReader) Start(*kernel.Kernel) error {
+	r.entries = r.socket.Entries()
+	return nil
+}
+
+func (*socketReader) Stop(*kernel.Kernel) error { return nil }
+
+func (*socketReader) Destroy() error { return nil }
+
+// find answers the capability named name that the fake provider bound,
+// failing the test when there is none.
+func (r *socketReader) find(t *testing.T, name string) capability.Socket {
+	t.Helper()
+	for _, entry := range r.entries {
+		if entry.Plugin == providerName && entry.Value.Name() == name {
+			return entry.Value
+		}
+	}
+	t.Fatalf("the fake provider bound no capability %q", name)
+	return capability.Socket{}
+}
+
 // harness is a kernel of the fake provider and plugins after it, and the
 // errors the kernel logged.
 type harness struct {
@@ -208,7 +313,12 @@ type harness struct {
 // on two workers. The supervisor quits when the test ends.
 func spawn(t *testing.T, plugins ...kernel.Plugin) *harness {
 	t.Helper()
-	h := &harness{provider: &provider{met: make(chan struct{})}}
+	h := &harness{provider: &provider{
+		met:         make(chan struct{}),
+		holdStarted: make(chan struct{}, 1),
+		holdRelease: make(chan struct{}),
+		laterArmed:  make(chan struct{}, 2),
+	}}
 	supervisor := kernel.NewSupervisor(h)
 	t.Cleanup(supervisor.Quit)
 	id, err := supervisor.Spawn(nil, 2, append([]kernel.Plugin{h.provider}, plugins...)...)

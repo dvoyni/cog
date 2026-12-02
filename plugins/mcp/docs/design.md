@@ -212,9 +212,9 @@ capability.Func[Req, Resp](name, description,
   address. It logs the URL, `mcp: http://127.0.0.1:7654/mcp`, through `LogDebug`,
   and nothing more: nothing in cog names a client.
 - **`Stop`** stops accepting calls, cancels every call in flight, so a waiting
-  `Func` answers `Unavailable` ("the game is shutting down"), and waits for the
-  handlers to return. A `Task` call in flight finishes, since jobs still run
-  while `Stop` runs.
+  `Func` and a `Task` call alike answer `Unavailable` ("the game is shutting
+  down"), and waits for the handlers to return. A `Task`'s job in flight runs
+  on, since jobs still run while `Stop` runs, and its answer is dropped.
 - **`Destroy`** has nothing left to do.
 - A call may arrive before plugins listed after mcp have started, since
   publishing works during `Start`. v1 had the same window and stated it; so does

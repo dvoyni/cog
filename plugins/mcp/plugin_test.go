@@ -26,12 +26,20 @@ import (
 // mcp, and the harness and the provider.
 func spawnBroker(t *testing.T) (*sdk.ClientSession, *harness, *provider) {
 	t.Helper()
+	session, h, fake, _ := spawnBrokerWith(t, makeLocalConfig())
+	return session, h, fake
+}
+
+// spawnBrokerWith is spawnBroker with mcp given config, answering the broker
+// too.
+func spawnBrokerWith(t *testing.T, config *mcp.Config) (*sdk.ClientSession, *harness, *provider, *mcp.Plugin) {
+	t.Helper()
 	h := newHarness(t)
 	fake := newProvider("provider")
 	broker := mcp.NewPlugin()
 	otherProvider := bindingProvider{name: "other", bind: bindAnswer[itemsRequest, itemsResponse]("items", "Lists no items.", capability.ReadOnly())}
-	h.spawn(t, makeLocalConfig(), fake, otherProvider, broker)
-	return connect(t, broker), h, fake
+	h.spawn(t, config, fake, otherProvider, broker)
+	return connect(t, broker), h, fake, broker
 }
 
 // listTools answers the tools session lists, by name.
@@ -53,7 +61,8 @@ func TestToolsAreNamedAfterThePluginThatBoundThem(t *testing.T) {
 	session, _, _ := spawnBroker(t)
 	names := slices.Sorted(maps.Keys(listTools(t, session)))
 	want := []string{
-		"other_items", "provider_fail", "provider_hold", "provider_items", "provider_panic", "provider_rename",
+		"other_items", "provider_echo", "provider_explode", "provider_fail", "provider_hold", "provider_items",
+		"provider_panic", "provider_rename", "provider_wait",
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("the tools listed are %q, want %q", names, want)
@@ -236,26 +245,36 @@ func TestEachKernelListingMcpServesItsOwnTools(t *testing.T) {
 	}
 }
 
-// Stopping mcp stops it accepting calls, and a call in flight is still
-// answered.
+// Stopping mcp answers every call in flight Unavailable, a Func's and a
+// Task's, waits for their handlers to return before the plugins listed before
+// it stop, and accepts no more calls; the Task's job runs on.
 func TestStoppingAnswersTheCallsInFlightAndAcceptsNoMore(t *testing.T) {
 	h := newHarness(t)
 	fake := newProvider("provider")
 	k := h.spawn(t, makeLocalConfig(), fake, mcp.NewPlugin())
 	address := h.url(t, k)
 	session := connectOverHTTP(t, address)
-	type answer struct {
-		result *sdk.CallToolResult
-		err    error
+	answers := make(chan *sdk.CallToolResult, 2)
+	for _, name := range []string{"provider_wait", "provider_hold"} {
+		go func() {
+			result, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: emptyMessage{}})
+			if err != nil {
+				t.Errorf("calling %s: %v", name, err)
+			}
+			answers <- result
+		}()
 	}
-	answered := make(chan answer, 1)
-	go func() {
-		result, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: "provider_hold", Arguments: emptyMessage{}})
-		answered <- answer{result, err}
-	}()
+	<-fake.waitStarted
 	<-fake.holdStarted
 
 	h.supervisor.Destroy(k.ID())
+	for range 2 {
+		result := <-answers
+		if result == nil {
+			continue
+		}
+		checkToolError(t, "a call in flight", result, "the game is shutting down")
+	}
 	parsed, err := url.Parse(address)
 	if err != nil {
 		t.Fatal(err)
@@ -272,13 +291,109 @@ func TestStoppingAnswersTheCallsInFlightAndAcceptsNoMore(t *testing.T) {
 		}
 	}
 	close(fake.holdRelease)
-
-	got := <-answered
-	if got.err != nil {
-		t.Fatalf("the call in flight answered %v, want its answer", got.err)
+	if <-fake.stoppedMidWait {
+		t.Error("the provider listed before mcp stopped while a call of provider_wait still ran")
 	}
-	if got.result.IsError {
-		t.Errorf("the call in flight answered the error %q", resultText(t, got.result))
+}
+
+// A Func's tool answers what the task it armed answered.
+func TestAFuncAnswersThroughItsTool(t *testing.T) {
+	session, _, _ := spawnBroker(t)
+	result := callTool(t, session, "provider_echo", echoMessage{Text: "hello"})
+	checkStructuredContent(t, "provider_echo", result, echoMessage{Text: "hello"})
+}
+
+// A call that outlasts Config.Timeout answers Unavailable naming it, a Func's
+// and a Task's; the Task's job runs on, its answer dropped and nothing
+// logged, and the next call is answered as before.
+func TestTheTimeoutAnswersUnavailable(t *testing.T) {
+	config := makeLocalConfig()
+	config.Timeout = 50 * time.Millisecond
+	session, h, fake, _ := spawnBrokerWith(t, config)
+	want := "the game did not answer within 50ms: it may be paused, or another call may hold what this one needs"
+	for _, name := range []string{"provider_wait", "provider_hold"} {
+		checkToolError(t, name, callTool(t, session, name, emptyMessage{}), want)
+	}
+
+	close(fake.holdRelease)
+	after := callTool(t, session, "provider_echo", echoMessage{Text: "after"})
+	checkStructuredContent(t, "provider_echo", after, echoMessage{Text: "after"})
+	if logged := h.loggedErrors(); len(logged) != 0 {
+		t.Errorf("the kernel logged %v, want nothing", logged)
+	}
+}
+
+// A call whose agent hangs up answers Unavailable, though no one reads it, a
+// Func's and a Task's; the Task's job runs on, its answer dropped and nothing
+// logged.
+func TestAHangUpAnswersUnavailable(t *testing.T) {
+	session, h, fake, broker := spawnBrokerWith(t, makeLocalConfig())
+	results := recordCallResults(broker)
+	for _, call := range []struct {
+		name    string
+		started chan struct{}
+	}{
+		{"provider_wait", fake.waitStarted},
+		{"provider_hold", fake.holdStarted},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		hungUp := make(chan struct{})
+		go func() {
+			defer close(hungUp)
+			if _, err := session.CallTool(ctx, &sdk.CallToolParams{Name: call.name, Arguments: emptyMessage{}}); err == nil {
+				t.Errorf("%s answered the agent that hung up", call.name)
+			}
+		}()
+		<-call.started
+		cancel()
+		<-hungUp
+		checkToolError(t, call.name, <-results, "the agent hung up")
+	}
+
+	close(fake.holdRelease)
+	after := callTool(t, session, "provider_echo", echoMessage{Text: "after"})
+	checkStructuredContent(t, "provider_echo", after, echoMessage{Text: "after"})
+	if logged := h.loggedErrors(); len(logged) != 0 {
+		t.Errorf("the kernel logged %v, want nothing", logged)
+	}
+}
+
+// A Func that panics is a tool error pointing at the game's log, which holds
+// the panic, and the next call is answered as before.
+func TestAFuncThatPanicsIsAToolErrorAndLogged(t *testing.T) {
+	session, h, _ := spawnBroker(t)
+	result := callTool(t, session, "provider_explode", emptyMessage{})
+	checkToolError(t, "provider_explode", result, "mcp: tool provider_explode failed; see the game's log")
+	if logged := h.loggedErrors(); len(logged) != 1 || !strings.Contains(logged[0].Error(), "the fake explodes") {
+		t.Errorf("the kernel logged %v, want the fake's panic alone", logged)
+	}
+	after := callTool(t, session, "provider_echo", echoMessage{Text: "after"})
+	checkStructuredContent(t, "provider_echo", after, echoMessage{Text: "after"})
+}
+
+// recordCallResults answers a channel of the results broker's server answers
+// its tool calls, read as they leave the handler, whether or not the agent
+// still waits for them.
+func recordCallResults(broker *mcp.Plugin) <-chan *sdk.CallToolResult {
+	results := make(chan *sdk.CallToolResult, 8)
+	broker.Server().AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			result, err := next(ctx, method, request)
+			if called, ok := result.(*sdk.CallToolResult); ok {
+				results <- called
+			}
+			return result, err
+		}
+	})
+	return results
+}
+
+// checkToolError fails the test unless result, the answer of the call named
+// name, is a tool error reading want.
+func checkToolError(t *testing.T, name string, result *sdk.CallToolResult, want string) {
+	t.Helper()
+	if text := resultText(t, result); !result.IsError || text != want {
+		t.Errorf("%s answered %q, an error %v, want the error %q", name, text, result.IsError, want)
 	}
 }
 

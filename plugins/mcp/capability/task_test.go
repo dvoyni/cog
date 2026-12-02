@@ -1,6 +1,7 @@
 package capability_test
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -8,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
@@ -123,31 +123,6 @@ func TestCallsOfAWritingTaskRunOneAtATime(t *testing.T) {
 	}
 }
 
-// socketReader declares mcp's socket, as the broker does, and keeps the
-// entries it reads in Start.
-type socketReader struct {
-	socket  kernel.Socket[capability.Socket]
-	entries []kernel.SocketEntry[capability.Socket]
-}
-
-func (*socketReader) Name() kernel.PluginName { return "reader" }
-
-func (*socketReader) Dependencies() []kernel.PluginName { return nil }
-
-func (r *socketReader) Init(c *kernel.Configurator, _ any) error {
-	r.socket = c.DeclareSocket[capability.Socket](true)
-	return nil
-}
-
-func (r *socketReader) Start(*kernel.Kernel) error {
-	r.entries = r.socket.Entries()
-	return nil
-}
-
-func (*socketReader) Stop(*kernel.Kernel) error { return nil }
-
-func (*socketReader) Destroy() error { return nil }
-
 // A bound capability reports to the plugin declaring mcp's socket what its
 // constructor was given: its name, description, request and response types,
 // and whether it is read-only.
@@ -173,5 +148,39 @@ func TestACapabilityReportsWhatItsConstructorWasGiven(t *testing.T) {
 	}
 	if byName["rename"].ReadOnly() {
 		t.Error("rename is read-only, want writing")
+	}
+}
+
+// A Task's call whose ctx ends answers the ctx's cause while its job still
+// runs; the job runs on, its answer dropped, nothing is logged, and the next
+// call is answered as before.
+func TestATaskCallThatGivesUpLeavesItsJobUnheard(t *testing.T) {
+	reader := &socketReader{}
+	h := spawn(t, reader)
+	hold := reader.find(t, "hold")
+	gaveUp := errors.New("the test gave up")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	answered := make(chan error, 1)
+	go func() {
+		_, err := hold.Call(ctx, h.kernel, emptyMessage{})
+		answered <- err
+	}()
+	<-h.provider.holdStarted
+	cancel(gaveUp)
+	if err := <-answered; err != gaveUp {
+		t.Errorf("hold answered %v once its ctx ended, want its cause %v", err, gaveUp)
+	}
+
+	close(h.provider.holdRelease)
+	// items reads what hold writes, so it runs once hold's job has answered.
+	response, err := reader.find(t, "items").Call(context.Background(), h.kernel, itemsRequest{Indices: []int{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := response.(itemsResponse).Names; !slices.Equal(names, []string{"shield"}) {
+		t.Errorf("items answered %q after hold's job ran on, want [shield]", names)
+	}
+	if logged := h.loggedErrors(); len(logged) != 0 {
+		t.Errorf("the kernel logged %v, want nothing", logged)
 	}
 }
