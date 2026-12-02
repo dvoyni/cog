@@ -1,6 +1,7 @@
 package font_test
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -293,7 +294,7 @@ func TestARunLaidOutAfterClearFacesIsAsBefore(t *testing.T) {
 
 // loadDefaultFont answers a set of the font of testdata/fonts at path
 // alone, JetBrains Mono for an empty path.
-func loadDefaultFont(t *testing.T, path string) *font.Set {
+func loadDefaultFont(t testing.TB, path string) *font.Set {
 	t.Helper()
 	set, failures := font.Load(os.DirFS("../testdata/fonts"), font.SetDescriptor{Default: font.Font{Path: path}})
 	if len(failures) != 0 {
@@ -532,6 +533,74 @@ func TestARunWrappedAtItsNarrowestWidthBreaksBetweenItsWordsAlone(t *testing.T) 
 			if positions[index].Y != positions[index-1].Y && !betweenWords {
 				t.Errorf("%s: %q wrapped at its narrowest width, %v, breaks between runes %d and %d", run.label, run.text, input.WrapWidth, index-1, index)
 				break
+			}
+		}
+	}
+}
+
+// Each is wrapped at its first line's width. go-text's wrapper counted against
+// the width every trailing space but the last, and where a word was too long
+// for its line split the spaces before it off as a line of their own.
+func TestALineBreaksBeforeAPieceOnlyWhereItWouldMeasureWiderThanTheWrapWidth(t *testing.T) {
+	var shaper font.Shaper
+	for _, run := range []struct {
+		label, text string
+		lines       []string
+	}{
+		{label: "spaces after a word that fits", text: "aa bb   cc", lines: []string{"aa bb", "cc"}},
+		{label: "spaces before a word too long for its line", text: "abcd   efghijkl", lines: []string{"abcd", "efgh", "ijkl"}},
+	} {
+		input := font.Input{Set: loadDefaultFont(t, ""), Runes: []rune(run.text), Em: 10}
+		widths := measureAlone(&shaper, input, run.lines)
+		input.WrapWidth = widths[0]
+		expectWidths(t, run.label, shaper.LayOut(input).LineWidths, widths...)
+	}
+}
+
+// Words are spaced by one space or several, and each rune is a cluster of its
+// own.
+func TestALineBreaksBeforeAWordOnlyWhereTheLineWithItMeasuresWiderThanTheWrapWidth(t *testing.T) {
+	var shaper font.Shaper
+	set := loadDefaultFont(t, "notosansarabic.ttf")
+	words := []string{"a", "abc", "abcdefg", "12", "نص", "مرحبا", "بالعالم"}
+	random := rand.New(rand.NewPCG(3, 4))
+	for range 500 {
+		var written strings.Builder
+		for index := range 1 + random.IntN(10) {
+			if index > 0 {
+				written.WriteString(strings.Repeat(" ", 1+random.IntN(3)))
+			}
+			written.WriteString(words[random.IntN(len(words))])
+		}
+		runes := []rune(written.String())
+		input := font.Input{Set: set, Runes: runes, Em: 10, Tracking: 0.1 * float32(random.IntN(3)-1)}
+		unwrapped := shaper.LayOut(input)
+		input.WrapWidth = unwrapped.NarrowestWidth + (unwrapped.Size.X-unwrapped.NarrowestWidth)*random.Float32()
+		layout := shaper.LayOut(input)
+		label := fmt.Sprintf("%q tracked by %v and wrapped at %v", written.String(), input.Tracking, input.WrapWidth)
+		lineStarts := []int{0}
+		for _, cluster := range layout.Clusters[:len(runes)] {
+			if cluster.Line == len(lineStarts) {
+				lineStarts = append(lineStarts, cluster.Rune)
+			}
+		}
+		for line, width := range layout.LineWidths {
+			if width > input.WrapWidth {
+				t.Fatalf("%s: line %d is %v wide", label, line, width)
+			}
+			if line == 0 {
+				continue
+			}
+			start := lineStarts[line]
+			if runes[start-1] != ' ' {
+				t.Fatalf("%s: line %d starts within a word, at rune %d", label, line, start)
+			}
+			wordEnd := start
+			for wordEnd < len(runes) && runes[wordEnd] != ' ' {
+				wordEnd++
+			}
+			if width := measureAlone(&shaper, input, []string{string(runes[lineStarts[line-1]:wordEnd])})[0]; width <= input.WrapWidth {
+				t.Fatalf("%s: line %d breaks before a word, though with it it is %v wide", label, line-1, width)
 			}
 		}
 	}

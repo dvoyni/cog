@@ -54,7 +54,9 @@ type Text struct {
 	// Unicode's line-break opportunities (UAX #14), so text in Chinese or
 	// Japanese breaks between ideographs and never starts a line with
 	// closing punctuation; a word too long for a line of its own breaks
-	// between grapheme clusters. Zero means no wrapping. A run wrapped at
+	// between grapheme clusters. A line breaks before a piece only where,
+	// with it, it would be wider than WrapWidth, its trailing spaces left
+	// out. Zero means no wrapping. A run wrapped at
 	// the width it measures without wrapping keeps its lines; a wrapped
 	// one, wrapped again at its widest line, may break differently.
 	WrapWidth float32
