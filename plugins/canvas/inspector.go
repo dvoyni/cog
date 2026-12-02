@@ -30,13 +30,28 @@ type inspector struct {
 	// while none is pending.
 	requestPending atomic.Bool
 	// mutex guards the rest: recordedFrames, the frames written down while
-	// the request is pending, oldest first; deliveredInspections, the
-	// inspections whose InspectedEvent's jobs run; and noted, the reports
-	// and first uses noted since the last frame was written down.
+	// the request is pending, oldest first; lastRecordedTick, the tick of
+	// the last frame written down, for any request; deliveredInspections,
+	// the inspections whose InspectedEvent's jobs run; and noted, the
+	// reports and first uses noted since the last frame was written down.
 	mutex                sync.Mutex
 	recordedFrames       []Inspection
+	lastRecordedTick     uint64
 	deliveredInspections []Inspection
 	noted                Inspection
+}
+
+// request sets a request pending, a request while one is pending joining
+// it, and answers the tick of the first frame not yet written down, under
+// the mutex, so no frame is written down between: only a frame of this tick
+// or later, one canvas draws from now on or is drawing, is written down for
+// the request from now on, every frame written down before being of an
+// earlier tick.
+func (i *inspector) request() uint64 {
+	i.mutex.Lock()
+	defer i.mutex.Unlock()
+	i.requestPending.Store(true)
+	return i.lastRecordedTick + 1
 }
 
 // record writes inspection down, the frame drawn while a request was
@@ -55,6 +70,7 @@ func (i *inspector) record(inspection Inspection) {
 	inspection.Reports = i.noted.Reports
 	i.noted = Inspection{}
 	i.recordedFrames = append(i.recordedFrames, inspection)
+	i.lastRecordedTick = inspection.Beat.Tick
 }
 
 // addReport notes report, logged while a request is pending.

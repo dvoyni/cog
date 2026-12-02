@@ -84,7 +84,7 @@ func TestMcpArchitectureRefusesAPathNotAbsoluteOrNotEndingInTxt(t *testing.T) {
 		want string
 	}{
 		{"architecture.txt", "the path architecture.txt is relative: pass an absolute one, since a relative path resolves against the game's working directory rather than yours"},
-		{jsonPath, "the path " + jsonPath + " does not end in .txt, and the description is text"},
+		{jsonPath, "the path " + jsonPath + " does not end in .txt, and what is written there is text"},
 	} {
 		checkToolError(t, "mcp_architecture", callTool(t, session, "mcp_architecture", architectureMessage{Path: test.path}), test.want)
 		if _, err := os.Stat(test.path); !errors.Is(err, fs.ErrNotExist) {

@@ -17,7 +17,10 @@
 // One server serves each kernel that lists mcp, at the address its Config
 // names. It alone imports the protocol's SDK and its schema library; a
 // provider imports package capability, which imports neither, and whose
-// InspectionResponse every inspection capability answers.
+// InspectionResponse every inspection capability answers, its layers joined
+// by JoinInspectionLayers, and whose PrepareTextFile and WriteTextFile check
+// and write the .txt file an agent names for a text answer, mcp_architecture's
+// among them.
 //
 // See docs/design.md.
 package mcp

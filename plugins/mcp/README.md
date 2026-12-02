@@ -78,9 +78,16 @@ which imports kernel and the standard library and carries no protocol.
     string: a text marshaller that answers the strings it accepts, and a
     pattern for others when it has one.
   - **`InspectionResponse`** is the answer the inspection capabilities share,
-    `render_inspection` the first: the inspected frame's `Tick` and
-    `InterpolatedTick`, and its `Text` inline or the `Path` of the file it was
-    written to.
+    `render_inspection` and `canvas_inspection`: the inspected frame's `Tick`
+    and `InterpolatedTick`, and its `Text` inline or the `Path` of the file it
+    was written to. **`JoinInspectionLayers(layers...)`** writes the text of
+    an inspection holding the layers below it, each an **`InspectionLayer`**
+    of a plugin's name and text, under the heading `# <plugin> inspection`.
+  - **`PrepareTextFile(path)`** checks a `.txt` path an agent names for a
+    capability's text, absolute and ending in `.txt`, and creates its
+    directories, before the capability does any work for the call;
+    **`WriteTextFile(path, text)`** writes it, overwriting a file there. Each
+    answers `Unavailable` naming why it cannot.
   - **`Caller`**, from **`NewCaller(configurator)`**, calls the capabilities
     bound in a kernel that lists no mcp, for a provider's tests.
 

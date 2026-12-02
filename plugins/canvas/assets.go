@@ -251,7 +251,7 @@ func (a Assets) SetMaterialUniform[T any](material Material, name string, value 
 // one render inspected, once render has delivered its own; every other
 // frame pays one check, and allocates nothing for it.
 func (a Assets) RequestInspection() {
-	a.state.Get().inspector.requestPending.Store(true)
+	a.state.Get().inspector.request()
 	a.frame.RequestInspection()
 }
 

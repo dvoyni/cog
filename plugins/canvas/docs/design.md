@@ -17,10 +17,12 @@ but for what follows, which is not in the code:
   formats such as Aseprite's or TexturePacker's with per-frame pivots, and
   a one-pixel outline on a pixel font;
 - marked as an improvement not built: spreading a frame's glyph generation
-  across frames;
-- the capability through which an agent reads canvas's inspection,
-  `canvas_inspection` (*Agent tool*), designed under the map
-  [mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082).
+  across frames.
+
+The capability through which an agent reads canvas's inspection,
+`canvas_inspection` (*Agent tool*), designed under the map
+[mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082),
+is built.
 
 What is ruled out, or kept in the improvement plans, is under *Out of Scope*.
 
@@ -1160,10 +1162,10 @@ type Converter interface {
 ([mcp: canvas and ui snapshots on v2's beats](https://github.com/dvoyni/cog/issues/1088), on the contract of [mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083), [mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084) and [mcp's server: transport, Config, lifecycle and its own tool](https://github.com/dvoyni/cog/issues/1085))
 
 - **`canvas_inspection`** answers canvas's inspection of the next frame, which holds render's of the same frame, as text, and replaces v1's `canvas_draws`. One call answers one moment, so nothing needs pairing.
-  - The text is canvas's own layer followed by the one it holds, each under a heading: canvas's inspection's `String`, then render's inspection's `String`, render's own. Each `String` writes its own layer alone, for agents and tests to read.
+  - The text is canvas's own layer followed by the one it holds, each under a heading: canvas's inspection's `String`, then render's inspection's `String`, render's own. Each `String` writes its own layer alone, for agents and tests to read. The layers are joined by `capability.JoinInspectionLayers`, each under `# <plugin> inspection`, so ui's `ui_inspection` nests canvas's two layers under its own in the same form, from the `canvas.Inspection` its own holds.
   - An agent asks the highest layer it cares about: ui's `ui_inspection` for ui's trees with canvas's inspection of their frame, `canvas_inspection` for canvas's, and render's `render_inspection` for render's alone.
 - **It is a `capability.Func`,** of `plugins/mcp/capability`, named `inspection` and marked `capability.ReadOnly()`, bound in `Init` with `configurator.BindSocketIfDeclared`. A game that lists no mcp drops the binding, and one that does gets the tool, which the broker names `canvas_inspection` from the plugin that bound it. `capability` imports no protocol SDK, so canvas brings none in.
-- **Its request** has one optional field, `Path`, absolute and ending in `.txt`; any other path answers `Unavailable` before the call arms, so no frame is spent on it. With a path the whole text is written to that file, its directories created and an existing file overwritten, and the inline answer keeps only the beat and the path; without one the whole text is inline. Its description tells the agent to pass a path for a busy frame and search the file.
+- **Its request** has one optional field, `Path`, absolute and ending in `.txt`; any other path answers `Unavailable` before the call arms, so no frame is spent on it. With a path the whole text is written to that file, its directories created and an existing file overwritten, and the inline answer keeps only the beat and the path; without one the whole text is inline. Its description tells the agent to pass a path for a busy frame and search the file. The path is checked and its directories made by `capability.PrepareTextFile` before the call arms, and the file written by `capability.WriteTextFile` on the broker's goroutine once the text has crossed, as render's and `mcp_architecture`'s are, a file that cannot be written answering `Unavailable`.
 - **No filters and no size cap.** v1's layer range and kinds made up for JSON built in the tick and answered inline; canvas records the whole frame regardless, and v1 had no cap.
 - **Its answer** is `capability.InspectionResponse`, in `plugins/mcp/capability`, which all three inspection capabilities share:
 
@@ -1178,6 +1180,7 @@ type Converter interface {
   The ticks are those of the `Beat` of the `canvas.InspectedEvent` that delivered it. A capture's still shows the same moment when its `interpolatedTick` is this one.
 - **It arms and waits,** as a `capability.Func` does: its body publishes an event of canvas's own, whose task asks with `Assets.RequestInspection` and keeps the call's slot in a private resource, and the slot is answered as canvas delivers the frame, from `Assets.ReadInspection` while `canvas.InspectedEvent`'s jobs run. The body touches no resource.
 - **Joining, not busy.** A call while one is pending joins it, as `RequestInspection` joins a pending request, so two calls at once share one frame, and v1's `ErrDrawsBusy` goes.
+- **Never a frame written down before the call.** The task arming a call keeps, beside its slot, the tick after the last frame canvas wrote down, for any request, and only a frame of that tick or later answers it: one canvas draws from then on, or is drawing as the call arms, as render's call is served by the frame recording when it joins. A call that joins a request an earlier frame then serves, written down before the call armed, is left waiting, and the task answering, scheduled beside `InspectedEvent`'s jobs for each inspection delivered, whoever asked for it, asks for another inspection while a call still waits. The text is written once for every call it answers. A call that gave up is dropped when another arms or an inspection is delivered; nothing is scheduled while no call waits and no inspection is delivered, so a game that lists mcp and calls nothing pays nothing per frame.
 - **Under pause it needs no step:** an inspection rides the render beat, which keeps beating unless its track is paused. Only a paused render track holds one back, until it is stepped once.
 - **The wait is bounded at v1's 2 s,** answering `Unavailable` with the likely causes: the window minimised, the render track paused with nothing stepping it, or nothing rendering. A kernel shutting down answers as decided for mcp's server: mcp's `Stop` cancels the call's `ctx`, and the agent gets `Unavailable`, the game shutting down.
 - **Read-only, with no exception:** it steps nothing, unlike v1's snapshots under pause, and writes only the file it is told to.

@@ -453,8 +453,9 @@ func TestATaskRecordingWhileCanvasOpensAndDrawsTheFrameLeavesTheFramesOwnEntries
 func TestAnInspectionRequestedWhileAFrameDrawsLeavesEachStepInspected(t *testing.T) {
 	// Two tasks request an inspection while canvas draws each frame, beside
 	// the harness's own request: the inspector's pending request, an
-	// atomic, keeps them apart from the drawing job's taking of it, and
-	// each frame is inspected once.
+	// atomic, keeps them apart from the drawing job's taking of it, and its
+	// mutex the tick of the last frame written down, which a request reads
+	// and the drawing job writes; each frame is inspected once.
 	request := func(assets canvas.Assets, _ int) { assets.RequestInspection() }
 	h := canvastest.NewHarness(t)
 	h.Spawn(nil, nil, &concurrentUser{
