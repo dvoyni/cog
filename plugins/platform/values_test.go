@@ -1,9 +1,12 @@
 package platform_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -83,6 +86,65 @@ func TestACorruptValuesFileIsAnErrorAndNotJSONIsRefused(t *testing.T) {
 			t.Error("a value that is not JSON is set")
 		}
 	})
+}
+
+func TestValuesAreFlushedToATemporaryFileRenamedOverTheValuesFile(t *testing.T) {
+	f := newFake()
+	f.writable.MapFS["config.json"] = &fstest.MapFile{Data: []byte(`{"volume": 0.8}`)}
+	h := spawn(t, f)
+	h.writing(func(filesystem platform.WriteFS, values *platform.Values) {
+		if err := values.Set(filesystem, "volume", json.RawMessage(`0.5`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := values.Flush(filesystem); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if want := []string{"write config.json.tmp", "rename config.json.tmp config.json"}; !slices.Equal(f.writable.writesAndRenames, want) {
+		t.Errorf("the flush made %q, want %q", f.writable.writesAndRenames, want)
+	}
+}
+
+func TestAFlushInterruptedLeavesThePreviousValuesFileToLoad(t *testing.T) {
+	failure := errors.New("the power went")
+	previous := []byte(`{"volume": 0.8}`)
+	for _, test := range []struct {
+		name                        string
+		writeFailure, renameFailure error
+	}{
+		{"midway through the write", failure, nil},
+		{"at the rename", nil, failure},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newFake()
+			f.writable.MapFS["config.json"] = &fstest.MapFile{Data: slices.Clone(previous)}
+			h := spawn(t, f)
+			f.writable.writeFailure = test.writeFailure
+			f.writable.renameFailure = test.renameFailure
+			h.writing(func(filesystem platform.WriteFS, values *platform.Values) {
+				if err := values.Set(filesystem, "volume", json.RawMessage(`0.5`)); err != nil {
+					t.Fatal(err)
+				}
+				if err := values.Flush(filesystem); !errors.Is(err, failure) {
+					t.Errorf("the flush answered %v, want %v", err, failure)
+				}
+			})
+			if data := f.writable.MapFS["config.json"].Data; !bytes.Equal(data, previous) {
+				t.Errorf("config.json holds %s after the failed flush, want %s untouched", data, previous)
+			}
+			if _, found := f.writable.MapFS["config.json.tmp"]; found {
+				t.Error("config.json.tmp is left after the failed flush")
+			}
+
+			restarted := newFake()
+			restarted.writable.MapFS = f.writable.MapFS
+			spawn(t, restarted).reading(func(filesystem platform.FS, values *platform.Values) {
+				if value, found, err := values.Get(filesystem, "volume"); err != nil || !found || string(value) != "0.8" {
+					t.Errorf("volume gets %s, %v, %v after a restart, want the previous 0.8", value, found, err)
+				}
+			})
+		})
+	}
 }
 
 func TestAClosedWindowFlushesTheValues(t *testing.T) {

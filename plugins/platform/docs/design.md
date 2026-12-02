@@ -281,6 +281,16 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
   every call. A value that is not JSON is refused.
 - **Written on a flush.** A change stays in the cache until `Flush`,
   which writes the file to the writable layer when something changed.
+- **Replaced whole.** `Flush` writes the values to the file's name with
+  `.tmp` added, beside it, then renames that over the file, as v1 did, so a
+  game stopped midway leaves the old file, never part of one: a truncated
+  file would be corrupt, and every call would fail on it. A write or rename
+  that fails removes the temporary file and is answered. `WriteFS` has no
+  sync, so a power loss right after a flush may still lose what the
+  filesystem has not written to the device. Every
+  `WriteFS` renames: a rename on disk replaces the file in one step, and
+  localStorage's is one `setItem` of the whole document
+  ([platform: Values.Flush writes atomically, through a temporary file and a rename](https://github.com/dvoyni/cog/issues/1125)).
   platform flushes on every `WindowClosedEvent`, from a task holding the
   `FS` write lock, after the handlers before it. Its subscription is
   `Handlers.FlushValues`, so a plugin listed after platform orders its own

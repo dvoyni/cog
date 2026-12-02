@@ -255,11 +255,24 @@ func TestValuesFlushToTheDiskAndReadBack(t *testing.T) {
 	}
 
 	h.respawn(bindDisk(newDiskWriteFS(t, directory), openMount(t, defaults)))
-	h.reading(func(filesystem platform.FS, values *platform.Values) {
+	h.writing(func(filesystem platform.WriteFS, values *platform.Values) {
 		if value, _, err := values.Get(filesystem, "volume"); err != nil || string(value) != "0.5" {
 			t.Errorf("a new kernel gets volume %s, %v, want the flushed 0.5", value, err)
 		}
+		if err := values.Set(filesystem, "volume", json.RawMessage(`0.3`)); err != nil {
+			t.Error(err)
+		}
+		if err := values.Flush(filesystem); err != nil {
+			t.Errorf("a flush replacing the directory's config.json answered %v", err)
+		}
 	})
+	data, err = os.ReadFile(filepath.Join(directory, "config.json"))
+	if err != nil || json.Unmarshal(data, &flushed) != nil || string(flushed["volume"]) != "0.3" {
+		t.Errorf("the directory's config.json holds %s, %v after a second flush, want volume 0.3", data, err)
+	}
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+		t.Errorf("the directory holds %v, %v, want config.json alone, no temporary file left", entries, err)
+	}
 }
 
 func TestAClosedDiskWriteFSFailsEveryCall(t *testing.T) {

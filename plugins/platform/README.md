@@ -56,7 +56,9 @@ operating system, which take the focus as they open and as the test says.
 - **`*Values`** keeps the values, a JSON file in `FS`, `config.json`
   unless `Config` names another. Its `Get` takes the `FS`; `Set`, `Delete`
   and `Flush` take the `WriteFS`. The file is read once and kept; changes
-  are written by `Flush`, and by platform when a window closes.
+  are written by `Flush`, and by platform when a window closes, through a
+  temporary file renamed over it, so a write cut off midway leaves the old
+  file.
 
 ## Kernel surface
 

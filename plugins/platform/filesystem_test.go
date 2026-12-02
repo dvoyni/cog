@@ -198,11 +198,26 @@ type openOnly struct{ filesystem fstest.MapFS }
 func (o openOnly) Open(name string) (fs.File, error) { return o.filesystem.Open(name) }
 
 // memoryFileSystem is an in-memory writable filesystem.
-type memoryFileSystem struct{ fstest.MapFS }
+type memoryFileSystem struct {
+	fstest.MapFS
+	// writesAndRenames logs each WriteFile as "write name" and each Rename as
+	// "rename oldName newName".
+	writesAndRenames []string
+	// writeFailure, when set, is answered by WriteFile after writing the
+	// first half of its data, as a write interrupted midway.
+	writeFailure error
+	// renameFailure, when set, is answered by Rename, which moves nothing.
+	renameFailure error
+}
 
 func (m *memoryFileSystem) WriteFile(name string, data []byte, perm fs.FileMode) error {
 	if !fs.ValidPath(name) {
 		return &fs.PathError{Op: "write", Path: name, Err: fs.ErrInvalid}
+	}
+	m.writesAndRenames = append(m.writesAndRenames, "write "+name)
+	if m.writeFailure != nil {
+		m.MapFS[name] = &fstest.MapFile{Data: slices.Clone(data[:len(data)/2]), Mode: perm}
+		return m.writeFailure
 	}
 	m.MapFS[name] = &fstest.MapFile{Data: slices.Clone(data), Mode: perm}
 	return nil
@@ -226,6 +241,10 @@ func (m *memoryFileSystem) Remove(name string) error {
 }
 
 func (m *memoryFileSystem) Rename(oldName, newName string) error {
+	m.writesAndRenames = append(m.writesAndRenames, "rename "+oldName+" "+newName)
+	if m.renameFailure != nil {
+		return m.renameFailure
+	}
 	file, found := m.MapFS[oldName]
 	if !found {
 		return &fs.PathError{Op: "rename", Path: oldName, Err: fs.ErrNotExist}

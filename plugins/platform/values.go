@@ -21,7 +21,8 @@ const DefaultValuesFile = "config.json"
 // The file is read on the first call, through the overlay, so a read mount
 // may ship the defaults, and kept: a missing file holds no values, and a
 // corrupt one is an error from every call. Changes stay until a flush:
-// Flush, or platform's own when a window closes.
+// Flush, or platform's own when a window closes, which replaces the file
+// whole, never leaving part of a write in it.
 type Values struct {
 	// file is the values file's name in FS.
 	file string
@@ -69,7 +70,12 @@ func (v *Values) Delete(filesystem WriteFS, key string) error {
 }
 
 // Flush writes the values to the values file in filesystem, when they changed
-// since they were read or last flushed.
+// since they were read or last flushed. It writes them to the file's name
+// with ".tmp" added, beside it, and renames that over the file, so the file
+// holds the old values or the new ones, never part of either, even when the
+// game stops midway. Nothing is synced to the device, so a power loss right
+// after a flush may still lose it where the filesystem has not written it. A write or rename that fails leaves the file as it was,
+// removes the temporary file, and is answered.
 func (v *Values) Flush(filesystem WriteFS) error {
 	if !v.changed {
 		return nil
@@ -78,8 +84,16 @@ func (v *Values) Flush(filesystem WriteFS) error {
 	if err != nil {
 		return fmt.Errorf("platform: encoding the values: %w", err)
 	}
-	if err := filesystem.WriteFile(v.file, data, 0o644); err != nil {
-		return fmt.Errorf("platform: writing the values to %s: %w", v.file, err)
+	temporaryFile := v.file + ".tmp"
+	err = filesystem.WriteFile(temporaryFile, data, 0o644)
+	if err == nil {
+		err = filesystem.Rename(temporaryFile, v.file)
+	}
+	if err != nil {
+		if removeErr := filesystem.Remove(temporaryFile); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+		return fmt.Errorf("platform: writing the values to %s through %s: %w", v.file, temporaryFile, err)
 	}
 	v.changed = false
 	return nil
