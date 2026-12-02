@@ -32,7 +32,10 @@ service: you pick the plugins, and Cog runs them.
   in the repository beside the code: rules in `AGENTS.md`, each part's terms in
   `CONTEXT.md`, guides with examples, and designs that say why. It can check
   its work too: tests run in a real kernel with no window or GPU, and a drawn
-  frame can be captured as a picture or inspected as data.
+  frame can be captured as a picture or inspected as data. And a game built on
+  Cog has an MCP server out of the box: list the [mcp](plugins/mcp/README.md)
+  plugin, and an agent attaches to the running game over the Model Context
+  Protocol, to look at it and drive it natively.
 
 Cog is written in Go 1.27, and its core depends only on the standard library.
 Some plugins bring dependencies of their own, such as a graphics backend, and
@@ -175,6 +178,7 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | otosound | Sound on desktop, for sfx | [overview](plugins/otosound/README.md) |
 | storefront | Achievements, stats and the player | [overview](plugins/storefront/README.md) |
 | storefrontsteam | Steam, for storefront | [overview](plugins/storefrontsteam/README.md) |
+| mcp | An agent attached to the running game | [overview](plugins/mcp/README.md) |
 
 [CONTEXT-MAP.md](CONTEXT-MAP.md) shows how they relate, and
 [CONTRIBUTING.md](CONTRIBUTING.md) how to help. Cog is under the
