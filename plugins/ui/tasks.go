@@ -129,7 +129,7 @@ func applyInput[ID comparable](_ *kernel.Kernel, timePassed time.Duration, queue
 	input := queueHandle.Get().takeInput(inputHandle.Get(), manager, focusKeysHandle.Get().(*focusKeys), timePassed)
 	// Text fields measure text alone, so nothing holds the update up for an image.
 	measurer := Measurer{fonts: fontsHandle.Get()}
-	interactionsHandle.Get().(*interactions[ID]).applyInput(input, measurer, findWindow(platform.Window{}, manager))
+	interactionsHandle.Get().(*interactions[ID]).applyInput(input, measurer, defaultCamera.FindWindow(manager))
 	return kernel.NoResult{}
 }
 

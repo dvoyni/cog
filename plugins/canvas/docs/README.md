@@ -954,6 +954,39 @@ A claiming camera of no layer ranges claims every layer, and draws those no
 other claims by its ranges. `KeepDefaultCamera` means the same beside it: the
 default camera is left where every camera set has it.
 
+A plugin that places what a camera shows before it is drawn, as ui lays its
+trees out on the update beat, reads canvas's rules from the camera instead of
+repeating them. `FindWindow(manager)` answers the window it draws into as
+platform's window state knows the windows now, the main window for one naming
+no target, and the zero window for one into a texture or a window not open.
+`TakesLayer(layer, cameras)` answers whether it draws a layer beside the
+frame's cameras, those claiming layers among them. `CheckSampleCount()`
+refuses a sample count `SetCamera` would panic at, so the plugin handed the
+camera panics in its own caller's call.
+
+```go
+// HUD is a plugin's resource of the camera a game hands it, set on canvas in a
+// later frame.
+type HUD struct {
+	Camera canvas.Camera
+}
+
+// SetCamera keeps camera for HUD to be seen through, panicking now at a sample
+// count canvas does not take.
+func (h *HUD) SetCamera(camera canvas.Camera) {
+	if err := camera.CheckSampleCount(); err != nil {
+		panic(fmt.Sprintf("hud: SetCamera: %v", err))
+	}
+	h.Camera = camera
+}
+
+// findHUDWindow answers the window HUD's camera draws into, and whether it
+// draws layerUI beside the game's world camera.
+func findHUDWindow(hud *HUD, world canvas.Camera, manager *platform.WindowManager) (platform.Window, bool) {
+	return hud.Camera.FindWindow(manager), hud.Camera.TakesLayer(layerUI, []canvas.Camera{hud.Camera, world})
+}
+```
+
 ## Logical size, fit and pixel-perfect cameras
 
 A camera's logical `Size` is the area of the world it is meant to show, which

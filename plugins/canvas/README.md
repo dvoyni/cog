@@ -37,7 +37,9 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
   each culling what it cannot see, with conversions between a click and the
   world. A camera's view of a target is answered before anything is drawn, and
   a plugin's camera can keep the default camera for the layers it does not
-  take, and claim its own from cameras that name none.
+  take, and claim its own from cameras that name none. A camera answers the
+  window it draws into, the layers it takes and whether canvas takes its
+  sample count, for a plugin placing what it shows.
 - **Text.** Font sets serving languages, shaped by go-text with bidi and
   Unicode line breaking, drawn from distance-field glyphs at any size or from
   bitmap fonts, laid out once through a layout cache, with spans, each in a

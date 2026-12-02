@@ -72,7 +72,10 @@
 // plugin's drawn over a game's, leaves the default camera in the frame: where
 // every camera set has it, the default camera draws the layers none of them
 // take. A camera of ClaimLayers claims its layers: a frame's cameras that name
-// none leave them to it.
+// none leave them to it. A plugin placing what a camera shows before it is
+// drawn reads these rules from the camera: FindWindow answers the window it
+// draws into, TakesLayer whether it draws a layer beside a frame's cameras,
+// and CheckSampleCount refuses a sample count SetCamera panics at.
 //
 // A Shape fills or strokes a rectangle, or draws a line. A stroke lies
 // inside its rectangle as four fills that do not overlap, so a translucent

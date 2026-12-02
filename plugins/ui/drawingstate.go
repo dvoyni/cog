@@ -24,6 +24,10 @@ type drawingState[ID comparable] struct {
 	// cameras are those the trees are seen through: the default one first, and
 	// then those they were given, each once, in the order of the trees.
 	cameras []drawnCamera
+	// usedCameras are the cameras of those a tree is seen through, in their order: the
+	// ones set on canvas, and those a camera's layers are taken among. Of the cameras
+	// that may claim a layer from one that names none, ui knows its own alone.
+	usedCameras []canvas.Camera
 	// cursorShapes are those the elements give the windows, where they give any.
 	cursorShapes []engine.WindowCursorShape[platform.Window]
 	// update is the beat of the update that laid the trees out.
@@ -44,10 +48,17 @@ func (s *drawingState[ID]) settleLayers(reporter reporter) {
 	byDefault := &s.cameras[defaultCameraIndex]
 	byDefault.camera.Layers = canvas.MakeLayers(canvas.LayerRange{From: lowestLayer, To: math.MaxInt32})
 	byDefault.isUnused = lowestLayer == math.MaxInt32
+	s.usedCameras = s.usedCameras[:0]
+	for index := range s.cameras {
+		if drawn := &s.cameras[index]; !drawn.isUnused {
+			s.usedCameras = append(s.usedCameras, drawn.camera)
+		}
+	}
 	for index := range s.trees {
 		tree := &s.trees[index]
+		drawn := &s.cameras[tree.cameraIndex]
 		tree.layers = slices.DeleteFunc(tree.layers, func(layer int32) bool {
-			if s.takesLayer(&s.cameras[tree.cameraIndex], layer) {
+			if !drawn.isUnused && drawn.camera.TakesLayer(layer, s.usedCameras) {
 				return false
 			}
 			if !slices.Contains(tree.reportedLayers, layer) {
@@ -89,10 +100,8 @@ func (s *drawingState[ID]) placeTrees() {
 // the trees in their order, the visuals measuring with measurer. inspected is nil, or
 // the trees written down, whose elements are then given the entries they record.
 func (s *drawingState[ID]) draw(list canvas.CommandList, measurer Measurer, inspected []InspectedTree[ID]) {
-	for index := range s.cameras {
-		if drawn := &s.cameras[index]; !drawn.isUnused {
-			list.SetCamera(drawn.camera)
-		}
+	for index := range s.usedCameras {
+		list.SetCamera(s.usedCameras[index])
 	}
 	for index := range s.trees {
 		tree := &s.trees[index]
@@ -114,29 +123,4 @@ func (s *drawingState[ID]) inspect() []InspectedTree[ID] {
 		inspected[index] = tree.inspect(&s.cameras[tree.cameraIndex], s.update)
 	}
 	return inspected
-}
-
-// takesLayer answers whether drawn, one of the cameras, takes layer. One that names
-// no layers takes those no other claims, as far as the cameras ui sets go: the game's
-// others are not known to it.
-func (s *drawingState[ID]) takesLayer(drawn *drawnCamera, layer int32) bool {
-	if drawn.isUnused {
-		return false
-	}
-	if namesLayers, holdsLayer := drawn.findLayer(layer); namesLayers {
-		return holdsLayer
-	}
-	for index := range s.cameras {
-		other := &s.cameras[index]
-		if other.isUnused || !other.camera.ClaimLayers {
-			continue
-		}
-		// One that claims every layer takes none from another that does, itself
-		// among them.
-		otherNamesLayers, otherHoldsLayer := other.findLayer(layer)
-		if otherHoldsLayer || !otherNamesLayers && !drawn.camera.ClaimLayers {
-			return false
-		}
-	}
-	return true
 }

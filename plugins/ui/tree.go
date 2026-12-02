@@ -208,8 +208,8 @@ func (t Tree[ID]) Add(layer int32, roots ...Element[ID]) {
 // out at the X scale in floating point. A sample count other than 0, 1 and 4 panics, as it
 // does in canvas.
 func (t Tree[ID]) SetCamera(camera canvas.Camera) {
-	if camera.SampleCount > 1 && camera.SampleCount != 4 {
-		panic(fmt.Sprintf("ui: a camera's SampleCount is 0, 1 or 4, not %d", camera.SampleCount))
+	if err := camera.CheckSampleCount(); err != nil {
+		panic(fmt.Sprintf("ui: SetCamera: %v", err))
 	}
 	if !t.checkDeclaring() {
 		return

@@ -202,6 +202,64 @@ func (c *Camera) VisibleRect(targets Targets) (m.Rect, bool) {
 	return view.VisibleRect(), true
 }
 
+// FindWindow answers the window the camera draws into, as manager knows the
+// windows now: its Window, or for a camera naming no target the main window,
+// the first opened of those still open. It answers the zero Window, which
+// names none, where that window is not open, and for a camera naming a
+// texture, or both a window and a texture, which canvas refuses. A plugin
+// laying out for a camera before it is drawn, as ui does on the update beat,
+// finds its window with it.
+func (c *Camera) FindWindow(manager *platform.WindowManager) platform.Window {
+	if c.Texture != (render.Texture{}) {
+		return platform.Window{}
+	}
+	if c.Window != (platform.Window{}) {
+		if !manager.IsOpen(c.Window) {
+			return platform.Window{}
+		}
+		return c.Window
+	}
+	var windowBuffer [8]platform.Window
+	for _, opened := range manager.AppendWindows(windowBuffer[:0]) {
+		if manager.IsOpen(opened) {
+			return opened
+		}
+	}
+	return platform.Window{}
+}
+
+// TakesLayer answers whether the camera draws the entries of layer in a
+// frame whose cameras are cameras, among which it may be or not, alike: the
+// layers it names, or, for one that names none, every layer but those a
+// camera of ClaimLayers among them takes from it, as Layers and ClaimLayers
+// say. The default camera, which a frame keeps for the layers its cameras
+// leave, is not among them. A plugin that sets cameras beside a game's finds
+// with it the layers its own take from one another, as ui reports an element
+// on a layer its camera does not take.
+func (c *Camera) TakesLayer(layer int32, cameras []Camera) bool {
+	if c.namesLayers() {
+		return c.holdsLayer(layer)
+	}
+	for index := range cameras {
+		other := &cameras[index]
+		if other.ClaimLayers && (other.holdsLayer(layer) || other.takesEveryLayerFrom(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckSampleCount answers an error unless the camera's SampleCount is one
+// canvas takes, 0, 1 or 4, at any other of which CommandList.SetCamera
+// panics: a plugin handed a camera to set later checks it as it is handed,
+// so that the mistake panics in its caller's call.
+func (c *Camera) CheckSampleCount() error {
+	if c.SampleCount > 1 && c.SampleCount != multisampledCameraSampleCount {
+		return fmt.Errorf("canvas: a camera's SampleCount is 0, 1 or %d, not %d", multisampledCameraSampleCount, c.SampleCount)
+	}
+	return nil
+}
+
 // findView answers the camera's view into its target as targets last saw
 // it drawn, and whether it has one: none for a target not drawn, or for one
 // MakeCameraView refuses.
@@ -224,8 +282,29 @@ func (c *Camera) findView(targets Targets) (CameraView, bool) {
 // namesLayers answers whether a range of the camera's layers holds a layer:
 // a camera that names none draws every layer the others do not take from it.
 func (c *Camera) namesLayers() bool {
-	var rangeBuffer [4]LayerRange
-	return len(c.appendLayerRanges(rangeBuffer[:0])) > 0
+	for _, layerRange := range c.Layers {
+		if layerRange.To > layerRange.From {
+			return true
+		}
+	}
+	return false
+}
+
+// takesEveryLayerFrom answers whether the camera, taking layers from camera,
+// one that names none, takes them all: a camera of every layer leaves none,
+// but to one claiming every layer as it does.
+func (c *Camera) takesEveryLayerFrom(camera *Camera) bool {
+	return !c.namesLayers() && !camera.ClaimLayers
+}
+
+// holdsLayer answers whether a range of the camera's layers holds layer.
+func (c *Camera) holdsLayer(layer int32) bool {
+	for _, layerRange := range c.Layers {
+		if layerRange.From <= layer && layer < layerRange.To {
+			return true
+		}
+	}
+	return false
 }
 
 // findNamedLayerRuns answers the runs of entries, the frame's in sort order,

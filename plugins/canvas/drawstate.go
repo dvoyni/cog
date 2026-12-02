@@ -151,9 +151,7 @@ func (s *drawState) appendLayerRuns(runs [][]sortedEntry, cameraIndex int) [][]s
 		if index == cameraIndex || !isDefault && !other.ClaimLayers {
 			continue
 		}
-		// A camera of every layer leaves none, but to one claiming every layer
-		// as it does.
-		if !other.namesLayers() && !camera.ClaimLayers {
+		if other.takesEveryLayerFrom(camera) {
 			return runs
 		}
 		s.takenLayerRanges = other.appendLayerRanges(s.takenLayerRanges)

@@ -38,12 +38,12 @@ type screenView struct {
 // manager or its texture in inventory.
 func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inventory render.Inventory) screenView {
 	var targetSize m.Vec2i
-	var window platform.Window
+	window := camera.FindWindow(manager)
 	pixelsPerPoint := float32(1)
 	if camera.Texture != (render.Texture{}) {
 		descriptor, _ := inventory.TextureDescriptor(camera.Texture)
 		targetSize = m.Vec2i{X: int(descriptor.Width), Y: int(descriptor.Height)}
-	} else if window = findWindow(camera.Window, manager); window != (platform.Window{}) {
+	} else if window != (platform.Window{}) {
 		framebufferSize := manager.FramebufferSize(window)
 		targetSize = m.Vec2i{X: framebufferSize.Width, Y: framebufferSize.Height}
 		pixelsPerPoint = manager.Scale(window)
@@ -84,21 +84,3 @@ func (v *screenView) takesPointer() bool { return v.isVisible && v.takesFocus() 
 
 // takesFocus is whether what the view shows has a window, whose focus it can have.
 func (v *screenView) takesFocus() bool { return v.window != (platform.Window{}) }
-
-// findWindow answers window, or for the zero one the main window, as canvas draws
-// into: the first opened of those open. It answers the zero window where it is not open.
-func findWindow(window platform.Window, manager *platform.WindowManager) platform.Window {
-	if window != (platform.Window{}) {
-		if !manager.IsOpen(window) {
-			return platform.Window{}
-		}
-		return window
-	}
-	var windowBuffer [8]platform.Window
-	for _, opened := range manager.AppendWindows(windowBuffer[:0]) {
-		if manager.IsOpen(opened) {
-			return opened
-		}
-	}
-	return platform.Window{}
-}

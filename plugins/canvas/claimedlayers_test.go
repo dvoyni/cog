@@ -2,6 +2,7 @@ package canvas_test
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,40 @@ func TestACameraThatNamesNoLayersDrawsThoseNoCameraClaimsTheLastLayerAmongThem(t
 	cameras := drawLayersFrame(newLayersHarness(t), []int32{math.MaxInt32, 6, 5, 4, 3, 2, 1, 0, math.MinInt32}, first, plain, second)
 
 	expectCameras(t, cameras, -1, []int32{1, 3, 4, 5}, []int32{math.MinInt32, 0, 6, math.MaxInt32}, []int32{2, 3})
+}
+
+func TestTakesLayerAnswersTheLayersACameraDrawsBesideTheOthers(t *testing.T) {
+	claiming := canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 10, To: 12}), ClaimLayers: true}
+	alsoClaiming := canvas.Camera{Layers: canvas.MakeLayer(11), ClaimLayers: true}
+	naming := canvas.Camera{Layers: canvas.MakeLayers(canvas.LayerRange{From: 0, To: 11})}
+	everything := canvas.Camera{ClaimLayers: true}
+	layers := []int32{math.MinInt32, 0, 10, 11, 12, math.MaxInt32}
+	for _, frame := range []struct {
+		name    string
+		cameras []canvas.Camera
+	}{
+		{"one naming none beside one claiming", []canvas.Camera{{}, claiming}},
+		{"one naming its layers beside two claiming them", []canvas.Camera{claiming, naming, alsoClaiming}},
+		{"one claiming every layer beside one naming none and one claiming by name", []canvas.Camera{{}, everything, claiming}},
+		{"two claiming every layer", []canvas.Camera{everything, everything}},
+		{"one naming none beside one naming its layers and claiming none", []canvas.Camera{{}, naming}},
+	} {
+		t.Run(frame.name, func(t *testing.T) {
+			inspected := drawLayersFrame(newLayersHarness(t), layers, frame.cameras...)
+
+			if len(inspected) != len(frame.cameras) {
+				t.Fatalf("the frame was seen through %d cameras, want %d: %+v", len(inspected), len(frame.cameras), inspected)
+			}
+			for index := range frame.cameras {
+				drawn := findDrawnLayers(inspected[index])
+				for _, layer := range layers {
+					if takes, draws := frame.cameras[index].TakesLayer(layer, frame.cameras), slices.Contains(drawn, layer); takes != draws {
+						t.Errorf("camera %d takes layer %d: %v, but drew it: %v", index, layer, takes, draws)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestACameraThatNamesItsLayersDrawsThemWhoeverClaimsThem(t *testing.T) {

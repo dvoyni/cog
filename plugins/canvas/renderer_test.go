@@ -558,6 +558,15 @@ func TestACameraOfASampleCountOtherThanOneOrFourPanicsAsItIsSet(t *testing.T) {
 	}
 }
 
+func TestCheckSampleCountRefusesTheSampleCountsSetCameraPanicsAt(t *testing.T) {
+	for _, count := range []uint32{0, 1, 2, 3, 4, 8} {
+		err := (&canvas.Camera{SampleCount: count}).CheckSampleCount()
+		if refused := count != 0 && count != 1 && count != 4; (err != nil) != refused {
+			t.Errorf("a camera of %d samples is refused: %v, want %v", count, err, refused)
+		}
+	}
+}
+
 func TestAFourSampleCameraOfHalfTheWindowSmoothsADiagonalEdgeAndLeavesTheOtherHalfAsAnotherCameraDrewIt(t *testing.T) {
 	// The left half is a camera of one sample's, cleared to green under its
 	// layer's white fill; the right half a 4-sample camera's, set after it,
