@@ -61,3 +61,15 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 	}
 	return kernel.NoResult{}
 }
+
+// makeAnswerState is input_state's constructor: it reads the State, the lock
+// states the change processor last saw reported, and the window manager's
+// titles, and its body answers what they hold, changing nothing.
+func makeAnswerState(access *kernel.Access) func(k *kernel.Kernel, request StateRequest) (StateResponse, error) {
+	stateHandle := access.Read[*State]()
+	processorHandle := access.Read[*changeProcessor]()
+	managerHandle := access.Read[*platform.WindowManager]()
+	return func(*kernel.Kernel, StateRequest) (StateResponse, error) {
+		return makeStateResponse(stateHandle.Get(), processorHandle.Get(), managerHandle.Get()), nil
+	}
+}

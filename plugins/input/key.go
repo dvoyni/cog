@@ -410,6 +410,22 @@ func (k *Key) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// modifier answers the modifier k holds down while held, or none for a key
+// that is no modifier key.
+func (k Key) modifier() Modifiers {
+	switch k {
+	case KeyLeftShift, KeyRightShift:
+		return ModifierShift
+	case KeyLeftControl, KeyRightControl:
+		return ModifierControl
+	case KeyLeftAlt, KeyRightAlt:
+		return ModifierAlt
+	case KeyLeftSuper, KeyRightSuper:
+		return ModifierSuper
+	}
+	return 0
+}
+
 // isKeyboardKey answers whether k is a keyboard key, one the input source could
 // not place included.
 func (k Key) isKeyboardKey() bool { return k < KeyMouseLeft }

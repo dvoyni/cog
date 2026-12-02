@@ -2,6 +2,7 @@ package input
 
 import (
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -10,7 +11,9 @@ const PluginName kernel.PluginName = "input"
 
 // Plugin is input: it declares the sockets the keyboard and mouse, and the
 // gamepads, are bound to, installs the State, HiddenPointers, KeyboardGamepad,
-// EditedTextFields and Tasks, and registers ProcessInput. It subscribes to nothing.
+// EditedTextFields and Tasks, and registers ProcessInput. It binds its
+// capabilities to mcp's socket when a plugin declares it. It subscribes to
+// nothing.
 type Plugin struct{}
 
 // NewPlugin returns input.
@@ -28,7 +31,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init declares the optional exclusive sockets of the keyboard and mouse and of
 // the gamepads, and installs *State, *HiddenPointers, KeyboardGamepad,
 // EditedTextFields and Tasks. ProcessInput is registered pinned to the main thread and scheduled nowhere. The kernel reports a socket
-// bound twice.
+// bound twice. It binds input_state, a read-only capability.Task answering what
+// State holds, with BindSocketIfDeclared, so a kernel that lists no mcp runs
+// without it.
 func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.InitResource(&State{})
 	configurator.InitResource(&HiddenPointers{})
@@ -41,6 +46,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	tasks := Tasks{ProcessInput: configurator.RegisterTask6(processInput)}
 	configurator.PinToMainThread(tasks.ProcessInput)
 	configurator.InitResource(tasks)
+	configurator.BindSocketIfDeclared(capability.Task(configurator, "state", stateDescription, makeAnswerState, capability.ReadOnly()))
 	return nil
 }
 

@@ -12,6 +12,9 @@ import (
 type state struct {
 	// keyboardMouse holds the keyboard's and mouse's keys.
 	keyboardMouse keyLevels
+	// agentKeys holds the keys of keyboardMouse held that the agent pressed,
+	// which only its own release ends.
+	agentKeys keySet
 	// gamepads holds every gamepad connected, and those that disconnected
 	// during the last run, in the order they connected.
 	gamepads []gamepadState
