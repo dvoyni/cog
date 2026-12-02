@@ -22,8 +22,8 @@ in [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/
 [input: input_state](https://github.com/dvoyni/cog/issues/1112), synthetic
 input and [`input_send`](#input_send) for the keyboard and mouse in
 [input: input_send for the keyboard and mouse](https://github.com/dvoyni/cog/issues/1113),
-and the agent's gamepad and `input_send`'s gamepad steps are designed and not
-yet built.
+and the agent's gamepad and `input_send`'s gamepad steps in
+[input: input_send for the Agent gamepad](https://github.com/dvoyni/cog/issues/1114).
 Keys, text, the pointer and scroll were built inside
 platform, by the decisions each section links, and moved here as they were, but
 for what [Names that moved](#names-that-moved) and
@@ -430,7 +430,11 @@ From [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyn
   gamepad was. There is one, and it never disconnects. It is a gamepad as a
   source's is, with its own `Gamepad` and connection event, but its whole state
   is exempt from the focus rules: while no window has the focus, its buttons
-  stay held and its axes stay where the agent put them.
+  stay held and its axes stay where the agent put them, and the agent still
+  presses its buttons, their `KeyEvent`s naming no window. Its slot is no
+  `GamepadSocket`'s: `input_state` answers 0 for it, as for the keyboard
+  gamepad, and a source's gamepad in slot 0 is another. Its type's OK is
+  South and its cancel East, as on every type but Switch.
 - **Modifiers are worked out from every key held,** as v1 did: each change the
   agent sends carries those of the modifier keys held as it is folded, the
   player's and the agent's together, with the lock states as the sources last
@@ -461,7 +465,12 @@ carry over, `input_send` to act and `input_state` to look, as v1's
 - **Gamepad steps name a button by its key name,** `KeyGamepadSouth`, and an
   axis by its own, `GamepadAxisLeftX`, which `GamepadAxis` writes and parses as
   a `Key` does (see [Gamepads](#gamepads)). They take no slot: they all press
-  and move the agent's one gamepad.
+  and move the agent's one gamepad. As v1's, `gamepad_down` and `gamepad_up`
+  take a `button`, and `gamepad_axis` an `axis` and a `value`, where the axis
+  stays until the agent moves it again. A press of a button held, or a release
+  of one not held, does nothing, as a source's does. `KeyGamepadOK` and
+  `KeyGamepadCancel` are no buttons to press: they are held along with the
+  button that means them, as for any gamepad.
 - **Pointer and scroll steps take an optional `window`,** by title. Left out,
   it is the main window: the first opened of those still open, as canvas
   defines it and render applies it for `render_capture`. A title no open window
@@ -482,10 +491,13 @@ carry over, `input_send` to act and `input_state` to look, as v1's
   none while paused folds its batches in the first run after.
 - **v1's caps:** 256 steps, and 10 s of delays in all.
 - **A request is applied whole or refused.** Its caps and its steps, an unknown
-  kind among them, a key of no keyboard or mouse and a negative delay, are
-  checked in the body before anything is published, its titles as it is
-  queued, and a refusal answers `Unavailable`. Until the agent's gamepad is
-  built, a gamepad step is a kind input does not know.
+  kind among them, a key of no keyboard or mouse, a button of no gamepad, OK
+  and cancel among them, an axis there is none of, a value beyond its axis's
+  range, -1 to 1 for a stick and 0 to 1 for a trigger, and a negative delay,
+  are checked in the body before anything is published, its titles as it is
+  queued, and a refusal answers `Unavailable`. A `gamepad_axis` that names no
+  axis moves `GamepadAxisLeftX`, the zero one, as JSON leaves no way to tell
+  the two apart.
 - **The first gamepad step connects the agent's gamepad,** "Agent", as
   [Synthetic input](#synthetic-input) says.
 - **It answers once its last batch is folded,** with the state below as that
@@ -504,9 +516,10 @@ carry over, `input_send` to act and `input_state` to look, as v1's
 - **input reads its own state** for it, so `State`'s lack of a list of the keys
   held is no obstacle.
 - **In input's own names,** as the steps name what they press: a key as
-  `Key.MarshalText` writes it, `KeyW`, a gamepad's type and axes and the
-  modifiers by their constants' names, `GamepadTypeXbox`, `GamepadAxisLeftX`,
-  `ModifierShift`, and a window by its title. The modifiers are those of the
+  `Key.MarshalText` writes it, `KeyW`, a gamepad's axis as
+  `GamepadAxis.MarshalText` writes it, `GamepadAxisLeftX`, its type and the
+  modifiers by their constants' names, `GamepadTypeXbox`, `ModifierShift`, and
+  a window by its title. The modifiers are those of the
   modifier keys held, as [Synthetic input](#synthetic-input) works them out, and
   the lock states as the sources last reported them. Every axis is answered,
   at rest or not, and each list is empty, never absent, when it holds nothing.

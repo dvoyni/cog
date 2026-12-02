@@ -29,7 +29,8 @@
 // Keys, whose KeyEvents carry it, and its sticks and triggers are axes, read
 // with State's GamepadAxis. State's gamepad getters answer for one Gamepad or,
 // given the zero one, for any. While there are windows and none has the focus,
-// gamepad buttons are released and axes read at rest.
+// gamepad buttons are released and axes read at rest, but the keyboard
+// gamepad's and the agent's.
 //
 // KeyGamepadOK and KeyGamepadCancel are held along with the button that means yes
 // or no on that gamepad. The KeyboardGamepad resource maps keys to gamepad buttons
@@ -45,7 +46,10 @@
 // input binds to mcp's socket when a plugin declares it, answering a
 // StateResponse, and sends input as a player would through input_send, a
 // SendRequest of steps input queues and folds after the sources' changes, the
-// keys it presses held until it releases them, whatever the focus does.
+// keys it presses held until it releases them, whatever the focus does. Its
+// gamepad steps press and move a gamepad of its own, named "Agent", connected
+// on the first of them and never disconnected, whose buttons and axes the focus
+// leaves alone too.
 //
 // ProcessInput is pinned to the main thread and scheduled nowhere by input.
 // The application schedules it, from the Tasks resource, right after

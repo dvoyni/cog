@@ -29,12 +29,16 @@ The characters the user typed, after the layout, dead keys and input method, whi
 _Avoid_: Chars, typed keys
 
 **Gamepad**:
-One connected game controller, or the keyboard gamepad, named by a handle that names nothing once it disconnects; plugged back in, it is a new one.
+One connected game controller, the keyboard gamepad or the agent's gamepad, named by a handle that names nothing once it disconnects; plugged back in, it is a new one.
 _Avoid_: Pad, controller, joystick
 
 **Keyboard gamepad**:
 A gamepad input presents from keys the game chooses, so that a keyboard plays as a gamepad does.
 _Avoid_: Virtual pad, emulated gamepad
+
+**Agent's gamepad**:
+The one gamepad an agent's synthetic input presses and moves, named "Agent", which connects on the agent's first gamepad step, never disconnects, and stays as the agent left it whatever the focus does.
+_Avoid_: Synthetic gamepad, virtual pad
 
 **OK and cancel**:
 The two buttons that mean yes and no on a gamepad. Where they are depends on the gamepad's type.
