@@ -1,7 +1,8 @@
 # metronome
 
 `github.com/dvoyni/cog/plugins/metronome` paces a Cog kernel over time. It
-depends on nothing but the standard library and [kernel](../../kernel).
+depends on nothing but the standard library, [kernel](../../kernel) and
+mcp's [capability](../mcp/capability) contract.
 
 ## Features
 
@@ -24,6 +25,9 @@ depends on nothing but the standard library and [kernel](../../kernel).
   paused does not exist for it, so it owes nothing when it resumes. A paused
   track is stepped once a number of times, the tracks named publishing what
   falls due in that span deadline by deadline.
+- **An agent tool.** With mcp listed, an agent pauses, resumes and steps once
+  the tracks it names through `metronome_time`, and reads each track's kind,
+  step, pause and last tick.
 - **Replaceable time.** metronome reads time only through its `Clock`. The
   default is wall time; `ManualClock` moves only when told, for tests and
   deterministic runs, and a custom clock can be driven by anything, such as
@@ -46,6 +50,11 @@ depends on nothing but the standard library and [kernel](../../kernel).
   `Variable()`.
 - **`PauseControl`** pauses, resumes and steps once tracks by name:
   `Pause`, `Resume`, `StepOnce`, `Paused`.
+- **`TimeRequest`** and **`TimeResponse`**, with **`TrackEntry`**, are
+  `metronome_time`'s, the capability through which an agent pauses, resumes
+  and steps once tracks by name and reads them: each track's name, kind, step
+  or least interval, whether it is paused and its last tick, and the beats
+  the first track named published during the call.
 
 ## Kernel surface
 
@@ -58,9 +67,11 @@ depends on nothing but the standard library and [kernel](../../kernel).
 - **Events it publishes:** each track's event, a beat at a time, on the
   track's own goroutine: the types declared in `Config.Tracks`, which
   embed `Beat`. `UpdateEvent` is the one it ships.
-- **Events it subscribes to:** none, so it has no `Handlers`.
+- **Events it subscribes to:** none, so it has no `Handlers`:
+  `metronome_time` is a `capability.Func`, which subscribes nothing.
 - **Sockets it declares:** none.
-- **Sockets it binds:** none.
+- **Sockets it binds:** mcp's `capability.Socket`, with `metronome_time`, by
+  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
 
 metronome is listed first, before the plugins handling its beats, so it
 stops last.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 	"github.com/dvoyni/cog/plugins/metronome"
 )
 
@@ -732,15 +733,25 @@ func TestAdvanceSettlesEachBeatWithSeveralInFlight(t *testing.T) {
 	}
 }
 
+// TestBeatPublishAndWaitAllocateNothing counts what a beat's publish and wait
+// allocate, and counts again with mcp listed, a Caller declaring its socket so
+// metronome binds metronome_time, and nothing called.
 func TestBeatPublishAndWaitAllocateNothing(t *testing.T) {
-	clock := metronome.NewManualClock()
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
-		discard[metronome.UpdateEvent](c)
-	})
-	beat := func() { clock.Advance(100 * time.Millisecond) }
-	beat()
-	if got := testing.AllocsPerRun(1000, beat); got != 0 {
-		t.Fatalf("a beat's publish and wait allocated %v times", got)
+	for _, mcpListed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mcp=%t", mcpListed), func(t *testing.T) {
+			clock := metronome.NewManualClock()
+			spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+				if mcpListed {
+					capability.NewCaller(c)
+				}
+				discard[metronome.UpdateEvent](c)
+			})
+			beat := func() { clock.Advance(100 * time.Millisecond) }
+			beat()
+			if got := testing.AllocsPerRun(1000, beat); got != 0 {
+				t.Fatalf("a beat's publish and wait allocated %v times", got)
+			}
+		})
 	}
 }
 

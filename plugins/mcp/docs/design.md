@@ -11,7 +11,7 @@ plugin's own design, listed under *The capabilities*.
 
 Status: being built. The broker, the `capability` contract and
 `mcp_architecture` are built, and of the providers' capabilities,
-`input_state` and `sfx_voices`, as the [README](../README.md) gives. Not yet
+`input_state`, `sfx_voices` and `metronome_time`, as the [README](../README.md) gives. Not yet
 in the code:
 
 - `capability.InspectionResponse`;
