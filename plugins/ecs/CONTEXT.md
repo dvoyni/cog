@@ -12,6 +12,9 @@ _Avoid_: Scene, registry, kernel
 A type that names a world, such as `type Game [2]uint64`. Its values are the world's component masks, one per entity, so its size bounds how many component types the world holds.
 _Avoid_: World tag, mask type
 
+**World name**:
+The short name of a world's ID type, `Game` for `type Game [2]uint64`, by which an agent's tools name the world.
+
 **Entity**:
 An identity in one world: an index and a generation. It holds no data itself.
 _Avoid_: Object, actor, handle

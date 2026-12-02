@@ -1,8 +1,9 @@
 # ecs
 
 `github.com/dvoyni/cog/plugins/ecs` is Cog's entity component system, built on
-the [kernel](../../kernel). It depends on nothing but the standard library and
-the kernel.
+the [kernel](../../kernel). It depends on nothing but the standard library, the
+kernel and [mcp's capability contract](../mcp/capability), which carries no
+protocol.
 
 ## Features
 
@@ -31,6 +32,8 @@ the kernel.
 - **Built for networking.** Type-erased row access, a schema of fields and
   markers, allocation ranges and placement at exact ids let a replication
   layer mirror a world without the ECS knowing about it.
+- **Agent tools.** A game that lists mcp lets an agent list its worlds with
+  `ecs_world` and read an entity's components by name with `ecs_entity`.
 - **Pointer-free and alloc-free.** Components hold no pointers, so the GC
   never scans a store. Once the containers have grown, nothing on the hot
   path allocates, which the tests assert.
@@ -57,10 +60,19 @@ the kernel.
   the ECS's parameters, `World[W]`, the queries, stores, lookups and command
   buffers.
 - **Resources it reads from other plugins:** none.
-- **Events it publishes:** none.
-- **Events it subscribes to:** none, so it has no `Handlers`.
+- **Events it publishes:** none of its own accord. A call of an agent's
+  capability publishes the private event of the world it reads, which only
+  that world's handler receives.
+- **Events it subscribes to:** none that another plugin publishes, so it has
+  no `Handlers`. `RegisterWorld` subscribes, for the plugin that calls it,
+  the handler of the world's private event, which schedules the tasks
+  answering an agent's capabilities: no other plugin can publish that event,
+  so none has a handler to order around it.
 - **Sockets it declares:** none.
-- **Sockets it binds:** none.
+- **Sockets it binds:** mcp's `capability.Socket`, with the read-only
+  capabilities `world` and `entity`, which an agent calls as `ecs_world` and
+  `ecs_entity`, by `BindSocketIfDeclared`, so a game that lists no mcp binds
+  neither and runs as before.
 
 A plugin that registers a world is listed after the ECS.
 

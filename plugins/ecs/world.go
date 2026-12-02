@@ -64,6 +64,9 @@ type worldResource[W WorldID] struct {
 	// refs holds the world's refs in registration order, for the schema and
 	// saves.
 	refs []serializedRefs
+	// agentWrites counts the calls of an agent's write capabilities that
+	// changed the world, which ecs_world answers.
+	agentWrites uint64
 }
 
 // shrinker is a resource of a world that gives back the memory it holds past
@@ -75,12 +78,20 @@ type shrinker interface {
 // RegisterWorld registers world W, named by its world ID, as a kernel
 // resource. It is called in a plugin's Init, given after the ECS plugin.
 //
+// It also adds W to the ECS's list of worlds, under its type's name, "Game"
+// for type Game [2]uint64, by which an agent's capabilities name it, and
+// registers, in configurator, the tasks that answer them, each holding W's
+// barrier, and the handler of W's private event that schedules them. Nothing
+// publishes that event but a capability's call, so they cost a game no agent
+// calls nothing.
+//
 // It is a composition error, and panics, for the ECS plugin not to be
 // initialized yet, for W to be registered twice, or for the allocation range
 // to be empty.
 func RegisterWorld[W WorldID](configurator *kernel.Configurator, options WorldOptions) {
 	t := reflect.TypeFor[W]()
-	if _, ok := configurator.Resource[*registry](); !ok {
+	ecsRegistry, ok := configurator.Resource[*registry]()
+	if !ok {
 		panic(fmt.Sprintf("ecs: world %v is registered before the ecs plugin", t))
 	}
 	if _, ok := configurator.Resource[*worldResource[W]](); ok {
@@ -100,6 +111,7 @@ func RegisterWorld[W WorldID](configurator *kernel.Configurator, options WorldOp
 	}
 	w.entities.init(options.FirstIndex, last, options.Entities)
 	configurator.InitResource(w)
+	ecsRegistry.worlds.add(registerWorldCalls[W](configurator))
 }
 
 // Declare declares the write on world W, the barrier.
