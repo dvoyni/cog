@@ -139,9 +139,9 @@ func declareInventory(tree ui.Tree[GameID], items []Item) {
 
 ### Agent tool
 
-57. As an agent, I want the next frame's inspection from ui, as ui's text followed by canvas's and render's of the same frame, inline or written to a `.txt` file I name for a busy frame, so that one call shows me one moment in every account.
+57. As an agent, I want the next frame's inspection from ui, as ui's text followed by canvas's and render's of the same frame, inline or written to any absolute path I name for a busy frame, so that one call shows me one moment in every account.
 58. As an agent, I want each element's rectangle in window points and each tree's update in that answer, so that I can click an element and line the frame up with the game's ticks.
-59. As an agent, I want a path that is not absolute or does not end in `.txt` refused before a frame is spent, so that I learn my mistake at once.
+59. As an agent, I want a path that is not absolute refused before a frame is spent, so that I learn my mistake at once.
 60. As an agent, I want a second inspection asked for while one is pending to join it, and one that no frame serves within 2 s to say so with the likely causes, so that two calls share one frame and a paused or minimised game does not leave me waiting.
 61. As an agent, I want the tool never to step or change the game, writing only the file I named, so that looking never disturbs what I look at.
 62. As a game developer, I want ui's tool offered only when my game lists mcp, whatever my ID type, and to cost nothing while no agent calls, so that a game without mcp runs as it did.
@@ -682,7 +682,7 @@ on the contract of
   - An agent asks the highest layer it cares about: `ui_inspection` for ui's trees with canvas's inspection of their frame, canvas's `canvas_inspection` for canvas's, and render's `render_inspection` for render's alone.
 - **It is a `capability.Func`,** of `plugins/mcp/capability`, named `inspection` and marked `capability.ReadOnly()`, bound in `Init` with `configurator.BindSocketIfDeclared`. A game that lists no mcp drops the binding, and one that does gets the tool, which the broker names `ui_inspection` from the plugin that bound it. `capability` imports no protocol SDK, so ui brings none in.
 - **Generic over the game's ID type, bound once.** `Plugin[ID]` builds the capability for its own ID type, its body reading a `ui.Inspection[ID]`, while its request and answer name no ID type. A kernel lists ui once, under `PluginName`, so it binds one `ui_inspection`, whatever the ID type.
-- **Its request** has one optional field, `Path`, absolute and ending in `.txt`; any other path answers `Unavailable` before the call arms, so no frame is spent on it. With a path the whole text is written to that file, its directories created and an existing file overwritten, and the inline answer keeps only the beat and the path; without one the whole text is inline. Its description tells the agent to pass a path for a busy frame and search the file.
+- **Its request** has one optional field, `Path`, absolute and of any name; a relative path answers `Unavailable` before the call arms, so no frame is spent on it. With a path the whole text is written to that file, its directories created and an existing file overwritten, and the inline answer keeps only the beat and the path; without one the whole text is inline. Its description tells the agent to pass a path for a busy frame and search the file.
 - **No filters and no size cap.** v1's subtree and depth made up for JSON built in the tick and answered inline; ui writes the whole frame down regardless, and v1 had no cap.
 - **Its answer** is `capability.InspectionResponse`, in `plugins/mcp/capability`, which all three inspection capabilities share:
 

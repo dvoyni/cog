@@ -22,7 +22,7 @@ const inspectionDescription = "Inspect the next frame the game renders, as text 
 	"steps or changes the game. A call while another waits shares its frame. If no frame is " +
 	"rendered within 2s it says so: the window may be minimised, the render track paused with " +
 	"nothing stepping it, or the game not rendering.\n\n" +
-	"For a busy frame, pass `path`, an absolute path ending in .txt: the whole text is written " +
+	"For a busy frame, pass `path`, an absolute path of any name: the whole text is written " +
 	"there, directories created and an existing file overwritten, and only the beat and the path " +
 	"come back, so search the file. Without it the whole text comes back inline.\n\n" +
 	"`tick` is the frame's render tick, and `interpolatedTick` the update tick whose state it " +
@@ -37,9 +37,9 @@ const inspectionWaitLimit = 2 * time.Second
 // InspectionRequest is render_inspection's request: where to write the text,
 // if anywhere.
 type InspectionRequest struct {
-	// Path is an absolute path ending in .txt that the text is written to,
+	// Path is an absolute path, of any name, that the text is written to,
 	// for a busy frame; empty, the text is answered inline.
-	Path string `json:"path,omitempty" jsonschema:"an absolute path ending in .txt to write the text to, for a busy frame; omit it to get the text inline"`
+	Path string `json:"path,omitempty" jsonschema:"an absolute path, of any name, to write the text to, for a busy frame; omit it to get the text inline"`
 }
 
 // inspect is render_inspection's body: it prepares the request's path with

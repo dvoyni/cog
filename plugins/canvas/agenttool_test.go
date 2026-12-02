@@ -62,7 +62,7 @@ func TestCanvasOffersInspectionReadOnlyDescribingBothLayersThePathTheWaitAndPair
 		"never steps or changes the game",
 		"A call while another waits shares its frame",
 		"within 2s",
-		"pass `path`, an absolute path ending in .txt",
+		"pass `path`, an absolute path of any name",
 		"`interpolatedTick`s match",
 	} {
 		if !strings.Contains(inspection.Description(), said) {
@@ -103,10 +103,11 @@ func TestInspectionAnswersCanvassTextThenRendersOfTheNextFrameAndItsBeatInline(t
 	}
 }
 
+// Any extension is taken.
 func TestInspectionWritesTheTextToThePathNamedCreatingItsDirectoriesAndOverwritingTheFile(t *testing.T) {
 	agent := newInspectionAgent()
 	h := spawnInspectionAgent(t, agent)
-	path := filepath.Join(t.TempDir(), "inspections", "frame.TXT")
+	path := filepath.Join(t.TempDir(), "inspections", "frame.log")
 
 	for call := range 2 {
 		answers := agent.armCall(t, canvas.InspectionRequest{Path: path})
@@ -150,25 +151,17 @@ func TestTwoInspectionCallsAtOnceShareOneFrame(t *testing.T) {
 	}
 }
 
-func TestInspectionRefusesABadPathBeforeArming(t *testing.T) {
+func TestInspectionRefusesARelativePathBeforeArming(t *testing.T) {
 	agent := newInspectionAgent()
 	spawnInspectionAgent(t, agent)
-	directory := t.TempDir()
 
-	for _, test := range []struct {
-		path, want string
-	}{
-		{"frame.txt", "is relative"},
-		{filepath.Join(directory, "frame.png"), "does not end in .txt"},
-	} {
-		_, err := agent.caller.Call[capability.InspectionResponse](agent.kernel, canvas.PluginName, "inspection", canvas.InspectionRequest{Path: test.path})
-		var unavailable capability.Unavailable
-		if !errors.As(err, &unavailable) || !strings.Contains(unavailable.Reason, test.want) {
-			t.Errorf("canvas_inspection given %q answered %v, want Unavailable saying it %s", test.path, err, test.want)
-		}
+	_, err := agent.caller.Call[capability.InspectionResponse](agent.kernel, canvas.PluginName, "inspection", canvas.InspectionRequest{Path: "frame.txt"})
+	var unavailable capability.Unavailable
+	if !errors.As(err, &unavailable) || !strings.Contains(unavailable.Reason, "is relative") {
+		t.Errorf("canvas_inspection given a relative path answered %v, want Unavailable saying it is relative", err)
 	}
 	if len(agent.armJobs) != 0 {
-		t.Errorf("%d calls given a bad path were armed, want none", len(agent.armJobs))
+		t.Errorf("%d calls given a relative path were armed, want none", len(agent.armJobs))
 	}
 }
 

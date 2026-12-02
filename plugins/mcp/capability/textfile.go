@@ -4,22 +4,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // PrepareTextFile checks path, a file an agent named for a capability to
 // write its text to rather than answer it inline, and creates its
-// directories, before the capability does any work for the call. A path that
-// is relative, which would resolve against the game's working directory
-// rather than the agent's, or does not end in .txt, in any case, and a
-// directory that cannot be created, answer Unavailable naming why.
+// directories, before the capability does any work for the call. Any absolute
+// path is taken, whatever its extension or none, since what is written there
+// is the capability's to say, not the file name's. A path that is relative,
+// which would resolve against the game's working directory rather than the
+// agent's, and a directory that cannot be created, answer Unavailable naming
+// why.
 func PrepareTextFile(path string) error {
 	if !filepath.IsAbs(path) {
 		return Unavailable{Reason: fmt.Sprintf(
 			"the path %s is relative: pass an absolute one, since a relative path resolves against the game's working directory rather than yours", path)}
-	}
-	if !strings.EqualFold(filepath.Ext(path), ".txt") {
-		return Unavailable{Reason: fmt.Sprintf("the path %s does not end in .txt, and what is written there is text", path)}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return Unavailable{Reason: fmt.Sprintf("cannot create the directory of %s: %v", path, err)}

@@ -36,7 +36,7 @@ or the ECS, and ships no materials.
   inspections for agents, and per-pass GPU timings.
 - **An agent's view.** A game that lists [mcp](../mcp) gets
   `render_capture`: a window, the main one or one named by its title,
-  written to a PNG file the agent names, or a burst of up to 60 stills some
+  written as PNG to a file the agent names, or a burst of up to 60 stills some
   render beats apart, each answered with its frame's beat, with the
   picture's size in pixels and the window's in window points.
 - **Tested without a GPU.** `rendertest` runs render in a real kernel on
@@ -65,11 +65,12 @@ or the ECS, and ships no materials.
   past. Its `ReportKind` names it for tests.
 - **`InspectionRequest`** is `render_inspection`'s, the read-only capability
   through which an agent reads the next frame's inspection as text, inline or
-  written to a `.txt` file it names, answered as
+  written to any absolute path it names, answered as
   `capability.InspectionResponse`.
 - **`CaptureRequest`** and **`CaptureResponse`** are `render_capture`'s, the
-  read-only capability through which an agent writes a window's picture to a
-  PNG file it names, answered with each **`Still`** and its beat.
+  read-only capability through which an agent writes a window's picture as
+  PNG to any absolute path it names, answered with each **`Still`** and its
+  beat.
 
 ## Kernel surface
 

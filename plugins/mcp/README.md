@@ -40,7 +40,7 @@ which imports kernel and the standard library and carries no protocol.
   `mcp_architecture`, answers the kernel's description: its plugins,
   resources, sockets, tasks with the locks they end up holding, events with
   their handlers in order, and which tasks never run together, as text
-  or written to an absolute `.txt` path the agent names.
+  or written to any absolute path the agent names.
 - **Local only.** It listens on `127.0.0.1`, refuses a browser page of
   another origin and a request naming another host, and keeps no session.
 - **Tested without a client.** A provider calls its own capabilities through
@@ -83,8 +83,8 @@ which imports kernel and the standard library and carries no protocol.
     was written to. **`JoinInspectionLayers(layers...)`** writes the text of
     an inspection holding the layers below it, each an **`InspectionLayer`**
     of a plugin's name and text, under the heading `# <plugin> inspection`.
-  - **`PrepareTextFile(path)`** checks a `.txt` path an agent names for a
-    capability's text, absolute and ending in `.txt`, and creates its
+  - **`PrepareTextFile(path)`** checks the path an agent names for a
+    capability's text, absolute and of any name, and creates its
     directories, before the capability does any work for the call;
     **`WriteTextFile(path, text)`** writes it, overwriting a file there. Each
     answers `Unavailable` naming why it cannot.

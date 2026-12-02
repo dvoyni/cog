@@ -80,8 +80,8 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
 - **`Inspection`** is one frame in canvas's words. **`InspectionRequest`** is
   `canvas_inspection`'s, the read-only capability through which an agent
   reads the next frame's inspection, canvas's text followed by render's, each
-  under a heading, inline or written to a `.txt` file it names, answered as
-  `capability.InspectionResponse`. **`Report`** is a mistake
+  under a heading, inline or written to any absolute path it names, answered
+  as `capability.InspectionResponse`. **`Report`** is a mistake
   canvas finds at run time, logged once and carried past, its `ReportKind`
   naming it for tests.
 - **`atlas.Atlas`**, in the `atlas` subpackage, is one atlas of one format,

@@ -1719,7 +1719,7 @@ A game that lists mcp offers an agent `canvas_inspection`, which asks for the
 next frame's inspection and answers its text, `Inspection.String` under the
 heading `# canvas inspection` followed by render's under
 `# render inspection`, with the frame's `tick` and `interpolatedTick`:
-inline, or written to an absolute `.txt` path the agent names. A call while
+inline, or written to any absolute path the agent names. A call while
 another waits shares its frame, it is never answered by a frame written down
 before it, and one that no frame serves within 2 s answers that the game may
 be minimised, paused or not rendering. It never steps or changes the game.
