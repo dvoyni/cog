@@ -32,7 +32,8 @@ depends on nothing but the standard library and [kernel](../../kernel).
 - **`Plugin`** is the kernel plugin, from `NewPlugin()`. It installs its
   `Clock` as a resource.
 - **`Config`** is its part of the kernel's config: the `Clock` and the
-  `Tracks`, each made by `NewTrack[E](settings)`.
+  `Tracks`, each made by `NewTrack[E](name, settings)`, its name a
+  lowercase identifier unique within the metronome.
 - **`Beat`** is the header every track event embeds: `Tick`, `Delta`, `Lost`,
   `TimeFromStart`, `Alpha`, `InterpolatedTick`. The rest of the event is the
   application's payload. `UpdateEvent` is the one event metronome ships.

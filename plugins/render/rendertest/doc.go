@@ -19,7 +19,7 @@
 // fixed-step track of FrameInterval beats once in each Step, before the frame
 // is drawn:
 //
-//	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+//	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))
 //
 // The harness fails the test on any error the kernel logs, a render.Report
 // among them, unless it is a report of a kind the test named with

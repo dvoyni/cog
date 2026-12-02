@@ -84,7 +84,7 @@ func NewHarness[ID comparable](t testing.TB) *Harness[ID] {
 
 		deliveredInspections: make(chan ui.Inspection[ID], 1),
 	}
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))
 	h.ExpectError(h.matchReport)
 	return h
 }

@@ -318,7 +318,7 @@ func TestAFrameIsInspectedWithNoUpdateBeforeIt(t *testing.T) {
 	user.askInFrame = 4
 	h := canvastest.NewHarness(t)
 	h.RecordNothing()
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(20)))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(20)))
 	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), testPlugin{name: "inspection user", init: user.subscribe})
 	h.OpenWindow(windowSize)
 
@@ -574,7 +574,7 @@ func TestInspectionsAreAskedForAndReadWhileTheUpdateAndTheFrameRun(t *testing.T)
 	h := canvastest.NewHarness(t)
 	h.RecordNothing()
 	h.ExpectError(func(logged error) bool { return strings.Contains(logged.Error(), "which its camera does not take") })
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Variable()))
 	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), asker, declaring)
 	h.OpenWindow(windowSize)
 

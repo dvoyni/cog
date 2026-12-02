@@ -183,7 +183,7 @@ func TestTheGameAsksForCursorShapesWhileTheInterfaceShowsItsOwn(t *testing.T) {
 	var readCount atomic.Int64
 	var window platform.Window
 	h := canvastest.NewHarness(t)
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Variable()))
 	var shape atomic.Int64
 	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](),
 		makeDeclaringPlugin(func(tree tree) {

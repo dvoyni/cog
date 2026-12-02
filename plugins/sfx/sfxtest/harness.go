@@ -128,7 +128,7 @@ func (h *Harness) Spawn(config *sfx.Config, plugins ...kernel.Plugin) {
 	configs[sfx.PluginName] = config
 	configs[metronome.PluginName] = &metronome.Config{
 		Clock:  h.clock,
-		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(int(time.Second / StepInterval)))},
+		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(int(time.Second / StepInterval)))},
 	}
 	stack := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin(), harnessPlugin{harness: h}}
 	id, err := h.supervisor.Spawn(configs, workerCount, append(stack, plugins...)...)

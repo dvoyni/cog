@@ -272,7 +272,7 @@ func TestFramesWithNoUpdateBetweenThemDrawTheTreeLastLaidOut(t *testing.T) {
 		tree.Add(0, declarePanel(tree, red, float32(declareCount), 10))
 	})
 	h := canvastest.NewHarness(t)
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(20)))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(20)))
 	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), declaring)
 	h.OpenWindow(windowSize)
 

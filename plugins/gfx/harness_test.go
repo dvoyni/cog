@@ -360,7 +360,7 @@ func (h *harness) spawn(config *gfx.Config) error {
 		gfx.PluginName: config,
 		metronome.PluginName: &metronome.Config{
 			Clock:  h.clock,
-			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent](h.render)},
+			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", h.render)},
 		},
 	}
 	plugins := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin(), h}

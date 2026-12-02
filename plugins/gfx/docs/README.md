@@ -281,7 +281,7 @@ func main() {
 	s := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
-			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent](vsync)},
+			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", vsync)},
 		},
 	}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
@@ -1353,7 +1353,7 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
 			Clock:  clock,
-			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent](metronome.Variable())},
+			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
 		},
 	}
 	if _, err := supervisor.Spawn(config, 2,

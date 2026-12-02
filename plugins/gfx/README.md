@@ -134,7 +134,7 @@ goes after gfx for that.
 ```go
 supervisor.Spawn(map[kernel.PluginName]any{
 	metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
-		metronome.NewTrack[gfx.RenderEvent](vsync), // MaxInFlight 1, MinInterval 1/240 s
+		metronome.NewTrack[gfx.RenderEvent]("render", vsync), // MaxInFlight 1, MinInterval 1/240 s
 	}},
 }, workerCount,
 	platform.NewPlugin(),

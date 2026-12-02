@@ -54,8 +54,8 @@ func main() {
 	frames.MinInterval = time.Second / 240
 	configs := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
-			metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)),
-			metronome.NewTrack[gfx.RenderEvent](frames),
+			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
+			metronome.NewTrack[gfx.RenderEvent]("render", frames),
 		}},
 		gogpu.PluginName:  &gogpu.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
 		plugin.PluginName: &plugin.Config{Supervisor: supervisor, ResetStats: *resetStats},

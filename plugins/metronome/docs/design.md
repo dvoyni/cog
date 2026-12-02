@@ -9,8 +9,9 @@ gfx's draw chain hangs off it. Nothing in `main` drives frames (see the
 kernel's *The main thread and pacing*); metronome is what keeps the beat.
 
 Status: built, but for what the
-[mcp map](https://github.com/dvoyni/cog/issues/1082) added: track names,
-*Pause and step once* and the *Agent tool* are designed, not yet built. The
+[mcp map](https://github.com/dvoyni/cog/issues/1082) added: track names are
+built, and *Pause and step once* and the *Agent tool* are designed, not yet
+built. The
 decisions come from the
 [metronome map](https://github.com/dvoyni/cog/issues/609) and that one; each
 section links the ticket that holds its detail.

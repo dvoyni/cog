@@ -50,8 +50,8 @@ func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init takes the clock and the tracks from config, a *Config or nil, installs
 // the clock as the Clock resource, and builds each track's state. A config of
-// another type, or two tracks of one event type, is a composition error, and
-// panics.
+// another type, or two tracks of one name or of one event type, is a
+// composition error, and panics naming the tracks.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	metronomeConfig := kernel.PluginConfigOrDefault[Config](config)
 	p.clock = metronomeConfig.Clock
@@ -61,8 +61,11 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource[Clock](p.clock)
 	for _, declared := range metronomeConfig.Tracks {
 		for _, t := range p.tracks {
+			if t.name == declared.name {
+				panic(fmt.Sprintf("metronome: two tracks named %q, of %v and %v", declared.name, t.eventType, declared.eventType))
+			}
 			if t.eventType == declared.eventType {
-				panic(fmt.Sprintf("metronome: two tracks of %v", declared.eventType))
+				panic(fmt.Sprintf("metronome: tracks %q and %q both of %v", t.name, declared.name, declared.eventType))
 			}
 		}
 		signals := make([]*kernel.Signal, max(declared.settings.MaxInFlight, 1))
@@ -70,6 +73,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 			signals[i] = kernel.NewSignal()
 		}
 		p.tracks = append(p.tracks, &track{
+			name:         declared.name,
 			eventType:    declared.eventType,
 			settings:     declared.settings,
 			nextDeadline: declared.settings.Step + declared.settings.MinInterval,
@@ -99,7 +103,7 @@ func (p *Plugin) Start(kernel *kernel.Kernel) error {
 			}
 		}
 		if t.reference == nil {
-			panic(fmt.Sprintf("metronome: track of %v interpolates against %v, not a fixed-step track", t.eventType, t.settings.InterpolateAgainst))
+			panic(fmt.Sprintf("metronome: track %q of %v interpolates against %v, not a fixed-step track", t.name, t.eventType, t.settings.InterpolateAgainst))
 		}
 	}
 	if clock, ok := p.clock.(*WallClock); ok {

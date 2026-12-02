@@ -122,7 +122,7 @@ func NewHarness(t testing.TB) *Harness {
 	h := &Harness{
 		t:         t,
 		clock:     metronome.NewManualClock(),
-		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent](metronome.Variable())},
+		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
 		instance:  recording.NewInstance(),
 		windows:   headless.NewWindows(),
 		recovered: kernel.NewSignal(),
@@ -139,8 +139,8 @@ func NewHarness(t testing.TB) *Harness {
 	return h
 }
 
-// Spawn spawns platform, metronome with a variable render track and those
-// AddTrack added, gfx, render with config, the harness's own plugin, and
+// Spawn spawns platform, metronome with a variable track named render and
+// those AddTrack added, gfx, render with config, the harness's own plugin, and
 // plugins, in that order, so the test's plugins are listed after render. It
 // fails the test when the spawn fails.
 func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
@@ -201,9 +201,10 @@ func (h *Harness) Step() {
 }
 
 // AddTrack has Spawn declare track on metronome beside the render track, for
-// the test's plugins to run on its event too, such as an update beat:
+// the test's plugins to run on its event too, such as an update beat. The
+// render track is named render, so track takes another name:
 //
-//	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+//	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))
 //
 // A fixed-step track beats at each of its deadlines a Step reaches, each beat
 // finished before the frame is drawn: one whose step is FrameInterval, as

@@ -1,13 +1,15 @@
 // Package metronome paces the work a kernel does over time.
 //
 // An application declares tracks in metronome's Config, given as a *Config
-// under PluginName in the kernel's config. NewTrack names a track's event type,
-// which embeds Beat, and its Settings. Each track runs on its own goroutine
-// from metronome's Start to its Stop and publishes its event as beats, so its
-// handlers run there and a slow handler delays no other track.
+// under PluginName in the kernel's config. NewTrack gives a track its name, a
+// lowercase identifier unique within the metronome by which people, tests and
+// agents refer to it, its event type, which embeds Beat, and its Settings.
+// Each track runs on its own goroutine from metronome's Start to its Stop and
+// publishes its event as beats, so its handlers run there and a slow handler
+// delays no other track.
 //
 //	&metronome.Config{Tracks: []metronome.Track{
-//		metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)),
+//		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 //	}}
 //
 // A fixed-step track's deadlines are computed from the clock's epoch, one
@@ -51,7 +53,7 @@
 //
 //	settings := metronome.Variable()
 //	settings.InterpolateAgainst = reflect.TypeFor[metronome.UpdateEvent]()
-//	metronome.NewTrack[RenderEvent](settings)
+//	metronome.NewTrack[RenderEvent]("render", settings)
 //
 // Each beat's InterpolatedTick is the reference track's last tick published
 // before it, whose state its tasks read, and Alpha is how far past that

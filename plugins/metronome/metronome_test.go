@@ -113,7 +113,7 @@ func fixedBeats(step time.Duration, first, last uint64) []metronome.Beat {
 func TestAdvancePublishesEveryBeatDue(t *testing.T) {
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 	})
 
@@ -130,7 +130,7 @@ func TestAdvancePublishesEveryBeatDue(t *testing.T) {
 func TestFixedStepZeroIsSixtyHertz(t *testing.T) {
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(0))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(0))}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 	})
 
@@ -151,7 +151,7 @@ func slowBeat(event slowEvent) metronome.Beat { return event.Beat }
 func TestAdvanceWalksDeadlineByDeadlineAcrossTracks(t *testing.T) {
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[slowEvent](metronome.FixedStep(4))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[slowEvent]("slow", metronome.FixedStep(4))}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 		record(c, r, slowBeat)
 	})
@@ -179,7 +179,7 @@ func TestAdvanceWalksDeadlineByDeadlineAcrossTracks(t *testing.T) {
 
 func TestHandPublishedEventHasZeroBeat(t *testing.T) {
 	r := &recorder{}
-	k := spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	k := spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 	})
 
@@ -198,7 +198,35 @@ func TestTwoTracksOfOneEventTypePanic(t *testing.T) {
 			t.Fatal("a second track of UpdateEvent did not panic")
 		}
 	}()
-	spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(20))}, func(c *kernel.Configurator) {})
+	spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[metronome.UpdateEvent]("fast_update", metronome.FixedStep(20))}, func(c *kernel.Configurator) {})
+}
+
+func TestANameNotALowercaseIdentifierPanicsNamingTheTrack(t *testing.T) {
+	for _, name := range []string{"", "Update", "render-2", "2d", "_update", "update tick", "ünder"} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if message := fmt.Sprint(recover()); !strings.Contains(message, fmt.Sprintf("%q", name)) {
+					t.Fatalf("a track named %q panicked with %q, not naming it", name, message)
+				}
+			}()
+			metronome.NewTrack[metronome.UpdateEvent](name, metronome.FixedStep(10))
+		})
+	}
+}
+
+func TestALowercaseIdentifierNamesATrack(t *testing.T) {
+	for _, name := range []string{"update", "render2", "fast_update", "u"} {
+		metronome.NewTrack[metronome.UpdateEvent](name, metronome.FixedStep(10))
+	}
+}
+
+func TestTwoTracksOfOneNamePanicNamingIt(t *testing.T) {
+	defer func() {
+		if message := fmt.Sprint(recover()); !strings.Contains(message, `"update"`) {
+			t.Fatalf("two tracks named update panicked with %q, not naming it", message)
+		}
+	}()
+	spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("update", metronome.Variable())}, func(c *kernel.Configurator) {})
 }
 
 func TestConfigOfAnotherTypePanics(t *testing.T) {
@@ -324,7 +352,7 @@ func TestWaitReturnsOnceEveryTrackHasSettled(t *testing.T) {
 	clock := &testClock{}
 	r := &recorder{}
 	gate := make(chan struct{})
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		gatedRecord(c, r, updateBeat, gate)
 	})
 	if err := clock.Wait(t.Context()); err != nil {
@@ -354,7 +382,7 @@ func TestTracksRunIndependently(t *testing.T) {
 	gate := make(chan struct{})
 	defer close(gate)
 	handled := make(chan struct{}, 1)
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[slowEvent](metronome.FixedStep(4))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[slowEvent]("slow", metronome.FixedStep(4))}, func(c *kernel.Configurator) {
 		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			handled <- struct{}{}
 			<-gate // a handler that stalls its track's goroutine
@@ -408,7 +436,7 @@ func TestNothingPublishesAfterStop(t *testing.T) {
 	late := &atomic.Int64{}
 	s := kernel.NewSupervisor(nil)
 	plugin := metronome.NewPlugin()
-	_, err := s.Spawn(metronomeConfig(&testClock{autoFire: true}, metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[slowEvent](metronome.FixedStep(4))), 4, stopObserver{stopped: stopped}, plugin, testPlugin{init: func(c *kernel.Configurator) {
+	_, err := s.Spawn(metronomeConfig(&testClock{autoFire: true}, metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[slowEvent]("slow", metronome.FixedStep(4))), 4, stopObserver{stopped: stopped}, plugin, testPlugin{init: func(c *kernel.Configurator) {
 		count := func() {
 			beats.Add(1)
 			if stopped.Load() {
@@ -515,7 +543,7 @@ func TestJumpPublishesDebtWithinTheCap(t *testing.T) {
 	const step = 100 * time.Millisecond
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 	})
 
@@ -538,7 +566,7 @@ func TestMaxDebtCapsDebt(t *testing.T) {
 	const step = 100 * time.Millisecond
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.Settings{Step: step, MaxInFlight: 1, MaxDebt: 2})}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Settings{Step: step, MaxInFlight: 1, MaxDebt: 2})}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 	})
 
@@ -556,7 +584,7 @@ func TestTimeFromStartIsDeltaPlusLostAcrossDrops(t *testing.T) {
 	const step = 100 * time.Millisecond
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 	})
 
@@ -584,7 +612,7 @@ func TestMaxInFlightHoldsBackATrack(t *testing.T) {
 	clock := metronome.NewManualClock()
 	published := &recorder{}
 	gate := make(chan struct{})
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.Settings{Step: step, MaxInFlight: 2})}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Settings{Step: step, MaxInFlight: 2})}, func(c *kernel.Configurator) {
 		heldRecord(c, published, updateBeat, gate)
 	})
 
@@ -608,7 +636,7 @@ func TestMaxInFlightZeroIsNoLimit(t *testing.T) {
 	clock := metronome.NewManualClock()
 	published := &recorder{}
 	gate := make(chan struct{})
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.Settings{Step: step})}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Settings{Step: step})}, func(c *kernel.Configurator) {
 		heldRecord(c, published, updateBeat, gate)
 	})
 
@@ -629,7 +657,7 @@ func TestHeldOutDependencyStallsTheTrackUntilReleased(t *testing.T) {
 	clock := metronome.NewManualClock()
 	published := &recorder{}
 	gate := make(chan struct{})
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		heldRecord(c, published, updateBeat, gate)
 	})
 
@@ -662,7 +690,7 @@ func TestAdvanceSettlesEachBeatWithSeveralInFlight(t *testing.T) {
 	clock := metronome.NewManualClock()
 	finished := &atomic.Uint64{}
 	early := &atomic.Int64{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.Settings{Step: step, MaxInFlight: 2})}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Settings{Step: step, MaxInFlight: 2})}, func(c *kernel.Configurator) {
 		task := c.RegisterTask(func(access *kernel.Access) kernel.TaskBody[metronome.UpdateEvent, kernel.NoResult] {
 			return func(k *kernel.Kernel, event metronome.UpdateEvent) kernel.NoResult {
 				time.Sleep(time.Millisecond)
@@ -689,7 +717,7 @@ func TestAdvanceSettlesEachBeatWithSeveralInFlight(t *testing.T) {
 
 func TestBeatPublishAndWaitAllocateNothing(t *testing.T) {
 	clock := metronome.NewManualClock()
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
 		task := c.RegisterTask(func(access *kernel.Access) kernel.TaskBody[metronome.UpdateEvent, kernel.NoResult] {
 			return func(k *kernel.Kernel, event metronome.UpdateEvent) kernel.NoResult { return kernel.NoResult{} }
 		})
@@ -721,7 +749,7 @@ func TestVariableTrackBeatsOncePerCallAtTheTarget(t *testing.T) {
 	const ms = time.Millisecond
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[drawEvent](metronome.Variable())}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("draw", metronome.Variable())}, func(c *kernel.Configurator) {
 		record(c, r, drawBeat)
 	})
 	if err := clock.Wait(t.Context()); err != nil {
@@ -751,7 +779,7 @@ func TestMinIntervalSpacesVariableBeats(t *testing.T) {
 	r := &recorder{}
 	settings := metronome.Variable()
 	settings.MinInterval = 100 * ms
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent](settings)}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent]("draw", settings)}, func(c *kernel.Configurator) {
 		record(c, r, drawBeat)
 	})
 
@@ -770,7 +798,7 @@ func TestMaxDeltaClampsAStall(t *testing.T) {
 	r := &recorder{}
 	settings := metronome.Variable()
 	settings.MaxDelta = 50 * ms
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent](settings)}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent]("draw", settings)}, func(c *kernel.Configurator) {
 		record(c, r, drawBeat)
 	})
 
@@ -797,7 +825,7 @@ func TestVariableTrackHeldInFlightBeatsOnceReleased(t *testing.T) {
 	clock := metronome.NewManualClock()
 	published := &recorder{}
 	gate := make(chan struct{})
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent](metronome.Variable())}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent]("draw", metronome.Variable())}, func(c *kernel.Configurator) {
 		heldRecord(c, published, drawBeat, gate)
 	})
 
@@ -823,7 +851,7 @@ func TestVariableTrackWaitsOnItsTimerResetToNow(t *testing.T) {
 	const ms = time.Millisecond
 	clock := &testClock{}
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent](metronome.Variable())}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[drawEvent]("draw", metronome.Variable())}, func(c *kernel.Configurator) {
 		record(c, r, drawBeat)
 	})
 
@@ -878,7 +906,7 @@ func TestUninterpolatedTracksHaveZeroAlphaAndInterpolatedTick(t *testing.T) {
 	const ms = time.Millisecond
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[drawEvent](metronome.Variable())}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("draw", metronome.Variable())}, func(c *kernel.Configurator) {
 		record(c, r, updateBeat)
 		record(c, r, drawBeat)
 	})
@@ -900,7 +928,7 @@ func TestBeatInterpolatesAgainstTheReferenceTrack(t *testing.T) {
 	const ms = time.Millisecond
 	clock := metronome.NewManualClock()
 	r := &recorder{}
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[drawEvent](interpolatingDraw())}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("draw", interpolatingDraw())}, func(c *kernel.Configurator) {
 		record(c, r, drawBeat)
 	})
 
@@ -921,7 +949,7 @@ func TestAlphaWhileTheReferenceTrackIsInDebt(t *testing.T) {
 	clock := metronome.NewManualClock()
 	r := &recorder{}
 	gate := make(chan struct{})
-	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[drawEvent](interpolatingDraw())}, func(c *kernel.Configurator) {
+	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("draw", interpolatingDraw())}, func(c *kernel.Configurator) {
 		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			if event.Tick >= 2 {
 				<-gate // tick 2 does not finish publishing until released
@@ -952,7 +980,7 @@ func TestInterpolationReadsAReferenceTrackBeatingAlongside(t *testing.T) {
 	r := &recorder{}
 	// Every timer fires at once on every Reset, so both tracks beat as fast as
 	// they can, the update track's ticks published while draw beats read them.
-	spawn(t, &testClock{autoFire: true}, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[drawEvent](interpolatingDraw())}, func(c *kernel.Configurator) {
+	spawn(t, &testClock{autoFire: true}, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("draw", interpolatingDraw())}, func(c *kernel.Configurator) {
 		record(c, r, drawBeat)
 	})
 
@@ -991,7 +1019,7 @@ func TestInterpolatingAgainstNoFixedStepTrackPanics(t *testing.T) {
 			}()
 			settings := metronome.Variable()
 			settings.InterpolateAgainst = reference
-			spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)), metronome.NewTrack[drawEvent](settings)}, func(c *kernel.Configurator) {})
+			spawn(t, metronome.NewManualClock(), []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)), metronome.NewTrack[drawEvent]("draw", settings)}, func(c *kernel.Configurator) {})
 		})
 	}
 }
