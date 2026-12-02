@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -236,6 +237,10 @@ type inspectionUser struct {
 	// delivered takes each inspection, and late what reading one later answered.
 	delivered chan inspection
 	late      chan error
+	// mutex guards last, the event that delivered the last inspection, which its handler
+	// writes and the frame's reads, each in the job of the task publishing its event.
+	mutex sync.Mutex
+	last  ui.InspectedEvent
 }
 
 func newInspectionUser() *inspectionUser {
@@ -265,7 +270,6 @@ func (u *inspectionUser) subscribe(configurator *kernel.Configurator) {
 		u.late <- err
 		return kernel.NoResult{}
 	})
-	var last ui.InspectedEvent
 	configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent) (ui.ReactEvent, kernel.JobHandle) {
 		if event.Tick == u.askInUpdate {
 			return event, ex.Join(in, ex.Schedule(ask, kernel.NoArg{}, event.Ready).Handle())
@@ -280,13 +284,18 @@ func (u *inspectionUser) subscribe(configurator *kernel.Configurator) {
 		if event.Tick == u.askCanvasInFrame {
 			out = ex.Join(out, ex.Schedule(askCanvas, kernel.NoArg{}, event.Ready).Handle())
 		}
+		u.mutex.Lock()
+		last := u.last
+		u.mutex.Unlock()
 		if last != (ui.InspectedEvent{}) && last.Beat.Tick+2 == event.Tick {
 			out = ex.Join(out, ex.Schedule(readLate, last, event.Ready).Handle())
 		}
 		return event, out
 	})
 	configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent) (ui.InspectedEvent, kernel.JobHandle) {
-		last = event
+		u.mutex.Lock()
+		u.last = event
+		u.mutex.Unlock()
 		return event, ex.Schedule(read, event, in).Handle()
 	})
 }
