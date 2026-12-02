@@ -23,6 +23,15 @@ const (
 	BindGroupKindMips
 )
 
+// bindGroupKindNames are what bind groups of each kind bind, by the kind,
+// as an inspection's text writes them.
+var bindGroupKindNames = []string{
+	BindGroupKindParameters: "parameters",
+	BindGroupKindMaterial:   "a material's parameters",
+	BindGroupKindDefault:    "defaults",
+	BindGroupKindMips:       "mips",
+}
+
 // createBindGroup makes a bind group of k of layout binding entries,
 // labelled as render labels a bind group of k, so a reader of gfx's calls
 // tells its kind, and writes it down in inspector's inspection.

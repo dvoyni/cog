@@ -63,6 +63,42 @@ func (d SamplerDescriptor) makeGfxSamplerDescriptor(binding gfx.ShaderBinding) (
 	return descriptor, nil
 }
 
+// describe answers d as an inspection's text writes it: "sampler", then
+// each field that is not its default, as an inspection's samplers spell
+// their defaults zero.
+func (d SamplerDescriptor) describe() string {
+	description := "sampler"
+	for _, mode := range []struct {
+		axis string
+		mode AddressMode
+	}{{"u", d.AddressModeU}, {"v", d.AddressModeV}, {"w", d.AddressModeW}} {
+		if mode.mode != 0 {
+			description += fmt.Sprintf(", address %s %s", mode.axis, describeEnum(addressModeNames, mode.mode))
+		}
+	}
+	for _, filter := range []struct {
+		name string
+		mode FilterMode
+	}{{"mag", d.MagFilter}, {"min", d.MinFilter}, {"mipmap", d.MipmapFilter}} {
+		if filter.mode != 0 {
+			description += fmt.Sprintf(", %s filter %s", filter.name, describeEnum(filterModeNames, filter.mode))
+		}
+	}
+	if d.LodMinClamp != 0 {
+		description += fmt.Sprintf(", lod min clamp %g", d.LodMinClamp)
+	}
+	if d.LodMaxClamp != 0 {
+		description += fmt.Sprintf(", lod max clamp %g", d.LodMaxClamp)
+	}
+	if d.Compare != 0 {
+		description += ", compare " + describeEnum(compareFunctionNames, d.Compare)
+	}
+	if d.MaxAnisotropy != 0 {
+		description += fmt.Sprintf(", max anisotropy %d", d.MaxAnisotropy)
+	}
+	return description
+}
+
 // makeInspectedSamplerDescriptor answers descriptor, gfx's, in render's
 // terms as an inspection writes it down: each field at its default spelt
 // zero.
@@ -91,6 +127,9 @@ const (
 	AddressModeMirrorRepeat = AddressMode(gfx.AddressModeMirrorRepeat)
 )
 
+// addressModeNames are the names of the address modes, by their values.
+var addressModeNames = []string{AddressModeClampToEdge: "clamp-to-edge", AddressModeRepeat: "repeat", AddressModeMirrorRepeat: "mirror-repeat"}
+
 // FilterMode is how a sampler filters between texels or mip levels, each
 // mode gfx's of the same name; its zero value is nearest.
 type FilterMode uint32
@@ -99,3 +138,6 @@ const (
 	FilterModeNearest = FilterMode(gfx.FilterModeNearest)
 	FilterModeLinear  = FilterMode(gfx.FilterModeLinear)
 )
+
+// filterModeNames are the names of the filter modes, by their values.
+var filterModeNames = []string{FilterModeNearest: "nearest", FilterModeLinear: "linear"}

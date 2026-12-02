@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/render/internal/handle"
 )
 
 // TextureRegion is the rectangle of one mip level and one layer of a texture
@@ -15,6 +16,12 @@ type TextureRegion struct {
 	MipLevel, Layer uint32
 	X, Y            uint32
 	Width, Height   uint32
+}
+
+// describe answers r of texture as an inspection's text writes it: the
+// texture, its mip level and layer, and its size and top-left texel.
+func (r TextureRegion) describe(texture Texture) string {
+	return fmt.Sprintf("%s mip %d layer %d, %d×%d at (%d,%d)", handle.Describe(texture), r.MipLevel, r.Layer, r.Width, r.Height, r.X, r.Y)
 }
 
 // findSize answers the width and height of r of a texture gfx made from
