@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
@@ -49,6 +48,28 @@ type componentValueEntry struct {
 	Error string `json:"error,omitempty" jsonschema:"present when the value could not be encoded as JSON, saying why"`
 }
 
+// makeComponentValueEntry answers e's component of store s and its value,
+// read in place under the barrier and decoded back from JSON, or the error
+// that kept it from being encoded. e must hold the component, or it panics.
+func makeComponentValueEntry(s *storeResource, e Entity) componentValueEntry {
+	value := s.get(e)
+	if value == nil {
+		panic(fmt.Sprintf("ecs: %s does not hold component %s", formatEntity(e), s.component.Name))
+	}
+	entry := componentValueEntry{Name: s.component.Name}
+	encoded, err := marshalComponent(s.component, value)
+	if err == nil {
+		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		decoder.UseNumber()
+		err = decoder.Decode(&entry.Value)
+	}
+	if err != nil {
+		entry.Value = nil
+		entry.Error = err.Error()
+	}
+	return entry
+}
+
 // makeEntityResponse answers request, an ecs_entity request of world W. It
 // runs under W's barrier, and shares no memory with the world. A malformed
 // entity, NoEntity, an entity not alive and a component name the world does
@@ -69,15 +90,8 @@ func makeEntityResponse[W WorldID](world *worldResource[W], request entityReques
 		}
 		return entityResponse{}, capability.Unavailable{Reason: reason}
 	}
-	for _, name := range request.Components {
-		if _, ok := world.storesByName[name]; !ok {
-			names := make([]string, len(world.stores))
-			for i, s := range world.stores {
-				names[i] = string(s.component.Name)
-			}
-			slices.Sort(names)
-			return entityResponse{}, capability.Unavailable{Reason: fmt.Sprintf("no component of world %s is named %q; its components are %s", worldName, name, strings.Join(names, ", "))}
-		}
+	if _, err := world.findStores(request.Components); err != nil {
+		return entityResponse{}, err
 	}
 	response := entityResponse{World: worldName, Entity: formatEntity(e), Components: []componentValueEntry{}}
 	for id := range maskIDs(&mask) {
@@ -85,18 +99,7 @@ func makeEntityResponse[W WorldID](world *worldResource[W], request entityReques
 		if len(request.Components) != 0 && !slices.Contains(request.Components, s.component.Name) {
 			continue
 		}
-		entry := componentValueEntry{Name: s.component.Name}
-		encoded, err := marshalComponent(s.component, s.get(e))
-		if err == nil {
-			decoder := json.NewDecoder(bytes.NewReader(encoded))
-			decoder.UseNumber()
-			err = decoder.Decode(&entry.Value)
-		}
-		if err != nil {
-			entry.Value = nil
-			entry.Error = err.Error()
-		}
-		response.Components = append(response.Components, entry)
+		response.Components = append(response.Components, makeComponentValueEntry(s, e))
 	}
 	slices.SortFunc(response.Components, func(a, b componentValueEntry) int { return cmp.Compare(a.Name, b.Name) })
 	return response, nil

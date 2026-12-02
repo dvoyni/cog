@@ -31,6 +31,19 @@ func maskIDs[W WorldID](m *W) iter.Seq[ComponentID] {
 	}
 }
 
+// maskContains reports whether every bit set in subset is set in m. It reads
+// m plainly, so it runs where no store's writer changes m, as under the
+// barrier.
+func maskContains[W WorldID](m, subset *W) bool {
+	words := maskWords(m)
+	for i, word := range maskWords(subset) {
+		if words[i]&word != word {
+			return false
+		}
+	}
+	return true
+}
+
 // maskBits answers how many component types W holds.
 func maskBits[W WorldID]() int {
 	var m W

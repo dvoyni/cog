@@ -10,6 +10,7 @@ import (
 type worldCallTasks[W WorldID] struct {
 	census *kernel.Task[capability.Slot[worldRequest, worldCensusEntry], kernel.NoResult]
 	entity *kernel.Task[capability.Slot[entityRequest, entityResponse], kernel.NoResult]
+	query  *kernel.Task[capability.Slot[queryRequest, queryResponse], kernel.NoResult]
 }
 
 // schedule is the handler of W's worldCallEvent: it schedules the task of the
@@ -20,6 +21,8 @@ func (t worldCallTasks[W]) schedule(_ *kernel.Kernel, ex *kernel.Executor, in ke
 		return event, ex.Schedule(t.census, call.census, in).Handle()
 	case call.entity != capability.Slot[entityRequest, entityResponse]{}:
 		return event, ex.Schedule(t.entity, call.entity, in).Handle()
+	case call.query != capability.Slot[queryRequest, queryResponse]{}:
+		return event, ex.Schedule(t.query, call.query, in).Handle()
 	}
 	return event, in
 }
@@ -36,6 +39,14 @@ func answerCensus[W WorldID](_ *kernel.Kernel, slot capability.Slot[worldRequest
 func answerEntity[W WorldID](_ *kernel.Kernel, slot capability.Slot[entityRequest, entityResponse], world World[W]) kernel.NoResult {
 	if request, waiting := slot.Request(); waiting {
 		slot.Answer(makeEntityResponse(world.world, request))
+	}
+	return kernel.NoResult{}
+}
+
+// answerQuery answers ecs_query's request of world W, under its barrier.
+func answerQuery[W WorldID](_ *kernel.Kernel, slot capability.Slot[queryRequest, queryResponse], world World[W]) kernel.NoResult {
+	if request, waiting := slot.Request(); waiting {
+		slot.Answer(makeQueryResponse(world.world, request))
 	}
 	return kernel.NoResult{}
 }

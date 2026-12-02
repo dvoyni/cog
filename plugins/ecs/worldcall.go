@@ -8,6 +8,7 @@ import "github.com/dvoyni/cog/plugins/mcp/capability"
 type worldCall struct {
 	census capability.Slot[worldRequest, worldCensusEntry]
 	entity capability.Slot[entityRequest, entityResponse]
+	query  capability.Slot[queryRequest, queryResponse]
 }
 
 // worldCallEvent is world W's private event, which a capability's body

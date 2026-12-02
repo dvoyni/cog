@@ -29,6 +29,7 @@ func registerWorldCalls[W WorldID](configurator *kernel.Configurator) worldEntry
 	tasks := worldCallTasks[W]{
 		census: configurator.RegisterTask1(answerCensus[W]),
 		entity: configurator.RegisterTask1(answerEntity[W]),
+		query:  configurator.RegisterTask1(answerQuery[W]),
 	}
 	configurator.Subscribe(tasks.schedule)
 	t := reflect.TypeFor[W]()

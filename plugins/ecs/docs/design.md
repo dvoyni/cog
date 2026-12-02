@@ -693,8 +693,8 @@ for each case. Each is a capability from `plugins/mcp/capability`, bound with
 runs; the broker names each tool `ecs_` and the capability's name. They are
 v1's, in `_legacy/bundles/ecs/docs/specs/mcp.md`, ported as they were, their
 refusals, outcomes and `agentWrites` included, and reshaped only where v2's
-worlds differ from v1's one. `ecs_world` and `ecs_entity` are built; the
-other four are not yet.
+worlds differ from v1's one. `ecs_world`, `ecs_entity` and `ecs_query` are
+built; the three writes are not yet.
 
 | Tool | What it answers or does | Read-only |
 |---|---|---|
@@ -766,8 +766,9 @@ other four are not yet.
   and comparing each one's `ComponentMask`. It answers the first `limit`
   matches in index order: 50 when `limit` is left out or 0, at most 500, with
   `total`, how many matched, and `truncated`, whether fewer came back. There
-  is no cursor, as in v1. No name at all, and a limit below 0 or above 500,
-  are refused.
+  is no cursor, as in v1. A name given twice counts once, and each match
+  carries the named components alone, sorted by name. No name at all, and a
+  limit below 0 or above 500, are refused.
 - **The writes are ported as v1 had them.**
   - **All or nothing.** Every name is resolved, the entity checked and every
     value decoded before anything is applied. A refusal answers the whole

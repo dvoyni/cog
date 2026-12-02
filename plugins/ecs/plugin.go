@@ -34,13 +34,15 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 // Dependencies answers none: the ECS reads no other plugin's resource.
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
-// Init installs the registry, and binds the read-only capabilities world and
-// entity with BindSocketIfDeclared, so a kernel that lists no mcp drops them.
+// Init installs the registry, and binds the read-only capabilities world,
+// entity and query with BindSocketIfDeclared, so a kernel that lists no mcp
+// drops them.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&registry{worlds: &p.worlds})
 	capabilities := agentCapabilities{plugin: p}
 	configurator.BindSocketIfDeclared(capability.Func(worldCapabilityName, worldDescription, capabilities.answerWorld, capability.ReadOnly()))
 	configurator.BindSocketIfDeclared(capability.Func(entityCapabilityName, entityDescription, capabilities.answerEntity, capability.ReadOnly()))
+	configurator.BindSocketIfDeclared(capability.Func(queryCapabilityName, queryDescription, capabilities.answerQuery, capability.ReadOnly()))
 	return nil
 }
 
