@@ -9,7 +9,8 @@ import (
 
 // Description is what a kernel tells of its own composition, as
 // Kernel.Describe answers it: its plugins, resources, sockets, tasks and
-// events, each part in the order it was registered. The kernel records it as
+// events, each part in the order it was registered, and the contention
+// between its tasks. The kernel records it as
 // plugins register in Init, and it no longer changes from Start on.
 //
 // It does not tell which tasks a handler schedules: that is code, not a
@@ -30,6 +31,8 @@ type Description struct {
 	Tasks []TaskDescription
 	// Events are the events subscribed to, in the order first subscribed.
 	Events []EventDescription
+	// Contention is which of the Tasks can never run at the same time.
+	Contention ContentionDescription
 }
 
 // ResourceDescription is one resource of a Description.
@@ -158,6 +161,8 @@ func (d Description) String() string {
 	}
 	writeNoneIfEmpty(&text, len(d.Events))
 
+	d.Contention.write(&text, d.Tasks)
+
 	text.WriteString("Which tasks a handler schedules is not told: that is code, not a declaration, so a handler may schedule any task.\n")
 	return text.String()
 }
@@ -188,6 +193,19 @@ func joinTypeNames(types []reflect.Type) string {
 		names[i] = TypeName(t)
 	}
 	return strings.Join(names, ", ")
+}
+
+// listLockedResources answers the type of every one of resources mask locks,
+// its bits indexing resources, in the order initialized, or nil when it locks
+// none.
+func listLockedResources(mask []uint64, resources []ResourceDescription) []reflect.Type {
+	var types []reflect.Type
+	for index, resource := range resources {
+		if word, bit := maskPosition(index); word < len(mask) && mask[word]&bit != 0 {
+			types = append(types, resource.Type)
+		}
+	}
+	return types
 }
 
 // nameFunction names function, a func value, as a description does: the name

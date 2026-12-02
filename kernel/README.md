@@ -30,8 +30,8 @@ nothing but the standard library.
   tests assert. Task args, results and events are pointer-free, so the GC
   never scans work in flight.
 - **Description.** `Kernel.Describe` tells a kernel's composition: its
-  plugins, resources, sockets, tasks with their lock sets, and events with
-  their handlers in order, as a value and as text.
+  plugins, resources, sockets, tasks with their lock sets, events with
+  their handlers in order, and which tasks contend, as a value and as text.
 
 ## Shape
 

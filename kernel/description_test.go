@@ -107,6 +107,11 @@ func TestDescribeTellsWhatThePluginsRegisteredInOrder(t *testing.T) {
 			},
 			Orders: []SubscriptionOrder{{Before: 0, After: 1}},
 		}},
+		Contention: ContentionDescription{
+			Contended: true,
+			Resources: []ResourceContention{{Type: position, PairCount: 1, Writers: []int{0, 2}}},
+			TaskPairs: []TaskPairContention{{First: 0, Second: 2, Resources: []reflect.Type{position}}},
+		},
 	}
 	if got := k.Describe(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Describe answered\n%s\nwant\n%s", got, want)
@@ -137,6 +142,11 @@ events, each with its handlers in the order they run, each with the plugin that 
     kernel.spawnDescribedKernel.func3.4 (second)
     kernel.handleDescribed (first)
     ordered: kernel.spawnDescribedKernel.func3.4 before kernel.handleDescribed
+contention, the tasks that never run at the same time because one writes a resource the other reads or writes, which is how shared state works and not a defect:
+  resources, the one the most task pairs contend on first, each with the tasks writing it and how many read it:
+    kernel.describedPosition: 1 pair, written by kernel.moveDescribed, kernel.spawnDescribedKernel.func3.2, read by 0 tasks
+  task pairs, the pair sharing the most resources first, each with the resources it contends on:
+    kernel.moveDescribed and kernel.spawnDescribedKernel.func3.2: kernel.describedPosition
 Which tasks a handler schedules is not told: that is code, not a declaration, so a handler may schedule any task.
 `
 	if got := k.Describe().String(); got != want {
@@ -154,6 +164,8 @@ sockets, each with the plugin that declared it:
 tasks, each with the plugin that registered it and its locks, those of the tasks it uses and of its parameters folded in:
   none
 events, each with its handlers in the order they run, each with the plugin that subscribed it:
+  none
+contention, the tasks that never run at the same time because one writes a resource the other reads or writes, which is how shared state works and not a defect:
   none
 Which tasks a handler schedules is not told: that is code, not a declaration, so a handler may schedule any task.
 `

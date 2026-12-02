@@ -660,9 +660,9 @@ pinned job the work depends on.
 ## Describing a kernel
 
 `k.Describe()` answers what a kernel is composed of: its plugins, resources,
-sockets, tasks with the locks they hold, and events with their handlers in
-the order they run. Its `String` writes it as text, for a test or a debug
-print:
+sockets, tasks with the locks they hold, events with their handlers in the
+order they run, and the contention between its tasks. Its `String` writes it
+as text, for a test or a debug print:
 
 ```go
 fmt.Print(s.GetKernel(gameID).Describe())
@@ -674,6 +674,13 @@ function, `input.processEvents`, or a closure's compiler name,
 `ui.(*Plugin[...]).Init.func3`: one more reason to write a task's body as a
 named function. It does not tell which tasks a handler schedules, which is
 code. Its slices are the kernel's own; do not change them.
+
+Its `Contention` tells which tasks can never run at the same time, one
+writing a resource the other reads or writes: the resources ranked by how
+many task pairs contend on them, each with the tasks writing it and how many
+read it, the ten pairs sharing the most resources and how many more there
+are, and `Contended`, false when no pair contends. Contention is how shared
+state works, not a defect: read it to find what serialises.
 
 ## Errors and logging
 
