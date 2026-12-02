@@ -99,18 +99,7 @@ func (f Frame) AcquireTemporaryTexture(descriptor TextureDescriptor) Texture {
 // through render_capture is in flight as any other, so a request of the same
 // window answers ErrCaptureBusy until it is delivered.
 func (f Frame) RequestCapture(window platform.Window) error {
-	err := f.device.Get().RequestCapture(window)
-	switch {
-	case errors.Is(err, gfx.ErrCaptureBusy):
-		return ErrCaptureBusy
-	case errors.Is(err, gfx.ErrCaptureUnsupported):
-		return ErrCaptureUnsupported
-	case errors.Is(err, gfx.ErrDeviceLost):
-		return ErrDeviceLost
-	case err != nil:
-		return fmt.Errorf("render: requesting a capture of %v: %w", window, err)
-	}
-	return nil
+	return requestCapture(f.device.Get(), window)
 }
 
 // ReadCapture answers event's picture as straight-alpha pixels, the window's
@@ -207,4 +196,21 @@ func (f Frame) ReadbackData(event ReadbackEvent) ([]byte, error) {
 		return nil, fmt.Errorf("render: reading readback %v: %w", event.Readback, err)
 	}
 	return data, nil
+}
+
+// requestCapture asks device for window's capture, as Frame.RequestCapture
+// does, answering render's errors for gfx's.
+func requestCapture(device gfx.Device, window platform.Window) error {
+	err := device.RequestCapture(window)
+	switch {
+	case errors.Is(err, gfx.ErrCaptureBusy):
+		return ErrCaptureBusy
+	case errors.Is(err, gfx.ErrCaptureUnsupported):
+		return ErrCaptureUnsupported
+	case errors.Is(err, gfx.ErrDeviceLost):
+		return ErrDeviceLost
+	case err != nil:
+		return fmt.Errorf("render: requesting a capture of %v: %w", window, err)
+	}
+	return nil
 }

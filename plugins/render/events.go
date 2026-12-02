@@ -117,9 +117,17 @@ type readbackDeliveryEvent struct {
 	delivered ReadbackEvent
 }
 
-// captureArmingEvent carries a call of render_capture, by its slot, from its
-// body to render's handler, which schedules the task asking gfx for the
-// capture.
+// captureArmingEvent carries one still of a call of render_capture, by its
+// slot, from the call's body to render's handler, which schedules the task
+// asking gfx for its capture.
 type captureArmingEvent struct {
 	slot captureSlot
+	// window is the window a burst's earlier stills were taken of, which its
+	// later ones are taken of too; the zero Window, for a call's first
+	// still, has the task find the window the request names.
+	window platform.Window
+	// notBefore is the earliest render tick the still may be taken from:
+	// the previous still's and the request's Interval, or zero for a call's
+	// first still.
+	notBefore uint64
 }

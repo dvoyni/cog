@@ -53,7 +53,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init installs the frame state, with Config's counts or their defaults where
 // they are zero, and the asset table, each with the kernel's logger for
 // reports, the private resource of render_inspection's calls waiting and
-// the calls of render_capture pending; binds render's built-in assets as a
+// the stills of render_capture pending; binds render's built-in assets as a
 // read mount under the prefix
 // cog.render, at the lowest priority, so any other mount holding one of
 // their names overrides it; subscribes to gfx.DrawEvent, gfx.RenderEvent,
@@ -77,7 +77,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&pendingInspectionCalls{})
 	configurator.InitResource(&pendingCaptures{})
 	configurator.BindSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
-	beginFrameTask := configurator.RegisterTask3(beginFrame)
+	beginFrameTask := configurator.RegisterTask4(beginFrame)
 	writeLoadsTask := configurator.RegisterTask4(writeLoads)
 	generateMipsTask := configurator.RegisterTask4(generateMips)
 	readTimestampsBackTask := configurator.RegisterTask2(readTimestampsBack)
@@ -122,7 +122,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return publishPassTimings(ex, in, event, dropPassTimingsTask)
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event captureArmingEvent) (captureArmingEvent, kernel.JobHandle) {
-		return event, ex.Schedule(armCaptureTask, event.slot, in).Handle()
+		return event, ex.Schedule(armCaptureTask, event, in).Handle()
 	})
 	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	configurator.BindSocketIfDeclared(capability.Func(captureName, captureDescription, capture, capability.ReadOnly()))
