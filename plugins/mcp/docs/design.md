@@ -11,8 +11,8 @@ plugin's own design, listed under *The capabilities*.
 
 Status: being built. The broker, the `capability` contract and
 `mcp_architecture` are built, and of the providers' capabilities,
-`input_state`, `sfx_voices`, `metronome_time`, `render_inspection` and
-`canvas_inspection`, with `capability.InspectionResponse`, the text files'
+`input_state`, `sfx_voices`, `metronome_time`, `render_inspection`,
+`canvas_inspection` and `ui_inspection`, with `capability.InspectionResponse`, the text files'
 `capability.PrepareTextFile` and `capability.WriteTextFile`, and
 `capability.JoinInspectionLayers`, as the [README](../README.md) gives. Not yet
 in the code:

@@ -15,7 +15,7 @@ func makeFrame(tick uint64) Inspection[int] {
 }
 
 func TestADeliveryForgetsTheOtherFramesAndWhatIsWrittenDownAfterIt(t *testing.T) {
-	state := &inspectionState[int]{request: &inspectionRequest{}}
+	state := &inspectionState[int]{request: &requestedInspection{}}
 	state.request.isPending.Store(true)
 	state.record(makeFrame(1))
 	state.request.addReport(Report{Err: errors.New("between the frames")})
@@ -53,7 +53,7 @@ func TestADeliveryForgetsTheOtherFramesAndWhatIsWrittenDownAfterIt(t *testing.T)
 // Whatever jobs do with it at once, under its read lock and the reporter's, each inspection
 // is of the frame asked about.
 func TestAnInspectionStateIsUsedByManyJobsAtOnce(t *testing.T) {
-	state := &inspectionState[int]{request: &inspectionRequest{}}
+	state := &inspectionState[int]{request: &requestedInspection{}}
 	var jobs sync.WaitGroup
 	for range 4 {
 		jobs.Go(func() {

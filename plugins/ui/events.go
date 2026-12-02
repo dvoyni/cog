@@ -46,3 +46,10 @@ type InspectedEvent struct {
 type inspectionDeliveryEvent struct {
 	beat metronome.Beat
 }
+
+// inspectionCallEvent arms a call of ui_inspection, published by its body, for ui's
+// handler to schedule the task keeping the call's slot and asking for the next frame's
+// inspection.
+type inspectionCallEvent struct {
+	slot inspectionSlot
+}

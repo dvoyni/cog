@@ -76,7 +76,10 @@
 // takes an ID. A mistake the caller can check
 // panics, and one found while running is a Report, logged once. Inspector has a drawn
 // frame written down, whole, beside canvas's and render's accounts of it, which
-// InspectedEvent delivers.
+// InspectedEvent delivers. An agent reads the next frame's inspection, ui's text followed
+// by canvas's and render's, through ui_inspection, a read-only capability ui binds to
+// mcp's socket when a plugin declares it, taking an InspectionRequest and answering a
+// capability.InspectionResponse.
 //
 // A test runs a screen through the uitest package. See docs/README.md for the guide
 // and docs/design.md for the design.

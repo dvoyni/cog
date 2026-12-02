@@ -309,7 +309,18 @@ func TestABlinkingCaretAllocatesNothingOnceWarm(t *testing.T) {
 	}
 }
 
+// TestASteadyScreenAllocatesNothingOnceWarm measures the steady screen again with mcp
+// listed, an inspectionAgent declaring its socket, so ui binds ui_inspection, and nothing
+// called.
 func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
+	t.Run("mcp=false", func(t *testing.T) { expectASteadyScreenAllocatesNothing(t) })
+	t.Run("mcp=true", func(t *testing.T) { expectASteadyScreenAllocatesNothing(t, newInspectionAgent()) })
+}
+
+// expectASteadyScreenAllocatesNothing has the gate's screen used in every way the gate
+// counts, with listed spawned after its own plugins, and expects a warm update and frame to
+// allocate nothing.
+func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) {
 	h := uitest.NewHarness[gameID](t)
 	h.RecordNothing()
 	h.ExpectReport(ui.ReportKindCameraUneven)
@@ -324,7 +335,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 	var scrollPosition, glidedPosition, draggedPosition, focusListPosition, barredPosition m.Vec2
 	var coastCount int
 	bind := func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationPageDown, input.KeyGamepadRightShoulder) }
-	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute, ScrollCoast: time.Minute},
+	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute, ScrollCoast: time.Minute}, append([]kernel.Plugin{
 		makePicturePlugin(t),
 		makeFocusKeysPlugin(&bind),
 		makeDeclaringPlugin(
@@ -399,7 +410,7 @@ func TestASteadyScreenAllocatesNothingOnceWarm(t *testing.T) {
 				focusCount++
 			}
 		}),
-	)
+	}, listed...)...)
 	window := h.OpenWindow(windowSize)
 	slot := h.Gamepads().Connect(input.GamepadTypeXbox, "gamepad")
 	updateCount := 0
