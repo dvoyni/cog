@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -17,9 +18,14 @@ const defaultMaxVoices = 64
 // defaultMaxBuses is Config.MaxBuses when it is zero.
 const defaultMaxBuses = 32
 
-// Plugin is sfx: it declares the BackendSocket a backend binds, and installs
+// defaultEndingsHeld is Config.EndingsHeld when it is zero.
+const defaultEndingsHeld = 32
+
+// Plugin is sfx: it declares the BackendSocket a backend binds, installs
 // Tasks, the Queue, LiveVoices, the ClipTable, BusVolumes, the Listener and
-// DeviceView. It subscribes to nothing.
+// DeviceView, and binds mcp's capability voices, which an agent calls as
+// sfx_voices, when a plugin declares mcp's socket. It subscribes to nothing
+// of its own.
 type Plugin struct {
 	// backend is the socket of the bound backend, and maxVoices the cap Init
 	// resolved, for Start to tell the backend how many slots exist.
@@ -37,6 +43,10 @@ type Config struct {
 	// MaxBuses is how many buses exist, Master among them; zero means 32. A
 	// bus outside them is Master.
 	MaxBuses int
+	// EndingsHeld is how many of the last endings sfx keeps for an agent,
+	// which sfx_voices answers beside the live voices; zero means 32. A game
+	// reads every ending from VoiceEndedEvent, and never these.
+	EndingsHeld int
 }
 
 // NewPlugin returns sfx.
@@ -53,10 +63,12 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init declares the required BackendSocket, so a kernel no backend binds
-// panics in Spawn, and installs the Queue, LiveVoices, the ClipTable,
-// BusVolumes, the Listener, DeviceView, the flush's private resource and
-// Tasks, Flush registered and scheduled nowhere. A config of another type
-// than *Config, or a negative MaxVoices or MaxBuses, is a composition error,
+// panics in Spawn; installs the Queue, LiveVoices, the ClipTable,
+// BusVolumes, the Listener, DeviceView, the flush's private resource, the
+// private ring of endings and Tasks, Flush registered and scheduled nowhere;
+// and binds the read-only capability voices with BindSocketIfDeclared, so a
+// kernel that lists no mcp drops it. A config of another type than *Config,
+// or a negative MaxVoices, MaxBuses or EndingsHeld, is a composition error,
 // and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -66,8 +78,12 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if pluginConfig.MaxBuses < 0 {
 		panic(fmt.Sprintf("sfx: Config.MaxBuses is %d, and it may not be negative", pluginConfig.MaxBuses))
 	}
+	if pluginConfig.EndingsHeld < 0 {
+		panic(fmt.Sprintf("sfx: Config.EndingsHeld is %d, and it may not be negative", pluginConfig.EndingsHeld))
+	}
 	p.maxVoices = cmp.Or(pluginConfig.MaxVoices, defaultMaxVoices)
 	maxBuses := cmp.Or(pluginConfig.MaxBuses, defaultMaxBuses)
+	endingsHeld := cmp.Or(pluginConfig.EndingsHeld, defaultEndingsHeld)
 	p.backend = configurator.DeclareExclusiveSocket[BackendSocket](false)
 	configurator.InitResource(makeQueue(p.maxVoices, maxBuses))
 	configurator.InitResource(makeLiveVoices(p.maxVoices))
@@ -76,7 +92,9 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(makeListener())
 	configurator.InitResource(deviceView{})
 	configurator.InitResource(newFlushState(p.backend, p.maxVoices))
-	configurator.InitResource(Tasks{Flush: configurator.RegisterTask8(flush)})
+	configurator.InitResource(newEndingRing(endingsHeld))
+	configurator.InitResource(Tasks{Flush: configurator.RegisterTask(makeFlushBody)})
+	configurator.BindSocketIfDeclared(capability.Task(configurator, voicesName, fmt.Sprintf(voicesDescription, endingsHeld), listVoices, capability.ReadOnly()))
 	return nil
 }
 

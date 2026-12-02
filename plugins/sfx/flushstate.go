@@ -8,7 +8,7 @@ import "github.com/dvoyni/cog/kernel"
 type flushState struct {
 	backend kernel.ExclusiveSocket[BackendSocket]
 	changes FlushChanges
-	endings []VoiceEndedEvent
+	endings []voiceEnding
 }
 
 // newFlushState answers the flush's state over backend, its changes made
@@ -24,4 +24,13 @@ func newFlushState(backend kernel.ExclusiveSocket[BackendSocket], maxVoices int)
 			Stops:   make([]VoiceSlot, 0, maxVoices),
 		},
 	}
+}
+
+// voiceEnding is one ending of the flush running: the event it publishes,
+// and the path of the clip the voice played, taken as it ends, for the ring
+// of endings, since the voice's slot is cleared before the endings are
+// published.
+type voiceEnding struct {
+	event VoiceEndedEvent
+	path  string
 }

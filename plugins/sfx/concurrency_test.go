@@ -248,3 +248,42 @@ func TestReadersOfTheViewsNeverSeeHalfAFlush(t *testing.T) {
 		t.Error(inconsistency)
 	}
 }
+
+// The ring of endings is written by the flush and read by sfx_voices's task,
+// which an agent's calls schedule beside the beats, ordered against neither
+// the flush nor one another: each call reads one flush's ring and voices,
+// never half of one, while recorders end voices on every beat. Run under
+// -race, it fails with sfx_voices's task reading the ring it kept from Init,
+// with no handle and so no lock of it.
+func TestTheRingIsReadBesideTheFlushThatWritesIt(t *testing.T) {
+	const endingsHeld = 8
+	game := &concurrentGame{recorderCount: 2}
+	agent := &agentPlugin{}
+	h := newHarness(t, &sfx.Config{MaxVoices: 8, EndingsHeld: endingsHeld}, game, agent)
+
+	var stopped atomic.Bool
+	var callers sync.WaitGroup
+	for range 4 {
+		callers.Go(func() {
+			for !stopped.Load() {
+				response, err := agent.caller.Call[sfx.VoicesResponse](agent.kernel, sfx.PluginName, "voices", sfx.VoicesRequest{})
+				if err != nil {
+					t.Errorf("sfx_voices answered %v", err)
+					return
+				}
+				if len(response.Voices) != response.VoicesInUse || len(response.Endings) > endingsHeld {
+					t.Errorf("flush %d: the answer holds %d voices of %d in use and %d endings of %d", response.FlushCount, len(response.Voices), response.VoicesInUse, len(response.Endings), endingsHeld)
+				}
+				for index, ending := range response.Endings {
+					if ending.FlushCount > response.FlushCount || index > 0 && ending.FlushCount < response.Endings[index-1].FlushCount {
+						t.Errorf("flush %d: the ring holds %+v out of order", response.FlushCount, response.Endings)
+						break
+					}
+				}
+			}
+		})
+	}
+	stepConcurrentGame(h, game)
+	stopped.Store(true)
+	callers.Wait()
+}

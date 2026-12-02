@@ -18,7 +18,7 @@ the v1 tickets it came from as provenance, and the map's tickets that changed
 it. *Further Notes* ends with every change from v1 and the ticket that decided
 it. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
-Status: built, ticket by ticket on the [map](https://github.com/dvoyni/cog/issues/945), from [sfx: the seam and the headless backend](https://github.com/dvoyni/cog/issues/953) to [sfx: README, guide and AGENTS.md](https://github.com/dvoyni/cog/issues/964); each section links the tickets that decided it. *Agent tool*, `sfx_voices` and its ring of endings, is decided on the [mcp map](https://github.com/dvoyni/cog/issues/1082) and not yet built.
+Status: built, ticket by ticket on the [map](https://github.com/dvoyni/cog/issues/945), from [sfx: the seam and the headless backend](https://github.com/dvoyni/cog/issues/953) to [sfx: README, guide and AGENTS.md](https://github.com/dvoyni/cog/issues/964); each section links the tickets that decided it. *Agent tool*, `sfx_voices` and its ring of endings, decided on the [mcp map](https://github.com/dvoyni/cog/issues/1082), is built by [sfx: the ring of endings and sfx_voices](https://github.com/dvoyni/cog/issues/1118).
 
 ## Problem Statement
 
@@ -232,9 +232,9 @@ backend or a game's sound.
   | a private one | written by the flush, read by `sfx_voices`'s task | The ring of the last `Config.EndingsHeld` endings and the flush count (see *Agent tool*) |
 
   - The five views have no mutators, and the flush alone writes them. They are several, and apart from the queue, so that a job asking a question never contends with the jobs recording operations. v1's `Voices`, `Clips` and `Buses` are renamed because a type name is not a bare plural.
-  - There is no `Handlers` resource, since sfx subscribes to nothing.
+  - There is no `Handlers` resource, since sfx subscribes to nothing of its own: the handler `capability.Task` subscribes to schedule `sfx_voices`'s task is of a private event of `capability`'s, which no plugin orders around.
 - **Events it publishes:** `VoiceEndedEvent{Voice, Reason}`, from inside the flush (see *Endings*).
-- **Events it subscribes to:** none.
+- **Events it subscribes to:** none of its own.
 - **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It binds one: mcp's `capability.Socket`, with its capability `voices`, through `BindSocketIfDeclared`, which drops the binding in a kernel that lists no mcp (see *Agent tool*).
 - **Where things live:** `sockets.go` holds `BackendSocket` alone. `FlushChanges`, `VoiceStart`, `VoiceUpdate`, `VoiceParams`, `PreparedClip`, `Prepared`, `VoiceSlot` and `LoopRegion`, which v1 declared beside its `Backend` interface, are in files of their own. The flush's body is a named function in `tasks.go`. The handles, `Voice` and the backend's `ClipID`, are collected in `handles.go`, as the root `AGENTS.md` collects a package's handle types. v1's `internal/` package and the friend functions it needed go: v2 has one package, and unexported methods do their work.
 - **Lifetime:**

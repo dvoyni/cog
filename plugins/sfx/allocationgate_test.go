@@ -245,19 +245,27 @@ func checkGateBeats(t *testing.T, h *sfxtest.Harness, scenario gateScenario) {
 // TestASteadyFlushAllocatesNothingOnceWarm steps the gate's beats once warm,
 // checks they did what a steady flush holds, and counts what a beat
 // allocates: voices played, moved, seeked, stopped, stolen and running out,
-// buses, the listener and the pause changing, and every ending published.
-// Under the race detector, whose runtime allocates on its own, it steps the
-// beats and checks no count.
+// buses, the listener and the pause changing, and every ending published and
+// written into the ring of endings. It counts them again with mcp listed, an
+// agentPlugin declaring its socket, so sfx binds its capability, and nothing
+// called. Under the race detector, whose runtime allocates on its own, it
+// steps the beats and checks no count.
 func TestASteadyFlushAllocatesNothingOnceWarm(t *testing.T) {
 	for _, scenario := range gateScenarios {
-		t.Run(scenario.String(), func(t *testing.T) {
-			h := spawnWarmGate(t, scenario)
-			checkGateBeats(t, h, scenario)
-			allocations := testing.AllocsPerRun(gateMeasuredBeatCount, h.Step)
-			if allocations != 0 && !raceEnabled {
-				t.Errorf("a warm flush allocated %v times, want none", allocations)
-			}
-		})
+		for _, mcpListed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%v/mcp=%t", scenario, mcpListed), func(t *testing.T) {
+				var plugins []kernel.Plugin
+				if mcpListed {
+					plugins = append(plugins, &agentPlugin{})
+				}
+				h := spawnWarmGate(t, scenario, plugins...)
+				checkGateBeats(t, h, scenario)
+				allocations := testing.AllocsPerRun(gateMeasuredBeatCount, h.Step)
+				if allocations != 0 && !raceEnabled {
+					t.Errorf("a warm flush allocated %v times, want none", allocations)
+				}
+			})
+		}
 	}
 }
 
