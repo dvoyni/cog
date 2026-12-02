@@ -71,8 +71,11 @@ type argReceiver[A any] interface {
 	receiveArg(index uint32, arg A)
 }
 
-// errTaskPanicked is what a task body that panics logs.
-var errTaskPanicked = errors.New("kernel: task panicked")
+// ErrTaskPanicked is what the error a task body that panics logs wraps,
+// with the task, the value it panicked with and the stack it panicked on, so
+// a LogHandler tells a panic from an error a plugin logged with
+// errors.Is(err, ErrTaskPanicked).
+var ErrTaskPanicked = errors.New("kernel: task panicked")
 
 // runJob takes the job's arg out of the arg pool, runs the body on it, and
 // completes the job with the result. A body that panics is logged, and its
@@ -122,7 +125,7 @@ func (l *taskLocks) locksNothing() bool { return len(l.writes) == 0 }
 func (t *Task[A, B]) runRecovering(kernel *Kernel, arg A) (result B) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			kernel.logger.LogErr(fmt.Errorf("%w: task %d: %v\n%s", errTaskPanicked, t.index, recovered, debug.Stack()))
+			kernel.logger.LogErr(fmt.Errorf("%w: task %d: %v\n%s", ErrTaskPanicked, t.index, recovered, debug.Stack()))
 		}
 	}()
 	return t.run(kernel, arg)

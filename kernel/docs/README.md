@@ -718,6 +718,28 @@ s := kernel.NewSupervisor(handler)
 handler.supervisor = s
 ```
 
+A task whose body panics is recovered, and the error logged for it wraps
+`kernel.ErrTaskPanicked`, its message giving the task, the value it panicked
+with and the stack. A handler tells it from an error a plugin logged with
+`errors.Is`, as one that keeps running on errors but ends the process on a
+panic does:
+
+```go
+type exitOnPanic struct {
+	kernel.StdLogger
+}
+
+func (l *exitOnPanic) LogErr(source kernel.KernelID, err error) {
+	if !errors.Is(err, kernel.ErrTaskPanicked) {
+		l.StdLogger.LogWarn(source, "error", "err", err)
+		return
+	}
+	l.StdLogger.LogErr(source, err) // panics, ending the process
+}
+
+s := kernel.NewSupervisor(&exitOnPanic{})
+```
+
 From inside a kernel, log through `k.Logger()`, which fills in the kernel's
 ID. A value a plugin makes in `Init` that logs later, such as a resource of
 its own, keeps `c.Logger()`, the same Logger. Args are slog-style key/value pairs:

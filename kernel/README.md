@@ -9,8 +9,8 @@ nothing but the standard library.
   sized at spawn: `runtime.GOMAXPROCS(0)` to use every CPU, or 1 for a
   sequential kernel. Idle workers park until a job is ready. Tasks pinned to
   the main thread run there, for window and GPU calls. A job always
-  completes: a panicking body is recovered, logged, and finishes with the
-  zero result.
+  completes: a panicking body is recovered, logged wrapping
+  `ErrTaskPanicked`, and finishes with the zero result.
 - **Job ordering.** A job waits on any other job through `JobHandle`
   dependencies, takes another job's result as its arg (`ScheduleAfter`, typed
   so only a matching job can feed it), and several jobs combine into one

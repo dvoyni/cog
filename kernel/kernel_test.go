@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -159,8 +160,12 @@ func TestPanickingJobIsLoggedAndStillFinishes(t *testing.T) {
 	if !order.is(0) {
 		t.Fatalf("recorded %v, want the zero result fed on", &order)
 	}
-	if logged := handler.logged(); len(logged) != 1 || !errors.Is(logged[0], errTaskPanicked) {
-		t.Fatalf("logged %v, want one panic", logged)
+	logged := handler.logged()
+	if len(logged) != 1 || !errors.Is(logged[0], ErrTaskPanicked) {
+		t.Fatalf("logged %v, want one panic, ErrTaskPanicked", logged)
+	}
+	if !strings.Contains(logged[0].Error(), "goroutine ") {
+		t.Errorf("logged %q, want the stack the body panicked on", logged[0])
 	}
 }
 

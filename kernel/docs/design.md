@@ -568,7 +568,11 @@ and carries on. A LogHandler that wants a failing kernel gone calls
 LogHandler that keeps them. `LogWarn` and `LogDebug` are slog-style.
 
 A job whose body panics is recovered, and the panic passed to `LogErr` with
-its stack. That covers a handler panicking in a publication the body made,
+its stack, wrapping the exported `ErrTaskPanicked`, so a LogHandler tells a
+panic from an error a plugin logged with `errors.Is`, as v1's
+`ErrPluginPanic` let it
+([kernel: a LogHandler tells a task panic from a logged error](https://github.com/dvoyni/cog/issues/1127)).
+That covers a handler panicking in a publication the body made,
 though the batch that publication was building is lost. A panic anywhere
 else, such as a handler run by a `Publish` from outside a job, is not the
 kernel's to recover: a panic is a terminal state. A panic raised by `LogErr`
