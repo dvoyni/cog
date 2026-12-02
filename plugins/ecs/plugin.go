@@ -10,8 +10,9 @@ const PluginName kernel.PluginName = "ecs"
 
 // Plugin is the ECS. It is built empty, as every plugin is: worlds are
 // registered by the plugins that use them, given after it. It binds mcp's
-// capabilities world and entity, which an agent calls as ecs_world and
-// ecs_entity, when a plugin declares mcp's socket.
+// capabilities world, entity, spawn, despawn and update, which an agent calls
+// as ecs_world, ecs_entity, ecs_spawn, ecs_despawn and ecs_update, when a
+// plugin declares mcp's socket.
 type Plugin struct {
 	// worlds is every world registered in the kernel, which RegisterWorld
 	// adds to through the registry and ecs's capabilities find worlds in.
@@ -35,14 +36,17 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init installs the registry, and binds the read-only capabilities world,
-// entity and query with BindSocketIfDeclared, so a kernel that lists no mcp
-// drops them.
+// entity and query and the writes spawn, despawn and update with
+// BindSocketIfDeclared, so a kernel that lists no mcp drops them.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&registry{worlds: &p.worlds})
 	capabilities := agentCapabilities{plugin: p}
 	configurator.BindSocketIfDeclared(capability.Func(worldCapabilityName, worldDescription, capabilities.answerWorld, capability.ReadOnly()))
 	configurator.BindSocketIfDeclared(capability.Func(entityCapabilityName, entityDescription, capabilities.answerEntity, capability.ReadOnly()))
 	configurator.BindSocketIfDeclared(capability.Func(queryCapabilityName, queryDescription, capabilities.answerQuery, capability.ReadOnly()))
+	configurator.BindSocketIfDeclared(capability.Func(spawnCapabilityName, spawnDescription, capabilities.answerSpawn))
+	configurator.BindSocketIfDeclared(capability.Func(despawnCapabilityName, despawnDescription, capabilities.answerDespawn))
+	configurator.BindSocketIfDeclared(capability.Func(updateCapabilityName, updateDescription, capabilities.answerUpdate))
 	return nil
 }
 

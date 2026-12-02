@@ -693,8 +693,7 @@ for each case. Each is a capability from `plugins/mcp/capability`, bound with
 runs; the broker names each tool `ecs_` and the capability's name. They are
 v1's, in `_legacy/bundles/ecs/docs/specs/mcp.md`, ported as they were, their
 refusals, outcomes and `agentWrites` included, and reshaped only where v2's
-worlds differ from v1's one. `ecs_world`, `ecs_entity` and `ecs_query` are
-built; the three writes are not yet.
+worlds differ from v1's one. All six are built.
 
 | Tool | What it answers or does | Read-only |
 |---|---|---|
@@ -761,7 +760,13 @@ built; the three writes are not yet.
   the zero value, or over the current value when `ecs_update` sets a
   component the entity holds, so a field it leaves out keeps its value there
   and is zero elsewhere, and an unexported one, which it cannot name, does
-  the same. It stores the value with `AddRaw`, or with `WriteRaw` in place.
+  the same. The decode is the load's own field reader, `Ref`s kept as given
+  rather than remapped, over a request decoded with its numbers exact. Where
+  a load skips a member naming no field, or an element past its array's
+  length, a write refuses it, naming its path. A spawn stores its
+  values with `SpawnRaw`, observed as one spawn; an update with `AddRaw`,
+  which adds a component the entity lacks and writes over, marked changed,
+  one it holds.
 - **A query** matches every named component, AND, walking the live entities
   and comparing each one's `ComponentMask`. It answers the first `limit`
   matches in index order: 50 when `limit` is left out or 0, at most 500, with
@@ -779,9 +784,10 @@ built; the three writes are not yet.
   - **A spawn with the allocation range used up** answers `Unavailable` and
     spawns nothing.
   - **Outcomes.** `ecs_update` answers `added`, `changed`, `unchanged`,
-    `removed` or `absent` for each named component. A value that encodes as
-    the one the entity has is `unchanged` and not written, so a value read
-    with `ecs_entity` and sent back unedited writes nothing; removing a
+    `removed` or `absent` for each named component. A value that, decoded
+    over the one the entity has, leaves its bytes as they were is
+    `unchanged` and not written, so a value read with `ecs_entity` and sent
+    back unedited writes nothing, and an observer sees no change; removing a
     component the entity lacks is `absent`, not an error.
   - **Counted per world.** Every write call that changed a world is counted
     in that world's `agentWrites`, which `ecs_world` answers, so an agent, or

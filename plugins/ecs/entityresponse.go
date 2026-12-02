@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-
-	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
 // entityRequest is what an agent sends ecs_entity: the entity, its world, and
@@ -59,9 +57,7 @@ func makeComponentValueEntry(s *storeResource, e Entity) componentValueEntry {
 	entry := componentValueEntry{Name: s.component.Name}
 	encoded, err := marshalComponent(s.component, value)
 	if err == nil {
-		decoder := json.NewDecoder(bytes.NewReader(encoded))
-		decoder.UseNumber()
-		err = decoder.Decode(&entry.Value)
+		err = unmarshalExactly(encoded, &entry.Value)
 	}
 	if err != nil {
 		entry.Value = nil
@@ -78,21 +74,14 @@ func makeComponentValueEntry(s *storeResource, e Entity) componentValueEntry {
 // the world has.
 func makeEntityResponse[W WorldID](world *worldResource[W], request entityRequest) (entityResponse, error) {
 	worldName := reflect.TypeFor[W]().Name()
-	e, err := parseEntity(request.Entity)
+	e, err := world.parseLiveEntity(request.Entity)
 	if err != nil {
-		return entityResponse{}, capability.Unavailable{Reason: err.Error()}
-	}
-	mask, alive := world.entities.mask(e)
-	if !alive {
-		reason := fmt.Sprintf("%s is not alive in world %s", formatEntity(e), worldName)
-		if holder, held := world.entities.liveAt(e.index()); held {
-			reason += fmt.Sprintf("; index %d now holds %s", e.index(), formatEntity(holder))
-		}
-		return entityResponse{}, capability.Unavailable{Reason: reason}
+		return entityResponse{}, err
 	}
 	if _, err := world.findStores(request.Components); err != nil {
 		return entityResponse{}, err
 	}
+	mask, _ := world.entities.mask(e)
 	response := entityResponse{World: worldName, Entity: formatEntity(e), Components: []componentValueEntry{}}
 	for id := range maskIDs(&mask) {
 		s := world.stores[id]
@@ -103,4 +92,13 @@ func makeEntityResponse[W WorldID](world *worldResource[W], request entityReques
 	}
 	slices.SortFunc(response.Components, func(a, b componentValueEntry) int { return cmp.Compare(a.Name, b.Name) })
 	return response, nil
+}
+
+// unmarshalExactly decodes data into value as encoding/json does, but for
+// numbers decoded into an interface, which are json.Number, so an entity's
+// handle past 2^53 is not rounded through a float64.
+func unmarshalExactly(data []byte, value any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode(value)
 }

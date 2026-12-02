@@ -86,10 +86,14 @@ type agentWorlds struct {
 	game  World[game]
 	sim   World[sim]
 	names Refs[game, string]
+	// positions observes game's positions, once a reset has started its
+	// observation.
+	positions DeltaQuery1[game, position]
 }
 
 // spawnAgentWorlds spawns an agentWorlds: game holds position, velocity,
-// frozen, holder and reading, and refs of names; sim holds position.
+// frozen, holder and reading, and refs of names; sim holds position, and has
+// four indices to hand out.
 func spawnAgentWorlds(t *testing.T) *agentWorlds {
 	h := &agentWorlds{agent: &callerPlugin{}}
 	s := kernel.NewSupervisor(nil)
@@ -102,11 +106,12 @@ func spawnAgentWorlds(t *testing.T) *agentWorlds {
 		RegisterComponent[game, holder](c, "holder")
 		RegisterComponent[game, reading](c, "reading")
 		RegisterRefs[game, string](c, "names", RefsOptions{})
-		RegisterWorld[sim](c, WorldOptions{})
+		RegisterWorld[sim](c, WorldOptions{LastIndex: 3})
 		RegisterComponent[sim, position](c, "position")
 		h.game = declare[World[game]](c)
 		h.sim = declare[World[sim]](c)
 		h.names = declare[Refs[game, string]](c)
+		h.positions = declare[DeltaQuery1[game, position]](c)
 	}}, h.agent)
 	if err != nil {
 		t.Fatal(err)
@@ -134,8 +139,25 @@ func (h *agentWorlds) callQuery(request queryRequest) (queryResponse, error) {
 	return h.agent.caller.Call[queryResponse](h.agent.kernel, PluginName, "query", request)
 }
 
-// ecs offers an agent ecs_world, ecs_entity and ecs_query, all looks.
-func TestEcsOffersItsLooksReadOnly(t *testing.T) {
+// callSpawn calls ecs_spawn with request.
+func (h *agentWorlds) callSpawn(request spawnRequest) (spawnResponse, error) {
+	return h.agent.caller.Call[spawnResponse](h.agent.kernel, PluginName, "spawn", request)
+}
+
+// callDespawn calls ecs_despawn with request.
+func (h *agentWorlds) callDespawn(request despawnRequest) (despawnResponse, error) {
+	return h.agent.caller.Call[despawnResponse](h.agent.kernel, PluginName, "despawn", request)
+}
+
+// callUpdate calls ecs_update with request.
+func (h *agentWorlds) callUpdate(request updateRequest) (updateResponse, error) {
+	return h.agent.caller.Call[updateResponse](h.agent.kernel, PluginName, "update", request)
+}
+
+// ecs offers an agent the looks ecs_world, ecs_entity and ecs_query,
+// read-only, and the writes ecs_spawn, ecs_despawn and ecs_update, which are
+// not.
+func TestEcsOffersItsLooksReadOnlyAndItsWritesNot(t *testing.T) {
 	mcp := &socketPlugin{}
 	s := kernel.NewSupervisor(nil)
 	quitAfter(t, s)
@@ -147,12 +169,13 @@ func TestEcsOffersItsLooksReadOnly(t *testing.T) {
 		if entry.Plugin != PluginName {
 			continue
 		}
-		offered = append(offered, entry.Value.Name())
-		if !entry.Value.ReadOnly() {
-			t.Errorf("ecs_%s is not read-only", entry.Value.Name())
+		name := entry.Value.Name()
+		offered = append(offered, name)
+		if look := name == "world" || name == "entity" || name == "query"; entry.Value.ReadOnly() != look {
+			t.Errorf("ecs_%s is read-only: %t, want %t", name, entry.Value.ReadOnly(), look)
 		}
 	}
-	if want := []string{"world", "entity", "query"}; !slices.Equal(offered, want) {
+	if want := []string{"world", "entity", "query", "spawn", "despawn", "update"}; !slices.Equal(offered, want) {
 		t.Fatalf("ecs offers %v, want %v", offered, want)
 	}
 }
@@ -456,6 +479,288 @@ func TestTheWorldListFindsAWorldByItsName(t *testing.T) {
 		case !test.refused && (err != nil || found.qualifiedName != test.want):
 			t.Errorf("finding %q answered %q and %v, want %q", test.name, found.qualifiedName, err, test.want)
 		}
+	}
+}
+
+// ecs_spawn spawns an entity holding the components given, each decoded over
+// its zero value, an entity and a ref read as their exact decimal handles,
+// and counts in its world's agentWrites; given none, it spawns a bare entity.
+func TestTheSpawnCapabilitySpawnsAnEntityHoldingItsComponents(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	// A generation past 2^21 makes a handle past 2^53, which a float64 rounds.
+	target := makeEntity(1<<21, 1<<30)
+	if err := h.game.CreateAt(target); err != nil {
+		t.Fatal(err)
+	}
+	name := h.names.New("bob")
+
+	got, err := h.callSpawn(spawnRequest{World: "game", Components: map[ComponentName]any{
+		"position": map[string]any{"X": 1.5},
+		"holder": map[string]any{
+			"Target": json.Number(strconv.FormatUint(SerializeEntity(target), 10)),
+			"Name":   SerializeRef(name),
+			"Count":  3,
+		},
+		"frozen": map[string]any{},
+	}})
+	if err != nil {
+		t.Fatalf("ecs_spawn answered %v", err)
+	}
+	e, err := parseEntity(got.Entity)
+	if err != nil || got.World != "game" || !h.game.Alive(e) {
+		t.Fatalf("ecs_spawn answered %+v, want a live entity of game", got)
+	}
+	if mask, _ := h.game.ComponentMask(e); len(slices.Collect(maskIDs(&mask))) != 3 {
+		t.Errorf("the spawned entity holds %d components, want 3", len(slices.Collect(maskIDs(&mask))))
+	}
+	if got := *h.game.Get[position](e); got != (position{X: 1.5}) {
+		t.Errorf("the spawned position is %+v, want X 1.5 and Y zero", got)
+	}
+	if got := *h.game.Get[holder](e); got != (holder{Target: target, Name: name, Count: 3}) {
+		t.Errorf("the spawned holder is %+v, want its target, its name and a count of 3", got)
+	}
+	if !h.game.Has[frozen](e) {
+		t.Error("the spawned entity is not frozen")
+	}
+
+	bare, err := h.callSpawn(spawnRequest{World: "sim"})
+	if err != nil {
+		t.Fatalf("ecs_spawn of a bare entity answered %v", err)
+	}
+	if e, _ := parseEntity(bare.Entity); !h.sim.Alive(e) || h.sim.Has[position](e) {
+		t.Fatalf("ecs_spawn of a bare entity answered %+v, want a live entity of sim holding nothing", bare)
+	}
+	if census := h.callWorld(t); census.Worlds[0].AgentWrites != 1 || census.Worlds[1].AgentWrites != 1 {
+		t.Fatalf("ecs_world counts %d and %d agent writes, want one in each world", census.Worlds[0].AgentWrites, census.Worlds[1].AgentWrites)
+	}
+}
+
+// ecs_despawn despawns an entity and answers that it was alive; an entity
+// already gone is answered as not alive, changing nothing, and counts in no
+// agentWrites.
+func TestTheDespawnCapabilityAnswersWhetherTheEntityWasAlive(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	e := h.game.Spawn()
+	h.game.Add(e, position{X: 1})
+	for _, wasAlive := range []bool{true, false} {
+		got, err := h.callDespawn(despawnRequest{Entity: formatEntity(e), World: "game"})
+		if err != nil {
+			t.Fatalf("ecs_despawn answered %v", err)
+		}
+		if want := (despawnResponse{World: "game", Entity: formatEntity(e), WasAlive: wasAlive}); got != want {
+			t.Fatalf("ecs_despawn answered %+v, want %+v", got, want)
+		}
+	}
+	if h.game.Alive(e) {
+		t.Fatal("the despawned entity is alive")
+	}
+	if writes := h.callWorld(t).Worlds[0].AgentWrites; writes != 1 {
+		t.Fatalf("ecs_world counts %d agent writes, want the one despawn that changed the world", writes)
+	}
+	var unavailable capability.Unavailable
+	if _, err := h.callDespawn(despawnRequest{Entity: "seven", World: "game"}); !errors.As(err, &unavailable) {
+		t.Fatalf("ecs_despawn of a malformed entity answered %v, want Unavailable", err)
+	}
+}
+
+// ecs_update merges set over the values the entity holds and adds what it
+// lacks over zero, removes remove, and answers each component's outcome,
+// sorted by name; an unexported field keeps its value, and a value sent back
+// as ecs_entity answered it is unchanged and writes nothing.
+func TestTheUpdateCapabilityAnswersEachComponentsOutcome(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	e := h.game.Spawn()
+	h.game.Add(e, position{X: 1, Y: 2})
+	h.game.Add(e, holder{Count: 3, hidden: 9})
+	h.game.Add(e, frozen{})
+	read, err := h.callEntity(entityRequest{World: "game", Entity: formatEntity(e), Components: []ComponentName{"holder"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := h.callUpdate(updateRequest{World: "game", Entity: formatEntity(e),
+		Set: map[ComponentName]any{
+			"position": map[string]any{"X": 5},
+			"velocity": map[string]any{"Y": -1},
+			"holder":   read.Components[0].Value,
+		},
+		Remove: []ComponentName{"reading", "frozen"},
+	})
+	if err != nil {
+		t.Fatalf("ecs_update answered %v", err)
+	}
+	want := updateResponse{World: "game", Entity: formatEntity(e), Components: []componentOutcomeEntry{
+		{"frozen", componentOutcomeRemoved},
+		{"holder", componentOutcomeUnchanged},
+		{"position", componentOutcomeChanged},
+		{"reading", componentOutcomeAbsent},
+		{"velocity", componentOutcomeAdded},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ecs_update answered %+v, want %+v", got, want)
+	}
+	if got := *h.game.Get[position](e); got != (position{X: 5, Y: 2}) {
+		t.Errorf("the position is %+v, want X set to 5 and Y kept", got)
+	}
+	if got := *h.game.Get[velocity](e); got != (velocity{Y: -1}) {
+		t.Errorf("the velocity is %+v, want Y -1 and X zero", got)
+	}
+	if got := *h.game.Get[holder](e); got != (holder{Count: 3, hidden: 9}) {
+		t.Errorf("the holder is %+v, want it as it was, its hidden field kept", got)
+	}
+	if h.game.Has[frozen](e) {
+		t.Error("the entity is still frozen")
+	}
+	if writes := h.callWorld(t).Worlds[0].AgentWrites; writes != 1 {
+		t.Fatalf("ecs_world counts %d agent writes, want 1", writes)
+	}
+
+	read, err = h.callEntity(entityRequest{World: "game", Entity: formatEntity(e)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := map[ComponentName]any{}
+	for _, component := range read.Components {
+		set[component.Name] = component.Value
+	}
+	got, err = h.callUpdate(updateRequest{World: "game", Entity: formatEntity(e), Set: set})
+	if err != nil {
+		t.Fatalf("ecs_update of the values read answered %v", err)
+	}
+	for _, entry := range got.Components {
+		if entry.Outcome != componentOutcomeUnchanged {
+			t.Errorf("ecs_update of %s as read answered %s, want unchanged", entry.Name, entry.Outcome)
+		}
+	}
+	if writes := h.callWorld(t).Worlds[0].AgentWrites; writes != 1 {
+		t.Fatalf("ecs_world counts %d agent writes after an update that changed nothing, want still 1", writes)
+	}
+}
+
+// Observers see an agent's spawn, change and removal as a system's, and see
+// nothing of a value sent back unedited.
+func TestObserversSeeAnAgentsWritesAndNothingOfAnUneditedOne(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	ObservationResetSystem(nil, kernel.NoArg{}, h.game)
+	spawned, err := h.callSpawn(spawnRequest{World: "game", Components: map[ComponentName]any{"position": map[string]any{"X": 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := parseEntity(spawned.Entity)
+	for _, step := range []struct {
+		set    map[ComponentName]any
+		remove []ComponentName
+		want   map[Entity]observedDelta[position]
+	}{
+		{want: map[Entity]observedDelta[position]{e: {Delta: DeltaAdded, Value: position{X: 1}}}},
+		{set: map[ComponentName]any{"position": map[string]any{"X": 1, "Y": 0}}, want: map[Entity]observedDelta[position]{}},
+		{set: map[ComponentName]any{"position": map[string]any{"Y": 2}}, want: map[Entity]observedDelta[position]{
+			e: {Delta: DeltaChanged, Value: position{X: 1, Y: 2}, Previous: position{X: 1}},
+		}},
+		{remove: []ComponentName{"position"}, want: map[Entity]observedDelta[position]{
+			e: {Delta: DeltaRemoved, Value: position{X: 1, Y: 2}, Previous: position{X: 1, Y: 2}},
+		}},
+	} {
+		if step.set != nil || step.remove != nil {
+			if _, err := h.callUpdate(updateRequest{World: "game", Entity: spawned.Entity, Set: step.set, Remove: step.remove}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := collectDeltas(h.positions); !reflect.DeepEqual(got, step.want) {
+			t.Fatalf("after setting %v and removing %v, observers saw %+v, want %+v", step.set, step.remove, got, step.want)
+		}
+		ObservationResetSystem(nil, kernel.NoArg{}, h.game)
+	}
+}
+
+// A write with one bad part is refused whole, as Unavailable, naming every
+// part that failed, and changes nothing.
+func TestAWriteWithOneBadPartChangesNothing(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	e := h.game.Spawn()
+	h.game.Add(e, position{X: 1, Y: 2})
+	h.game.Add(e, holder{Count: 3, hidden: 9})
+	h.game.Add(e, frozen{})
+	dead := h.game.Spawn()
+	h.game.Despawn(dead)
+	entity := formatEntity(e)
+	before, err := h.callEntity(entityRequest{World: "game", Entity: entity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	census := h.callWorld(t)
+	for _, test := range []struct {
+		capability string
+		request    any
+		want       []string
+	}{
+		{"spawn", spawnRequest{World: "game", Components: map[ComponentName]any{"position": map[string]any{"X": 1}, "speed": map[string]any{}}}, []string{
+			`nothing was applied: no component of world game is named "speed"`,
+		}},
+		{"spawn", spawnRequest{World: "game", Components: map[ComponentName]any{"position": map[string]any{"X": "fast"}, "velocity": map[string]any{"Z": 1}}}, []string{
+			"nothing was applied: the value for position does not fit it", "give it in the shape ecs_entity shows it",
+			`the value for velocity does not fit it: it has no field Z; its fields are as ecs_entity shows them: {"X":0,"Y":0}`,
+		}},
+		{"spawn", spawnRequest{World: "game", Components: map[ComponentName]any{"holder": map[string]any{"hidden": 1}, "position": 5}}, []string{
+			"the value for holder does not fit it: it has no field hidden", "the value for position does not fit it",
+		}},
+		{"update", updateRequest{World: "game", Entity: entity, Set: map[ComponentName]any{"position": map[string]any{"X": 9}}, Remove: []ComponentName{"frozen", "ghost"}}, []string{
+			`nothing was applied: no component of world game is named "ghost"`,
+		}},
+		{"update", updateRequest{World: "game", Entity: entity, Set: map[ComponentName]any{"position": map[string]any{"X": 9}}, Remove: []ComponentName{"frozen", "frozen", "position"}}, []string{
+			"frozen is named twice in remove: name it once", "position is named in both set and remove: name it once",
+		}},
+		{"update", updateRequest{World: "game", Entity: entity, Set: map[ComponentName]any{"frozen": map[string]any{"Cold": true}, "velocity": map[string]any{"X": 1e40}}}, []string{
+			"the value for frozen does not fit it: it has no field Cold", "the value for velocity does not fit it",
+		}},
+		{"update", updateRequest{World: "game", Entity: entity}, []string{
+			"an update names at least one component to set or remove; the components of world game are frozen, holder, position, reading, velocity",
+		}},
+		{"update", updateRequest{World: "game", Entity: formatEntity(dead), Set: map[ComponentName]any{"position": map[string]any{}}}, []string{
+			formatEntity(dead) + " is not alive in world game",
+		}},
+	} {
+		var err error
+		switch request := test.request.(type) {
+		case spawnRequest:
+			_, err = h.callSpawn(request)
+		case updateRequest:
+			_, err = h.callUpdate(request)
+		}
+		var unavailable capability.Unavailable
+		if !errors.As(err, &unavailable) {
+			t.Errorf("ecs_%s of %+v answered %v, want Unavailable", test.capability, test.request, err)
+			continue
+		}
+		for _, said := range test.want {
+			if !strings.Contains(unavailable.Reason, said) {
+				t.Errorf("ecs_%s of %+v refused with %q, which never says %q", test.capability, test.request, unavailable.Reason, said)
+			}
+		}
+	}
+	if after, err := h.callEntity(entityRequest{World: "game", Entity: entity}); err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("after the refusals the entity is %+v (%v), want %+v", after, err, before)
+	}
+	if after := h.callWorld(t); !reflect.DeepEqual(after, census) {
+		t.Errorf("after the refusals ecs_world answered %+v, want %+v", after, census)
+	}
+}
+
+// A spawn in a world whose allocation range is used up is refused as
+// Unavailable, and spawns nothing.
+func TestASpawnInAWorldWhoseRangeIsUsedUpIsRefused(t *testing.T) {
+	h := spawnAgentWorlds(t)
+	for range 4 {
+		h.sim.Spawn()
+	}
+	census := h.callWorld(t)
+	_, err := h.callSpawn(spawnRequest{World: "sim", Components: map[ComponentName]any{"position": map[string]any{}}})
+	var unavailable capability.Unavailable
+	if !errors.As(err, &unavailable) || unavailable.Reason != "world sim has used up its allocation range: nothing was spawned" {
+		t.Fatalf("ecs_spawn in a full world answered %v, want it refused as its range used up", err)
+	}
+	if after := h.callWorld(t); !reflect.DeepEqual(after, census) {
+		t.Fatalf("after the refused spawn ecs_world answered %+v, want %+v", after, census)
 	}
 }
 

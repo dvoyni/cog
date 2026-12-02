@@ -419,13 +419,24 @@ func (w *worldResource[W]) storeOf(t reflect.Type) *storeResource {
 func (w *worldResource[W]) findStores(names []ComponentName) ([]*storeResource, error) {
 	stores := make([]*storeResource, len(names))
 	for i, name := range names {
-		s, ok := w.storesByName[name]
-		if !ok {
-			return nil, capability.Unavailable{Reason: fmt.Sprintf("no component of world %s is named %q; its components are %s", reflect.TypeFor[W]().Name(), name, w.joinComponentNames())}
+		s, err := w.findStore(name)
+		if err != nil {
+			return nil, err
 		}
 		stores[i] = s
 	}
 	return stores, nil
+}
+
+// findStore answers the store of the component named name, for an agent's
+// capabilities, refusing a name no component of the world has as findStores
+// does.
+func (w *worldResource[W]) findStore(name ComponentName) (*storeResource, error) {
+	s, ok := w.storesByName[name]
+	if !ok {
+		return nil, capability.Unavailable{Reason: fmt.Sprintf("no component of world %s is named %q; its components are %s", reflect.TypeFor[W]().Name(), name, w.joinComponentNames())}
+	}
+	return s, nil
 }
 
 // joinComponentNames answers the name of every component of the world,
@@ -437,4 +448,24 @@ func (w *worldResource[W]) joinComponentNames() string {
 	}
 	slices.Sort(names)
 	return strings.Join(names, ", ")
+}
+
+// parseLiveEntity reads text as parseEntity does, for an agent's
+// capabilities, and answers the entity if it is alive in the world. A
+// malformed entity, NoEntity and one not alive are refused as
+// capability.Unavailable, a dead one's refusal naming the entity holding its
+// index now, if one does.
+func (w *worldResource[W]) parseLiveEntity(text string) (Entity, error) {
+	e, err := parseEntity(text)
+	if err != nil {
+		return NoEntity, capability.Unavailable{Reason: err.Error()}
+	}
+	if w.entities.alive(e) {
+		return e, nil
+	}
+	reason := fmt.Sprintf("%s is not alive in world %s", formatEntity(e), reflect.TypeFor[W]().Name())
+	if holder, held := w.entities.liveAt(e.index()); held {
+		reason += fmt.Sprintf("; index %d now holds %s", e.index(), formatEntity(holder))
+	}
+	return NoEntity, capability.Unavailable{Reason: reason}
 }

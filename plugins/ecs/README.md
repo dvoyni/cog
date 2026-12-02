@@ -34,7 +34,9 @@ protocol.
   layer mirror a world without the ECS knowing about it.
 - **Agent tools.** A game that lists mcp lets an agent list its worlds with
   `ecs_world`, read an entity's components by name with `ecs_entity`, and
-  find the entities holding a set of components with `ecs_query`.
+  find the entities holding a set of components with `ecs_query`, and set
+  up the situation it tests with `ecs_spawn`, `ecs_despawn` and
+  `ecs_update`.
 - **Pointer-free and alloc-free.** Components hold no pointers, so the GC
   never scans a store. Once the containers have grown, nothing on the hot
   path allocates, which the tests assert.
@@ -62,8 +64,8 @@ protocol.
   buffers.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes:** none of its own accord. A call of an agent's
-  capability publishes the private event of the world it reads, which only
-  that world's handler receives.
+  capability publishes the private event of the world it reads or writes,
+  which only that world's handler receives.
 - **Events it subscribes to:** none that another plugin publishes, so it has
   no `Handlers`. `RegisterWorld` subscribes, for the plugin that calls it,
   the handler of the world's private event, which schedules the tasks
@@ -71,9 +73,11 @@ protocol.
   so none has a handler to order around it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** mcp's `capability.Socket`, with the read-only
-  capabilities `world`, `entity` and `query`, which an agent calls as
-  `ecs_world`, `ecs_entity` and `ecs_query`, by `BindSocketIfDeclared`, so a
-  game that lists no mcp binds none of them and runs as before.
+  capabilities `world`, `entity` and `query` and the writes `spawn`,
+  `despawn` and `update`, which an agent calls as `ecs_world`, `ecs_entity`,
+  `ecs_query`, `ecs_spawn`, `ecs_despawn` and `ecs_update`, by
+  `BindSocketIfDeclared`, so a game that lists no mcp binds none of them and
+  runs as before.
 
 A plugin that registers a world is listed after the ECS.
 
