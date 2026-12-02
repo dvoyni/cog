@@ -193,7 +193,9 @@ type capturedStill struct {
 }
 
 // findCaptureWindow answers the open window titled title, or, for an empty
-// title, the main window, the first opened of the windows still open. When
+// title, the main window, the first opened of the windows still open, as
+// manager's FirstOpenWindow answers it, the window canvas draws into for a
+// camera naming no target. When
 // no window is open, or none or several of those open are titled title, it
 // answers an Unavailable saying so, listing each open window's title and
 // size in window points.
@@ -212,7 +214,7 @@ func findCaptureWindow(manager *platform.WindowManager, title string) (platform.
 	case len(openWindows) == 0:
 		return platform.Window{}, capability.Unavailable{Reason: "no window is open"}
 	case title == "":
-		return openWindows[0], nil
+		return manager.FirstOpenWindow(), nil
 	case len(titledWindows) == 1:
 		return titledWindows[0], nil
 	}

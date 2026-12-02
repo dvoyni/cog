@@ -162,8 +162,9 @@ func checkSteps(steps []SendStep) error {
 
 // resolveWindows answers the window each of steps acts in, in manager's
 // window state: for a move, a move_by and a scroll the open window titled as
-// it names, or the main window, the first opened of those open, when it names
-// none, and the main window for a key and text, which ProcessInput gives the
+// it names, or the main window, the first opened of those open, as manager's
+// FirstOpenWindow answers it, the window canvas draws into for a camera
+// naming no target, when it names none, and the main window for a key and text, which ProcessInput gives the
 // focused or pointed window when there is one; none for a delay. It answers an
 // Unavailable listing the open windows when no window is open, or a title
 // names none of them or more than one.
@@ -176,15 +177,16 @@ func resolveWindows(manager *platform.WindowManager, steps []SendStep) ([]platfo
 			titles = append(titles, entry.Title)
 		}
 	}
+	mainWindow := manager.FirstOpenWindow()
 	windows := make([]platform.Window, len(steps))
 	for index, step := range steps {
 		if step.Kind == "delay" {
 			continue
 		}
-		if len(openWindows) == 0 {
+		if mainWindow == (platform.Window{}) {
 			return nil, capability.Unavailable{Reason: "no window is open: open one, or wait for the game to open its own"}
 		}
-		windows[index] = openWindows[0]
+		windows[index] = mainWindow
 		if step.Window == "" || step.Kind != "move" && step.Kind != "move_by" && step.Kind != "scroll" {
 			continue
 		}

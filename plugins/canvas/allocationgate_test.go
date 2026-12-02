@@ -205,6 +205,22 @@ func TestASteadyFrameAllocatesNothingOnceWarm(t *testing.T) {
 	}
 }
 
+func TestASteadyFrameWithMoreThanEightWindowsOpenAllocatesNothingOnceWarm(t *testing.T) {
+	// A camera naming no target draws into the main window, the first of
+	// nine open, found again each frame.
+	h := canvastest.NewHarness(t)
+	h.RecordNothing()
+	spawnGateHarness(t, h, func(list canvas.CommandList, _ canvas.Assets, _ int) {
+		list.SetCamera(canvas.Camera{Clear: true})
+		list.DrawShape(canvas.Shape{Rect: m.Rect{Width: 4, Height: 4}, Tint: m.White})
+	})
+	for range 8 {
+		h.OpenWindow(gateWindowSize)
+	}
+
+	expectNoWarmAllocations(t, h)
+}
+
 func TestASteadyFrameOfEntriesOfANarrowedListAllocatesNothingOnceWarm(t *testing.T) {
 	// The gate's entries of every kind, singly and in bulk, recorded into a
 	// list narrowed twice, between two calls of NextEntry.

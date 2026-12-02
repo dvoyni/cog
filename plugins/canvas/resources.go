@@ -24,12 +24,6 @@ type Handlers struct {
 	// order with the frames, so a frame drawn after the recovery and before
 	// it draws what the lost device left empty, once.
 	Recover kernel.Sub[render.RecoveredEvent]
-	// TrackOpenedWindow handles platform.WindowOpenedEvent, and
-	// ForgetClosedWindow platform.WindowClosedEvent: each keeps canvas's
-	// account of the open windows, whose first opened is the main window,
-	// the target of a camera naming none.
-	TrackOpenedWindow  kernel.Sub[platform.WindowOpenedEvent]
-	ForgetClosedWindow kernel.Sub[platform.WindowClosedEvent]
 	// DeliverInspection handles render.InspectedEvent: when canvas wrote
 	// down the frame render inspected, for a request of its own, it puts
 	// render's inspection beside canvas's, and publishes InspectedEvent for

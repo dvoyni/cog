@@ -216,6 +216,19 @@ func (m *WindowManager) AppendWindows(windows []Window) []Window {
 	return windows
 }
 
+// FirstOpenWindow answers the window opened first of those the window state
+// knows open, and the zero Window, which names none, when none is, allocating
+// nothing however many windows are open: the window a plugin draws into when
+// told no other, as canvas's camera naming no target does.
+func (m *WindowManager) FirstOpenWindow() Window {
+	for _, state := range m.states {
+		if state.open {
+			return state.window
+		}
+	}
+	return Window{}
+}
+
 // edit changes window's entry through change, and answers false, changing
 // nothing, if window names no entry.
 func (m *WindowManager) edit(window Window, change func(entry *WindowEntry)) bool {

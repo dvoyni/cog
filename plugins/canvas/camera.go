@@ -219,13 +219,7 @@ func (c *Camera) FindWindow(manager *platform.WindowManager) platform.Window {
 		}
 		return c.Window
 	}
-	var windowBuffer [8]platform.Window
-	for _, opened := range manager.AppendWindows(windowBuffer[:0]) {
-		if manager.IsOpen(opened) {
-			return opened
-		}
-	}
-	return platform.Window{}
+	return manager.FirstOpenWindow()
 }
 
 // TakesLayer answers whether the camera draws the entries of layer in a

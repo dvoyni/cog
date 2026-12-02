@@ -105,24 +105,22 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
 ## Kernel surface
 
 - **Resources it installs:** `Handlers` (`RecordFrame`, `Recover`,
-  `TrackOpenedWindow`, `ForgetClosedWindow`, `DeliverInspection`), to order
-  handlers around; `Targets`, written by canvas's own task after each frame's
-  drawing; `FontLibrary`, written only through `ElevateFontLibrary` and by
-  canvas's own tasks making the default set and reloading font files; a
-  private draw state, a private renderer, a private list of the open
-  windows and a private resource of `canvas_inspection`'s calls waiting.
+  `DeliverInspection`), to order handlers around; `Targets`, written by
+  canvas's own task after each frame's drawing; `FontLibrary`, written only
+  through `ElevateFontLibrary` and by canvas's own tasks making the default
+  set and reloading font files; a private draw state, a private renderer and
+  a private resource of `canvas_inspection`'s calls waiting.
 - **Resources it reads from other plugins:** render's, for read through
   `render.Frame` and `render.Inventory`; `platform.FS`, for read, as images,
-  fonts and mesh files load; `platform.WindowManager`, for read, for a
-  window's size; and metronome's `Clock`, in `Init`, to time its sorting and
-  drawing.
+  fonts and mesh files load; `platform.WindowManager`, for read, for the
+  window each camera draws into and its size; and metronome's `Clock`, in
+  `Init`, to time its sorting and drawing.
 - **Task parameters it offers:** `CommandList` and `Assets`.
 - **Events it publishes:** `FrameEvent`, inside its handler of
   `render.FrameEvent`; and `InspectedEvent`, once render has delivered its
   inspection of a frame canvas was asked to inspect.
-- **Events it subscribes to:** `render.FrameEvent`, `render.RecoveredEvent`,
-  `render.InspectedEvent`, `platform.WindowOpenedEvent` and
-  `platform.WindowClosedEvent`; and its own private events, among them the
+- **Events it subscribes to:** `render.FrameEvent`, `render.RecoveredEvent`
+  and `render.InspectedEvent`; and its own private events, among them the
   one each `canvas_inspection` call publishes to arm, kept in no `Handlers`
   field, as no plugin orders around them.
 - **Sockets it declares:** none.

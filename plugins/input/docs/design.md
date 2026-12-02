@@ -473,7 +473,8 @@ carry over, `input_send` to act and `input_state` to look, as v1's
   button that means them, as for any gamepad.
 - **Pointer and scroll steps take an optional `window`,** by title. Left out,
   it is the main window: the first opened of those still open, as canvas
-  defines it and render applies it for `render_capture`. A title no open window
+  defines it, read from platform's `WindowManager.FirstOpenWindow` as canvas
+  and render's `render_capture` read it. A title no open window
   has, or that more than one has, answers `Unavailable`, listing the open
   windows' titles and sizes, as `render_capture`'s does, and so does any step
   but a delay while no window is open. Titles are resolved as the call is

@@ -100,7 +100,10 @@ From [Several windows, and which window an event belongs to](https://github.com/
 - **The window state**, per window: open or not yet, window size, framebuffer
   size, scale, focus, effective cursor mode, the cursor position last applied
   with a count of those applied, and the native handle gfx creates its
-  `Surface` from. `AppendWindows` answers every window it knows.
+  `Surface` from. `AppendWindows` answers every window it knows, and
+  `FirstOpenWindow` the first opened of those open, allocating nothing
+  however many are open, for a plugin drawing into one window unless told
+  another, as canvas's camera naming no target does.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
   native handle is valid, `WindowClosedEvent` once it is gone, including a
   window the OS closed by itself. gfx creates and releases surfaces on them.

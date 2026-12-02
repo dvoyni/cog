@@ -32,6 +32,9 @@ type fake struct {
 	lackedCursorMode platform.CursorMode
 	// cursorPositionError is what SetCursorPosition answers.
 	cursorPositionError error
+	// dropOpenings, while set, keeps Pump from reporting the windows Open
+	// opens, so the window state knows them without their being open.
+	dropOpenings bool
 }
 
 func newFake() *fake {
@@ -69,6 +72,9 @@ func (*fake) Destroy() error { return nil }
 func (f *fake) Open(window platform.Window, entry platform.WindowEntry) error {
 	f.calls = append(f.calls, "open "+entry.Title)
 	f.nextNative++
+	if f.dropOpenings {
+		return nil
+	}
 	f.windowChanges = append(f.windowChanges, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
@@ -557,6 +563,50 @@ func TestTheWindowStateAnswersEveryWindowItKnows(t *testing.T) {
 	h.pump()
 	if got, want := h.manager.AppendWindows(nil), []platform.Window{second}; !slices.Equal(got, want) {
 		t.Errorf("the window state knows %v after the close, want %v", got, want)
+	}
+}
+
+func TestTheWindowStateAnswersTheFirstWindowOpenedOfThoseStillOpen(t *testing.T) {
+	h := spawn(t, newFake())
+	if got := h.manager.FirstOpenWindow(); got != (platform.Window{}) {
+		t.Errorf("the first open window is %v before any opened, want none", got)
+	}
+	// The fake drops the opening of the window asked for first, so the window
+	// state knows it before the others without its being open.
+	h.fake.dropOpenings = true
+	h.open(platform.WindowEntry{Title: "never opened"})
+	h.pump()
+	h.fake.dropOpenings = false
+	first := h.open(platform.WindowEntry{Title: "first"})
+	second := h.open(platform.WindowEntry{Title: "second"})
+	h.pump()
+	if got := h.manager.FirstOpenWindow(); got != first {
+		t.Errorf("the first open window is %v, want the first opened, %v", got, first)
+	}
+
+	h.change(func(manager *platform.WindowManager) { manager.Close(first) })
+	h.pump()
+	if got := h.manager.FirstOpenWindow(); got != second {
+		t.Errorf("the first open window is %v once the first closed, want the next opened, %v", got, second)
+	}
+
+	h.change(func(manager *platform.WindowManager) { manager.Close(second) })
+	h.pump()
+	if got := h.manager.FirstOpenWindow(); got != (platform.Window{}) {
+		t.Errorf("the first open window is %v once every opened window closed, want none", got)
+	}
+}
+
+func TestTheFirstOpenWindowAllocatesNothingHoweverManyWindowsAreOpen(t *testing.T) {
+	h := spawn(t, newFake())
+	h.change(func(manager *platform.WindowManager) {
+		for range 16 {
+			manager.Open(platform.WindowEntry{Title: "many"})
+		}
+	})
+	h.pump()
+	if allocations := testing.AllocsPerRun(10, func() { h.manager.FirstOpenWindow() }); allocations != 0 {
+		t.Errorf("answering the first of 16 open windows allocated %v times, want none", allocations)
 	}
 }
 

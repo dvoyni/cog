@@ -1,8 +1,6 @@
 package canvas
 
 import (
-	"slices"
-
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -68,18 +66,6 @@ func armInspectionCallOnEvent(ex *kernel.Executor, in kernel.JobHandle, event in
 	return event, ex.Schedule(armInspectionCallTask, event.slot, in).Handle()
 }
 
-// trackOpenedWindow is Handlers.TrackOpenedWindow: after in, it schedules
-// addWindowTask with the window just opened, and returns its job.
-func trackOpenedWindow(ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent, addWindowTask *kernel.Task[platform.Window, kernel.NoResult]) (platform.WindowOpenedEvent, kernel.JobHandle) {
-	return event, ex.Schedule(addWindowTask, event.Window, in).Handle()
-}
-
-// forgetClosedWindow is Handlers.ForgetClosedWindow: after in, it schedules
-// removeWindowTask with the window just closed, and returns its job.
-func forgetClosedWindow(ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent, removeWindowTask *kernel.Task[platform.Window, kernel.NoResult]) (platform.WindowClosedEvent, kernel.JobHandle) {
-	return event, ex.Schedule(removeWindowTask, event.Window, in).Handle()
-}
-
 // makeDefaultFontSetOnStart handles startEvent: after in, it schedules
 // makeDefaultFontSetTask, and returns its job.
 func makeDefaultFontSetOnStart(ex *kernel.Executor, in kernel.JobHandle, event startEvent, makeDefaultFontSetTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (startEvent, kernel.JobHandle) {
@@ -136,14 +122,14 @@ func sortEntries(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState]
 // pending request, with how long its sorting and its drawing took, and
 // render is asked again for its inspection, so a request render joined to
 // an inspection of an earlier frame still gets one.
-func draw(k *kernel.Kernel, beat metronome.Beat, frame render.Frame, inventory render.Inventory, files kernel.Read[platform.FS], manager kernel.Read[*platform.WindowManager], windows kernel.Read[*windowList], fonts kernel.Read[FontLibrary], state kernel.Read[*drawState], rendering kernel.Write[*renderer]) kernel.NoResult {
+func draw(k *kernel.Kernel, beat metronome.Beat, frame render.Frame, inventory render.Inventory, files kernel.Read[platform.FS], manager kernel.Read[*platform.WindowManager], fonts kernel.Read[FontLibrary], state kernel.Read[*drawState], rendering kernel.Write[*renderer]) kernel.NoResult {
 	canvasState := state.Get()
 	if canvasState.frameInspected {
 		canvasState.drawStopwatch.Start()
 	}
 	drawing := rendering.Get()
 	library := fonts.Get().(*fontLibrary)
-	drawing.drawCameras(frame, inventory, files.Get(), manager.Get(), windows.Get().mainWindow(), library, canvasState)
+	drawing.drawCameras(frame, inventory, files.Get(), manager.Get(), library, canvasState)
 	canvasState.materials.freeReleased(inventory)
 	drawing.atlases.freeRetiredGlyphs(&library.glyphs)
 	library.layouts.endFrame()
@@ -225,19 +211,5 @@ func answerInspectionCalls(k *kernel.Kernel, event InspectedEvent, calls kernel.
 // InspectedEvent's jobs have run.
 func dropInspection(k *kernel.Kernel, beat metronome.Beat, state kernel.Read[*drawState]) kernel.NoResult {
 	state.Get().inspector.drop(beat)
-	return kernel.NoResult{}
-}
-
-// addWindow adds window, just opened, to canvas's windows.
-func addWindow(k *kernel.Kernel, window platform.Window, windows kernel.Write[*windowList]) kernel.NoResult {
-	opened := windows.Get()
-	opened.windows = append(opened.windows, window)
-	return kernel.NoResult{}
-}
-
-// removeWindow removes window, just closed, from canvas's windows.
-func removeWindow(k *kernel.Kernel, window platform.Window, windows kernel.Write[*windowList]) kernel.NoResult {
-	opened := windows.Get()
-	opened.windows = slices.DeleteFunc(opened.windows, func(open platform.Window) bool { return open == window })
 	return kernel.NoResult{}
 }

@@ -24,7 +24,8 @@ operating system, which take the focus as they open and as the test says.
   `RequestedCursorShape` answers the shape last set, the default shape before
   any. `SetCursorPosition` moves the cursor on the next pump run, and
   `AppliedCursorPosition` answers where it was last moved, with a count of the
-  moves. `AppendWindows` answers every window it knows.
+  moves. `AppendWindows` answers every window it knows, and
+  `FirstOpenWindow` the first opened of those open, allocating nothing.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main

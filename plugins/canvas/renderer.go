@@ -115,13 +115,13 @@ func (r *renderer) init(inventory render.Inventory, reporter *reporter) {
 }
 
 // drawCameras draws the entries state sorted through each of its cameras,
-// mainWindow the target of those naming no other: one command list for each
-// distinct order, its cameras' passes in the order they draw, each a pass
-// into its target over its viewport, cleared there when it clears, then an
-// instanced draw of each batch of the entries its layers hold over their
-// atlas, each batch scissored to its clip, a
-// multisampled camera's into a texture of its viewport then resolved and
-// drawn over its viewport. A camera culls the entries whose bounds miss its
+// into the window Camera.FindWindow finds in manager for those naming no
+// texture: one command list for each distinct order, its cameras' passes in
+// the order they draw, each a pass into its target over its viewport,
+// cleared there when it clears, then an instanced draw of each batch of the
+// entries its layers hold over their atlas, each batch scissored to its
+// clip, a multisampled camera's into a texture of its viewport then
+// resolved and drawn over its viewport. A camera culls the entries whose bounds miss its
 // view, or their clip's part of it; one drawing no entry that does not
 // clear draws nothing, nor does one makeCameraDraw finds draws nothing. It
 // makes the materials and the sRGB atlas at the first frame setting a
@@ -138,11 +138,11 @@ func (r *renderer) init(inventory render.Inventory, reporter *reporter) {
 // camera is set or not, it begins the atlas set's frame and unloads the
 // paths state's file table queued, the mesh files of those paths among
 // them.
-func (r *renderer) drawCameras(frame render.Frame, inventory render.Inventory, files fs.FS, manager *platform.WindowManager, mainWindow platform.Window, library *fontLibrary, state *drawState) {
+func (r *renderer) drawCameras(frame render.Frame, inventory render.Inventory, files fs.FS, manager *platform.WindowManager, library *fontLibrary, state *drawState) {
 	r.cameraDraws = r.cameraDraws[:0]
 	clear(r.culledCameras)
 	r.culledCameras = r.culledCameras[:0]
-	r.mainWindow = mainWindow
+	r.mainWindow = manager.FirstOpenWindow()
 	r.batches = r.batches[:0]
 	r.layerRuns = r.layerRuns[:0]
 	r.visibleEntries = r.visibleEntries[:0]
@@ -196,7 +196,7 @@ func (r *renderer) drawCameras(frame render.Frame, inventory render.Inventory, f
 	state.sorter.regroup(r.drawnEntries)
 	for index := range list.cameras {
 		camera := &list.cameras[index]
-		drawnCamera, ok := makeCameraDraw(inventory, manager, mainWindow, state.reporter, camera)
+		drawnCamera, ok := makeCameraDraw(inventory, manager, state.reporter, camera)
 		if !ok {
 			continue
 		}

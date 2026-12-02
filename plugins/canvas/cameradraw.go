@@ -26,8 +26,8 @@ type cameraDraw struct {
 // decided, a pixel-perfect camera's FitStretch, drawn as FitInscribe,
 // reported once. A camera whose target is not measured, or with no view, as
 // of an empty viewport, draws nothing.
-func makeCameraDraw(inventory render.Inventory, manager *platform.WindowManager, mainWindow platform.Window, reporter *reporter, camera *Camera) (cameraDraw, bool) {
-	target, ok := makeDrawnTarget(inventory, manager, mainWindow, reporter, camera)
+func makeCameraDraw(inventory render.Inventory, manager *platform.WindowManager, reporter *reporter, camera *Camera) (cameraDraw, bool) {
+	target, ok := makeDrawnTarget(inventory, manager, reporter, camera)
 	if !ok {
 		return cameraDraw{}, false
 	}

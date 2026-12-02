@@ -215,7 +215,9 @@ manager.Close(window)
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
   `Size`, `FramebufferSize`, `Scale`, `Native`, `EffectiveCursorMode`,
-  `AppliedCursorPosition`, and `AppendWindows`, every window it knows.
+  `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
+  `FirstOpenWindow`, the first opened of those open, the zero `Window` when
+  none is, allocating nothing however many are open.
 - **The zero `Window`** reads the only window in the window state's getters,
   and in input's pointer getters, so a game of one window needs no
   handle. They panic unless exactly one window is known. Everything that

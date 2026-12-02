@@ -116,15 +116,13 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // filter of entries naming none and the layers config regroups; the
 // renderer, its mip levels lowered to the most and reported when config's
 // are more, and its page side raised to the smallest on its atlas grid and
-// reported when config's is not; the window list, Targets, and FontLibrary, its
-// current language config's and its default set JetBrains Mono until Start
-// makes it of config's, and the private resource of canvas_inspection's
-// calls waiting; binds
-// canvas's built-in assets as a read
-// mount under the prefix cog.canvas, at the lowest priority, so any other
-// mount holding one of their names overrides it; subscribes to
-// render.FrameEvent, render.RecoveredEvent, platform.WindowOpenedEvent,
-// platform.WindowClosedEvent and render.InspectedEvent, the Subs kept in the
+// reported when config's is not; Targets, and FontLibrary, its current
+// language config's and its default set JetBrains Mono until Start makes it
+// of config's, and the private resource of canvas_inspection's calls
+// waiting; binds canvas's built-in assets as a read mount under the prefix
+// cog.canvas, at the lowest priority, so any other mount holding one of
+// their names overrides it; subscribes to render.FrameEvent,
+// render.RecoveredEvent and render.InspectedEvent, the Subs kept in the
 // Handlers resource; and
 // subscribes to its own private events delivering inspections, starting and
 // reloading font files, and arming canvas_inspection's calls; and binds
@@ -163,7 +161,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		atlasPageSize = fitted
 	}
 	configurator.InitResource(newRenderer(atlasPageSize, cmp.Or(canvasConfig.AtlasLayerCeiling, 256), cmp.Or(canvasConfig.OwnTextureSize, atlasPageSize/2), mipLevelCount))
-	configurator.InitResource(&windowList{})
 	configurator.InitResource[Targets](&drawnTargets{})
 	configurator.InitResource[FontLibrary](newFontLibrary(canvasReporter, canvasConfig))
 	configurator.InitResource(&pendingInspectionCalls{})
@@ -171,11 +168,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.BindSocket(platform.ReadMountSocket{FS: font.BuiltInFiles(), Priority: math.MinInt, Prefix: assetPrefix})
 	openFrameTask := configurator.RegisterTask1(openFrame)
 	sortEntriesTask := configurator.RegisterTask1(sortEntries)
-	drawTask := configurator.RegisterTask8(draw)
+	drawTask := configurator.RegisterTask7(draw)
 	copyTargetsTask := configurator.RegisterTask2(copyTargets)
 	startAfreshTask := configurator.RegisterTask2(startAfresh)
-	addWindowTask := configurator.RegisterTask1(addWindow)
-	removeWindowTask := configurator.RegisterTask1(removeWindow)
 	matchInspectionTask := configurator.RegisterTask2(matchInspection)
 	dropInspectionTask := configurator.RegisterTask1(dropInspection)
 	armInspectionCallTask := configurator.RegisterTask2(armInspectionCall)
@@ -188,12 +183,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		Recover: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event render.RecoveredEvent) (render.RecoveredEvent, kernel.JobHandle) {
 			return startAfreshOnRecovery(ex, in, event, startAfreshTask)
-		}),
-		TrackOpenedWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent) (platform.WindowOpenedEvent, kernel.JobHandle) {
-			return trackOpenedWindow(ex, in, event, addWindowTask)
-		}),
-		ForgetClosedWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-			return forgetClosedWindow(ex, in, event, removeWindowTask)
 		}),
 		DeliverInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event render.InspectedEvent) (render.InspectedEvent, kernel.JobHandle) {
 			return deliverInspection(ex, in, event, matchInspectionTask)

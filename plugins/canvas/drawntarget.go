@@ -18,13 +18,14 @@ type drawnTarget struct {
 	format         render.TextureFormat
 }
 
-// makeDrawnTarget answers camera's target, the texture it names or else its
-// window or mainWindow, measured from render's descriptor of the texture or
-// from manager's sizes of the window, a window's format taken as
-// BGRA8Unorm, and whether it is measured: a window not open or not sized is
-// not, and neither is a target refused, a camera naming both a window and a
-// texture, or a texture render does not hold, each reported once.
-func makeDrawnTarget(inventory render.Inventory, manager *platform.WindowManager, mainWindow platform.Window, reporter *reporter, camera *Camera) (drawnTarget, bool) {
+// makeDrawnTarget answers camera's target, the texture it names or else the
+// window Camera.FindWindow finds in manager, measured from render's
+// descriptor of the texture or from manager's sizes of the window, a
+// window's format taken as BGRA8Unorm, and whether it is measured: a window
+// not open or not sized is not, and neither is a target refused, a camera
+// naming both a window and a texture, or a texture render does not hold,
+// each reported once.
+func makeDrawnTarget(inventory render.Inventory, manager *platform.WindowManager, reporter *reporter, camera *Camera) (drawnTarget, bool) {
 	switch {
 	case camera.Texture != (render.Texture{}) && camera.Window != (platform.Window{}):
 		refusal := Report{Kind: ReportKindCameraTargetRefused, Err: fmt.Errorf("canvas: a camera names both window %v and texture %v as its target", camera.Window, camera.Texture)}
@@ -39,10 +40,7 @@ func makeDrawnTarget(inventory render.Inventory, manager *platform.WindowManager
 		}
 		return drawnTarget{texture: camera.Texture, width: int(descriptor.Width), height: int(descriptor.Height), pixelsPerPoint: 1, format: descriptor.Format}, true
 	}
-	window := camera.Window
-	if window == (platform.Window{}) {
-		window = mainWindow
-	}
+	window := camera.FindWindow(manager)
 	if window == (platform.Window{}) {
 		return drawnTarget{}, false
 	}

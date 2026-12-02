@@ -584,7 +584,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
 **`render_capture`** is v1's `gfx_capture` over `Frame.RequestCapture` and `CapturedEvent`.
 
 - **DX12 needs nothing.** gfx's backend already draws a captured frame offscreen and then onto the surface where the surface's textures cannot be copied, as v1 did, so every configured 8-bit window is captured on every backend.
-- **Which window:** the request's `Window` names one by its title. Left empty, it is the main window as canvas defines it, the first opened of the windows still open, which render applies itself, since it cannot import canvas. A title no open window has, or that several have, answers `Unavailable`, listing each open window's title and size in window points.
+- **Which window:** the request's `Window` names one by its title. Left empty, it is the main window as canvas defines it, the first opened of the windows still open, which render reads from platform's `WindowManager.FirstOpenWindow`, as canvas does, since it cannot import canvas. A title no open window has, or that several have, answers `Unavailable`, listing each open window's title and size in window points.
 - **The request and the answer:**
 
   ```go
