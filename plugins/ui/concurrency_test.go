@@ -115,7 +115,7 @@ func TestDeclaringLayingOutDrawingAndReadingRunTogether(t *testing.T) {
 		}
 	}
 	h := canvastest.NewHarness(t)
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.Variable()))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.Variable()))
 	h.Spawn(nil, nil, input.NewPlugin(), ui.NewPlugin[gameID](), makePicturePlugin(t), makeDeclaringPlugin(declares...), makeOverlappingPlugin(read))
 	h.OpenWindow(windowSize)
 

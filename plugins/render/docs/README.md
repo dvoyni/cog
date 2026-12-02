@@ -285,7 +285,7 @@ func main() {
 	supervisor := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
-			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent](vsync)},
+			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", vsync)},
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
@@ -1621,8 +1621,8 @@ a frame behind: it finishes the work submitted in one beat when the next
 `Step` begins, so a readback lands a beat after its submit.
 
 `AddTrack(track)`, called before `Spawn`, declares a further track beside the
-render track, for a plugin that works on a beat of its own:
-`h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))`
+render track, named `render`, for a plugin that works on a beat of its own:
+`h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))`
 runs an update beat. A fixed-step track of `FrameInterval`, as that one is,
 beats once in each `Step`, before the frame is drawn; a variable track beats
 at most once in each `Step`, in no order with the frame.

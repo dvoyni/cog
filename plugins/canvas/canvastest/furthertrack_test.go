@@ -10,7 +10,7 @@ import (
 
 func TestAFixedStepTrackOfOneFramesIntervalBeatsOnceInEachStepBeforeCanvasRecordsTheFrame(t *testing.T) {
 	h := canvastest.NewHarness(t)
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))
 	plugin := &updateCountingPlugin{}
 	h.Spawn(nil, nil, plugin)
 

@@ -10,7 +10,7 @@ import (
 
 func TestAFixedStepTrackOfOneFramesIntervalBeatsOnceInEachStepBeforeTheFrameIsDrawn(t *testing.T) {
 	h := rendertest.NewHarness(t)
-	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)))
+	h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))
 	plugin := &beatNotingPlugin{}
 	h.Spawn(nil, plugin)
 

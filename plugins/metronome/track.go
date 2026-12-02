@@ -65,10 +65,11 @@ func FixedStep(hz int) Settings {
 	return Settings{Step: time.Second / time.Duration(hz), MaxInFlight: 1}
 }
 
-// Track is a track as declared: its event type, its pacing, and how to
-// publish its event. NewTrack makes it, and Config.Tracks hands it to
+// Track is a track as declared: its name, its event type, its pacing, and how
+// to publish its event. NewTrack makes it, and Config.Tracks hands it to
 // metronome, which builds the track's state anew in each kernel's Init.
 type Track struct {
+	name      string
 	eventType reflect.Type
 	settings  Settings
 	// newPublish makes the publish func of one kernel's track, with an event
@@ -76,25 +77,33 @@ type Track struct {
 	newPublish func() func(k *kernel.Kernel, beat Beat) kernel.JobHandle
 }
 
-// NewTrack declares a track publishing E, paced by settings, for
+// NewTrack declares a track named name, publishing E, paced by settings, for
 // Config.Tracks. E embeds Beat, which metronome stamps on every beat; the rest
 // of E is the payload, zero as published.
 //
-// A track's event type is its identity. It is a composition error, and
-// panics, for any of its settings to be negative, and for a Config to hold two
-// tracks of one event type.
+// The name is how people, tests and agents refer to the track: a lowercase
+// identifier, a lowercase ASCII letter followed by lowercase ASCII letters,
+// digits and underscores, such as "update" or "render". The event type stays
+// the track's identity in the kernel. It is a composition error, and panics
+// naming the track, for the name to be anything else or any of its settings to
+// be negative, and for a Config to hold two tracks of one name or of one event
+// type.
 func NewTrack[E any, P interface {
 	*E
 	beater
-}](settings Settings) Track {
+}](name string, settings Settings) Track {
 	eventType := reflect.TypeFor[E]()
+	if !isLowercaseIdentifier(name) {
+		panic(fmt.Sprintf("metronome: track %q of %v is not named by a lowercase identifier", name, eventType))
+	}
 	if settings.Step < 0 || settings.MinInterval < 0 || settings.MaxDelta < 0 || settings.MaxInFlight < 0 || settings.MaxDebt < 0 {
-		panic(fmt.Sprintf("metronome: track of %v has a negative setting: %+v", eventType, settings))
+		panic(fmt.Sprintf("metronome: track %q of %v has a negative setting: %+v", name, eventType, settings))
 	}
 	if settings.MaxDebt == 0 {
 		settings.MaxDebt = defaultMaxDebt
 	}
 	return Track{
+		name:      name,
 		eventType: eventType,
 		settings:  settings,
 		newPublish: func() func(k *kernel.Kernel, beat Beat) kernel.JobHandle {
@@ -116,6 +125,7 @@ func NewTrack[E any, P interface {
 // running, inFlightCount, nextDeadline and lastBeat are guarded by the
 // plugin's mutex.
 type track struct {
+	name      string
 	eventType reflect.Type
 	settings  Settings
 	// publish publishes one beat of the track's event, stamped with beat, and
@@ -322,4 +332,15 @@ func (p *publishedTick) load() (uint64, time.Duration) {
 		}
 		runtime.Gosched()
 	}
+}
+
+// isLowercaseIdentifier answers whether name is a lowercase identifier, as
+// NewTrack says.
+func isLowercaseIdentifier(name string) bool {
+	for i, c := range name {
+		if !('a' <= c && c <= 'z' || i > 0 && ('0' <= c && c <= '9' || c == '_')) {
+			return false
+		}
+	}
+	return name != ""
 }

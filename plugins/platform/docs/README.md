@@ -168,7 +168,7 @@ func main() {
 	s := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
-			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60))},
+			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60))},
 		},
 	}
 	game := &game{supervisor: s}

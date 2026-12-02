@@ -254,7 +254,7 @@ func main() {
 	supervisor := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
-			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent](vsync)},
+			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", vsync)},
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),

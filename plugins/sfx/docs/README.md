@@ -189,7 +189,7 @@ func main() {
 	supervisor := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
-			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60))},
+			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60))},
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),

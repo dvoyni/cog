@@ -29,7 +29,7 @@ Clock ── Now, a Timer per track, the wait callback
 |---|---|
 | `Plugin` | The kernel plugin, from `NewPlugin()`. It installs its `Clock` as a resource. |
 | `Config` | metronome's part of the kernel's config, under `PluginName`: its `Clock` and its `Tracks`. |
-| `Track` | A declared track, from `NewTrack[E](settings)`: its event type and its pacing. |
+| `Track` | A declared track, from `NewTrack[E](name, settings)`: its name, its event type and its pacing. |
 | `Settings` | A track's pacing. Presets `FixedStep(hz)` and `Variable()`. |
 | `Beat` | The header every track event embeds, stamped by metronome on each beat. |
 | `UpdateEvent` | The one event metronome ships: `struct{ Beat }`, for an update track. |
@@ -117,7 +117,7 @@ func main() {
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
 			Tracks: []metronome.Track{
-				metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10)),
+				metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
 			},
 		},
 		gameName: &GameConfig{Supervisor: s, Ticks: 3},
@@ -144,9 +144,9 @@ done
 
 ## Tracks
 
-A track is declared by its event type, a struct that embeds `metronome.Beat`.
-Whatever else it holds is the payload, zero as published, for the first
-handler to fill:
+A track is declared by its name and its event type, a struct that embeds
+`metronome.Beat`. Whatever else the event holds is the payload, zero as
+published, for the first handler to fill:
 
 ```go
 type RenderEvent struct {
@@ -156,8 +156,8 @@ type RenderEvent struct {
 
 &metronome.Config{
 	Tracks: []metronome.Track{
-		metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)),
-		metronome.NewTrack[RenderEvent](metronome.Variable()),
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
+		metronome.NewTrack[RenderEvent]("render", metronome.Variable()),
 	},
 }
 ```
@@ -166,8 +166,12 @@ There are no built-in tracks: a server declares only an update track, a
 client an update and a render track, or more. A track event is a kernel
 event, so it is pointer-free.
 
-A track's event type is its identity. Two tracks of one event type panic at
-`Init`, and a negative setting panics at `NewTrack`.
+A track's name is how people, tests and agents refer to it: a lowercase
+identifier, a lowercase letter followed by lowercase letters, digits and
+underscores, such as `update` or `render`. Its event type stays its identity
+in the kernel. A name of another form or a negative setting panics at
+`NewTrack`, and two tracks of one name or of one event type panic at `Init`,
+each naming the tracks.
 
 metronome stamps the header on every beat:
 
@@ -263,8 +267,8 @@ render.InterpolateAgainst = reflect.TypeFor[metronome.UpdateEvent]()
 
 &metronome.Config{
 	Tracks: []metronome.Track{
-		metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(20)),
-		metronome.NewTrack[RenderEvent](render),
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(20)),
+		metronome.NewTrack[RenderEvent]("render", render),
 	},
 }
 ```
@@ -318,7 +322,7 @@ clock := metronome.NewManualClock()
 config := map[kernel.PluginName]any{
 	metronome.PluginName: &metronome.Config{
 		Clock:  clock,
-		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(10))},
+		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))},
 	},
 }
 // spawn metronome.NewPlugin() and the plugins under test with config
@@ -360,8 +364,9 @@ if err := clock.Wait(t.Context()); err != nil {
 - **Return the beat's work.** A handler's out dependency holds every job the
   beat started, pinned jobs joined in with `ex.Join`, or the in-flight limit
   cannot see it.
-- **Composition errors panic.** A config of another type than `Config`, two
-  tracks of one event type, a negative setting, or a reference that is not a
-  fixed-step track.
+- **Composition errors panic.** A config of another type than `Config`, a
+  track name that is not a lowercase identifier, two tracks of one name or of
+  one event type, a negative setting, or a reference that is not a fixed-step
+  track.
 - **Zero allocations per beat.** Publishing a beat and waiting on it allocate
   nothing; the tests assert it.

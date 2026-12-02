@@ -55,7 +55,7 @@ func Example_playAStolenVoiceAgain() {
 		sfx.PluginName: &sfx.Config{MaxVoices: 1},
 		metronome.PluginName: &metronome.Config{
 			Clock:  clock,
-			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(64))},
+			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(64))},
 		},
 	}
 	if _, err := supervisor.Spawn(configs, 2, platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin(), game); err != nil {

@@ -118,8 +118,8 @@ func main() {
 	supervisor := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
-			metronome.NewTrack[metronome.UpdateEvent](metronome.FixedStep(60)),
-			metronome.NewTrack[gfx.RenderEvent](vsync),
+			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
+			metronome.NewTrack[gfx.RenderEvent]("render", vsync),
 		}},
 		gogpu.PluginName: &gogpu.Config{
 			MainWindow: platform.WindowEntry{Title: "Menu", Size: platform.Size{Width: 1280, Height: 720}},
