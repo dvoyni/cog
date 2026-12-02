@@ -1,14 +1,7 @@
 package kernel
 
-import "reflect"
-
-// ResourceTypes answers the type of every resource initialized so far in the
-// kernel being configured, in the order initialized, for the external tests
-// that read what a composition of plugins installs.
-func (c *Configurator) ResourceTypes() []reflect.Type {
-	types := make([]reflect.Type, len(c.kernel.resources))
-	for t, r := range c.kernel.resources {
-		types[r.index] = t
-	}
-	return types
-}
+// Describe answers the description of the kernel being configured, as
+// recorded so far, its tasks holding their names and plugins alone and its
+// events their types alone, for the external tests that read what a
+// composition of plugins registers without starting it.
+func (c *Configurator) Describe() Description { return c.kernel.description }

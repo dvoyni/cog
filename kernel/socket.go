@@ -79,8 +79,9 @@ func (s *socket[T]) declaredBy() PluginName { return s.plugin }
 
 // resolve takes the bindings of T, each wrapped by the wraps of T in plugin
 // order, panicking on two bindings of an exclusive socket, none of one that
-// is not optional, or a wrap answering nil.
-func (s *socket[T]) resolve(bindings, wraps []socketBinding) {
+// is not optional, or a wrap answering nil. It answers the plugins binding and
+// wrapping it.
+func (s *socket[T]) resolve(bindings, wraps []socketBinding) (binders, wrappers []PluginName) {
 	t := reflect.TypeFor[T]()
 	entries := []SocketEntry[T]{}
 	for _, binding := range bindings {
@@ -103,6 +104,7 @@ func (s *socket[T]) resolve(bindings, wraps []socketBinding) {
 		if wrap.socket != t {
 			continue
 		}
+		wrappers = append(wrappers, wrap.plugin)
 		wrapValue := wrap.value.(func(T) T)
 		for index := range entries {
 			entry := &entries[index]
@@ -115,9 +117,11 @@ func (s *socket[T]) resolve(bindings, wraps []socketBinding) {
 	values := make([]T, len(entries))
 	for index, entry := range entries {
 		values[index] = entry.Value
+		binders = append(binders, entry.Plugin)
 	}
 	s.values = values
 	s.entries = entries
+	return binders, wrappers
 }
 
 // resolvableSocket is a socket of any T, as the kernel holds it until its
@@ -128,8 +132,8 @@ type resolvableSocket interface {
 	// resolve takes the socket's own from bindings, every binding in plugin
 	// order, each wrapped by its own of wraps, every wrap in plugin order,
 	// panicking if they break its exclusive or optional or a wrap answers
-	// nil.
-	resolve(bindings, wraps []socketBinding)
+	// nil. It answers the plugins binding and wrapping it.
+	resolve(bindings, wraps []socketBinding) (binders, wrappers []PluginName)
 }
 
 // socketBinding is one value a plugin binds to the socket of a type, or one

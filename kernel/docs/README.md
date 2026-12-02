@@ -14,6 +14,7 @@ behind each choice, see [design.md](design.md).
 - [The main thread](#the-main-thread)
 - [Several kernels](#several-kernels)
 - [Waiting from outside](#waiting-from-outside)
+- [Describing a kernel](#describing-a-kernel)
 - [Errors and logging](#errors-and-logging)
 - [Rules](#rules)
 
@@ -656,6 +657,24 @@ Only outside code waits. A task or handler blocking on a `Signal` can
 deadlock its kernel, and the main thread blocking on one can deadlock a
 pinned job the work depends on.
 
+## Describing a kernel
+
+`k.Describe()` answers what a kernel is composed of: its plugins, resources,
+sockets, tasks with the locks they hold, and events with their handlers in
+the order they run. Its `String` writes it as text, for a test or a debug
+print:
+
+```go
+fmt.Print(s.GetKernel(gameID).Describe())
+```
+
+It is fixed from the first `Start` on, and reading it takes no lock. Types are
+named by `kernel.TypeName`, `render.Frame`, and tasks and handlers by their
+function, `input.processEvents`, or a closure's compiler name,
+`ui.(*Plugin[...]).Init.func3`: one more reason to write a task's body as a
+named function. It does not tell which tasks a handler schedules, which is
+code. Its slices are the kernel's own; do not change them.
+
 ## Errors and logging
 
 There is one `LogHandler` per supervisor:
@@ -727,6 +746,7 @@ paths except for the `Once` forms with constant keys.
   surfaces at spawn. Runtime failures go to `LogErr`.
 - **Alloc-free after spawn.** Publishing, scheduling and running jobs
   allocate nothing. Keep events small, since they are copied into and out of
-  each handler. Spawn, destroy, plugin lifecycle and logging are exempt.
+  each handler. Spawn, destroy, plugin lifecycle, `Describe` and logging
+  are exempt.
 - **Jobs always complete.** There is no failed job; a panicking body finishes
   with the zero result.
