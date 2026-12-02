@@ -192,6 +192,24 @@ func TestDefaultFontSetIsJetBrainsMonoMeasuredAtItsSize(t *testing.T) {
 	expectMetrics(t, "the default set at 10", got, builtInFontUnits, 10)
 }
 
+func TestFindingWhereClustersStartAllocatesNothingButItsSlice(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector allocates on its own")
+	}
+	h := canvastest.NewHarness(t)
+	var allocations float64
+	h.Spawn(nil, nil, &fontLibraryUser{read: func(fonts canvas.FontLibrary, frame int) {
+		starts := make([]int, 0, 16)
+		allocations = testing.AllocsPerRun(10, func() {
+			starts = fonts.AppendClusterStarts("é a password", starts[:0])
+		})
+	}})
+	h.Step()
+	if allocations != 0 {
+		t.Errorf("finding where the clusters start in a slice with room for them allocates %v times, want none", allocations)
+	}
+}
+
 func TestLineHeightIsAscentDescentAndLineGap(t *testing.T) {
 	h := canvastest.NewHarness(t)
 	var set canvas.FontSet

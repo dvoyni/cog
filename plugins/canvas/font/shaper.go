@@ -303,10 +303,7 @@ func (s *Shaper) LayOut(input Input) Layout {
 		s.runeObjects[object.Rune] = index
 	}
 	s.segmenter.Init(s.breakRunes)
-	s.graphemeStarts = s.graphemeStarts[:0]
-	for iterator := s.segmenter.GraphemeIterator(); iterator.Next(); {
-		s.graphemeStarts = append(s.graphemeStarts, iterator.Grapheme().Offset)
-	}
+	s.graphemeStarts = s.appendGraphemeStarts(s.graphemeStarts[:0])
 	// One more position than clusters: where the runes end.
 	s.layout.ClusterPositions = make([]m.Vec2, len(s.graphemeStarts)+1)
 	s.layout.Clusters = make([]Cluster, len(s.graphemeStarts)+1)
@@ -343,6 +340,16 @@ func (s *Shaper) LayOut(input Input) Layout {
 	s.layout = Layout{}
 	s.input = Input{}
 	return layout
+}
+
+// AppendClusterStarts appends to starts the index among runes of the first rune
+// of each of their grapheme clusters, the first first, and answers it: the
+// Clusters a Layout of runes holding no Object has, but for their end, found
+// without laying the runes out, so no font is asked of them. It allocates
+// nothing but to grow starts, once the shaper's scratch is as long as the runes.
+func (s *Shaper) AppendClusterStarts(runes []rune, starts []int) []int {
+	s.segmenter.Init(runes)
+	return s.appendGraphemeStarts(starts)
 }
 
 // Rasterize answers glyph id of glyphFont filled anti-aliased, at its
@@ -410,6 +417,15 @@ func (s *Shaper) Rasterize(glyphFont *Loaded, id GlyphID, em, padding int) Cover
 // the fonts of a set no longer used can go; a run laid out after makes its
 // faces anew.
 func (s *Shaper) ClearFaces() { *s = Shaper{} }
+
+// appendGraphemeStarts appends to starts the index of the first rune of each
+// grapheme cluster of the runes the segmenter was given, and answers it.
+func (s *Shaper) appendGraphemeStarts(starts []int) []int {
+	for iterator := s.segmenter.GraphemeIterator(); iterator.Next(); {
+		starts = append(starts, iterator.Grapheme().Offset)
+	}
+	return starts
+}
 
 // findFace answers the shaper's face of textFont, made at its variations
 // the first time.

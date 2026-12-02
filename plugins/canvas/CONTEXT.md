@@ -157,7 +157,7 @@ One shape a font draws, packed into the glyph atlas the first time it is drawn: 
 _Avoid_: Character, rune, letter (a glyph can draw several characters, and a character can take several glyphs)
 
 **Grapheme cluster**:
-What a reader takes as one character of a text: a letter with its accents, an emoji, an icon. A text layout counts its text in them, and a caret stands before one, or at the text's end.
+What a reader takes as one character of a text: a letter with its accents, an emoji, an icon. A text layout counts its text in them, and a caret stands before one, or at the text's end; the font library finds where they start without laying the text out.
 _Avoid_: Character, rune, letter, glyph
 
 **Word**:

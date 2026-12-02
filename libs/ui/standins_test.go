@@ -198,7 +198,8 @@ func (fieldVisual) ReplaceText(params fieldParams, text string, isMultiline bool
 	return params
 }
 
-func (fieldVisual) FindNextCharacter(_ measurer, params fieldParams, offset int) int {
+func (fieldVisual) FindNextCharacter(measuring measurer, params fieldParams, offset int) int {
+	measuring.count(params.name, "FindNextCharacter")
 	for next := offset + 1; next < len(params.text); next++ {
 		if isCharacterStart(params.text, next) {
 			return next
@@ -207,7 +208,8 @@ func (fieldVisual) FindNextCharacter(_ measurer, params fieldParams, offset int)
 	return len(params.text)
 }
 
-func (fieldVisual) FindPreviousCharacter(_ measurer, params fieldParams, offset int) int {
+func (fieldVisual) FindPreviousCharacter(measuring measurer, params fieldParams, offset int) int {
+	measuring.count(params.name, "FindPreviousCharacter")
 	for previous := min(offset, len(params.text)) - 1; previous > 0; previous-- {
 		if isCharacterStart(params.text, previous) {
 			return previous

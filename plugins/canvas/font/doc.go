@@ -32,5 +32,6 @@
 //	}
 //
 // The runes of an Input are of its Language, or each of its own, given in
-// RuneLanguages.
+// RuneLanguages. AppendClusterStarts finds where a layout's grapheme clusters
+// would start without laying the runes out, asking no font of them.
 package font

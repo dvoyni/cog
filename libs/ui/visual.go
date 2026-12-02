@@ -91,7 +91,10 @@ type TextFieldVisual[M, D, T, P any] interface {
 	FindPreviousCharacter(measurer M, params P, offset int) int
 	// AppendCharacterStarts appends to starts where each character of the text of params starts,
 	// the first first, and answers it. The text alone decides it, whatever else is in params: it
-	// is asked once of a text Element.Mask hides that stays as it is.
+	// is asked once of a text Element.Mask hides that stays as it is, and a masked field steps
+	// through its characters by it, never asking FindNextCharacter or FindPreviousCharacter, so a
+	// visual that answers it without going through the text as it would show it, as ui's does,
+	// tells nothing of a hidden text, such as a character no font draws, to whatever it reports to.
 	AppendCharacterStarts(measurer M, params P, starts []int) []int
 	// FindNextWordStart answers where the first word after offset starts in the text of params,
 	// and FindNextWordEnd where the first that ends after it does, the text's length where none

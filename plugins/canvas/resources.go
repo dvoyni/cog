@@ -83,6 +83,15 @@ type FontLibrary interface {
 	// hold is laid out as the default set, reported once for it as
 	// ReportKindFontSetNotHeld.
 	Layout(text Text) TextLayout
+	// AppendClusterStarts appends to starts the byte of text each of its
+	// grapheme clusters starts at, the first first, and answers it: what
+	// ClusterStart answers of each cluster of the Layout of a run whose
+	// String is text, but without laying it out, so no font is asked of it
+	// and none of its characters is reported, such as a password field's
+	// hidden characters. A text's clusters follow from its characters alone. It
+	// allocates nothing but to grow starts, once canvas has found the
+	// clusters of a text as long.
+	AppendClusterStarts(text string, starts []int) []int
 	// Preload makes the distance fields of the glyphs of text, or a bitmap
 	// font's coverage, shaped on one line in set's fonts for the current
 	// language, ahead of

@@ -21,6 +21,8 @@ type player struct {
 	// timePassed is what every update takes.
 	timePassed   time.Duration
 	interactions []interaction
+	// measuring is what input is applied with.
+	measuring measurer
 }
 
 // newPlayer answers a player whose pointer is in the main window.
@@ -104,7 +106,7 @@ func (p *player) update(trees ...placedTree) []interaction {
 // interactions, which the next update overwrites.
 func (p *player) updateAll(trees ...placedTree) []interaction {
 	input := ui.Input[windowID]{Events: p.events, LockedWindows: p.lockedWindows, TimePassed: p.timePassed}
-	p.interactions = p.state.ApplyInput(trees, input, measurer{}, p.interactions[:0])
+	p.interactions = p.state.ApplyInput(trees, input, p.measuring, p.interactions[:0])
 	p.events = p.events[:0]
 	return p.interactions
 }

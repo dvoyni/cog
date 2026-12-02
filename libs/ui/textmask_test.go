@@ -121,6 +121,22 @@ func TestThePointerSelectsInAMaskedField(t *testing.T) {
 	}
 }
 
+// The visual is asked where a masked text's characters start, and never to step through them,
+// which it would do as through a text that shows: canvas's lays it out, and logs what no font draws.
+func TestAMaskedFieldStepsThroughItsCharactersByWhereTheyStart(t *testing.T) {
+	typist := newMaskedTypist(t, "pé"+"e"+accent, '•')
+	counts := map[sizeCall]int{}
+	typist.measuring = measurer{callCounts: counts}
+	typist.tapKeys(keyLeft, keyLeft, keyRight, keyBackspace)
+	typist.expectStep("edit 1 pe" + accent)
+	if edit, ok := typist.findEdit(1); !ok || edit.CaretOffset != 1 {
+		t.Errorf("the field shows %+v (edited: %v), want its caret behind p", edit, ok)
+	}
+	if steps := counts[sizeCall{"", "FindNextCharacter"}] + counts[sizeCall{"", "FindPreviousCharacter"}]; steps != 0 {
+		t.Errorf("the visual was asked to step through the characters %d times, want never", steps)
+	}
+}
+
 // The game's text has a character where a byte of the caret's was.
 func TestTheCaretOfAMaskedFieldInsideACharacterStandsBeforeIt(t *testing.T) {
 	typist := newMaskedTypist(t, "ab", '•')

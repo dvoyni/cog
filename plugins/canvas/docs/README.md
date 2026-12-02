@@ -1305,7 +1305,8 @@ with `font.Load` and lays runes out with a `font.Shaper`, one per job, since
 it is not safe for concurrent use: `LayOut` answers a `font.Layout` of
 lines, cluster positions, a `font.Cluster` for each, and glyphs, each naming
 the `font.Loaded` drawing it and the rune it leads back to, and `Rasterize` a
-glyph's coverage. An icon
+glyph's coverage, and `AppendClusterStarts` where a layout's grapheme
+clusters would start, laying nothing out. An icon
 crosses as a `font.Object`, a rune laid out as a box of its width.
 `Input.RuneLanguages` gives runes languages of their own.
 
@@ -1437,6 +1438,24 @@ func selectWord(library kernel.Read[canvas.FontLibrary], field canvas.Text, poin
 		to++
 	}
 	return field.String[layout.ClusterStart(from):layout.ClusterStart(to)], layout.SelectionRects(from, to, rects[:0])
+}
+```
+
+A text whose characters must not be reported, such as a password a field
+hides, is not laid out: `FontLibrary.AppendClusterStarts(text, starts)`
+appends where its grapheme clusters start, the bytes `ClusterStart` answers
+of a run of `String` text, asking no font, and allocates nothing once the
+slice has room:
+
+```go
+// eraseLastCharacter answers password without its last character as a reader
+// takes it, an accent with its letter, and starts, which it reuses.
+func eraseLastCharacter(library kernel.Read[canvas.FontLibrary], password string, starts []int) (string, []int) {
+	starts = library.Get().AppendClusterStarts(password, starts[:0])
+	if len(starts) == 0 {
+		return password, starts
+	}
+	return password[:starts[len(starts)-1]], starts
 }
 ```
 

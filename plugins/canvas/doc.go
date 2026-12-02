@@ -299,6 +299,12 @@
 //	caret := layout.ClusterAt(point)
 //	selection = layout.SelectionRects(min(anchor, caret), max(anchor, caret), selection[:0])
 //
+// FontLibrary.AppendClusterStarts finds where a text's clusters start, as
+// ClusterStart has them, without laying it out, so none of its characters is
+// reported, such as a password field's hidden text:
+//
+//	starts = libraryHandle.Get().AppendClusterStarts(password, starts[:0])
+//
 // A tool asks for an inspection of the next frame through its Assets
 // parameter, and reads it in a task off InspectedEvent: each camera the frame
 // was seen through, its batches and their entries, and what it culled; the

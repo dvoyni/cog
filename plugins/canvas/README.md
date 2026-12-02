@@ -89,7 +89,9 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
 - **`TextLayout`**, which `FontLibrary.Layout` answers, measures a run, and
   alone serves a text field: its grapheme clusters, the place a press at a
   point puts the caret and the cluster the point is inside, its words and the
-  rectangles of a selection.
+  rectangles of a selection. `FontLibrary.AppendClusterStarts` finds where a
+  text's grapheme clusters start without laying it out, reporting none of its
+  characters, such as a password field's hidden text.
 - **`font.Shaper`**, in the `font` subpackage, lays runes out in a loaded
   `font.Set`, icons among them as objects, a rune in a language of its own where given, and rasterizes its glyphs'
   coverage, for a plugin laying out text of its own; one a job, since it is

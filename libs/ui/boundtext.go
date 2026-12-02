@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/dvoyni/cog/libs/m"
+import (
+	"sort"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // fieldText is what a text field shows its text with, its params bound, whatever their type.
 type fieldText[M, D, T any] interface {
@@ -76,10 +80,18 @@ func (bound *boundText[M, D, T, P]) setMask(mask *textMask) {
 }
 
 func (bound *boundText[M, D, T, P]) findNextCharacter(measurer M, text string, offset int) int {
+	if bound.mask != nil {
+		starts := bound.findMask(measurer, text).characterStarts
+		return starts[min(sort.SearchInts(starts, offset+1), len(starts)-1)]
+	}
 	return bound.fieldVisual.FindNextCharacter(measurer, bound.replaceText(&bound.params, text), offset)
 }
 
 func (bound *boundText[M, D, T, P]) findPreviousCharacter(measurer M, text string, offset int) int {
+	if bound.mask != nil {
+		starts := bound.findMask(measurer, text).characterStarts
+		return starts[max(sort.SearchInts(starts, offset)-1, 0)]
+	}
 	return bound.fieldVisual.FindPreviousCharacter(measurer, bound.replaceText(&bound.params, text), offset)
 }
 

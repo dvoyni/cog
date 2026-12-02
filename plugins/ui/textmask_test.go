@@ -67,6 +67,22 @@ func TestAMaskedFieldOfASizeBelowZeroIsEdited(t *testing.T) {
 	h.stepAndExpect("cabé", "edit")
 }
 
+// No font of canvas's default set draws the ideograph, which canvas logs of a text it lays out: the
+// harness fails on a report no test expects.
+func TestNoCharacterOfAMaskedTextIsLogged(t *testing.T) {
+	h := newFieldHarness(t, nil, ui.TextParams{Text: "a今"}, func(field element) element { return field.Mask('*').MaxLength(4) })
+	h.Click(fieldID)
+	h.Step()
+	h.tap(input.KeyLeft)
+	h.tap(input.KeyBackspace)
+	h.tap(input.KeyRight)
+	h.Type(fieldID, "字b́c")
+	h.stepAndExpect("今字b́c", "edit", "edit", "edit", "edit", "edit")
+	if drawn := expectTexts(t, h.Harness, 1)[0]; drawn.String != "****" {
+		t.Errorf("drew %+v", drawn)
+	}
+}
+
 // A character is one as the player sees it, however many runes it is of.
 func TestWhatIsTypedIsLimited(t *testing.T) {
 	h := newFieldHarness(t, nil, ui.TextParams{Text: "1"}, func(field element) element {

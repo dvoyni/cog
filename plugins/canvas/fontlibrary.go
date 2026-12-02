@@ -106,6 +106,15 @@ func (l *fontLibrary) Layout(text Text) TextLayout {
 	return layout
 }
 
+// AppendClusterStarts appends to starts the byte of text each of its grapheme
+// clusters starts at, as Layout's ClusterStart does of a run of String text,
+// with a shaper of the pool, laying nothing out.
+func (l *fontLibrary) AppendClusterStarts(text string, starts []int) []int {
+	pooled := pooledShaper{pool: &l.shapers}
+	defer pooled.release()
+	return pooled.acquire().appendClusterStarts(text, starts)
+}
+
 // Preload makes the distance fields of the glyphs of text, or a bitmap
 // font's coverage, shaped on one line in set's fonts for the current
 // language, which a run of any size draws, so the first draw of a run of it makes none. A set canvas does not

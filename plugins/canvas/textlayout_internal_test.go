@@ -25,6 +25,41 @@ func TestARunsClustersAreItsGraphemesEachStartingAtItsByteOfTheText(t *testing.T
 	expectOfEachCluster(t, "the empty run starts at", empty, empty.ClusterStart, 0)
 }
 
+func TestAClustersStartsFoundWithoutLayingTheTextOutAreItsLayouts(t *testing.T) {
+	// Accents, a carriage return and newline, a byte that is no UTF-8, a
+	// family joined by zero-width joiners, two flags, a Hangul syllable of its
+	// jamo, a Devanagari conjunct, an icon's character and a line separator.
+	texts := []string{
+		"", "é x́\r\n\xffb", "👨‍👩‍👧!", "🇫🇷🇩🇪", "한x", "क्षि", "a￼́b c",
+	}
+	library, _, _ := makeLibraryOverFiles(t, &Config{}, fstest.MapFS{})
+
+	var starts []int
+	for _, text := range texts {
+		layout := library.Layout(Text{String: text, Size: 10})
+		// What was in the slice is kept.
+		starts = library.AppendClusterStarts(text, append(starts[:0], -1))
+		if starts[0] != -1 {
+			t.Errorf("finding the clusters of %+q wrote over the slice's first start, %v", text, starts)
+		}
+		expectOfEachCluster(t, fmt.Sprintf("the clusters of %+q found, then its end, start at", text), layout, layout.ClusterStart, append(starts[1:], len(text))...)
+	}
+}
+
+func TestFindingWhereAClusterStartsReportsNoCharacter(t *testing.T) {
+	// No font of the default set draws the ideograph, which a layout reports.
+	library, _, logged := makeLibraryOverFiles(t, &Config{}, fstest.MapFS{})
+
+	starts := library.AppendClusterStarts("a今", nil)
+
+	if !slices.Equal(starts, []int{0, 1}) {
+		t.Errorf("the clusters start at %v, want 0 and 1", starts)
+	}
+	if count := logged.count(); count != 0 {
+		t.Errorf("finding the clusters logged %d errors, want none", count)
+	}
+}
+
 func TestTheClustersOfSpansAreOfTheirTextsEndToEndAnIconTheObjectCharacter(t *testing.T) {
 	// The icon is U+FFFC, three bytes, whatever its span's Text holds.
 	library, writer, _ := makeLibraryOverFiles(t, &Config{}, makeIconPictures(t))

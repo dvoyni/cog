@@ -5,8 +5,16 @@ Metronome paces the work a kernel does over time: it publishes the beats of the 
 ## Language
 
 **Track**:
-A declared, independently paced source of beats, each published as one event type the application chooses.
+A declared, independently paced source of beats, each published as one event type the application chooses, and named by the application so that people, tests and agents can refer to it.
 _Avoid_: Loop, timer, ticker, clock
+
+**Paused track**:
+A track that publishes no beats until it is resumed or stepped once. The time it spends paused does not exist for it, so it owes nothing when it resumes.
+_Avoid_: Frozen, stopped, halted
+
+**Step once**:
+To publish a paused track's next beat at once, as if one step of its time had passed. Several are asked for as a number of times.
+_Avoid_: Advance, tick, step (which is the span a fixed-step track's beats stand for)
 
 **Beat**:
 One publication of a track's event, stamped with the track's timing.

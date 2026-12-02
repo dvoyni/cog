@@ -119,6 +119,24 @@ func (s *textShaper) layOut(input layoutInput, icons map[string]registeredIcon) 
 	return layout
 }
 
+// appendClusterStarts appends to starts the byte of text each of its grapheme
+// clusters starts at, as a layout of a run of String text answers ClusterStart,
+// without laying it out.
+func (s *textShaper) appendClusterStarts(text string, starts []int) []int {
+	s.runes = s.runes[:0]
+	s.runeByteStarts = s.runeByteStarts[:0]
+	for offset, character := range text {
+		s.runes = append(s.runes, character)
+		s.runeByteStarts = append(s.runeByteStarts, offset)
+	}
+	first := len(starts)
+	starts = s.shaper.AppendClusterStarts(s.runes, starts)
+	for index := first; index < len(starts); index++ {
+		starts[index] = s.runeByteStarts[starts[index]]
+	}
+	return starts
+}
+
 // appendRune appends character to the run's runes, of the span at
 // spanIndex, which names language, empty for none, starting at the byte
 // byteStart of the run's text.
