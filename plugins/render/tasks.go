@@ -61,11 +61,13 @@ func deliverCapture(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, 
 }
 
 // publishInspection handles inspectionDeliveryEvent: it publishes
-// InspectedEvent inside it, schedules dropInspectionTask after the nested
-// publication's out dependency, and returns that job.
-func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent, dropInspectionTask *kernel.Task[metronome.Beat, kernel.NoResult]) (inspectionDeliveryEvent, kernel.JobHandle) {
+// InspectedEvent inside it, schedules answerInspectionCallsTask beside the
+// nested publication's jobs, and dropInspectionTask after both, and returns
+// that job.
+func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent, answerInspectionCallsTask *kernel.Task[metronome.Beat, kernel.NoResult], dropInspectionTask *kernel.Task[metronome.Beat, kernel.NoResult]) (inspectionDeliveryEvent, kernel.JobHandle) {
 	_, out := ex.Publish(in, InspectedEvent{Beat: event.beat})
-	return event, ex.Schedule(dropInspectionTask, event.beat, out).Handle()
+	answered := ex.Schedule(answerInspectionCallsTask, event.beat, in).Handle()
+	return event, ex.Schedule(dropInspectionTask, event.beat, out, answered).Handle()
 }
 
 // publishPassTimings handles passTimingsDeliveryEvent: it publishes
@@ -157,6 +159,23 @@ func findReadback(k *kernel.Kernel, event gfx.BufferMappedEvent, state kernel.Re
 	if readback, ok := state.Get().staging.resolveMap(event.Buffer, status); ok {
 		state.Get().deliverReadback(k, readback, status, device.Get())
 	}
+	return kernel.NoResult{}
+}
+
+// armInspectionCall keeps slot's call of render_inspection, unless it has
+// given up, and asks for the next frame's inspection, the call waiting for
+// the inspection of the frame that request is served by.
+func armInspectionCall(k *kernel.Kernel, slot inspectionSlot, calls kernel.Write[*pendingInspectionCalls], state kernel.Read[*frameState]) kernel.NoResult {
+	if _, waiting := slot.Request(); waiting {
+		calls.Get().add(slot, state.Get().inspector.request())
+	}
+	return kernel.NoResult{}
+}
+
+// answerInspectionCalls answers, with the inspection of the frame of beat,
+// each call of render_inspection waiting for it.
+func answerInspectionCalls(k *kernel.Kernel, beat metronome.Beat, calls kernel.Write[*pendingInspectionCalls], state kernel.Read[*frameState]) kernel.NoResult {
+	calls.Get().answer(state.Get().inspector, beat)
 	return kernel.NoResult{}
 }
 

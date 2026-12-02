@@ -3,8 +3,8 @@
 `github.com/dvoyni/cog/plugins/render` is the immediate-mode rendering API
 between [gfx](../gfx) and the plugins that draw: drawbridge, 2D, a debug
 renderer, an immediate-mode UI. It depends on nothing but
-[kernel](../../kernel), [metronome](../metronome), [platform](../platform) and
-gfx. Its users never reach gfx. It knows nothing of cameras, lights, culling
+[kernel](../../kernel), [metronome](../metronome), [platform](../platform),
+gfx and mcp's [capability](../mcp/capability) contract. Its users never reach gfx. It knows nothing of cameras, lights, culling
 or the ECS, and ships no materials.
 
 ## Features
@@ -58,12 +58,17 @@ or the ECS, and ships no materials.
   **`ComputePass`**es.
 - **`Report`** is a mistake render finds at run time, logged once and carried
   past. Its `ReportKind` names it for tests.
+- **`InspectionRequest`** is `render_inspection`'s, the read-only capability
+  through which an agent reads the next frame's inspection as text, inline or
+  written to a `.txt` file it names, answered as
+  `capability.InspectionResponse`.
 
 ## Kernel surface
 
 - **Resources it installs:** `Handlers` (`RecordFrame`, `EndFrame`,
   `ReloadAssets`, `DeliverCapture`, `DeliverReadback`), to order handlers
-  around; a private frame state and a private asset table.
+  around; a private frame state, a private asset table and a private resource
+  of `render_inspection`'s calls waiting.
 - **Resources it reads from other plugins:** `gfx.Device`, for read through
   `Frame` and `Inventory` and for write through `Surface`; `platform.FS`, for
   read through `Inventory`.
@@ -72,10 +77,15 @@ or the ECS, and ships no materials.
   `ReadbackEvent`, `InspectedEvent` and `PassTimingsEvent`, each inside its
   handler of a gfx event.
 - **Events it subscribes to:** `gfx.DrawEvent`, `gfx.RenderEvent`,
-  `gfx.DeviceRecoveredEvent`, `gfx.CapturedEvent` and `gfx.BufferMappedEvent`.
+  `gfx.DeviceRecoveredEvent`, `gfx.CapturedEvent` and `gfx.BufferMappedEvent`;
+  and its own private events, among them the one each `render_inspection`
+  call publishes to arm, kept in no `Handlers` field, as no plugin orders
+  around them.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets under
-  the prefix `cog.render`, at the lowest priority.
+  the prefix `cog.render`, at the lowest priority; and mcp's
+  `capability.Socket`, with `render_inspection`, by `BindSocketIfDeclared`, so
+  a kernel that lists no mcp runs without it.
 
 render is listed after gfx and platform, and a plugin that draws is listed
 after render.

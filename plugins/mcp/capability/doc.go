@@ -15,6 +15,9 @@
 // listing mcp is what turns every capability on, and a game that lists none
 // runs as before.
 //
+// InspectionResponse is the answer the inspection capabilities share: a
+// frame's beat with its text inline or the path of the file it was written to.
+//
 // The package imports neither the protocol's library nor its schema library,
 // so binding a capability costs a provider no protocol: the broker, in
 // plugins/mcp, alone renders capabilities as tools. A provider tests its own

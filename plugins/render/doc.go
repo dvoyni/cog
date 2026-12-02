@@ -41,4 +41,9 @@
 // A mistake render finds at run time is a Report, logged once and carried
 // past; its kind names it, so a test built on render/rendertest fails on a
 // report it did not expect.
+//
+// An agent reads the next frame's inspection as text through
+// render_inspection, a read-only capability render binds to mcp's socket when
+// a plugin declares it, taking an InspectionRequest and answering a
+// capability.InspectionResponse.
 package render

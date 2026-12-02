@@ -27,3 +27,7 @@ func (f Frame) AcquireMippedTexture(descriptor TextureDescriptor) Texture {
 	f.state.Get().mips.request(texture)
 	return texture
 }
+
+// InspectionCallEvent is the private event arming a call of
+// render_inspection, for render's tests to see each call armed.
+type InspectionCallEvent = inspectionCallEvent

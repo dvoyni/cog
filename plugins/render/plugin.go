@@ -6,6 +6,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -51,13 +52,16 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 
 // Init installs the frame state, with Config's counts or their defaults where
 // they are zero, and the asset table, each with the kernel's logger for
-// reports; binds render's built-in assets as a read mount under the prefix
+// reports, and the private resource of render_inspection's calls waiting;
+// binds render's built-in assets as a read mount under the prefix
 // cog.render, at the lowest priority, so any other mount holding one of
 // their names overrides it; subscribes to gfx.DrawEvent, gfx.RenderEvent,
 // gfx.DeviceRecoveredEvent, gfx.CapturedEvent and gfx.BufferMappedEvent,
 // the Subs kept in the Handlers
-// resource; and subscribes to its own private events delivering readbacks,
-// inspections and pass timings. A
+// resource; subscribes to its own private events delivering readbacks,
+// inspections and pass timings, and arming render_inspection's calls; and
+// binds render_inspection, a read-only capability.Func, with
+// BindSocketIfDeclared, so a kernel that lists no mcp runs without it. A
 // config of another type than *Config is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -68,6 +72,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		reporter:            resourceReporter,
 	})
 	configurator.InitResource(&assetTable{reporter: resourceReporter})
+	configurator.InitResource(&pendingInspectionCalls{})
 	configurator.BindSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
 	beginFrameTask := configurator.RegisterTask3(beginFrame)
 	writeLoadsTask := configurator.RegisterTask4(writeLoads)
@@ -79,6 +84,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	findReadbackTask := configurator.RegisterTask2(findReadback)
 	releaseReadbackTask := configurator.RegisterTask2(releaseReadback)
 	dropInspectionTask := configurator.RegisterTask1(dropInspection)
+	armInspectionCallTask := configurator.RegisterTask2(armInspectionCall)
+	answerInspectionCallsTask := configurator.RegisterTask2(answerInspectionCalls)
 	dropPassTimingsTask := configurator.RegisterTask1(dropPassTimings)
 	configurator.InitResource(Handlers{
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DrawEvent) (gfx.DrawEvent, kernel.JobHandle) {
@@ -99,11 +106,15 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return publishReadback(ex, in, event, releaseReadbackTask)
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent) (inspectionDeliveryEvent, kernel.JobHandle) {
-		return publishInspection(ex, in, event, dropInspectionTask)
+		return publishInspection(ex, in, event, answerInspectionCallsTask, dropInspectionTask)
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionCallEvent) (inspectionCallEvent, kernel.JobHandle) {
+		return event, ex.Schedule(armInspectionCallTask, event.slot, in).Handle()
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event passTimingsDeliveryEvent) (passTimingsDeliveryEvent, kernel.JobHandle) {
 		return publishPassTimings(ex, in, event, dropPassTimingsTask)
 	})
+	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil
 }
 

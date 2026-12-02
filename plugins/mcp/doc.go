@@ -16,7 +16,8 @@
 // the SDK's localhost protection on and the Origin check the protocol requires.
 // One server serves each kernel that lists mcp, at the address its Config
 // names. It alone imports the protocol's SDK and its schema library; a
-// provider imports package capability, which imports neither.
+// provider imports package capability, which imports neither, and whose
+// InspectionResponse every inspection capability answers.
 //
 // See docs/design.md.
 package mcp

@@ -93,6 +93,13 @@ type inspectionDeliveryEvent struct {
 	beat metronome.Beat
 }
 
+// inspectionCallEvent arms a call of render_inspection, published by its
+// body, for render's handler to schedule the task keeping the call's slot
+// and asking for the next frame's inspection.
+type inspectionCallEvent struct {
+	slot inspectionSlot
+}
+
 // passTimingsDeliveryEvent carries the pass timings of the frame of beat,
 // once read back, from the job that read them to render's handler, which
 // publishes them as PassTimingsEvent in its own batch, to free them after.

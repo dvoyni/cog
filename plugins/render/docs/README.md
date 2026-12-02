@@ -1488,6 +1488,14 @@ pipelines and bind groups it made, the hitches of first draws; its reports;
 and its pass timings when it was timed. Every other frame pays one check a
 call and allocates nothing, so a tool may stay attached.
 
+A game that lists mcp offers an agent `render_inspection`, which asks for the
+next frame's inspection and answers `Inspection.String`, its text, with the
+frame's `tick` and `interpolatedTick`: inline, or written to an absolute
+`.txt` path the agent names. A call while another waits shares its frame, and
+one that no frame serves within 2 s answers that the game may be minimised,
+paused or not rendering. It never steps or changes the game, and pass timings
+are left as the game set them.
+
 ## Pass timings
 
 `Frame.SetPassTimings(true)` times every pass and compute pass from the next
