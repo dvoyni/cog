@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
 // PluginName is metronome's plugin name.
@@ -53,9 +54,11 @@ func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init takes the clock and the tracks from config, a *Config or nil, installs
 // the clock as the Clock resource, builds each track's state, and installs the
-// PauseControl resource over the tracks. A config of another type, or two
-// tracks of one name or of one event type, is a composition error, and panics
-// naming the tracks.
+// PauseControl resource over the tracks. It binds metronome_time, a
+// capability.Func acting on the same pause state, with BindSocketIfDeclared,
+// so a kernel that lists no mcp runs without it. A config of another type, or
+// two tracks of one name or of one event type, is a composition error, and
+// panics naming the tracks.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	metronomeConfig := kernel.PluginConfigOrDefault[Config](config)
 	p.clock = metronomeConfig.Clock
@@ -88,6 +91,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	}
 	p.pauseState = &pauseState{clock: p.clock, tracks: p.tracks, mutex: &p.mutex, settleChanged: &p.settleChanged}
 	configurator.InitResource[PauseControl](pauseControl{state: p.pauseState})
+	configurator.BindSocketIfDeclared(capability.Func(timeName, timeDescription, p.pauseState.answerTime))
 	return nil
 }
 

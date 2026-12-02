@@ -72,6 +72,11 @@
 // what falls due in that span deadline by deadline, as ManualClock.Advance
 // walks a clock, and stay paused.
 //
+// An agent pauses, resumes and steps once tracks by name through
+// metronome_time, a capability metronome binds to mcp's socket when a plugin
+// declares it, answering a TimeResponse: each track's kind, step, pause and
+// last tick. A step once waits until its beats have settled.
+//
 // metronome reads time only through its Clock. The default, a WallClock,
 // reads monotonic time with the epoch at Start; Config.Clock gives another. A
 // ManualClock moves only when told: Advance walks every track deadline by

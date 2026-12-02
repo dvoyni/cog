@@ -8,18 +8,18 @@ update track, a client adds a render track carrying gfx's `RenderEvent`, and
 gfx's draw chain hangs off it. Nothing in `main` drives frames (see the
 kernel's *The main thread and pacing*); metronome is what keeps the beat.
 
-Status: built, but for what the
+Status: built, with what the
 [mcp map](https://github.com/dvoyni/cog/issues/1082) added: track names,
-pausing, resuming and *step once* are built, and the *Agent tool* is
-designed, not yet built. The
+pausing, resuming, *step once* and the *Agent tool*. The
 decisions come from the
 [metronome map](https://github.com/dvoyni/cog/issues/609) and that one; each
 section links the ticket that holds its detail.
 
 ## Constraints
 
-- **Render-agnostic.** metronome imports the kernel and nothing else of cog.
-  gfx, platform and the ECS hang off its events; it never imports them.
+- **Render-agnostic.** metronome imports the kernel and, for its agent
+  tool, mcp's `capability` contract, and nothing else of cog. gfx, platform
+  and the ECS hang off its events; it never imports them.
 - **Alloc-free per beat.** Once started, publishing a beat, waiting for the
   next one and tracking what is in flight allocate nothing: timers and
   signals are made once per track and reused. Pausing, resuming and
@@ -392,27 +392,38 @@ type Stopwatch interface {
   ```go
   type TimeRequest struct {
   	Action string   // pause | resume | stepOnce | status
-  	Tracks []string // for pause, resume and stepOnce
-  	Times  int      // for stepOnce: default 1, max 600
+  	Tracks []string // for pause, resume and stepOnce; status ignores it
+  	Times  int      // for stepOnce: zero is 1, max 600
   }
   type TimeResponse struct {
-  	Tracks []TrackStatus // every track: name, fixed-step or variable, step or interval, paused, last tick
-  	Beats  int           // beats the first named track published in this call
+  	Tracks []TrackEntry // every track, in Config.Tracks' order
+  	Beats  int          // beats the first named track published in this call
+  }
+  type TrackEntry struct {
+  	Name        string
+  	Kind        string  // fixedStep | variable
+  	Step        float64 // a fixed-step track's step, in seconds
+  	MinInterval float64 // a variable track's MinInterval, in seconds
+  	Paused      bool
+  	Tick        uint64 // the track's last tick
   }
   ```
 
-  A variable track's interval is its `MinInterval`.
+  A variable track's interval is its `MinInterval`. Times cross as seconds,
+  which an agent reads as it reads sfx's playheads, not as a
+  `time.Duration`'s nanoseconds.
 
 - **Every call answers the state,** `status` included, which is how an
   agent learns the tracks' names.
 - **Pausing a paused track or resuming a running one** changes nothing and
   is no error.
-- **`Unavailable`** answers an unknown name, an empty `tracks` for an action
-  that needs one, a variable track first in a step, or more than 600 times,
-  naming the tracks there are where it helps. It checks these before it
+- **`Unavailable`** answers an unknown action, an unknown name, an empty
+  `tracks` for an action that needs one, a variable track first in a step,
+  or `times` outside 1 to 600, naming the tracks there are where it helps. It checks these before it
   calls the pause state, which panics on them as `PauseControl` does.
 - **A step that outlives the broker's timeout** keeps publishing what it was
-  asked; the next `status` shows where it got to.
+  asked, and the call answers the broker's `Unavailable` naming why it gave
+  up; the next `status` shows where it got to.
 - v1's `step` is `stepOnce`; its `hold` and `release` are gone (see
   [Pause and step once](#pause-and-step-once)).
 
@@ -426,7 +437,9 @@ type Stopwatch interface {
   `MaxInFlight` (with handlers that hold their out dependency open),
   `MinInterval`, `MaxDelta`, `Alpha` and `InterpolatedTick`, and that
   nothing publishes after `Stop`. Pausing, resuming and stepping once are
-  tested the same way, through `PauseControl` on a `ManualClock`.
+  tested the same way, through `PauseControl` on a `ManualClock`, and
+  `metronome_time` through `capability.Caller`, a test's plugin declaring
+  mcp's socket in the broker's place.
 - **No tests of internals,** such as the deadline arithmetic or the signal
   ring: they are reached through the seam.
 - **`WallClock`** gets a few thin tests against real time with loose

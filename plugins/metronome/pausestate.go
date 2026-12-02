@@ -6,6 +6,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
 // maxStepOnceTimes is the most times one call steps tracks once.
@@ -37,7 +40,9 @@ type pauseState struct {
 // track is changed. A track resumed leaves the walk under the same hold of
 // the mutex, so a track walking is always paused.
 func (s *pauseState) setPaused(names []string, paused bool) {
-	s.checkNames(names)
+	if err := s.checkNames(names); err != nil {
+		panic("metronome: " + err.Error())
+	}
 	now := s.clock.Now()
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -62,15 +67,10 @@ func (s *pauseState) setPaused(names []string, paused bool) {
 // to the new end. Misuse panics before any track is changed, as
 // PauseControl.StepOnce says.
 func (s *pauseState) stepOnce(times int, names []string) {
-	if times < 1 || times > maxStepOnceTimes {
-		panic(fmt.Sprintf("metronome: stepping once %d times, not 1 to %d", times, maxStepOnceTimes))
+	if err := s.checkStepOnce(times, names); err != nil {
+		panic("metronome: " + err.Error())
 	}
-	s.checkNames(names)
-	first := s.findTrack(names[0])
-	if first.settings.Step == 0 {
-		panic(fmt.Sprintf("metronome: stepping once first the variable track %q; the first track named counts the steps, and must be fixed-step", first.name))
-	}
-	span := time.Duration(times) * first.settings.Step
+	span := time.Duration(times) * s.findTrack(names[0]).settings.Step
 	now := s.clock.Now()
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -93,6 +93,69 @@ func (s *pauseState) stepOnce(times int, names []string) {
 // last beats finished, or with ctx's error if ctx ends first.
 func (s *pauseState) waitSteppedOnce(ctx context.Context) error {
 	return waitUntil(ctx, s.mutex, s.settleChanged, func() bool { return s.walkEnd == 0 })
+}
+
+// answerTime is metronome_time's body. It pauses, resumes or steps once the
+// tracks request names, a step waiting until every step once asked has
+// settled, and answers every track as the call left it, with the beats the
+// first track named published meanwhile; status changes nothing. Misuse
+// answers Unavailable before any track is changed: an action of none of
+// these, or what PauseControl panics on, for the same reason. A step
+// outliving ctx goes on publishing, and the call answers ctx's cause.
+func (s *pauseState) answerTime(ctx context.Context, _ *kernel.Kernel, request TimeRequest) (TimeResponse, error) {
+	var err error
+	var act func()
+	switch request.Action {
+	case "status":
+		return s.makeTimeResponse(nil, 0), nil
+	case "pause", "resume":
+		paused := request.Action == "pause"
+		err = s.checkNames(request.Tracks)
+		act = func() { s.setPaused(request.Tracks, paused) }
+	case "stepOnce":
+		times := request.Times
+		if times == 0 {
+			times = 1
+		}
+		err = s.checkStepOnce(times, request.Tracks)
+		act = func() { s.stepOnce(times, request.Tracks) }
+	default:
+		err = fmt.Errorf("%q is no action: use pause, resume, stepOnce or status", request.Action)
+	}
+	if err != nil {
+		return TimeResponse{}, capability.Unavailable{Reason: err.Error()}
+	}
+	first := s.findTrack(request.Tracks[0])
+	s.mutex.Lock()
+	tickBefore := first.tick
+	s.mutex.Unlock()
+	act()
+	if request.Action == "stepOnce" && s.waitSteppedOnce(ctx) != nil {
+		return TimeResponse{}, context.Cause(ctx)
+	}
+	return s.makeTimeResponse(first, tickBefore), nil
+}
+
+// makeTimeResponse answers every track as it stands, and the beats first
+// published since its tick was tickBefore; none for a nil first. It copies
+// what it reads, under the mutex the ticks are guarded by.
+func (s *pauseState) makeTimeResponse(first *track, tickBefore uint64) TimeResponse {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	response := TimeResponse{Tracks: make([]TrackEntry, len(s.tracks))}
+	for i, t := range s.tracks {
+		paused, _ := t.pause.load()
+		entry := TrackEntry{Name: t.name, Kind: "fixedStep", Step: t.settings.Step.Seconds(), Paused: paused, Tick: t.tick}
+		if t.settings.Step == 0 {
+			entry.Kind = "variable"
+			entry.MinInterval = t.settings.MinInterval.Seconds()
+		}
+		response.Tracks[i] = entry
+	}
+	if first != nil {
+		response.Beats = int(first.tick - tickBefore)
+	}
+	return response
 }
 
 // walkOn moves the walk on once every track walking has settled where it
@@ -151,24 +214,53 @@ func (s *pauseState) walkOn() {
 	s.walked = next
 }
 
-// checkNames panics unless names name at least one track, and each a track.
-func (s *pauseState) checkNames(names []string) {
+// checkNames answers why names cannot be paused or resumed, naming the
+// tracks there are: no name, or a name of no track; nil when each names a
+// track.
+func (s *pauseState) checkNames(names []string) error {
 	if len(names) == 0 {
-		panic(fmt.Sprintf("metronome: no track named; the tracks are %s", s.listNames()))
+		return fmt.Errorf("no track named; the tracks are %s", s.listNames())
 	}
 	for _, name := range names {
-		s.findTrack(name)
+		if s.trackNamed(name) == nil {
+			return fmt.Errorf("no track named %q; the tracks are %s", name, s.listNames())
+		}
 	}
+	return nil
+}
+
+// checkStepOnce answers why the tracks names cannot be stepped once times
+// times: times outside 1 to 600, a mistake checkNames answers, or a variable
+// track first; nil when they can.
+func (s *pauseState) checkStepOnce(times int, names []string) error {
+	if times < 1 || times > maxStepOnceTimes {
+		return fmt.Errorf("stepping once %d times, not 1 to %d", times, maxStepOnceTimes)
+	}
+	if err := s.checkNames(names); err != nil {
+		return err
+	}
+	if first := s.findTrack(names[0]); first.settings.Step == 0 {
+		return fmt.Errorf("stepping once first the variable track %q; the first track named counts the steps, and must be fixed-step; the tracks are %s", first.name, s.listNames())
+	}
+	return nil
 }
 
 // findTrack answers the track named name, and panics if there is none.
 func (s *pauseState) findTrack(name string) *track {
+	if t := s.trackNamed(name); t != nil {
+		return t
+	}
+	panic(fmt.Sprintf("metronome: no track named %q; the tracks are %s", name, s.listNames()))
+}
+
+// trackNamed answers the track named name, or nil if there is none.
+func (s *pauseState) trackNamed(name string) *track {
 	for _, t := range s.tracks {
 		if t.name == name {
 			return t
 		}
 	}
-	panic(fmt.Sprintf("metronome: no track named %q; the tracks are %s", name, s.listNames()))
+	return nil
 }
 
 // listNames answers the names of the tracks, quoted and comma-separated, for a

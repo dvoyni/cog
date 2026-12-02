@@ -336,6 +336,23 @@ control.Get().StepOnce(1, "update", "render")
 - **Misuse panics:** besides a name of no track or none, a variable track
   first, or `times` outside 1 to 600.
 
+### From an agent
+
+With [mcp](../../mcp) listed, an agent does the same through
+`metronome_time`: `pause`, `resume` and `stepOnce` the tracks it names, or
+`status`. Every answer lists each track's name, kind, step or least
+interval, whether it is paused and its last tick; a `stepOnce` answers once
+its beats have settled, with the beats the first track named published.
+Misuse answers `Unavailable` naming the tracks there are, not a panic. A
+step that outlives the broker's timeout goes on publishing, and the next
+`status` shows where it got to. A test calls it through
+`capability.Caller`:
+
+```go
+response, err := caller.Call[metronome.TimeResponse](k, metronome.PluginName, "time",
+	metronome.TimeRequest{Action: "stepOnce", Tracks: []string{"update", "render"}, Times: 2})
+```
+
 ## Clocks
 
 metronome reads time only through its `Clock`:
