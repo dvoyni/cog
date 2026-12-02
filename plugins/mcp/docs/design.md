@@ -117,12 +117,15 @@ v1, and why* lists it.
 - **Tool names** are `<plugin>_<name>`, the plugin read from the kernel's
   `Socket.Entries()`, which answers each binding with the plugin that bound it.
   No provider chooses or forges its prefix, and the kernel's unique plugin names
-  keep tools apart across plugins.
+  keep tools apart across plugins, but for names that join alike, such as
+  plugin `a_b`'s `c` and plugin `a`'s `b_c`, which panic at `Start` as two of
+  one name do.
 - **Capabilities are fixed from `Start`** to the kernel's end. One with nothing
   to offer says so inside its answer, empty rather than absent.
 - **A malformed capability panics.** The constructor panics on a name that is
-  not a lowercase identifier, or a request or response that is not a struct,
-  whether or not mcp is listed. The broker panics at `Start` on two capabilities
+  not a lowercase identifier, or a request or response that is not a struct or
+  is a `TextValued` one, which crosses as a string, whether or not mcp is
+  listed. The broker panics at `Start` on two capabilities
   of one name from one plugin, naming both.
 
 ### Two forms of capability

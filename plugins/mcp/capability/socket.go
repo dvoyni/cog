@@ -25,6 +25,35 @@ type Socket struct {
 	call func(k *kernel.Kernel, request any) (any, error)
 }
 
+// makeSocket answers the capability named name, described by description, of
+// requests Req and responses Resp, with options set, answering calls with
+// call, for each constructor to check and make what they share. A name that is
+// not a lowercase identifier, or a Req or Resp that is not a struct crossing as
+// an object, panics naming the capability, as Task says.
+func makeSocket[Req, Resp any](name, description string, options []Option, call func(k *kernel.Kernel, request any) (any, error)) Socket {
+	if !isLowercaseIdentifier(name) {
+		panic(fmt.Sprintf("capability: %q is not named by a lowercase identifier", name))
+	}
+	capability := Socket{
+		name:         name,
+		description:  description,
+		requestType:  reflect.TypeFor[Req](),
+		responseType: reflect.TypeFor[Resp](),
+		call:         call,
+	}
+	textValuedType := reflect.TypeFor[TextValued]()
+	if capability.requestType.Kind() != reflect.Struct || reflect.PointerTo(capability.requestType).Implements(textValuedType) {
+		panic(fmt.Sprintf("capability: %q's request, %s, is not a struct that crosses as an object", name, kernel.TypeName(capability.requestType)))
+	}
+	if capability.responseType.Kind() != reflect.Struct || reflect.PointerTo(capability.responseType).Implements(textValuedType) {
+		panic(fmt.Sprintf("capability: %q's response, %s, is not a struct that crosses as an object", name, kernel.TypeName(capability.responseType)))
+	}
+	for _, option := range options {
+		option(&capability)
+	}
+	return capability
+}
+
 // Task makes a capability that runs as a kernel task: each call runs one job of
 // a task it registers in configurator's kernel, under the locks constructor
 // declares, as kernel.Configurator.RegisterTask's constructor does, and answers
@@ -49,6 +78,13 @@ type Socket struct {
 // A body returning Unavailable says it cannot serve the call now; any other
 // error is a fault. A body that panics is recovered and logged by the kernel,
 // and its call answers ErrUnanswered.
+//
+// name is a lowercase identifier, a lowercase ASCII letter followed by
+// lowercase ASCII letters, digits and underscores, such as "voices", and Req
+// and Resp are structs, since a tool's arguments and answer are objects: a
+// one-value answer is a one-field struct, and a TextValued struct, which
+// crosses as a string, will not do. Anything else is a composition error, and
+// panics naming the capability, whether or not the kernel lists the broker.
 func Task[Req, Resp any](
 	configurator *kernel.Configurator,
 	name, description string,
@@ -81,12 +117,8 @@ func Task[Req, Resp any](
 		}
 		return event, ex.Schedule(task, event.slot, in).Handle()
 	})
-	capability := Socket{
-		name:         name,
-		description:  description,
-		requestType:  reflect.TypeFor[Req](),
-		responseType: reflect.TypeFor[Resp](),
-		call: func(k *kernel.Kernel, request any) (any, error) {
+	return makeSocket[Req, Resp](name, description, options,
+		func(k *kernel.Kernel, request any) (any, error) {
 			if k.ID() != kernelID {
 				panic(fmt.Sprintf("capability: task %q of kernel %v called in kernel %v", name, kernelID, k.ID()))
 			}
@@ -104,12 +136,7 @@ func Task[Req, Resp any](
 				return nil, ErrUnanswered
 			}
 			return callSlot.response, callSlot.err
-		},
-	}
-	for _, option := range options {
-		option(&capability)
-	}
-	return capability
+		})
 }
 
 // Name answers the capability's name, without the prefix of the plugin that
@@ -191,4 +218,15 @@ func (t *slotTable[Req, Resp]) remove(index uint64) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	delete(t.slots, index)
+}
+
+// isLowercaseIdentifier answers whether name is a lowercase identifier, as
+// Task says.
+func isLowercaseIdentifier(name string) bool {
+	for i, c := range name {
+		if !('a' <= c && c <= 'z' || i > 0 && ('0' <= c && c <= '9' || c == '_')) {
+			return false
+		}
+	}
+	return name != ""
 }

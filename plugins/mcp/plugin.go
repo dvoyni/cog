@@ -90,7 +90,14 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 // logs the URL an agent attaches to through LogDebug, "mcp:
 // http://127.0.0.1:7654/mcp", and nothing else. The tools are fixed from here
 // to the kernel's end. An address it cannot listen on fails Start, and so the
-// spawn, naming the address.
+// spawn, naming the address: a second kernel on a taken address fails to
+// spawn. Two capabilities that render one tool name, as two of one name bound
+// by one plugin do, are a composition error, and panic naming both.
+//
+// Over HTTP it refuses with 403 Forbidden a request from a browser page of
+// another origin than the server's, as the protocol requires, and a request
+// that reached 127.0.0.1 naming another host, which guards against DNS
+// rebinding.
 //
 // A call may arrive as soon as Start returns, before the plugins listed after
 // mcp have started: list mcp last for its calls to find every plugin started.
@@ -100,22 +107,32 @@ func (p *Plugin) Start(k *kernel.Kernel) error {
 		// never changes, so no client waits for a change.
 		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
 	})
+	entryByToolName := map[string]kernel.SocketEntry[capability.Socket]{}
 	for _, entry := range p.socket.Entries() {
-		addTool(p.server, k, entry)
+		name := string(entry.Plugin) + "_" + entry.Value.Name()
+		if firstEntry, taken := entryByToolName[name]; taken {
+			panic(fmt.Sprintf("mcp: two capabilities render as tool %s: plugin %q's %q, described %q, and plugin %q's %q, described %q",
+				name, firstEntry.Plugin, firstEntry.Value.Name(), firstEntry.Value.Description(), entry.Plugin, entry.Value.Name(), entry.Value.Description()))
+		}
+		entryByToolName[name] = entry
+		addTool(p.server, k, name, entry.Value)
 	}
 	listener, err := net.Listen("tcp", p.address)
 	if err != nil {
 		return fmt.Errorf("mcp: listening on %s: %w", p.address, err)
 	}
-	handler := http.NewServeMux()
-	handler.Handle(p.path, sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return p.server },
+	streamableHandler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return p.server },
 		&sdk.StreamableHTTPOptions{
 			// Stateless, so the newest protocol revision is served and the
 			// agent's hang-up reaches its call; no session outlives a call.
 			Stateless:                    true,
 			JSONResponse:                 true,
 			PropagateRequestCancellation: true,
-		}))
+		})
+	handler := http.NewServeMux()
+	// The protocol requires the Origin check, which the SDK no longer makes;
+	// the SDK's localhost protection stays on.
+	handler.Handle(p.path, http.NewCrossOriginProtection().Handler(streamableHandler))
 	p.httpServer = &http.Server{Handler: handler}
 	go p.httpServer.Serve(listener)
 	k.Logger().LogDebug("mcp: http://" + listener.Addr().String() + p.path)

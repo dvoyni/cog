@@ -169,3 +169,23 @@ func resultText(t *testing.T, result *sdk.CallToolResult) string {
 	}
 	return text.Text
 }
+
+// expectPanicSaying runs f and fails the test unless it panics with a message
+// holding each of want.
+func expectPanicSaying(t *testing.T, f func(), want ...string) {
+	t.Helper()
+	defer func() {
+		t.Helper()
+		recovered := recover()
+		if recovered == nil {
+			t.Fatalf("no panic, want one saying %q", want)
+		}
+		message := fmt.Sprint(recovered)
+		for _, part := range want {
+			if !strings.Contains(message, part) {
+				t.Errorf("panicked with %q, want it to say %q", message, part)
+			}
+		}
+	}()
+	f()
+}

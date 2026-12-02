@@ -1,7 +1,10 @@
 package mcp_test
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
+	"slices"
 	"sync/atomic"
 
 	"github.com/dvoyni/cog/kernel"
@@ -133,3 +136,74 @@ func (*provider) Start(*kernel.Kernel) error { return nil }
 func (*provider) Stop(*kernel.Kernel) error { return nil }
 
 func (*provider) Destroy() error { return nil }
+
+// heading is a capability.TextValued fake: a direction, crossing as its name.
+type heading int
+
+// headingNames are the names headings cross as, by value.
+var headingNames = []string{"north", "east", "south", "west"}
+
+func (h heading) MarshalText() ([]byte, error) { return []byte(headingNames[h]), nil }
+
+func (h *heading) UnmarshalText(text []byte) error {
+	index := slices.Index(headingNames, string(text))
+	if index < 0 {
+		return fmt.Errorf("no heading is named %q", text)
+	}
+	*h = heading(index)
+	return nil
+}
+
+func (heading) TextValues() ([]string, string) { return headingNames, "" }
+
+// marker is a capability.TextValued fake that is a struct and admits more
+// than its values: "none", or a word of lowercase letters.
+type marker struct {
+	word string
+}
+
+// markerPattern is the regular expression admitting the words a marker holds.
+const markerPattern = "^[a-z]+$"
+
+func (m marker) MarshalText() ([]byte, error) { return []byte(cmp.Or(m.word, "none")), nil }
+
+func (m *marker) UnmarshalText(text []byte) error {
+	m.word = ""
+	if string(text) != "none" {
+		m.word = string(text)
+	}
+	return nil
+}
+
+func (marker) TextValues() ([]string, string) { return []string{"none"}, markerPattern }
+
+// waypoint is an element of steerRequest's list, holding a heading.
+type waypoint struct {
+	Heading heading
+}
+
+// steerRequest asks the "steer" capability to steer to Heading, through
+// Waypoints, leaving Marker.
+type steerRequest struct {
+	Heading   heading
+	Waypoints []waypoint
+	Marker    marker
+}
+
+// steerResponse is the "steer" capability's answer: the heading and marker it
+// was asked for.
+type steerResponse struct {
+	Heading heading
+	Marker  marker
+}
+
+// bindSteer binds "steer", which answers the heading and marker of its
+// request.
+func bindSteer(c *kernel.Configurator) {
+	c.BindSocketIfDeclared(capability.Task(c, "steer", "Steers.",
+		func(*kernel.Access) func(k *kernel.Kernel, request steerRequest) (steerResponse, error) {
+			return func(k *kernel.Kernel, request steerRequest) (steerResponse, error) {
+				return steerResponse{Heading: request.Heading, Marker: request.Marker}, nil
+			}
+		}, capability.ReadOnly()))
+}
