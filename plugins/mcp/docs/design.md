@@ -90,7 +90,7 @@ v1, and why* lists it.
   socket type, `capability.Socket`, its constructors `capability.Task` and
   `capability.Func`, the option `capability.ReadOnly()`, `capability.Unavailable`,
   `capability.TextValued`, the per-call slot a `Func` waits on,
-  `capability.InspectionResponse`, and the helper providers test with. It imports neither library, and Go does not import a
+  `capability.InspectionResponse`, and `capability.Caller`, the helper providers test with. It imports neither library, and Go does not import a
   parent package with its child. This narrows the root `AGENTS.md` rule that a
   socket's interface lives in the declaring plugin's `sockets.go`: here it lives
   in a subpackage, so that the socket costs a provider no protocol.
@@ -169,7 +169,8 @@ capability.Func[Req, Resp](name, description,
   together; one that writes runs alone. The broker adds no serialization.
 - **Failures.** `Unavailable` is "not now", in words the agent acts on; any
   other error is a tool error. A task that panics is recovered by the kernel and
-  leaves its slot unanswered; a `Func` that panics is recovered by the broker and
+  leaves its slot unanswered, its call answering `capability.ErrUnanswered`; a
+  `Func` that panics is recovered by the broker and
   logged. Either is a tool error pointing at the game's log.
 
 ### The server
@@ -284,7 +285,10 @@ answer and refusal, never the broker's internals.
   helper in `plugins/mcp/capability` that finds a capability bound in a kernel by
   its plugin and name and calls it with a request, on the harness the provider
   already has: `rendertest`, `canvastest`, `uitest`, `sfxtest`, and ecs's,
-  input's and metronome's kernels, headless.
+  input's and metronome's kernels, headless. The helper is `capability.Caller`:
+  a plugin of the test's makes it in `Init` with `capability.NewCaller`, which
+  declares mcp's socket in the broker's place, and the test calls
+  `caller.Call[Resp](k, plugin, name, request)`.
 - **Allocation gates.** Each provider's gate also runs with mcp listed and
   nothing called, and still answers zero.
 - **Race tests,** run in WSL: the broker's calls, input's queue, metronome's
