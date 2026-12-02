@@ -602,10 +602,14 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
   ```
 
 - **Paths are v1's,** each rule checked before a frame is spent: `Path` is absolute and ends in `.png`, and a burst's holds exactly one verb of the `%d` family, which its description tells the agent to write as `%04d`, so a listing of the stills sorts. Directories are created, and an existing file is overwritten.
+  - The verb is a `%d` with at most three digits between, a zero flag and a width of two, so an agent's path cannot ask `fmt` for a number millions of characters wide; `%%` is a percent sign. Any other `%`, a second verb, and a burst's path with none are refused, naming what is wrong, as are amounts and intervals out of bounds, a negative one among them.
+  - A single still's path may hold the verb too, filled with 0, so one template serves both.
 - **A burst** is `Amount` stills, `Interval` render beats apart, `Amount` × `Interval` at most 600.
   - `Interval` counts render beats, since a capture rides render's frames and v2 has no single tick.
   - `Interval` counts from the previous still's beat: render asks for still i+1 once still i is delivered, and it is taken no earlier than `Interval` render beats after still i's beat.
   - v1 refused a burst under pause; render does not, since it cannot tell which tracks are a game's simulation, and the agent sees the stills' `interpolatedTick`s equal.
+  - Each still is a call's crossing of its own: the body makes a slot for it, and arms the next still, of the same window as the first, before it writes this one's picture. The task arming a still asks gfx for it at once when the frame after the one recording may be taken; otherwise it holds the still back in render's private pending captures, and the frame before the first it may be taken from asks gfx for it as it begins. Every game, whether it lists mcp or not, pays one uncontended mutex a frame for that check, and allocates nothing.
+  - A later still that cannot be taken, for whatever cause, cuts the burst short, as the deadline does; a picture that cannot be written answers `Unavailable` naming why, as v1's did.
 - **Two sizes:** `PixelWidth` and `PixelHeight` are the picture's, and `WindowWidth` and `WindowHeight` the window's in window points, the units `input_send` clicks in, so one divided by the other turns a point seen in the picture into a point to click.
 - **Each still answers its beat:** its render `tick` and its `interpolatedTick`, the moment it shows. v1's answer had no tick.
 - **When a capture cannot be taken:**

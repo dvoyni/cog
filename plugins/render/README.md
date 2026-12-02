@@ -36,7 +36,8 @@ or the ECS, and ships no materials.
   inspections for agents, and per-pass GPU timings.
 - **An agent's view.** A game that lists [mcp](../mcp) gets
   `render_capture`: a window, the main one or one named by its title,
-  written to a PNG file the agent names, answered with the frame's beat, the
+  written to a PNG file the agent names, or a burst of up to 60 stills some
+  render beats apart, each answered with its frame's beat, with the
   picture's size in pixels and the window's in window points.
 - **Tested without a GPU.** `rendertest` runs render in a real kernel on
   gfx's recording adapter and reads each frame back in render's words, or
@@ -75,8 +76,9 @@ or the ECS, and ships no materials.
 - **Resources it installs:** `Handlers` (`RecordFrame`, `EndFrame`,
   `ReloadAssets`, `DeliverCapture`, `DeliverReadback`), to order handlers
   around; a private frame state, a private asset table, a private resource
-  of `render_inspection`'s calls waiting, and the private calls of
-  `render_capture` pending, each with its call's slot.
+  of `render_inspection`'s calls waiting, and the private stills of
+  `render_capture` pending, each with its slot, which each frame's
+  beginning reads for the stills a burst's interval held back.
 - **Resources it reads from other plugins:** `gfx.Device`, for read through
   `Frame` and `Inventory` and for write through `Surface`; `platform.FS`, for
   read through `Inventory`.

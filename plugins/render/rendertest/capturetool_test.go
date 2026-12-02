@@ -2,6 +2,7 @@ package rendertest_test
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -83,6 +84,13 @@ func (p *captureAgentPlugin) editWindows(h *rendertest.Harness, edit func(manage
 // no answer comes within the harness's timeout.
 func (p *captureAgentPlugin) callCapture(t *testing.T, h *rendertest.Harness, request render.CaptureRequest, step bool) (render.CaptureResponse, error) {
 	t.Helper()
+	return p.callCaptureStepping(t, h, request, func() bool { return step })
+}
+
+// callCaptureStepping calls render_capture as callCapture does, stepping h
+// until the answer comes each time step answers true.
+func (p *captureAgentPlugin) callCaptureStepping(t *testing.T, h *rendertest.Harness, request render.CaptureRequest, step func() bool) (render.CaptureResponse, error) {
+	t.Helper()
 	var response render.CaptureResponse
 	var err error
 	answered := make(chan struct{})
@@ -96,7 +104,7 @@ func (p *captureAgentPlugin) callCapture(t *testing.T, h *rendertest.Harness, re
 			return true
 		default:
 		}
-		if step {
+		if step() {
 			h.Step()
 		}
 		return false
@@ -134,6 +142,23 @@ func requireUnavailable(t *testing.T, err error, said ...string) {
 	}
 }
 
+// requirePNGOfSize fails the test unless the file at path is a PNG of size.
+func requirePNGOfSize(t *testing.T, path string, size platform.Size) {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture, err := png.Decode(file)
+	file.Close()
+	if err != nil {
+		t.Fatalf("%s is no PNG: %v", path, err)
+	}
+	if picture.Bounds() != image.Rect(0, 0, size.Width, size.Height) {
+		t.Errorf("%s is %v, want %dx%d", path, picture.Bounds(), size.Width, size.Height)
+	}
+}
+
 // captureSocketPlugin declares mcp's socket in the broker's place and keeps
 // it, so a test reads what render bound to it.
 type captureSocketPlugin struct {
@@ -156,7 +181,8 @@ func (*captureSocketPlugin) Stop(*kernel.Kernel) error { return nil }
 func (*captureSocketPlugin) Destroy() error { return nil }
 
 // render offers capture, read-only, whose description tells the agent how
-// to pair a still with an inspection or a snapshot of the same moment.
+// to pair a still with an inspection or a snapshot of the same moment, and
+// how to take a burst.
 func TestRenderOffersCaptureReadOnlyStatingHowItPairs(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	mcp := &captureSocketPlugin{}
@@ -174,7 +200,7 @@ func TestRenderOffersCaptureReadOnlyStatingHowItPairs(t *testing.T) {
 	if !offered.ReadOnly() {
 		t.Error("capture is not read-only")
 	}
-	for _, said := range []string{"when their `interpolatedTick`s match", "the units `input_send` clicks in", "writes only the file you name"} {
+	for _, said := range []string{"when their `interpolatedTick`s match", "the units `input_send` clicks in", "writes only the files you name", "put `%04d` in the path", "answers the stills it wrote"} {
 		if !strings.Contains(offered.Description(), said) {
 			t.Errorf("capture's description never says %q", said)
 		}
@@ -232,18 +258,7 @@ func TestRenderCaptureWritesAStillAndAnswersItsBeat(t *testing.T) {
 				if !reflect.DeepEqual(response, want) {
 					t.Errorf("render_capture answered %+v, want %+v", response, want)
 				}
-				file, err := os.Open(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				picture, err := png.Decode(file)
-				file.Close()
-				if err != nil {
-					t.Fatalf("the still is no PNG: %v", err)
-				}
-				if picture.Bounds() != image.Rect(0, 0, size.Width, size.Height) {
-					t.Errorf("the still is %v, want %dx%d", picture.Bounds(), size.Width, size.Height)
-				}
+				requirePNGOfSize(t, path, size)
 			}
 		})
 	}
@@ -385,4 +400,157 @@ func TestACaptureNoFrameServesAnswersUnavailableAtItsDeadline(t *testing.T) {
 	if waited := time.Since(called); waited < 2*time.Second {
 		t.Errorf("render_capture gave up after %v, before its deadline", waited)
 	}
+}
+
+// A burst writes each still named by its index, its numbering verb filled
+// with it, each taken an interval after the previous one's beat at the
+// earliest and answered with its beat; a single still's verb is filled with
+// 0, and %% is a percent sign.
+func TestABurstWritesEachStillNamedByItsIndexAndAnsweredWithItsBeat(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		path      string
+		amount    int
+		interval  int
+		wantNames []string
+	}{
+		{"a burst", "frame-%04d.png", 3, 4, []string{"frame-0000.png", "frame-0001.png", "frame-0002.png"}},
+		{"one still with a numbering verb", "still-%d.png", 0, 0, []string{"still-0.png"}},
+		{"a burst with a percent sign", "100%%-%03d.png", 2, 0, []string{"100%-000.png", "100%-001.png"}},
+		{"one still with a percent sign", "100%%.png", 0, 0, []string{"100%.png"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := rendertest.NewHarness(t)
+			frames := newCapturePlugin()
+			agent := &captureAgentPlugin{}
+			h.Spawn(nil, frames, agent)
+			size := platform.Size{Width: 64, Height: 48}
+			h.OpenWindow(size)
+			h.Step()
+			directory := t.TempDir()
+
+			response, err := agent.callCapture(t, h, render.CaptureRequest{Path: filepath.Join(directory, test.path), Amount: test.amount, Interval: test.interval}, true)
+
+			if err != nil {
+				t.Fatalf("render_capture answered %v", err)
+			}
+			for range test.wantNames {
+				frames.waitForDelivery(h)
+			}
+			captured := frames.readCaptured()
+			if len(response.Stills) != len(test.wantNames) || len(captured) != len(test.wantNames) {
+				t.Fatalf("render_capture answered %d stills of %d captures, want %d", len(response.Stills), len(captured), len(test.wantNames))
+			}
+			for index, still := range response.Stills {
+				want := render.Still{Index: index, Path: filepath.Join(directory, test.wantNames[index]), Tick: captured[index].Beat.Tick, InterpolatedTick: captured[index].Beat.InterpolatedTick}
+				if still != want {
+					t.Errorf("still %d is %+v, want %+v", index, still, want)
+				}
+				if interval := uint64(max(test.interval, 1)); index > 0 && still.Tick < response.Stills[index-1].Tick+interval {
+					t.Errorf("still %d is of tick %d, less than %d after still %d's %d", index, still.Tick, interval, index-1, response.Stills[index-1].Tick)
+				}
+				requirePNGOfSize(t, want.Path, size)
+			}
+			if response.PixelWidth != size.Width || response.PixelHeight != size.Height || response.WindowWidth != float32(size.Width) || response.WindowHeight != float32(size.Height) {
+				t.Errorf("render_capture answered sizes %+v, want %dx%d of both", response, size.Width, size.Height)
+			}
+		})
+	}
+}
+
+// A burst's path with no numbering verb, a path with two or with a % that
+// starts none, and an amount or interval out of bounds are refused before a
+// frame is spent, writing nothing.
+func TestABurstOutOfBoundsIsRefusedBeforeAFrameIsSpent(t *testing.T) {
+	h := rendertest.NewHarness(t)
+	agent := &captureAgentPlugin{}
+	h.Spawn(nil, agent)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+	h.Step()
+	directory := t.TempDir()
+	numbered := filepath.Join(directory, "frame-%04d.png")
+
+	for _, test := range []struct {
+		name    string
+		request render.CaptureRequest
+		said    string
+	}{
+		{"a burst with no numbering verb", render.CaptureRequest{Path: filepath.Join(directory, "still.png"), Amount: 2}, "a burst needs a numbering verb in the path"},
+		{"two numbering verbs", render.CaptureRequest{Path: filepath.Join(directory, "%d-%d.png")}, "the path holds 2 numbering verbs"},
+		{"another verb", render.CaptureRequest{Path: filepath.Join(directory, "frame-%s.png"), Amount: 2}, `"%s" in the path is no numbering verb`},
+		{"a numbering verb too wide", render.CaptureRequest{Path: filepath.Join(directory, "frame-%0100d.png"), Amount: 2}, `"%0100" in the path is no numbering verb`},
+		{"a percent sign alone", render.CaptureRequest{Path: filepath.Join(directory, "100%.png")}, `"%." in the path is no numbering verb`},
+		{"over 60 stills", render.CaptureRequest{Path: numbered, Amount: 61}, "amount is 61: ask for 1 to 60 stills"},
+		{"a negative amount", render.CaptureRequest{Path: numbered, Amount: -1}, "amount is -1: ask for 1 to 60 stills"},
+		{"a negative interval", render.CaptureRequest{Path: numbered, Amount: 2, Interval: -1}, "interval is -1"},
+		{"over 600 beats", render.CaptureRequest{Path: numbered, Amount: 60, Interval: 11}, "amount × interval is 660 render ticks: one burst spans 600 at most"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := agent.callCapture(t, h, test.request, false)
+
+			requireUnavailable(t, err, test.said)
+		})
+	}
+	if written, _ := os.ReadDir(directory); len(written) != 0 {
+		t.Errorf("refused requests wrote %d files", len(written))
+	}
+}
+
+// A burst cut short, by its deadline or by a still it cannot take, answers
+// the stills it wrote.
+func TestABurstCutShortAnswersTheStillsItWrote(t *testing.T) {
+	t.Run("by its deadline", func(t *testing.T) {
+		h := rendertest.NewHarness(t)
+		frames := newCapturePlugin()
+		agent := &captureAgentPlugin{}
+		h.Spawn(nil, frames, agent)
+		h.OpenWindow(platform.Size{Width: 64, Height: 48})
+		h.Step()
+		path := filepath.Join(t.TempDir(), "frame-%04d.png")
+		called := time.Now()
+
+		// No frame is rendered after the first still's, so the second,
+		// ten beats later, is never taken.
+		response, err := agent.callCaptureStepping(t, h, render.CaptureRequest{Path: path, Amount: 2, Interval: 10}, func() bool {
+			return len(frames.readCaptured()) == 0
+		})
+
+		if err != nil {
+			t.Fatalf("render_capture answered %v", err)
+		}
+		if len(response.Stills) != 1 || response.Stills[0].Path != fmt.Sprintf(path, 0) {
+			t.Errorf("render_capture answered %+v, want the first still alone", response.Stills)
+		}
+		// The deadline is 2 s and the burst's 20 beats at 1/60 s each.
+		if waited := time.Since(called); waited < 2*time.Second+20*time.Second/60 {
+			t.Errorf("render_capture cut the burst short after %v, before its deadline", waited)
+		}
+	})
+	t.Run("by a window hidden", func(t *testing.T) {
+		h := rendertest.NewHarness(t)
+		frames := newCapturePlugin()
+		agent := &captureAgentPlugin{}
+		h.Spawn(nil, frames, agent)
+		window := h.OpenWindow(platform.Size{Width: 64, Height: 48})
+		h.Step()
+		path := filepath.Join(t.TempDir(), "frame-%04d.png")
+		hidden := false
+
+		// The window is hidden once the first still is taken, ten beats
+		// before the second may be.
+		response, err := agent.callCaptureStepping(t, h, render.CaptureRequest{Path: path, Amount: 3, Interval: 10}, func() bool {
+			if !hidden && len(frames.readCaptured()) > 0 {
+				agent.editWindows(h, func(manager *platform.WindowManager) { manager.SetHidden(window, true) })
+				hidden = true
+			}
+			return true
+		})
+
+		if err != nil {
+			t.Fatalf("render_capture answered %v", err)
+		}
+		if len(response.Stills) != 1 || response.Stills[0].Path != fmt.Sprintf(path, 0) {
+			t.Errorf("render_capture answered %+v, want the first still alone", response.Stills)
+		}
+	})
 }
