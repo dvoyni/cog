@@ -4,6 +4,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -191,6 +192,32 @@ func TestDrawTellsTheClipOfWhatSticksOutAndDrawsNothingCutToNothing(t *testing.T
 	expectPicturesDrawn(t, notes, "cut")
 	if clip, _ := notes[0].element.Clip.Get(); clip != (m.Rect{X: 100, Width: 20, Height: 20}) {
 		t.Errorf("the clip is %+v, want the box that holds it, in units", clip)
+	}
+}
+
+func TestAnElementOutOfSightIsNotDrawnNotEvenPastItsBoxAndInspectSaysSo(t *testing.T) {
+	tree := newTree()
+	tree.Add(0, tree.Overlay(
+		declareNamed(tree, "partly in sight").Left(15),
+		declareNamed(tree, "touching").Left(20),
+		declareNamed(tree, "out of sight").Left(21),
+		tree.Overlay(declareNamed(tree, "cut to nothing")).Top(30),
+	).Width(20).Height(20))
+	tree.LayOut(screen, measurer{})
+	inspected := tree.Inspect(nil).Elements
+
+	notes := draw(tree)
+
+	// What a visual draws past its box is drawn only where its visual is asked to draw, so one
+	// out of sight draws nothing even where its art would reach into its clip.
+	expectPicturesDrawn(t, notes, "partly in sight", "touching")
+	for index, want := range []bool{false, false, false, true, true, true} {
+		if inspected[index].IsOutOfSight != want {
+			t.Errorf("element %d is out of sight %v, want %v:\n%s", index, inspected[index].IsOutOfSight, want, inspected[index])
+		}
+	}
+	if text := inspected[3].String(); !strings.Contains(text, ", out of sight") {
+		t.Errorf("the element out of sight is written as %q, which does not say so", text)
 	}
 }
 

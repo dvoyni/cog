@@ -172,6 +172,26 @@ func TestALabelsTextAndAnImagesPictureAreScrolledAndCutToTheArea(t *testing.T) {
 	}
 }
 
+// Scrolled by two rows, the first lies above the area and the last two below it, while the second
+// and the eighth only touch its edges.
+func TestRowsScrolledOutOfSightRecordNothingAndAreInspectedAsOutOfSight(t *testing.T) {
+	h := newHarness(t, makeDeclaringPlugin(func(tree tree) {
+		tree.Add(0, declareScrollList(tree))
+		tree.ScrollTo(scrollListID, m.Vec2{Y: 40})
+	}))
+
+	h.Step()
+
+	written := lastInspection(t, h)
+	for row := range gameID(10) {
+		element := requireInspected(t, written, firstScrollRowID+row)
+		isOutOfSight := row == 0 || row >= 8
+		if element.IsOutOfSight != isOutOfSight || (len(findEntries(written, element)) == 0) != isOutOfSight {
+			t.Errorf("row %d is out of sight %v with entries %v, want out of sight %v:\n%s", row, element.IsOutOfSight, element.Entries, isOutOfSight, element)
+		}
+	}
+}
+
 func TestAScrollAreaWithNoIDIsReportedOnceForItsTree(t *testing.T) {
 	h := newHarness(t, makeDeclaringPlugin(func(tree tree) {
 		tree.Add(0, tree.Vertical(declarePanel(tree, red, 20, 200)).ScrollY().Height(100))

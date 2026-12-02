@@ -31,6 +31,9 @@ type InspectedElement[I comparable, T any] struct {
 	Box        m.Rect
 	ContentBox m.Rect
 	Clip       m.Maybe[m.Rect]
+	// IsOutOfSight is whether it is not drawn for where it lies: cut to nothing, or with its
+	// box wholly outside its clip, as a row scrolled away is.
+	IsOutOfSight bool
 	// Layer is the layer it is on, and DrawOrder where it comes among all those the
 	// last LayOut reached in the order they are drawn, counted from 0.
 	Layer     int32
@@ -93,6 +96,9 @@ func (element InspectedElement[I, T]) String() string {
 		if clip, ok := element.Clip.Get(); ok {
 			fmt.Fprintf(&text, ", cut to %s", describeRect(clip))
 		}
+		if element.IsOutOfSight {
+			text.WriteString(", out of sight")
+		}
 		fmt.Fprintf(&text, ", layer %d, drawn %d", element.Layer, element.DrawOrder)
 		if element.VisualStates != 0 {
 			fmt.Fprintf(&text, ", %s", element.VisualStates.describe())
@@ -138,6 +144,7 @@ func (element *InspectedElement[I, T]) fillLaidOut[M, D any](declared *declaredE
 	if clip, ok := declared.clip.Get(); ok {
 		element.Clip = m.Some(tree.scaleToUnits(clip))
 	}
+	element.IsOutOfSight = declared.isOutOfSight()
 	element.Layer = declared.layer
 	element.DrawOrder = drawOrder
 	element.VisualStates = declared.visualStates

@@ -92,6 +92,10 @@ _Avoid_: Scroll view, viewport
 A scroll area's content box as it lies in the area, through which its content shows. It is the room of everything in the area.
 _Avoid_: Viewport, window
 
+**Out of sight**:
+Of an element: showing nothing for where it lies, cut to nothing or with its box wholly outside what cuts it, as a row scrolled away. It is not drawn, not even what its visual would draw past its box.
+_Avoid_: Culled, offscreen, hidden
+
 **Scroll position**:
 How far a scroll area has moved its content along each axis it scrolls.
 _Avoid_: Offset, scroll offset

@@ -71,7 +71,7 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   declared into another set of elements.
 - **Inspected as it was drawn.** Any frame can be written down whole: each element as it
   was declared, the sizes layout found, where it is in its window and which canvas entries
-  it drew, with canvas's and render's accounts of the same frame.
+  it drew, or that it was out of sight, with canvas's and render's accounts of the same frame.
 - **Tested in a real kernel,** with a screen in a function, through `uitest`.
 - **Zero allocations** for a steady screen, whatever the player does on it but type, which the
   tests assert.

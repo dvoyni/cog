@@ -79,7 +79,8 @@
 // puts an element, with what is inside it, a number of layers from its root's,
 // and within a layer what is later in the tree lies on top. An element cuts its
 // children to its rectangle, but only one that sticks out is cut, so what draws
-// past its own rectangle shows while the rectangle fits; IgnoreClip frees an
+// past its own rectangle shows while the rectangle fits, and one wholly cut away,
+// as a row scrolled out of sight, is not drawn at all; IgnoreClip frees an
 // element of what is around it. Layer, Clip and DrawOrder of a Tree answer what
 // LayOut found of these.
 //

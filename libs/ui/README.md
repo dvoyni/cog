@@ -48,7 +48,8 @@ It depends on nothing but the standard library and [libs/m](../m).
   screen.
 - **Layers and clips.** `Layer` counts from the root's layer, later in the tree
   is on top, and an element is clipped only where it sticks out, unless
-  `IgnoreClip` frees it.
+  `IgnoreClip` frees it. One wholly cut away, as a row scrolled out of sight,
+  is not drawn.
 - **Whole pixels.** Positions and sizes are whole framebuffer pixels at any
   scale, with a switch to turn that off.
 - **Rectangles by your IDs.** Layout gives each element its rectangle, layer,

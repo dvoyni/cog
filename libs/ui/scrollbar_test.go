@@ -261,12 +261,13 @@ func TestAScrollbarSizesNothing(t *testing.T) {
 	expectPosition(t, tree, listID, m.Vec2{}, m.Vec2{Y: 100})
 }
 
-// What is in an area lies under its bars, given to it before them or after, and the area cuts them.
+// What is in an area lies under its bars, given to it before them or after, and the area cuts them:
+// the track reaches past the area, and what is inside it and the thumb back into it.
 func TestAScrollbarIsDrawnOverTheContentAndCutToTheArea(t *testing.T) {
 	tree := newTree()
 	area := tree.Vertical(declareNamed(tree, "before").Width(50).Height(20)).ID(listID).ScrollY().Height(100).Width(50).ScrollbarY(
-		declareNamed(tree, "track").Width(60).Children(declareNamed(tree, "inside the track").Width(5).Height(5)),
-		declareNamed(tree, "thumb").Children(declareNamed(tree, "inside the thumb").Width(5).Height(5)),
+		declareNamed(tree, "track").Width(60).Children(declareNamed(tree, "inside the track").Width(15).Height(5)),
+		declareNamed(tree, "thumb").Children(declareNamed(tree, "inside the thumb").Width(15).Height(5)),
 	)
 	area.Children(declareNamed(tree, "after").Width(50).Height(200))
 	tree.Add(0, area, declareNamed(tree, "a later root").Width(5).Height(5))

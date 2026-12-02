@@ -32,7 +32,8 @@ type Visual[M, D, T, P any] interface {
 	// answered for the element, its layer and clip already in force. It is called every
 	// time the tree is drawn, so what params point to is read then. It paints by
 	// element's Material, and text by its TextMaterial, so that those set around the
-	// element hold.
+	// element hold. It is not called for an element out of sight, whose box lies wholly
+	// outside its clip, so what it draws past the box shows only while some of the box can.
 	Draw(drawing D, element DrawnElement[M, T], params P)
 }
 

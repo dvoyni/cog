@@ -514,6 +514,14 @@ func (declared *declaredElement[I, M, D, T]) showsAnything() bool {
 	return declared.visual != nil || declared.textField != nil
 }
 
+// isOutOfSight is whether declared, as the last LayOut placed it, shows nothing for where it
+// lies: cut to nothing, or with its box wholly outside its clip. A box only touching the clip
+// is not, as one of no size inside it is not.
+func (declared *declaredElement[I, M, D, T]) isOutOfSight() bool {
+	clip, ok := declared.clip.Get()
+	return ok && (clip.Width <= 0 || clip.Height <= 0 || !declared.box().Intersects(clip))
+}
+
 // isDisabled is whether the states declared is in switch it off.
 func (declared *declaredElement[I, M, D, T]) isDisabled() bool {
 	return declared.visualStates&VisualStateFlagDisabled != 0

@@ -424,7 +424,9 @@ func declareHealth(tree ui.Tree[GameID], share float32) ui.Element[GameID] {
 
 The command list is narrowed to the element: what is drawn takes the element's layer and
 clip, in the order of the calls, whatever layer and order an entry gives. An entry's own
-clip cuts it further. A visual asks the `Measurer` it is given, and its
+clip cuts it further. An element out of sight, its box wholly outside its clip as a row
+scrolled away, is not drawn at all, so what its visual draws past its box shows only while
+some of the box can. A visual asks the `Measurer` it is given, and its
 `DrawnElement`'s as it draws, for an image's size, slice insets and pivot. libs/ui's
 `Visual` says which methods one may have beside these.
 
@@ -1167,6 +1169,9 @@ func declareLog(tree ui.Tree[GameID], lines []string) {
   padding and all. Its panel stays, and so does a child with `IgnoreLayout`, as a badge at its
   corner. A game's own visual that draws in `ContentBox` gives its entries
   `element.ContentClip.Or(m.Rect{})` as their clip.
+- A row scrolled wholly out of sight is laid out but not drawn, so a long list records only
+  what shows. A glow or a shadow its visual draws past its box goes with it: art that must
+  show while any of it can is an element as large as the art.
 - The wheel and a touchpad scroll the area under the pointer, or, where it is at its end, the
   one around it. Shift turns the wheel sideways, in a window without the focus too where the
   system tells of it there, and so does an area that scrolls sideways where
@@ -1253,7 +1258,7 @@ An `Inspection` holds each task's tree: the camera it is seen through and the wi
 update and the screen it was laid out on, and its elements in one list, a parent before its
 children. An element has what was set on it, its ID, the sizes layout found, and where it
 came to lie, in the screen's units and in its window's points, as the pointer's place is
-given. Its `Entries` names the canvas entries its visual drew, which are in `Canvas`,
+given, and `IsOutOfSight` where that left it undrawn. Its `Entries` names the canvas entries its visual drew, which are in `Canvas`,
 canvas's inspection of the same frame, under that `CommandListIndex`, from `From` up to
 `To`. `Canvas.Render` is render's. The reports ui logged since the request are there too.
 Printed, it is an indented tree:

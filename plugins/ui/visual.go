@@ -13,7 +13,9 @@ import (
 // Draw's command list is narrowed to the element: what is drawn into it takes the
 // element's layer and clip in place of its own layer and order, and lies in the
 // order of the calls. A clip of an entry's own cuts it further, as what is drawn in the
-// content box of an element that scrolls is to be, by DrawnElement's ContentClip.
+// content box of an element that scrolls is to be, by DrawnElement's ContentClip. Draw
+// is not called for an element out of sight, as a row scrolled away, its box wholly
+// outside its clip: a glow it draws past the box goes with it.
 type Visual[P any] = engine.Visual[Measurer, canvas.CommandList, canvas.Material, P]
 
 // DrawnElement is what a Visual's Draw is told of the element it draws. Material is the

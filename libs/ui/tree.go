@@ -402,8 +402,10 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // Draw has the visual of each element the last LayOut reached draw it, in the
 // order DrawOrder numbers them by, with the params StateParams gave for the states
 // the element is in, if any. An element with no visual draws nothing, and neither
-// does one cut to nothing, nor one with content to scroll and no area. A text field draws
-// its visual, if it has one, its selection, its text and its caret.
+// does one with content to scroll and no area, nor one out of sight, cut to nothing or
+// with its box wholly outside its clip, as rows scrolled away are: not even what its
+// visual would draw past its box, which shows only while some of the box can. A text
+// field draws its visual, if it has one, its selection, its text and its caret.
 //
 // measurer is what the visuals measure with as they draw, and the tree does not keep it
 // past the call. place answers what an element is drawn with, on its layer and cut to
@@ -414,14 +416,11 @@ func (tree *Tree[I, M, D, T]) AppendVisualLayers(layers []int32) []int32 {
 // after EndDeclaration too.
 func (tree *Tree[I, M, D, T]) Draw(measurer M, place func(element DrawnElement[M, T]) (D, bool)) {
 	for drawOrder, declared := range tree.drawnElements {
-		if !declared.showsAnything() {
+		if !declared.showsAnything() || declared.isOutOfSight() {
 			continue
 		}
 		clip := declared.clip
 		if cut, ok := clip.Get(); ok {
-			if cut.Width <= 0 || cut.Height <= 0 {
-				continue
-			}
 			clip = m.Some(tree.scaleToUnits(cut))
 		}
 		var contentClip m.Maybe[m.Rect]
