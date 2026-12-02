@@ -613,6 +613,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
   - `CaptureStatusNotAcquired`, a hidden or minimised window, answers `Unavailable` naming that cause.
   - `ErrCaptureUnsupported` and `ErrDeviceLost` answer `Unavailable` naming them.
   - `CaptureStatusFailed` is a tool error pointing at the game's log.
+- **An agent's capture is a capture like a game's:** while it is in flight, the game's `Frame.RequestCapture` of the window answers `ErrCaptureBusy`, and `CapturedEvent` delivers it to every handler, as the doc comments of both say. A game's own capture delivered after gfx has let the agent's request in, gfx freeing a window before its event is published, is told apart by its beat: the agent's is taken from a frame that began after its request, so render answers the call only with a capture whose tick is past that of the frame recorded last when it asked.
 - **The deadline is v1's:** 2 s plus `Amount` × `Interval` beats at a nominal 1/60 s each. A burst cut short, by the deadline or by the kernel stopping, answers the stills already written; one with none answers `Unavailable`.
 
 **`render_inspection`** replaces `gfx_frame` rather than porting it: render's inspection (`Frame.RequestInspection`, `InspectedEvent`, `Frame.ReadInspection`) already answers what v1's tool did, its passes, draws and resource traffic, in the terms v2's games use.

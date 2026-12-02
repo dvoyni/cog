@@ -23,8 +23,10 @@ type Handlers struct {
 	// that job, and returns the nested publication's out dependency.
 	ReloadAssets kernel.Sub[gfx.DeviceRecoveredEvent]
 	// DeliverCapture handles gfx.CapturedEvent: it publishes CapturedEvent
-	// inside it, and returns the nested publication's out dependency, so gfx
-	// frees the capture's picture only after every task joined into it.
+	// inside it, schedules beside it the job answering the call of
+	// render_capture waiting for the capture, if one does, and returns the
+	// two joined, so gfx frees the capture's picture only after that job and
+	// every task joined into the nested publication.
 	DeliverCapture kernel.Sub[gfx.CapturedEvent]
 	// DeliverReadback handles gfx.BufferMappedEvent: it schedules the job
 	// that finds the readback whose staging buffer the event names, which

@@ -53,11 +53,14 @@ func reloadAssets(ex *kernel.Executor, in kernel.JobHandle, event gfx.DeviceReco
 }
 
 // deliverCapture is Handlers.DeliverCapture: it publishes event as render's
-// CapturedEvent, keeping gfx's in it for Frame.ReadCapture, and returns the
-// nested publication's out dependency, after which gfx frees the picture.
-func deliverCapture(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.CapturedEvent) (gfx.CapturedEvent, kernel.JobHandle) {
-	_, out := ex.Publish(in, CapturedEvent{Window: event.Window, Beat: event.Beat, Status: CaptureStatus(event.Status), captured: event})
-	return event, out
+// CapturedEvent, keeping gfx's in it for Frame.ReadCapture, schedules
+// answerCaptureTask beside the nested publication, for the call of
+// render_capture waiting for the capture, and returns the two joined, after
+// which gfx frees the picture.
+func deliverCapture(ex *kernel.Executor, in kernel.JobHandle, event gfx.CapturedEvent, answerCaptureTask *kernel.Task[CapturedEvent, kernel.NoResult]) (gfx.CapturedEvent, kernel.JobHandle) {
+	captured := CapturedEvent{Window: event.Window, Beat: event.Beat, Status: CaptureStatus(event.Status), captured: event}
+	_, out := ex.Publish(in, captured)
+	return event, ex.Join(out, ex.Schedule(answerCaptureTask, captured, in).Handle())
 }
 
 // publishInspection handles inspectionDeliveryEvent: it publishes
@@ -86,6 +89,20 @@ func publishReadback(ex *kernel.Executor, in kernel.JobHandle, event readbackDel
 	return event, ex.Schedule(releaseReadbackTask, event.delivered.Readback, out).Handle()
 }
 
+// armCapture asks gfx for the capture slot's call of render_capture names,
+// as pendingCaptures.arm does.
+func armCapture(k *kernel.Kernel, slot captureSlot, frame Frame, captures kernel.Read[*pendingCaptures], manager kernel.Read[*platform.WindowManager]) kernel.NoResult {
+	captures.Get().arm(slot, frame, manager.Get())
+	return kernel.NoResult{}
+}
+
+// answerCapture answers the call of render_capture waiting for event's
+// capture, if one does, as pendingCaptures.deliver does.
+func answerCapture(k *kernel.Kernel, event CapturedEvent, frame Frame, captures kernel.Read[*pendingCaptures]) kernel.NoResult {
+	captures.Get().deliver(event, frame)
+	return kernel.NoResult{}
+}
+
 // beginFrame keeps event's frame as the one being recorded, for Frame's
 // calls, begins its inspection, of event's beat, when one is requested, and
 // its timing while pass timings are on, and swaps in the textures and
@@ -93,7 +110,7 @@ func publishReadback(ex *kernel.Executor, in kernel.JobHandle, event readbackDel
 // with Mipmaps.
 func beginFrame(k *kernel.Kernel, event gfx.DrawEvent, state kernel.Read[*frameState], table kernel.Read[*assetTable], device kernel.Read[gfx.Device]) kernel.NoResult {
 	frameState := state.Get()
-	frameState.setRecordingFrame(event.Frame)
+	frameState.setRecordingFrame(event.Frame, event.Beat.Tick)
 	frameState.inspector.begin(event.Beat)
 	frameState.passTimer.begin(event.Beat, device.Get(), frameState.reporter)
 	frameState.mips.request(table.Get().swapReloads(device.Get())...)

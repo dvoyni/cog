@@ -52,16 +52,18 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 
 // Init installs the frame state, with Config's counts or their defaults where
 // they are zero, and the asset table, each with the kernel's logger for
-// reports, and the private resource of render_inspection's calls waiting;
-// binds render's built-in assets as a read mount under the prefix
+// reports, the private resource of render_inspection's calls waiting and
+// the calls of render_capture pending; binds render's built-in assets as a
+// read mount under the prefix
 // cog.render, at the lowest priority, so any other mount holding one of
 // their names overrides it; subscribes to gfx.DrawEvent, gfx.RenderEvent,
 // gfx.DeviceRecoveredEvent, gfx.CapturedEvent and gfx.BufferMappedEvent,
 // the Subs kept in the Handlers
 // resource; subscribes to its own private events delivering readbacks,
-// inspections and pass timings, and arming render_inspection's calls; and
-// binds render_inspection, a read-only capability.Func, with
-// BindSocketIfDeclared, so a kernel that lists no mcp runs without it. A
+// inspections and pass timings, and arming render_inspection's and
+// render_capture's calls; and binds render_inspection and render_capture,
+// read-only capability.Funcs, with BindSocketIfDeclared, so a kernel that
+// lists no mcp runs without them. A
 // config of another type than *Config is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -73,6 +75,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	})
 	configurator.InitResource(&assetTable{reporter: resourceReporter})
 	configurator.InitResource(&pendingInspectionCalls{})
+	configurator.InitResource(&pendingCaptures{})
 	configurator.BindSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
 	beginFrameTask := configurator.RegisterTask3(beginFrame)
 	writeLoadsTask := configurator.RegisterTask4(writeLoads)
@@ -87,6 +90,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	armInspectionCallTask := configurator.RegisterTask2(armInspectionCall)
 	answerInspectionCallsTask := configurator.RegisterTask2(answerInspectionCalls)
 	dropPassTimingsTask := configurator.RegisterTask1(dropPassTimings)
+	armCaptureTask := configurator.RegisterTask3(armCapture)
+	answerCaptureTask := configurator.RegisterTask2(answerCapture)
 	configurator.InitResource(Handlers{
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DrawEvent) (gfx.DrawEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, beginFrameTask, writeLoadsTask, generateMipsTask, readTimestampsBackTask, checkClearsTask)
@@ -97,7 +102,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		ReloadAssets: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DeviceRecoveredEvent) (gfx.DeviceRecoveredEvent, kernel.JobHandle) {
 			return reloadAssets(ex, in, event, rewriteAssetsTask)
 		}),
-		DeliverCapture: configurator.Subscribe(deliverCapture),
+		DeliverCapture: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.CapturedEvent) (gfx.CapturedEvent, kernel.JobHandle) {
+			return deliverCapture(ex, in, event, answerCaptureTask)
+		}),
 		DeliverReadback: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.BufferMappedEvent) (gfx.BufferMappedEvent, kernel.JobHandle) {
 			return event, ex.Schedule(findReadbackTask, event, in).Handle()
 		}),
@@ -114,7 +121,11 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event passTimingsDeliveryEvent) (passTimingsDeliveryEvent, kernel.JobHandle) {
 		return publishPassTimings(ex, in, event, dropPassTimingsTask)
 	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event captureArmingEvent) (captureArmingEvent, kernel.JobHandle) {
+		return event, ex.Schedule(armCaptureTask, event.slot, in).Handle()
+	})
 	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
+	configurator.BindSocketIfDeclared(capability.Func(captureName, captureDescription, capture, capability.ReadOnly()))
 	return nil
 }
 

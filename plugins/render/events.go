@@ -44,7 +44,9 @@ type RecoveredEvent struct{}
 // CapturedEvent delivers a capture Frame.RequestCapture asked for, published
 // a frame after the frame it was taken from, once its picture can be read.
 // A handler reads it with Frame.ReadCapture in tasks it joins into the out
-// dependency it returns; after that, the picture is gone.
+// dependency it returns; after that, the picture is gone. A capture an agent
+// asked for through render_capture is delivered by it too, as any other, so
+// a handler that writes each capture of its window writes the agent's.
 type CapturedEvent struct {
 	Window platform.Window
 	// Beat is the captured frame's: Tick and InterpolatedTick are the moment
@@ -113,4 +115,11 @@ type passTimingsDeliveryEvent struct {
 // buffer after.
 type readbackDeliveryEvent struct {
 	delivered ReadbackEvent
+}
+
+// captureArmingEvent carries a call of render_capture, by its slot, from its
+// body to render's handler, which schedules the task asking gfx for the
+// capture.
+type captureArmingEvent struct {
+	slot captureSlot
 }
