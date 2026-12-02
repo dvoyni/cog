@@ -9,7 +9,14 @@ links the ticket that holds its decisions. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md). What each plugin offers an agent is in that
 plugin's own design, listed under *The capabilities*.
 
-Status: designed, not built.
+Status: being built. The broker, the `capability` contract and
+`mcp_architecture` are built, and of the providers' capabilities,
+`input_state` and `sfx_voices`, as the [README](../README.md) gives. Not yet
+in the code:
+
+- `capability.InspectionResponse`;
+- the other capabilities under *The capabilities*;
+- `plugins/mcp/cmd/mcpcheck` and its end-to-end test.
 
 ## Problem Statement
 
@@ -162,8 +169,9 @@ capability.Func[Req, Resp](name, description,
   while no agent calls.
 - **`Req` and `Resp` are structs,** rendered to schemas by the broker. A type
   implementing `TextValued` crosses as a string with the values it accepts.
-- **Giving up.** On the timeout or a hang-up the job runs to completion and its
-  answer is dropped; a slot is never reused while a job may still write it. A
+- **Giving up.** On the timeout or a hang-up a job already running runs to
+  completion and its answer is dropped, and a `Task`'s job that had not yet
+  started runs no body; a slot is never reused while a job may still write it. A
   pending request whose call gave up is dropped by its plugin at its next beat. A
   frame-bound wait is always bounded by `ctx`, and its `Unavailable` names the
   likely causes, as v1's did: "no frame was rendered within 2s: the game may be
