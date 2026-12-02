@@ -19,8 +19,11 @@ and what typing leaves of the keyboard gamepad told by ui in
 [Synthetic input](#synthetic-input) and the [Agent tools](#agent-tools) were decided
 in [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089):
 [`input_state`](#input_state) is built, in
-[input: input_state](https://github.com/dvoyni/cog/issues/1112), and synthetic
-input and [`input_send`](#input_send) are designed and not yet built.
+[input: input_state](https://github.com/dvoyni/cog/issues/1112), synthetic
+input and [`input_send`](#input_send) for the keyboard and mouse in
+[input: input_send for the keyboard and mouse](https://github.com/dvoyni/cog/issues/1113),
+and the agent's gamepad and `input_send`'s gamepad steps are designed and not
+yet built.
 Keys, text, the pointer and scroll were built inside
 platform, by the decisions each section links, and moved here as they were, but
 for what [Names that moved](#names-that-moved) and
@@ -390,6 +393,25 @@ From [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyn
   [`input_send`](#input_send) fills. Each `ProcessInput` run folds it after the
   bound sources' own changes, and works out repeats and made-up releases for it
   as for any source's.
+  - A call reaches the queue as `capability.Func`'s design has it: its body
+    publishes a private event carrying its slot, whose task queues the call
+    under the queue's write lock, resolving the window each step acts in from
+    platform's window state as it does.
+  - A run folds the steps of each queued call that are due, in the order the
+    calls came, each up to its next delay. The steps after a delay fall due
+    once it has passed, counted from the run that folded the steps before it,
+    so a delay of 0 still puts them in a later run.
+  - A call is answered by the run that folds its last steps, or, when it ends
+    in a delay, by the first run after the delay has passed. A call that gave
+    up is dropped at the next run, the steps it had not reached unfolded.
+- **It acts as a player's would.** A key goes to the focused window, and a mouse
+  button to the window whose pointer is inside, at its position; either goes to
+  the step's window when there is none. Text is typed in the focused window, or
+  the step's. A `move` or `move_by` into a window whose pointer is not inside
+  enters it, after the leave of the window it was inside, as a player's mouse
+  does, so a click there hits what a player's would. A window that closes once
+  the call is queued drops the steps acting in it, as a source's changes in it
+  are dropped.
 - **Nothing marks it,** as in v1: no change, event or answer of `State` says
   which input was the agent's, so the game reacts to it as to a player's. The
   player's input and the agent's arrive together.
@@ -444,7 +466,9 @@ carry over, `input_send` to act and `input_state` to look, as v1's
   it is the main window: the first opened of those still open, as canvas
   defines it and render applies it for `render_capture`. A title no open window
   has, or that more than one has, answers `Unavailable`, listing the open
-  windows' titles and sizes, as `render_capture`'s does. Positions are in that
+  windows' titles and sizes, as `render_capture`'s does, and so does any step
+  but a delay while no window is open. Titles are resolved as the call is
+  queued, before any of its steps is folded. Positions are in that
   window's points, as the pointer is kept, which ui's inspection already gives
   each element.
 - **A `scroll` carries `dx` and `dy`** in window points, and an optional
@@ -454,11 +478,14 @@ carry over, `input_send` to act and `input_state` to look, as v1's
   [Synthetic input](#synthetic-input) says.
 - **Steps with no `delay` between them land in one run.** A `delay` is
   wall-clock milliseconds, and while the game is paused it separates nothing,
-  as in v1.
+  as in v1: the call waits for `ProcessInput` to run, and a game that runs
+  none while paused folds its batches in the first run after.
 - **v1's caps:** 256 steps, and 10 s of delays in all.
 - **A request is applied whole or refused.** Its caps and its steps, an unknown
-  kind among them, are checked before anything is applied, and a refusal
-  answers `Unavailable`.
+  kind among them, a key of no keyboard or mouse and a negative delay, are
+  checked in the body before anything is published, its titles as it is
+  queued, and a refusal answers `Unavailable`. Until the agent's gamepad is
+  built, a gamepad step is a kind input does not know.
 - **The first gamepad step connects the agent's gamepad,** "Agent", as
   [Synthetic input](#synthetic-input) says.
 - **It answers once its last batch is folded,** with the state below as that

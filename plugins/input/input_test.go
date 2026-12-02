@@ -373,19 +373,39 @@ func (*secondKeyboardMouse) Stop(*kernel.Kernel) error { return nil }
 func (*secondKeyboardMouse) Destroy() error { return nil }
 
 // A steady run allocates nothing, with mcp's socket declared by a Caller and
-// nothing called, as with no mcp listed.
+// nothing called, as with no mcp listed, and once input_send's call is
+// answered, with nothing queued.
 func TestASteadyRunAllocatesNothing(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		plugins []kernel.Plugin
+		name string
+		// caller is the callerPlugin listed, if any, and sent whether a call to
+		// input_send is answered before the runs measured.
+		caller *callerPlugin
+		sent   bool
 	}{
-		{"with no mcp", nil},
-		{"with mcp listed and nothing called", []kernel.Plugin{&callerPlugin{}}},
+		{"with no mcp", nil, false},
+		{"with mcp listed and nothing called", &callerPlugin{}, false},
+		{"with mcp listed and input_send answered", &callerPlugin{}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := spawn(t, newFake(), test.plugins...)
+			var plugins []kernel.Plugin
+			if test.caller != nil {
+				plugins = append(plugins, test.caller)
+			}
+			h := spawn(t, newFake(), plugins...)
 			first := h.openFocused()
 			h.open()
+			if test.sent {
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					steps := []input.SendStep{{Kind: "key_down", Key: input.KeyW}, {Kind: "delay"}, {Kind: "key_up", Key: input.KeyW}}
+					if _, err := test.caller.caller.Call[input.StateResponse](h.kernel, input.PluginName, "send", input.SendRequest{Steps: steps}); err != nil {
+						t.Errorf("input_send answered %v", err)
+					}
+				}()
+				h.pumpUntil(done)
+			}
 			h.setHidden(first, true)
 			h.fake.gamepads.report(makeConnection(0, input.GamepadTypeXbox), makeConnection(1, input.GamepadTypeXbox))
 			h.pump()

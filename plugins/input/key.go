@@ -2,6 +2,7 @@ package input
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -13,7 +14,8 @@ import (
 // three share the one space, so a binding is a single lookup.
 //
 // A Key prints as its name and parses back, also as JSON or any text, so
-// bindings in config files and values read "KeyW". The zero Key is
+// bindings in config files and values read "KeyW", and crosses to an agent as
+// one of those names, as a capability.TextValued. The zero Key is
 // KeyUnknown, a key the input source could not place.
 type Key uint16
 
@@ -408,6 +410,13 @@ func (k *Key) UnmarshalText(text []byte) error {
 	}
 	*k = key
 	return nil
+}
+
+// TextValues answers every Key's name, in Key order, and no other pattern: the
+// names an agent's tools accept and answer for a Key, so mcp's broker refuses a
+// name no Key has before input is called.
+func (Key) TextValues() (values []string, otherPattern string) {
+	return slices.Clone(keyNames[:]), ""
 }
 
 // modifier answers the modifier k holds down while held, or none for a key
