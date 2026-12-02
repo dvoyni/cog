@@ -17,12 +17,15 @@ const PluginName kernel.PluginName = "metronome"
 type Plugin struct {
 	clock  Clock
 	tracks []*track
-	// mutex guards each track's settling state, which settleChanged is
-	// broadcast on.
+	// mutex guards each track's settling state and the walk of the steps once
+	// asked, which settleChanged is broadcast on.
 	mutex         sync.Mutex
 	settleChanged sync.Cond
-	stop          chan struct{}
-	trackGroup    sync.WaitGroup
+	// pauseState is the pause state the PauseControl resource acts on, which
+	// the track goroutines walk the steps once asked through.
+	pauseState *pauseState
+	stop       chan struct{}
+	trackGroup sync.WaitGroup
 }
 
 // Config is metronome's part of the kernel's config, under PluginName. A
@@ -83,7 +86,8 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 			pause:        trackPause{changed: make(chan struct{}, 1)},
 		})
 	}
-	configurator.InitResource[PauseControl](pauseControl{state: &pauseState{clock: p.clock, tracks: p.tracks}})
+	p.pauseState = &pauseState{clock: p.clock, tracks: p.tracks, mutex: &p.mutex, settleChanged: &p.settleChanged}
+	configurator.InitResource[PauseControl](pauseControl{state: p.pauseState})
 	return nil
 }
 
@@ -149,25 +153,7 @@ func (*Plugin) Destroy() error { return nil }
 // first. A track not running, or paused, counts as settled; a track resumed
 // does not, until its goroutine has shifted its deadlines.
 func (p *Plugin) wait(ctx context.Context) error {
-	// A context that is never done needs no waking, and Advance waits on one
-	// every step: skipping AfterFunc keeps that wait from allocating.
-	if ctx.Done() != nil {
-		stopWaking := context.AfterFunc(ctx, func() {
-			p.mutex.Lock()
-			defer p.mutex.Unlock()
-			p.settleChanged.Broadcast()
-		})
-		defer stopWaking()
-	}
-	p.mutex.Lock()
-	defer p.mutex.Unlock()
-	for !p.settled() {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		p.settleChanged.Wait()
-	}
-	return nil
+	return waitUntil(ctx, &p.mutex, &p.settleChanged, p.settled)
 }
 
 // settled answers whether every track has settled. The caller holds the
@@ -187,4 +173,29 @@ func (p *Plugin) settled() bool {
 		}
 	}
 	return true
+}
+
+// waitUntil returns once done answers true, or with ctx's error if ctx ends
+// first. done is asked with mutex held, at first and each time changed is
+// broadcast, which ctx's end also does.
+func waitUntil(ctx context.Context, mutex *sync.Mutex, changed *sync.Cond, done func() bool) error {
+	// A context that is never done needs no waking, and Advance waits on one
+	// every step: skipping AfterFunc keeps that wait from allocating.
+	if ctx.Done() != nil {
+		stopWaking := context.AfterFunc(ctx, func() {
+			mutex.Lock()
+			defer mutex.Unlock()
+			changed.Broadcast()
+		})
+		defer stopWaking()
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	for !done() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		changed.Wait()
+	}
+	return nil
 }

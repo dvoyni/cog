@@ -21,7 +21,9 @@ depends on nothing but the standard library and [kernel](../../kernel).
   each beat carrying the tick whose state it reads and how far past it falls.
 - **Pause by name.** A game's debug key, a test or an agent pauses and
   resumes the tracks it names, and only those: the time a track spends
-  paused does not exist for it, so it owes nothing when it resumes.
+  paused does not exist for it, so it owes nothing when it resumes. A paused
+  track is stepped once a number of times, the tracks named publishing what
+  falls due in that span deadline by deadline.
 - **Replaceable time.** metronome reads time only through its `Clock`. The
   default is wall time; `ManualClock` moves only when told, for tests and
   deterministic runs, and a custom clock can be driven by anything, such as
@@ -42,8 +44,8 @@ depends on nothing but the standard library and [kernel](../../kernel).
   application's payload. `UpdateEvent` is the one event metronome ships.
 - **`Settings`** paces a track, with the presets `FixedStep(hz)` and
   `Variable()`.
-- **`PauseControl`** pauses and resumes tracks by name: `Pause`, `Resume`,
-  `Paused`.
+- **`PauseControl`** pauses, resumes and steps once tracks by name:
+  `Pause`, `Resume`, `StepOnce`, `Paused`.
 
 ## Kernel surface
 
@@ -51,7 +53,7 @@ depends on nothing but the standard library and [kernel](../../kernel).
   metronome made, read in a later plugin's `Init` with
   `configurator.Resource[metronome.Clock]()` to make its stopwatches; and
   `PauseControl`, which a task holding `kernel.Write[metronome.PauseControl]`
-  pauses and resumes tracks by name with.
+  pauses, resumes and steps once tracks by name with.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes:** each track's event, a beat at a time, on the
   track's own goroutine: the types declared in `Config.Tracks`, which

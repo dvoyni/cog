@@ -6,11 +6,12 @@ import (
 )
 
 // trackPause is whether a track is paused and the time it has spent paused,
-// in one atomic word, so the calls that pause and resume it from any goroutine
-// and the track's goroutine, which reads it outside the kernel, take no lock
-// and allocate nothing. While the track runs, the word holds the time it has
-// spent paused; while it is paused, the track's own time frozen at the pause,
-// the clock's time less the time spent paused before. Either is shifted left a
+// in one atomic word, so the track's goroutine, which reads it outside the
+// kernel, takes no lock to read it, and nothing allocates. While the track runs, the word holds the time it has
+// spent paused, less the time stepped once, so negative once a track has been
+// stepped further than it was paused; while it is paused, the track's own
+// time frozen at the pause, the clock's time less the time spent paused
+// before, moved on by each step once walked since. Either is shifted left a
 // bit, the lowest bit set while paused.
 type trackPause struct {
 	state atomic.Int64
@@ -49,6 +50,22 @@ func (p *trackPause) load() (paused bool, spentPaused time.Duration) {
 		return true, 0
 	}
 	return false, time.Duration(state >> 1)
+}
+
+// loadOwnTime answers, while the track is paused, its own time: frozen at the
+// pause and moved on by the steps once walked since. A track walking is
+// paused, as Resume takes a track out of the walk.
+func (p *trackPause) loadOwnTime() time.Duration { return time.Duration(p.state.Load() >> 1) }
+
+// advance moves a paused track's own time on by d, as a step once walks it.
+// It changes nothing on a running track.
+func (p *trackPause) advance(d time.Duration) {
+	for {
+		state := p.state.Load()
+		if state&1 == 0 || p.state.CompareAndSwap(state, state+int64(d)<<1) {
+			return
+		}
+	}
 }
 
 // wake wakes the track's goroutine, unless a wake is already waiting for it.

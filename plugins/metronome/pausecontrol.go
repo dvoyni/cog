@@ -24,6 +24,28 @@ func (c pauseControl) Pause(tracks ...string) { c.state.setPaused(tracks, true) 
 // track, or no name, panics, resuming none.
 func (c pauseControl) Resume(tracks ...string) { c.state.setPaused(tracks, false) }
 
+// StepOnce steps the tracks named once, times times, each by its name in
+// Config.Tracks, and returns at once: their beats publish on the tracks'
+// goroutines, as a task never waits. A running track named is paused first.
+//
+// The count is beats of the first track named, which must be fixed-step:
+// times of its steps are the span stepped. Every track named moves its own
+// time on by that span, and only those move. The fixed-step ones publish what
+// falls due in it deadline by deadline, as ManualClock.Advance walks a clock,
+// each beat settling before the walk moves on; a variable one beats once, at
+// the end, its Delta the span since its last beat, clamped to MaxDelta as any
+// beat's. The beats publish back to back, waiting for the in-flight limit
+// but ignoring MaxDebt, so no step is dropped. The tracks stay paused after,
+// and resuming one owes nothing for the time stepped.
+//
+// A StepOnce while an earlier one still publishes walks after it: the tracks
+// it names join where the earlier span ends, and a track named by both walks
+// on through. Resuming a track takes it out of what is left to walk.
+//
+// It allocates nothing. A name of no track, no name, a variable track first,
+// or times outside 1 to 600 panics, stepping none.
+func (c pauseControl) StepOnce(times int, tracks ...string) { c.state.stepOnce(times, tracks) }
+
 // Paused answers whether the track named is paused. A name of no track
 // panics.
 func (c pauseControl) Paused(track string) bool {

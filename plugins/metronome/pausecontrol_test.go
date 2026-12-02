@@ -1,6 +1,7 @@
 package metronome_test
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -20,6 +21,7 @@ type controlEvent struct{}
 // write lock, as a game's task would.
 type controller struct {
 	kernel *kernel.Kernel
+	plugin *metronome.Plugin
 	action func(control metronome.PauseControl)
 }
 
@@ -28,8 +30,8 @@ type controller struct {
 // answers the controller.
 func spawnControlled(t *testing.T, clock metronome.Clock, tracks []metronome.Track, init func(c *kernel.Configurator)) *controller {
 	t.Helper()
-	controlled := &controller{}
-	controlled.kernel = spawn(t, clock, tracks, func(c *kernel.Configurator) {
+	controlled := &controller{plugin: metronome.NewPlugin()}
+	controlled.kernel = spawnPlugin(t, controlled.plugin, metronomeConfig(clock, tracks...), func(c *kernel.Configurator) {
 		task := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, control kernel.Write[metronome.PauseControl]) kernel.NoResult {
 			controlled.action(control.Get())
 			return kernel.NoResult{}
@@ -60,6 +62,50 @@ func (c *controller) pause(tracks ...string) {
 // resume resumes the tracks named.
 func (c *controller) resume(tracks ...string) {
 	c.do(func(control metronome.PauseControl) { control.Resume(tracks...) })
+}
+
+// stepOnce steps the tracks named once, times times, and waits until the
+// steps have settled.
+func (c *controller) stepOnce(t *testing.T, times int, tracks ...string) {
+	t.Helper()
+	c.do(func(control metronome.PauseControl) { control.StepOnce(times, tracks...) })
+	c.waitSteppedOnce(t)
+}
+
+// waitSteppedOnce waits until every step once asked has settled.
+func (c *controller) waitSteppedOnce(t *testing.T) {
+	t.Helper()
+	if err := c.plugin.WaitSteppedOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// paused answers whether the track named is paused.
+func (c *controller) paused(track string) bool {
+	var paused bool
+	c.do(func(control metronome.PauseControl) { paused = control.Paused(track) })
+	return paused
+}
+
+// checkStillBeating waits for both tracks to publish ten beats more, and
+// fails t unless each track's beats keep TimeFromStart the sum of Delta +
+// Lost and the draw track's beats show ever later ticks of the update track,
+// each at an Alpha in [0,1).
+func checkStillBeating(t *testing.T, update, draw *recorder) {
+	t.Helper()
+	waitPublished(t, update, len(update.all())+10)
+	waitPublished(t, draw, len(draw.all())+10)
+	checkInvariant(t, update.all())
+	draws := draw.all()
+	checkInvariant(t, draws)
+	for i, beat := range draws {
+		if i > 0 && beat.InterpolatedTick < draws[i-1].InterpolatedTick {
+			t.Fatalf("draw beat %v shows an earlier tick than the beat before it, %v", beat, draws[i-1])
+		}
+		if beat.Alpha < 0 || beat.Alpha >= 1 {
+			t.Fatalf("draw beat %v has an Alpha outside [0,1)", beat)
+		}
+	}
 }
 
 func TestAPausedTrackPublishesNothingWhileTheOthersGoOn(t *testing.T) {
@@ -183,6 +229,8 @@ func TestMisusingPauseControlPanicsNamingTheMistake(t *testing.T) {
 		{"Paused of a name of no track", func(control metronome.PauseControl) { control.Paused("missing") }, `"missing"`},
 		{"Pause of no name", func(control metronome.PauseControl) { control.Pause() }, "no track named"},
 		{"Resume of no name", func(control metronome.PauseControl) { control.Resume() }, "no track named"},
+		{"StepOnce of a name of no track", func(control metronome.PauseControl) { control.StepOnce(1, "update", "missing") }, `"missing"`},
+		{"StepOnce of no name", func(control metronome.PauseControl) { control.StepOnce(1) }, "no track named"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var recovered any
@@ -248,17 +296,266 @@ func TestPausingAndResumingWhileTracksBeat(t *testing.T) {
 			time.Sleep(50 * time.Microsecond)
 		}
 	})
-	waitPublished(t, update, len(update.all())+10)
-	waitPublished(t, draw, len(draw.all())+10)
-	checkInvariant(t, update.all())
-	draws := draw.all()
-	checkInvariant(t, draws)
-	for i, beat := range draws {
-		if i > 0 && beat.InterpolatedTick < draws[i-1].InterpolatedTick {
-			t.Fatalf("draw beat %v shows an earlier tick than the beat before it, %v", beat, draws[i-1])
-		}
-		if beat.Alpha < 0 || beat.Alpha >= 1 {
-			t.Fatalf("draw beat %v has an Alpha outside [0,1)", beat)
+	checkStillBeating(t, update, draw)
+}
+
+func TestSteppingOncePublishesTheNextBeatsAndKeepsTheTrackPaused(t *testing.T) {
+	const ms = time.Millisecond
+	clock := metronome.NewManualClock()
+	update := &recorder{}
+	control := spawnControlled(t, clock, []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+	}, func(c *kernel.Configurator) {
+		record(c, update, updateBeat)
+	})
+
+	clock.Advance(250 * ms)
+	// Ten steps, more than MaxDebt's 4, from the running track's own 250ms:
+	// it is paused first, and drops none.
+	control.stepOnce(t, 10, "update")
+	if got, want := update.all(), fixedBeats(100*ms, 1, 12); !slices.Equal(got, want) {
+		t.Fatalf("stepped once ten times at 250ms, the update track published %v, want %v", got, want)
+	}
+	if !control.paused("update") {
+		t.Fatal("the update track runs after stepping once, want it paused")
+	}
+	clock.Advance(time.Second)
+	control.stepOnce(t, 1, "update")
+	if got, want := update.all(), fixedBeats(100*ms, 1, 13); !slices.Equal(got, want) {
+		t.Fatalf("a second of clock later and one more step, the update track published %v, want %v", got, want)
+	}
+
+	// Its own time is 1350ms, stepped 1.1s past its pause, so resumed at the
+	// clock's 1250ms its next deadline, 1400ms of its own, is 50ms away.
+	control.resume("update")
+	clock.Advance(49 * ms)
+	if got := len(update.all()); got != 13 {
+		t.Fatalf("49ms after resuming the update track had published %d beats, want 13", got)
+	}
+	clock.Advance(ms)
+	updates := update.all()
+	if want := fixedBeats(100*ms, 1, 14); !slices.Equal(updates, want) {
+		t.Fatalf("50ms after resuming the update track published %v, want %v", updates, want)
+	}
+	checkInvariant(t, updates)
+}
+
+func TestSteppingOnceWalksTheTracksNamedDeadlineByDeadline(t *testing.T) {
+	const ms = time.Millisecond
+	clock := metronome.NewManualClock()
+	update, slow, draw, sequence := &recorder{}, &recorder{}, &recorder{}, &recorder{}
+	control := spawnControlled(t, clock, []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+		metronome.NewTrack[slowEvent]("slow", metronome.FixedStep(4)),
+		metronome.NewTrack[drawEvent]("draw", metronome.Variable()),
+	}, func(c *kernel.Configurator) {
+		record(c, update, updateBeat)
+		record(c, slow, slowBeat)
+		record(c, draw, drawBeat)
+		record(c, sequence, updateBeat)
+		record(c, sequence, slowBeat)
+		record(c, sequence, drawBeat)
+	})
+
+	clock.Advance(200 * ms)
+	control.pause("update", "slow", "draw")
+	before := len(sequence.all())
+	// Five of the update track's steps: 500ms of each track's own time, from
+	// 200ms to 700ms.
+	control.stepOnce(t, 5, "update", "slow", "draw")
+	if got, want := update.all(), fixedBeats(100*ms, 1, 7); !slices.Equal(got, want) {
+		t.Errorf("the update track published %v, want %v", got, want)
+	}
+	if got, want := slow.all(), fixedBeats(250*ms, 1, 2); !slices.Equal(got, want) {
+		t.Errorf("the slow track published %v, want %v", got, want)
+	}
+	stepDraw := variableBeat(2, 500*ms, 0, 700*ms)
+	if got, want := draw.all(), []metronome.Beat{variableBeat(1, 200*ms, 0, 200*ms), stepDraw}; !slices.Equal(got, want) {
+		t.Errorf("the draw track published %v, want %v", got, want)
+	}
+	stepped := sequence.all()[before:]
+	for i, beat := range stepped {
+		if i > 0 && beat.TimeFromStart < stepped[i-1].TimeFromStart {
+			t.Fatalf("stepping once ran beat %v after the later %v", beat, stepped[i-1])
 		}
 	}
+	if last := stepped[len(stepped)-1]; last != stepDraw {
+		t.Fatalf("stepping once ran %v last, want the draw track's beat %v after the fixed-step tracks'", last, stepDraw)
+	}
+
+	// Only the tracks named move: the slow track's own time goes on to 950ms.
+	control.stepOnce(t, 1, "slow")
+	if got, want := slow.all(), fixedBeats(250*ms, 1, 3); !slices.Equal(got, want) {
+		t.Errorf("stepped once alone, the slow track published %v, want %v", got, want)
+	}
+	if got := len(update.all()) + len(draw.all()); got != 9 {
+		t.Errorf("stepping the slow track alone moved the others: %d beats, want 9", got)
+	}
+	checkInvariant(t, update.all())
+	checkInvariant(t, slow.all())
+	checkInvariant(t, draw.all())
+}
+
+func TestAStepOnceSettlesOnceItsLastBeatHasFinished(t *testing.T) {
+	clock := metronome.NewManualClock()
+	r := &recorder{}
+	gate := make(chan struct{})
+	control := spawnControlled(t, clock, []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+	}, func(c *kernel.Configurator) {
+		// The job of tick 2, the step's last beat, waits for gate.
+		task := c.RegisterTask(func(access *kernel.Access) kernel.TaskBody[metronome.UpdateEvent, kernel.NoResult] {
+			return func(k *kernel.Kernel, event metronome.UpdateEvent) kernel.NoResult {
+				if event.Tick == 2 {
+					<-gate
+				}
+				r.add(event.Beat)
+				return kernel.NoResult{}
+			}
+		})
+		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+			return event, ex.Schedule(task, event, in).Handle()
+		})
+	})
+
+	control.do(func(control metronome.PauseControl) { control.StepOnce(2, "update") })
+	waitHeld(t, control.plugin.WaitSteppedOnce)
+	if got, want := r.all(), fixedBeats(100*time.Millisecond, 1, 1); !slices.Equal(got, want) {
+		t.Fatalf("with the last beat held the jobs had seen %v, want %v", got, want)
+	}
+	close(gate)
+	control.waitSteppedOnce(t)
+	if got, want := r.all(), fixedBeats(100*time.Millisecond, 1, 2); !slices.Equal(got, want) {
+		t.Fatalf("once the step settled the jobs had seen %v, want %v", got, want)
+	}
+}
+
+func TestResumingATrackTakesItOutOfTheStepOnce(t *testing.T) {
+	const ms = time.Millisecond
+	clock := metronome.NewManualClock()
+	published := &recorder{}
+	gate := make(chan struct{})
+	control := spawnControlled(t, clock, []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+	}, func(c *kernel.Configurator) {
+		heldRecord(c, published, updateBeat, gate)
+	})
+
+	control.do(func(control metronome.PauseControl) { control.StepOnce(5, "update") })
+	waitPublished(t, published, 1)
+	control.resume("update")
+	close(gate)
+	control.waitSteppedOnce(t)
+	if err := clock.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := published.all(), fixedBeats(100*ms, 1, 1); !slices.Equal(got, want) {
+		t.Fatalf("resumed while its first stepped beat was in flight, the update track published %v, want %v", got, want)
+	}
+	// Its own time is 100ms, as far as the step had walked, so its next
+	// deadline is 100ms away.
+	clock.Advance(100 * ms)
+	if got, want := published.all(), fixedBeats(100*ms, 1, 2); !slices.Equal(got, want) {
+		t.Fatalf("100ms after resuming the update track published %v, want %v", got, want)
+	}
+}
+
+func TestMisusingStepOncePanicsSteppingNothing(t *testing.T) {
+	control := spawnControlled(t, metronome.NewManualClock(), []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+		metronome.NewTrack[drawEvent]("draw", metronome.Variable()),
+	}, func(c *kernel.Configurator) {})
+
+	for _, test := range []struct {
+		name    string
+		times   int
+		tracks  []string
+		mention string
+	}{
+		{"a variable track first", 1, []string{"draw", "update"}, `variable track "draw"`},
+		{"zero times", 0, []string{"update"}, "0 times"},
+		{"601 times", 601, []string{"update"}, "601 times"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var recovered any
+			control.do(func(control metronome.PauseControl) {
+				defer func() { recovered = recover() }()
+				control.StepOnce(test.times, test.tracks...)
+			})
+			if message := fmt.Sprint(recovered); !strings.Contains(message, test.mention) {
+				t.Fatalf("it panicked with %q, want a panic naming %s", message, test.mention)
+			}
+			if control.paused("update") || control.paused("draw") {
+				t.Fatal("a StepOnce that panicked paused a track")
+			}
+		})
+	}
+	control.stepOnce(t, 600, "update")
+}
+
+// stepEvent is what TestSteppingOnceAllocatesNothing publishes: its one
+// handler schedules the job that steps the tracks once.
+type stepEvent struct{}
+
+func TestSteppingOnceAllocatesNothing(t *testing.T) {
+	plugin := metronome.NewPlugin()
+	k := spawnPlugin(t, plugin, metronomeConfig(metronome.NewManualClock(),
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+		metronome.NewTrack[drawEvent]("draw", metronome.Variable()),
+	), func(c *kernel.Configurator) {
+		step := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, control kernel.Write[metronome.PauseControl]) kernel.NoResult {
+			control.Get().StepOnce(2, "update", "draw")
+			return kernel.NoResult{}
+		})
+		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event stepEvent) (stepEvent, kernel.JobHandle) {
+			return event, ex.Schedule(step, kernel.NoArg{}, in).Handle()
+		})
+		discard[metronome.UpdateEvent](c)
+		discard[drawEvent](c)
+	})
+
+	signal := kernel.NewSignal()
+	stepOnce := func() {
+		_, out := k.Publish(stepEvent{})
+		k.Notify(signal, out)
+		<-signal.C()
+		if err := plugin.WaitSteppedOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stepOnce()
+	if got := testing.AllocsPerRun(1000, stepOnce); got != 0 {
+		t.Fatalf("stepping once, its beats published and settled, allocated %v times", got)
+	}
+}
+
+func TestSteppingOnceWhileTracksBeat(t *testing.T) {
+	update, draw := &recorder{}, &recorder{}
+	drawSettings := interpolatingDraw()
+	drawSettings.MinInterval = time.Millisecond / 2
+	// Real time, so the tracks beat while a job steps them once, and resume
+	// while the walk may still be under way.
+	control := spawnControlled(t, metronome.NewWallClock(), []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(1000)),
+		metronome.NewTrack[drawEvent]("draw", drawSettings),
+	}, func(c *kernel.Configurator) {
+		record(c, update, updateBeat)
+		record(c, draw, drawBeat)
+	})
+
+	for i := range 100 {
+		control.do(func(control metronome.PauseControl) {
+			control.StepOnce(3, "update", "draw")
+			if i%2 == 0 {
+				control.Resume("draw")
+			}
+		})
+		if i%3 == 0 {
+			control.waitSteppedOnce(t)
+		}
+		control.resume("update", "draw")
+		time.Sleep(100 * time.Microsecond)
+	}
+	control.waitSteppedOnce(t)
+	checkStillBeating(t, update, draw)
 }

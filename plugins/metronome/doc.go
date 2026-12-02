@@ -67,7 +67,10 @@
 // The time a track spends paused does not exist for it: once resumed, it owes
 // nothing for that time, and its TimeFromStart leaves it out. A track
 // interpolating against a paused track shows its last tick, at the largest
-// Alpha below 1.
+// Alpha below 1. PauseControl.StepOnce steps paused tracks once a number of
+// times, counted in steps of the first track named: the tracks named publish
+// what falls due in that span deadline by deadline, as ManualClock.Advance
+// walks a clock, and stay paused.
 //
 // metronome reads time only through its Clock. The default, a WallClock,
 // reads monotonic time with the epoch at Start; Config.Clock gives another. A
