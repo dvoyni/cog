@@ -31,16 +31,20 @@ type frameState struct {
 	// are on.
 	passTimer passTimer
 	// mutex guards frame, gfx's frame being recorded, or the last one
-	// recorded once gfx has flushed it, which gfx then refuses encoders for.
-	mutex sync.Mutex
-	frame gfx.Frame
+	// recorded once gfx has flushed it, which gfx then refuses encoders for,
+	// and frameTick, the Tick of its beat.
+	mutex     sync.Mutex
+	frame     gfx.Frame
+	frameTick uint64
 }
 
-// setRecordingFrame keeps frame as the frame being recorded.
-func (s *frameState) setRecordingFrame(frame gfx.Frame) {
+// setRecordingFrame keeps frame, of the beat whose Tick is tick, as the frame
+// being recorded.
+func (s *frameState) setRecordingFrame(frame gfx.Frame, tick uint64) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.frame = frame
+	s.frameTick = tick
 }
 
 // deliverReadback delivers readback, which gfx has mapped or failed to map,
@@ -68,4 +72,12 @@ func (s *frameState) recordingFrame() gfx.Frame {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	return s.frame
+}
+
+// recordingTick answers the Tick of the beat of the frame being recorded, or
+// of the last one recorded; zero before the first.
+func (s *frameState) recordingTick() uint64 {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return s.frameTick
 }

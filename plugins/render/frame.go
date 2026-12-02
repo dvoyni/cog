@@ -95,7 +95,9 @@ func (f Frame) AcquireTemporaryTexture(descriptor TextureDescriptor) Texture {
 // included. CapturedEvent delivers it a frame after that frame. A window
 // already being captured answers ErrCaptureBusy until its CapturedEvent is
 // published, one that cannot be captured ErrCaptureUnsupported, and any
-// window ErrDeviceLost while the device is lost.
+// window ErrDeviceLost while the device is lost. A capture an agent asked for
+// through render_capture is in flight as any other, so a request of the same
+// window answers ErrCaptureBusy until it is delivered.
 func (f Frame) RequestCapture(window platform.Window) error {
 	err := f.device.Get().RequestCapture(window)
 	switch {

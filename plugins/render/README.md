@@ -34,6 +34,10 @@ or the ECS, and ships no materials.
 - **The frame's other work.** Mips, capture, readback, the surface request,
   device recovery, hot reload of changed files and their includes, frame
   inspections for agents, and per-pass GPU timings.
+- **An agent's view.** A game that lists [mcp](../mcp) gets
+  `render_capture`: a window, the main one or one named by its title,
+  written to a PNG file the agent names, answered with the frame's beat, the
+  picture's size in pixels and the window's in window points.
 - **Tested without a GPU.** `rendertest` runs render in a real kernel on
   gfx's recording adapter and reads each frame back in render's words, or
   draws on wgpu's software adapter for pixel tests.
@@ -62,13 +66,17 @@ or the ECS, and ships no materials.
   through which an agent reads the next frame's inspection as text, inline or
   written to a `.txt` file it names, answered as
   `capability.InspectionResponse`.
+- **`CaptureRequest`** and **`CaptureResponse`** are `render_capture`'s, the
+  read-only capability through which an agent writes a window's picture to a
+  PNG file it names, answered with each **`Still`** and its beat.
 
 ## Kernel surface
 
 - **Resources it installs:** `Handlers` (`RecordFrame`, `EndFrame`,
   `ReloadAssets`, `DeliverCapture`, `DeliverReadback`), to order handlers
-  around; a private frame state, a private asset table and a private resource
-  of `render_inspection`'s calls waiting.
+  around; a private frame state, a private asset table, a private resource
+  of `render_inspection`'s calls waiting, and the private calls of
+  `render_capture` pending, each with its call's slot.
 - **Resources it reads from other plugins:** `gfx.Device`, for read through
   `Frame` and `Inventory` and for write through `Surface`; `platform.FS`, for
   read through `Inventory`.
@@ -78,14 +86,14 @@ or the ECS, and ships no materials.
   handler of a gfx event.
 - **Events it subscribes to:** `gfx.DrawEvent`, `gfx.RenderEvent`,
   `gfx.DeviceRecoveredEvent`, `gfx.CapturedEvent` and `gfx.BufferMappedEvent`;
-  and its own private events, among them the one each `render_inspection`
-  call publishes to arm, kept in no `Handlers` field, as no plugin orders
-  around them.
+  and its own private events, among them the ones each `render_inspection`
+  and `render_capture` call publishes to arm, kept in no `Handlers` field, as
+  no plugin orders around them.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets under
   the prefix `cog.render`, at the lowest priority; and mcp's
-  `capability.Socket`, with `render_inspection`, by `BindSocketIfDeclared`, so
-  a kernel that lists no mcp runs without it.
+  `capability.Socket`, with `render_inspection` and `render_capture`, by
+  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without them.
 
 render is listed after gfx and platform, and a plugin that draws is listed
 after render.
