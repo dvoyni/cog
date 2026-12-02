@@ -6,9 +6,12 @@ import "github.com/dvoyni/cog/plugins/mcp/capability"
 // the kernel: the slot of the capability called is set, and every other is
 // the zero slot, which no call is given.
 type worldCall struct {
-	census capability.Slot[worldRequest, worldCensusEntry]
-	entity capability.Slot[entityRequest, entityResponse]
-	query  capability.Slot[queryRequest, queryResponse]
+	census  capability.Slot[worldRequest, worldCensusEntry]
+	entity  capability.Slot[entityRequest, entityResponse]
+	query   capability.Slot[queryRequest, queryResponse]
+	spawn   capability.Slot[spawnRequest, spawnResponse]
+	despawn capability.Slot[despawnRequest, despawnResponse]
+	update  capability.Slot[updateRequest, updateResponse]
 }
 
 // worldCallEvent is world W's private event, which a capability's body

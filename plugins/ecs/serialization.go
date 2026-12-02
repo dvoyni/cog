@@ -144,6 +144,26 @@ func marshalComponent(info ComponentInfo, value unsafe.Pointer) ([]byte, error) 
 	return buffer.Bytes(), writer.err
 }
 
+// componentReadOptions are how unmarshalComponent reads values: a Ref as
+// SerializeRef answers it, kept as it is. An Entity, a uint64, needs none.
+var componentReadOptions = json.WithUnmarshalers(json.UnmarshalFromFunc(func(decoder *jsontext.Decoder, r deserializedRef) error {
+	n, err := readUint(decoder)
+	r.deserialize(n)
+	return err
+}))
+
+// unmarshalComponent decodes data, one JSON value in the form
+// marshalComponent writes, over the component info describes, at value: a
+// field data leaves out keeps the value it had. An Entity and a Ref are read
+// as SerializeEntity and SerializeRef answer them, kept as they are, not
+// remapped as a load remaps them. It answers the path of every member naming
+// no field, and every element past its array's length, which it skips.
+func unmarshalComponent(info ComponentInfo, data []byte, value unsafe.Pointer) ([]string, error) {
+	reader := fieldReader{options: componentReadOptions, keepStrayPaths: true}
+	err := reader.fields(jsontext.NewDecoder(bytes.NewReader(data)), makeFieldTree(info.Fields), value)
+	return reader.strayPaths, err
+}
+
 // serializedRef is a Ref of any type, as a save writes it.
 type serializedRef interface {
 	serialized() uint64
@@ -324,6 +344,77 @@ func (s *saveWriter) fields(node *fieldNode, base unsafe.Pointer) {
 		s.fields(child, base)
 	}
 	s.token(jsontext.EndObject)
+}
+
+// fieldReader reads a component's fields from JSON in the form saveWriter
+// writes them, skipping what names no field.
+type fieldReader struct {
+	options json.Options
+	// path holds the member names down to the value being read, and "[]"
+	// for each array element on the way.
+	path []string
+	// keepStrayPaths has the reader keep strayPaths: the path of every
+	// member naming no field, and every element past its array's length,
+	// each skipped.
+	keepStrayPaths bool
+	strayPaths     []string
+}
+
+// fields decodes the fields of node into the value at base.
+func (r *fieldReader) fields(decoder *jsontext.Decoder, node *fieldNode, base unsafe.Pointer) error {
+	switch {
+	case node.element != nil:
+		if err := readBegin(decoder, jsontext.KindBeginArray); err != nil {
+			return err
+		}
+		base = unsafe.Add(base, node.offset)
+		r.path = append(r.path, "[]")
+		for i := 0; decoder.PeekKind() != jsontext.KindEndArray; i++ {
+			var err error
+			if i < node.fieldType.Len() {
+				err = r.fields(decoder, node.element, unsafe.Add(base, uintptr(i)*node.fieldType.Elem().Size()))
+			} else {
+				if r.keepStrayPaths {
+					r.path[len(r.path)-1] = fmt.Sprintf("[%d]", i)
+					r.strayPaths = append(r.strayPaths, r.formatPath())
+					r.path[len(r.path)-1] = "[]"
+				}
+				err = decoder.SkipValue()
+			}
+			if err != nil {
+				return err
+			}
+		}
+		r.path = r.path[:len(r.path)-1]
+		_, err := decoder.ReadToken()
+		return err
+	case node.leaf:
+		return json.UnmarshalDecode(decoder, reflect.NewAt(node.fieldType, unsafe.Add(base, node.offset)).Interface(), r.options)
+	}
+	return readMembers(decoder, func(member string) error {
+		r.path = append(r.path, member)
+		defer func() { r.path = r.path[:len(r.path)-1] }()
+		child := node.child(member)
+		if child == nil {
+			if r.keepStrayPaths {
+				r.strayPaths = append(r.strayPaths, r.formatPath())
+			}
+			return decoder.SkipValue()
+		}
+		return r.fields(decoder, child, base)
+	})
+}
+
+// formatPath writes the path being read: "Slots[].Item.Count".
+func (r *fieldReader) formatPath() string {
+	var path strings.Builder
+	for i, step := range r.path {
+		if i > 0 && !strings.HasPrefix(step, "[") {
+			path.WriteByte('.')
+		}
+		path.WriteString(step)
+	}
+	return path.String()
 }
 
 // makeFieldTree makes the tree of fields.
@@ -678,6 +769,7 @@ func (l *worldLoad[W]) decode() error {
 		}
 	}
 	trees := make([]*fieldNode, len(l.world.stores))
+	reader := fieldReader{options: l.options}
 	for i := range l.entities {
 		for j := range l.entities[i].components {
 			saved := &l.entities[i].components[j]
@@ -687,46 +779,12 @@ func (l *worldLoad[W]) decode() error {
 			}
 			saved.value = reflect.New(saved.store.component.Type).UnsafePointer()
 			decoder := jsontext.NewDecoder(bytes.NewReader(saved.raw))
-			if err := l.fields(decoder, trees[id], saved.value); err != nil {
+			if err := reader.fields(decoder, trees[id], saved.value); err != nil {
 				return fmt.Errorf("entity %d: component %q: %w", l.entities[i].handle, saved.store.component.Name, err)
 			}
 		}
 	}
 	return nil
-}
-
-// fields decodes the fields of node into the value at base. Members naming
-// no field, and elements past an array's length, are skipped.
-func (l *worldLoad[W]) fields(decoder *jsontext.Decoder, node *fieldNode, base unsafe.Pointer) error {
-	switch {
-	case node.element != nil:
-		if err := readBegin(decoder, jsontext.KindBeginArray); err != nil {
-			return err
-		}
-		base = unsafe.Add(base, node.offset)
-		for i := 0; decoder.PeekKind() != jsontext.KindEndArray; i++ {
-			var err error
-			if i < node.fieldType.Len() {
-				err = l.fields(decoder, node.element, unsafe.Add(base, uintptr(i)*node.fieldType.Elem().Size()))
-			} else {
-				err = decoder.SkipValue()
-			}
-			if err != nil {
-				return err
-			}
-		}
-		_, err := decoder.ReadToken()
-		return err
-	case node.leaf:
-		return json.UnmarshalDecode(decoder, reflect.NewAt(node.fieldType, unsafe.Add(base, node.offset)).Interface(), l.options)
-	}
-	return readMembers(decoder, func(member string) error {
-		child := node.child(member)
-		if child == nil {
-			return decoder.SkipValue()
-		}
-		return l.fields(decoder, child, base)
-	})
 }
 
 // apply makes the decoded entities alive with their components, and stores

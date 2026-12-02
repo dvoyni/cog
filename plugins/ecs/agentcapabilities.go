@@ -7,13 +7,16 @@ import (
 	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
-// worldCapabilityName, entityCapabilityName and queryCapabilityName are the
-// names ecs binds its capabilities under, which the broker prefixes with
-// ecs's: the agent calls ecs_world, ecs_entity and ecs_query.
+// worldCapabilityName and the others are the names ecs binds its
+// capabilities under, which the broker prefixes with ecs's: the agent calls
+// ecs_world, ecs_entity, ecs_query, ecs_spawn, ecs_despawn and ecs_update.
 const (
-	worldCapabilityName  = "world"
-	entityCapabilityName = "entity"
-	queryCapabilityName  = "query"
+	worldCapabilityName   = "world"
+	entityCapabilityName  = "entity"
+	queryCapabilityName   = "query"
+	spawnCapabilityName   = "spawn"
+	despawnCapabilityName = "despawn"
+	updateCapabilityName  = "update"
 )
 
 // lookCost is what every look of ecs's costs the game, said in each one's
@@ -58,6 +61,54 @@ const queryDescription = "The entities of a world that hold every one of the nam
 	"longer the more entities it has and the more it answers: keep `limit` small in a busy game, and do " +
 	"not loop it every tick."
 
+// writeCost is what every write of ecs's does to the game and costs it, said
+// in each one's description.
+const writeCost = "This changes the game. A world is written under its barrier, between systems and never " +
+	"inside one's run: the call waits for the systems of that world running now, and holds up the ones " +
+	"queued behind it until it has written, while other worlds run on. It needs no tick and works while " +
+	"the game is paused; the next system to run sees it. A run you have written to is not the run the " +
+	"game alone would make: `ecs_world` counts your writes as `agentWrites`, so keep the calls you made " +
+	"if the run must be made again."
+
+// writeAtomicity is how every write of ecs's that takes values refuses one
+// it cannot apply, said in each one's description.
+const writeAtomicity = "All or nothing: an unknown name, a value that does not fit its component or a " +
+	"field it does not have refuses the whole call, naming every entry that failed, and nothing is " +
+	"applied. Observers in the game see the write as the same act from a system: a spawn, an addition, " +
+	"a change or a removal."
+
+// spawnDescription is the prose an agent reads of ecs_spawn.
+const spawnDescription = "Spawns one entity holding the named components, and answers it as `7v2`. Give " +
+	"`components` as component name, as `ecs_world` lists it, to value, in the shape `ecs_entity` shows " +
+	"one: a field you leave out is zero, and `{}` is a tag or an all-zero value. Give none for a bare " +
+	"entity. An entity a component holds, and a ref, is its decimal handle. A field that is unexported " +
+	"cannot be named, and is zero. Give `world` as `ecs_world` names it, or leave it out when the game has " +
+	"one world. A world whose allocation range is used up refuses the spawn.\n\n" + writeAtomicity + "\n\n" +
+	writeCost
+
+// despawnDescription is the prose an agent reads of ecs_despawn.
+const despawnDescription = "Despawns one entity, given in any form `ecs_entity` takes, with every " +
+	"component it holds. `wasAlive` is false when it had already gone, and then nothing happened: that is " +
+	"not an error, so a cleanup you repeat does no harm. Give `world` as `ecs_world` names it, or leave it " +
+	"out when the game has one world. Observers in the game see a despawn as they would from a system.\n\n" +
+	writeCost
+
+// updateDescription is the prose an agent reads of ecs_update.
+const updateDescription = "Changes one entity's components, given in any form `ecs_entity` takes. `set` " +
+	"maps component name to value: a component the entity holds takes the fields you give and keeps every " +
+	"other, so `{\"HP\": 0}` zeroes one field, and one it lacks is added, with the fields you leave out " +
+	"zero. `remove` lists components to take away. Naming one component in both `set` and `remove`, or " +
+	"twice in `remove`, is refused, and so is an update naming nothing. Give `world` as `ecs_world` names " +
+	"it, or leave it out when the game has one world. A refused entity is not alive, as `ecs_entity` " +
+	"refuses it.\n\n" +
+	"The answer gives each named component's outcome, sorted by name: `added`; `changed`; `unchanged`, " +
+	"when the value you gave is the value it had, so nothing was written, which a value read with " +
+	"`ecs_entity` and sent back unedited always is; `removed`; or `absent`, when the entity did not hold " +
+	"it to remove, which is not an error.\n\n" +
+	"Values take the shape `ecs_entity` shows, an entity or a ref as its decimal handle. A field that is " +
+	"unexported cannot be named: it keeps its value on a change and is zero on an add.\n\n" +
+	writeAtomicity + "\n\n" + writeCost
+
 // agentCapabilities is the bodies of the capabilities ecs offers an agent,
 // each a capability.Func: it finds the world a call names in the plugin's
 // list, publishes the world's event with the call's slot, and waits for the
@@ -101,4 +152,37 @@ func (c agentCapabilities) answerQuery(ctx context.Context, k *kernel.Kernel, re
 	}
 	slot := capability.MakeSlot[queryRequest, queryResponse](request)
 	return world.call(ctx, k, worldCall{query: slot}, slot)
+}
+
+// answerSpawn is ecs_spawn's body: the entity spawned in the world the
+// request names, under its barrier.
+func (c agentCapabilities) answerSpawn(ctx context.Context, k *kernel.Kernel, request spawnRequest) (spawnResponse, error) {
+	world, err := c.plugin.worlds.find(request.World)
+	if err != nil {
+		return spawnResponse{}, err
+	}
+	slot := capability.MakeSlot[spawnRequest, spawnResponse](request)
+	return world.call(ctx, k, worldCall{spawn: slot}, slot)
+}
+
+// answerDespawn is ecs_despawn's body: the entity despawned in the world the
+// request names, under its barrier.
+func (c agentCapabilities) answerDespawn(ctx context.Context, k *kernel.Kernel, request despawnRequest) (despawnResponse, error) {
+	world, err := c.plugin.worlds.find(request.World)
+	if err != nil {
+		return despawnResponse{}, err
+	}
+	slot := capability.MakeSlot[despawnRequest, despawnResponse](request)
+	return world.call(ctx, k, worldCall{despawn: slot}, slot)
+}
+
+// answerUpdate is ecs_update's body: the entity of the world the request
+// names updated, under its barrier.
+func (c agentCapabilities) answerUpdate(ctx context.Context, k *kernel.Kernel, request updateRequest) (updateResponse, error) {
+	world, err := c.plugin.worlds.find(request.World)
+	if err != nil {
+		return updateResponse{}, err
+	}
+	slot := capability.MakeSlot[updateRequest, updateResponse](request)
+	return world.call(ctx, k, worldCall{update: slot}, slot)
 }

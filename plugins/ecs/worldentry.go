@@ -27,9 +27,12 @@ type worldEntry struct {
 // worldCallEvent that schedules them, and answers W's entry in the list.
 func registerWorldCalls[W WorldID](configurator *kernel.Configurator) worldEntry {
 	tasks := worldCallTasks[W]{
-		census: configurator.RegisterTask1(answerCensus[W]),
-		entity: configurator.RegisterTask1(answerEntity[W]),
-		query:  configurator.RegisterTask1(answerQuery[W]),
+		census:  configurator.RegisterTask1(answerCensus[W]),
+		entity:  configurator.RegisterTask1(answerEntity[W]),
+		query:   configurator.RegisterTask1(answerQuery[W]),
+		spawn:   configurator.RegisterTask1(answerSpawn[W]),
+		despawn: configurator.RegisterTask1(answerDespawn[W]),
+		update:  configurator.RegisterTask1(answerUpdate[W]),
 	}
 	configurator.Subscribe(tasks.schedule)
 	t := reflect.TypeFor[W]()
