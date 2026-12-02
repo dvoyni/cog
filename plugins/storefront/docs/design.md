@@ -65,20 +65,26 @@ a game that uses it.
 10. As a game developer, I want to open the storefront's keyboard beside a field, and to know in the same call whether it opened.
 11. As a game developer, I want what is typed on it to arrive as ordinary input, so that a text field needs no second path.
 
+### The store page
+
+12. As a game developer, I want to show the player my game's store page, where they wishlist or buy it themselves, and to know in the same call whether it opened, so that a build on no storefront opens my own link instead.
+
+([storefront and storefrontsteam: open the store page, v1's ShowStorePageCmd](https://github.com/dvoyni/cog/issues/1123))
+
 ### Composing and reports
 
-12. As a game developer, I want to choose a storefront by binding its backend, so that nothing else in my game names it.
-13. As a game developer, I want a kernel with no backend to panic in `Spawn`, so that forgetting Steam cannot lose every unlock in silence.
-14. As a game developer, I want a backend for a build on no storefront.
-15. As a game developer, I want a name the storefront refuses reported once, as an error, so that I find it while developing.
-16. As a game developer, I want an upload that fails, and a storefront that cannot be reached, to be warnings, so that neither stops my game.
+13. As a game developer, I want to choose a storefront by binding its backend, so that nothing else in my game names it.
+14. As a game developer, I want a kernel with no backend to panic in `Spawn`, so that forgetting Steam cannot lose every unlock in silence.
+15. As a game developer, I want a backend for a build on no storefront.
+16. As a game developer, I want a name the storefront refuses reported once, as an error, so that I find it while developing.
+17. As a game developer, I want an upload that fails, and a storefront that cannot be reached, to be warnings, so that neither stops my game.
 
 ### Backends and tests
 
-17. As a backend author, I want my calls made one at a time but for two reads, so that I need no lock against storefront.
-18. As a backend author, I want `Close` to be the last call I get, after the last upload.
-19. As a test author, I want to pass the pump any time I like, so that a test of the interval never sleeps.
-20. As a test author, I want to bind a backend that does nothing.
+18. As a backend author, I want my calls made one at a time but for two reads, so that I need no lock against storefront.
+19. As a backend author, I want `Close` to be the last call I get, after the last upload.
+20. As a test author, I want to pass the pump any time I like, so that a test of the interval never sleeps.
+21. As a test author, I want to bind a backend that does nothing.
 
 ## Implementation Decisions
 
@@ -126,6 +132,9 @@ type WriteStorefront interface {
 	ShowTextInput(field TextFieldBounds) bool
 	// HideTextInput closes the on-screen keyboard, if it is open.
 	HideTextInput()
+	// ShowStorePage shows the storefront's page for appID, and reports
+	// whether anything opened.
+	ShowStorePage(appID uint32) bool
 }
 ```
 
@@ -177,12 +186,13 @@ type BackendSocket interface {
 	PlayerName() string
 	ShowTextInput(field TextFieldBounds) bool
 	HideTextInput()
+	ShowStorePage(appID uint32) bool
 	Update() error
 	Close()
 }
 ```
 
-These are v1's nine methods and contract, alone in `sockets.go`, its doc comments v1's reworded for v2:
+These are v1's ten methods and contract, `ShowStorePage` the one v1 gained after the snapshot the port started from, alone in `sockets.go`, its doc comments v1's reworded for v2:
 
 - what a backend is told is final, never incremental;
 - unlocking an achievement already earned is no error;
@@ -215,7 +225,7 @@ Every report is storefront's; a backend answers errors and never logs. As in sfx
 
 ([storefront: where the empty backend goes](https://github.com/dvoyni/cog/issues/1047))
 
-`headless.NewBackend()`, in `plugins/storefront/headless`, answers a `*headless.Backend`, v1's noplatform carried over. Every unlock, stat and upload succeeds and goes nowhere, `Language` and `PlayerName` answer `""`, `ShowTextInput` answers false, and the rest do nothing. It records nothing, and has no dependencies and no build tags, so a web build binds it.
+`headless.NewBackend()`, in `plugins/storefront/headless`, answers a `*headless.Backend`, v1's noplatform carried over. Every unlock, stat and upload succeeds and goes nowhere, `Language` and `PlayerName` answer `""`, `ShowTextInput` and `ShowStorePage` answer false, and the rest do nothing. It records nothing, and has no dependencies and no build tags, so a web build binds it.
 
 ## Testing Decisions
 
@@ -230,6 +240,7 @@ A test drives storefront through a real kernel: a test plugin schedules the jobs
 | Refusal | a refused name is an error once, marks nothing pending, and does not stop the others |
 | Reads | language and player name are the backend's |
 | The keyboard | show and hide reach the backend, and show answers whether one opened |
+| The store page | it reaches the backend with the app's id, and answers whether one opened |
 | The end | what is pending goes up once, whatever the interval, and then `Close`, the last call; nothing pending, no upload |
 | Late unlocks | one from a game's `Stop`, and one from a beat after storefront's `Stop`, are in the last upload |
 | A failed spawn | one that fails before storefront's `Start` makes no call to the backend |

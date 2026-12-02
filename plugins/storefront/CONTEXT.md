@@ -35,3 +35,7 @@ _Avoid_: Store, flush, sync
 **On-screen keyboard**:
 The keyboard a storefront shows over the game for a player with no physical one. What is typed on it arrives as ordinary input.
 _Avoid_: Text input, virtual keyboard, gamepad text input
+
+**Store page**:
+The storefront's page for a game, by its id there, where the player wishlists or buys it themselves: no storefront lets a game do either on their behalf.
+_Avoid_: Wishlist, shop page

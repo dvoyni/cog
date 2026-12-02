@@ -64,13 +64,14 @@ func NewBackend(config Config) (storefront.BackendSocket, error) {
 	if config.AppID == 0 {
 		panic("storefrontsteam: NewBackend with a zero Config.AppID")
 	}
-	return openBackend(config, loadAPI)
+	return openBackend(config, loadAPI, openURL)
 }
 
-// openBackend is NewBackend over the api loadSteamAPI answers, so that a test
-// opens a fake Steam. It answers a backend over processSteam when Steam is
-// open, and calls loadSteamAPI and opens Steam otherwise.
-func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.BackendSocket, error) {
+// openBackend is NewBackend over the api loadSteamAPI answers, its backend
+// opening URLs with openURLWith, so that a test opens a fake Steam. It
+// answers a backend over processSteam when Steam is open, and calls
+// loadSteamAPI and opens Steam otherwise.
+func openBackend(config Config, loadSteamAPI func() (*api, error), openURLWith func(url string) error) (storefront.BackendSocket, error) {
 	steamMutex.Lock()
 	defer steamMutex.Unlock()
 	if processSteam != nil {
@@ -78,11 +79,11 @@ func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.B
 			panic(fmt.Sprintf("storefrontsteam: NewBackend for app %d after Steam opened for app %d: a process is one Steam app",
 				config.AppID, processSteam.appID))
 		}
-		return &steamBackend{steam: processSteam}, nil
+		return &steamBackend{steam: processSteam, openURL: openURLWith}, nil
 	}
 	steamAPI, err := loadSteamAPI()
 	if err != nil {
-		return &unavailableBackend{unavailable: ErrUnavailable{Err: err}}, nil
+		return &unavailableBackend{unavailable: ErrUnavailable{Err: err}, openURL: openURLWith}, nil
 	}
 	if steamAPI.restartAppIfNecessary(config.AppID) {
 		return nil, ErrRelaunching{AppID: config.AppID}
@@ -90,7 +91,7 @@ func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.B
 	var message [errorMessageSize]byte
 	if result := steamAPI.initFlat(&message); result != initResultOK {
 		text, _, _ := bytes.Cut(message[:], []byte{0})
-		return &unavailableBackend{unavailable: ErrUnavailable{Err: ErrInitFailed{Result: result, Message: string(text)}}}, nil
+		return &unavailableBackend{unavailable: ErrUnavailable{Err: ErrInitFailed{Result: result, Message: string(text)}}, openURL: openURLWith}, nil
 	}
 	steam := &openedSteam{
 		appID:     config.AppID,
@@ -104,17 +105,27 @@ func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.B
 		steamAPI.storeStats(steam.userStats)
 	}
 	processSteam = steam
-	return &steamBackend{steam: steam}, nil
+	return &steamBackend{steam: steam, openURL: openURLWith}, nil
 }
 
 // unavailableBackend is the storefront.BackendSocket over a Steam that could
 // not be reached: storefront's headless backend, whose first Update answers
-// why.
+// why, but for the store page, which it still opens by its URL.
 type unavailableBackend struct {
 	headless.Backend
 	// unavailable is what the next Update answers: ErrUnavailable until the
 	// first Update, and nil after.
 	unavailable error
+	// openURL asks the system to open a URL.
+	openURL func(url string) error
+}
+
+// ShowStorePage asks the system to open the app's store page in the Steam
+// client, and failing that on the web, in the browser, and answers whether
+// one opened: a Steam not reached from the game may still be installed.
+func (b *unavailableBackend) ShowStorePage(appID uint32) bool {
+	return b.openURL(fmt.Sprintf("steam://store/%d", appID)) == nil ||
+		b.openURL(fmt.Sprintf("https://store.steampowered.com/app/%d/", appID)) == nil
 }
 
 // Update answers ErrUnavailable the first time, and nil after.

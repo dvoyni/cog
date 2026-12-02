@@ -47,6 +47,12 @@ func TestShowTextInputOpensNothing(t *testing.T) {
 	}
 }
 
+func TestShowStorePageOpensNothing(t *testing.T) {
+	if newBackend().ShowStorePage(480) {
+		t.Fatal("ShowStorePage answered true, want false")
+	}
+}
+
 func TestHideTextInputDoesNothing(t *testing.T) {
 	newBackend().HideTextInput()
 }

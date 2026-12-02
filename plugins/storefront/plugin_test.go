@@ -129,6 +129,22 @@ func TestShowTextInputAnswersFalseWhenNoKeyboardOpens(t *testing.T) {
 	}
 }
 
+func TestTheStorePageReachesTheBackend(t *testing.T) {
+	for _, opens := range []bool{true, false} {
+		h := &harness{}
+		backend := &fakeBackend{opensStorePage: opens}
+		spawn(t, h, backend, nil)
+		opened := !opens
+		h.runWrite(func(writable storefront.WriteStorefront) {
+			opened = writable.ShowStorePage(480)
+		})
+		if opened != opens {
+			t.Errorf("ShowStorePage answered %t where the backend answered %t", opened, opens)
+		}
+		wantCalls(t, backend, "ShowStorePage 480")
+	}
+}
+
 // A composition with no backend is a composition error: storefront's socket
 // is required.
 func TestASpawnWithNoBackendPanics(t *testing.T) {

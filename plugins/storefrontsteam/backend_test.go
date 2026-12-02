@@ -29,7 +29,7 @@ func TestResetStatsClearsEveryStatAndAchievementAndStoresWhenSteamOpens(t *testi
 func TestALibraryThatDoesNotLoadGivesABackendThatAcceptsEverything(t *testing.T) {
 	forgetProcessSteam(t)
 	notLoaded := errors.New("no library")
-	backend, err := openBackend(Config{AppID: 480}, func() (*api, error) { return nil, notLoaded })
+	backend, err := openBackend(Config{AppID: 480}, func() (*api, error) { return nil, notLoaded }, (&fakeSteam{}).openURL)
 	if err != nil {
 		t.Fatalf("openBackend answered %v, want nil", err)
 	}
@@ -40,7 +40,7 @@ func TestALibraryThatDoesNotLoadGivesABackendThatAcceptsEverything(t *testing.T)
 func TestAFailedInitGivesABackendThatAcceptsEverythingAndCallsSteamNoMore(t *testing.T) {
 	forgetProcessSteam(t)
 	steam := &fakeSteam{initResult: 2, initMessage: "no Steam client"}
-	backend, err := openBackend(Config{AppID: 480}, steam.load)
+	backend, err := openBackend(Config{AppID: 480}, steam.load, steam.openURL)
 	if err != nil {
 		t.Fatalf("openBackend answered %v, want nil", err)
 	}
@@ -120,7 +120,8 @@ func TestABackendForAnotherAppIDPanicsAndLeavesSteamUsable(t *testing.T) {
 				t.Fatal("a backend for app 481 after Steam opened for 480 did not panic")
 			}
 		}()
-		_, _ = openBackend(Config{AppID: 481}, (&fakeSteam{}).load)
+		other := &fakeSteam{}
+		_, _ = openBackend(Config{AppID: 481}, other.load, other.openURL)
 	}()
 	if err := mustOpenBackend(t, Config{AppID: 480}, steam).Update(); err != nil {
 		t.Fatalf("Update answered %v, want nil", err)
@@ -143,7 +144,7 @@ func TestTwoKernelsConstructingAtOnceOpenSteamOnce(t *testing.T) {
 	var kernels sync.WaitGroup
 	for range 2 {
 		kernels.Go(func() {
-			if _, err := openBackend(Config{AppID: 480}, steam.load); err != nil {
+			if _, err := openBackend(Config{AppID: 480}, steam.load, steam.openURL); err != nil {
 				t.Errorf("openBackend answered %v", err)
 			}
 		})
@@ -178,6 +179,7 @@ func TestCallsFromTwoKernelsJobsNeverOverlap(t *testing.T) {
 				_ = backend.Store()
 				backend.ShowTextInput(storefront.TextFieldBounds{Width: 300, Height: 40})
 				backend.HideTextInput()
+				backend.ShowStorePage(480)
 				_ = backend.Update()
 			}
 		})
@@ -186,7 +188,8 @@ func TestCallsFromTwoKernelsJobsNeverOverlap(t *testing.T) {
 	if steam.overlapped.Load() {
 		t.Fatal("two calls reached Steam at the same time")
 	}
-	if got, want := len(steam.callList), 2*(2*100*2+100*6); got != want {
+	// ShowStorePage asks whether the overlay is enabled, then opens the URL.
+	if got, want := len(steam.callList), 2*(2*100*2+100*8); got != want {
 		t.Fatalf("Steam got %d calls, want %d", got, want)
 	}
 }
@@ -281,6 +284,53 @@ func TestShowTextInputOpensTheSingleLineFloatingKeyboardBesideTheField(t *testin
 	}
 }
 
+func TestShowStorePageOpensTheOverlayToTheStoreWhenItIsEnabled(t *testing.T) {
+	steam := &fakeSteam{overlayEnabled: true}
+	backend := steam.open(t, Config{AppID: 480})
+	if !backend.ShowStorePage(1234) {
+		t.Fatal("ShowStorePage answered false where the overlay opened")
+	}
+	steam.wantCalls(t, "IsOverlayEnabled 4", "ActivateGameOverlayToStore 3 1234 0")
+}
+
+func TestShowStorePageWithTheOverlayOffOpensTheSteamURLThenTheWebPage(t *testing.T) {
+	const steamURL, webURL = "steam://store/1234", "https://store.steampowered.com/app/1234/"
+	for _, test := range []struct {
+		name           string
+		unopenableURLs []string
+		opens          bool
+		urls           []string
+	}{
+		{"the Steam URL opening", nil, true, []string{steamURL}},
+		{"the Steam URL failing", []string{steamURL}, true, []string{steamURL, webURL}},
+		{"both failing", []string{steamURL, webURL}, false, []string{steamURL, webURL}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			steam := &fakeSteam{unopenableURLs: test.unopenableURLs}
+			backend := steam.open(t, Config{AppID: 480})
+			if got := backend.ShowStorePage(1234); got != test.opens {
+				t.Errorf("ShowStorePage answered %t, want %t", got, test.opens)
+			}
+			want := []string{"IsOverlayEnabled 4"}
+			for _, url := range test.urls {
+				want = append(want, "OpenURL "+url)
+			}
+			steam.wantCalls(t, want...)
+		})
+	}
+}
+
+func TestABackendThatCouldNotReachSteamOpensTheStorePageByItsURL(t *testing.T) {
+	forgetProcessSteam(t)
+	steam := &fakeSteam{initResult: 2, initMessage: "no Steam client"}
+	backend := mustOpenBackend(t, Config{AppID: 480}, steam)
+	steam.callList = nil
+	if !backend.ShowStorePage(1234) {
+		t.Fatal("ShowStorePage answered false where the Steam URL opened")
+	}
+	steam.wantCalls(t, "OpenURL steam://store/1234")
+}
+
 func TestHideTextInputDismissesTheFloatingKeyboard(t *testing.T) {
 	steam := &fakeSteam{}
 	backend := steam.open(t, Config{AppID: 480})
@@ -318,7 +368,7 @@ func (*relaunchingGame) Name() kernel.PluginName { return "game" }
 func (*relaunchingGame) Dependencies() []kernel.PluginName { return nil }
 
 func (g *relaunchingGame) Init(c *kernel.Configurator, _ any) error {
-	backend, err := openBackend(Config{AppID: 480}, g.steam.load)
+	backend, err := openBackend(Config{AppID: 480}, g.steam.load, g.steam.openURL)
 	if err != nil {
 		return err
 	}

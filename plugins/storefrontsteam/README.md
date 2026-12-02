@@ -20,6 +20,8 @@ so a game on another storefront builds neither. Its words are storefront's, in
 - **Steam's language as a BCP 47 tag,** `""` for one Steam added later; the
   player's Steam name; and Steam's keyboard, on a Steam Deck and in Big
   Picture mode, answering whether it opened.
+- **The store page in the overlay,** over the game, or with the overlay off
+  in the Steam client, by its `steam://` link, and failing that on the web.
 - **A name Steam refuses is reported by that name,** an achievement or a stat
   missing from the app's Steamworks configuration.
 - **Several kernels, one Steam.** Kernels come and go in the process, at once
@@ -38,7 +40,7 @@ so a game on another storefront builds neither. Its words are storefront's, in
   copy beside its executable.
 - **[`cmd/steamcheck`](cmd/steamcheck/README.md)** checks by hand, against a
   real Steam, what only it shows: the overlay and its popups, the keyboard, the
-  relaunch and real uploads, in numbered steps for each OS.
+  store page, the relaunch and real uploads, in numbered steps for each OS.
 
 ## Config
 
@@ -121,7 +123,8 @@ when its client is not running, `NewBackend` answers a backend that accepts
 every call and sends it nowhere, as storefront's headless backend does, and no
 error. Its first `Update` answers `ErrUnavailable`, wrapping why, and later
 ones nil, so storefront tells it once. The game goes on as if on no storefront, its language and the player's
-name `""` and no keyboard.
+name `""` and no keyboard, but for the store page, which it still asks the
+system to open by its `steam://` link, and failing that on the web.
 
 The next `NewBackend`, in a kernel spawned later, tries Steam again.
 

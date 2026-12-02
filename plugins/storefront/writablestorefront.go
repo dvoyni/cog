@@ -39,3 +39,8 @@ func (w writableStorefront) ShowTextInput(field TextFieldBounds) bool {
 
 // HideTextInput tells the backend to close its keyboard.
 func (w writableStorefront) HideTextInput() { w.backend.Get().HideTextInput() }
+
+// ShowStorePage answers whether the backend opened the store page.
+func (w writableStorefront) ShowStorePage(appID uint32) bool {
+	return w.backend.Get().ShowStorePage(appID)
+}

@@ -1,9 +1,9 @@
 package storefront
 
 // BackendSocket is the backend seam: one storefront's achievements, stats,
-// player and on-screen keyboard. Exactly one backend binds it in an Init,
-// with configurator.BindSocket[storefront.BackendSocket]: storefrontsteam's,
-// or the headless backend. It is an adapter the game's plugin constructs and
+// player, on-screen keyboard and store page. Exactly one backend binds it in
+// an Init, with configurator.BindSocket[storefront.BackendSocket]:
+// storefrontsteam's, or the headless backend. It is an adapter the game's plugin constructs and
 // binds, wherever that plugin is listed. A kernel with none panics in Spawn.
 //
 // storefront makes every call one at a time, but for Language and
@@ -41,6 +41,12 @@ type BackendSocket interface {
 	ShowTextInput(field TextFieldBounds) bool
 	// HideTextInput closes the on-screen keyboard, if it is open.
 	HideTextInput()
+	// ShowStorePage shows the player the storefront's page for appID, where
+	// they can wishlist or buy it, and reports whether anything opened. No
+	// storefront lets a game wishlist on the player's behalf, so the page is
+	// as far as a game can take them. A backend with no storefront opens
+	// nothing and reports false.
+	ShowStorePage(appID uint32) bool
 	// Update gives the backend its turn to pump its storefront, once per
 	// pump. Its error is a failure nothing else could have reported, such as
 	// a storefront that never came up. storefront logs it each time, so a

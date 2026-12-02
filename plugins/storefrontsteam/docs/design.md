@@ -58,6 +58,7 @@ The actor is a **game developer** shipping a game on Steam.
 10. As a game developer, I want to clear an account's stats and achievements at start, while developing.
 11. As a game developer, I want to destroy my kernel and spawn another, or run two, with Steam working in each.
 12. As a game developer, I want to build for every desktop OS without cgo.
+13. As a game developer, I want my store page in Steam's overlay, over the game, and in Steam's client or the browser when the overlay is off or Steam was not reached, as v1 shows it ([storefront and storefrontsteam: open the store page, v1's ShowStorePageCmd](https://github.com/dvoyni/cog/issues/1123)).
 
 ## Implementation Decisions
 
@@ -115,7 +116,7 @@ The actor is a **game developer** shipping a game on Steam.
 
 ### The calls
 
-These are v1's, through 15 of v1's 16 functions, all but `SteamAPI_Shutdown`, each a field of one private `api` struct bound with purego. No callback is read, so no Steam struct's layout is mirrored.
+These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, each a field of one private `api` struct bound with purego. No callback is read, so no Steam struct's layout is mirrored.
 
 | Method | Steam | Answers |
 |---|---|---|
@@ -126,6 +127,7 @@ These are v1's, through 15 of v1's 16 functions, all but `SteamAPI_Shutdown`, ea
 | `PlayerName` | `GetPersonaName` | the name the player's friends see |
 | `ShowTextInput` | `ShowFloatingGamepadTextInput`, single line | whether it opened, which it does on a Steam Deck and in Big Picture mode |
 | `HideTextInput` | `DismissFloatingGamepadTextInput` | nothing |
+| `ShowStorePage` | `IsOverlayEnabled`, then `ActivateGameOverlayToStore` with no flag; with the overlay off, the system asked to open `steam://store/<id>`, then `https://store.steampowered.com/app/<id>/` | whether one opened: the overlay always, a link when the system could be asked to open it. A backend that could not reach Steam asks for the links alone. The link opener is `openBackend`'s parameter, as the library's loader is, so a test records it |
 | `Update` | `SteamAPI_RunCallbacks` | `ErrUnavailable` once when Steam was not reached, otherwise nil |
 | `Close` | none | nothing |
 
@@ -158,7 +160,7 @@ A search of v1's libraries for v1's 16 names found every one in each.
 
 ### By hand
 
-The overlay's popup, the keyboard, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through gogpu on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, and shows and hides the keyboard. It is a command of its own, so that storefrontsteam imports neither gogpu nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+The overlay's popup, the keyboard, the store page, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through gogpu on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard, and shows a store page. It is a command of its own, so that storefrontsteam imports neither gogpu nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
 
 ## Out of Scope
 

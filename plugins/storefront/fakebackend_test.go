@@ -24,6 +24,8 @@ type fakeBackend struct {
 	refusedNames []string
 	// opensTextInput is what ShowTextInput answers.
 	opensTextInput bool
+	// opensStorePage is what ShowStorePage answers.
+	opensStorePage bool
 	// updateError is what every Update answers.
 	updateError error
 	// mutex guards callList, every call so far, which a test may give room
@@ -81,6 +83,11 @@ func (b *fakeBackend) ShowTextInput(field storefront.TextFieldBounds) bool {
 
 func (b *fakeBackend) HideTextInput() { b.record(fakeCall{method: "HideTextInput"}) }
 
+func (b *fakeBackend) ShowStorePage(appID uint32) bool {
+	b.record(fakeCall{method: "ShowStorePage", appID: appID})
+	return b.opensStorePage
+}
+
 func (b *fakeBackend) Update() error {
 	b.record(fakeCall{method: "Update"})
 	return b.updateError
@@ -102,6 +109,8 @@ func (b *fakeBackend) calls() []string {
 			calls[i] = fmt.Sprintf("%s %s %d", call.method, call.name, call.value)
 		case "ShowTextInput":
 			calls[i] = fmt.Sprintf("%s %v", call.method, call.field)
+		case "ShowStorePage":
+			calls[i] = fmt.Sprintf("%s %d", call.method, call.appID)
 		default:
 			calls[i] = call.method
 		}
@@ -158,4 +167,5 @@ type fakeCall struct {
 	name   string
 	value  int32
 	field  storefront.TextFieldBounds
+	appID  uint32
 }

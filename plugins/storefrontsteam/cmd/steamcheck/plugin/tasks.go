@@ -16,6 +16,10 @@ const achievementName = "ACH_WIN_ONE_GAME"
 // statName is the integer stat of app 480 the stat button sets.
 const statName = "NumGames"
 
+// storePageAppID is the app whose store page the store page button shows,
+// Portal 2: Spacewar, app 480, has no store page.
+const storePageAppID = 620
+
 // The gamepad buttons the check is driven by, a keyboard pressing them through
 // the keyboard gamepad.
 const (
@@ -23,6 +27,7 @@ const (
 	statButton         = input.KeyGamepadWest
 	showKeyboardButton = input.KeyGamepadRightShoulder
 	hideKeyboardButton = input.KeyGamepadLeftShoulder
+	storePageButton    = input.KeyGamepadRightTrigger
 )
 
 // clearOrder places the window's clear among the frame's command lists.
@@ -42,6 +47,7 @@ var buttonBindings = [...]buttonBinding{
 	{button: statButton, key: input.KeyS, action: "sets stat " + statName + ", one higher each time"},
 	{button: showKeyboardButton, key: input.KeyK, action: "shows Steam's keyboard"},
 	{button: hideKeyboardButton, key: input.KeyEscape, action: "hides Steam's keyboard"},
+	{button: storePageButton, key: input.KeyP, action: "shows Portal 2's store page"},
 }
 
 // beginCheck notes window, which gogpu opened, maps each key of buttonBindings
@@ -90,6 +96,13 @@ func act(_ *kernel.Kernel, _ kernel.NoArg, stateHandle kernel.Read[*input.State]
 		steam.HideTextInput()
 		edited.SetEdited(check.window, false)
 		fmt.Println("keyboard hidden")
+	}
+	if state.GamepadJustPressed(input.Gamepad{}, storePageButton) {
+		if steam.ShowStorePage(storePageAppID) {
+			fmt.Println("store page shown")
+		} else {
+			fmt.Println("no store page shown")
+		}
 	}
 	return kernel.NoResult{}
 }

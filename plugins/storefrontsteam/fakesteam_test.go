@@ -47,6 +47,10 @@ type fakeSteam struct {
 	playerName string
 	// opensTextInput is what ShowFloatingGamepadTextInput answers.
 	opensTextInput bool
+	// overlayEnabled is what IsOverlayEnabled answers.
+	overlayEnabled bool
+	// unopenableURLs are the URLs openURL fails to open; it opens any other.
+	unopenableURLs []string
 	// callList is every call so far.
 	callList []string
 	// callsInProgress counts the calls being recorded now, and overlapped is
@@ -104,7 +108,24 @@ func (f *fakeSteam) load() (*api, error) {
 			f.record("DismissFloatingGamepadTextInput %d", self)
 			return true
 		},
+		isOverlayEnabled: func(self uintptr) bool {
+			f.record("IsOverlayEnabled %d", self)
+			return f.overlayEnabled
+		},
+		activateGameOverlayToStore: func(self uintptr, appID uint32, flag int32) {
+			f.record("ActivateGameOverlayToStore %d %d %d", self, appID, flag)
+		},
 	}, nil
+}
+
+// openURL records the URL among f's calls, as the system asked to open it,
+// and fails for one of unopenableURLs.
+func (f *fakeSteam) openURL(url string) error {
+	f.record("OpenURL %s", url)
+	if slices.Contains(f.unopenableURLs, url) {
+		return fmt.Errorf("fake: no handler for %s", url)
+	}
+	return nil
 }
 
 // open opens a backend over f with config in a process with no Steam open,
@@ -142,7 +163,7 @@ func (f *fakeSteam) record(format string, args ...any) {
 // the test's calls so far left it, failing the test on an error.
 func mustOpenBackend(t *testing.T, config Config, steam *fakeSteam) storefront.BackendSocket {
 	t.Helper()
-	backend, err := openBackend(config, steam.load)
+	backend, err := openBackend(config, steam.load, steam.openURL)
 	if err != nil {
 		t.Fatalf("openBackend answered %v", err)
 	}

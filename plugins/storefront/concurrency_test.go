@@ -44,6 +44,7 @@ func TestJobsReadingUnlockingAndPumpingAtOnceAreOrderedByTheLocks(t *testing.T) 
 		wins++
 		writable.UnlockAchievement("ACH_WIN")
 		writable.SetStat("STAT_WINS", wins)
+		writable.ShowStorePage(480)
 	}
 	for range concurrentRoundCount {
 		h.runRound(concurrentRound, read, write)

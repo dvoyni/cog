@@ -72,4 +72,11 @@ type WriteStorefront interface {
 	ShowTextInput(field TextFieldBounds) bool
 	// HideTextInput closes the on-screen keyboard, if it is open.
 	HideTextInput()
+	// ShowStorePage shows the player the storefront's page for appID, its id
+	// on that storefront, where they wishlist or buy it themselves, and
+	// reports whether anything opened. A demo or a playtest names the full
+	// game's id, whose page holds the wishlist. A build with no storefront
+	// opens nothing and reports false, and a game that wants the page anyway
+	// opens its own link.
+	ShowStorePage(appID uint32) bool
 }

@@ -3,6 +3,7 @@
 package storefrontsteam
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/dvoyni/cog/plugins/storefront"
@@ -24,6 +25,8 @@ var (
 type steamBackend struct {
 	// steam is the Steam the calls go to.
 	steam *openedSteam
+	// openURL asks the system to open a URL.
+	openURL func(url string) error
 }
 
 // UnlockAchievement sets the achievement with SetAchievement, and answers
@@ -96,6 +99,21 @@ func (b *steamBackend) HideTextInput() {
 	steamMutex.Lock()
 	defer steamMutex.Unlock()
 	b.steam.api.dismissFloatingGamepadTextInput(b.steam.utils)
+}
+
+// ShowStorePage shows the app's store page in the Steam overlay, over the
+// game, when the overlay is enabled. With it off, it asks the system to open
+// the page in the Steam client, and failing that on the web, in the browser.
+// It answers whether one opened.
+func (b *steamBackend) ShowStorePage(appID uint32) bool {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
+	if b.steam.api.isOverlayEnabled(b.steam.utils) {
+		b.steam.api.activateGameOverlayToStore(b.steam.friends, appID, overlayToStoreNone)
+		return true
+	}
+	return b.openURL(fmt.Sprintf("steam://store/%d", appID)) == nil ||
+		b.openURL(fmt.Sprintf("https://store.steampowered.com/app/%d/", appID)) == nil
 }
 
 // Update runs Steam's callbacks, which nothing reads but Steam needs drained.
