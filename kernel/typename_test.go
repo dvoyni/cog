@@ -99,9 +99,9 @@ func TestTypeNameNamesEveryResourceOfCogsPluginsDistinctly(t *testing.T) {
 	}
 
 	typesByName := map[string][]reflect.Type{}
-	for _, typ := range game.types {
-		name := kernel.TypeName(typ)
-		typesByName[name] = append(typesByName[name], typ)
+	for _, resource := range game.resources {
+		name := kernel.TypeName(resource.Type)
+		typesByName[name] = append(typesByName[name], resource.Type)
 	}
 	for name, types := range typesByName {
 		if len(types) > 1 {
@@ -141,11 +141,12 @@ type gameModel struct{ Scale float32 }
 type gameDepth [2]int64
 
 // gamePlugin, listed last, registers one of each resource ecs and mux install
-// for a game's own types, then reads the type of every resource the kernel
+// for a game's own types, then reads every resource the kernel's description
 // holds, and fails its Init so the kernel never starts.
 type gamePlugin struct {
-	// types is every resource's type, in the order initialized.
-	types []reflect.Type
+	// resources is every resource of the description, in the order
+	// initialized.
+	resources []kernel.ResourceDescription
 }
 
 // Name names gamePlugin.
@@ -157,7 +158,7 @@ func (*gamePlugin) Dependencies() []kernel.PluginName {
 }
 
 // Init registers a world, a component, refs, keyed refs, a command buffer and
-// a model, reads every resource's type, and answers errComposed.
+// a model, reads every resource of the description, and answers errComposed.
 func (p *gamePlugin) Init(configurator *kernel.Configurator, _ any) error {
 	ecs.RegisterWorld[gameWorld](configurator, ecs.WorldOptions{})
 	ecs.RegisterComponent[gameWorld, gamePosition](configurator, "position")
@@ -165,7 +166,7 @@ func (p *gamePlugin) Init(configurator *kernel.Configurator, _ any) error {
 	ecs.RegisterKeyedRefs[gameWorld, ecs.Text, ecs.Text](configurator, "texts", ecs.RefsOptions{})
 	ecs.RegisterCommandBuffer[gameWorld, gameCommands](configurator)
 	mux.RegisterModel[gameModel, gameDepth](configurator)
-	p.types = configurator.ResourceTypes()
+	p.resources = configurator.Describe().Resources
 	return errComposed
 }
 

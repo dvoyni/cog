@@ -27,7 +27,7 @@ func (c *Configurator) RegisterTask{{.N}}[A, B any{{range .Parameters}}, {{.Type
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 {{- range .Parameters}}
 		{{.Name}} := (*new({{.Type}})).Declare(access)
 {{- end}}

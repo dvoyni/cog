@@ -60,6 +60,7 @@ func (c *Configurator) InitResource[T any](value T) {
 		panic(fmt.Sprintf("kernel: resource %v is initialized twice", t))
 	}
 	c.kernel.resources[t] = &resource{index: len(c.kernel.resources), value: &value}
+	c.kernel.description.Resources = append(c.kernel.description.Resources, ResourceDescription{Type: t, Plugin: c.plugin})
 }
 
 // Resource returns the value resource T was initialized with, for a plugin
@@ -143,26 +144,7 @@ func (c *Configurator) RegisterTask[A, B any](constructor TaskConstructorFunc[A,
 	if constructor == nil {
 		panic("kernel: registering a task with a nil constructor")
 	}
-	for _, t := range [2]reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B]()} {
-		if !container.IsPointerFree(t) {
-			panic(fmt.Sprintf("kernel: task arg or result %v is not pointer-free", t))
-		}
-	}
-	access := &Access{kernel: c.kernel}
-	body := constructor(access)
-	access.kernel = nil
-	if body == nil {
-		panic("kernel: a task's constructor returned a nil body")
-	}
-	task := &Task[A, B]{
-		kernel: c.kernel,
-		index:  uint32(len(c.kernel.tasks)),
-		locks:  &taskLocks{reads: access.reads, writes: access.writes},
-		run:    body,
-	}
-	c.kernel.tasks = append(c.kernel.tasks, task)
-	c.kernel.taskLocks = append(c.kernel.taskLocks, task.locks)
-	return task
+	return c.registerTask(nameFunction(constructor), constructor)
 }
 
 // PinToMainThread makes every job of task run on the main thread instead of a
@@ -196,6 +178,7 @@ func (c *Configurator) Subscribe[E any](fn SubscriptionFunc[E]) Sub[E] {
 	}
 	d := c.kernel.dispatcher[E]()
 	d.handlers = append(d.handlers, fn)
+	d.handlerDescriptions = append(d.handlerDescriptions, HandlerDescription{Name: nameFunction(fn), Plugin: c.plugin})
 	return Sub[E]{index: int32(len(d.handlers))}
 }
 
@@ -215,7 +198,7 @@ func (c *Configurator) OrderSubscriptions[E any](before, after Sub[E]) {
 			panic(fmt.Sprintf("kernel: ordering a subscription to %v that is not this kernel's", reflect.TypeFor[E]()))
 		}
 	}
-	d.orders = append(d.orders, [2]int32{before.index - 1, after.index - 1})
+	d.orders = append(d.orders, SubscriptionOrder{Before: int(before.index - 1), After: int(after.index - 1)})
 }
 
 // bindSocket binds value to the socket of T, panicking if it is nil, and
@@ -237,5 +220,32 @@ func (c *Configurator) declareSocket[T any](exclusive, optional bool) *socket[T]
 	}
 	declared := &socket[T]{plugin: c.plugin, exclusive: exclusive, optional: optional}
 	c.kernel.sockets[t] = declared
+	c.kernel.description.Sockets = append(c.kernel.description.Sockets, SocketDescription{Type: t, Declarer: c.plugin, Exclusive: exclusive, Optional: optional})
 	return declared
+}
+
+// registerTask registers the task constructor makes, as RegisterTask does,
+// describing it under name.
+func (c *Configurator) registerTask[A, B any](name string, constructor TaskConstructorFunc[A, B]) *Task[A, B] {
+	for _, t := range [2]reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B]()} {
+		if !container.IsPointerFree(t) {
+			panic(fmt.Sprintf("kernel: task arg or result %v is not pointer-free", t))
+		}
+	}
+	access := &Access{kernel: c.kernel}
+	body := constructor(access)
+	access.kernel = nil
+	if body == nil {
+		panic("kernel: a task's constructor returned a nil body")
+	}
+	task := &Task[A, B]{
+		kernel: c.kernel,
+		index:  uint32(len(c.kernel.tasks)),
+		locks:  &taskLocks{reads: access.reads, writes: access.writes},
+		run:    body,
+	}
+	c.kernel.tasks = append(c.kernel.tasks, task)
+	c.kernel.taskLocks = append(c.kernel.taskLocks, task.locks)
+	c.kernel.description.Tasks = append(c.kernel.description.Tasks, TaskDescription{Name: name, Plugin: c.plugin})
+	return task
 }

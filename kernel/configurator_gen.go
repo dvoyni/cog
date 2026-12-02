@@ -13,7 +13,7 @@ func (c *Configurator) RegisterTask0[A, B any](function func(kernel *Kernel, arg
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		return func(kernel *Kernel, arg A) B {
 			return function(kernel, arg)
 		}
@@ -31,7 +31,7 @@ func (c *Configurator) RegisterTask1[A, B any, P1 Parameter[P1]](function func(k
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		return func(kernel *Kernel, arg A) B {
 			return function(kernel, arg, p1)
@@ -50,7 +50,7 @@ func (c *Configurator) RegisterTask2[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		return func(kernel *Kernel, arg A) B {
@@ -70,7 +70,7 @@ func (c *Configurator) RegisterTask3[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		p3 := (*new(P3)).Declare(access)
@@ -91,7 +91,7 @@ func (c *Configurator) RegisterTask4[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		p3 := (*new(P3)).Declare(access)
@@ -113,7 +113,7 @@ func (c *Configurator) RegisterTask5[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		p3 := (*new(P3)).Declare(access)
@@ -136,7 +136,7 @@ func (c *Configurator) RegisterTask6[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		p3 := (*new(P3)).Declare(access)
@@ -160,7 +160,7 @@ func (c *Configurator) RegisterTask7[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		p3 := (*new(P3)).Declare(access)
@@ -185,7 +185,7 @@ func (c *Configurator) RegisterTask8[A, B any, P1 Parameter[P1], P2 Parameter[P2
 	if function == nil {
 		panic("kernel: registering a nil task function")
 	}
-	return c.RegisterTask(func(access *Access) TaskBody[A, B] {
+	return c.registerTask(nameFunction(function), func(access *Access) TaskBody[A, B] {
 		p1 := (*new(P1)).Declare(access)
 		p2 := (*new(P2)).Declare(access)
 		p3 := (*new(P3)).Declare(access)

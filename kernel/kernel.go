@@ -67,6 +67,12 @@ type Kernel struct {
 	// runner runs k's jobs, on its workers or on the main thread for pinned
 	// ones, and counts what is outstanding so k can drain.
 	runner runner
+
+	// description is k's composition, recorded as plugins register and
+	// completed once every plugin has initialized, so it is never changed
+	// once the kernel starts. Until then its Tasks hold each task's name and
+	// plugin alone, and its Events each event's type alone.
+	description Description
 }
 
 // resource is one resource of a kernel.
@@ -92,6 +98,10 @@ func newKernel(supervisor *Supervisor, id KernelID, config map[PluginName]any, w
 		tasks:       []runnable{joinTask{}},
 		taskLocks:   []*taskLocks{{}},
 		lifecycle:   lifecycle{plugins: plugins, config: config},
+	}
+	k.description.Plugins = make([]PluginName, len(plugins))
+	for i, plugin := range plugins {
+		k.description.Plugins[i] = plugin.Name()
 	}
 	k.graph.kernel = k
 	k.combiner.kernel = k
@@ -149,6 +159,17 @@ func (k *Kernel) Logger() *Logger {
 	return k.logger
 }
 
+// Describe answers k's composition: its plugins, resources, sockets, tasks
+// and events, as its plugins registered them. It no longer changes from the
+// first Start on, and reading it takes no lock, so it is safe from any
+// goroutine; its slices are k's own, which the caller must not change.
+//
+// It and its String are cold paths, exempt from the kernel's alloc-free rule:
+// they belong in tools, tests and debug prints, not on a per-frame path.
+func (k *Kernel) Describe() Description {
+	return k.description
+}
+
 // init brings k up: it runs every plugin's Init and settles registration
 // (socket bindings, handler order, lock sets), starts k's workerCount workers, then runs every
 // plugin's Start.
@@ -164,8 +185,18 @@ func (k *Kernel) init() error {
 	}
 	// No resource, socket or handler can be added from here on.
 	k.resolveSockets()
-	for _, d := range k.dispatchers {
+	for i, event := range k.description.Events {
+		d := k.dispatchers[event.Type]
 		d.sortHandlers()
+		k.description.Events[i] = d.describe()
+	}
+	for i := range k.description.Tasks {
+		// Index 0 of the lock table is the Join task's, which is not described.
+		locks := k.taskLocks[i+1]
+		task := &k.description.Tasks[i]
+		task.Reads = k.listLockedResources(locks.reads)
+		task.Writes = k.listLockedResources(locks.writes)
+		task.PinnedToMainThread = locks.pinnedToMainThread
 	}
 	k.combiner.locks = makeLockState(len(k.resources))
 
@@ -179,7 +210,8 @@ func (k *Kernel) init() error {
 }
 
 // resolveSockets hands every declared socket its bindings, wrapped, once
-// every plugin has initialized. A binding or a wrap of a socket no plugin
+// every plugin has initialized, and records in k's description the plugins
+// binding and wrapping each. A binding or a wrap of a socket no plugin
 // declares is a composition error, and panics, unless BindSocketIfDeclared
 // made the binding, which is dropped; so is a binding a socket refuses, and a
 // wrap answering nil.
@@ -194,8 +226,9 @@ func (k *Kernel) resolveSockets() {
 			}
 		}
 	}
-	for _, declared := range k.sockets {
-		declared.resolve(k.socketBindings, k.socketWraps)
+	for i := range k.description.Sockets {
+		socket := &k.description.Sockets[i]
+		socket.Binders, socket.Wrappers = k.sockets[socket.Type].resolve(k.socketBindings, k.socketWraps)
 	}
 }
 
@@ -219,7 +252,20 @@ func (k *Kernel) dispatcher[E any]() *dispatcher[E] {
 	}
 	d := &dispatcher[E]{}
 	k.dispatchers[t] = d
+	k.description.Events = append(k.description.Events, EventDescription{Type: t})
 	return d
+}
+
+// listLockedResources answers the type of every resource mask locks, in the
+// order initialized, or nil when it locks none.
+func (k *Kernel) listLockedResources(mask []uint64) []reflect.Type {
+	var types []reflect.Type
+	for index, resource := range k.description.Resources {
+		if word, bit := maskPosition(index); word < len(mask) && mask[word]&bit != 0 {
+			types = append(types, resource.Type)
+		}
+	}
+	return types
 }
 
 // acquireExecutor answers an Executor kept from an earlier publication, or a

@@ -493,8 +493,9 @@ answers that text, and tests and a debug print may call it as mcp does
 - **Recorded at registration, fixed from `Start`.** The kernel records each
   part as plugins register in `Init`, a cold path the alloc-free exemption
   covers, and from `Start` on the description no longer changes. A caller
-  outside any task, as mcp's tool is, reads it without taking a lock.
-  `Describe` and `String` are cold paths too, exempt from the alloc-free
+  outside any task, as mcp's tool is, reads it without taking a lock. Its
+  slices are the kernel's own, which the caller must not change, as
+  `Socket.GetAll`'s are. `Describe` and `String` are cold paths too, exempt from the alloc-free
   rule, so they belong in tools, tests and debug prints, not on a per-frame
   path.
 - **What it holds,** each part in order:
