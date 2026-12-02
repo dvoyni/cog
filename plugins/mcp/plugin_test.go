@@ -61,7 +61,7 @@ func TestToolsAreNamedAfterThePluginThatBoundThem(t *testing.T) {
 	session, _, _ := spawnBroker(t)
 	names := slices.Sorted(maps.Keys(listTools(t, session)))
 	want := []string{
-		"other_items", "provider_echo", "provider_explode", "provider_fail", "provider_hold", "provider_items",
+		"mcp_architecture", "other_items", "provider_echo", "provider_explode", "provider_fail", "provider_hold", "provider_items",
 		"provider_panic", "provider_rename", "provider_wait",
 	}
 	if !slices.Equal(names, want) {
@@ -209,17 +209,8 @@ func TestEachZeroFieldOfConfigTakesItsDefault(t *testing.T) {
 	connectOverHTTP(t, address)
 }
 
-// A kernel listing mcp and no provider runs, and lists no tool.
-func TestAKernelWithNoProviderListsNoTool(t *testing.T) {
-	h := newHarness(t)
-	broker := mcp.NewPlugin()
-	h.spawn(t, makeLocalConfig(), broker)
-	if tools := listTools(t, connect(t, broker)); len(tools) != 0 {
-		t.Errorf("mcp listed %d tools, want none", len(tools))
-	}
-}
-
-// Each kernel listing mcp serves its own tools at an address of its own.
+// Each kernel listing mcp serves its own tools at an address of its own, and
+// mcp's own.
 func TestEachKernelListingMcpServesItsOwnTools(t *testing.T) {
 	h := newHarness(t)
 	first := h.spawn(t, makeLocalConfig(), newProvider("first"), mcp.NewPlugin())
@@ -238,8 +229,8 @@ func TestEachKernelListingMcpServesItsOwnTools(t *testing.T) {
 			t.Errorf("kernel %v serves no tool", k.ID())
 		}
 		for name := range tools {
-			if !strings.HasPrefix(name, served.prefix) {
-				t.Errorf("kernel %v serves %s, want only tools named %s...", k.ID(), name, served.prefix)
+			if !strings.HasPrefix(name, served.prefix) && !strings.HasPrefix(name, string(mcp.PluginName)+"_") {
+				t.Errorf("kernel %v serves %s, want only tools named %s... and mcp's own", k.ID(), name, served.prefix)
 			}
 		}
 	}

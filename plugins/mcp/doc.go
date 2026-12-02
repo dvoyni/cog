@@ -8,7 +8,9 @@
 // with BindSocketIfDeclared, so a game that does not list mcp runs as before.
 // The broker names each tool after the plugin that bound it,
 // <plugin>_<name>, and renders its schemas from the capability's request and
-// response types. The tools are fixed from Start to the kernel's end.
+// response types. The tools are fixed from Start to the kernel's end. The
+// broker binds one capability of its own, mcp_architecture, answering the
+// text of the kernel's description, kernel.Kernel.Describe.
 //
 // The server speaks streamable HTTP alone, stateless and answering JSON, with
 // the SDK's localhost protection on and the Origin check the protocol requires.

@@ -47,8 +47,9 @@ type Config struct {
 
 // Plugin is mcp, the broker: it declares the socket capabilities are bound
 // to, and serves every capability bound in its kernel to an agent as a tool,
-// over streamable HTTP. It installs no resource, registers no task, publishes
-// nothing and subscribes to nothing.
+// over streamable HTTP. It binds one capability of its own, mcp_architecture,
+// which answers the kernel's description. It installs no resource, registers
+// no task, publishes nothing and subscribes to nothing.
 type Plugin struct {
 	// address, path and timeout are Config's, each zero replaced by its
 	// default.
@@ -77,15 +78,18 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 // listed before mcp or after, and mcp needs no plugin's resource.
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
-// Init reads Config and declares the socket of capability.Socket, optional, so
-// a kernel where nothing binds a capability runs. A config of another type
-// than *Config is a composition error, and panics.
+// Init reads Config, declares the socket of capability.Socket, optional, and
+// binds to it mcp_architecture, a read-only capability.Func answering the text
+// of the kernel's description, so a kernel where no provider binds a
+// capability still serves that tool. A config of another type than *Config is
+// a composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
 	p.address = cmp.Or(pluginConfig.Addr, defaultAddress)
 	p.path = cmp.Or(pluginConfig.Path, defaultPath)
 	p.timeout = cmp.Or(pluginConfig.Timeout, defaultTimeout)
 	p.socket = configurator.DeclareSocket[capability.Socket](true)
+	configurator.BindSocket(capability.Func(architectureName, architectureDescription, answerArchitecture, capability.ReadOnly()))
 	return nil
 }
 
