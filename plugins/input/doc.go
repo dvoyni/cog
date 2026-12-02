@@ -41,6 +41,10 @@
 // resource: it then counts as outside the window, and publishes no pointer
 // event until it is shown, while the mouse is still followed.
 //
+// An agent reads what input holds through input_state, a read-only capability
+// input binds to mcp's socket when a plugin declares it, answering a
+// StateResponse.
+//
 // ProcessInput is pinned to the main thread and scheduled nowhere by input.
 // The application schedules it, from the Tasks resource, right after
 // platform's pump in the same handler, and returns it in the out dependency:

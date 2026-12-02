@@ -2,8 +2,8 @@
 
 `github.com/dvoyni/cog/plugins/input` is what a player does with a keyboard, a
 mouse and gamepads, as levels a game polls and as events it reads in order. It
-imports [kernel](../../kernel), [platform](../platform) and the standard
-library only. It holds no device code: it declares sockets that implementing
+imports [kernel](../../kernel), [platform](../platform), mcp's
+[capability](../mcp/capability) contract and the standard library only. It holds no device code: it declares sockets that implementing
 plugins bind, [gogpu](../gogpu) the keyboard and mouse's and
 [gamepad](../gamepad) the gamepads', and owns the rules that are the same for
 every one. Its [`headless`](headless) package holds the keyboard, mouse and
@@ -58,6 +58,12 @@ gamepads a test plays.
   going away, releases every held key of the keyboard and mouse; a gamepad's
   are released when it disconnects and when no window has the focus. The
   `KeyEvent` of a release input makes up says so, with `MadeUp`.
+- **`StateRequest`** and **`StateResponse`**, with **`HeldKeyEntry`**,
+  **`PointerEntry`**, **`GamepadEntry`** and **`GamepadAxisEntry`**, are
+  `input_state`'s, the read-only capability through which an agent reads what
+  is held: the keys, those it pressed marked, the modifiers, each window's
+  pointer by its title, and each gamepad's slot, name, type, buttons held and
+  axes.
 - **`KeyboardMouseSocket`** and **`GamepadSocket`** are the seams, with
   **`Change`** and **`ChangeKind`**, what they report.
 - **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the
@@ -82,17 +88,21 @@ gamepads a test plays.
   - a private resource of what `ProcessInput` keeps between runs.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
   read, in `ProcessInput`: which windows its window state knows, which has the
-  focus, each one's effective cursor mode and the cursor position last applied.
+  focus, each one's effective cursor mode and the cursor position last applied;
+  and in `input_state`'s task, each window's title.
 - **Events it publishes**, from `ProcessInput`: `KeyEvent`, `TextEvent`,
   `LayoutChangedEvent`, `PointerMoveEvent`, `ScrollEvent`, `PointerEnterEvent`,
   `PointerLeaveEvent`, `GamepadConnectedEvent` and `GamepadDisconnectedEvent`.
-- **Events it subscribes to:** none, so it has no `Handlers` resource.
+- **Events it subscribes to:** none of its own, so it has no `Handlers`
+  resource: `capability.Task` subscribes `input_state`'s private call event,
+  which schedules its task.
 - **Sockets it declares:**
   - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse:
     bound by gogpu, or by a test's plugin with `headless.NewKeyboardMouse`.
   - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
     or by a test's plugin with `headless.NewGamepads`.
-- **Sockets it binds:** none.
+- **Sockets it binds:** mcp's `capability.Socket`, with `input_state`, by
+  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
 
 input is listed after platform, and a plugin that reads `Tasks` in its `Init`
 after input. Plugins binding its sockets go anywhere. gogpu binds it always, so

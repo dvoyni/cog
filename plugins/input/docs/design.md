@@ -16,9 +16,11 @@ makes up marked in
 [input: a scroll's place and modifiers, and the releases input makes up](https://github.com/dvoyni/cog/issues/1074),
 and what typing leaves of the keyboard gamepad told by ui in
 [ui: the keys that act while a field is edited follow the bindings](https://github.com/dvoyni/cog/issues/1075).
-[Synthetic input](#synthetic-input) and the [Agent tools](#agent-tools), decided
-in [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089),
-are designed and not yet built.
+[Synthetic input](#synthetic-input) and the [Agent tools](#agent-tools) were decided
+in [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089):
+[`input_state`](#input_state) is built, in
+[input: input_state](https://github.com/dvoyni/cog/issues/1112), and synthetic
+input and [`input_send`](#input_send) are designed and not yet built.
 Keys, text, the pointer and scroll were built inside
 platform, by the decisions each section links, and moved here as they were, but
 for what [Names that moved](#names-that-moved) and
@@ -474,6 +476,13 @@ carry over, `input_send` to act and `input_state` to look, as v1's
   gamepad's slot, name, type, buttons held and axes.
 - **input reads its own state** for it, so `State`'s lack of a list of the keys
   held is no obstacle.
+- **In input's own names,** as the steps name what they press: a key as
+  `Key.MarshalText` writes it, `KeyW`, a gamepad's type and axes and the
+  modifiers by their constants' names, `GamepadTypeXbox`, `GamepadAxisLeftX`,
+  `ModifierShift`, and a window by its title. The modifiers are those of the
+  modifier keys held, as [Synthetic input](#synthetic-input) works them out, and
+  the lock states as the sources last reported them. Every axis is answered,
+  at rest or not, and each list is empty, never absent, when it holds nothing.
 
 ## Names that moved
 

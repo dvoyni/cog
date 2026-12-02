@@ -372,32 +372,44 @@ func (*secondKeyboardMouse) Stop(*kernel.Kernel) error { return nil }
 
 func (*secondKeyboardMouse) Destroy() error { return nil }
 
+// A steady run allocates nothing, with mcp's socket declared by a Caller and
+// nothing called, as with no mcp listed.
 func TestASteadyRunAllocatesNothing(t *testing.T) {
-	h := spawn(t, newFake())
-	first := h.openFocused()
-	h.open()
-	h.setHidden(first, true)
-	h.fake.gamepads.report(makeConnection(0, input.GamepadTypeXbox), makeConnection(1, input.GamepadTypeXbox))
-	h.pump()
-	h.takePublished()
-	var value float32
-	count := 0
-	run := func() {
-		value = 1 - value
-		h.fake.gamepads.report(makeAxisChange(0, input.GamepadAxisLeftX, value), makeAxisChange(1, input.GamepadAxisLeftX, value))
-		h.pump()
-		for gamepad := range h.state.Gamepads() {
-			if h.state.IsGamepadConnected(gamepad) && !h.state.IsHeld(input.KeyGamepadSouth) && h.state.GamepadAxis(gamepad, input.GamepadAxisLeftX) == value {
-				count++
+	for _, test := range []struct {
+		name    string
+		plugins []kernel.Plugin
+	}{
+		{"with no mcp", nil},
+		{"with mcp listed and nothing called", []kernel.Plugin{&callerPlugin{}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := spawn(t, newFake(), test.plugins...)
+			first := h.openFocused()
+			h.open()
+			h.setHidden(first, true)
+			h.fake.gamepads.report(makeConnection(0, input.GamepadTypeXbox), makeConnection(1, input.GamepadTypeXbox))
+			h.pump()
+			h.takePublished()
+			var value float32
+			count := 0
+			run := func() {
+				value = 1 - value
+				h.fake.gamepads.report(makeAxisChange(0, input.GamepadAxisLeftX, value), makeAxisChange(1, input.GamepadAxisLeftX, value))
+				h.pump()
+				for gamepad := range h.state.Gamepads() {
+					if h.state.IsGamepadConnected(gamepad) && !h.state.IsHeld(input.KeyGamepadSouth) && h.state.GamepadAxis(gamepad, input.GamepadAxisLeftX) == value {
+						count++
+					}
+				}
 			}
-		}
-	}
-	run()
-	count = 0
-	if got := testing.AllocsPerRun(100, run); got != 0 {
-		t.Errorf("a run of moved sticks, read, allocates %v times, want none", got)
-	}
-	if count != 2*101 {
-		t.Errorf("the sticks read where they were moved %d times, want %d", count, 2*101)
+			run()
+			count = 0
+			if got := testing.AllocsPerRun(100, run); got != 0 {
+				t.Errorf("a run of moved sticks, read, allocates %v times, want none", got)
+			}
+			if count != 2*101 {
+				t.Errorf("the sticks read where they were moved %d times, want %d", count, 2*101)
+			}
+		})
 	}
 }

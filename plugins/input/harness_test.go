@@ -143,14 +143,14 @@ type harness struct {
 	errors              []error
 }
 
-// spawn spawns the fake, platform, input and the harness. The supervisor
-// quits when the test ends.
-func spawn(t testing.TB, f *fake) *harness {
+// spawn spawns the fake, platform, input, the harness and then plugins. The
+// supervisor quits when the test ends.
+func spawn(t testing.TB, f *fake, plugins ...kernel.Plugin) *harness {
 	t.Helper()
 	h := &harness{t: t, fake: f, finished: kernel.NewSignal()}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(nil, 2, f, platform.NewPlugin(), input.NewPlugin(), h)
+	id, err := h.supervisor.Spawn(nil, 2, append([]kernel.Plugin{f, platform.NewPlugin(), input.NewPlugin(), h}, plugins...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
