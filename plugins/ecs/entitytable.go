@@ -95,6 +95,37 @@ func (t *entityTable[W]) live() iter.Seq2[Entity, *entitySlot[W]] {
 	}
 }
 
+// liveAt answers the entity alive at index, or false if none is.
+func (t *entityTable[W]) liveAt(index uint32) (Entity, bool) {
+	slot := t.slots.at(index)
+	if slot == nil || slot.liveGeneration == 0 {
+		return NoEntity, false
+	}
+	return makeEntity(index, slot.liveGeneration), true
+}
+
+// countIndices answers how many entities are alive, how many indices wait on
+// the free list, those reservations have taken left out, and how many indices
+// have ever been handed out or placed. It walks every slot, so it is for
+// tools, not for a system's loop.
+func (t *entityTable[W]) countIndices() (aliveCount, freeCount, allocatedCount int) {
+	for _, page := range t.slots.pages {
+		if page == nil {
+			continue
+		}
+		for i := range page {
+			if page[i].liveGeneration != 0 {
+				aliveCount++
+			}
+			if page[i].lastGeneration != 0 {
+				allocatedCount++
+			}
+		}
+	}
+	freeCount = max(t.freeEntities.Len()-int(t.reservationCount.Load()), 0)
+	return aliveCount, freeCount, allocatedCount
+}
+
 // mask answers the components e has, or false if e is not alive. It runs
 // under the barrier, where no store's writer changes a mask.
 func (t *entityTable[W]) mask(e Entity) (W, bool) {

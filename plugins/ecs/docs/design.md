@@ -96,9 +96,10 @@ Kernel
   ECS plugin; registering before it, or one world twice, is a composition
   error, and panics. Components, buffers and systems of a world are
   registered after the world.
-- **The ECS has no frame.** It subscribes to nothing and publishes nothing.
-  The user's handlers schedule systems as jobs, in whatever graph the game
-  needs.
+- **The ECS has no frame.** It subscribes to nothing and publishes nothing
+  of its own accord: only an agent's call publishes a world's private event
+  (see Agent tools). The user's handlers schedule systems as jobs, in
+  whatever graph the game needs.
 - **A shrink gives memory back,** where the game can afford regrowing, such
   as after a level unloads. `World.Shrink()`, or the system `ShrinkSystem[W]`,
   runs under the barrier, which excludes the world's refs and command
@@ -692,7 +693,8 @@ for each case. Each is a capability from `plugins/mcp/capability`, bound with
 runs; the broker names each tool `ecs_` and the capability's name. They are
 v1's, in `_legacy/bundles/ecs/docs/specs/mcp.md`, ported as they were, their
 refusals, outcomes and `agentWrites` included, and reshaped only where v2's
-worlds differ from v1's one. Not built yet.
+worlds differ from v1's one. `ecs_world` and `ecs_entity` are built; the
+other four are not yet.
 
 | Tool | What it answers or does | Read-only |
 |---|---|---|
@@ -711,12 +713,17 @@ worlds differ from v1's one. Not built yet.
   runs on the broker's goroutine and touches no resource: it looks the named
   world up in ecs's list, publishes that world's event with the request's
   slot, and waits on the slot, bounded by its `ctx`. The task answers the
-  slot. ecs binds one set of tools, not a set per world.
+  slot; a task that panics, or a kernel stopping before it runs, leaves it
+  unanswered, and the call answers `capability.ErrUnanswered` once the job
+  has ended. ecs binds one set of tools, not a set per world. The list lives
+  in the plugin, reached by `RegisterWorld` through ecs's registry, so no
+  tool keeps a resource.
 - **A world is named by its type's short name,** in `world`: `"Game"` for
   `type Game [2]uint64`. It may be left out when the kernel has exactly one
   world. A name two world types share is refused, listing their qualified
-  names, and a name no world has is refused, listing the worlds. v1 had one
-  world and no `world` parameter.
+  names, its package's path and the short name, which `world` takes as well;
+  a name no world has is refused, listing the worlds. v1 had one world and no
+  `world` parameter.
 - **A task holds the world's barrier.** Taking `World[W]`, it waits for the
   systems of its world and holds them off until it answers, as v1's tools
   waited on its write lock; other worlds run on. The looks hold it too: raw
@@ -724,7 +731,11 @@ worlds differ from v1's one. Not built yet.
   answer out under the barrier and keeps no slice `ReadRaw` returned, as
   every task answering a slot must. `ecs_world`, v1's census over every
   world, takes each world's barrier in turn, one world at a time, never
-  several at once.
+  several at once, and answers the worlds in the order they were
+  registered. Its `freeIndices` are the free list but the reservations taken
+  from it, which in a world that observes leaves out the indices despawned
+  in this window until it ends, and its `indexSpace` counts every index ever
+  handed out or placed.
 - **A component is named by its `ComponentName`,** the one it was registered
   under, which the schema lists and saves use. A name no component of the
   world has is refused, listing every registered name, as in v1. A name is
@@ -736,15 +747,17 @@ worlds differ from v1's one. Not built yet.
   refused, as in v1; a dead one's refusal names the entity that holds its
   index now, when one does. `ecs_despawn` alone answers a dead entity rather
   than refusing it, so a cleanup an agent repeats does no harm.
-- **Values are JSON over raw bytes.** A component is read with `ReadRaw`,
-  made a typed value with `reflect.NewAt` on its schema's
-  `ComponentInfo.Type`, and written as JSON: unexported fields do not show,
-  so a tag and a component of unexported fields alone show as `{}`. An
-  `Entity` and a `Ref` are written and read through the marshalers
+- **Values are JSON over raw bytes.** A component is read in place under
+  the barrier and written by the save's own field writer, each field made a
+  typed value with `reflect.NewAt` on its schema's type: unexported fields do
+  not show, so a tag and a component of unexported fields alone show as
+  `{}`. An `Entity` and a `Ref` are written and read through the marshalers
   `World.Save` and `Load` use, `SerializeEntity` and `SerializeRef`, so a
-  component looks the same in a tool's answer as in a save. A component
-  whose value cannot be encoded, such as one holding a NaN, carries an error
-  in place of its value, that component alone. A write decodes the JSON over
+  component looks the same in a tool's answer as in a save. The JSON is
+  decoded into plain values, numbers kept exact, so the answer shares no
+  memory with the store and an entity's handle past 2^53 is not rounded. A
+  component whose value cannot be encoded, such as one holding a NaN,
+  carries an error in place of its value, that component alone. A write decodes the JSON over
   the zero value, or over the current value when `ecs_update` sets a
   component the entity holds, so a field it leaves out keeps its value there
   and is zero elsewhere, and an unexported one, which it cannot name, does

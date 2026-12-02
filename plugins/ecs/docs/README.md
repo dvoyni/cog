@@ -33,7 +33,7 @@ Kernel
 
 | Type | What it is |
 |---|---|
-| `Plugin` | The ECS, from `NewPlugin()`. Built empty; it subscribes to nothing and publishes nothing. |
+| `Plugin` | The ECS, from `NewPlugin()`. Built empty; it publishes nothing of its own accord, and offers an agent `ecs_world` and `ecs_entity` when the game lists mcp. |
 | `WorldID` | The constraint on world IDs: `~[1]uint64`, `~[2]uint64`, `~[4]uint64` or `~[8]uint64`. |
 | `Entity` | A 32-bit index and a 32-bit generation. `NoEntity` is 0. |
 | `World[W]` | The barrier: the write on the whole world. Spawns, despawns, typed and raw row access, saves. |

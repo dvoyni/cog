@@ -35,18 +35,7 @@ func SerializeRef[T any](r Ref[T]) uint64 {
 //	 "entities": [{"entity": 4294967297, "<component name>": {"X": 1}}]}
 func (w World[W]) Save(writer io.Writer) error {
 	world := w.world
-	options := json.JoinOptions(
-		jsontext.WithIndent("\t"),
-		json.Deterministic(true),
-		json.WithMarshalers(json.JoinMarshalers(
-			json.MarshalToFunc(func(encoder *jsontext.Encoder, e Entity) error {
-				return encoder.WriteToken(jsontext.Uint(SerializeEntity(e)))
-			}),
-			json.MarshalToFunc(func(encoder *jsontext.Encoder, r serializedRef) error {
-				return encoder.WriteToken(jsontext.Uint(r.serialized()))
-			}),
-		)),
-	)
+	options := json.JoinOptions(jsontext.WithIndent("\t"), saveOptions)
 	save := &saveWriter{encoder: jsontext.NewEncoder(writer, options), options: options}
 	save.token(jsontext.BeginObject)
 	save.token(jsontext.String("refs"))
@@ -126,6 +115,33 @@ func (w World[W]) Load(logger *kernel.Logger, reader io.Reader) error {
 	}
 	load.apply()
 	return nil
+}
+
+// saveOptions are how a save writes values, but for its indent: maps in
+// sorted order, and an Entity and a Ref as SerializeEntity and SerializeRef
+// answer them.
+var saveOptions = json.JoinOptions(
+	json.Deterministic(true),
+	json.WithMarshalers(json.JoinMarshalers(
+		json.MarshalToFunc(func(encoder *jsontext.Encoder, e Entity) error {
+			return encoder.WriteToken(jsontext.Uint(SerializeEntity(e)))
+		}),
+		json.MarshalToFunc(func(encoder *jsontext.Encoder, r serializedRef) error {
+			return encoder.WriteToken(jsontext.Uint(r.serialized()))
+		}),
+	)),
+)
+
+// marshalComponent answers the component info describes, at value, as JSON,
+// written as a save writes it: its exported fields, markers left out and
+// embedded structs' fields promoted, and an Entity and a Ref as
+// SerializeEntity and SerializeRef answer them. A value JSON cannot hold, such
+// as a NaN, is an error.
+func marshalComponent(info ComponentInfo, value unsafe.Pointer) ([]byte, error) {
+	var buffer bytes.Buffer
+	writer := &saveWriter{encoder: jsontext.NewEncoder(&buffer, saveOptions), options: saveOptions}
+	writer.fields(makeFieldTree(info.Fields), value)
+	return buffer.Bytes(), writer.err
 }
 
 // serializedRef is a Ref of any type, as a save writes it.
