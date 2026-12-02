@@ -63,14 +63,21 @@ var (
 // submittingKeys submit a field, or break its line, whatever is held with them.
 var submittingKeys = []input.Key{input.KeyEnter, input.KeyNumpadEnter}
 
+// modifierKeys are held with others to change what those do, Shift to type a capital or to select,
+// and so count among keysThatEdit.
+var modifierKeys = []input.Key{
+	input.KeyLeftShift, input.KeyRightShift, input.KeyLeftControl, input.KeyRightControl,
+	input.KeyLeftAlt, input.KeyRightAlt, input.KeyLeftSuper, input.KeyRightSuper,
+}
+
 // keysThatEdit are the keys that edit text or move in it, with something held with them or not, on
-// any system, but for those that print a character, in their order. One that ends the editing
-// without changing the text does not edit it.
+// any system, and the modifier keys, but for those that print a character, in their order. One that
+// ends the editing without changing the text does not edit it.
 var keysThatEdit = listKeysThatEdit()
 
 // listKeysThatEdit answers keysThatEdit.
 func listKeysThatEdit() []input.Key {
-	keys := slices.Clone(submittingKeys)
+	keys := slices.Concat(submittingKeys, modifierKeys)
 	for _, actions := range []map[editingKey]engine.EditingAction{commonEditingKeys, macOSEditingKeys, otherEditingKeys} {
 		for pressed, action := range actions {
 			if action != engine.EditingActionCancel {

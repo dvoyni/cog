@@ -8,11 +8,13 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 )
 
-// Escape ends the editing, and edits nothing.
+// Escape ends the editing, and edits nothing, and the modifier keys are held with those that edit.
 func TestTheKeysThatEditAreTheSameOnEverySystem(t *testing.T) {
 	want := []input.Key{
 		input.KeyBackspace, input.KeyEnter, input.KeyDelete, input.KeyHome, input.KeyEnd,
-		input.KeyPageUp, input.KeyPageDown, input.KeyLeft, input.KeyRight, input.KeyUp, input.KeyDown, input.KeyNumpadEnter,
+		input.KeyPageUp, input.KeyPageDown, input.KeyLeft, input.KeyRight, input.KeyUp, input.KeyDown,
+		input.KeyLeftShift, input.KeyRightShift, input.KeyLeftControl, input.KeyRightControl,
+		input.KeyLeftAlt, input.KeyRightAlt, input.KeyLeftSuper, input.KeyRightSuper, input.KeyNumpadEnter,
 	}
 	if !slices.Equal(keysThatEdit, want) {
 		t.Errorf("the keys that edit are %v, want %v", keysThatEdit, want)

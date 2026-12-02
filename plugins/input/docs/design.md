@@ -290,7 +290,8 @@ alone.
     source could place. A label would say more of the layout, but not every system
     knows the labels, and text comes after the press. So the keypad's keys print
     with Num Lock off too. Shift, the function keys and Insert print nothing and
-    press what is pressable.
+    press what is pressable, unless they are among the keys that edit, as ui has
+    the modifier keys.
   - **A game that edits its own text, with no ui, writes `EditedTextFields`
     itself.** Until
     [ui: the keys that act while a field is edited follow the bindings](https://github.com/dvoyni/cog/issues/1075)

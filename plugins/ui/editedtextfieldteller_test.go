@@ -24,8 +24,8 @@ type keyboardPlayer struct {
 	// input was told by the update before the last.
 	windows       []platform.Window
 	editedWindows []platform.Window
-	// bind and mapFurther, unless they are nil, are called with the bindings and the keyboard
-	// gamepad as the next update reacts.
+	// bind, unless it is nil, is called with the bindings as the next update reacts, and
+	// mapFurther with the keyboard gamepad as every update does, after the keys it maps alike.
 	bind       func(keys ui.WriteFocusKeys)
 	mapFurther func(keyboard input.WriteKeyboardGamepad)
 	// edit, unless it is nil, is called with input's resource of the fields edited as the next
@@ -79,7 +79,6 @@ func (p *keyboardPlayer) makePlugin() kernel.Plugin {
 			keyboard.MapStick(input.KeyW, input.LeftStickUp)
 			if p.mapFurther != nil {
 				p.mapFurther(keyboard)
-				p.mapFurther = nil
 			}
 			state := stateHandle.Get()
 			p.pressed = nil
@@ -136,6 +135,29 @@ func (p *keyboardPlayer) startEditing() {
 	p.Step()
 	if _, isEditing := p.Editing(p.window); !isEditing {
 		p.t.Error("the field clicked is not edited")
+	}
+}
+
+// modifierKeys are the keyboard's modifier keys.
+var modifierKeys = []input.Key{
+	input.KeyLeftShift, input.KeyRightShift, input.KeyLeftControl, input.KeyRightControl,
+	input.KeyLeftAlt, input.KeyRightAlt, input.KeyLeftSuper, input.KeyRightSuper,
+}
+
+// startEditingAndExpectNoModifierKeyToEndIt has the player click the field, tap each modifier
+// key and type a capital Q, Shift held, and fails the test unless the field is edited still.
+func (p *keyboardPlayer) startEditingAndExpectNoModifierKeyToEndIt() {
+	p.t.Helper()
+	p.startEditing()
+	for _, key := range modifierKeys {
+		p.tap(key)
+		p.stepAndExpectPressed(key.String(), nil)
+	}
+	p.tapWith(input.KeyQ, input.KeyLeftShift)
+	p.KeyboardMouse().Type(p.window, "Q")
+	p.stepAndExpectPressed("a capital typed", []string{"edit"})
+	if p.params.Text != "Q" {
+		p.t.Errorf("the text is %q, want Q", p.params.Text)
 	}
 }
 
@@ -284,6 +306,39 @@ func TestAKeyBoundStraightEndsEditingUnlessItPrintsOrEdits(t *testing.T) {
 	p.startEditing()
 	p.tap(input.KeyTab)
 	p.stepAndExpectPressed("tab", []string{"end", "out", "in"})
+}
+
+// A Shift bound to next would end the editing as a capital is typed.
+func TestNoModifierKeyBoundStraightEndsEditing(t *testing.T) {
+	p := newKeyboardPlayer(t, func(keys ui.WriteFocusKeys) {
+		keys.SetKeys(ui.NavigationNext, modifierKeys[:4]...)
+		keys.SetKeys(ui.NavigationDismiss, modifierKeys[4:]...)
+	})
+	p.startEditingAndExpectNoModifierKeyToEndIt()
+	p.tap(input.KeyEscape)
+	p.stepAndExpectPressed("escape", []string{"end", "out"})
+	p.focused = 2
+	p.Step()
+	p.stepAndExpectPressed("the button focused", []string{"in"})
+	p.tap(input.KeyLeftShift)
+	p.stepAndExpectPressed("shift, once editing has ended", []string{"out", "in"}, input.KeyGamepadNorth)
+}
+
+// The shoulder button moves focus, and every modifier key is mapped to it.
+func TestNoModifierKeyPressesOnTheKeyboardGamepadWhatEndsEditing(t *testing.T) {
+	p := newKeyboardPlayer(t, func(keys ui.WriteFocusKeys) {
+		keys.SetKeys(ui.NavigationNext, input.KeyGamepadRightShoulder)
+	})
+	p.mapFurther = func(keyboard input.WriteKeyboardGamepad) {
+		for _, key := range modifierKeys {
+			keyboard.MapButton(key, input.KeyGamepadRightShoulder)
+		}
+	}
+	p.startEditingAndExpectNoModifierKeyToEndIt()
+	p.tap(input.KeyTab)
+	p.stepAndExpectPressed("tab", []string{"end", "out", "in"}, input.KeyGamepadRightShoulder)
+	p.tap(input.KeyLeftShift)
+	p.stepAndExpectPressed("shift, once editing has ended", []string{"out", "in"}, input.KeyGamepadRightShoulder)
 }
 
 // Enter is OK too, and focus is on the field once it is submitted.

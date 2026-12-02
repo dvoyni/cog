@@ -1123,9 +1123,10 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   to in `FocusKeys`, but for what is bound to `NavigationDismiss`, `NavigationNext` and
   `NavigationPrevious`, through which the player leaves the field. A key that prints a character or
   edits presses not even that: a Tab bound to next moves focus, and a Backspace bound to previous
-  deletes. One held off presses nothing until it is released, so the Enter that submits presses nothing more. Shift prints and edits nothing, so a
-  Shift bound to one of the three ends the editing. A game that reads the keyboard's keys itself
-  asks `Editing`.
+  deletes. One held off presses nothing until it is released, so the Enter that submits presses
+  nothing more. Shift, Ctrl, Alt and the other modifier keys count among the keys that edit, so a
+  Shift bound to one of the three ends no editing as a capital is typed. A game that reads the
+  keyboard's keys itself asks `Editing`.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
 characters and no line breaks but those Enter makes in a multi-line field. A text of the game's with

@@ -86,8 +86,9 @@ type WriteFocusKeys interface {
 	// dismisses again until it is pressed anew. A key of the keyboard pressed while a text field of
 	// its window is edited does, until it is released, only what is of an action that
 	// ActsWhileTyping, and nothing where it prints a character, as input.Key.PrintsCharacter says,
-	// or edits. One mapped through input.KeyboardGamepad to a button given here acts alike, from
-	// the update after. A mouse's button and an action that is none panic.
+	// or edits, as the modifier keys count to: a Shift bound to NavigationNext ends no editing as a
+	// capital is typed. One mapped through input.KeyboardGamepad to a button given here acts alike,
+	// from the update after. A mouse's button and an action that is none panic.
 	SetKeys(action NavigationAction, keys ...input.Key)
 	// SetMoveStick has stick move focus, StickNone for neither. A Stick that is none of
 	// them panics.

@@ -327,7 +327,7 @@ const (
 // gateDraggedListID is the ID of the area whose content is dragged, and gateBarredListID of the one
 // with scrollbars that are.
 const (
-	gateDraggedListID gameID = 900
+	gateDraggedListID gameID = 1102
 	gateBarredListID  gameID = 1100
 )
 
