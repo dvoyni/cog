@@ -170,7 +170,7 @@ func TestASecondKernelTakesItsOwnPlayerAndDestroyClosesOnlyIt(t *testing.T) {
 func TestEachZeroConfigFieldTakesItsStatedDefault(t *testing.T) {
 	defaultConfig := Config{
 		SampleRate:       48000,
-		BufferSize:       10 * time.Millisecond,
+		BufferSize:       wantDefaultBufferSize,
 		DecodedClipLimit: 512 << 10,
 		RingDepth:        8,
 		ReadAhead:        200 * time.Millisecond,

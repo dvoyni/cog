@@ -28,8 +28,8 @@ Status: built, every section, from the otosound tickets of the
 [streaming](https://github.com/dvoyni/cog/issues/971) and
 [the race tests](https://github.com/dvoyni/cog/issues/972). What stays
 unmeasured is stated where it falls: oto's behaviour on a device switch, in
-*Loss, the retry, and what it can recover*, and the 10 ms default on macOS
-and Linux, in *oto's open issues and known risks*. v1's otosound, which this
+*Loss, the retry, and what it can recover*, and the 10 ms default on Linux,
+in *oto's open issues and known risks*. v1's otosound, which this
 ports, was built and tested on v1's kernel.
 
 ## Problem Statement
@@ -198,7 +198,9 @@ type Config struct {
 	SampleRate int
 	// BufferSize is how much audio the device buffers, and so how long a block
 	// the mixer produces and how long the declick ramp is. Zero means 10 ms,
-	// which v1's spike ran for 12 s on Windows with no underrun.
+	// which v1's spike ran for 12 s on Windows with no underrun, and 40 ms on
+	// macOS, whose AudioQueue plays 10 ms as noise: a value given below 20 ms
+	// plays as noise there too.
 	BufferSize time.Duration
 	// DecodedClipLimit is the largest decoded size, in bytes, a clip may have
 	// and still be decoded once at load; a larger clip streams, with a decoder
@@ -409,7 +411,7 @@ block start -> atomic load -> apply every pending slot's changes, in order, each
 **There is no tearing, only latency:**
 
 - A flush's changes are applied whole at a block start, so its operations become audible together: a play and a voice change carrying a position, in one flush, are indistinguishable from a play that carried the position. The list of tolerable inconsistencies is empty.
-- What is real is bounded latency: changes published mid-block are applied at the next block start, **at most one block late, 10 ms at the default**.
+- What is real is bounded latency: changes published mid-block are applied at the next block start, **at most one block late, 10 ms at the default, 40 ms on macOS**.
 - **Several flushes' changes can land in one block.** They are applied in order, not coalesced: two flushes' operations taking effect at one instant is correct, since they were ordered and stay ordered.
 - **A play and a stop in one flush** arrive in the same changes, applied in order, so the voice is audible for zero samples. sfx still gives it a handle and an ending.
 - **The block boundary is not the flush boundary,** and nothing tries to align them. A seek being block-accurate is the same admission from the other side.
@@ -633,7 +635,9 @@ Fixed on oto's `main` and still in v3.5.1:
 - **WASAPI's poll finding no default endpoint is fatal** ([#320](https://github.com/ebitengine/oto/pull/320)), and its sample wait has no timeout ([#323](https://github.com/ebitengine/oto/pull/323)), so an endpoint that stops signalling could hang oto's Windows loop.
 - **WinMM gives each of its six headers the whole buffer** ([#327](https://github.com/ebitengine/oto/pull/327)): on the WinMM fallback, otosound's 10 ms becomes 60 ms of headers.
 
-**Unmeasured: the 10 ms default on macOS and Linux.** v1 measured it on Windows alone. On macOS oto splits the buffer across four AudioQueue buffers, so 10 ms gives four buffers of 120 frames, 960 bytes each, an eighth of oto's own default of 1,536 frames (12,288 bytes) a buffer, which oto's comment calls necessary on some Apple hardware. On PulseAudio the 10 ms is passed as the latency requested, and the server may grant more.
+**Measured: 10 ms plays as noise on macOS, so its default is 40 ms.** On macOS oto splits the buffer across four AudioQueue buffers, so 10 ms gives four buffers of 120 frames, 960 bytes each, an eighth of oto's own default of 1,536 frames (12,288 bytes) a buffer, which oto's comment calls necessary on some Apple hardware. v1 measured it on an M2 Pro's speakers in 2026-11 with a 440 Hz sine (v1 `ccf03259`): 10 ms noise, which the game hears as silence; 20, 40 and 60 ms and oto's own default clean. A zero `BufferSize` is 40 ms on macOS, headroom over the smallest clean size for a device thread that shares the machine with a game, in `defaultbuffersize_darwin.go`, and 10 ms elsewhere, in `defaultbuffersize.go`. A buffer the game gives still wins, so one below 20 ms plays as noise on macOS, which `Config.BufferSize` says ([otosound: a 40 ms default buffer on macOS again](https://github.com/dvoyni/cog/issues/1124)).
+
+**Unmeasured: the 10 ms default on Linux.** v1 measured it on Windows alone. On PulseAudio the 10 ms is passed as the latency requested, and the server may grant more.
 
 ## Testing Decisions
 
@@ -693,7 +697,7 @@ Under the detector, a test that counts allocations skips its count, since the ra
 - **Anything sfx owns:** the queue, voices and their handles, buses, the cap, stealing, the listener, the equations, the clip table, the endings, the pause flag, the restart on readiness, the seam's types and the list of what a backend owes, and every report about a clip.
 - **The browser.** v1's jssound, the Web Audio backend, stays in v1 until v2 targets the web ([sfx: v1's sound, otosound and nosound carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/945)).
 - **Moving to oto v3.6.0** once it ships ([#945](https://github.com/dvoyni/cog/issues/945)). It changes three things otosound leans on: a source read asks only for the room left, so on drivers that drain in smaller pieces (macOS, from oto's source) the declick ramp is no longer one buffer long; WASAPI's "not found" narrows to `E_NOTFOUND`, which the Windows probe mirrors, so the probe would no longer agree with oto exactly; and `Player.UnplayedSize` appears, its Windows support still pending. It also fixes the Windows, ALSA and darwin bugs above. v2 forces none of it, so it is a later bump, with the re-check of what otosound leans on that v1 asked of every bump ([The Device lifecycle: absent, not ready yet, and lost](https://github.com/dvoyni/cog/issues/485)).
-- **Measuring the 10 ms default on macOS and Linux** ([#945](https://github.com/dvoyni/cog/issues/945)). v2 forces no change to it, so it is tuning after the port.
+- **Measuring the 10 ms default on Linux** ([#945](https://github.com/dvoyni/cog/issues/945)). v2 forces no change to it, so it is tuning after the port.
 - **HRTF.** It would redraw the seam: otosound receives a gain matrix and nothing a convolver could use.
 - **Filters and reverb.** They would run here, and buses would have to cross the seam for them.
 - **More than two output channels,** which is a different mixer rather than a different config.

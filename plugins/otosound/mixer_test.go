@@ -18,8 +18,9 @@ import (
 // The mixer's tests render to a buffer and never to a device, as oto would
 // pull it, so every property below is asserted without a sound card.
 
-// testRate and testBlock are the defaults: 48 kHz and a 10 ms block, which is
-// also the declick ramp's length, since the ramp is one block.
+// testRate and testBlock are 48 kHz, the default, and a 10 ms block, the
+// default but on macOS, which is also the declick ramp's length, since the
+// ramp is one block.
 const (
 	testRate  = defaultSampleRate
 	testBlock = testRate / 100
