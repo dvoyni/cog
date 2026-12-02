@@ -49,8 +49,8 @@ type PointerEntry struct {
 // GamepadEntry is one gamepad connected, in StateResponse.
 type GamepadEntry struct {
 	// Slot is the one its source reports it in, which means nothing for the
-	// keyboard gamepad.
-	Slot int    `json:"slot" jsonschema:"the slot its source reports it in"`
+	// keyboard gamepad and the agent's, input's own.
+	Slot int    `json:"slot" jsonschema:"the slot its source reports it in; nothing for the keyboard gamepad and yours, named Agent"`
 	Name string `json:"name" jsonschema:"what the gamepad calls itself"`
 	// Type is its GamepadType's name.
 	Type string `json:"type" jsonschema:"what is printed on its buttons, such as GamepadTypeXbox"`
@@ -62,9 +62,8 @@ type GamepadEntry struct {
 
 // GamepadAxisEntry is where one axis of a gamepad is, in GamepadEntry.
 type GamepadAxisEntry struct {
-	// Axis is the GamepadAxis's name.
-	Axis  string  `json:"axis" jsonschema:"the axis, such as GamepadAxisLeftX"`
-	Value float32 `json:"value" jsonschema:"where the axis is: -1 to 1 for a stick, left and up negative, 0 to 1 for a trigger"`
+	Axis  GamepadAxis `json:"axis" jsonschema:"the axis, such as GamepadAxisLeftX"`
+	Value float32     `json:"value" jsonschema:"where the axis is: -1 to 1 for a stick, left and up negative, 0 to 1 for a trigger"`
 }
 
 // makeStateResponse answers what state holds, the lock states as processor
@@ -113,8 +112,8 @@ func makeStateResponse(state *State, processor *changeProcessor, manager *platfo
 				gamepadEntry.Buttons = append(gamepadEntry.Buttons, key)
 			}
 		}
-		for axis, name := range gamepadAxisNames {
-			gamepadEntry.Axes[axis] = GamepadAxisEntry{Axis: name, Value: state.GamepadAxis(gamepad.gamepad, GamepadAxis(axis))}
+		for axis := range gamepadAxisCount {
+			gamepadEntry.Axes[axis] = GamepadAxisEntry{Axis: axis, Value: state.GamepadAxis(gamepad.gamepad, axis)}
 		}
 		response.Gamepads = append(response.Gamepads, gamepadEntry)
 	}
@@ -139,14 +138,4 @@ var gamepadTypeNames = [gamepadTypeCount]string{
 	GamepadTypeSwitch:      "GamepadTypeSwitch",
 	GamepadTypeSteamDeck:   "GamepadTypeSteamDeck",
 	GamepadTypeKeyboard:    "GamepadTypeKeyboard",
-}
-
-// gamepadAxisNames is each GamepadAxis's name, by its value.
-var gamepadAxisNames = [gamepadAxisCount]string{
-	GamepadAxisLeftX:        "GamepadAxisLeftX",
-	GamepadAxisLeftY:        "GamepadAxisLeftY",
-	GamepadAxisRightX:       "GamepadAxisRightX",
-	GamepadAxisRightY:       "GamepadAxisRightY",
-	GamepadAxisLeftTrigger:  "GamepadAxisLeftTrigger",
-	GamepadAxisRightTrigger: "GamepadAxisRightTrigger",
 }

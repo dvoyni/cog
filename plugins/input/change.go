@@ -132,7 +132,7 @@ func (c *Change) check(fromGamepads bool) {
 		panic(fmt.Sprintf("input: a change names %v, which follows the button that means it", c.Key))
 	case c.Kind == ChangeGamepadButton && !c.Key.IsGamepadButton():
 		panic(fmt.Sprintf("input: a change names %v, which is no gamepad button", c.Key))
-	case c.Kind == ChangeGamepadAxis && c.Axis >= gamepadAxisCount:
+	case c.Kind == ChangeGamepadAxis && !c.Axis.isValid():
 		panic(fmt.Sprintf("input: a change names axis %d, which no gamepad has", c.Axis))
 	case c.Kind == ChangeGamepadConnected && c.GamepadType == GamepadTypeKeyboard:
 		panic("input: a change names the keyboard's gamepad type, which is the keyboard gamepad's alone")

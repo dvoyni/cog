@@ -46,7 +46,8 @@ gamepads a test plays.
   key event carries.
 - **`Gamepad`** is the handle of one connected gamepad, never reused.
   **`GamepadType`** says what is printed on its buttons, and **`GamepadAxis`**
-  names its sticks' directions and its triggers. **`StickDirection`** is one way
+  names its sticks' directions and its triggers, and prints as its name
+  (`"GamepadAxisLeftX"`) and parses back, as a `Key` does. **`StickDirection`** is one way
   a stick is pushed, `LeftStickUp` and the rest, for the keyboard gamepad.
 - **`KeyEvent`**, **`TextEvent`**, **`LayoutChangedEvent`**,
   **`PointerMoveEvent`**, **`ScrollEvent`**, **`PointerEnterEvent`**,
@@ -56,7 +57,8 @@ gamepads a test plays.
   coalesce into one `PointerMoveEvent`. A `ScrollEvent` carries where the pointer
   was and the modifiers in force. Losing the focus, or the focused window
   going away, releases every held key of the keyboard and mouse; a gamepad's
-  are released when it disconnects and when no window has the focus. The
+  are released when it disconnects and when no window has the focus, but the
+  agent's. The
   `KeyEvent` of a release input makes up says so, with `MadeUp`.
 - **`StateRequest`** and **`StateResponse`**, with **`HeldKeyEntry`**,
   **`PointerEntry`**, **`GamepadEntry`** and **`GamepadAxisEntry`**, are
@@ -66,10 +68,13 @@ gamepads a test plays.
   axes.
 - **`SendRequest`** and **`SendStep`** are `input_send`'s, the capability
   through which an agent presses and releases keys, moves the pointer, scrolls
-  and types as a player would: a list of steps, those with no delay between
-  them folded in one `ProcessInput` run, after the sources' changes, applied
-  whole or refused. A key the agent pressed outlasts the focus, until the agent
-  releases it. It answers a `StateResponse`, as `input_state` does.
+  and types as a player would, and presses the buttons and moves the axes of a
+  gamepad of its own, "Agent", which connects on its first gamepad step and
+  never disconnects: a list of steps, those with no delay between them folded
+  in one `ProcessInput` run, after the sources' changes, applied whole or
+  refused. A key the agent pressed, and its gamepad's whole state, outlast the
+  focus, until the agent releases or moves them. It answers a `StateResponse`,
+  as `input_state` does.
 - **`KeyboardMouseSocket`** and **`GamepadSocket`** are the seams, with
   **`Change`** and **`ChangeKind`**, what they report.
 - **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the

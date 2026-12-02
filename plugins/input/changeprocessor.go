@@ -45,8 +45,8 @@ type changeProcessor struct {
 // gone, and hides and shows each pointer as hiddenPointers says, adding its leave
 // or enter to the run's events when the mouse is inside. Then, when there are
 // windows and none has the focus, it releases the buttons of every gamepad but
-// the keyboard's and puts their axes at rest, and at last it follows
-// keyboardGamepad.
+// the keyboard's and the agent's and puts their axes at rest, and at last it
+// follows keyboardGamepad.
 func (processor *changeProcessor) followWindows(state *State, manager *platform.WindowManager, hiddenPointers *HiddenPointers, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields) {
 	processor.windows = manager.AppendWindows(processor.windows[:0])
 	if processor.focused != (platform.Window{}) && !slices.Contains(processor.windows, processor.focused) {
@@ -86,7 +86,7 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 	state.gamepadsAtRest = len(processor.windows) > 0 && processor.focused == platform.Window{}
 	if state.gamepadsAtRest {
 		for index := range state.gamepads {
-			if gamepad := &state.gamepads[index]; !gamepad.isKeyboard() {
+			if gamepad := &state.gamepads[index]; gamepad.isFromSocket() {
 				processor.releaseButtons(gamepad, focusedBefore)
 			}
 		}
@@ -244,7 +244,9 @@ func (processor *changeProcessor) foldAgentCalls(queue *agentQueue, state *State
 // is inside window already. A scroll is at window's pointer, with the modifiers
 // of the keys held, and text is typed in the focused window, or window. A step
 // in a window the state no longer knows does nothing, as a source's change in
-// one does.
+// one does. A gamepad step presses, releases or moves the agent's gamepad as a
+// source's change does a source's gamepad, connecting it first if no gamepad
+// step has yet, but it heeds no focus rule.
 func (processor *changeProcessor) foldStep(state *State, manager *platform.WindowManager, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, step SendStep, window platform.Window) {
 	keyWindow := cmp.Or(processor.focused, window)
 	switch step.Kind {
@@ -291,7 +293,23 @@ func (processor *changeProcessor) foldStep(state *State, manager *platform.Windo
 		for _, character := range step.Text {
 			processor.fold(state, manager, keyboardGamepad, editedTextFields, Change{Kind: ChangeText, Window: keyWindow, Char: character})
 		}
+	case "gamepad_down", "gamepad_up":
+		processor.foldGamepadInput(state, processor.findOrConnectAgentGamepad(state), Change{Kind: ChangeGamepadButton, Key: step.Button, Pressed: step.Kind == "gamepad_down"})
+	case "gamepad_axis":
+		processor.foldGamepadInput(state, processor.findOrConnectAgentGamepad(state), Change{Kind: ChangeGamepadAxis, Axis: step.Axis, AxisValue: step.Value})
 	}
+}
+
+// findOrConnectAgentGamepad answers the agent's gamepad, first connecting it,
+// named "Agent", of GamepadTypeUnknown, in no slot of the GamepadSocket's, if
+// it is not connected yet. It never disconnects.
+func (processor *changeProcessor) findOrConnectAgentGamepad(state *State) *gamepadState {
+	gamepad := state.findConnected(func(candidate *gamepadState) bool { return candidate.agent })
+	if gamepad == nil {
+		gamepad = processor.connect(state, 0, GamepadTypeUnknown, "Agent")
+		gamepad.agent = true
+	}
+	return gamepad
 }
 
 // findModifiers answers the modifiers in force while the keys of held are held:
@@ -411,10 +429,8 @@ func (processor *changeProcessor) applyPresses(gamepad *gamepadState, window pla
 // foldGamepad applies one gamepad change to state, and adds the events it makes
 // to the run's: a connection its own, after the disconnection of the gamepad
 // before it in the slot, a disconnection its own after the releases of the
-// buttons held, a button its key change, naming the focused window, and an axis
-// none. A change naming a slot with no gamepad, but for a connection, a press of
-// a button held or while the gamepads are at rest, and a release of one not held
-// do nothing.
+// buttons held, and a button or an axis what foldGamepadInput makes. A change
+// naming a slot with no gamepad, but for a connection, does nothing.
 func (processor *changeProcessor) foldGamepad(state *State, change Change) {
 	gamepad := state.findGamepadInSlot(change.Slot)
 	if change.Kind == ChangeGamepadConnected {
@@ -430,8 +446,20 @@ func (processor *changeProcessor) foldGamepad(state *State, change Change) {
 	switch change.Kind {
 	case ChangeGamepadDisconnected:
 		processor.disconnect(gamepad)
+	default:
+		processor.foldGamepadInput(state, gamepad, change)
+	}
+}
+
+// foldGamepadInput applies a button or axis change to gamepad, a source's or
+// the agent's, and adds the events it makes to the run's: a button its key
+// change, naming the focused window, and an axis none. A press of a button held,
+// a release of one not held, and a press of a source's while the gamepads are at
+// rest do nothing.
+func (processor *changeProcessor) foldGamepadInput(state *State, gamepad *gamepadState, change Change) {
+	switch change.Kind {
 	case ChangeGamepadButton:
-		if change.Pressed != gamepad.buttons.held.has(change.Key) && !(change.Pressed && state.gamepadsAtRest) {
+		if change.Pressed != gamepad.buttons.held.has(change.Key) && !(change.Pressed && state.gamepadsAtRest && gamepad.isFromSocket()) {
 			processor.changeButton(gamepad, processor.focused, change.Key, change.Pressed, false)
 		}
 	case ChangeGamepadAxis:
@@ -439,13 +467,15 @@ func (processor *changeProcessor) foldGamepad(state *State, change Change) {
 	}
 }
 
-// connect connects a gamepad in slot, giving it a handle of its own, and adds
-// the connection to the run's events.
-func (processor *changeProcessor) connect(state *State, slot int, gamepadType GamepadType, name string) {
+// connect connects a gamepad in slot, giving it a handle of its own, adds the
+// connection to the run's events, and answers the gamepad's state, valid until
+// a gamepad connects.
+func (processor *changeProcessor) connect(state *State, slot int, gamepadType GamepadType, name string) *gamepadState {
 	processor.connectionCount++
 	gamepad := Gamepad{id: processor.connectionCount}
 	state.gamepads = append(state.gamepads, gamepadState{gamepad: gamepad, connected: true, slot: slot, name: name, gamepadType: gamepadType})
 	processor.events = append(processor.events, Change{Kind: ChangeGamepadConnected, GamepadType: gamepadType, gamepad: gamepad})
+	return &state.gamepads[len(state.gamepads)-1]
 }
 
 // disconnect releases gamepad's buttons and disconnects it, leaving its handle

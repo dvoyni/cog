@@ -172,9 +172,93 @@ func TestAFocusLossReleasesThePlayersKeysAndNotTheAgents(t *testing.T) {
 	}
 }
 
+// The first gamepad step connects the agent's gamepad, "Agent", of
+// GamepadTypeUnknown, and its button presses and axis moves arrive as those of
+// a gamepad a source connected so do: the connection, then the button's press
+// and OK's in the focused window, and the axis where the step put it, which the
+// call answers. Its release arrives as the player's does.
+func TestAnAgentsGamepadPlaysAsAConnectedOne(t *testing.T) {
+	player := spawnSources(t)
+	slot := player.gamepads.Connect(input.GamepadTypeUnknown, "Agent")
+	player.gamepads.PressButton(slot, input.KeyGamepadSouth)
+	player.gamepads.MoveAxis(slot, input.GamepadAxisLeftX, -0.5)
+	press := player.pumpRun()
+	player.gamepads.ReleaseButton(slot, input.KeyGamepadSouth)
+	release := player.pumpRun()
+
+	agent := spawnSources(t)
+	result := agent.send(
+		input.SendStep{Kind: "gamepad_down", Button: input.KeyGamepadSouth},
+		input.SendStep{Kind: "gamepad_axis", Axis: input.GamepadAxisLeftX, Value: -0.5},
+	)
+	expectAnswered(t, "a gamepad pressed", result)
+	expectRuns(t, "a gamepad pressed", result.runs, [][]any{press})
+	wantGamepads := []input.GamepadEntry{{
+		Name:    "Agent",
+		Type:    "GamepadTypeUnknown",
+		Buttons: []input.Key{input.KeyGamepadSouth, input.KeyGamepadOK},
+		Axes:    makeAxes(-0.5),
+	}}
+	if !reflect.DeepEqual(result.response.Gamepads, wantGamepads) {
+		t.Errorf("a gamepad pressed answered the gamepads\n%+v\nwant\n%+v", result.response.Gamepads, wantGamepads)
+	}
+
+	result = agent.send(input.SendStep{Kind: "gamepad_up", Button: input.KeyGamepadSouth})
+	expectAnswered(t, "a gamepad released", result)
+	expectRuns(t, "a gamepad released", result.runs, [][]any{release})
+}
+
+// With no window focused, a source's gamepad is put at rest, its button's
+// release made up, while the agent's stays as the agent left it: its button
+// held and its axis where the agent put it. The agent still presses and
+// releases its buttons, in no window, until it moves the axis back.
+func TestNoWindowFocusedLeavesTheAgentsGamepadAsTheAgentLeftIt(t *testing.T) {
+	h := spawnSources(t)
+	result := h.send(
+		input.SendStep{Kind: "gamepad_down", Button: input.KeyGamepadNorth},
+		input.SendStep{Kind: "gamepad_axis", Axis: input.GamepadAxisRightTrigger, Value: 1},
+	)
+	expectAnswered(t, "the agent's gamepad pressed", result)
+	agentGamepad := result.runs[0][0].(input.GamepadConnectedEvent).Gamepad
+	slot := h.gamepads.Connect(input.GamepadTypeXbox, "Pad")
+	h.gamepads.PressButton(slot, input.KeyGamepadNorth)
+	h.gamepads.MoveAxis(slot, input.GamepadAxisRightTrigger, 0.5)
+	playerGamepad := h.pumpRun()[0].(input.GamepadConnectedEvent).Gamepad
+
+	h.windows.SetFocused(h.second, false)
+	want := []any{input.KeyEvent{Window: h.second, Gamepad: playerGamepad, Key: input.KeyGamepadNorth, MadeUp: true}}
+	if got := h.pumpRun(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the focus lost published\n%v\nwant\n%v", got, want)
+	}
+	h.expectState("the focus lost", input.StateResponse{
+		Keys:      []input.HeldKeyEntry{},
+		Modifiers: []string{},
+		Pointers:  []input.PointerEntry{{Window: "first"}, {Window: "second"}},
+		Gamepads: []input.GamepadEntry{
+			{Name: "Agent", Type: "GamepadTypeUnknown", Buttons: []input.Key{input.KeyGamepadNorth}, Axes: makeTriggerAxes(1)},
+			{Slot: slot, Name: "Pad", Type: "GamepadTypeXbox", Buttons: []input.Key{}, Axes: makeTriggerAxes(0)},
+		},
+	})
+
+	result = h.send(
+		input.SendStep{Kind: "gamepad_down", Button: input.KeyGamepadWest},
+		input.SendStep{Kind: "gamepad_up", Button: input.KeyGamepadNorth},
+		input.SendStep{Kind: "gamepad_axis", Axis: input.GamepadAxisRightTrigger},
+	)
+	expectAnswered(t, "the agent's gamepad played with no window focused", result)
+	expectRuns(t, "the agent's gamepad played with no window focused", result.runs, [][]any{{
+		input.KeyEvent{Gamepad: agentGamepad, Key: input.KeyGamepadWest, Pressed: true},
+		input.KeyEvent{Gamepad: agentGamepad, Key: input.KeyGamepadNorth},
+	}})
+	if want := makeTriggerAxes(0); !reflect.DeepEqual(result.response.Gamepads[0].Axes, want) {
+		t.Errorf("the agent's axis moved back answered the axes %+v, want %+v", result.response.Gamepads[0].Axes, want)
+	}
+}
+
 // A request beyond the caps, with a step input does not know, a key of no
-// keyboard or mouse, a delay running backwards or a window no open one is
-// titled, is refused with Unavailable, saying why, and nothing of it is
+// keyboard or mouse, a button of no gamepad or OK, an axis there is none of or
+// a value beyond an axis's range, a delay running backwards or a window no open
+// one is titled, is refused with Unavailable, saying why, and nothing of it is
 // applied: its key is not pressed and no run publishes anything.
 func TestARefusedRequestAppliesNothing(t *testing.T) {
 	press := input.SendStep{Kind: "key_down", Key: input.KeyW}
@@ -193,6 +277,12 @@ func TestARefusedRequestAppliesNothing(t *testing.T) {
 		{"a gamepad button", []input.SendStep{press, {Kind: "key_down", Key: input.KeyGamepadSouth}}, "step 1 names KeyGamepadSouth, which is no key of the keyboard or mouse"},
 		{"no key", []input.SendStep{press, {Kind: "key_up"}}, "step 1 names KeyUnknown"},
 		{"a delay backwards", []input.SendStep{press, {Kind: "delay", Milliseconds: -1}}, "step 1 delays for -1 ms"},
+		{"a keyboard key on the gamepad", []input.SendStep{press, {Kind: "gamepad_down", Button: input.KeyA}}, "step 1 names KeyA, which is no gamepad button"},
+		{"no gamepad button", []input.SendStep{press, {Kind: "gamepad_up"}}, "step 1 names KeyUnknown, which is no gamepad button"},
+		{"OK", []input.SendStep{press, {Kind: "gamepad_down", Button: input.KeyGamepadOK}}, "step 1 names KeyGamepadOK, which is held along with the button that means it"},
+		{"no gamepad axis", []input.SendStep{press, {Kind: "gamepad_axis", Axis: input.GamepadAxis(6)}}, "step 1 names GamepadAxis(6), which is no gamepad axis"},
+		{"a stick beyond its range", []input.SendStep{press, {Kind: "gamepad_axis", Axis: input.GamepadAxisLeftY, Value: -1.5}}, "step 1 moves GamepadAxisLeftY to -1.5, beyond its range of -1 to 1"},
+		{"a trigger beyond its range", []input.SendStep{press, {Kind: "gamepad_axis", Axis: input.GamepadAxisLeftTrigger, Value: -0.5}}, "step 1 moves GamepadAxisLeftTrigger to -0.5, beyond its range of 0 to 1"},
 		{"an unknown window", []input.SendStep{press, {Kind: "move", Window: "third"}}, `no open window is titled "third"; the open windows are "first" (640x480 points), "second" (800x600 points)`},
 	} {
 		t.Run(test.name, func(t *testing.T) {

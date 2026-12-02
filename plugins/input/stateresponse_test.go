@@ -11,13 +11,21 @@ import (
 // makeAxes answers the axes of a gamepad, each at rest but leftX.
 func makeAxes(leftX float32) []input.GamepadAxisEntry {
 	return []input.GamepadAxisEntry{
-		{Axis: "GamepadAxisLeftX", Value: leftX},
-		{Axis: "GamepadAxisLeftY"},
-		{Axis: "GamepadAxisRightX"},
-		{Axis: "GamepadAxisRightY"},
-		{Axis: "GamepadAxisLeftTrigger"},
-		{Axis: "GamepadAxisRightTrigger"},
+		{Axis: input.GamepadAxisLeftX, Value: leftX},
+		{Axis: input.GamepadAxisLeftY},
+		{Axis: input.GamepadAxisRightX},
+		{Axis: input.GamepadAxisRightY},
+		{Axis: input.GamepadAxisLeftTrigger},
+		{Axis: input.GamepadAxisRightTrigger},
 	}
+}
+
+// makeTriggerAxes answers the axes of a gamepad, each at rest but the right
+// trigger.
+func makeTriggerAxes(rightTrigger float32) []input.GamepadAxisEntry {
+	axes := makeAxes(0)
+	axes[input.GamepadAxisRightTrigger].Value = rightTrigger
+	return axes
 }
 
 // With nothing held, input_state answers each list empty, not absent, and
