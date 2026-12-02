@@ -11,10 +11,10 @@
 // response types. The tools are fixed from Start to the kernel's end.
 //
 // The server speaks streamable HTTP alone, stateless and answering JSON, with
-// the SDK's localhost protection on. One server serves each kernel that lists
-// mcp, at the address its Config names. It alone imports the protocol's SDK
-// and its schema library; a provider imports package capability, which
-// imports neither.
+// the SDK's localhost protection on and the Origin check the protocol requires.
+// One server serves each kernel that lists mcp, at the address its Config
+// names. It alone imports the protocol's SDK and its schema library; a
+// provider imports package capability, which imports neither.
 //
 // See docs/design.md.
 package mcp

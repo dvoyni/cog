@@ -12,20 +12,17 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// addTool renders the capability of entry as a tool of server and answers its
-// calls by calling the capability in k. The tool is named <plugin>_<name>,
-// after the plugin that bound it, so no provider chooses its prefix. Its input
-// and output schemas are its request's and response's types, so the SDK
-// refuses arguments they do not describe before the capability is called. It
-// is marked read-only as the capability is, never destructive, and closed to
-// the world outside the game.
+// addTool renders offered as a tool of server named name, <plugin>_<name>
+// after the plugin that bound it, so no provider chooses its prefix, and
+// answers its calls by calling offered in k. Its input and output schemas are
+// its request's and response's types, so the SDK refuses arguments they do not
+// describe before the capability is called. It is marked read-only as the
+// capability is, never destructive, and closed to the world outside the game.
 //
 // An answer is the response as structured content. Unavailable is a tool
 // error the agent reads as its Reason, and any other error, ErrUnanswered for
 // a task that panicked among them, a tool error of its text.
-func addTool(server *sdk.Server, k *kernel.Kernel, entry kernel.SocketEntry[capability.Socket]) {
-	offered := entry.Value
-	name := string(entry.Plugin) + "_" + offered.Name()
+func addTool(server *sdk.Server, k *kernel.Kernel, name string, offered capability.Socket) {
 	tool := &sdk.Tool{
 		Name:         name,
 		Description:  offered.Description(),
@@ -48,11 +45,64 @@ func addTool(server *sdk.Server, k *kernel.Kernel, entry kernel.SocketEntry[capa
 }
 
 // makeSchema answers the schema of payload, a request or response of the tool
-// named name. A type no schema describes is a composition error, and panics.
+// named name, each capability.TextValued type it holds a string of the values
+// it accepts. A type no schema describes, or one described by no object, is a
+// composition error, and panics.
 func makeSchema(name string, payload reflect.Type) *jsonschema.Schema {
-	schema, err := jsonschema.ForType(payload, nil)
+	textSchemas := map[reflect.Type]*jsonschema.Schema{}
+	collectTextSchemas(payload, map[reflect.Type]bool{}, textSchemas)
+	schema, err := jsonschema.ForType(payload, &jsonschema.ForOptions{TypeSchemas: textSchemas})
 	if err != nil {
 		panic(fmt.Sprintf("mcp: tool %q: %v", name, err))
 	}
+	if schema.Type != "object" {
+		panic(fmt.Sprintf("mcp: tool %q: %s crosses as %s, not an object", name, kernel.TypeName(payload), schema.Type))
+	}
 	return schema
+}
+
+// textValuedType is the type of capability.TextValued, which collectTextSchemas
+// looks for.
+var textValuedType = reflect.TypeFor[capability.TextValued]()
+
+// collectTextSchemas puts in textSchemas the schema of each
+// capability.TextValued type payload is or holds, through its fields,
+// pointers, slices, arrays and maps' values, the types in visitedTypes
+// excepted, and adds every type it walks to visitedTypes. A TextValued type is a leaf: what it
+// holds in Go is not what crosses.
+func collectTextSchemas(payload reflect.Type, visitedTypes map[reflect.Type]bool, textSchemas map[reflect.Type]*jsonschema.Schema) {
+	if visitedTypes[payload] {
+		return
+	}
+	visitedTypes[payload] = true
+	if reflect.PointerTo(payload).Implements(textValuedType) {
+		textSchemas[payload] = newTextSchema(reflect.New(payload).Interface().(capability.TextValued))
+		return
+	}
+	switch payload.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		collectTextSchemas(payload.Elem(), visitedTypes, textSchemas)
+	case reflect.Struct:
+		for field := range payload.Fields() {
+			collectTextSchemas(field.Type, visitedTypes, textSchemas)
+		}
+	}
+}
+
+// newTextSchema answers the schema of a string value accepts: one of its
+// values, or else one its pattern admits, when it has one.
+func newTextSchema(value capability.TextValued) *jsonschema.Schema {
+	values, otherPattern := value.TextValues()
+	listedSchema := &jsonschema.Schema{Type: "string"}
+	for _, accepted := range values {
+		listedSchema.Enum = append(listedSchema.Enum, accepted)
+	}
+	if otherPattern == "" {
+		return listedSchema
+	}
+	patternSchema := &jsonschema.Schema{Type: "string", Pattern: otherPattern}
+	if len(values) == 0 {
+		return patternSchema
+	}
+	return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{listedSchema, patternSchema}}
 }

@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net"
 	"net/url"
@@ -20,14 +21,16 @@ import (
 )
 
 // spawnBroker answers a client connected over the in-memory transport to the
-// broker of a kernel listing a fake provider named "provider", the other
-// provider, and mcp, and the harness and the first provider.
+// broker of a kernel listing a fake provider named "provider", a plugin named
+// "other" binding a capability named "items" too, which answers no names, and
+// mcp, and the harness and the provider.
 func spawnBroker(t *testing.T) (*sdk.ClientSession, *harness, *provider) {
 	t.Helper()
 	h := newHarness(t)
 	fake := newProvider("provider")
 	broker := mcp.NewPlugin()
-	h.spawn(t, makeLocalConfig(), fake, otherProvider{}, broker)
+	otherProvider := bindingProvider{name: "other", bind: bindAnswer[itemsRequest, itemsResponse]("items", "Lists no items.", capability.ReadOnly())}
+	h.spawn(t, makeLocalConfig(), fake, otherProvider, broker)
 	return connect(t, broker), h, fake
 }
 
@@ -279,30 +282,6 @@ func TestStoppingAnswersTheCallsInFlightAndAcceptsNoMore(t *testing.T) {
 	}
 }
 
-// otherProvider is a fake providing plugin named "other", listed beside a
-// provider: it binds a capability named "items" too, which answers no names.
-type otherProvider struct{}
-
-func (otherProvider) Name() kernel.PluginName { return "other" }
-
-func (otherProvider) Dependencies() []kernel.PluginName { return nil }
-
-func (otherProvider) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocketIfDeclared(capability.Task(c, "items", "Lists no items.",
-		func(*kernel.Access) func(k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
-			return func(k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
-				return itemsResponse{}, nil
-			}
-		}, capability.ReadOnly()))
-	return nil
-}
-
-func (otherProvider) Start(*kernel.Kernel) error { return nil }
-
-func (otherProvider) Stop(*kernel.Kernel) error { return nil }
-
-func (otherProvider) Destroy() error { return nil }
-
 // checkStructuredContent fails the test unless result, the answer of the
 // call named name, holds want as its structured content.
 func checkStructuredContent(t *testing.T, name string, result *sdk.CallToolResult, want any) {
@@ -329,4 +308,126 @@ func decodeJSON(t *testing.T, value any) any {
 		t.Fatal(err)
 	}
 	return decoded
+}
+
+// A capability whose name is not a lowercase identifier, or whose request or
+// response is not a struct, panics as it is made, naming it, whether or not
+// the kernel lists mcp.
+func TestAMalformedCapabilityPanicsNamingIt(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		bind func(c *kernel.Configurator)
+		want []string
+	}{
+		{"a capital", bindAnswer[emptyMessage, emptyMessage]("Items", ""), []string{`"Items"`, "lowercase identifier"}},
+		{"no name", bindAnswer[emptyMessage, emptyMessage]("", ""), []string{`""`, "lowercase identifier"}},
+		{"a leading digit", bindAnswer[emptyMessage, emptyMessage]("2items", ""), []string{`"2items"`, "lowercase identifier"}},
+		{"a hyphen", bindAnswer[emptyMessage, emptyMessage]("list-items", ""), []string{`"list-items"`, "lowercase identifier"}},
+		{"a request of no struct", bindAnswer[int, emptyMessage]("count", ""), []string{`"count"`, "request", "int", "not a struct"}},
+		{"a response of no struct", bindAnswer[emptyMessage, []string]("names", ""), []string{`"names"`, "response", "[]string", "not a struct"}},
+		{"a request crossing as a string", bindAnswer[marker, emptyMessage]("mark", ""), []string{`"mark"`, "request", "marker", "crosses as an object"}},
+	} {
+		for _, listed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, mcp listed %v", test.name, listed), func(t *testing.T) {
+				h := newHarness(t)
+				plugins := []kernel.Plugin{bindingProvider{name: "provider", bind: test.bind}}
+				if listed {
+					plugins = append([]kernel.Plugin{mcp.NewPlugin()}, plugins...)
+				}
+				expectPanicSaying(t, func() {
+					h.supervisor.Spawn(map[kernel.PluginName]any{mcp.PluginName: makeLocalConfig()}, 2, plugins...)
+				}, test.want...)
+			})
+		}
+	}
+}
+
+// Two capabilities rendering one tool name panic as mcp starts, naming both:
+// two of one name bound by one plugin, or two whose plugins' and own names
+// join alike.
+func TestTwoCapabilitiesOfOneToolNamePanicAsMcpStarts(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		plugins []kernel.Plugin
+		want    []string
+	}{
+		{
+			"one plugin",
+			[]kernel.Plugin{bindingProvider{name: "provider", bind: func(c *kernel.Configurator) {
+				bindAnswer[emptyMessage, emptyMessage]("items", "Lists the first items.")(c)
+				bindAnswer[emptyMessage, emptyMessage]("items", "Lists the last items.")(c)
+			}}},
+			[]string{"provider_items", `"provider"`, "Lists the first items.", "Lists the last items."},
+		},
+		{
+			"two plugins",
+			[]kernel.Plugin{
+				bindingProvider{name: "a_b", bind: bindAnswer[emptyMessage, emptyMessage]("c", "")},
+				bindingProvider{name: "a", bind: bindAnswer[emptyMessage, emptyMessage]("b_c", "")},
+			},
+			[]string{"a_b_c", `"a_b"'s "c"`, `"a"'s "b_c"`},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			expectPanicSaying(t, func() {
+				h.supervisor.Spawn(map[kernel.PluginName]any{mcp.PluginName: makeLocalConfig()}, 2,
+					append(test.plugins, mcp.NewPlugin())...)
+			}, test.want...)
+		})
+	}
+}
+
+// A capability.TextValued type crosses as a string of the values it accepts,
+// wherever it is nested, and one admitting more by a pattern as either; a
+// value it does not accept is refused before the capability is called.
+func TestATextValuedTypeCrossesAsAStringOfItsValues(t *testing.T) {
+	h := newHarness(t)
+	broker := mcp.NewPlugin()
+	h.spawn(t, makeLocalConfig(), bindingProvider{name: "provider", bind: bindSteer}, broker)
+	session := connect(t, broker)
+	steer := listTools(t, session)["provider_steer"]
+
+	headingSchema := map[string]any{"type": "string", "enum": []any{"north", "east", "south", "west"}}
+	markerSchema := map[string]any{"anyOf": []any{
+		map[string]any{"type": "string", "enum": []any{"none"}},
+		map[string]any{"type": "string", "pattern": markerPattern},
+	}}
+	input := decodeJSON(t, steer.InputSchema).(map[string]any)["properties"].(map[string]any)
+	output := decodeJSON(t, steer.OutputSchema).(map[string]any)["properties"].(map[string]any)
+	waypoint := input["Waypoints"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	for _, property := range []struct {
+		name string
+		got  any
+		want map[string]any
+	}{
+		{"the request's Heading", input["Heading"], headingSchema},
+		{"a waypoint's Heading", waypoint["Heading"], headingSchema},
+		{"the request's Marker", input["Marker"], markerSchema},
+		{"the response's Heading", output["Heading"], headingSchema},
+		{"the response's Marker", output["Marker"], markerSchema},
+	} {
+		if want := decodeJSON(t, property.want); !reflect.DeepEqual(property.got, want) {
+			t.Errorf("%s's schema is %v, want %v", property.name, property.got, want)
+		}
+	}
+
+	for _, test := range []struct {
+		marker string
+		want   any
+	}{
+		{"none", map[string]any{"Heading": "south", "Marker": "none"}},
+		{"buoy", map[string]any{"Heading": "south", "Marker": "buoy"}},
+	} {
+		arguments := map[string]any{"Heading": "south", "Waypoints": []any{map[string]any{"Heading": "west"}}, "Marker": test.marker}
+		checkStructuredContent(t, "provider_steer", callTool(t, session, "provider_steer", arguments), test.want)
+	}
+	for _, arguments := range []map[string]any{
+		{"Heading": "up", "Waypoints": []any{}, "Marker": "none"},
+		{"Heading": "north", "Waypoints": []any{}, "Marker": "Buoy"},
+	} {
+		if result := callTool(t, session, "provider_steer", arguments); !result.IsError {
+			t.Errorf("provider_steer accepted %v, want a tool error", arguments)
+		}
+	}
 }
