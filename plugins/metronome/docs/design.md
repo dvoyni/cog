@@ -10,7 +10,7 @@ kernel's *The main thread and pacing*); metronome is what keeps the beat.
 
 Status: built, but for what the
 [mcp map](https://github.com/dvoyni/cog/issues/1082) added: track names,
-pausing and resuming are built, and *step once* and the *Agent tool* are
+pausing, resuming and *step once* are built, and the *Agent tool* is
 designed, not yet built. The
 decisions come from the
 [metronome map](https://github.com/dvoyni/cog/issues/609) and that one; each
@@ -230,14 +230,26 @@ section links the ticket that holds its detail.
 - **Step once.** A paused track is stepped once a given number of times, at
   most 600:
   - The count is beats of the first track named, which must be fixed-step.
+  - Every track named moves its own time on by that span, `times` of the
+    first track's steps: the time a step once stands for exists for the
+    track, as the time it spends paused does not, so a track resumed after
+    it owes nothing for it and its next deadline is where the step left it.
   - The other tracks named publish whatever falls due in that span, deadline
-    by deadline as `ManualClock.Advance` walks them; a variable track among
-    them beats once per call, at the end, with `Delta` the whole span.
+    by deadline as `ManualClock.Advance` walks them, each beat settling
+    before the walk moves on; a variable track among them beats once per
+    call, at the end, after the fixed-step tracks, with `Delta` the whole
+    span since its last beat, clamped to `MaxDelta` as any beat's.
     Tracks not named do not move.
-  - Stepping a running track pauses it first.
+  - Stepping a running track pauses it first. A fixed-step track that owed
+    beats when paused publishes them first, before its span.
   - The beats publish back to back, ignoring `MaxDebt`, as v1's step ignored
     its cap, and still wait for the in-flight limit.
   - A step is done once its last beat has settled.
+  - A step once asked while another still publishes walks after it, as v1
+    added up the steps asked: the tracks it names join where the earlier
+    span ends, and a track named by both walks on through. Resuming a track
+    takes it out of what is left to walk, its own time as far as the walk
+    had moved it.
   - *Step* keeps meaning the span a fixed-step track's beats stand for; the
     action is *step once*, so the word has one meaning.
 - **`PauseControl`** is the Go API, a resource reached with
@@ -253,11 +265,18 @@ section links the ticket that holds its detail.
   Misuse panics: in game code it is a programming mistake. That is an
   unknown name, no track named, a variable track first in `StepOnce`, or
   `times` outside 1–600.
-- **The pause state** is a private value of metronome's own, all atomics.
-  The `PauseControl` resource and `metronome_time`'s body both hold it, and
-  the track goroutines read it outside the kernel. When a step's last beat
-  has settled, the track goroutines fire a signal on it, which
-  `metronome_time` waits on.
+- **The pause state** is a private value of metronome's own. The
+  `PauseControl` resource and `metronome_time`'s body both hold it, and
+  the track goroutines read it outside the kernel. Each track's pause is
+  one atomic word, its own time while paused; the walk of the steps once
+  asked, which crosses tracks, is kept under the plugin's mutex beside the
+  tracks' settling state, and `Resume` takes a track out of it under that
+  mutex, so a track walking is always paused. The track goroutines walk it,
+  each moving it on once every track walking has settled, as
+  `ManualClock.Advance` waits. When
+  a step's last beat has settled, they signal it on the state, which
+  `metronome_time` waits on: `waitSteppedOnce(ctx)` returns once every step
+  once asked has settled.
 - **No hold and no auto-step.** v1 needed both because a snapshot under
   pause had nothing to read until a tick ran, and its arms raced the frame
   clock. Render tracks beating under pause remove that race, and every

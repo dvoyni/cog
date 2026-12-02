@@ -122,8 +122,8 @@ func NewTrack[E any, P interface {
 }
 
 // track is one declared track: its pacing, and the state its goroutine keeps.
-// running, inFlightCount, nextDeadline, lastBeat, paused and spentPaused are
-// guarded by the plugin's mutex.
+// running, inFlightCount, nextDeadline, lastBeat, paused, spentPaused and its
+// part of the walk of the steps once asked are guarded by the plugin's mutex.
 type track struct {
 	name      string
 	eventType reflect.Type
@@ -157,6 +157,15 @@ type track struct {
 	pause       trackPause
 	paused      bool
 	spentPaused time.Duration
+	// walking is whether the track takes part in the walk of the steps once
+	// asked of it: its own time moves on with the walk from walkFrom to
+	// walkTo, the walk's positions. A variable track beats once there, when
+	// the walk sets walkBeatOwed, and walkBeatenAt is where it last did.
+	walking      bool
+	walkFrom     time.Duration
+	walkTo       time.Duration
+	walkBeatOwed bool
+	walkBeatenAt time.Duration
 	// reference is the track this one interpolates against, found at Start;
 	// nil for none.
 	reference *track
@@ -181,7 +190,8 @@ type publishedTick struct {
 // once the deadline is reached and a slot is free, it publishes the beat due
 // and rearms the timer, until the plugin stops. A track in debt rearms on a
 // deadline already past, so its owed steps publish back-to-back. A paused
-// track publishes nothing.
+// track publishes only the beats the walk of the steps once asked of it lets
+// out.
 func (t *track) run(p *Plugin, k *kernel.Kernel) {
 	defer p.trackGroup.Done()
 	defer t.end(p)
@@ -210,7 +220,9 @@ func (t *track) run(p *Plugin, k *kernel.Kernel) {
 		if t.followPause(p) {
 			deadlineReached = false
 		}
-		if !t.paused && deadlineReached && (t.settings.MaxInFlight == 0 || t.inFlightCount < t.settings.MaxInFlight) {
+		if t.paused {
+			t.walk(p, k)
+		} else if deadlineReached && (t.settings.MaxInFlight == 0 || t.inFlightCount < t.settings.MaxInFlight) {
 			if !t.publishDue(p, k) {
 				t.timer.Reset(t.nextDeadline)
 			}
@@ -237,14 +249,7 @@ func (t *track) publishDue(p *Plugin, k *kernel.Kernel) (rearmed bool) {
 	p.mutex.Lock()
 	// The reference track is read before the time, so its tick's deadline is
 	// not after now on a clock that fires on time.
-	var interpolatedTick uint64
-	var interpolatedDeadline time.Duration
-	var referencePaused bool
-	var referenceSpentPaused time.Duration
-	if t.reference != nil {
-		interpolatedTick, interpolatedDeadline = t.reference.published.load()
-		referencePaused, referenceSpentPaused = t.reference.pause.load()
-	}
+	reference := t.loadReference()
 	var now time.Duration
 	if timer, ok := t.timer.(*manualTimer); ok && t.settings.Step == 0 {
 		now = timer.rearm(t.settings.MinInterval)
@@ -252,55 +257,58 @@ func (t *track) publishDue(p *Plugin, k *kernel.Kernel) (rearmed bool) {
 	} else {
 		now = p.clock.Now()
 	}
-	t.tick++
-	beat := Beat{Tick: t.tick}
+	// A fixed-step track behind first drops the steps owed past its debt cap,
+	// their time the beat's Lost.
+	var lost time.Duration
 	if step := t.settings.Step; step > 0 {
 		if owed := int64((now-t.spentPaused)/step) - int64(t.stepCount); owed > int64(t.settings.MaxDebt) {
 			dropped := owed - int64(t.settings.MaxDebt)
 			t.stepCount += uint64(dropped)
-			beat.Lost = time.Duration(dropped) * step
+			lost = time.Duration(dropped) * step
 		}
-		t.stepCount++
-		t.nextDeadline = time.Duration(t.stepCount+1)*step + t.spentPaused
-		beat.Delta = step
-		beat.TimeFromStart = time.Duration(t.stepCount) * step
-	} else {
-		beat.Delta = now - t.lastBeat
-		if maxDelta := t.settings.MaxDelta; maxDelta > 0 && beat.Delta > maxDelta {
-			beat.Lost = beat.Delta - maxDelta
-			beat.Delta = maxDelta
-		}
-		beat.TimeFromStart = now - t.spentPaused
-		t.lastBeat = now
-		t.nextDeadline = now + t.settings.MinInterval
+	}
+	beat := t.advanceBeat(now)
+	beat.Lost += lost
+	t.interpolate(&beat, reference, now)
+	t.publishBeat(p, k, beat)
+	return rearmed
+}
+
+// walk publishes, back to back as far as the in-flight limit allows, the
+// beats due where the walk of the steps once asked has got to, then moves the
+// walk on if every track walking has settled there.
+func (t *track) walk(p *Plugin, k *kernel.Kernel) {
+	for t.publishWalkDue(p, k) {
+	}
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if t.walking {
+		p.pauseState.walkOn()
+	}
+}
+
+// publishWalkDue publishes the track's next beat if the walk has reached it
+// and a slot is free, and answers whether it did. The beat stands at the
+// track's own time, moved on by the walk, and drops no step: the walk ignores
+// MaxDebt.
+func (t *track) publishWalkDue(p *Plugin, k *kernel.Kernel) bool {
+	p.mutex.Lock()
+	ownTime := t.pause.loadOwnTime()
+	if !t.walking || !t.paused || !t.owesInWalk(p.pauseState.walked, ownTime) || !(t.settings.MaxInFlight == 0 || t.inFlightCount < t.settings.MaxInFlight) {
+		p.mutex.Unlock()
+		return false
+	}
+	reference := t.loadReference()
+	beat := t.advanceBeat(ownTime + t.spentPaused)
+	if t.settings.Step == 0 {
+		t.walkBeatOwed = false
+		t.walkBeatenAt = p.pauseState.walked
 	}
 	if t.reference != nil {
-		// The tick's deadline is in the reference track's own time, which
-		// leaves out the time it spent paused. Past the tick's step the
-		// reference track owes its next one: in debt, or paused, the beat
-		// shows the newest state. A clock that fired the tick early leaves now
-		// before its deadline.
-		beat.InterpolatedTick = interpolatedTick
-		beat.Alpha = float32(max(float64(now-referenceSpentPaused-interpolatedDeadline), 0) / float64(t.reference.settings.Step))
-		if referencePaused || beat.Alpha >= 1 {
-			beat.Alpha = alphaInDebt
-		}
+		t.interpolate(&beat, reference, p.clock.Now())
 	}
-	if t.inFlightCount == len(t.signals) {
-		t.growSignals()
-	}
-	signal := t.signals[(t.oldestSignal+t.inFlightCount)%len(t.signals)]
-	t.inFlightCount++
-	p.mutex.Unlock()
-	out := t.publish(k, beat)
-	// Stored once the publication has scheduled its writes, so a beat that
-	// reads this tick has its tasks ordered after them. The deadline stored is
-	// the track's own time, TimeFromStart.
-	if t.settings.Step > 0 {
-		t.published.store(beat.Tick, beat.TimeFromStart)
-	}
-	k.Notify(signal, out)
-	return rearmed
+	t.publishBeat(p, k, beat)
+	return true
 }
 
 // followPause brings the track in line with its pause state. A track just
@@ -345,6 +353,103 @@ func (t *track) growSignals() {
 	t.oldestSignal = 0
 }
 
+// advanceBeat moves the track on by one beat at now, by the clock, and
+// answers the beat's tick and timing: a fixed-step track's next step, or a
+// variable track's time since its last beat, its Delta clamped to MaxDelta.
+// The caller holds the plugin's mutex.
+func (t *track) advanceBeat(now time.Duration) Beat {
+	t.tick++
+	beat := Beat{Tick: t.tick}
+	if step := t.settings.Step; step > 0 {
+		t.stepCount++
+		t.nextDeadline = time.Duration(t.stepCount+1)*step + t.spentPaused
+		beat.Delta = step
+		beat.TimeFromStart = time.Duration(t.stepCount) * step
+		return beat
+	}
+	beat.Delta = now - t.lastBeat
+	if maxDelta := t.settings.MaxDelta; maxDelta > 0 && beat.Delta > maxDelta {
+		beat.Lost = beat.Delta - maxDelta
+		beat.Delta = maxDelta
+	}
+	beat.TimeFromStart = now - t.spentPaused
+	t.lastBeat = now
+	t.nextDeadline = now + t.settings.MinInterval
+	return beat
+}
+
+// loadReference answers what a beat reads of the track's reference track;
+// zero with none.
+func (t *track) loadReference() referenceState {
+	var reference referenceState
+	if t.reference != nil {
+		reference.tick, reference.deadline = t.reference.published.load()
+		reference.paused, reference.spentPaused = t.reference.pause.load()
+	}
+	return reference
+}
+
+// interpolate sets the beat's InterpolatedTick and Alpha against reference at
+// now, by the clock, if the track has a reference track. The tick's deadline
+// is in the reference track's own time, which leaves out the time it spent
+// paused. Past the tick's step the reference track owes its next one: in
+// debt, or paused, the beat shows the newest state. A clock that fired the
+// tick early leaves now before its deadline.
+func (t *track) interpolate(beat *Beat, reference referenceState, now time.Duration) {
+	if t.reference == nil {
+		return
+	}
+	beat.InterpolatedTick = reference.tick
+	beat.Alpha = float32(max(float64(now-reference.spentPaused-reference.deadline), 0) / float64(t.reference.settings.Step))
+	if reference.paused || beat.Alpha >= 1 {
+		beat.Alpha = alphaInDebt
+	}
+}
+
+// publishBeat publishes beat and arms a signal on its out dependency. The
+// caller holds the plugin's mutex, which publishBeat unlocks before it
+// publishes.
+func (t *track) publishBeat(p *Plugin, k *kernel.Kernel, beat Beat) {
+	if t.inFlightCount == len(t.signals) {
+		t.growSignals()
+	}
+	signal := t.signals[(t.oldestSignal+t.inFlightCount)%len(t.signals)]
+	t.inFlightCount++
+	p.mutex.Unlock()
+	out := t.publish(k, beat)
+	// Stored once the publication has scheduled its writes, so a beat that
+	// reads this tick has its tasks ordered after them. The deadline stored is
+	// the track's own time, TimeFromStart.
+	if t.settings.Step > 0 {
+		t.published.store(beat.Tick, beat.TimeFromStart)
+	}
+	k.Notify(signal, out)
+}
+
+// owesInWalk answers whether the track walking owes a beat where the walk
+// has got to, position, its own time being ownTime: a fixed-step track once
+// the walk has passed where it joined and its own time has reached its next
+// deadline; a variable track once the walk has set walkBeatOwed. The caller
+// holds the plugin's mutex.
+func (t *track) owesInWalk(position, ownTime time.Duration) bool {
+	if t.settings.Step == 0 {
+		return t.walkBeatOwed
+	}
+	return position >= t.walkFrom && time.Duration(t.stepCount+1)*t.settings.Step <= ownTime
+}
+
+// nextWalkStop answers the next position of the walk, past position, where
+// the track walking has something to do: a fixed-step track's next deadline,
+// once its own time reaches it, or the end of its part of the walk. The
+// caller holds the plugin's mutex, the track having settled at position.
+func (t *track) nextWalkStop(position time.Duration) time.Duration {
+	if t.settings.Step == 0 {
+		return t.walkTo
+	}
+	untilDeadline := max(time.Duration(t.stepCount+1)*t.settings.Step-t.pause.loadOwnTime(), 0)
+	return min(max(position, t.walkFrom)+untilDeadline, t.walkTo)
+}
+
 // owes answers whether the track has reached a beat it has not published yet.
 // A fixed-step track owes once now has reached its next deadline. A variable
 // track on a ManualClock owes once its timer has fired, until it rearms it; on
@@ -381,6 +486,16 @@ func (p *publishedTick) load() (uint64, time.Duration) {
 		}
 		runtime.Gosched()
 	}
+}
+
+// referenceState is what a beat reads of its track's reference track: its
+// last published tick and that tick's deadline, whether it is paused, and the
+// time it has spent paused.
+type referenceState struct {
+	tick        uint64
+	deadline    time.Duration
+	paused      bool
+	spentPaused time.Duration
 }
 
 // isLowercaseIdentifier answers whether name is a lowercase identifier, as

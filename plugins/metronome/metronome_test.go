@@ -70,6 +70,17 @@ func record[E any](c *kernel.Configurator, r *recorder, header func(E) metronome
 	})
 }
 
+// discard subscribes a handler to E that schedules a job doing nothing, and
+// hands that job on as its out dependency.
+func discard[E any](c *kernel.Configurator) {
+	task := c.RegisterTask(func(access *kernel.Access) kernel.TaskBody[E, kernel.NoResult] {
+		return func(k *kernel.Kernel, event E) kernel.NoResult { return kernel.NoResult{} }
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event E) (E, kernel.JobHandle) {
+		return event, ex.Schedule(task, event, in).Handle()
+	})
+}
+
 // updateBeat reads an UpdateEvent's beat header.
 func updateBeat(event metronome.UpdateEvent) metronome.Beat { return event.Beat }
 
@@ -520,19 +531,14 @@ func heldRecord[E any](c *kernel.Configurator, published *recorder, header func(
 	})
 }
 
-// waiter is a clock that waits for the tracks reading it to settle.
-type waiter interface {
-	Wait(ctx context.Context) error
-}
-
-// waitHeld fails t unless Wait on clock is still waiting after a while: a
-// track has a beat in flight or owes debt.
-func waitHeld(t *testing.T, clock waiter) {
+// waitHeld fails t unless wait is still waiting after a while: a track has a
+// beat in flight or owes one.
+func waitHeld(t *testing.T, wait func(ctx context.Context) error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if err := clock.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Wait on a track held back answered %v, want the context's deadline", err)
+	if err := wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting on a track held back answered %v, want the context's deadline", err)
 	}
 }
 
@@ -628,7 +634,7 @@ func TestMaxInFlightHoldsBackATrack(t *testing.T) {
 	})
 
 	clock.Jump(3 * step)
-	waitHeld(t, clock)
+	waitHeld(t, clock.Wait)
 	if got, want := published.all(), fixedBeats(step, 1, 2); !slices.Equal(got, want) {
 		t.Fatalf("with two beats held in flight the track published %v, want %v", got, want)
 	}
@@ -653,7 +659,7 @@ func TestMaxInFlightZeroIsNoLimit(t *testing.T) {
 
 	clock.Jump(4 * step)
 	waitPublished(t, published, 4)
-	waitHeld(t, clock)
+	waitHeld(t, clock.Wait)
 	close(gate)
 	if err := clock.Wait(t.Context()); err != nil {
 		t.Fatal(err)
@@ -675,7 +681,7 @@ func TestHeldOutDependencyStallsTheTrackUntilReleased(t *testing.T) {
 	clock.Jump(step)
 	waitPublished(t, published, 1)
 	clock.Jump(10 * step)
-	waitHeld(t, clock)
+	waitHeld(t, clock.Wait)
 	if got, want := published.all(), fixedBeats(step, 1, 1); !slices.Equal(got, want) {
 		t.Fatalf("a stalled track published %v, want %v", got, want)
 	}
@@ -729,12 +735,7 @@ func TestAdvanceSettlesEachBeatWithSeveralInFlight(t *testing.T) {
 func TestBeatPublishAndWaitAllocateNothing(t *testing.T) {
 	clock := metronome.NewManualClock()
 	spawn(t, clock, []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10))}, func(c *kernel.Configurator) {
-		task := c.RegisterTask(func(access *kernel.Access) kernel.TaskBody[metronome.UpdateEvent, kernel.NoResult] {
-			return func(k *kernel.Kernel, event metronome.UpdateEvent) kernel.NoResult { return kernel.NoResult{} }
-		})
-		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
-			return event, ex.Schedule(task, event, in).Handle()
-		})
+		discard[metronome.UpdateEvent](c)
 	})
 	beat := func() { clock.Advance(100 * time.Millisecond) }
 	beat()
@@ -844,7 +845,7 @@ func TestVariableTrackHeldInFlightBeatsOnceReleased(t *testing.T) {
 	waitPublished(t, published, 1)
 	clock.Jump(10 * ms)
 	clock.Jump(10 * ms)
-	waitHeld(t, clock)
+	waitHeld(t, clock.Wait)
 	if got, want := published.all(), []metronome.Beat{variableBeat(1, 10*ms, 0, 10*ms)}; !slices.Equal(got, want) {
 		t.Fatalf("with its beat held a bare Variable track published %v, want only %v", got, want)
 	}

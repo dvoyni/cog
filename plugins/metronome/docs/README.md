@@ -34,7 +34,7 @@ Clock ── Now, a Timer per track, the wait callback
 | `Settings` | A track's pacing. Presets `FixedStep(hz)` and `Variable()`. |
 | `Beat` | The header every track event embeds, stamped by metronome on each beat. |
 | `UpdateEvent` | The one event metronome ships: `struct{ Beat }`, for an update track. |
-| `PauseControl` | The resource that pauses and resumes tracks by name. |
+| `PauseControl` | The resource that pauses, resumes and steps once tracks by name. |
 | `Clock` / `Timer` | Where time comes from, and how a track waits for its next deadline. |
 | `Stopwatch` | A named measure of the time since its `Start`, made by a clock, for a plugin that reads time without keeping the clock. |
 | `WallClock` | The default clock: monotonic time, with the epoch at `Start`. |
@@ -308,6 +308,34 @@ pauseGame := configurator.RegisterTask1(func(_ *kernel.Kernel, pause bool, contr
 - **Pausing a paused track, or resuming a running one,** changes nothing.
 - **Misuse panics:** a name of no track, or a call naming none.
 
+### Stepping once
+
+`StepOnce(times, tracks...)` steps the tracks it names once, `times` times,
+pausing first those running, and returns at once: a task never waits, and
+the beats publish on the tracks' goroutines. A debug key that advances the
+paused game a tick at a time, drawing each:
+
+```go
+control.Get().StepOnce(1, "update", "render")
+```
+
+- **The count is beats of the first track named,** which must be
+  fixed-step: `times` of its steps are the span stepped, at most 600.
+- **Every track named moves its own time on by that span,** and only
+  those. The fixed-step ones publish what falls due in it, deadline by
+  deadline as `ManualClock.Advance` walks them, each beat settling before
+  the next; a variable one beats once, at the end, its `Delta` the span
+  since its last beat, clamped to `MaxDelta`.
+- **The beats publish back to back,** waiting for the in-flight limit but
+  ignoring `MaxDebt`: no step is dropped.
+- **The tracks stay paused.** Resumed, a track owes nothing for the time
+  stepped: its next deadline is where the step left it. Resuming a track
+  while it is stepped takes it out of what is left of the step once.
+- **A `StepOnce` while another still publishes** walks after it: the tracks
+  it names join where the earlier span ends.
+- **Misuse panics:** besides a name of no track or none, a variable track
+  first, or `times` outside 1 to 600.
+
 ## Clocks
 
 metronome reads time only through its `Clock`:
@@ -401,6 +429,8 @@ if err := clock.Wait(t.Context()); err != nil {
 - **Composition errors panic.** A config of another type than `Config`, a
   track name that is not a lowercase identifier, two tracks of one name or of
   one event type, a negative setting, or a reference that is not a fixed-step
-  track. So does a `PauseControl` call naming no track, or a name of none.
+  track. So does a `PauseControl` call naming no track, or a name of none,
+  and a `StepOnce` with a variable track first or `times` outside 1 to 600.
 - **Zero allocations per beat.** Publishing a beat and waiting on it allocate
-  nothing, and neither do pausing and resuming; the tests assert it.
+  nothing, and neither do pausing, resuming and stepping once; the tests
+  assert it.
