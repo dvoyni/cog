@@ -18,7 +18,7 @@ import (
 // Every task that uses it locks it for read, so those run together, and it is guarded
 // within, by request's mutex.
 type inspectionState[ID comparable] struct {
-	request *inspectionRequest
+	request *requestedInspection
 	// recordedFrames are the frames written down while the request is pending, the
 	// oldest first, and deliveredInspections those whose InspectedEvent's jobs run.
 	recordedFrames       []Inspection[ID]
@@ -35,6 +35,7 @@ func (s *inspectionState[ID]) record(inspection Inspection[ID]) {
 	}
 	inspection.Reports = slices.Clone(s.request.reports)
 	s.recordedFrames = append(s.recordedFrames, inspection)
+	s.request.lastRecordedTick = inspection.Beat.Tick
 }
 
 // deliver delivers the frame of beat, which canvas inspected, with canvasInspection

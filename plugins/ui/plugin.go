@@ -11,6 +11,7 @@ import (
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/mcp/capability"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
@@ -99,9 +100,12 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 
 // Init installs Interactions, FocusKeys and Handlers, with the private state of what is
 // being declared, of what the player did since the last update, of the cursor shapes shown, of
-// the text fields told of as edited and of the inspection asked for, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
+// the text fields told of as edited, of the inspection asked for and of ui_inspection's calls
+// waiting, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
 // input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's
-// WindowClosedEvent, and its own private event delivering inspections. A config of another type than
+// WindowClosedEvent, and its own private events delivering inspections and arming ui_inspection's
+// calls; and binds ui_inspection, a read-only capability.Func, with BindSocketIfDeclared, so a
+// kernel that lists no mcp runs without it. A config of another type than
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	uiConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -126,7 +130,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed.state.SetTextDragScrollTime(uiConfig.TextDragScrollTime)
 	installed.state.SetWordJumpToStart(runtime.GOOS == operatingSystemWindows)
 	installed.state.SetLineMoveToTextEnd(runtime.GOOS == operatingSystemMacOS)
-	request := &inspectionRequest{}
+	request := &requestedInspection{}
 	configurator.InitResource(&declaringState[ID]{
 		reporter:              reporter{logger: configurator.Logger(), request: request},
 		treeElementCount:      uiConfig.TreeElements,
@@ -141,6 +145,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	}})
 	configurator.InitResource(&cursorShower{})
 	configurator.InitResource(&editedTextFieldTeller{})
+	configurator.InitResource(&pendingInspectionCalls{})
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask6(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
@@ -151,6 +156,8 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	drawTask := configurator.RegisterTask5(draw[ID])
 	matchInspectionTask := configurator.RegisterTask2(matchInspection[ID])
 	dropInspectionTask := configurator.RegisterTask1(dropInspection[ID])
+	armInspectionCallTask := configurator.RegisterTask2(armInspectionCall[ID])
+	answerInspectionCallsTask := configurator.RegisterTask2(answerInspectionCalls[ID])
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, applyInputTask, openTask, layOutTask, exchangeTask, showCursorsTask, tellEditedTextFieldsTask)
@@ -181,8 +188,12 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 		}),
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent) (inspectionDeliveryEvent, kernel.JobHandle) {
-		return publishInspection(ex, in, event, dropInspectionTask)
+		return publishInspection(ex, in, event, answerInspectionCallsTask, dropInspectionTask)
 	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionCallEvent) (inspectionCallEvent, kernel.JobHandle) {
+		return armInspectionCallOnEvent(ex, in, event, armInspectionCallTask)
+	})
+	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil
 }
 

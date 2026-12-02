@@ -5,7 +5,8 @@ interface: trees of elements the game declares each update, which it sizes,
 places and draws through [canvas](../canvas). The layout engine under it is
 [libs/ui](../../libs/ui). It imports [kernel](../../kernel),
 [libs/m](../../libs/m), libs/ui, canvas, [input](../input),
-[metronome](../metronome), [platform](../platform) and [render](../render);
+[metronome](../metronome), [platform](../platform), [render](../render) and
+mcp's [capability](../mcp/capability) contract;
 its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 [gogpu](../gogpu).
 
@@ -72,6 +73,7 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 - **Inspected as it was drawn.** Any frame can be written down whole: each element as it
   was declared, the sizes layout found, where it is in its window and which canvas entries
   it drew, or that it was out of sight, with canvas's and render's accounts of the same frame.
+  An agent reads it as text through `ui_inspection` in a game that lists mcp.
 - **Tested in a real kernel,** with a screen in a function, through `uitest`.
 - **Zero allocations** for a steady screen, whatever the player does on it but type, which the
   tests assert.
@@ -128,6 +130,10 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   **`InspectedElement[ID]`**, which names its canvas entries by an
   **`InspectedEntryRange`**. **`InspectedDeclaration[ID]`**, **`InspectedLength`**,
   **`InspectedSizes`**, **`InspectedScrollArea`** and **`InspectedEdit`** are libs/ui's.
+  **`InspectionRequest`** is `ui_inspection`'s, the read-only capability through which an
+  agent reads the next frame's inspection, ui's text followed by canvas's and render's, each
+  under a heading, inline or written to a file it names, answered as
+  `capability.InspectionResponse`.
 - **`Report`** is a mistake ui finds while running, logged once and carried past, its
   **`ReportKind`** naming it for tests.
 - **`uitest.Harness[ID]`**, in the `uitest` subpackage, runs ui in a test.
@@ -143,9 +149,9 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   input and as it ends; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
   the player did since the last update; one of the cursor shapes it shows; one of the windows
-  it told input a text field is edited in; and one of the
+  it told input a text field is edited in; one of the
   inspection asked for, locked for read alone, by every task with an `Inspector` and by
-  drawing.
+  drawing; and one of `ui_inspection`'s calls waiting.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
   pointer and a gamepad's sticks are, and which gamepad is the keyboard's;
   `platform.WindowManager`, for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
@@ -169,10 +175,13 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   `input.PointerEnterEvent`
   (`Handlers.CollectPointerEnter`), `input.PointerLeaveEvent`
   (`Handlers.CollectPointerLeave`) and `platform.WindowClosedEvent`
-  (`Handlers.CollectWindowClose`). It processes no input: the application runs
+  (`Handlers.CollectWindowClose`); and its own private events, among them the one each
+  `ui_inspection` call publishes to arm, kept in no `Handlers` field, as no plugin orders
+  around them. It processes no input: the application runs
   `ProcessInput`, on the track that runs ui's update, before it.
 - **Sockets it declares:** none.
-- **Sockets it binds:** none.
+- **Sockets it binds:** mcp's `capability.Socket`, with `ui_inspection`, by
+  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
 
 ui is listed after platform, input, render and canvas, and a plugin that takes a `Tree` after
 ui.

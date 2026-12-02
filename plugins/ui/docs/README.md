@@ -1276,6 +1276,15 @@ frame 41
         · drew canvas entry 0 of command list 1
 ```
 
+A game that lists mcp offers an agent `ui_inspection`, which asks for the next frame's
+inspection and answers its text, `Inspection.String` under the heading `# ui inspection`,
+then canvas's under `# canvas inspection` and render's under `# render inspection`, with the
+frame's `tick` and `interpolatedTick`: inline, or written to any absolute path the agent names.
+A call while another waits shares its frame, it is never answered by a frame written down
+before it, and one that no frame serves within 2 s answers that the game may be minimised,
+paused or not rendering. While the updates are paused, the trees show the last layout. It
+never steps or changes the game, and a game of any ID type gets it with nothing to set up.
+
 ## Reports
 
 A mistake the caller can check panics. One found while running is a `ui.Report`, logged

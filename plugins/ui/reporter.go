@@ -6,7 +6,7 @@ import "github.com/dvoyni/cog/kernel"
 // for its message, and noted for the inspection pending.
 type reporter struct {
 	logger  *kernel.Logger
-	request *inspectionRequest
+	request *requestedInspection
 }
 
 // reportOnce logs report, a Report, the first time it is called with its message. It

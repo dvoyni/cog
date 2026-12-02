@@ -278,3 +278,51 @@ func TestInteractionsAreReadWhileALayoutRuns(t *testing.T) {
 	}
 	expectRect(t, h, 2, m.Rect{Width: 10, Height: 10})
 }
+
+// A task starts a call of ui_inspection beside ui's drawing of each of the first frames, as
+// the drawing job writes its frame down for the harness's request: each call is answered by
+// the frame it started in, or a later one, never one written down before.
+func TestInspectionCallsArmedWhileFramesDrawAreEachAnsweredByAFrameDrawnSince(t *testing.T) {
+	const callCount = 4
+	agent := newInspectionAgent()
+	startedAnswers := make(chan startedInspectionAnswer, callCount)
+	var frameCount atomic.Int64
+	h := newHarness(t, agent, testPlugin{name: "caller", init: func(configurator *kernel.Configurator) {
+		start := configurator.RegisterTask0(func(_ *kernel.Kernel, tick uint64) kernel.NoResult {
+			if frameCount.Add(1) <= callCount {
+				go func() {
+					startedAnswers <- startedInspectionAnswer{tick: tick, answer: agent.call(ui.InspectionRequest{})}
+				}()
+			}
+			return kernel.NoResult{}
+		})
+		configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
+			return event, ex.Join(in, ex.Schedule(start, event.Beat.Tick, event.Ready).Handle())
+		})
+	}})
+	h.Declare(func(tree tree) { tree.Add(0, declarePanel(tree, red, 10, 10).ID(1)) })
+
+	for range callCount + 2 {
+		h.Step()
+	}
+
+	for range callCount {
+		var started startedInspectionAnswer
+		select {
+		case started = <-startedAnswers:
+		case <-time.After(rendertest.Timeout):
+			t.Fatal("ui_inspection never answered")
+		}
+		answer := started.answer
+		if answer.err != nil || answer.response.Tick < started.tick || !strings.HasPrefix(answer.response.Text, "# ui inspection\n") {
+			t.Errorf("a call armed while frame %d drew answered beat %d, %v, and the text\n%s\nwant that frame's beat or a later one, and its text", started.tick, answer.response.Tick, answer.err, answer.response.Text)
+		}
+	}
+}
+
+// startedInspectionAnswer is what a call of ui_inspection answered, with the tick of the
+// frame it was started in.
+type startedInspectionAnswer struct {
+	tick   uint64
+	answer inspectionAnswer
+}

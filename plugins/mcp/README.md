@@ -78,11 +78,12 @@ which imports kernel and the standard library and carries no protocol.
     string: a text marshaller that answers the strings it accepts, and a
     pattern for others when it has one.
   - **`InspectionResponse`** is the answer the inspection capabilities share,
-    `render_inspection` and `canvas_inspection`: the inspected frame's `Tick`
-    and `InterpolatedTick`, and its `Text` inline or the `Path` of the file it
-    was written to. **`JoinInspectionLayers(layers...)`** writes the text of
-    an inspection holding the layers below it, each an **`InspectionLayer`**
-    of a plugin's name and text, under the heading `# <plugin> inspection`.
+    `render_inspection`, `canvas_inspection` and `ui_inspection`: the inspected
+    frame's `Tick` and `InterpolatedTick`, and its `Text` inline or the `Path`
+    of the file it was written to. **`JoinInspectionLayers(layers...)`**
+    writes the text of an inspection holding the layers below it, each an
+    **`InspectionLayer`** of a plugin's name and text, under the heading
+    `# <plugin> inspection`.
   - **`PrepareTextFile(path)`** checks the path an agent names for a
     capability's text, absolute and of any name, and creates its
     directories, before the capability does any work for the call;

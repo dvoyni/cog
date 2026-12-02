@@ -41,9 +41,7 @@ func (Inspector[ID]) Declare(access *kernel.Access) Inspector[ID] {
 // Every frame drawn while the request is pending is written down, and every other pays
 // one check, and allocates nothing for it.
 func (i Inspector[ID]) RequestInspection() {
-	// Pending first, so that ui writes down the first frame canvas may inspect for it.
-	i.state.Get().request.isPending.Store(true)
-	i.assets.RequestInspection()
+	i.request()
 }
 
 // ReadInspection answers event's inspection, with canvas's in it. It answers it only
@@ -55,4 +53,13 @@ func (i Inspector[ID]) ReadInspection(event InspectedEvent) (Inspection[ID], err
 		return Inspection[ID]{}, fmt.Errorf("ui: reading the inspection of beat %d, which is read only while InspectedEvent's jobs run", event.Beat.Tick)
 	}
 	return inspection, nil
+}
+
+// request asks as RequestInspection does, and answers the tick of the first frame ui may
+// write down for it, every frame written down before being of an earlier tick.
+func (i Inspector[ID]) request() uint64 {
+	// Pending first, so that ui writes down the first frame canvas may inspect for it.
+	firstTick := i.state.Get().request.setPending()
+	i.assets.RequestInspection()
+	return firstTick
 }

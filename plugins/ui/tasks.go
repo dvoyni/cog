@@ -108,11 +108,19 @@ func deliverInspection(ex *kernel.Executor, in kernel.JobHandle, event canvas.In
 }
 
 // publishInspection handles inspectionDeliveryEvent: it publishes InspectedEvent inside
-// it, schedules dropInspectionTask for its beat after the nested publication's out
-// dependency, and returns that job.
-func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent, dropInspectionTask *kernel.Task[metronome.Beat, kernel.NoResult]) (inspectionDeliveryEvent, kernel.JobHandle) {
-	_, out := ex.Publish(in, InspectedEvent{Beat: event.beat})
-	return event, ex.Schedule(dropInspectionTask, event.beat, out).Handle()
+// it, schedules answerInspectionCallsTask beside the nested publication's jobs, and
+// dropInspectionTask for its beat after both, and returns that job.
+func publishInspection(ex *kernel.Executor, in kernel.JobHandle, event inspectionDeliveryEvent, answerInspectionCallsTask *kernel.Task[InspectedEvent, kernel.NoResult], dropInspectionTask *kernel.Task[metronome.Beat, kernel.NoResult]) (inspectionDeliveryEvent, kernel.JobHandle) {
+	inspected := InspectedEvent{Beat: event.beat}
+	_, out := ex.Publish(in, inspected)
+	answered := ex.Schedule(answerInspectionCallsTask, inspected, in).Handle()
+	return event, ex.Schedule(dropInspectionTask, event.beat, out, answered).Handle()
+}
+
+// armInspectionCallOnEvent handles inspectionCallEvent: after in, it schedules
+// armInspectionCallTask with the call's slot, and returns its job.
+func armInspectionCallOnEvent(ex *kernel.Executor, in kernel.JobHandle, event inspectionCallEvent, armInspectionCallTask *kernel.Task[inspectionSlot, kernel.NoResult]) (inspectionCallEvent, kernel.JobHandle) {
+	return event, ex.Schedule(armInspectionCallTask, event.slot, in).Handle()
 }
 
 // collectInput puts event behind those collected since the last update.
@@ -203,6 +211,36 @@ func matchInspection[ID comparable](k *kernel.Kernel, event canvas.InspectedEven
 		k.Publish(inspectionDeliveryEvent{beat: event.Beat})
 	} else {
 		assets.RequestInspection()
+	}
+	return kernel.NoResult{}
+}
+
+// armInspectionCall keeps slot's call of ui_inspection, unless it has given up, and asks
+// for the next frame's inspection, as Inspector.RequestInspection does, the call waiting
+// for the inspection of a frame ui writes down from now on, never one written down before
+// it armed, even when the request it joins was asked for before.
+func armInspectionCall[ID comparable](k *kernel.Kernel, slot inspectionSlot, calls kernel.Write[*pendingInspectionCalls], inspector Inspector[ID]) kernel.NoResult {
+	if _, waiting := slot.Request(); waiting {
+		calls.Get().add(slot, inspector.request())
+	}
+	return kernel.NoResult{}
+}
+
+// answerInspectionCalls answers, with the inspection event delivers, each call of
+// ui_inspection its frame serves, and asks for another inspection while a call still
+// waits for a later frame, the request it joined having been served by an earlier one. It
+// reads nothing while no call waits.
+func answerInspectionCalls[ID comparable](k *kernel.Kernel, event InspectedEvent, calls kernel.Write[*pendingInspectionCalls], inspector Inspector[ID]) kernel.NoResult {
+	if len(calls.Get().entries) == 0 {
+		return kernel.NoResult{}
+	}
+	inspection, err := inspector.ReadInspection(event)
+	if err != nil {
+		k.Logger().LogErr(err)
+		return kernel.NoResult{}
+	}
+	if calls.Get().answer(inspection) {
+		inspector.RequestInspection()
 	}
 	return kernel.NoResult{}
 }
