@@ -71,7 +71,8 @@ type Kernel struct {
 	// description is k's composition, recorded as plugins register and
 	// completed once every plugin has initialized, so it is never changed
 	// once the kernel starts. Until then its Tasks hold each task's name and
-	// plugin alone, and its Events each event's type alone.
+	// plugin alone, its Events each event's type alone, and its Contention
+	// nothing.
 	description Description
 }
 
@@ -160,9 +161,10 @@ func (k *Kernel) Logger() *Logger {
 }
 
 // Describe answers k's composition: its plugins, resources, sockets, tasks
-// and events, as its plugins registered them. It no longer changes from the
-// first Start on, and reading it takes no lock, so it is safe from any
-// goroutine; its slices are k's own, which the caller must not change.
+// and events, as its plugins registered them, and the contention between its
+// tasks. It no longer changes from the first Start on, and reading it takes
+// no lock, so it is safe from any goroutine; its slices are k's own, which
+// the caller must not change.
 //
 // It and its String are cold paths, exempt from the kernel's alloc-free rule:
 // they belong in tools, tests and debug prints, not on a per-frame path.
@@ -194,10 +196,11 @@ func (k *Kernel) init() error {
 		// Index 0 of the lock table is the Join task's, which is not described.
 		locks := k.taskLocks[i+1]
 		task := &k.description.Tasks[i]
-		task.Reads = k.listLockedResources(locks.reads)
-		task.Writes = k.listLockedResources(locks.writes)
+		task.Reads = listLockedResources(locks.reads, k.description.Resources)
+		task.Writes = listLockedResources(locks.writes, k.description.Resources)
 		task.PinnedToMainThread = locks.pinnedToMainThread
 	}
+	k.description.Contention = makeContentionDescription(k.taskLocks[1:], k.description.Resources)
 	k.combiner.locks = makeLockState(len(k.resources))
 
 	k.runner.start(k.workerCount)
@@ -254,18 +257,6 @@ func (k *Kernel) dispatcher[E any]() *dispatcher[E] {
 	k.dispatchers[t] = d
 	k.description.Events = append(k.description.Events, EventDescription{Type: t})
 	return d
-}
-
-// listLockedResources answers the type of every resource mask locks, in the
-// order initialized, or nil when it locks none.
-func (k *Kernel) listLockedResources(mask []uint64) []reflect.Type {
-	var types []reflect.Type
-	for index, resource := range k.description.Resources {
-		if word, bit := maskPosition(index); word < len(mask) && mask[word]&bit != 0 {
-			types = append(types, resource.Type)
-		}
-	}
-	return types
 }
 
 // acquireExecutor answers an Executor kept from an earlier publication, or a
