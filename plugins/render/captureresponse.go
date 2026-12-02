@@ -20,8 +20,8 @@ import (
 const captureName = "capture"
 
 // captureDescription is the prose an agent reads of render_capture.
-const captureDescription = "Take a picture of a game window and write it to a PNG file at the absolute " +
-	"path you give; its directories are made and an existing file is overwritten. Name the window by " +
+const captureDescription = "Take a picture of a game window and write it as PNG to the absolute path " +
+	"you give, whatever its name; its directories are made and an existing file is overwritten. Name the window by " +
 	"its title, or omit it for the main window, the first opened of those still open. It waits for the " +
 	"next frame to be drawn and read back, a frame or two, so the picture shows the game after anything " +
 	"you did before calling it. It answers the still, its path and the render `tick` and " +
@@ -69,11 +69,11 @@ type CaptureRequest struct {
 	// Window is the title of the window to capture; empty is the main
 	// window, the first opened of the windows still open.
 	Window string `json:"window,omitempty" jsonschema:"the title of the window to capture; omit it for the main window, the first opened of those still open"`
-	// Path is where the picture is written: absolute and ending in .png. It
+	// Path is where the picture is written as PNG: absolute, of any name. It
 	// holds at most one numbering verb, a %d with a zero flag and a width of
 	// up to two digits, as %04d, which names each still by its index from 0;
 	// a burst's holds one. Elsewhere in it, %% is a percent sign.
-	Path string `json:"path" jsonschema:"the absolute path of the PNG file to write, ending in .png; for a burst, with %04d in it, which numbers each still from 0; its directories are made and an existing file is overwritten"`
+	Path string `json:"path" jsonschema:"the absolute path of the PNG file to write, of any name; for a burst, with %04d in it, which numbers each still from 0; its directories are made and an existing file is overwritten"`
 	// Amount is how many stills to take, from 1 to 60; zero is 1.
 	Amount int `json:"amount,omitempty" jsonschema:"how many stills to take; default 1, maximum 60"`
 	// Interval is how many render beats after the previous still's beat a
@@ -173,13 +173,13 @@ func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (Cap
 // checkCaptureRequest checks a render_capture request's path, amount and
 // interval, their zeros already made 1, and answers whether the path holds a
 // numbering verb, or an Unavailable naming what is wrong: a path not
-// absolute or not ending in .png; a % in it that starts neither a numbering
+// absolute; a % in it that starts neither a numbering
 // verb nor a %%, or a second verb; a burst's path with no verb, whose every
 // still would overwrite the last; an amount below 1 or over 60, an interval
 // below 1, and an amount × interval over 600.
 func checkCaptureRequest(path string, amount, interval int) (numbered bool, err error) {
-	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".png") {
-		return false, capability.Unavailable{Reason: fmt.Sprintf("%q is not an absolute path ending in .png: give one, since the game's working directory is not yours", path)}
+	if !filepath.IsAbs(path) {
+		return false, capability.Unavailable{Reason: fmt.Sprintf("%q is not an absolute path: give one, since the game's working directory is not yours", path)}
 	}
 	verbs, offender := countNumberingVerbs(path)
 	switch {

@@ -30,7 +30,7 @@ const architectureDescription = "What this game's kernel is composed of, as the 
 	"pairs sharing the most resources, the rest counted. Which tasks a handler schedules is not told, since " +
 	"that is code, not a declaration: a handler may schedule any task.\n\n" +
 	"The description is fixed once the game has started, and calling this changes nothing. Pass `path`, an " +
-	"absolute path ending in .txt, to have the text written to that file instead of answered inline: its " +
+	"absolute path, to have the text written to that file instead of answered inline: any name will do, its " +
 	"directories are created, an existing file is overwritten, and the answer holds only the path."
 
 // architectureRequest is what an agent sends mcp_architecture: where to write
@@ -39,7 +39,7 @@ type architectureRequest struct {
 	// Path, when given, receives the text in place of the answer. It is
 	// absolute because a relative one would resolve against the game's working
 	// directory, which need not be the agent's.
-	Path string `json:"path,omitempty" jsonschema:"absolute path of a .txt file to write the description to instead of answering it inline; its directories are created and an existing file is overwritten"`
+	Path string `json:"path,omitempty" jsonschema:"absolute path of a file, any name, to write the description to instead of answering it inline; its directories are created and an existing file is overwritten"`
 }
 
 // architectureResponse is mcp_architecture's answer: the description's text,

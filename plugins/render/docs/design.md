@@ -151,14 +151,14 @@ serves, and a **test author** testing a plugin that draws.
 
 ### Agent tools
 
-67. As an agent, I want to capture a window into a PNG file at a path I name, so that I can look at what the game shows.
+67. As an agent, I want to capture a window as PNG into a file at any path I name, so that I can look at what the game shows.
 68. As an agent, I want a capture to take the main window when I name none, and a window by its title when I name one, so that I need no handle to ask for a picture.
 69. As an agent, I want a title no open window has, or that several have, answered with the open windows' titles and sizes, so that I can ask again for the one I meant.
 70. As an agent, I want a burst of stills a number of render beats apart, written to numbered files, so that I can watch something move.
 71. As an agent, I want each still to answer its render tick and `interpolatedTick`, so that I can tell which moment it shows and pair it with an inspection or a snapshot of the same moment.
 72. As an agent, I want a capture to answer the picture's size in pixels and the window's size in window points, so that I can turn a point I see in the picture into a point to click.
 73. As an agent, I want a capture that cannot be taken (a window being captured, hidden or minimised, one that cannot be captured, a lost device, no frame rendered in time) answered in words naming why, and a burst cut short to answer the stills it got, so that I know what to do next.
-74. As an agent, I want the next frame's inspection as render's text, inline or written to a `.txt` file I name for a busy frame, so that I can read or search what the frame did.
+74. As an agent, I want the next frame's inspection as render's text, inline or written to any absolute path I name for a busy frame, so that I can read or search what the frame did.
 75. As an agent, I want a second inspection asked for while one is pending to join it, so that two calls at once share one frame rather than one failing as busy.
 76. As an agent, I want an inspection that no frame serves within 2 s to say so with the likely causes, so that a paused or minimised game does not leave me waiting.
 77. As an agent, I want neither tool to step or change the game, writing only the file I named, so that looking never disturbs what I look at.
@@ -590,7 +590,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
   ```go
   type CaptureRequest struct {
   	Window   string // title; empty is the main window
-  	Path     string // absolute, ending in .png; %04d in it for a burst
+  	Path     string // absolute, of any name; %04d in it for a burst
   	Amount   int    // stills; default 1, maximum 60
   	Interval int    // render beats between stills; default 1
   }
@@ -601,7 +601,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
   }
   ```
 
-- **Paths are v1's,** each rule checked before a frame is spent: `Path` is absolute and ends in `.png`, and a burst's holds exactly one verb of the `%d` family, which its description tells the agent to write as `%04d`, so a listing of the stills sorts. Directories are created, and an existing file is overwritten.
+- **Paths are v1's but for the extension,** each rule checked before a frame is spent: `Path` is absolute, of any name, since a still is PNG whatever its name says, where v1 refused one not ending in `.png`; and a burst's holds exactly one verb of the `%d` family, which its description tells the agent to write as `%04d`, so a listing of the stills sorts. Directories are created, and an existing file is overwritten.
   - The verb is a `%d` with at most three digits between, a zero flag and a width of two, so an agent's path cannot ask `fmt` for a number millions of characters wide; `%%` is a percent sign. Any other `%`, a second verb, and a burst's path with none are refused, naming what is wrong, as are amounts and intervals out of bounds, a negative one among them.
   - A single still's path may hold the verb too, filled with 0, so one template serves both.
 - **A burst** is `Amount` stills, `Interval` render beats apart, `Amount` × `Interval` at most 600.
@@ -634,7 +634,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
 
 - **One frame, every window.** An inspection covers a whole frame, every window drawn in it, and takes no window.
 - **No filter and no size cap,** as v1 had no cap. v1's filters made up for JSON built in the tick and answered inline; render records the whole frame regardless.
-- **A path for a busy frame:** an optional `path`, absolute and ending in `.txt`, gets the whole text, directories created and an existing file overwritten, and the answer then keeps only the beat and the path. Without one, the whole text is inline. The description tells the agent to pass a path for a busy frame and search the file. A path that is relative or ends otherwise, and a directory that cannot be created, answer `Unavailable` naming why before the call arms, as `mcp_architecture`'s do, and so does a file that cannot be written; the file is written by the body, on the broker's goroutine, once the text has crossed.
+- **A path for a busy frame:** an optional `path`, absolute and of any name, gets the whole text, directories created and an existing file overwritten, and the answer then keeps only the beat and the path. Without one, the whole text is inline. The description tells the agent to pass a path for a busy frame and search the file. A path that is relative, and a directory that cannot be created, answer `Unavailable` naming why before the call arms, as `mcp_architecture`'s do, and so does a file that cannot be written; the file is written by the body, on the broker's goroutine, once the text has crossed.
 - **Pass timings are left alone:** the tool never turns them on or off, and the text holds them when the game has them on.
 - **Joining, not busy.** A call while a request is pending joins it, as `Frame.RequestInspection` already does, so two calls at once share one frame and v1's busy error goes.
 - **Never a frame ended before the call.** The task arming a call asks for the inspection and keeps, beside its slot, the tick of the frame that request is served by: the frame recording when it joins one, else the next to begin. The task answering, scheduled beside `InspectedEvent`'s jobs for each inspection delivered, whoever asked for it, answers only the calls whose tick the inspection's has reached, so a call armed while an earlier frame's inspection waits to be answered, or for its pass timings, waits for its own frame. The text is written once for every call it answers. A call that gave up is dropped when another arms or an inspection is delivered; nothing is scheduled while no call waits and no inspection is delivered, so a game that lists mcp and calls nothing pays nothing per frame.

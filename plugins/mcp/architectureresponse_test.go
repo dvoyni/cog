@@ -53,7 +53,7 @@ func TestMcpArchitectureAnswersTheTextOfTheKernelsDescription(t *testing.T) {
 
 // Given a path, mcp_architecture writes the description's text there,
 // creating its directories and overwriting a file already there, and answers
-// the path alone.
+// the path alone, whatever the path's extension or none.
 func TestMcpArchitectureWritesItsTextToAPathAndAnswersThePathAlone(t *testing.T) {
 	session, k := spawnArchitecture(t)
 	directory := t.TempDir()
@@ -61,7 +61,12 @@ func TestMcpArchitectureWritesItsTextToAPathAndAnswersThePathAlone(t *testing.T)
 	if err := os.WriteFile(existingPath, []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Join(directory, "new", "directories", "architecture.txt"), existingPath} {
+	for _, path := range []string{
+		filepath.Join(directory, "new", "directories", "architecture.txt"),
+		existingPath,
+		filepath.Join(directory, "architecture.json"),
+		filepath.Join(directory, "architecture"),
+	} {
 		result := callTool(t, session, "mcp_architecture", architectureMessage{Path: path})
 		checkStructuredContent(t, "mcp_architecture", result, architectureMessage{Path: path})
 		written, err := os.ReadFile(path)
@@ -74,21 +79,15 @@ func TestMcpArchitectureWritesItsTextToAPathAndAnswersThePathAlone(t *testing.T)
 	}
 }
 
-// A path that is not absolute, or does not end in .txt, answers Unavailable
-// naming why, and nothing is written.
-func TestMcpArchitectureRefusesAPathNotAbsoluteOrNotEndingInTxt(t *testing.T) {
+// A path that is not absolute answers Unavailable naming why, and nothing is
+// written.
+func TestMcpArchitectureRefusesAPathNotAbsolute(t *testing.T) {
 	session, _ := spawnArchitecture(t)
-	jsonPath := filepath.Join(t.TempDir(), "architecture.json")
-	for _, test := range []struct {
-		path string
-		want string
-	}{
-		{"architecture.txt", "the path architecture.txt is relative: pass an absolute one, since a relative path resolves against the game's working directory rather than yours"},
-		{jsonPath, "the path " + jsonPath + " does not end in .txt, and what is written there is text"},
-	} {
-		checkToolError(t, "mcp_architecture", callTool(t, session, "mcp_architecture", architectureMessage{Path: test.path}), test.want)
-		if _, err := os.Stat(test.path); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("mcp_architecture left %s behind, want nothing written: %v", test.path, err)
-		}
+	path := "architecture.txt"
+
+	checkToolError(t, "mcp_architecture", callTool(t, session, "mcp_architecture", architectureMessage{Path: path}),
+		"the path "+path+" is relative: pass an absolute one, since a relative path resolves against the game's working directory rather than yours")
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("mcp_architecture left %s behind, want nothing written: %v", path, err)
 	}
 }

@@ -19,8 +19,8 @@
 // provider imports package capability, which imports neither, and whose
 // InspectionResponse every inspection capability answers, its layers joined
 // by JoinInspectionLayers, and whose PrepareTextFile and WriteTextFile check
-// and write the .txt file an agent names for a text answer, mcp_architecture's
-// among them.
+// and write the file an agent names for a text answer, at any absolute path,
+// mcp_architecture's among them.
 //
 // See docs/design.md.
 package mcp

@@ -284,17 +284,16 @@ func TestAnUnknownOrAmbiguousTitleAnswersUnavailableListingTheOpenWindows(t *tes
 	requireUnavailable(t, err, `2 open windows are titled "map"`, listing)
 }
 
-// A path that is not absolute, or does not end in .png, answers Unavailable
-// before a frame is spent.
-func TestAPathNotAbsoluteOrNotAPNGAnswersUnavailable(t *testing.T) {
+// A path that is not absolute answers Unavailable before a frame is spent.
+func TestAPathNotAbsoluteAnswersUnavailable(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	agent := &captureAgentPlugin{}
 	h.Spawn(nil, agent)
 	h.OpenWindow(platform.Size{Width: 64, Height: 48})
 
-	for _, path := range []string{"still.png", filepath.Join(t.TempDir(), "still.jpg"), ""} {
+	for _, path := range []string{"still.png", ""} {
 		_, err := agent.callCapture(t, h, render.CaptureRequest{Path: path}, false)
-		requireUnavailable(t, err, "is not an absolute path ending in .png")
+		requireUnavailable(t, err, "is not an absolute path")
 	}
 }
 
@@ -405,7 +404,8 @@ func TestACaptureNoFrameServesAnswersUnavailableAtItsDeadline(t *testing.T) {
 // A burst writes each still named by its index, its numbering verb filled
 // with it, each taken an interval after the previous one's beat at the
 // earliest and answered with its beat; a single still's verb is filled with
-// 0, and %% is a percent sign.
+// 0, and %% is a percent sign. A still is a PNG whatever its path's
+// extension, or none.
 func TestABurstWritesEachStillNamedByItsIndexAndAnsweredWithItsBeat(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -416,8 +416,8 @@ func TestABurstWritesEachStillNamedByItsIndexAndAnsweredWithItsBeat(t *testing.T
 	}{
 		{"a burst", "frame-%04d.png", 3, 4, []string{"frame-0000.png", "frame-0001.png", "frame-0002.png"}},
 		{"one still with a numbering verb", "still-%d.png", 0, 0, []string{"still-0.png"}},
-		{"a burst with a percent sign", "100%%-%03d.png", 2, 0, []string{"100%-000.png", "100%-001.png"}},
-		{"one still with a percent sign", "100%%.png", 0, 0, []string{"100%.png"}},
+		{"a burst with a percent sign and another extension", "100%%-%03d.jpg", 2, 0, []string{"100%-000.jpg", "100%-001.jpg"}},
+		{"one still with a percent sign and no extension", "100%%", 0, 0, []string{"100%"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := rendertest.NewHarness(t)

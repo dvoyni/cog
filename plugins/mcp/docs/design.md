@@ -257,10 +257,13 @@ Rules the tools share:
 - **The agent reaches the game** through synthetic input, or through ecs's
   write tools. No tool takes a command or task by name.
 - **Every file path is the agent's,** absolute; directories are created and an
-  existing file is overwritten. A text answer's `.txt` path is checked, and its
-  directories made, by `capability.PrepareTextFile` before the capability does
-  any work for the call, and the file written by `capability.WriteTextFile`,
-  each answering `Unavailable` naming why it cannot.
+  existing file is overwritten. No tool checks a path's extension: what is
+  written is the tool's to say, not the file name's, so a capture is PNG and
+  a text answer text at any name, or none. A text answer's path is checked,
+  and its directories made, by `capability.PrepareTextFile` before the
+  capability does any work for the call, and the file written by
+  `capability.WriteTextFile`, each answering `Unavailable` naming why it
+  cannot.
 - **Inspections answer text.** Each plugin's inspection has a `String`,
   render's new for this. ui's inspection holds canvas's of the same frame, which
   holds render's, so one call answers one moment: a tool answers its own layer's
@@ -280,7 +283,7 @@ The broker's own capability: a read-only `capability.Func` whose body calls
 `k.Describe()` directly. Everything in the kernel's description is fixed from
 `Start`, so it takes no lock and needs no deadline, and it has no filter. It
 answers the description's text, `{path, text}`, written to `path` when one is
-given, absolute and ending in `.txt`. What the description holds is the
+given, absolute and of any name. What the description holds is the
 kernel's design, *Description*.
 
 ## Testing Decisions
