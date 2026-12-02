@@ -28,16 +28,22 @@ func makeTestBackend(t testing.TB, config Config) backend {
 }
 
 // waitPrepared drains TakePrepared until count prepares have finished, as
-// sfx's flush drains it a flush at a time, and answers them.
+// sfx's flush drains it a flush at a time, and answers them. It fails t once
+// none finishes for sfxtest.Timeout.
 func waitPrepared(t testing.TB, b backend, count int) []sfx.Prepared {
 	t.Helper()
 	var completions []sfx.Prepared
 	deadline := time.Now().Add(sfxtest.Timeout)
 	for len(completions) < count {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d of %d prepares finished in %v", len(completions), count, sfxtest.Timeout)
+			t.Fatalf("%d of %d prepares finished, and none more in %v", len(completions), count, sfxtest.Timeout)
 		}
-		completions = append(completions, b.TakePrepared()...)
+		// The prepares decode at once, so a slow machine takes longer for
+		// more: the wait is for the next to finish, not for all of them.
+		if taken := b.TakePrepared(); len(taken) > 0 {
+			completions = append(completions, taken...)
+			deadline = time.Now().Add(sfxtest.Timeout)
+		}
 		time.Sleep(time.Millisecond)
 	}
 	if len(completions) != count {
