@@ -93,7 +93,11 @@ func (w writeTimeline[M, D]) Hold[T any](path Path[M, T], start time.Duration, v
 // tens pending and more with thousands.
 //
 // A nil function panics.
-func (w writeTimeline[M, D]) Call(start time.Duration, function func(model *M, timeline WriteTimeline[M, D])) int {
+//
+// function's timeline is a WriteTimeline, named here by the type it aliases:
+// Go 1.27's compiler deadlocks importing mux for a package that names
+// WriteTimeline while a method of writeTimeline names the alias.
+func (w writeTimeline[M, D]) Call(start time.Duration, function func(model *M, timeline writeTimeline[M, D])) int {
 	if function == nil {
 		panic(fmt.Sprintf("mux: a nil function is called back at %v", start))
 	}
