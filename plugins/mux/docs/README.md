@@ -16,6 +16,7 @@ behind each choice, see [the design](specs/mux.md); its language is
 - [Removal and appearance](#removal-and-appearance)
 - [Keys](#keys)
 - [Time](#time)
+- [Idle and the last end](#idle-and-the-last-end)
 - [Performance](#performance)
 
 ## Concepts
@@ -38,6 +39,7 @@ Kernel
 | current value | What a view draws: the blend of the overrides active at an address, or the model's own value. |
 | `Step` | Advances the timeline's time, samples every active override, and calls the callbacks that came due. |
 | callback | A function the timeline calls once at a moment of its own, given the model and the writing side. |
+| idle | `IsIdle()`: nothing plays on the timeline or is still to come, no override and no callback. |
 
 An **update** changes the model to the new state and schedules overrides
 from the state shown to it. A **view** reads current values. The model is
@@ -422,6 +424,43 @@ writeTimeline.Skip()       // "skip animations": the next Step finishes all
 Each model's timeline has its own controls, so the menu's plays while the
 game's is paused. `Now()` is on both sides: an update starts at it, and the
 next frame samples there.
+
+## Idle and the last end
+
+A move's narration, its walk, hit and death, plays out after the update
+that resolved it. `IsIdle()`, on both sides, answers whether nothing plays
+on the timeline or is still to come: no callback waits, no override ends
+after `Now`, and the last `Step` sampled none. A game gates input, the AI's
+turn, a modal or income on it:
+
+```go
+func (p *gamePlugin) acceptInput(k *kernel.Kernel, _ kernel.NoArg, timeline kernel.Read[mux.Timeline[Game, GameDepth]]) kernel.NoResult {
+	if !timeline.Get().IsIdle() {
+		return kernel.NoResult{} // the player's move is still being shown
+	}
+	// ... read the player's input and publish their order.
+	return kernel.NoResult{}
+}
+```
+
+`LastEnd()` answers when everything scheduled has finished: the end of the
+last override to end or the start of the last callback to come, whichever
+is later, or `Now`. A sequence started there queues behind it all, so the
+AI's move, chosen while the player's plays, is shown after it:
+
+```go
+aiMove := writeTimeline.MakeSequence(writeTimeline.LastEnd())
+aiMove.Tween(p.unitPosition, from, to, time.Second, mux.EasingQuadInOut, unit)
+```
+
+- **What a callback schedules counts once it is called**, so a callback
+  still to come may push `LastEnd` later and keep the timeline busy past it.
+- **After `Skip` or `Cancel`, the timeline is idle from the next `Step`**:
+  the overrides they ended show until then. `Skip` stops at the last
+  override's end, short of `LastEnd` where a callback comes later.
+- **`LastEnd` visits every override on the timeline**, as `Skip` does, so
+  it costs in proportion to them; `IsIdle` stops at the first override that
+  shows or has not ended.
 
 ## Performance
 

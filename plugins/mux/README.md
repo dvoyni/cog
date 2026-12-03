@@ -125,6 +125,26 @@ and the [kernel](../../kernel).
   `Step` sampled one, `OverrideStatePending` where one there has not
   started or not been sampled yet, and `OverrideStateAbsent` otherwise,
   whether or not the hole reaches a property.
+- **`IsIdle()` and `LastEnd()`**, on both sides, tell when a move's
+  narration is over. `IsIdle` answers whether nothing plays on the timeline
+  or is still to come: no callback waits, no override ends after `Now`, and
+  the last `Step` sampled none. A game takes input only then:
+
+  ```go
+  func (p *gamePlugin) acceptInput(k *kernel.Kernel, _ kernel.NoArg, timeline kernel.Read[mux.Timeline[Game, GameDepth]]) kernel.NoResult {
+  	if !timeline.Get().IsIdle() {
+  		return kernel.NoResult{} // the player's move is still being shown
+  	}
+  	// ... read the player's input and publish their order.
+  	return kernel.NoResult{}
+  }
+  ```
+
+  `LastEnd` answers when everything scheduled has finished: the end of the
+  last override or the start of the last callback to come, or `Now`. A
+  sequence started there, `MakeSequence(writeTimeline.LastEnd())`, queues
+  behind it all, as the AI's move behind the player's. What a callback
+  schedules counts once it is called.
 - An **easing** is a curve named by its number, an `Easing`, so a tween
   stores only the number. mux registers `EasingLinear`, the zero `Easing`,
   and Robert Penner's curves, from `EasingQuadIn` to `EasingBounceInOut`,

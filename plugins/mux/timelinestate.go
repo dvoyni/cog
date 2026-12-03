@@ -90,6 +90,18 @@ func (s *timelineState[M, D]) findAddressEnd[T any](path Path[M, T], holes *D) t
 	return end
 }
 
+// findLastOverrideEnd answers the end of the timeline's last override to
+// end, or now when none ends later.
+func (s *timelineState[M, D]) findLastOverrideEnd() time.Duration {
+	end := s.now
+	for _, path := range s.pathStates {
+		if path != nil {
+			end = path.findLastEnd(end)
+		}
+	}
+	return end
+}
+
 // walk yields each element of the last hole of path in model, the holes
 // before it fixed by fixedHoles, with its hole and current value, as
 // Timeline.All describes, until yield answers false. It is never inlined, so

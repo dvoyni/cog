@@ -122,7 +122,7 @@ func (w writeTimeline[M, D]) Call(start time.Duration, function func(model *M, t
 // which places overrides and callbacks one after another, or alongside each
 // other, working out their starts, as an update shows a unit walk, wait and
 // attack. A sequence started at End queues after whatever plays on an
-// address.
+// address, and one started at LastEnd after everything on the timeline.
 func (w writeTimeline[M, D]) MakeSequence(start time.Duration) Sequence[M, D] {
 	return Sequence[M, D]{timeline: w, previousStart: start, end: start}
 }
@@ -241,13 +241,7 @@ func (w writeTimeline[M, D]) SetSpeed(speed float64) {
 // The next Step samples there, so every override has finished and the
 // model's own values show, and calls each callback Skip passed, in time
 // order, as it calls any that came due: a unit whose fade was skipped is
-// purged all the same. A callback after the last end stays to come, and one
-// called schedules from the new Now, so overrides it schedules play on.
-func (w writeTimeline[M, D]) Skip() {
-	state := w.state
-	for _, path := range state.pathStates {
-		if path != nil {
-			state.now = path.findLastEnd(state.now)
-		}
-	}
-}
+// purged all the same. A callback after the last end stays to come, so Skip
+// stops short of LastEnd where one does, and one called schedules from the
+// new Now, so overrides it schedules play on.
+func (w writeTimeline[M, D]) Skip() { w.state.now = w.state.findLastOverrideEnd() }

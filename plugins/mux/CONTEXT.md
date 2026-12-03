@@ -56,6 +56,10 @@ _Avoid_: Lerp, blender, mixer
 A path that shows a property in a type other than its own, through a function of its value, with overrides of its own: integer health drawn as a draining bar, an owner drawn as a colour.
 _Avoid_: Mapping, converter, view type
 
+**Idle**:
+A timeline with nothing playing or still to come: no override active or yet to end, and no callback waiting.
+_Avoid_: Done, finished, settled
+
 **Callback**:
 A function a timeline calls at a moment of its own, given the model to change.
 _Avoid_: Cue, event, trigger

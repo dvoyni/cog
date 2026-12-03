@@ -1995,3 +1995,119 @@ func TestProjectionReadsAndOverrideStateAllocateNothing(t *testing.T) {
 // overrideStateSink keeps what the allocation tests read of override states,
 // so the compiler keeps the reads.
 var overrideStateSink OverrideState
+
+func TestLastEndAnswersWhenEverythingScheduledHasFinished(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	probe.model.Get().Units = make([]unit, 2)
+	timeline := ElevateTimeline(probe.timeline)
+	expectLastEnd := func(want time.Duration) {
+		t.Helper()
+		if writingEnd, readingEnd := timeline.LastEnd(), probe.timeline.Get().LastEnd(); writingEnd != want || readingEnd != want {
+			t.Errorf("at %v, LastEnd answers %v on the writing side and %v on the reading side, want %v", timeline.Now(), writingEnd, readingEnd, want)
+		}
+	}
+	// With nothing scheduled, it is Now.
+	expectLastEnd(0)
+	timeline.Tween(probe.cameraY, 0, 0, 10, 2*time.Second, EasingLinear)
+	timeline.Hold(probe.unitHealth, time.Second, 4, 2*time.Second, 1)
+	expectLastEnd(3 * time.Second)
+	// A callback still to come counts by its start, and what it schedules
+	// counts once it is called.
+	timeline.Call(4*time.Second, func(_ *game, timeline WriteTimeline[game, depth]) {
+		timeline.Tween(probe.unitHealth, timeline.Now(), 4, 0, time.Second, EasingLinear, 0)
+		timeline.Call(timeline.Now()+2*time.Second, countCall)
+	})
+	expectLastEnd(4 * time.Second)
+	probe.runStep(3500 * time.Millisecond)
+	expectLastEnd(4 * time.Second)
+	probe.runStep(time.Second)
+	expectLastEnd(6500 * time.Millisecond)
+	probe.runStep(time.Second)
+	expectLastEnd(6500 * time.Millisecond)
+	// Once everything has finished, it is Now again.
+	probe.runStep(2 * time.Second)
+	expectLastEnd(7500 * time.Millisecond)
+}
+
+func TestIsIdleOnceNothingPlaysOrWaits(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	expectIdle := func(want bool, when string) {
+		t.Helper()
+		if writingIdle, readingIdle := timeline.IsIdle(), probe.timeline.Get().IsIdle(); writingIdle != want || readingIdle != want {
+			t.Errorf("at %v, %s, IsIdle answers %v on the writing side and %v on the reading side, want %v", timeline.Now(), when, writingIdle, readingIdle, want)
+		}
+	}
+	expectIdle(true, "with nothing ever scheduled")
+	timeline.Tween(probe.cameraY, time.Second, 0, 10, time.Second, EasingLinear)
+	expectIdle(false, "with a tween to come")
+	probe.runStep(1500 * time.Millisecond)
+	expectIdle(false, "with a tween playing")
+	probe.runStep(time.Second)
+	expectIdle(true, "once the tween has ended")
+	// A callback come due waits until Step calls it, and what it schedules
+	// plays on.
+	timeline.Call(timeline.Now(), func(_ *game, timeline WriteTimeline[game, depth]) {
+		timeline.Hold(probe.visible, timeline.Now(), true, time.Second)
+	})
+	expectIdle(false, "with a callback come due")
+	probe.runStep(0)
+	expectIdle(false, "with the hold the callback scheduled to come")
+	probe.runStep(500 * time.Millisecond)
+	expectIdle(false, "with the hold playing")
+	// A skipped hold shows until the next Step, which samples it no more.
+	timeline.Skip()
+	expectIdle(false, "after Skip, before the next Step")
+	probe.runStep(0)
+	expectIdle(true, "at the Step after Skip")
+	// So does a cancelled tween.
+	timeline.Tween(probe.cameraY, timeline.Now(), 0, 10, time.Second, EasingLinear)
+	probe.runStep(0)
+	timeline.Cancel(probe.cameraY)
+	expectIdle(false, "after Cancel, before the next Step")
+	probe.runStep(0)
+	expectIdle(true, "at the Step after Cancel")
+}
+
+func TestASequenceStartedAtLastEndQueuesBehindEverything(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	probe.model.Get().Units = make([]unit, 2)
+	timeline := ElevateTimeline(probe.timeline)
+	// The player's move: the camera pans, a unit is hit, and after a pause
+	// the turn passes.
+	playerMove := timeline.MakeSequence(timeline.LastEnd())
+	playerMove.Tween(probe.cameraY, 0, 10, time.Second, EasingLinear)
+	playerMove.Tween(probe.unitHealth, 10, 4, time.Second, EasingLinear, 0)
+	playerMove.Wait(time.Second)
+	playerMove.Call(countCall)
+	probe.runStep(500 * time.Millisecond)
+	// The AI's move, chosen meanwhile, queues behind the player's, its pause
+	// and callback included.
+	aiMove := timeline.MakeSequence(timeline.LastEnd())
+	aiMove.Tween(probe.unitHealth, 10, 7, time.Second, EasingLinear, 1)
+	probe.expectSpans(t, probe.unitHealth, []time.Duration{3 * time.Second, 4 * time.Second}, 1)
+}
+
+func TestLastEndAndIsIdleAllocateNothing(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	timeline.Tween(probe.cameraY, 0, 0, 10, time.Second, EasingLinear)
+	timeline.Hold(probe.terrain, 0, 5, 2*time.Second, 0, 1)
+	timeline.Call(3*time.Second, countCall)
+	probe.runStep(500 * time.Millisecond)
+	read := func() {
+		endSink = timeline.LastEnd()
+		isIdleSink = probe.timeline.Get().IsIdle()
+	}
+	read()
+	if endSink != 3*time.Second || isIdleSink {
+		t.Fatalf("LastEnd and IsIdle answer %v and %v, want 3s and false", endSink, isIdleSink)
+	}
+	if allocations := testing.AllocsPerRun(100, read); allocations != 0 {
+		t.Fatalf("LastEnd and IsIdle allocated %v times per read", allocations)
+	}
+}
+
+// isIdleSink keeps what TestLastEndAndIsIdleAllocateNothing reads, beside
+// endSink, so the compiler keeps the reads.
+var isIdleSink bool

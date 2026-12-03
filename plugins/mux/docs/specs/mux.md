@@ -122,6 +122,12 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 70. As a game developer, I want a projection to be a path like any other, so that every read, override and sequence takes it with nothing new to learn.
 71. As a game developer, I want to ask whether an override is active, pending or absent at an address, apart from whether its hole exists, so that a view draws a unit otherwise while something plays or is queued on it.
 
+### Idle and the last end
+
+72. As a game developer, I want to ask whether a timeline is idle, nothing playing or still to come, so that input, the AI's turn, a modal or income waits until a move has been shown.
+73. As a game developer, I want to ask when everything scheduled on a timeline has finished, so that a second move's sequence queues behind the first, as the AI's behind the player's.
+74. As a game developer, I want what a callback schedules to count toward both once it is called, so that a death a hit's callback schedules keeps the timeline busy.
+
 ## Implementation Decisions
 
 ### The package
@@ -209,11 +215,11 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 
 ([mux: how a task reaches a model and its timeline](https://github.com/dvoyni/cog/issues/784))
 
-- `Timeline[M, D]`, the resource, names a private struct holding one private pointer, with reads only: `Current`, `All`, `OverrideState`, `Index`, `Now`. `Get()` copies the pointer, and nothing can be asserted into writing.
+- `Timeline[M, D]`, the resource, names a private struct holding one private pointer, with reads only: `Current`, `All`, `OverrideState`, `Index`, `Now`, `LastEnd`, `IsIdle`. `Get()` copies the pointer, and nothing can be asserted into writing.
 - `ElevateTimeline(kernel.Write[Timeline[M, D]]) WriteTimeline[M, D]` gives the writing side, which is no resource:
   - scheduling: `Tween`, `Hold`, `Call`, `MakeSequence`, `End`;
   - removal: `Intern`, `Cancel`, `CancelCall`;
-  - time: `Pause`, `Resume`, `SetSpeed`, `Skip`, and `Now`.
+  - time: `Pause`, `Resume`, `SetSpeed`, `Skip`, and `Now`, `LastEnd` and `IsIdle`, which both sides offer.
 
   It sits in `resources.go` between the two types.
 - Each side is a private type in a file named after it, `timeline.go` and `writetimeline.go`, and `resources.go` names it with a public alias.
@@ -296,6 +302,16 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 
   It ignores whether the hole reaches a property, which `Get` and `Current` answer. It finds a pending override as `End` does, by binary search.
 
+### Idle and the last end
+
+([mux: a timeline-wide end and idle](https://github.com/dvoyni/cog/issues/1130))
+
+- `LastEnd()` and `IsIdle()` are on both sides, beside `Now`: a view gates input, the AI's turn, a modal or income on idleness, and an update or a callback queues a sequence behind everything with `MakeSequence(LastEnd())`. Nothing new is needed of `Sequence`.
+- `LastEnd` is the latest of `Now`, every override's end and every callback's start, the latest callback lying first. A callback counts, so a sequence queued at `LastEnd` follows a narration that ends in a wait and a callback, and `LastEnd` never says done while `IsIdle` says busy.
+- `IsIdle` answers true when no callback waits, no override ends after `Now`, and the last `Step` sampled none on any path: every address reads `OverrideStateAbsent`. After `Skip` or `Cancel` it stays false until the next `Step`, as the overrides they ended still show; a view reading `IsIdle` sees what it draws.
+- What a callback schedules counts toward both once `Step` calls it: the timeline keeps it as any other override or callback, so nothing outside mux tracks it.
+- `LastEnd` visits every override, as `Skip` does, and `IsIdle` stops at the first path with an override that shows or has not ended: a query costs at most in proportion to the overrides scheduled, which a game with many units and few animations each keeps small. `Skip` still moves `Now` to the last override's end alone, and shares that walk with `LastEnd`.
+
 ### Stepping, sampling and time
 
 ([mux: how a view reads current values](https://github.com/dvoyni/cog/issues/777), [mux: mux on the kernel](https://github.com/dvoyni/cog/issues/780), [mux: how a task reaches a model and its timeline](https://github.com/dvoyni/cog/issues/784))
@@ -317,7 +333,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 - Time controls:
   - `Now()` is on both sides;
   - `Pause()`, `Resume()` and `SetSpeed(f)` are per timeline. A paused `Step` leaves `Now` where it is but still samples, so an override scheduled or cancelled while paused shows from the next `Step`, and a callback scheduled at or before `Now` is called there. A paused timeline keeps the speed set for its resume. A speed of 0 stops time as a pause does; a negative, infinite or NaN speed panics.
-  - `Skip()` moves `Now` to the end of the timeline's last override to end, or leaves it when none ends later. `WriteTimeline` holds no model, so the next `Step` does the rest: it samples there, finishing every override, and calls every callback `Skip` passed, in order, those they schedule along the way included. A callback after the last end stays to come, and overrides a callback schedules from the new `Now` play on.
+  - `Skip()` moves `Now` to the end of the timeline's last override to end, or leaves it when none ends later. `WriteTimeline` holds no model, so the next `Step` does the rest: it samples there, finishing every override, and calls every callback `Skip` passed, in order, those they schedule along the way included. A callback after the last end stays to come, so `Skip` stops short of `LastEnd` where one does, and overrides a callback schedules from the new `Now` play on.
 
 ### Locks
 
@@ -352,7 +368,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
   - a path registered through a pointer panicking;
   - a map step reading through the access a typed lookup of its map takes, and answering as that lookup does, through each access: for string keys, 4- and 8-byte integer and struct keys, padded struct keys, and keys or elements too large for a fast access, present, absent, deleted and in a nil map.
 - **The zero-allocation gate**: `testing.AllocsPerRun(...) == 0`, in plain `go test`, once each store has grown to working size.
-  - Per frame: `Step` (advancing, sampling and blending, retiring, calling due callbacks whose own bodies allocate nothing); `Current` (an active override, a path with overrides but not this address, a path with none); `All` over a slice and over a map; `Index` (hit and miss); `Get` through a slice step and a map step; `Get`, `Current` and `All` through a projection, and `OverrideState`.
+  - Per frame: `Step` (advancing, sampling and blending, retiring, calling due callbacks whose own bodies allocate nothing); `Current` (an active override, a path with overrides but not this address, a path with none); `All` over a slice and over a map; `Index` (hit and miss); `Get` through a slice step and a map step; `Get`, `Current` and `All` through a projection, and `OverrideState`; `LastEnd` and `IsIdle`.
   - Steady state: 0 for `Tween`, `Hold`, building a `Sequence`, `Cancel`, `CancelCall`, and `Intern` of a known key. `Intern` of a new key allocates only while its tables grow. `Call` allocates exactly its closure's own allocation.
 - **Benchmarks** time each per element, against a hand-written equivalent where one exists (a direct field read, a plain loop). The cases:
   - counts of 16, 256 and 4096 overrides and elements, with the view case at 4096 units, a quarter of them overridden;

@@ -144,6 +144,16 @@
 //		drawHitFlash(unit)
 //	}
 //
+// IsIdle tells whether nothing plays on a timeline or is still to come, so a
+// game takes input only once a move has been shown, and LastEnd answers when
+// everything scheduled has finished, where the next move's sequence queues:
+//
+//	if !timeline.Get().IsIdle() {
+//		return kernel.NoResult{} // the player's move is still being shown
+//	}
+//
+//	aiMove := writeTimeline.MakeSequence(writeTimeline.LastEnd())
+//
 // The timeline's time is its own: only its Step task moves it, by the delta
 // it is given times the timeline's speed, and Skip, so it depends on nothing
 // but the deltas and the controls applied, whatever the clock. Step samples every active override at the new time, which Current

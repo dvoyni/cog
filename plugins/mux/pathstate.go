@@ -16,6 +16,9 @@ type sampler interface {
 	// findLastEnd answers the end of the path's last override to end, or
 	// end when that is later.
 	findLastEnd(end time.Duration) time.Duration
+	// isIdle answers whether no override on the path showed at the last
+	// sample, and none ends after now.
+	isIdle(now time.Duration) bool
 }
 
 // pathState is what a timeline keeps of one path whose property is a T: the
@@ -163,6 +166,20 @@ func (s *pathState[D, T]) findLastEnd(end time.Duration) time.Duration {
 		end = max(end, scheduled.start+scheduled.length)
 	}
 	return end
+}
+
+// isIdle answers whether no override on the path showed at the last sample,
+// and none ends after now. It stops at the first that does.
+func (s *pathState[D, T]) isIdle(now time.Duration) bool {
+	if len(s.sample) != 0 {
+		return false
+	}
+	for overrideIndex := range s.overrides {
+		if scheduled := &s.overrides[overrideIndex]; scheduled.start+scheduled.length > now {
+			return false
+		}
+	}
+	return true
 }
 
 // addOverride adds scheduled to the tail, marking the tail unsorted when its
