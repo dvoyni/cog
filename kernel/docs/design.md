@@ -74,9 +74,15 @@ jobs and handlers.
 
 - **Spawn** runs every plugin's `Init`, then every `Start`, on the calling
   goroutine. The kernel is running when it returns. If any of them fails, the
-  plugins already started are stopped in reverse, the plugins already
-  initialized are destroyed in reverse, and nothing is left behind.
-  Registration is paid on every spawn.
+  plugins already started are stopped in reverse, the jobs they scheduled
+  finish, the plugins already initialized are destroyed in reverse, and
+  nothing is left behind. Registration is paid on every spawn.
+- **A pinned job waits for its kernel to be live.** One a `Start` or a `Stop`
+  schedules while `Spawn` runs goes to the main thread as `Spawn` returns. A
+  `Spawn` that fails, or that `Quit` refuses, runs those jobs itself on its
+  own goroutine as it waits for them: main spawns its kernels before it
+  ticks, so the main thread is often the one waiting on `Spawn`, and a pinned
+  job of a timer's first beat would otherwise wait on it for good.
 - **Destroy** never waits, so a kernel can destroy itself from its own job. The
   kernel stops being reachable, calls `Stop` on its plugins in reverse, finishes
   the jobs it already has (including those `Stop` scheduled), calls `Destroy`
@@ -353,7 +359,8 @@ func (ex *Executor) Publish[E any](in JobHandle, event E) (E, JobHandle)
   `Stop` has run and every job it has, including those `Stop` scheduled, has
   finished. From the moment the `Stop`s return, `Publish` publishes nothing,
   so the jobs left can only run out. That includes pinned jobs, so a kernel's
-  destroy waits on the main thread to tick them.
+  destroy waits on the main thread to tick them, except the destroy of a
+  failed `Spawn`, which runs them itself.
 
 ### Sequential kernels
 

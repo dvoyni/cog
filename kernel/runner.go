@@ -11,6 +11,11 @@ import (
 // the main thread, every other on the kernel's own workers. It also counts
 // every job and publication still outstanding, so the kernel can drain: stop
 // taking work, and wait out what it has.
+//
+// Until the kernel is live it holds its pinned jobs back from the main
+// thread, which may be the very goroutine running Spawn: a Spawn that fails,
+// or that Quit refuses, runs them itself as it drains, and one that succeeds
+// hands them to the main thread as it returns.
 type runner struct {
 	// kernel owns the runner: its task table is what a job is run through, and
 	// its supervisor runs its pinned jobs.
@@ -37,6 +42,26 @@ type runner struct {
 	outstanding atomic.Int64
 	closed      atomic.Bool
 	drained     chan struct{}
+
+	// holdingPinnedJobs is set until the kernel is live, and while it is, a
+	// pinned job made ready goes into heldPinnedJobs and puts a token in
+	// heldWake, so a drain on Spawn's goroutine runs it. handOverPinnedJobs
+	// closes heldPinnedJobs, so a push it refuses goes to the main thread
+	// instead and no job is missed; holdingPinnedJobs only spares a live
+	// kernel's pinned jobs the queue's lock. newKernel sets holdingPinnedJobs
+	// and makes heldWake.
+	holdingPinnedJobs atomic.Bool
+	heldPinnedJobs    container.Queue[uint32]
+	heldWake          chan struct{}
+}
+
+// handOverPinnedJobs hands every pinned job held so far to the main thread, and
+// every later one as it is made ready.
+func (r *runner) handOverPinnedJobs() {
+	for _, slot := range r.heldPinnedJobs.Close(nil) {
+		r.kernel.supervisor.pushPinned(r.kernel, r.kernel.graph.handle(slot))
+	}
+	r.holdingPinnedJobs.Store(false)
 }
 
 // start starts workerCount workers, which run ready jobs until drain ends
@@ -75,6 +100,13 @@ func (r *runner) settle() {
 // the main thread if task is pinned there, otherwise to a worker.
 func (r *runner) makeReady(slot, task uint32) {
 	if r.kernel.taskLocks[task].pinnedToMainThread {
+		if r.holdingPinnedJobs.Load() && r.heldPinnedJobs.Push(slot) {
+			select {
+			case r.heldWake <- struct{}{}:
+			default: // the drain already has a token
+			}
+			return
+		}
 		r.kernel.supervisor.pushPinned(r.kernel, r.kernel.graph.handle(slot))
 		return
 	}
@@ -91,18 +123,42 @@ func (r *runner) makeReady(slot, task uint32) {
 // finishes it as a worker would. Supervisor.TickMainThread calls it for each
 // job the kernel handed over.
 func (r *runner) runPinned(job JobHandle) {
-	r.kernel.tasks[r.kernel.graph.task(job.slot)].runJob(r.kernel, job.slot)
+	r.run(job.slot)
+}
+
+// run runs the job in slot on the calling goroutine, and finishes it.
+func (r *runner) run(slot uint32) {
+	r.kernel.tasks[r.kernel.graph.task(slot)].runJob(r.kernel, slot)
 }
 
 // drain makes add answer false from now on, blocks until every job and
-// publication still outstanding has finished, then ends the workers.
+// publication still outstanding has finished, then ends the workers. While
+// the runner holds its pinned jobs, drain runs on Spawn's goroutine, and runs
+// them there as they are made ready.
 func (r *runner) drain() {
 	r.closed.Store(true)
 	if r.outstanding.Load() != 0 {
-		<-r.drained
+		r.awaitDrained()
 	}
 	close(r.stop)
 	r.workers.Wait()
+}
+
+// awaitDrained blocks until drain's token, running the held pinned jobs as
+// they are made ready. Once the runner no longer holds them, nothing wakes it
+// but the token.
+func (r *runner) awaitDrained() {
+	for {
+		select {
+		case <-r.drained:
+			return
+		case <-r.heldWake:
+			// On Spawn's goroutine, finishing each as a worker would.
+			for _, slot := range r.heldPinnedJobs.Drain(nil) {
+				r.run(slot)
+			}
+		}
+	}
 }
 
 // work is one worker: it runs ready jobs until stop is closed, parking on
@@ -110,7 +166,7 @@ func (r *runner) drain() {
 func (r *runner) work() {
 	for {
 		if slot, ok := r.ready.Pop(); ok {
-			r.kernel.tasks[r.kernel.graph.task(slot)].runJob(r.kernel, slot)
+			r.run(slot)
 			continue
 		}
 		// Counted idle before looking again, so a job pushed in between is

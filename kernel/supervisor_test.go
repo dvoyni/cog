@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -246,5 +247,93 @@ func TestDependenciesLeaveThePluginOrderAsGiven(t *testing.T) {
 	}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("calls are %v, want %v", calls, want)
+	}
+}
+
+// pinningPlugin answers a plugin named "pinner" whose Start publishes a tick
+// scheduling a pinned task that records the tick's frame into order, and
+// whose Destroy notes whether that job had run by then.
+func pinningPlugin(order *recording, ranBeforeDestroy *bool, start func(k *Kernel)) hookPlugin {
+	return hookPlugin{
+		name: "pinner",
+		init: func(c *Configurator) {
+			record := recordTask(c, order)
+			c.PinToMainThread(record)
+			c.Subscribe(func(k *Kernel, ex *Executor, in JobHandle, e tick) (tick, JobHandle) {
+				return e, ex.Schedule(record, e.Frame).Handle()
+			})
+		},
+		start: func(k *Kernel) {
+			k.Publish(tick{Frame: 1})
+			if start != nil {
+				start(k)
+			}
+		},
+		destroy: func() { *ranBeforeDestroy = order.is(1) },
+	}
+}
+
+// spawnAside runs spawn on a goroutine of its own, nothing ticking the main
+// thread meanwhile, and answers its error, failing t if it takes seconds.
+func spawnAside(t *testing.T, spawn func() error) error {
+	t.Helper()
+	var err error
+	returned := make(chan struct{})
+	go func() {
+		err = spawn()
+		close(returned)
+	}()
+	awaitClosed(t, returned, "Spawn's return")
+	return err
+}
+
+func TestAFailedSpawnRunsThePinnedJobsOfThePluginsItStarted(t *testing.T) {
+	s := NewSupervisor(nil)
+	var order recording
+	var ranBeforeDestroy bool
+	var calls []string
+	err := spawnAside(t, func() error {
+		_, err := s.Spawn(nil, 2,
+			pinningPlugin(&order, &ranBeforeDestroy, nil),
+			calledPlugin{name: "failing", calls: &calls, failing: "Start"},
+		)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), `plugin "failing" failed to start`) {
+		t.Fatalf("Spawn answered %v, want the failing plugin's start failure", err)
+	}
+	if !ranBeforeDestroy {
+		t.Fatalf("ran %v before Destroy, want the pinned job the started plugin scheduled", &order)
+	}
+}
+
+func TestASpawnRefusedByQuitRunsThePinnedJobsOfItsPlugins(t *testing.T) {
+	s := NewSupervisor(nil)
+	var order recording
+	var ranBeforeDestroy bool
+	err := spawnAside(t, func() error {
+		_, err := s.Spawn(nil, 2, pinningPlugin(&order, &ranBeforeDestroy, func(*Kernel) { s.Quit() }))
+		return err
+	})
+	if !errors.Is(err, ErrQuitting) {
+		t.Fatalf("Spawn answered %v, want ErrQuitting", err)
+	}
+	if !ranBeforeDestroy {
+		t.Fatalf("ran %v before Destroy, want the pinned job Start scheduled", &order)
+	}
+}
+
+func TestAPinnedJobScheduledInSpawnRunsOnTheMainThreadOnceItReturns(t *testing.T) {
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	var order recording
+	var ranBeforeDestroy bool
+	spawnHooked(t, s, pinningPlugin(&order, &ranBeforeDestroy, nil))
+	if !order.is() {
+		t.Fatalf("ran %v before the main thread ticked, want nothing", &order)
+	}
+	s.TickMainThread()
+	if !order.is(1) {
+		t.Fatalf("ran %v on the tick, want the pinned job Start scheduled", &order)
 	}
 }

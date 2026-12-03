@@ -150,6 +150,11 @@ func NewSupervisor(logHandler LogHandler) *Supervisor {
 // survives, and Spawn answers the zero KernelID and the first failure. A
 // Spawn still running when Quit is called does the same once its plugins have
 // started, and answers ErrQuitting.
+//
+// A pinned job a plugin's Start or Stop schedules waits until the kernel is
+// live, and then goes to the main thread. If Spawn fails, or Quit refuses it,
+// Spawn runs such jobs itself, on the calling goroutine, as it waits for
+// them, since the main thread may be the one waiting on Spawn.
 func (s *Supervisor) Spawn(config map[PluginName]any, workerCount int, plugins ...Plugin) (KernelID, error) {
 	if workerCount < 1 {
 		panic(fmt.Sprintf("kernel: spawning a kernel with %d workers", workerCount))
@@ -169,6 +174,9 @@ func (s *Supervisor) Spawn(config map[PluginName]any, workerCount int, plugins .
 		k.destroy()
 		return 0, ErrQuitting
 	}
+	// Handed over before k is live, so a Destroy draining it on its own
+	// goroutine never finds pinned jobs held for Spawn's.
+	k.runner.handOverPinnedJobs()
 	s.kernels[id] = k
 	// Appended to a clipped slice, so the append copies and a Broadcast still
 	// holding the old one is unaffected.

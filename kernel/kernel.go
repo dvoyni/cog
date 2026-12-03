@@ -107,6 +107,9 @@ func newKernel(supervisor *Supervisor, id KernelID, config map[PluginName]any, w
 	k.graph.kernel = k
 	k.combiner.kernel = k
 	k.runner.kernel = k
+	// Its pinned jobs are held until Spawn makes it live.
+	k.runner.heldWake = make(chan struct{}, 1)
+	k.runner.holdingPinnedJobs.Store(true)
 	k.lifecycle.kernel = k
 	return k
 }
@@ -179,8 +182,8 @@ func (k *Kernel) Describe() Description {
 // It fails at the first failure, and leaves nothing behind: a failed Init has
 // already destroyed the plugins initialized before it; after a failed Start,
 // once the plugins started before it have stopped, init waits for every job
-// they scheduled, ends the workers, and destroys every plugin. It answers
-// that first failure.
+// they scheduled, running their pinned jobs itself, ends the workers, and
+// destroys every plugin. It answers that first failure.
 func (k *Kernel) init() error {
 	if err := k.lifecycle.init(); err != nil {
 		return err
