@@ -944,9 +944,11 @@ hand-written loops:
 - **Walking a mask's component IDs,** for despawn, checking and spawning
   from bytes, inlines whole, loop body included.
 
-`docs/benchmarks-baseline.txt` holds ten runs. A change is checked with
-`go test -run '^$' -bench . -count 10 > new.txt` and
-`benchstat docs/benchmarks-baseline.txt new.txt`.
+`docs/benchmarks-baseline.txt` holds ten runs on one processor. A change is
+checked with `go test -run '^$' -bench . -count 10 -cpu 1 > new.txt` and
+`benchstat docs/benchmarks-baseline.txt new.txt`. With more than one
+processor the same binary measures twice as slow once it has run for some
+seconds, on Windows at least, whatever the change.
 
 ## Deferred
 

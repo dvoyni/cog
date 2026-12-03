@@ -680,12 +680,12 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
   - any release;
   - `MakeMesh` once render's tables have grown.
 - **What a user hands render stays on its stack.** Go moves a whole struct to the heap when a callee keeps any part of it, so render keeps the labels of passes and meshes as copies, interned and forgotten once unnamed for `TemporaryIdleFrames` frames: a `PassDescriptor`'s colour targets and a `MeshDescriptor`'s vertex buffers, written as literals at the call, allocate nothing. A material's uniform block is copied before it reaches gfx, so `SetMaterialUniform`'s value stays on the stack too.
-- **Time per draw** is recorded in `plugins/render/docs/benchmarks-baseline.txt`, ten runs on gfx's recording adapter recording nothing, of an indexed mesh with an instance buffer and a uniform block draw parameter, the material switched every 16 draws, in one list and one pass, beside the same frame drawn by hand on gfx: the camera bound once, the mesh's buffers bound once, and each draw's block written into one buffer once a frame and bound at its dynamic offset. On an AMD Ryzen 9 7950X3D under Windows, each frame's time spread over its draws, the harness's beat included:
+- **Time per draw** is recorded in `plugins/render/docs/benchmarks-baseline.txt`, ten runs on one processor and gfx's recording adapter recording nothing, of an indexed mesh with an instance buffer and a uniform block draw parameter, the material switched every 16 draws, in one list and one pass, beside the same frame drawn by hand on gfx: the camera bound once, the mesh's buffers bound once, and each draw's block written into one buffer once a frame and bound at its dynamic offset. On an AMD Ryzen 9 7950X3D under Windows, each frame's time spread over its draws, the harness's beat included:
 
   | Draws per frame | render | by hand on gfx |
   |---|---|---|
-  | 256 | 129 ns | 68 ns |
-  | 4096 | 81 ns | 46 ns |
+  | 256 | 104 ns | 55 ns |
+  | 4096 | 76 ns | 44 ns |
 
 - **A draw finds again only what changed since the pass's draws found it** ([render: draws within twice gfx's time per draw](https://github.com/dvoyni/cog/issues/859)). A pass keeps:
   - the four materials it drew most lately, each with its shader, its pipeline's key, its bind group of `@group(1)` and the pipeline its last draw drew with. A material setter's change to any material makes every pass find its materials again, as does each draw of an inspected list, which writes its material's parameters down;

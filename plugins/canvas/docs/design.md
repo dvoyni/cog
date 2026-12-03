@@ -1218,7 +1218,7 @@ type Converter interface {
   - first uses: an image loaded and packed, a mesh file loaded, a glyph made, a font set made;
   - a layout for a string the cache has not seen, since go-text's shaping allocates. A timer whose digits change every second allocates in the frames it changes;
   - a frame with refusals, whose once-key may allocate. A steady frame has none.
-- **Time per entry** is benchmarked against the same frame drawn by hand on render, which gives canvas's overhead, as render's benchmarks give render's over gfx. Ten runs go into `plugins/canvas/docs/benchmarks-baseline.txt`, compared with `benchstat`.
+- **Time per entry** is benchmarked against the same frame drawn by hand on render, which gives canvas's overhead, as render's benchmarks give render's over gfx. Ten runs on one processor go into `plugins/canvas/docs/benchmarks-baseline.txt`, compared with `benchstat`.
 - **A frame's new glyphs** are made in the frame, with no worker thread. If they measure too slow, the remedy is `FontLibrary.Preload`; spreading their generation across frames is an improvement, not built now.
   - **As the baseline measures,** in `BenchmarkMakeGlyphField` and `BenchmarkFrameOfNewHanzi`, a Han glyph at em 64 takes about three times a Latin one at em 48, and a frame of 200 new hanzi takes far past a frame's budget: a game showing new CJK text preloads it.
 
