@@ -12,6 +12,7 @@ behind each choice, see [the design](specs/mux.md); its language is
 - [Stepping on the render beat](#stepping-on-the-render-beat)
 - [Updates](#updates)
 - [Views and the AI](#views-and-the-ai)
+- [Projections](#projections)
 - [Removal and appearance](#removal-and-appearance)
 - [Keys](#keys)
 - [Time](#time)
@@ -32,6 +33,7 @@ Kernel
 |---|---|
 | model | A plain struct of the game's data, with no mux types in it. Updates change it at once. |
 | path | `MakePath[M, T](c, "Units[].Position")`: one property, compiled once. Each `[]` is a hole. |
+| projection | `path.Project(c, function)`: a path showing its property in another type, with overrides of its own. |
 | override | A **tween** from one value to another, or a **hold** of one value, over a span of the timeline's time. |
 | current value | What a view draws: the blend of the overrides active at an address, or the model's own value. |
 | `Step` | Advances the timeline's time, samples every active override, and calls the callbacks that came due. |
@@ -62,6 +64,7 @@ type Game struct {
 type Unit struct {
 	Position Vec2
 	Opacity  float32
+	Health   int32
 	Dead     bool
 }
 
@@ -75,13 +78,15 @@ type Vec2 struct{ X, Y float32 }
 type GameDepth [4]int64
 
 type gamePlugin struct {
-	unitPosition mux.Path[Game, Vec2]
-	unitOpacity  mux.Path[Game, float32]
-	squadMorale  mux.Path[Game, float32]
-	moveUnit     *kernel.Task[MoveOrder, kernel.NoResult]
-	killUnit     *kernel.Task[KillOrder, kernel.NoResult]
-	drawUnits    *kernel.Task[gfx.DrawEvent, kernel.NoResult]
-	planTurn     *kernel.Task[kernel.NoArg, kernel.NoResult]
+	unitPosition  mux.Path[Game, Vec2]
+	unitOpacity   mux.Path[Game, float32]
+	unitHealthBar mux.Path[Game, float32]
+	squadMorale   mux.Path[Game, float32]
+	moveUnit      *kernel.Task[MoveOrder, kernel.NoResult]
+	hitUnit       *kernel.Task[HitOrder, kernel.NoResult]
+	killUnit      *kernel.Task[KillOrder, kernel.NoResult]
+	drawUnits     *kernel.Task[gfx.DrawEvent, kernel.NoResult]
+	planTurn      *kernel.Task[kernel.NoArg, kernel.NoResult]
 }
 
 func (p *gamePlugin) Init(c *kernel.Configurator, config any) error {
@@ -91,8 +96,10 @@ func (p *gamePlugin) Init(c *kernel.Configurator, config any) error {
 	})
 	p.unitPosition = mux.MakePath[Game, Vec2](c, "Units[].Position")
 	p.unitOpacity = mux.MakePath[Game, float32](c, "Units[].Opacity")
+	p.unitHealthBar = mux.MakePath[Game, int32](c, "Units[].Health").Project(c, func(health int32) float32 { return float32(health) })
 	p.squadMorale = mux.MakePath[Game, float32](c, "Squads[].Morale")
 	p.moveUnit = c.RegisterTask2(p.move)
+	p.hitUnit = c.RegisterTask2(p.hit)
 	p.killUnit = c.RegisterTask2(p.kill)
 	p.drawUnits = c.RegisterTask2(p.draw)
 	p.planTurn = c.RegisterTask1(p.plan)
@@ -240,6 +247,72 @@ drawing. It conflicts only with updates and `Step`.
   key absent.
 - **The model's read lock is a convention.** A view holding `*Game` could
   write through it; the timeline's read side cannot write.
+
+## Projections
+
+A property's current value is of the property's own type, and an integer
+tween rounds to whole values, so a health bar over `Health int32` would drop
+a point at a time. A **projection** shows the property in another type:
+`Project` on its path answers a path whose values are a function's of the
+property's, here a `float32`, made in `Init`:
+
+```go
+p.unitHealthBar = mux.MakePath[Game, int32](c, "Units[].Health").Project(c, func(health int32) float32 { return float32(health) })
+```
+
+It is an ordinary path: an update tweens it and a view reads it as any
+other, and its `Get` answers the function of the model's own value. A hit
+drops the health in the model at once, and drains the bar from the value
+shown to the new health's:
+
+```go
+type HitOrder struct {
+	Unit   int64
+	Damage int32
+}
+
+func (p *gamePlugin) hit(k *kernel.Kernel, order HitOrder, game kernel.Write[*Game], timeline kernel.Write[mux.Timeline[Game, GameDepth]]) kernel.NoResult {
+	writeTimeline := mux.ElevateTimeline(timeline)
+	from, _ := timeline.Get().Current(p.unitHealthBar, game.Get(), order.Unit)
+	game.Get().Units[order.Unit].Health -= order.Damage
+	to, _ := p.unitHealthBar.Get(game.Get(), order.Unit)
+	writeTimeline.Tween(p.unitHealthBar, writeTimeline.Now(), from, to, time.Second, mux.EasingLinear, order.Unit)
+	return kernel.NoResult{}
+}
+```
+
+A unit at 3 hit for 1 holds 2 in the model, and its bar shows 2.75, 2.5 and
+2.25 at each quarter of the second, then 2.
+
+- **It tweens through its own type's interpolator.** An enum `Owner`
+  projected into a `Colour`, with an interpolator registered for `Colour`,
+  crossfades from the old owner's colour to the new one's.
+- **Its overrides are its own.** They show through the projection alone,
+  never blending with those on the property's path or on another projection,
+  so a projection overlaps any path. A projection of a projection projects
+  through both functions.
+- **Its function runs on every read of the model's own value**, a view's
+  included, so it is cheap and allocates nothing.
+
+`OverrideState(path, holes...)`, on the reading side, tells a view whether
+an override shows at an address, apart from the value shown, so it draws a
+unit otherwise while its hit plays:
+
+| State | At the address |
+|---|---|
+| `OverrideStateActive` | The last `Step` sampled an override, which `Current` shows. |
+| `OverrideStatePending` | None was sampled, but one has not ended: it starts later, or was scheduled since that `Step`. |
+| `OverrideStateAbsent` | None: the model's own value shows. |
+
+```go
+if view.OverrideState(p.unitHealthBar, unit) == mux.OverrideStateActive {
+	drawHitFlash(e, unit)
+}
+```
+
+It answers whatever the model holds at the address: whether the hole reaches
+a property is `Get`'s answer. It finds a pending override by binary search,
+as `End` does.
 
 ## Removal and appearance
 

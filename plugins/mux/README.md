@@ -100,6 +100,31 @@ and the [kernel](../../kernel).
   with `RegisterInterpolator[T](configurator, function)`; for a named type,
   such as an angle taking the shortest arc, it replaces the built-in one for
   that type alone.
+- A **projection** shows a property in a type other than its own. An
+  integer tween rounds, so a health bar over `Health int32` would drop a
+  point at a time; projected into a `float32`, it drains smoothly:
+
+  ```go
+  unitHealthBar := mux.MakePath[Game, int32](configurator, "Units[].Health").
+  	Project(configurator, func(health int32) float32 { return float32(health) })
+
+  // A hit takes a unit from 3 to 2, and its bar shows 2.75, 2.5, 2.25, 2.
+  from, _ := timeline.Get().Current(unitHealthBar, model.Get(), unit)
+  model.Get().Units[unit].Health = 2
+  to, _ := unitHealthBar.Get(model.Get(), unit)
+  writeTimeline.Tween(unitHealthBar, writeTimeline.Now(), from, to, time.Second, mux.EasingLinear, unit)
+  ```
+
+  `Path.Project` answers an ordinary path, which every read and override
+  takes: its `Get` answers the function of the model's own value, and it
+  tweens through its own type's interpolator, so an enum owner projected
+  into a colour crossfades. Its overrides show through it alone, never
+  blending with those on the property's path, so it overlaps any path.
+- **`OverrideState(path, holes...)`**, on the reading side, answers whether
+  an override shows at an address: `OverrideStateActive` where the last
+  `Step` sampled one, `OverrideStatePending` where one there has not
+  started or not been sampled yet, and `OverrideStateAbsent` otherwise,
+  whether or not the hole reaches a property.
 - An **easing** is a curve named by its number, an `Easing`, so a tween
   stores only the number. mux registers `EasingLinear`, the zero `Easing`,
   and Robert Penner's curves, from `EasingQuadIn` to `EasingBounceInOut`,

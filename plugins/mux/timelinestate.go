@@ -79,6 +79,17 @@ func (s *timelineState[M, D]) scheduleOverride[T any](path Path[M, T], scheduled
 	state.addOverride(scheduled)
 }
 
+// findAddressEnd answers when the address holes fill on path is next free:
+// the end of the last of its overrides to end, or now when it has none left
+// or the last has ended, as WriteTimeline.End answers it.
+func (s *timelineState[M, D]) findAddressEnd[T any](path Path[M, T], holes *D) time.Duration {
+	end := s.now
+	if state := s.findPathState(path); state != nil {
+		state.visitOverrides(holes, func(scheduled *override[D, T]) { end = max(end, scheduled.start+scheduled.length) })
+	}
+	return end
+}
+
 // walk yields each element of the last hole of path in model, the holes
 // before it fixed by fixedHoles, with its hole and current value, as
 // Timeline.All describes, until yield answers false. It is never inlined, so
@@ -133,9 +144,10 @@ func (s *timelineState[M, D]) walk[T any](path Path[M, T], model *M, fixedHoles 
 	}
 	lastHolePlace := (*int64)(unsafe.Add(unsafe.Pointer(&address), lastHoleOffset))
 	// A path that ends at its last hole, as most do, reads each element's
-	// property in place, with no steps to follow.
+	// property in place, with no steps to follow. A projection reads it
+	// through readValue below, so the read in place stays the plain one.
 	afterLastHole := compiled.afterLastHole
-	isPropertyInElement := len(afterLastHole.steps) == 0
+	isReadInPlace := len(afterLastHole.steps) == 0 && compiled.project == nil
 	if step.kind == reflect.Map {
 		sampledRunScale := measureSampleScale(sampledRun, lastHoleOffset)
 		// A MapIter held here stays on the stack, and so allocates nothing.
@@ -159,10 +171,10 @@ func (s *timelineState[M, D]) walk[T any](path Path[M, T], model *M, fixedHoles 
 			var value T
 			if entryIndex, isSampled := searchSample(sampledRun, &address, lastHoleOffset, sampledRunScale); isSampled {
 				value = sampledRun[entryIndex].value
-			} else if isPropertyInElement {
+			} else if isReadInPlace {
 				value = *(*T)(unsafe.Add(entry[1], afterLastHole.offset))
 			} else if property, found := afterLastHole.findProperty(entry[1], nil); found {
-				value = *(*T)(property)
+				value = compiled.readValue[T](property)
 			} else {
 				continue
 			}
@@ -182,10 +194,10 @@ func (s *timelineState[M, D]) walk[T any](path Path[M, T], model *M, fixedHoles 
 			runIndex++
 		} else {
 			element := unsafe.Add(elements, uintptr(index)*step.elementSize)
-			if isPropertyInElement {
+			if isReadInPlace {
 				value = *(*T)(unsafe.Add(element, afterLastHole.offset))
 			} else if property, found := afterLastHole.findProperty(element, nil); found {
-				value = *(*T)(property)
+				value = compiled.readValue[T](property)
 			} else {
 				continue
 			}

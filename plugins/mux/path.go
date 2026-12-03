@@ -63,8 +63,8 @@ func MakePath[M, T any](configurator *kernel.Configurator, path string) Path[M, 
 	if compiled.holeCount > registration.depthType.Len() {
 		panic(fmt.Sprintf("mux: path %q of model %v has more holes, %d, than its depth %v holds", path, modelType, compiled.holeCount, registration.depthType))
 	}
-	if want := reflect.TypeFor[T](); compiled.propertyType != want {
-		panic(fmt.Sprintf("mux: path %q of model %v reaches %v, not %v", path, modelType, compiled.propertyType, want))
+	if want := reflect.TypeFor[T](); compiled.valueType != want {
+		panic(fmt.Sprintf("mux: path %q of model %v reaches %v, not %v", path, modelType, compiled.valueType, want))
 	}
 	compiled.interpolator = makeBuiltInInterpolator[T]()
 	for _, earlier := range registration.paths {
@@ -95,7 +95,42 @@ func (p Path[M, T]) Get(model *M, holes ...int64) (T, bool) {
 		var zero T
 		return zero, false
 	}
-	return *(*T)(property), true
+	return p.compiled.readValue[T](property), true
+}
+
+// Project answers a projection of the property p names: a path to it whose
+// values are Ps, each project of the property's value, so a view shows the
+// property in a type other than its own, as integer health drawn as a bar
+// that drains smoothly, or an owner drawn as a colour that crossfades. Every
+// read and override takes a projection as it takes any path: its Get answers
+// project of the model's own value, as Current does where nothing overrides
+// it, so an update reads through it the value it tweens to. It tweens
+// through P's interpolator, built in or registered, and takes only holds
+// where P has none.
+//
+// A projection's overrides are its own: they show through it alone, never
+// blending with those on p or on another projection of the property, so a
+// projection overlaps p, and other paths, freely. A projection of a
+// projection projects through both functions in turn. project is called on
+// every read of the model's own value through the projection, a view's
+// included, so it is cheap and allocates nothing.
+//
+// It is called from the Init of a plugin listed after mux's, as MakePath is.
+// Projecting after Init is a composition error, and panics.
+func (p Path[M, T]) Project[P any](configurator *kernel.Configurator, project func(T) P) Path[M, P] {
+	modelType := reflect.TypeFor[M]()
+	registration := findRegistry(configurator, "path %q of model %v is projected", p.compiled.text, modelType).models[modelType]
+	projected := *p.compiled
+	projected.id = len(registration.paths)
+	projected.valueType = reflect.TypeFor[P]()
+	projected.interpolator = makeBuiltInInterpolator[P]()
+	if sourceProject, ok := p.compiled.project.(func(unsafe.Pointer) T); ok {
+		projected.project = func(property unsafe.Pointer) P { return project(sourceProject(property)) }
+	} else {
+		projected.project = func(property unsafe.Pointer) P { return project(*(*T)(property)) }
+	}
+	registration.paths = append(registration.paths, &projected)
+	return Path[M, P]{compiled: &projected}
 }
 
 // compiledPath is a path MakePath compiled.
@@ -125,12 +160,17 @@ type compiledPath struct {
 	// offset is where the property lies from the element the last step
 	// picks, or from the model's base when the path has no step.
 	offset uintptr
-	// propertyType is the type of the property the path reaches.
-	propertyType reflect.Type
-	// interpolator is the interpolator[T] that tweens the property, nil when
-	// none does. MakePath sets the one built in for the property's kind, and
-	// the registry, once Init is over, the one a game registered for its
-	// type, if any.
+	// valueType is the type of the values the path's reads answer and its
+	// overrides hold: the type of the property it reaches, or a projection's.
+	valueType reflect.Type
+	// project is a projection's func(property unsafe.Pointer) V, V being its
+	// valueType, which answers the value of the property at property; nil on
+	// a path that is no projection, whose values are the property's own.
+	project any
+	// interpolator is the interpolator[T] that tweens the path's values, T
+	// being its valueType, nil when none does. MakePath and Path.Project set
+	// the one built in for T's kind, and the registry, once Init is over, the
+	// one a game registered for T, if any.
 	interpolator any
 }
 
@@ -280,7 +320,7 @@ func compilePath(modelType reflect.Type, text string, keyTables *[]*keyTable) *c
 			compiled.offset = 0
 		}
 	}
-	compiled.propertyType = current
+	compiled.valueType = current
 	if lastHoleStepIndex >= 0 {
 		compiled.beforeLastHole = &compiledPath{text: text, steps: compiled.steps[:lastHoleStepIndex], holeCount: compiled.holeCount - 1}
 		compiled.afterLastHole = &compiledPath{text: text, steps: compiled.steps[lastHoleStepIndex+1:], offset: compiled.offset}
@@ -374,4 +414,14 @@ func (p *compiledPath) fillHoles[D comparable](filledHoles *D, holes []int64) {
 	for index, hole := range holes {
 		*(*int64)(unsafe.Add(unsafe.Pointer(filledHoles), uintptr(index)*unsafe.Sizeof(hole))) = hole
 	}
+}
+
+// readValue answers the value of the property at property as the path's
+// reads answer it, a T, its valueType: the property itself, or a
+// projection's value of it.
+func (p *compiledPath) readValue[T any](property unsafe.Pointer) T {
+	if p.project == nil {
+		return *(*T)(property)
+	}
+	return p.project.(func(unsafe.Pointer) T)(property)
 }

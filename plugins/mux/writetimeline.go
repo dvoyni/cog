@@ -39,7 +39,7 @@ func (w writeTimeline[M, D]) Tween[T any](path Path[M, T], start time.Duration, 
 		panic(fmt.Sprintf("mux: path %q is tweened by easing %d, which is not registered", path.compiled.text, easing))
 	}
 	if _, ok := path.compiled.interpolator.(interpolator[T]); !ok {
-		panic(fmt.Sprintf("mux: path %q is tweened, but no interpolator tweens its %v", path.compiled.text, path.compiled.propertyType))
+		panic(fmt.Sprintf("mux: path %q is tweened, but no interpolator tweens its %v", path.compiled.text, path.compiled.valueType))
 	}
 	scheduled := override[D, T]{start: start, length: length, from: from, to: to, easing: easing}
 	path.compiled.fillHoles(&scheduled.holes, holes)
@@ -144,11 +144,7 @@ func (w writeTimeline[M, D]) MakeSequence(start time.Duration) Sequence[M, D] {
 func (w writeTimeline[M, D]) End[T any](path Path[M, T], holes ...int64) time.Duration {
 	var filledHoles D
 	path.compiled.fillHoles(&filledHoles, holes)
-	end := w.state.now
-	if state := w.state.findPathState(path); state != nil {
-		state.visitOverrides(&filledHoles, func(scheduled *override[D, T]) { end = max(end, scheduled.start+scheduled.length) })
-	}
-	return end
+	return w.state.findAddressEnd(path, &filledHoles)
 }
 
 // Intern answers key's index in the timeline, which is the hole that reaches

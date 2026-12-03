@@ -28,6 +28,36 @@ func (t timeline[M, D]) Current[T any](path Path[M, T], model *M, holes ...int64
 	return path.Get(model, holes...)
 }
 
+// OverrideState answers whether an override shows the property path names
+// at the address holes fill: OverrideStateActive where the last Step sampled
+// one, as Current shows it; OverrideStatePending where it sampled none, but
+// one there has not ended, as one starting later, or one scheduled since
+// that Step, which shows from the next; and OverrideStateAbsent otherwise.
+// It answers whatever the model holds there, an address whose hole misses
+// included: whether the hole reaches a property is Get's answer. A view tells
+// by it what plays at an address apart from the value shown, as a unit
+// drawn otherwise while its move is queued.
+//
+// A pending override is found by the end WriteTimeline.End answers, so it
+// costs what End costs.
+//
+// Holes the path does not take panic, naming the path and their count.
+func (t timeline[M, D]) OverrideState[T any](path Path[M, T], holes ...int64) OverrideState {
+	var filledHoles D
+	path.compiled.fillHoles(&filledHoles, holes)
+	state := t.state.findPathState(path)
+	if state == nil {
+		return OverrideStateAbsent
+	}
+	if _, ok := searchSample(state.sample, &filledHoles, 0, state.sampleScale); ok {
+		return OverrideStateActive
+	}
+	if t.state.findAddressEnd(path, &filledHoles) > t.state.now {
+		return OverrideStatePending
+	}
+	return OverrideStateAbsent
+}
+
 // All answers a walk over the elements of the last hole of the path in
 // model, the holes before it fixed by fixedHoles: for each element, its hole
 // and its current value, as Current answers it. A view ranges over it to read
@@ -58,3 +88,21 @@ func (t timeline[M, D]) Index[K comparable](key K) (int64, bool) {
 	index, ok := t.state.findKeyTable[K]("looked up").indices.(map[K]int64)[key]
 	return index, ok
 }
+
+// OverrideState is whether an override shows a property at an address, as
+// Timeline.OverrideState answers it.
+type OverrideState uint8
+
+// The override states, OverrideStateAbsent the zero one.
+const (
+	// OverrideStateAbsent is an address no override shows, nor will show
+	// unless more are scheduled: the model's own value shows there.
+	OverrideStateAbsent OverrideState = iota
+	// OverrideStatePending is an address no override shows yet, though one
+	// there has not ended: it starts later, or was scheduled since the last
+	// Step.
+	OverrideStatePending
+	// OverrideStateActive is an address an override shows at, as the last
+	// Step sampled it.
+	OverrideStateActive
+)

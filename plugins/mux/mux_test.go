@@ -22,6 +22,31 @@ type unit struct {
 	// Visible is whether the unit is drawn, which a hold keeps false until a
 	// new unit's entrance.
 	Visible bool
+	// Owner is the side the unit fights for, drawn in its colour.
+	Owner owner
+}
+
+// owner is a side of the battle, an enum drawn as a colour, which a
+// projection crossfades.
+type owner uint8
+
+// The sides of the battle.
+const (
+	ownerNone owner = iota
+	ownerRed
+	ownerBlue
+)
+
+// colour is a colour a side is drawn in, tweened by mixColours, which a test
+// registers.
+type colour struct{ R, G, B float32 }
+
+// ownerColours holds each side's colour, by its owner.
+var ownerColours = [...]colour{ownerNone: {R: 0.5, G: 0.5, B: 0.5}, ownerRed: {R: 1}, ownerBlue: {B: 1}}
+
+// mixColours is colour's interpolator: it eases each channel on its own.
+func mixColours(a, b colour, t float32, ease func(a, b, t float32) float32) colour {
+	return colour{R: ease(a.R, b.R, t), G: ease(a.G, b.G, t), B: ease(a.B, b.B, t)}
 }
 
 // escort reaches its vitality through a pointer, which no path may cross.

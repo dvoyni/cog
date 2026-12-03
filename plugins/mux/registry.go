@@ -36,13 +36,13 @@ func findRegistry(configurator *kernel.Configurator, format string, args ...any)
 	return found
 }
 
-// seal ends registration, once every plugin has initialized: each path of a
-// property whose type a game registered an interpolator for takes that one,
+// seal ends registration, once every plugin has initialized: each path whose
+// values are of a type a game registered an interpolator for takes that one,
 // in place of the one built in, and a registration from here on panics.
 func (r *registry) seal() {
 	for _, registration := range r.models {
 		for _, path := range registration.paths {
-			if registeredInterpolator, ok := r.interpolators[path.propertyType]; ok {
+			if registeredInterpolator, ok := r.interpolators[path.valueType]; ok {
 				path.interpolator = registeredInterpolator
 			}
 		}

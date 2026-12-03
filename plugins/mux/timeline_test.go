@@ -27,6 +27,9 @@ type timelineProbe struct {
 	terrain  Path[game, float32]
 	// unitHealth crosses a slice at a hole.
 	unitHealth Path[game, int32]
+	// unitHealthBar is unitHealth projected into a float32, which a health
+	// bar drains by.
+	unitHealthBar Path[game, float32]
 }
 
 // spawnTimelineProbe spawns a kernel of mux's plugin and a timelineProbe,
@@ -41,6 +44,7 @@ func spawnTimelineProbe(t *testing.T, init func(configurator *kernel.Configurato
 		probe.visible = MakePath[game, bool](configurator, "Hero.Visible")
 		probe.terrain = MakePath[game, float32](configurator, "Terrain[][]")
 		probe.unitHealth = MakePath[game, int32](configurator, "Units[].Health")
+		probe.unitHealthBar = probe.unitHealth.Project(configurator, func(health int32) float32 { return float32(health) })
 		probe.model = declare[kernel.Write[*game]](configurator)
 		probe.timeline = declare[kernel.Write[Timeline[game, depth]]](configurator)
 		probe.muxTasks, _ = configurator.Resource[Tasks[game, depth]]()
@@ -90,6 +94,17 @@ func (p *timelineProbe) expectCurrent[T comparable](t *testing.T, path Path[game
 	t.Helper()
 	if got, ok := p.timeline.Get().Current(path, p.model.Get(), holes...); got != want || !ok {
 		t.Errorf("%q%v is current at %v, %v at %v, want %v, true", path.compiled.text, holes, got, ok, p.timeline.Get().Now(), want)
+	}
+}
+
+// expectOverrideStates fails t unless path's override state at each hole is
+// the one want holds for it.
+func (p *timelineProbe) expectOverrideStates[T any](t *testing.T, path Path[game, T], want map[int64]OverrideState) {
+	t.Helper()
+	for hole, wantState := range want {
+		if got := p.timeline.Get().OverrideState(path, hole); got != wantState {
+			t.Errorf("%q[%d]'s override state is %v at %v, want %v", path.compiled.text, hole, got, p.timeline.Get().Now(), wantState)
+		}
 	}
 }
 
@@ -1833,3 +1848,150 @@ func TestBuildingASequenceAllocatesNothing(t *testing.T) {
 		t.Fatalf("building a sequence and stepping past it allocated %v times per round", allocations)
 	}
 }
+
+func TestAProjectionDrainsAnIntegerPropertySmoothly(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	model := probe.model.Get()
+	model.Units = []unit{{vitality: vitality{Health: 3}}, {vitality: vitality{Health: 5}}}
+	view := probe.timeline.Get()
+	timeline := ElevateTimeline(probe.timeline)
+	// A hit takes unit 0 from 3 to 2: the model drops at once, and its bar
+	// drains from the value shown to the model's new one, read through the
+	// projection.
+	from, _ := view.Current(probe.unitHealthBar, model, 0)
+	model.Units[0].Health = 2
+	to, _ := probe.unitHealthBar.Get(model, 0)
+	timeline.Tween(probe.unitHealthBar, timeline.Now(), from, to, time.Second, EasingLinear, 0)
+	probe.runStep(250 * time.Millisecond)
+	probe.expectCurrent(t, probe.unitHealthBar, 2.75, 0)
+	expectWalkInIndexOrder(t, "Units[].Health as a bar", view.All(probe.unitHealthBar, model), map[int64]float32{0: 2.75, 1: 5})
+	// The property itself is overridden by nothing, so it shows the model's
+	// own value.
+	probe.expectCurrent(t, probe.unitHealth, 2, 0)
+	probe.runStep(time.Second)
+	probe.expectCurrent(t, probe.unitHealthBar, 2, 0)
+}
+
+func TestAProjectionCrossfadesAnEnumThroughItsOwnInterpolator(t *testing.T) {
+	var unitColour Path[game, colour]
+	probe := spawnTimelineProbe(t, func(configurator *kernel.Configurator) {
+		unitColour = MakePath[game, owner](configurator, "Units[].Owner").Project(configurator, func(unitOwner owner) colour { return ownerColours[unitOwner] })
+		RegisterInterpolator(configurator, mixColours)
+	})
+	model := probe.model.Get()
+	model.Units = []unit{{Owner: ownerRed}, {}}
+	view := probe.timeline.Get()
+	timeline := ElevateTimeline(probe.timeline)
+	// Blue captures unit 0, whose colour crossfades from red to blue.
+	from, _ := view.Current(unitColour, model, 0)
+	model.Units[0].Owner = ownerBlue
+	to, _ := unitColour.Get(model, 0)
+	timeline.Tween(unitColour, timeline.Now(), from, to, time.Second, EasingLinear, 0)
+	probe.runStep(250 * time.Millisecond)
+	probe.expectCurrent(t, unitColour, colour{R: 0.75, B: 0.25}, 0)
+	expectWalkInIndexOrder(t, "Units[].Owner as a colour", view.All(unitColour, model), map[int64]colour{0: {R: 0.75, B: 0.25}, 1: ownerColours[ownerNone]})
+	probe.runStep(time.Second)
+	probe.expectCurrent(t, unitColour, ownerColours[ownerBlue], 0)
+}
+
+func TestAProjectionOfAProjectionComposesThemAndEachShowsOnItsOwn(t *testing.T) {
+	var heroHealthBar, heroHealthShare Path[game, float32]
+	probe := spawnTimelineProbe(t, func(configurator *kernel.Configurator) {
+		heroHealthBar = MakePath[game, int32](configurator, "Hero.Health").Project(configurator, func(health int32) float32 { return float32(health) })
+		heroHealthShare = heroHealthBar.Project(configurator, func(health float32) float32 { return health / 100 })
+	})
+	model := probe.model.Get()
+	model.Hero.Health = 30
+	expectGet(t, "Hero.Health as a share", heroHealthShare, model, 0.3)
+	timeline := ElevateTimeline(probe.timeline)
+	timeline.Tween(heroHealthBar, timeline.Now(), 50, 30, time.Second, EasingLinear)
+	probe.runStep(500 * time.Millisecond)
+	probe.expectCurrent(t, heroHealthBar, 40)
+	probe.expectCurrent(t, heroHealthShare, 0.3)
+}
+
+func TestAProjectionToATypeWithNoInterpolatorTakesOnlyHolds(t *testing.T) {
+	var heroHealthLabel Path[game, string]
+	probe := spawnTimelineProbe(t, func(configurator *kernel.Configurator) {
+		heroHealthLabel = MakePath[game, int32](configurator, "Hero.Health").Project(configurator, func(health int32) string { return fmt.Sprint(health, " HP") })
+	})
+	probe.model.Get().Hero.Health = 2
+	timeline := ElevateTimeline(probe.timeline)
+	expectPanic(t, `path "Hero.Health" is tweened, but no interpolator tweens its string`, func() {
+		timeline.Tween(heroHealthLabel, 0, "3 HP", "2 HP", time.Second, EasingLinear)
+	})
+	timeline.Hold(heroHealthLabel, 0, "3 HP", time.Second)
+	probe.runStep(500 * time.Millisecond)
+	probe.expectCurrent(t, heroHealthLabel, "3 HP")
+	probe.runStep(time.Second)
+	probe.expectCurrent(t, heroHealthLabel, "2 HP")
+}
+
+func TestProjectPanicsAfterInit(t *testing.T) {
+	var keptConfigurator *kernel.Configurator
+	probe := spawnTimelineProbe(t, func(configurator *kernel.Configurator) { keptConfigurator = configurator })
+	expectPanic(t, `path "Units[].Health" of model mux.game is projected after Init`, func() {
+		probe.unitHealth.Project(keptConfigurator, func(health int32) float64 { return float64(health) })
+	})
+}
+
+func TestOverrideStateTellsAnActiveOverrideFromAPendingOne(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	model := probe.model.Get()
+	model.Units = make([]unit, 3)
+	timeline := ElevateTimeline(probe.timeline)
+	// Nothing was ever scheduled on the path.
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{0: OverrideStateAbsent})
+	// Unit 0's tween starts later, and unit 1's now, but no Step has sampled
+	// it. Unit 9 has no element, but a hold on it is overridden all the same.
+	timeline.Tween(probe.unitHealth, time.Second, 0, 10, time.Second, EasingLinear, 0)
+	timeline.Tween(probe.unitHealth, 0, 0, 10, time.Second, EasingLinear, 1)
+	timeline.Hold(probe.unitHealth, 0, 4, 3*time.Second, 9)
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{0: OverrideStatePending, 1: OverrideStatePending, 2: OverrideStateAbsent, 9: OverrideStatePending})
+	probe.runStep(500 * time.Millisecond)
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{0: OverrideStatePending, 1: OverrideStateActive, 2: OverrideStateAbsent, 9: OverrideStateActive})
+	// A projection's overrides are its own.
+	timeline.Tween(probe.unitHealthBar, 0, 0, 1, time.Second, EasingLinear, 2)
+	probe.runStep(0)
+	probe.expectOverrideStates(t, probe.unitHealthBar, map[int64]OverrideState{2: OverrideStateActive})
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{2: OverrideStateAbsent})
+	// A cancelled tween stays active as Current shows it, until the next Step.
+	timeline.Cancel(probe.unitHealth, 1)
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{1: OverrideStateActive})
+	probe.runStep(time.Second)
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{0: OverrideStateActive, 1: OverrideStateAbsent, 9: OverrideStateActive})
+	probe.runStep(2 * time.Second)
+	probe.expectOverrideStates(t, probe.unitHealth, map[int64]OverrideState{0: OverrideStateAbsent, 1: OverrideStateAbsent, 9: OverrideStateAbsent})
+}
+
+func TestProjectionReadsAndOverrideStateAllocateNothing(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	model := probe.model.Get()
+	model.Units = make([]unit, 64)
+	timeline := ElevateTimeline(probe.timeline)
+	for index := 0; index < 64; index += 2 {
+		timeline.Tween(probe.unitHealthBar, 0, 0, 10, time.Hour, EasingLinear, int64(index))
+	}
+	timeline.Tween(probe.unitHealthBar, time.Hour, 0, 10, time.Hour, EasingLinear, 1)
+	probe.runStep(time.Minute)
+	view := probe.timeline.Get()
+	read := func() {
+		terrainSink, _ = probe.unitHealthBar.Get(model, 3)
+		terrainSink, _ = view.Current(probe.unitHealthBar, model, 2)
+		terrainSink, _ = view.Current(probe.unitHealthBar, model, 3)
+		for _, value := range view.All(probe.unitHealthBar, model) {
+			terrainSink += value
+		}
+		overrideStateSink = view.OverrideState(probe.unitHealthBar, 1)
+		overrideStateSink = view.OverrideState(probe.unitHealthBar, 2)
+		overrideStateSink = view.OverrideState(probe.unitHealthBar, 3)
+	}
+	read()
+	if allocations := testing.AllocsPerRun(100, read); allocations != 0 {
+		t.Fatalf("Get, Current and All through a projection, and OverrideState, allocated %v times per read", allocations)
+	}
+}
+
+// overrideStateSink keeps what the allocation tests read of override states,
+// so the compiler keeps the reads.
+var overrideStateSink OverrideState

@@ -122,6 +122,28 @@
 //		return Vec2{X: ease(a.X, b.X, t), Y: ease(a.Y, b.Y, t)}
 //	})
 //
+// An integer tween rounds to whole values, so a health bar over an int32
+// health would drop a point at a time. A projection shows a property in a
+// type other than its own: Path.Project answers a path to it whose values
+// are a function's of the property's, with overrides of its own, which
+// tween through that type's interpolator. Its Get answers the function of
+// the model's own value, so a hit drains the bar from the value shown to
+// the new health's:
+//
+//	unitHealthBar := mux.MakePath[Game, int32](configurator, "Units[].Health").Project(configurator, func(health int32) float32 { return float32(health) })
+//
+//	from, _ := timeline.Get().Current(unitHealthBar, model.Get(), unit)
+//	model.Get().Units[unit].Health -= damage
+//	to, _ := unitHealthBar.Get(model.Get(), unit)
+//	writeTimeline.Tween(unitHealthBar, writeTimeline.Now(), from, to, time.Second, mux.EasingQuadOut, unit)
+//
+// OverrideState tells a view whether an override shows at an address now,
+// is still to start, or is absent, apart from the value shown:
+//
+//	if timeline.Get().OverrideState(unitHealthBar, unit) == mux.OverrideStateActive {
+//		drawHitFlash(unit)
+//	}
+//
 // The timeline's time is its own: only its Step task moves it, by the delta
 // it is given times the timeline's speed, and Skip, so it depends on nothing
 // but the deltas and the controls applied, whatever the clock. Step samples every active override at the new time, which Current

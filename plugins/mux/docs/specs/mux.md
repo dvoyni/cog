@@ -115,6 +115,13 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 66. As a maintainer, I want the zero-allocation claim enforced by tests in plain `go test`, so that a change that breaks it fails at once.
 67. As a maintainer, I want per-element benchmarks against hand-written equivalents, with a baseline for `benchstat`, so that a slowdown shows before it ships.
 
+### Projections and override states
+
+68. As a game developer, I want an integer property, such as health, shown through a tween whose values are fractional, so that a health bar drains smoothly from 3 to 2 rather than a point at a time.
+69. As a game developer, I want an enum property, such as a tile's owner, shown as a value of another type with its own interpolator, so that an owner change crossfades as a colour.
+70. As a game developer, I want a projection to be a path like any other, so that every read, override and sequence takes it with nothing new to learn.
+71. As a game developer, I want to ask whether an override is active, pending or absent at an address, apart from whether its hole exists, so that a view draws a unit otherwise while something plays or is queued on it.
+
 ## Implementation Decisions
 
 ### The package
@@ -202,7 +209,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 
 ([mux: how a task reaches a model and its timeline](https://github.com/dvoyni/cog/issues/784))
 
-- `Timeline[M, D]`, the resource, names a private struct holding one private pointer, with reads only: `Current`, `All`, `Index`, `Now`. `Get()` copies the pointer, and nothing can be asserted into writing.
+- `Timeline[M, D]`, the resource, names a private struct holding one private pointer, with reads only: `Current`, `All`, `OverrideState`, `Index`, `Now`. `Get()` copies the pointer, and nothing can be asserted into writing.
 - `ElevateTimeline(kernel.Write[Timeline[M, D]]) WriteTimeline[M, D]` gives the writing side, which is no resource:
   - scheduling: `Tween`, `Hold`, `Call`, `MakeSequence`, `End`;
   - removal: `Intern`, `Cancel`, `CancelCall`;
@@ -271,6 +278,24 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
   - Each element yields its current value as `Current` answers it. One with none, where an index after the last hole misses and nothing is sampled there, is skipped.
 - `All` stays a one-line wrapper over a walk that is never inlined, so the iterator never escapes and allocates nothing, also on `break`. A view ranges over it directly.
 
+### Projections and override states
+
+([mux: show a property through a projection, and whether an address is overridden now](https://github.com/dvoyni/cog/issues/1129))
+
+- `path.Project(configurator, project func(T) P) Path[M, P]` answers a **projection**: an ordinary path to the same property, whose values are `P`s. It is a method of `Path`, as a generic operation on a type is in Go 1.27, and is called in `Init`, as `MakePath` is; after `Init` it panics.
+  - Every read and override takes it unchanged: `Tween`, `Hold`, a `Sequence`, `End`, `Cancel`, `Current`, `All` and `OverrideState`.
+  - Its `Get` answers `project` of the model's own value, as `Current` does where nothing overrides it, so an update reads the end it tweens to through it: health drained from `Current` to `Get` after the model drops.
+  - It tweens through `P`'s interpolator, built in or registered, and takes only holds where `P` has none.
+  - A projection of a projection projects through both functions in turn.
+- A projection has a path id of its own, so its overrides are its own: they show through it alone and never blend with those on the property's path or another projection. It is exempt from the overlap check: a property, its path and any number of projections of it coexist. A game that tweens both a property and its projection at one address sees each play on its own.
+- Each compiled path holds its value type, the property's or the projection's, which the registry picks a registered interpolator by, and a projection's function over the property's location, nil on a plain path. `Get` checks it on every read of the model's own value, and `All`'s walk once, reading a plain path's elements in place as before and a projection's through the step that follows the elements' properties; a projection's read calls its function.
+- `Timeline.OverrideState(path, holes...) OverrideState` answers, at an address:
+  - `OverrideStateActive` where the last `Step` sampled an override, as `Current` shows it;
+  - `OverrideStatePending` where it sampled none, but an override there has not ended: one starting later, or one scheduled since that `Step`;
+  - `OverrideStateAbsent`, the zero value, otherwise.
+
+  It ignores whether the hole reaches a property, which `Get` and `Current` answer. It finds a pending override as `End` does, by binary search.
+
 ### Stepping, sampling and time
 
 ([mux: how a view reads current values](https://github.com/dvoyni/cog/issues/777), [mux: mux on the kernel](https://github.com/dvoyni/cog/issues/780), [mux: how a task reaches a model and its timeline](https://github.com/dvoyni/cog/issues/784))
@@ -327,7 +352,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
   - a path registered through a pointer panicking;
   - a map step reading through the access a typed lookup of its map takes, and answering as that lookup does, through each access: for string keys, 4- and 8-byte integer and struct keys, padded struct keys, and keys or elements too large for a fast access, present, absent, deleted and in a nil map.
 - **The zero-allocation gate**: `testing.AllocsPerRun(...) == 0`, in plain `go test`, once each store has grown to working size.
-  - Per frame: `Step` (advancing, sampling and blending, retiring, calling due callbacks whose own bodies allocate nothing); `Current` (an active override, a path with overrides but not this address, a path with none); `All` over a slice and over a map; `Index` (hit and miss); `Get` through a slice step and a map step.
+  - Per frame: `Step` (advancing, sampling and blending, retiring, calling due callbacks whose own bodies allocate nothing); `Current` (an active override, a path with overrides but not this address, a path with none); `All` over a slice and over a map; `Index` (hit and miss); `Get` through a slice step and a map step; `Get`, `Current` and `All` through a projection, and `OverrideState`.
   - Steady state: 0 for `Tween`, `Hold`, building a `Sequence`, `Cancel`, `CancelCall`, and `Intern` of a known key. `Intern` of a new key allocates only while its tables grow. `Call` allocates exactly its closure's own allocation.
 - **Benchmarks** time each per element, against a hand-written equivalent where one exists (a direct field read, a plain loop). The cases:
   - counts of 16, 256 and 4096 overrides and elements, with the view case at 4096 units, a quarter of them overridden;
@@ -344,9 +369,9 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 
 Measured per element in `benchmark_test.go`, against hand-written equivalents, on an AMD Ryzen 9 7950X3D. Units' positions are tweened as `Vec2`s, eased linearly, at depth `[4]int64` unless another is named. No benchmark allocates: each fails if a round allocates once the stores have grown.
 
-- **`Get`** costs 3.4 ns through a slice step, against 0.3 ns indexing the slice by hand. Through a map step it costs 7.8 to 10 ns with `uint32` keys, against 4.6 to 6.2 ns for a typed lookup, and 9.4 to 12 ns with interned string keys, against 6.3 to 8.0 ns, from 16 to 4096 elements.
+- **`Get`** costs 3.6 ns through a slice step, against 0.3 ns indexing the slice by hand; 0.2 ns of it is the check whether the path is a projection. Through a map step it costs 7.8 to 10 ns with `uint32` keys, against 4.6 to 6.2 ns for a typed lookup, and 9.4 to 12 ns with interned string keys, against 6.3 to 8.0 ns, from 16 to 4096 elements.
 - **`Current`** costs 4.6 ns on a path with nothing sampled, whatever the count or depth: the model read beside the check for a sample. With a quarter of the units overridden, it costs 6.6 to 7.0 ns at an overridden address and 9.7 to 9.9 ns at another, the model read after the search, from 16 to 4096 units, whatever their count: the search's guess lands on the address or beside it. At an overridden address of 4096 it costs 5.8 ns at `[1]` and 9.5 ns at `[12]`, the depth weighing on filling and comparing the address.
-- **`All`**, the view case of 4096 units with a quarter overridden, costs 2.4 ns a unit over a slice, against 0.3 ns for a plain loop: the sample is merged in index order. Over a map it costs 13 ns a unit with `uint32` keys and 25 ns with interned strings, against 5.3 ns for a plain range: the iteration and, with interned keys, the lookup of each key's index weigh most, beside the search of the sample for each entry.
+- **`All`**, the view case of 4096 units with a quarter overridden, costs 2.6 ns a unit over a slice, against 0.3 ns for a plain loop: the sample is merged in index order, and the walk, which tells a projection from a plain path once, came out 0.3 ns a unit slower for it. Over a map it costs 13 ns a unit with `uint32` keys and 25 ns with interned strings, against 5.3 ns for a plain range: the iteration and, with interned keys, the lookup of each key's index weigh most, beside the search of the sample for each entry.
 - **`Step`** costs 5.6 ns an override, 6.3 ns with 16, against 1.3 ns for a tween written by hand: each override is eased and interpolated through function values, compared with its neighbour's address, and written into the sample with its address, in place. The depth moves it from 5.0 ns at `[1]` to 6.3 ns at `[12]`; 2 and 4 overrides blending at each address cost 8.4 and 9.1 ns an override. At `[1]` it is no cheaper than before: a loop that only works out each progress, calls the interpolator and writes the entry takes 4.4 ns there, bound by the interpolator's calls, three for a `Vec2`'s registered interpolator.
 - **Scheduling** costs 31 to 33 ns a `Tween` and 28 to 29 ns a `Hold`, with its sample and its retirement, and 26 ns an override a sequence places. `Intern` of a known key costs 10 ns, and `Index` 9.9 ns on a hit and 8.6 ns on a miss, against 6.9 ns for a typed lookup: the key's table is found before its map is read.
 - **`End` and `Cancel`** cost the log of the overrides on the path: a binary search finds the address's. `End` costs 13 ns at 16 overrides, 17 ns at 256 and 28 ns at 4096; a `Tween` and the `Cancel` of it cost 36 ns, 40 ns and 59 ns. Overrides scheduled out of hole order since the last `Step` are walked instead, until the next `Step`.
@@ -374,6 +399,7 @@ Measured per element in `benchmark_test.go`, against hand-written equivalents, o
 
   ([findings](../research/binding-cost.md); the iterator and variadic shapes were measured while resolving the reading and addressing tickets, and the runtime's map access while breaking this spec into tickets.)
 - **Prior art for the timeline**: [findings](../research/prior-art.md) from Godot, DOTween, elm-animator and the Go tween libraries. None measures zero allocation.
+- **Saving a projection's overrides** will need a name of its own for it: a projection keeps its path's string, which names the property's own overrides when saved.
 - **The blend is the simplest for now.** While a long override is mid-flight, a short newer one is diluted: a 0.4 s dodge over a 2 s walk shows about halfway. Crossfades and additive offsets were weighed and set aside.
 - **The model's read lock is a convention.** A view holding `kernel.Read[*M]` could write through the pointer, as it could through any slice of a copy. The timeline's read side, by contrast, cannot write.
 - **Writing ecs components from current values** marks every row written as changed, which a world that observes changes pays for ([findings](../research/view-on-ecs.md)).
