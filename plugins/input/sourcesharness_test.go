@@ -75,7 +75,7 @@ func spawnSources(t *testing.T) *sourcesHarness {
 // pumps its two windows open, dropping what that published.
 func spawnSourcesWith(t *testing.T, config map[kernel.PluginName]any, plugins ...kernel.Plugin) *sourcesHarness {
 	t.Helper()
-	h := &sourcesHarness{t: t, windows: headlesswindows.NewWindows(), keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
+	h := &sourcesHarness{t: t, windows: headlesswindows.NewWindows(headlesswindows.WindowsOptions{}), keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
 	id, err := h.supervisor.Spawn(config, 2, append([]kernel.Plugin{platform.NewPlugin(), input.NewPlugin(), h}, plugins...)...)

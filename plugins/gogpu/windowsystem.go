@@ -126,6 +126,24 @@ func (w windowSystem) EffectiveCursorMode(window platform.Window) platform.Curso
 	return platform.CursorMode(slices.Index(cursorModes[:], opened.CursorMode()))
 }
 
+// MonitorMetrics answers the monitor window is on as gogpu finds it at each
+// call: its size from the fork's Window.MonitorSize, and the window's own
+// scale, gogpu telling no monitor's. gogpu finds the monitor holding most of
+// the window on Windows, the main screen on macOS, and the default screen on
+// X11, which spans every monitor of a multi-head desktop. It answers false on
+// Wayland, where gogpu cannot tell, and for a window not open.
+func (w windowSystem) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
+	opened, ok := w.plugin.windows[window]
+	if !ok {
+		return platform.MonitorMetrics{}, false
+	}
+	width, height, known := opened.MonitorSize()
+	if !known {
+		return platform.MonitorMetrics{}, false
+	}
+	return platform.MonitorMetrics{Size: platform.Size{Width: width, Height: height}, Scale: float32(opened.ScaleFactor())}, true
+}
+
 // SetCursorPosition moves the cursor to position in window through gogpu,
 // and answers gogpu's error where the system refuses, as Wayland does with
 // gogpu's ErrCursorPositionUnsupported, and an error for a window not open.

@@ -1124,7 +1124,7 @@ outcome rather than an exemption.
 
 ([sfx on the kernel](https://github.com/dvoyni/cog/issues/948) item 4, [reports](https://github.com/dvoyni/cog/issues/952), [how sfx, otosound and the headless backend are tested](https://github.com/dvoyni/cog/issues/951), from v1's [How a game tests its sound](https://github.com/dvoyni/cog/issues/467))
 
-- **An adapter, not a plugin:** `headless.NewBackend(sampleRate int) *headless.Backend` in `plugins/sfx/headless`, a `sfx.BackendSocket` for a test's plugin, or an application's own, to bind, as platform's headless windows and gfx's recording adapter are bound. It answers its concrete type, as `headless.NewWindows()` and `recording.NewInstance()` do. `sampleRate` is what v1's nosound `Config` held, the rate its `Device` reports, so a test can assert a rate with no device; zero means 48000, and a negative rate panics, as a composition error.
+- **An adapter, not a plugin:** `headless.NewBackend(sampleRate int) *headless.Backend` in `plugins/sfx/headless`, a `sfx.BackendSocket` for a test's plugin, or an application's own, to bind, as platform's headless windows and gfx's recording adapter are bound. It answers its concrete type, as `headless.NewWindows` and `recording.NewInstance()` do. `sampleRate` is what v1's nosound `Config` held, the rate its `Device` reports, so a test can assert a rate with no device; zero means 48000, and a negative rate panics, as a composition error.
 
   ```go
   func (p *headlessPlugin) Init(c *kernel.Configurator, config any) error {

@@ -18,8 +18,12 @@ What the application wants its windows to be: which exist, and each one's title,
 _Avoid_: Window config, window descriptor
 
 **Window state**:
-What a window currently is: open or not yet, its sizes, scale, focus, effective cursor mode and the cursor position last applied.
+What a window currently is: open or not yet, its sizes, scale, focus, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
 _Avoid_: Window info, window status
+
+**Monitor metrics**:
+What the monitor a window is on measures: its size in pixels, the area fullscreen covers, and its scale; unknown where the window implementation cannot tell.
+_Avoid_: Monitor, display, screen size
 
 **Pump**:
 The pinned task that reads the platform's pending events and publishes them as kernel events; the application schedules it from the tracks it chooses.

@@ -337,7 +337,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{
 		t:           t,
 		instance:    recording.NewInstance(),
-		windows:     &numberedWindows{Windows: headless.NewWindows()},
+		windows:     &numberedWindows{Windows: headless.NewWindows(headless.WindowsOptions{})},
 		clock:       metronome.NewManualClock(),
 		render:      metronome.Variable(),
 		workerCount: 2,

@@ -34,6 +34,16 @@ type WindowEntry struct {
 	Hidden bool
 }
 
+// MonitorMetrics is what the monitor a window is on measures: the area
+// fullscreen covers and the scale windows take there.
+type MonitorMetrics struct {
+	// Size is the monitor's size in pixels.
+	Size Size
+	// Scale is how many framebuffer pixels one window-space point covers
+	// there, as the window system reports it.
+	Scale float32
+}
+
 // NativeHandle is what the operating system names a window by, which gfx
 // creates its surface from: the display or instance, and the window.
 type NativeHandle struct {

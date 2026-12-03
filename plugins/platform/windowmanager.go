@@ -48,6 +48,9 @@ type windowStateEntry struct {
 	scale           float32
 	native          NativeHandle
 	focused         bool
+	// monitor is what the window's monitor measures, once monitorKnown.
+	monitor      MonitorMetrics
+	monitorKnown bool
 	// cursorMode is the effective cursor mode.
 	cursorMode CursorMode
 	// cursorPosition is where the cursor was last moved, and cursorMoveCount
@@ -183,6 +186,17 @@ func (m *WindowManager) FramebufferSize(window Window) Size {
 // Scale answers how many framebuffer pixels one window-space point of window
 // covers.
 func (m *WindowManager) Scale(window Window) float32 { return m.state(window).scale }
+
+// MonitorMetrics answers what the monitor window is on measures, the size
+// fullscreen covers and its scale, and false before the window opens and
+// while the window system cannot tell. Once known, it stays what the window
+// system last told. Which monitor counts is the window system's to find, and
+// gogpu's finds it only in part: the main screen on macOS, every monitor
+// together on an X11 desktop of several, and none on Wayland.
+func (m *WindowManager) MonitorMetrics(window Window) (MonitorMetrics, bool) {
+	state := m.state(window)
+	return state.monitor, state.monitorKnown
+}
 
 // Native answers the native handle of window, valid while it is open.
 func (m *WindowManager) Native(window Window) NativeHandle { return m.state(window).native }

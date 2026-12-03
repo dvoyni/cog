@@ -44,7 +44,7 @@ read mounts ────────────┘  ReadMountSocket     (an emb
 | `FS`, `WriteFS` | The files: `FS` reads the overlay, and `ElevateFileAccess` gives the `WriteFS` that writes. |
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
-| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, and focused as they open or with `SetFocused`. |
+| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
 
 platform holds no platform code. The window implementation is another plugin
 (gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611)), and the
@@ -214,8 +214,8 @@ manager.Close(window)
   publishes it too. Its `Window` names nothing from then on.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
-  `Size`, `FramebufferSize`, `Scale`, `Native`, `EffectiveCursorMode`,
-  `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
+  `Size`, `FramebufferSize`, `Scale`, `Native`, `MonitorMetrics`,
+  `EffectiveCursorMode`, `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
   `FirstOpenWindow`, the first opened of those open, the zero `Window` when
   none is, allocating nothing however many are open.
 - **The zero `Window`** reads the only window in the window state's getters,
@@ -245,8 +245,12 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 2. pumps the operating system's events;
 3. folds the window changes they made into the window state, under its write
    lock;
-4. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent` and `ResizeEvent`, in the order the changes happened.
+4. asks the `WindowsSocket` for the monitor of every window open, and keeps
+   in the window state each one first known or changed;
+5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
+   `FocusEvent` and `ResizeEvent`, in the order the changes happened, then a
+   `MonitorMetricsEvent` for each monitor kept, in the order the windows
+   opened.
 
 A kernel without a window implementation pumps nothing, so one spawned only to
 read files needs none. A game that reads the keyboard and mouse schedules
@@ -256,6 +260,30 @@ handler.
 The framebuffer is in pixels, while sizes and positions are in window space, a
 window's logical points from its top left, whatever the screen's scale:
 `FramebufferSize` is `Size` times `Scale`, and `ResizeEvent` carries all three.
+
+## The monitor
+
+`MonitorMetrics(window)` answers what the monitor a window is on measures: its
+`Size` in pixels, the area fullscreen covers, and its `Scale`. A game that
+chooses between a window and fullscreen by the display, fullscreen on a small
+one, subscribes to `MonitorMetricsEvent`, published in the run that opens the
+window, after its `WindowOpenedEvent`, and again whenever the window moves to
+another monitor or the monitor's size or scale changes.
+
+- **Unknown is no guess.** Where the window implementation cannot tell,
+  `MonitorMetrics` answers false and nothing is published, so a game keeps
+  its own default. Once known, it stays what the implementation last told.
+- **Which monitor, and how well, is the implementation's.** gogpu's finds:
+
+  | System | The monitor |
+  |---|---|
+  | Windows | the one holding most of the window |
+  | macOS | the main screen, the one with the focused window |
+  | X11 | the default screen: the display under gamescope, but every monitor together on a desktop of several |
+  | Wayland | none: unknown |
+
+  Its `Scale` is the window's own, as gogpu tells no monitor's
+  ([gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132)).
 
 ## The cursor
 
@@ -512,6 +540,10 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
 - **`SetCursor`, `EffectiveCursorMode`, `SetCursorPosition`** apply the
   cursor request and answer the mode in force, which the pump asks after
   every `Pump`.
+- **`MonitorMetrics`** answers the monitor a window is on, or false where
+  the system cannot tell. The pump asks it of every window open after every
+  `Pump` and publishes only what changed, so an implementation answers what
+  it finds at each call.
 - **`Pump`** handles the operating system's events and appends the window
   changes they make, the focus changes among them, as `WindowChange`s.
 

@@ -641,6 +641,32 @@ func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	}
 }
 
+func TestAWindowsMonitorIsGogpusAtTheWindowsScale(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.pump(func(manager *platform.WindowManager) {
+		metrics, known := manager.MonitorMetrics(window)
+		if runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != "" {
+			if known {
+				t.Errorf("on Wayland the monitor is %v, want unknown", metrics)
+			}
+			return
+		}
+		if !known {
+			t.Fatal("the monitor is unknown")
+		}
+		framebuffer := manager.FramebufferSize(window)
+		if metrics.Size.Width < framebuffer.Width || metrics.Size.Height < framebuffer.Height {
+			t.Errorf("the monitor is %v, smaller than the window's framebuffer, %v", metrics.Size, framebuffer)
+		}
+		if scale := manager.Scale(window); metrics.Scale != scale {
+			t.Errorf("the monitor's scale is %v, want the window's, %v", metrics.Scale, scale)
+		}
+	})
+}
+
 func TestWhatAWindowHadYetToReportGoesWithItsClose(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)

@@ -2,6 +2,8 @@ github.com/dvoyni/goffi v0.6.9-0.20261201200456-9f59e13f8668 h1:SQIY8vkgimnmUYeu
 github.com/dvoyni/goffi v0.6.9-0.20261201200456-9f59e13f8668/go.mod h1:GAk/CSUlquBsEz3Gs9AX8vPf+YS+M/mILQeHtBLyW/4=
 github.com/dvoyni/gogpu v0.54.1-0.20261201200554-0b5df88e9a7c h1:Qtr2FaVt1hf0FCxVNZhkQGcc6Bp0ICdL51RRWyBZWKM=
 github.com/dvoyni/gogpu v0.54.1-0.20261201200554-0b5df88e9a7c/go.mod h1:kbqojA0e+Bjode2ohGPtc6bSFlD68/a0e5NwmlHcYSk=
+github.com/dvoyni/gogpu v0.54.1-0.20261203100717-6b69fee12da1 h1:VZaU3+JBZxmLsutOQ23pjXI7TbvP0syhFRAcl1vWu7I=
+github.com/dvoyni/gogpu v0.54.1-0.20261203100717-6b69fee12da1/go.mod h1:kbqojA0e+Bjode2ohGPtc6bSFlD68/a0e5NwmlHcYSk=
 github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3 h1:FIszKxh21IXstAfOgRJ0kl07WTp/Iy2EoPnHWikDnfE=
 github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3/go.mod h1:vYxZRrrPzfklE3bEvgP65KPGkxZGrMYIHIvflT9zMRc=
 github.com/dvoyni/vorbis v1.0.3-0.20261201170708-7a8d05aca004 h1:F4ZcOxxeTf3yDyjXK9um85mbxguoww9gKzdI+BV2Dow=

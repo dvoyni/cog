@@ -153,6 +153,7 @@ Every event names its `Window`.
 | `CloseRequestedEvent` | the user asked to close the window |
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published |
+| `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 
 ## Coordinates
 
@@ -161,6 +162,37 @@ Every event names its `Window`.
 - **Framebuffer space** is window space times the window's scale; the window
   state holds both sizes and the scale. Picking against a render target
   converts at that one point.
+
+## Monitor
+
+From [platform and gogpu: the size of the monitor a window is on](https://github.com/dvoyni/cog/issues/1122),
+v1's `app.MonitorSizeChangeEvent`, which a game reads to choose between a
+window and fullscreen by the display: fullscreen on Full HD or smaller.
+
+- **`MonitorMetrics{Size, Scale}`** is what the monitor measures: `Size` in
+  pixels, the area fullscreen covers, and `Scale`, as the window
+  implementation tells it. It is a value, not a handle to a monitor.
+- **The window state holds it**, `MonitorMetrics(window)`, false before the
+  window opens and while the implementation cannot tell; once known it stays
+  what the implementation last told.
+- **The seam asks, the pump compares.** `WindowsSocket.MonitorMetrics(window)`
+  answers what the implementation finds, or false; the pump asks it of every
+  window open after each `Pump`, as it asks `EffectiveCursorMode`, and
+  publishes `MonitorMetricsEvent` for each monitor first known or changed,
+  after the run's other events and in the order the windows opened, so the
+  first follows `WindowOpenedEvent` in the run that opens the window. An
+  implementation keeps nothing to tell a change.
+- **Unknown is no guess:** nothing is published, and a game keeps its own
+  default, a window for one that goes fullscreen on small displays.
+- **gogpu** answers the size its fork finds through `Window.MonitorSize`, and
+  the window's own scale: the monitor holding most of the window on Windows,
+  the main screen on macOS, the default screen on X11, which spans every
+  monitor of a multi-head desktop, and none on Wayland. Each platform made
+  right, with the monitor's own scale and a change callback, is
+  [gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132).
+- **headless** puts every window on the monitor its `WindowsOptions` names,
+  Full HD at scale 1 by default, and a test moves one with
+  `SetMonitorMetrics`.
 
 ## Cursor
 
@@ -351,10 +383,13 @@ is.
 From [The headless recording adapter](https://github.com/dvoyni/cog/issues/670),
 built on the [gfx map](https://github.com/dvoyni/cog/issues/608).
 `github.com/dvoyni/cog/plugins/platform/headless` holds windows without an operating
-system, for tests: **`NewWindows()`** answers a `WindowsSocket` the test's
-own plugin binds, an adapter, not a plugin. A window opens from the next pump
-at its requested size, at scale 1, with the zero native handle, from which
-gfx's gogpu backend makes a headless surface; closing it reports it gone.
+system, for tests: **`NewWindows(WindowsOptions)`** answers a `WindowsSocket`
+the test's own plugin binds, an adapter, not a plugin. A window opens from the
+next pump at its requested size, at scale 1, with the zero native handle, from
+which gfx's gogpu backend makes a headless surface, on the monitor the options
+name, a zero size being 1920×1080 and a zero scale 1; closing it reports it
+gone. **`SetMonitorMetrics(window, metrics)`**, the test's call, moves an open
+window to another monitor, which platform publishes from the next pump.
 **`Resize(window, size, framebufferSize, scale)`**, the test's call, reports
 the window resized from the next pump, so platform publishes `ResizeEvent`; a
 window closed before that pump takes no resize. The rest of the request, the

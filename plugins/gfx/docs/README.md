@@ -1360,7 +1360,7 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
 		gfx.NewPlugin(),
-		&testBackend{instance: instance, windows: headless.NewWindows()},
+		&testBackend{instance: instance, windows: headless.NewWindows(headless.WindowsOptions{})},
 		&game{supervisor: supervisor},
 	); err != nil {
 		t.Fatal(err)

@@ -20,12 +20,16 @@ operating system, which take the focus as they open and as the test says.
   be, set whole with `Change` or a field at a time with `SetTitle`,
   `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
-  currently is, the effective cursor mode, `EffectiveCursorMode`, among it.
+  currently is, the effective cursor mode, `EffectiveCursorMode`, and the
+  monitor it is on, `MonitorMetrics`, among it.
   `RequestedCursorShape` answers the shape last set, the default shape before
   any. `SetCursorPosition` moves the cursor on the next pump run, and
   `AppliedCursorPosition` answers where it was last moved, with a count of the
   moves. `AppendWindows` answers every window it knows, and
   `FirstOpenWindow` the first opened of those open, allocating nothing.
+- **`MonitorMetrics`** is what the monitor a window is on measures: its
+  size in pixels, the area fullscreen covers, and its scale. It is unknown
+  where the window implementation cannot tell, as gogpu cannot on Wayland.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main
@@ -35,7 +39,9 @@ operating system, which take the focus as they open and as the test says.
   own around it.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
   **`CloseRequestedEvent`**, **`FocusEvent`** and **`ResizeEvent`** are what
-  the pump publishes, in the order the changes happened. Keys, text, the pointer
+  the pump publishes, in the order the changes happened, and
+  **`MonitorMetricsEvent`** after them, when a window's monitor is first known
+  or changes. Keys, text, the pointer
   and scroll are [input](../input)'s.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
@@ -71,7 +77,8 @@ operating system, which take the focus as they open and as the test says.
   - `*WindowManager`: the window request and the window state.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
-  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent` and `ResizeEvent`.
+  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`
+  and `MonitorMetricsEvent`.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
   which flushes the values after the handlers before it.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the

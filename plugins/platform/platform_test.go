@@ -35,6 +35,9 @@ type fake struct {
 	// dropOpenings, while set, keeps Pump from reporting the windows Open
 	// opens, so the window state knows them without their being open.
 	dropOpenings bool
+	// monitors is what MonitorMetrics answers for each window, and unknown
+	// for a window missing.
+	monitors map[platform.Window]platform.MonitorMetrics
 }
 
 func newFake() *fake {
@@ -43,6 +46,7 @@ func newFake() *fake {
 		installWritable: true,
 		writable:        &memoryFileSystem{MapFS: fstest.MapFS{}},
 		cursorModes:     map[platform.Window]platform.CursorMode{},
+		monitors:        map[platform.Window]platform.MonitorMetrics{},
 	}
 }
 
@@ -102,6 +106,11 @@ func (f *fake) SetCursor(window platform.Window, cursor platform.CursorRequest) 
 
 func (f *fake) EffectiveCursorMode(window platform.Window) platform.CursorMode {
 	return f.cursorModes[window]
+}
+
+func (f *fake) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
+	metrics, known := f.monitors[window]
+	return metrics, known
 }
 
 func (f *fake) SetCursorPosition(window platform.Window, position platform.Point) error {
@@ -186,6 +195,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
 	subscribeRecord[platform.FocusEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
+	subscribeRecord[platform.MonitorMetricsEvent](c, h)
 	return nil
 }
 
@@ -632,6 +642,91 @@ func TestAResizeReachesTheWindowStateInWindowSpace(t *testing.T) {
 	}
 	if got := h.manager.Scale(window); got != 3 {
 		t.Errorf("the window state's scale is %v", got)
+	}
+}
+
+func TestTheMonitorIsPublishedAfterTheWindowOpensAndWhenItChanges(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main"})
+	fullHD := platform.MonitorMetrics{Size: platform.Size{Width: 1920, Height: 1080}, Scale: 1}
+	h.fake.monitors[window] = fullHD
+	if _, known := h.manager.MonitorMetrics(window); known {
+		t.Fatal("the monitor is known before the window opens")
+	}
+
+	h.pump()
+	want := []any{platform.WindowOpenedEvent{Window: window}, platform.MonitorMetricsEvent{Window: window, Metrics: fullHD}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("opening published %v, want %v", got, want)
+	}
+	if got, known := h.manager.MonitorMetrics(window); !known || got != fullHD {
+		t.Fatalf("the window state's monitor is %v, %v, want %v", got, known, fullHD)
+	}
+
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Fatalf("a pump with the monitor unchanged published %v", got)
+	}
+
+	for _, moved := range []platform.MonitorMetrics{
+		{Size: platform.Size{Width: 2560, Height: 1440}, Scale: 1},
+		{Size: platform.Size{Width: 2560, Height: 1440}, Scale: 1.5},
+	} {
+		h.fake.monitors[window] = moved
+		h.pump()
+		want := []any{platform.MonitorMetricsEvent{Window: window, Metrics: moved}}
+		if got := h.takePublished(); !slices.Equal(got, want) {
+			t.Fatalf("the change to %v published %v, want %v", moved, got, want)
+		}
+		if got, _ := h.manager.MonitorMetrics(window); got != moved {
+			t.Errorf("the window state's monitor is %v, want %v", got, moved)
+		}
+	}
+}
+
+func TestAMonitorTheWindowsCannotTellIsUnknownAndNeverPublished(t *testing.T) {
+	h := spawn(t, newFake())
+	window := openFocused(t, h)
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Fatalf("an unknown monitor published %v", got)
+	}
+	if got, known := h.manager.MonitorMetrics(window); known || got != (platform.MonitorMetrics{}) {
+		t.Fatalf("an unknown monitor answers %v, %v, want the zero metrics and false", got, known)
+	}
+
+	h.fake.dropOpenings = true
+	notOpen := h.open(platform.WindowEntry{Title: "not open"})
+	h.fake.monitors[notOpen] = platform.MonitorMetrics{Size: platform.Size{Width: 1280, Height: 800}, Scale: 1}
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Fatalf("the monitor of a window not open published %v", got)
+	}
+	if _, known := h.manager.MonitorMetrics(notOpen); known {
+		t.Error("the monitor of a window not open is known")
+	}
+}
+
+func TestMonitorsArePublishedInTheOrderTheWindowsOpened(t *testing.T) {
+	h := spawn(t, newFake())
+	var windows []platform.Window
+	h.change(func(manager *platform.WindowManager) {
+		for range 8 {
+			windows = append(windows, manager.Open(platform.WindowEntry{Title: "many"}))
+		}
+	})
+	var want []any
+	for _, window := range windows {
+		want = append(want, platform.WindowOpenedEvent{Window: window})
+	}
+	for index, window := range windows {
+		metrics := platform.MonitorMetrics{Size: platform.Size{Width: 1000 + index, Height: 800}, Scale: 1}
+		h.fake.monitors[window] = metrics
+		want = append(want, platform.MonitorMetricsEvent{Window: window, Metrics: metrics})
+	}
+	h.pump()
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("opening published\n%v\nwant\n%v", got, want)
 	}
 }
 

@@ -30,8 +30,10 @@ type appliedWindow struct {
 
 // processEvents is ProcessEvents, the pump task: it applies the request
 // through the bound WindowsSocket, lets it pump, folds the window changes it
-// reports into the window state, then publishes them in order. Without a
-// WindowsSocket it does nothing.
+// reports into the window state, then publishes them in order. After them it
+// asks the WindowsSocket for the monitor of every window open, in the order
+// the windows opened, and keeps and publishes each one first known or
+// changed. Without a WindowsSocket it does nothing.
 func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*eventProcessor], managerHandle kernel.Write[*WindowManager]) kernel.NoResult {
 	processor := processorHandle.Get()
 	manager := managerHandle.Get()
@@ -67,6 +69,19 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		case WindowChangeResize:
 			k.Publish(ResizeEvent{Window: event.Window, Size: event.Size, FramebufferSize: event.FramebufferSize, Scale: event.Scale})
 		}
+	}
+	for index := range manager.states {
+		state := &manager.states[index]
+		if !state.open {
+			continue
+		}
+		metrics, known := windows.MonitorMetrics(state.window)
+		if !known || state.monitorKnown && state.monitor == metrics {
+			continue
+		}
+		state.monitor = metrics
+		state.monitorKnown = true
+		k.Publish(MonitorMetricsEvent{Window: state.window, Metrics: metrics})
 	}
 	return kernel.NoResult{}
 }

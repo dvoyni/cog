@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
 func TestAWindowOpensFromTheNextPumpWithAZeroNativeHandle(t *testing.T) {
@@ -19,8 +20,10 @@ func TestAWindowOpensFromTheNextPumpWithAZeroNativeHandle(t *testing.T) {
 		t.Fatal("the window is open before a pump")
 	}
 	h.pump()
-	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowOpenedEvent{Window: window}, platform.FocusEvent{Window: window, Focused: true}}) {
-		t.Fatalf("the pump published %v, want the window opened with the focus", published)
+	fullHD := platform.MonitorMetrics{Size: platform.Size{Width: 1920, Height: 1080}, Scale: 1}
+	want := []any{platform.WindowOpenedEvent{Window: window}, platform.FocusEvent{Window: window, Focused: true}, platform.MonitorMetricsEvent{Window: window, Metrics: fullHD}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Fatalf("the pump published %v, want the window opened with the focus on a Full HD monitor", published)
 	}
 	h.change(func(manager *platform.WindowManager) {
 		if !manager.IsOpen(window) {
@@ -38,6 +41,71 @@ func TestAWindowOpensFromTheNextPumpWithAZeroNativeHandle(t *testing.T) {
 		}
 		if got := manager.Native(window); got != (platform.NativeHandle{}) {
 			t.Errorf("Native = %v, want the zero handle", got)
+		}
+	})
+}
+
+func TestAWindowOpensOnTheMonitorOfTheOptionsAScaleOfZeroBeingOne(t *testing.T) {
+	h := spawnWithOptions(t, headless.WindowsOptions{Monitor: platform.MonitorMetrics{Size: platform.Size{Width: 1280, Height: 800}}})
+	var window platform.Window
+	h.change(func(manager *platform.WindowManager) { window = manager.Open(platform.WindowEntry{}) })
+	h.pump()
+	deck := platform.MonitorMetrics{Size: platform.Size{Width: 1280, Height: 800}, Scale: 1}
+	h.change(func(manager *platform.WindowManager) {
+		if got, known := manager.MonitorMetrics(window); !known || got != deck {
+			t.Errorf("MonitorMetrics = %v, %v, want %v", got, known, deck)
+		}
+	})
+}
+
+func TestAMonitorFromTheTestIsPublishedFromTheNextPump(t *testing.T) {
+	h := spawn(t)
+	var window platform.Window
+	h.change(func(manager *platform.WindowManager) { window = manager.Open(platform.WindowEntry{}) })
+	h.pump()
+	h.takePublished()
+	retina := platform.MonitorMetrics{Size: platform.Size{Width: 3024, Height: 1964}, Scale: 2}
+	h.windows.SetMonitorMetrics(window, retina)
+	h.pump()
+	want := []any{platform.MonitorMetricsEvent{Window: window, Metrics: retina}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Fatalf("the pump published %v, want %v", published, want)
+	}
+
+	h.change(func(manager *platform.WindowManager) { manager.Close(window) })
+	h.pump()
+	h.takePublished()
+	h.windows.SetMonitorMetrics(window, retina)
+	if _, known := h.windows.MonitorMetrics(window); known {
+		t.Error("a window closed is on a monitor")
+	}
+}
+
+func TestAMonitorFromAnotherGoroutineReachesTheWindow(t *testing.T) {
+	h := spawn(t)
+	var window platform.Window
+	h.change(func(manager *platform.WindowManager) { window = manager.Open(platform.WindowEntry{}) })
+	h.pump()
+	done := make(chan struct{})
+	go func() {
+		for side := 1; side <= 50; side++ {
+			h.windows.SetMonitorMetrics(window, platform.MonitorMetrics{Size: platform.Size{Width: side, Height: side}, Scale: 1})
+		}
+		close(done)
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		h.pump()
+	}
+	h.pump()
+	h.change(func(manager *platform.WindowManager) {
+		want := platform.MonitorMetrics{Size: platform.Size{Width: 50, Height: 50}, Scale: 1}
+		if got, _ := manager.MonitorMetrics(window); got != want {
+			t.Errorf("MonitorMetrics = %v, want the last one set, %v", got, want)
 		}
 	})
 }
@@ -191,6 +259,7 @@ func TestAWindowTakesTheFocusAsItOpens(t *testing.T) {
 		platform.WindowOpenedEvent{Window: second},
 		platform.FocusEvent{Window: first},
 		platform.FocusEvent{Window: second, Focused: true},
+		platform.MonitorMetricsEvent{Window: second, Metrics: platform.MonitorMetrics{Size: platform.Size{Width: 1920, Height: 1080}, Scale: 1}},
 	}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("opening the second window published %v, want %v", published, want)

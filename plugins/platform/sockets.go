@@ -22,6 +22,10 @@ type WindowsSocket interface {
 	// platform lacks the mode. ProcessEvents asks it for every window after
 	// each Pump.
 	EffectiveCursorMode(window Window) CursorMode
+	// MonitorMetrics answers what the monitor window is on measures, and
+	// false where the system cannot tell. ProcessEvents asks it for every
+	// window open after each Pump.
+	MonitorMetrics(window Window) (MonitorMetrics, bool)
 	// SetCursorPosition moves the cursor to position in window's window
 	// space, producing no pointer move, or answers why it cannot.
 	SetCursorPosition(window Window, position Point) error

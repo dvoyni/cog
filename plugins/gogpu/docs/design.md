@@ -184,6 +184,16 @@ what `HostLoop` or the OS requires:
   `SetCursorPosition` answers gogpu's error where the system refuses, as
   Wayland does unless the cursor is locked
   ([gogpu plugin: the cursor: shape, mode, position and the mode in force](https://github.com/dvoyni/cog/issues/756)).
+- **`MonitorMetrics`** answers, at each call, the size the fork's
+  `Window.MonitorSize` finds and the window's `ScaleFactor`, the fork telling
+  no monitor's scale. The fork finds the monitor holding most of the window
+  on Windows, the main screen on macOS, and the default screen on X11, which
+  spans every monitor of a multi-head desktop, and answers false on Wayland,
+  where it tracks no output. platform asks it after every `Pump` and
+  publishes what changed, so the plugin keeps nothing
+  ([platform and gogpu: the size of the monitor a window is on](https://github.com/dvoyni/cog/issues/1122);
+  each platform made right is
+  [gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132)).
 - **`Close`** destroys the window at once through the fork's public
   `Window.Destroy`.
 - **`Pump`** is `HostLoop.PumpEvents`, on the main thread inside platform's

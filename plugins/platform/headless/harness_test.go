@@ -20,6 +20,7 @@ type harness struct {
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	windows    *headless.Windows
+	options    headless.WindowsOptions
 	edit       func(manager *platform.WindowManager)
 	mutex      sync.Mutex
 	published  []any
@@ -36,7 +37,7 @@ func (*harness) Name() kernel.PluginName { return "test" }
 func (*harness) Dependencies() []kernel.PluginName { return []kernel.PluginName{platform.PluginName} }
 
 func (h *harness) Init(c *kernel.Configurator, config any) error {
-	h.windows = headless.NewWindows()
+	h.windows = headless.NewWindows(h.options)
 	c.BindSocket[platform.WindowsSocket](h.windows)
 	tasks, _ := c.Resource[platform.Tasks]()
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
@@ -53,6 +54,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.WindowClosedEvent](c, h)
 	subscribeRecord[platform.FocusEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
+	subscribeRecord[platform.MonitorMetricsEvent](c, h)
 	return nil
 }
 
@@ -80,11 +82,18 @@ func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
 	})
 }
 
-// spawn spawns platform and the harness. The supervisor quits when the test
-// ends.
+// spawn spawns platform and the harness, its windows made with the zero
+// options. The supervisor quits when the test ends.
 func spawn(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t}
+	return spawnWithOptions(t, headless.WindowsOptions{})
+}
+
+// spawnWithOptions spawns platform and the harness, its windows made with
+// options. The supervisor quits when the test ends.
+func spawnWithOptions(t *testing.T, options headless.WindowsOptions) *harness {
+	t.Helper()
+	h := &harness{t: t, options: options}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
 	id, err := h.supervisor.Spawn(nil, 2, platform.NewPlugin(), h)

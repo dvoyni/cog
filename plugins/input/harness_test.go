@@ -36,7 +36,7 @@ type fake struct {
 
 func newFake() *fake {
 	return &fake{
-		Windows:            headless.NewWindows(),
+		Windows:            headless.NewWindows(headless.WindowsOptions{}),
 		bindsKeyboardMouse: true,
 		gamepads:           &fakeGamepads{names: map[int]string{}},
 		cursorModes:        map[platform.Window]platform.CursorMode{},

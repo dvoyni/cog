@@ -124,7 +124,7 @@ func NewHarness(t testing.TB) *Harness {
 		clock:     metronome.NewManualClock(),
 		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
 		instance:  recording.NewInstance(),
-		windows:   headless.NewWindows(),
+		windows:   headless.NewWindows(headless.WindowsOptions{}),
 		recovered: kernel.NewSignal(),
 	}
 	h.declarations = newDeclarationCatalog(h)

@@ -37,7 +37,7 @@ type harness struct {
 // newHarness spawns the harness and pumps its two windows open.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, windows: headlesswindows.NewWindows(), keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
+	h := &harness{t: t, windows: headlesswindows.NewWindows(headlesswindows.WindowsOptions{}), keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
 	h.supervisor = kernel.NewSupervisor(nil)
 	t.Cleanup(h.supervisor.Quit)
 	id, err := h.supervisor.Spawn(nil, 1, platform.NewPlugin(), input.NewPlugin(), h)

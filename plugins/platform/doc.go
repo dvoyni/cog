@@ -22,7 +22,9 @@
 // request through the WindowsSocket, lets it pump, folds the window changes
 // it reports into the manager's window state under the write lock, then
 // publishes WindowOpenedEvent, WindowClosedEvent, CloseRequestedEvent,
-// FocusEvent and ResizeEvent in the order the changes arrived. A close request
+// FocusEvent and ResizeEvent in the order the changes arrived, then a
+// MonitorMetricsEvent for each window whose monitor is first known or
+// changed, which the window state answers as MonitorMetrics. A close request
 // closes nothing: the application calls Close. Beside the entry, SetCursorShape, SetCursorHidden
 // and SetCursorMode request the cursor's shape, visibility and mode;
 // RequestedCursorShape answers the shape last set, the default shape before

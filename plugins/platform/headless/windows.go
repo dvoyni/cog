@@ -7,17 +7,28 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
+// WindowsOptions is what NewWindows' windows are made with.
+type WindowsOptions struct {
+	// Monitor is the monitor every window opens on. A zero Size is 1920×1080,
+	// and a zero Scale is 1.
+	Monitor platform.MonitorMetrics
+}
+
 // Windows is a platform.WindowsSocket whose windows exist only as platform's
 // window state: a window opens at its requested size, at scale 1, with the
-// zero native handle and the focus, takes the size a test gives it with Resize
-// and the focus SetFocused gives it or takes away, keeps the rest of its entry
-// as it was last applied, and is gone once closed. platform calls it on the
-// main thread; a test may call Resize, SetFocused and IsHidden from any
-// goroutine.
+// zero native handle and the focus, on the monitor of its WindowsOptions,
+// takes the size a test gives it with Resize, the monitor it gives it with
+// SetMonitorMetrics and the focus SetFocused gives it or takes away, keeps the
+// rest of its entry as it was last applied, and is gone once closed. platform
+// calls it on the main thread; a test may call Resize, SetMonitorMetrics,
+// SetFocused and IsHidden from any goroutine.
 type Windows struct {
 	mutex sync.Mutex
-	// entries holds each open window's entry as last applied.
-	entries map[platform.Window]platform.WindowEntry
+	// monitor is the monitor every window opens on.
+	monitor platform.MonitorMetrics
+	// opened holds each open window's entry as last applied and the monitor it
+	// is on.
+	opened map[platform.Window]openedWindow
 	// focused is the window that has the focus, zero for none.
 	focused platform.Window
 	// changes are what the next Pump reports: a window opened for each Open, a
@@ -25,19 +36,27 @@ type Windows struct {
 	changes []platform.WindowChange
 }
 
-// NewWindows answers headless windows, none open, for a test's plugin to
-// bind to platform.WindowsSocket.
-func NewWindows() *Windows {
-	return &Windows{entries: map[platform.Window]platform.WindowEntry{}}
+// NewWindows answers headless windows, none open, made with options, for a
+// test's plugin to bind to platform.WindowsSocket.
+func NewWindows(options WindowsOptions) *Windows {
+	monitor := options.Monitor
+	if monitor.Size == (platform.Size{}) {
+		monitor.Size = platform.Size{Width: 1920, Height: 1080}
+	}
+	if monitor.Scale == 0 {
+		monitor.Scale = 1
+	}
+	return &Windows{monitor: monitor, opened: map[platform.Window]openedWindow{}}
 }
 
 // Open reports window open from the next Pump, at entry's size, its
-// framebuffer as large at scale 1, with the zero native handle, and gives it
-// the focus, taking it from the window that had it.
+// framebuffer as large at scale 1, with the zero native handle, on the
+// monitor of the WindowsOptions, and gives it the focus, taking it from the
+// window that had it.
 func (w *Windows) Open(window platform.Window, entry platform.WindowEntry) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	w.entries[window] = entry
+	w.opened[window] = openedWindow{entry: entry, monitor: w.monitor}
 	w.changes = append(w.changes, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
@@ -54,7 +73,9 @@ func (w *Windows) Open(window platform.Window, entry platform.WindowEntry) error
 func (w *Windows) Change(window platform.Window, previous, next platform.WindowEntry) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	w.entries[window] = next
+	opened := w.opened[window]
+	opened.entry = next
+	w.opened[window] = opened
 	return nil
 }
 
@@ -69,6 +90,15 @@ func (w *Windows) EffectiveCursorMode(window platform.Window) platform.CursorMod
 	return platform.CursorModeNormal
 }
 
+// MonitorMetrics answers the monitor window is on, and false for a window not
+// open.
+func (w *Windows) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	opened, open := w.opened[window]
+	return opened.monitor, open
+}
+
 // SetCursorPosition moves nothing: a headless window has no cursor.
 func (w *Windows) SetCursorPosition(window platform.Window, position platform.Point) error {
 	return nil
@@ -80,7 +110,7 @@ func (w *Windows) SetCursorPosition(window platform.Window, position platform.Po
 func (w *Windows) Close(window platform.Window) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	delete(w.entries, window)
+	delete(w.opened, window)
 	if w.focused == window {
 		w.focused = platform.Window{}
 	}
@@ -104,7 +134,7 @@ func (w *Windows) Pump(changes []platform.WindowChange) []platform.WindowChange 
 func (w *Windows) Resize(window platform.Window, size, framebufferSize platform.Size, scale float32) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	if _, open := w.entries[window]; !open {
+	if _, open := w.opened[window]; !open {
 		return
 	}
 	w.changes = append(w.changes, platform.WindowChange{
@@ -116,6 +146,18 @@ func (w *Windows) Resize(window platform.Window, size, framebufferSize platform.
 	})
 }
 
+// SetMonitorMetrics puts window on a monitor that measures metrics, as
+// platform finds from the next Pump, as when the window moves to another
+// monitor. A window that is not open stays on none.
+func (w *Windows) SetMonitorMetrics(window platform.Window, metrics platform.MonitorMetrics) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	if opened, open := w.opened[window]; open {
+		opened.monitor = metrics
+		w.opened[window] = opened
+	}
+}
+
 // SetFocused gives window the focus, taking it from the window that had it, or
 // takes it away, leaving none focused, as reported from the next Pump. A window
 // that is not open, and one that has the focus already, or lacks it already,
@@ -124,7 +166,7 @@ func (w *Windows) Resize(window platform.Window, size, framebufferSize platform.
 func (w *Windows) SetFocused(window platform.Window, focused bool) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	if _, open := w.entries[window]; !open || focused == (w.focused == window) {
+	if _, open := w.opened[window]; !open || focused == (w.focused == window) {
 		return
 	}
 	if focused {
@@ -139,7 +181,7 @@ func (w *Windows) SetFocused(window platform.Window, focused bool) {
 func (w *Windows) IsHidden(window platform.Window) bool {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	return w.entries[window].Hidden
+	return w.opened[window].entry.Hidden
 }
 
 // focus reports the window that has the focus losing it, if any, and window,
@@ -152,4 +194,11 @@ func (w *Windows) focus(window platform.Window) {
 	if window != (platform.Window{}) {
 		w.changes = append(w.changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true})
 	}
+}
+
+// openedWindow is one open window: its entry as last applied and the monitor
+// it is on.
+type openedWindow struct {
+	entry   platform.WindowEntry
+	monitor platform.MonitorMetrics
 }
