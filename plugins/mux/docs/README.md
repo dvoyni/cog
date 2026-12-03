@@ -17,6 +17,7 @@ behind each choice, see [the design](specs/mux.md); its language is
 - [Keys](#keys)
 - [Time](#time)
 - [Idle and the last end](#idle-and-the-last-end)
+- [Cues](#cues)
 - [Performance](#performance)
 
 ## Concepts
@@ -40,6 +41,7 @@ Kernel
 | `Step` | Advances the timeline's time, samples every active override, and calls the callbacks that came due. |
 | callback | A function the timeline calls once at a moment of its own, given the model and the writing side. |
 | idle | `IsIdle()`: nothing plays on the timeline or is still to come, no override and no callback. |
+| cue | `Raise(cue)`: a pointer-free value a callback raises, which a job after `Step` reads with `Cues` to play a sound or publish an event. |
 
 An **update** changes the model to the new state and schedules overrides
 from the state shown to it. A **view** reads current values. The model is
@@ -462,11 +464,72 @@ aiMove.Tween(p.unitPosition, from, to, time.Second, mux.EasingQuadInOut, unit)
   it costs in proportion to them; `IsIdle` stops at the first override that
   shows or has not ended.
 
+## Cues
+
+A callback is given only the model and the writing side, the locks `Step`
+holds. A sound on a beat of the narration, or the AI's search starting once
+the player's move has played, is a **cue**: a pointer-free value of the
+game's that the callback raises, and that a job of the game's, ordered after
+`Step`, acts on under whatever locks it needs:
+
+```go
+// HitSound and SearchStart are the game's cues: pointer-free, as events are.
+type HitSound struct{ Unit int64 }
+type SearchStart struct{ Turn int32 }
+
+sequence.Call(func(game *Game, timeline mux.WriteTimeline[Game, GameDepth]) {
+	timeline.Raise(HitSound{Unit: unit})
+})
+// ... the rest of the player's move.
+sequence.Call(func(game *Game, timeline mux.WriteTimeline[Game, GameDepth]) {
+	timeline.Raise(SearchStart{Turn: game.Turn})
+})
+```
+
+The job reads each type's cues with `Cues[C]()`, each with when it was due,
+in the order raised. It is scheduled after `Step` in the handler that
+schedules `Step`, so it runs in the same frame:
+
+```go
+	step := ex.Schedule(stepGame, beat.Delta)
+	// The views wait for Step alone, and read the timeline alongside the job.
+	ex.Schedule(p.playCues, kernel.NoArg{}, step.Handle())
+	return beat, ex.Join(in, step.Handle())
+```
+
+```go
+func (p *gamePlugin) playCues(k *kernel.Kernel, _ kernel.NoArg, timeline kernel.Read[mux.Timeline[Game, GameDepth]], queue kernel.Write[sfx.Queue]) kernel.NoResult {
+	now := timeline.Get().Now()
+	for due := range timeline.Get().Cues[HitSound]() {
+		// A hit Skip passed is not heard late.
+		if now-due < 100*time.Millisecond {
+			queue.Get().Play("sounds/hit.ogg", 0, sfx.VoiceOptions{})
+		}
+	}
+	// The AI searches after a skipped move too.
+	for _, cue := range timeline.Get().Cues[SearchStart]() {
+		k.Publish(cue)
+	}
+	return kernel.NoResult{}
+}
+```
+
+- **A callback's cue is due at its start**, so cues from callbacks that
+  `Skip` passed, all raised in the next `Step`, are due before `Now`: the
+  job drops a sound too late to hear and keeps an event the game needs.
+- **An update raises one too**, due at `Now`, and a job reads it after the
+  next `Step`, before that `Step`'s callbacks' cues.
+- **What a job reads after a `Step` is what was raised since the `Step`
+  before it ended**, and after the next `Step` it no longer reads it, so a
+  job reads each cue in one frame.
+- **A cue is pointer-free**, as an event is, so the job publishes it as
+  one. Raising a type that is not panics.
+
 ## Performance
 
 Nothing on a frame's path allocates once mux's stores have grown: `Step`,
-`Current`, `All`, `Index` and `Get`, and in steady state `Tween`, `Hold`,
-a sequence, `Cancel`, `CancelCall` and `Intern` of a known key. `Call`
-allocates only its closure. Tests hold every one of them to it in plain
-`go test`. The costs per element, against hand-written loops, are in the
+`Current`, `All`, `Index`, `Get` and `Cues`, and in steady state `Tween`,
+`Hold`, a sequence, `Cancel`, `CancelCall`, `Raise` and `Intern` of a known
+key. `Call` allocates only its closure. Tests hold every one of them to it
+in plain `go test`. The costs per element, against hand-written loops, are in the
 design's [Performance](specs/mux.md#performance) section.

@@ -247,12 +247,19 @@ type fighter struct {
 	Dead    bool
 }
 
-// testPlugin runs init as its Init.
+// testPlugin runs init as its Init. It is named name, or "test" when name
+// is empty, so a kernel holds two.
 type testPlugin struct {
+	name kernel.PluginName
 	init func(configurator *kernel.Configurator)
 }
 
-func (testPlugin) Name() kernel.PluginName { return "test" }
+func (p testPlugin) Name() kernel.PluginName {
+	if p.name == "" {
+		return "test"
+	}
+	return p.name
+}
 
 func (testPlugin) Dependencies() []kernel.PluginName { return nil }
 
@@ -277,16 +284,17 @@ type harness struct {
 	schedule func(executor *kernel.Executor) kernel.JobHandle
 }
 
-// spawn spawns a kernel of mux's plugin and a test plugin whose Init runs
-// init.
-func spawn(t testing.TB, init func(configurator *kernel.Configurator)) *harness {
+// spawn spawns a kernel of mux's plugin, a test plugin whose Init runs init,
+// and then others.
+func spawn(t testing.TB, init func(configurator *kernel.Configurator), others ...kernel.Plugin) *harness {
 	spawned := &harness{}
-	spawned.kernel = spawnPlugins(t, NewPlugin(), testPlugin{init: func(configurator *kernel.Configurator) {
+	game := testPlugin{init: func(configurator *kernel.Configurator) {
 		configurator.Subscribe(func(_ *kernel.Kernel, executor *kernel.Executor, _ kernel.JobHandle, event runEvent) (runEvent, kernel.JobHandle) {
 			return event, spawned.schedule(executor)
 		})
 		init(configurator)
-	}})
+	}}
+	spawned.kernel = spawnPlugins(t, append([]kernel.Plugin{NewPlugin(), game}, others...)...)
 	return spawned
 }
 

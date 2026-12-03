@@ -76,7 +76,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 39. As a game developer, I want a removed unit to stay in my model, marked dead, while its fade plays, so that the view keeps drawing it and the model still tells the truth: it is dead.
 40. As a game developer, I want to schedule a callback at a moment of the timeline, so that the dead unit is purged from the model exactly when its fade ends.
 41. As a game developer, I want a callback given the model and the timeline's writing side, so that it can change the model and schedule more overrides, as an update does.
-42. As a game developer, I want a callback to capture whatever it needs, so that it can also play a sound or start an effect.
+42. As a game developer, I want a callback to raise a cue, a value of mine that a job ordered after `Step` reads and acts on under its own locks, so that a callback plays a sound, starts an effect or publishes an event in the same frame and in timeline order, though `Step` locks only the model and the timeline.
 43. As a game developer, I want every callback called exactly once, in time order, even when a skip or a fast-forward jumps past it, so that a skipped death still purges its unit.
 44. As a game developer, I want to cancel a callback still to come, so that a plan that changed does not fire it.
 45. As a game developer, I want a new unit to fade in or arrive from off screen with ordinary tweens, and to stay hidden until its entrance by a hold, so that appearing needs nothing special.
@@ -127,6 +127,11 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 72. As a game developer, I want to ask whether a timeline is idle, nothing playing or still to come, so that input, the AI's turn, a modal or income waits until a move has been shown.
 73. As a game developer, I want to ask when everything scheduled on a timeline has finished, so that a second move's sequence queues behind the first, as the AI's behind the player's.
 74. As a game developer, I want what a callback schedules to count toward both once it is called, so that a death a hit's callback schedules keeps the timeline busy.
+
+### Cues
+
+75. As a game developer, I want each cue read with when it was due, so that a sound from a callback a skip passed is not heard late while an event the game needs still reaches its subscriber.
+76. As a game developer, I want an update to raise a cue too, read after the next `Step` before that `Step`'s callbacks' cues, so that a sound an order starts lands on the frame its narration begins.
 
 ## Implementation Decisions
 
@@ -215,10 +220,11 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 
 ([mux: how a task reaches a model and its timeline](https://github.com/dvoyni/cog/issues/784))
 
-- `Timeline[M, D]`, the resource, names a private struct holding one private pointer, with reads only: `Current`, `All`, `OverrideState`, `Index`, `Now`, `LastEnd`, `IsIdle`. `Get()` copies the pointer, and nothing can be asserted into writing.
+- `Timeline[M, D]`, the resource, names a private struct holding one private pointer, with reads only: `Current`, `All`, `OverrideState`, `Index`, `Now`, `LastEnd`, `IsIdle`, `Cues`. `Get()` copies the pointer, and nothing can be asserted into writing.
 - `ElevateTimeline(kernel.Write[Timeline[M, D]]) WriteTimeline[M, D]` gives the writing side, which is no resource:
   - scheduling: `Tween`, `Hold`, `Call`, `MakeSequence`, `End`;
   - removal: `Intern`, `Cancel`, `CancelCall`;
+  - cues: `Raise`, and `Cues`, which both sides offer;
   - time: `Pause`, `Resume`, `SetSpeed`, `Skip`, and `Now`, `LastEnd` and `IsIdle`, which both sides offer.
 
   It sits in `resources.go` between the two types.
@@ -258,13 +264,24 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 ([mux: showing what the model no longer holds](https://github.com/dvoyni/cog/issues/779), [mux: how a task reaches a model and its timeline](https://github.com/dvoyni/cog/issues/784))
 
 - `Call(start, func(model *M, timeline WriteTimeline[M, D])) int` stores the closure in the timeline's cache and returns its index. The timeline stores only `{start, index}`.
-- The closure allocates once, when it is scheduled. It may capture anything; what it reaches beyond its arguments is the game's.
+- The closure allocates once, when it is scheduled. It may capture anything, but `Step` locks only the model and the timeline, so what it does beyond them it asks of a job after `Step` by raising a cue (see *Cues*).
 - `CancelCall(index)` drops a callback still to come. A callback leaves the cache when it is called, and its index is reused.
   - Once its callback is called or cancelled, an index is free, so `CancelCall` there drops nothing, unless the next `Call` has answered it for another callback, which it then drops. A game cancels only a callback it knows is still to come; `Call`'s and `CancelCall`'s docs say so.
   - An index `Call` never answered panics, as does a nil function given to `Call`.
 - Each callback is called exactly once, in time order, with ties in the order scheduled. That includes callbacks a skip or fast-forward passes; one scheduled in the past is called at the next step.
 - A callback leaves the schedule before it is called. One it schedules at or before `Now` is called in the same `Step`, in its turn, so a skip calls every callback it passes, those scheduled along the way included. A callback that keeps scheduling another at `Now` therefore never lets `Step` end, which `Call`'s doc says.
 - Callbacks do not survive saving. A loaded timeline has none pending.
+
+### Cues
+
+([mux: a timeline callback that reaches beyond the model](https://github.com/dvoyni/cog/issues/1131))
+
+- A callback runs inside `Step`, whose locks are the model and the timeline, so a sound, an event or a write to another resource is not done there. The callback raises a **cue** with `writeTimeline.Raise(cue)`, a generic method, and a job the game schedules after `Step`, in the handler that schedules `Step`, reads it with `Cues[C]()` holding the timeline's read lock and whatever else it needs, such as `sfx.Queue`'s write lock. The job is in `Step`'s batch, so it runs in the same frame, and it reads the cues in the order raised, so it plays sounds in timeline order.
+- Handing the callback the kernel to publish with was rejected: each publication is a batch of its own, and the kernel orders no conflicting jobs across batches, so two sounds on one beat, or a sound and the AI's search, could run out of timeline order, and nothing ties them to the frame. An event still reaches another plugin: the job publishes the cue, as a pointer-free value is an event.
+- A cue is a pointer-free value of the game's, checked when its type is first raised, and the timeline keeps one list per type, found by asserting each list's type, as key tables are. Each entry is the cue, when it was due, and how many `Step`s had ended when it was raised. A callback's cue is due at its start, which `Step` puts on the writing side it hands the callback, and an update's at `Now`. `Cues[C]()` is an `iter.Seq2[time.Duration, C]` on both sides.
+- A job reads a cue until the `Step` after the next one ends. After a `Step`, it therefore reads an update's cues raised since the `Step` before, then that `Step`'s callbacks', each once. `Step` only counts itself, and touches no list: `Cues` skips the entries raised before the `Step` before the last ended, found by binary search, and `Raise` drops them as it appends.
+- Callbacks a `Skip` passed raise their cues in the next `Step` like any other, each due at its callback's start, before `Now`: the reader drops a sound too late to hear and keeps a logic cue, which mux cannot tell apart.
+- `Call` keeps its signature, and a game with no cues pays nothing for them.
 
 ### Removal and appearance
 
@@ -320,7 +337,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
   1. advances the timeline's time by delta times speed (nothing while paused);
   2. evaluates every active override into the sample, kept per path and sorted by holes;
   3. retires ended overrides;
-  4. calls the callbacks that came due, in time order.
+  4. calls the callbacks that came due, in time order, and counts itself, so the cues raised before the `Step` before it ended are no longer read.
 - A path's overrides are kept sorted by holes, comparing the first hole before the second, and at one address in the order scheduled ([mux: the sample sorted by holes, so many addresses on one path stay cheap to step and read](https://github.com/dvoyni/cog/issues/816)):
   - `Tween` and `Hold` append to the tail, the overrides scheduled since the last sort, and mark it when the new override's address sorts before the tail's last;
   - `Step` sorts a path whose tail is marked, or starts before the sorted overrides end: it first retires the ended overrides, then stable-sorts the rest in place, before it samples them;
@@ -345,6 +362,7 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
 | AI | read `*M` |
 | `Step` | write `*M`, write `Timeline` |
 | view | read `*M`, read `Timeline` |
+| cue reader | read `Timeline`, and what it acts on, such as write `sfx.Queue` |
 
 - An AI reads the model alongside the views drawing it.
 - A view on top of ecs mixes `kernel.Read` with ecs's own parameters in one lock set, and no ecs lock conflicts with mux's ([mux research: a view on top of ecs](https://github.com/dvoyni/cog/issues/782)).
@@ -368,8 +386,8 @@ mux is a kernel plugin with a registry per kernel. Each registered model is two 
   - a path registered through a pointer panicking;
   - a map step reading through the access a typed lookup of its map takes, and answering as that lookup does, through each access: for string keys, 4- and 8-byte integer and struct keys, padded struct keys, and keys or elements too large for a fast access, present, absent, deleted and in a nil map.
 - **The zero-allocation gate**: `testing.AllocsPerRun(...) == 0`, in plain `go test`, once each store has grown to working size.
-  - Per frame: `Step` (advancing, sampling and blending, retiring, calling due callbacks whose own bodies allocate nothing); `Current` (an active override, a path with overrides but not this address, a path with none); `All` over a slice and over a map; `Index` (hit and miss); `Get` through a slice step and a map step; `Get`, `Current` and `All` through a projection, and `OverrideState`; `LastEnd` and `IsIdle`.
-  - Steady state: 0 for `Tween`, `Hold`, building a `Sequence`, `Cancel`, `CancelCall`, and `Intern` of a known key. `Intern` of a new key allocates only while its tables grow. `Call` allocates exactly its closure's own allocation.
+  - Per frame: `Step` (advancing, sampling and blending, retiring, calling due callbacks whose own bodies allocate nothing); `Current` (an active override, a path with overrides but not this address, a path with none); `All` over a slice and over a map; `Index` (hit and miss); `Get` through a slice step and a map step; `Get`, `Current` and `All` through a projection, and `OverrideState`; `LastEnd` and `IsIdle`; `Cues`, to its end and to a break.
+  - Steady state: 0 for `Tween`, `Hold`, building a `Sequence`, `Cancel`, `CancelCall`, `Raise`, and `Intern` of a known key. `Intern` of a new key allocates only while its tables grow. `Call` allocates exactly its closure's own allocation.
 - **Benchmarks** time each per element, against a hand-written equivalent where one exists (a direct field read, a plain loop). The cases:
   - counts of 16, 256 and 4096 overrides and elements, with the view case at 4096 units, a quarter of them overridden;
   - depths `[1]`, `[4]` and `[12]int64`;

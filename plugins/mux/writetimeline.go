@@ -7,11 +7,19 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/dvoyni/cog/kernel/container"
 )
 
 // writeTimeline is model M's writing side, which WriteTimeline names: a
 // timelineSide with every write.
-type writeTimeline[M any, D comparable] struct{ timelineSide[M, D] }
+type writeTimeline[M any, D comparable] struct {
+	timelineSide[M, D]
+	// isCallback is whether Step handed this side to a callback, which
+	// started at callbackStart, so a cue the callback raises is due then.
+	isCallback    bool
+	callbackStart time.Duration
+}
 
 // Tween schedules a tween of the property path names, at the address holes
 // fill: from from to to, eased by easing, over length from start on the
@@ -200,6 +208,41 @@ func (w writeTimeline[M, D]) CancelCall(index int) {
 	state.callbacks = slices.Delete(state.callbacks, callbackIndex, callbackIndex+1)
 	state.callbackCache[index] = nil
 	state.freeCallbackIndices = append(state.freeCallbackIndices, index)
+}
+
+// Raise raises cue on the timeline, for a job ordered after Step to read
+// with Cues: a sound to play, or an event to publish, at a moment of the
+// timeline. A callback reaches only the model and the timeline, which are
+// all Step locks, so it raises a cue, and the job, holding the read lock on
+// the timeline and whatever locks it needs besides, does what the cue asks,
+// in the same frame and in the order raised.
+//
+// A callback's cue is due at the callback's start, so one Skip passed is
+// due before Now, and its reader tells a sound too late to play from an
+// event the game still needs. A cue raised outside a callback, by an update,
+// is due at Now.
+//
+// A job reads a cue until the Step after the next one ends, so after a Step
+// it reads the cues raised since the Step before it ended: an update's, then
+// that Step's callbacks'. Raise drops those no job reads any more, and
+// allocates nothing once C's list has grown.
+//
+// A C that is not pointer-free panics.
+func (w writeTimeline[M, D]) Raise[C any](cue C) {
+	state := w.state
+	list := state.findCueList[C]()
+	if list == nil {
+		if cueType := reflect.TypeFor[C](); !container.IsPointerFree(cueType) {
+			panic(fmt.Sprintf("mux: a %v cue is raised on model %v's timeline, but a cue must be pointer-free", cueType, reflect.TypeFor[M]()))
+		}
+		list = &cueList[C]{}
+		state.cueLists = append(state.cueLists, list)
+	}
+	due := state.now
+	if w.isCallback {
+		due = w.callbackStart
+	}
+	list.add(cueEntry[C]{due: due, stepCount: state.stepCount, cue: cue})
 }
 
 // Pause stops the timeline's time: Step leaves Now where it is until Resume,

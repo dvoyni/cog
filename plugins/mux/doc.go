@@ -112,6 +112,20 @@
 // Step calls the callbacks that came due after sampling, in time order, and
 // CancelCall(purge) drops one still to come.
 //
+// Step locks only the model and the timeline, so a callback that plays a
+// sound or starts the AI's search raises a cue, a pointer-free value of the
+// game's, and a job the game orders after Step reads it with Cues, each cue
+// with when it was due, and acts on it under its own locks, in the same
+// frame and in the order raised:
+//
+//	timeline.Raise(HitSound{Unit: unit}) // in the callback
+//
+//	for due := range timeline.Get().Cues[HitSound]() { // in the job after Step
+//		if timeline.Get().Now()-due < 100*time.Millisecond {
+//			queue.Get().Play("sounds/hit.ogg", 0, sfx.VoiceOptions{})
+//		}
+//	}
+//
 // A tween eases by an Easing, a curve named by its number: EasingLinear or
 // one of Robert Penner's curves mux registers below 256, or a game's own,
 // registered from 256 with RegisterEasing. It moves through the interpolator

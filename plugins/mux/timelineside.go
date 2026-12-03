@@ -1,6 +1,9 @@
 package mux
 
-import "time"
+import (
+	"iter"
+	"time"
+)
 
 // timelineSide is what both sides of a timeline are, Timeline and
 // WriteTimeline: a pointer to the timeline's state, and the reads both offer.
@@ -12,6 +15,36 @@ type timelineSide[M any, D comparable] struct {
 // deltas Step has advanced it by, each times the speed then set, and of the
 // jumps Skip has made.
 func (s timelineSide[M, D]) Now() time.Duration { return s.state.now }
+
+// Cues answers a walk over the cues of type C raised on the timeline, each
+// with when it was due, in the order raised, as WriteTimeline.Raise
+// describes: after a Step, those raised since the Step before it ended, by
+// updates and by the callbacks the Step called. The game reads them in a job
+// it orders after Step, holding the read lock on the timeline, so the job
+// plays a cue's sound or publishes its event in the same frame:
+//
+//	for due := range timeline.Get().Cues[HitSound]() {
+//		// A hit Skip passed is not heard late.
+//		if timeline.Get().Now()-due < 100*time.Millisecond {
+//			queue.Get().Play("sounds/hit.ogg", 0, sfx.VoiceOptions{})
+//		}
+//	}
+//
+// A type never raised walks nothing. Ranging over the walk allocates
+// nothing, to its end or to a break.
+func (s timelineSide[M, D]) Cues[C any]() iter.Seq2[time.Duration, C] {
+	return func(yield func(time.Duration, C) bool) {
+		list := s.state.findCueList[C]()
+		if list == nil {
+			return
+		}
+		for _, entry := range list.entries[list.countDropped(s.state.stepCount):] {
+			if !yield(entry.due, entry.cue) {
+				return
+			}
+		}
+	}
+}
 
 // LastEnd answers when everything scheduled on the timeline has finished:
 // the end of its last override to end or the start of its last callback to

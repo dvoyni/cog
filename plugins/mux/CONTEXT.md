@@ -62,7 +62,11 @@ _Avoid_: Done, finished, settled
 
 **Callback**:
 A function a timeline calls at a moment of its own, given the model to change.
-_Avoid_: Cue, event, trigger
+_Avoid_: Event, trigger
+
+**Cue**:
+A pointer-free value a callback raises on its timeline, for a job ordered after the step to act on beyond the model: a sound to play, an event to publish.
+_Avoid_: Event, signal, message, outbox
 
 **Timeline**:
 The overrides scheduled over a model, past, current and future.

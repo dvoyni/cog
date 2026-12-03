@@ -32,9 +32,9 @@ type timelineProbe struct {
 	unitHealthBar Path[game, float32]
 }
 
-// spawnTimelineProbe spawns a kernel of mux's plugin and a timelineProbe,
-// whose Init then runs init unless it is nil.
-func spawnTimelineProbe(t *testing.T, init func(configurator *kernel.Configurator)) *timelineProbe {
+// spawnTimelineProbe spawns a kernel of mux's plugin, a timelineProbe, whose
+// Init then runs init unless it is nil, and then others.
+func spawnTimelineProbe(t *testing.T, init func(configurator *kernel.Configurator), others ...kernel.Plugin) *timelineProbe {
 	probe := &timelineProbe{}
 	probe.harness = spawn(t, func(configurator *kernel.Configurator) {
 		RegisterModel[game, depth](configurator)
@@ -51,7 +51,7 @@ func spawnTimelineProbe(t *testing.T, init func(configurator *kernel.Configurato
 		if init != nil {
 			init(configurator)
 		}
-	})
+	}, others...)
 	return probe
 }
 
@@ -2111,3 +2111,193 @@ func TestLastEndAndIsIdleAllocateNothing(t *testing.T) {
 // isIdleSink keeps what TestLastEndAndIsIdleAllocateNothing reads, beside
 // endSink, so the compiler keeps the reads.
 var isIdleSink bool
+
+// hitSound is a cue a hit raises, which a job plays as a sound.
+type hitSound struct{ Unit int64 }
+
+// searchStart is a cue the end of the player's move raises, which a job
+// publishes as an event for the AI to start its search on.
+type searchStart struct{ Turn int32 }
+
+// timedCue is a cue Cues answers, and when it was due.
+type timedCue[C any] struct {
+	due time.Duration
+	cue C
+}
+
+// expectCues fails t unless the cues of type C on probe's timeline are want,
+// each with when it was due, in order.
+func expectCues[C comparable](t *testing.T, probe *timelineProbe, want ...timedCue[C]) {
+	t.Helper()
+	var got []timedCue[C]
+	for due, cue := range probe.timeline.Get().Cues[C]() {
+		got = append(got, timedCue[C]{due: due, cue: cue})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the %T cues at %v are %v, want %v", *new(C), probe.timeline.Get().Now(), got, want)
+	}
+}
+
+func TestCuesAnswerWhatTheCallbacksOfTheLastStepRaisedInTheOrderRaised(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	timeline.Call(2*time.Second, func(_ *game, timeline WriteTimeline[game, depth]) {
+		timeline.Raise(hitSound{Unit: 2})
+		timeline.Raise(searchStart{Turn: 8})
+	})
+	timeline.Call(time.Second, func(_ *game, timeline WriteTimeline[game, depth]) { timeline.Raise(hitSound{Unit: 1}) })
+	probe.runStep(500 * time.Millisecond)
+	expectCues[hitSound](t, probe)
+	// Each cue is due at its callback's start, though Step calls both at
+	// 2.5s, and each type keeps its own.
+	probe.runStep(2 * time.Second)
+	expectCues(t, probe, timedCue[hitSound]{due: time.Second, cue: hitSound{Unit: 1}}, timedCue[hitSound]{due: 2 * time.Second, cue: hitSound{Unit: 2}})
+	expectCues(t, probe, timedCue[searchStart]{due: 2 * time.Second, cue: searchStart{Turn: 8}})
+	// The next Step drops them.
+	probe.runStep(time.Second)
+	expectCues[hitSound](t, probe)
+	expectCues[searchStart](t, probe)
+}
+
+func TestACueAnUpdateRaisesIsDueAtNowAndReadAfterTheNextStep(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	probe.runStep(time.Second)
+	timeline.Raise(hitSound{Unit: 3})
+	timeline.Call(1500*time.Millisecond, func(_ *game, timeline WriteTimeline[game, depth]) { timeline.Raise(hitSound{Unit: 4}) })
+	// A job reads it before the next Step, and after it, beside the cues
+	// that Step's callbacks raise, in the order raised.
+	expectCues(t, probe, timedCue[hitSound]{due: time.Second, cue: hitSound{Unit: 3}})
+	probe.runStep(time.Second)
+	expectCues(t, probe, timedCue[hitSound]{due: time.Second, cue: hitSound{Unit: 3}}, timedCue[hitSound]{due: 1500 * time.Millisecond, cue: hitSound{Unit: 4}})
+	probe.runStep(time.Second)
+	expectCues[hitSound](t, probe)
+}
+
+func TestACallbackSkipPassedRaisesACueDueWhenItWas(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	timeline.Tween(probe.cameraY, 0, 0, 10, 6*time.Second, EasingLinear)
+	for _, start := range []time.Duration{time.Second, 5 * time.Second} {
+		timeline.Call(start, func(_ *game, timeline WriteTimeline[game, depth]) {
+			timeline.Raise(hitSound{Unit: int64(start / time.Second)})
+		})
+	}
+	timeline.Skip()
+	probe.runStep(0)
+	// Both are raised in the Step at 6s, so a reader tells a sound due 5s
+	// ago from one due 1s ago.
+	expectCues(t, probe, timedCue[hitSound]{due: time.Second, cue: hitSound{Unit: 1}}, timedCue[hitSound]{due: 5 * time.Second, cue: hitSound{Unit: 5}})
+}
+
+func TestRaisingACueThatIsNotPointerFreePanics(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	expectPanic(t, "a struct { Clip string } cue is raised on model mux.game's timeline, but a cue must be pointer-free", func() {
+		ElevateTimeline(probe.timeline).Raise(struct{ Clip string }{Clip: "hit.ogg"})
+	})
+}
+
+// hitsRaised counts the cues TestRaiseStepAndCuesAllocateNothing reads.
+var hitsRaised int64
+
+// raiseHit is a callback that raises a hit and captures nothing, so
+// scheduling it allocates nothing.
+func raiseHit(_ *game, timeline WriteTimeline[game, depth]) { timeline.Raise(hitSound{Unit: 1}) }
+
+func TestRaiseStepAndCuesAllocateNothing(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	// Each round raises a cue from an update and two from callbacks, steps,
+	// and reads them to the end and to a break, so each list stays at the
+	// size the first rounds grew it to.
+	round := func() {
+		timeline.Raise(hitSound{Unit: 1})
+		timeline.Call(timeline.Now(), raiseHit)
+		timeline.Call(timeline.Now(), raiseHit)
+		step(nil, time.Millisecond, probe.model, probe.timeline)
+		for _, cue := range probe.timeline.Get().Cues[hitSound]() {
+			hitsRaised += cue.Unit
+		}
+		for _, cue := range probe.timeline.Get().Cues[hitSound]() {
+			hitsRaised += cue.Unit
+			break
+		}
+		for range probe.timeline.Get().Cues[searchStart]() {
+			hitsRaised++
+		}
+	}
+	round()
+	round()
+	if hitsRaised != 8 {
+		t.Fatalf("two rounds read %d hits, want 8", hitsRaised)
+	}
+	if allocations := testing.AllocsPerRun(100, round); allocations != 0 {
+		t.Fatalf("Raise, Step and Cues allocated %v times per round", allocations)
+	}
+}
+
+// soundQueue stands in for sfx.Queue: the units whose hits were played, in
+// the order played.
+type soundQueue struct{ played []int64 }
+
+func TestAJobAfterStepPlaysTheCuesSoundsAndPublishesItsEventsToAnotherPlugin(t *testing.T) {
+	var searched []int32
+	searchedTurns := make(chan int32, 4)
+	ai := testPlugin{name: "ai", init: func(configurator *kernel.Configurator) {
+		search := configurator.RegisterTask0(func(_ *kernel.Kernel, event searchStart) kernel.NoResult {
+			searchedTurns <- event.Turn
+			return kernel.NoResult{}
+		})
+		configurator.Subscribe(func(_ *kernel.Kernel, executor *kernel.Executor, in kernel.JobHandle, event searchStart) (searchStart, kernel.JobHandle) {
+			searched = append(searched, event.Turn)
+			return event, executor.Schedule(search, event).Handle()
+		})
+	}}
+	var queue kernel.Read[*soundQueue]
+	var playCues *kernel.Task[kernel.NoArg, kernel.NoResult]
+	probe := spawnTimelineProbe(t, func(configurator *kernel.Configurator) {
+		configurator.InitResource(&soundQueue{})
+		queue = declare[kernel.Read[*soundQueue]](configurator)
+		// The job holds the timeline's read lock and the queue's write lock,
+		// neither of which Step needs beyond the timeline it already holds.
+		playCues = configurator.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, timeline kernel.Read[Timeline[game, depth]], queue kernel.Write[*soundQueue]) kernel.NoResult {
+			for _, cue := range timeline.Get().Cues[hitSound]() {
+				queue.Get().played = append(queue.Get().played, cue.Unit)
+			}
+			for _, cue := range timeline.Get().Cues[searchStart]() {
+				k.Publish(cue)
+			}
+			return kernel.NoResult{}
+		})
+	}, ai)
+	// A frame steps the game and then plays the cues the Step raised, in one
+	// batch, as a game's handler of gfx.RenderEvent schedules them.
+	runFrame := func(delta time.Duration) {
+		probe.harness.run(func(executor *kernel.Executor) kernel.JobHandle {
+			stepped := executor.Schedule(probe.muxTasks.Step, delta)
+			return executor.Schedule(playCues, kernel.NoArg{}, stepped.Handle()).Handle()
+		})
+	}
+	writeTimeline := ElevateTimeline(probe.timeline)
+	writeTimeline.Call(time.Second, func(_ *game, timeline WriteTimeline[game, depth]) { timeline.Raise(hitSound{Unit: 1}) })
+	writeTimeline.Call(2*time.Second, func(model *game, timeline WriteTimeline[game, depth]) {
+		timeline.Raise(hitSound{Unit: 2})
+		timeline.Raise(searchStart{Turn: model.Turn})
+		timeline.Raise(hitSound{Unit: 3})
+	})
+	probe.model.Get().Turn = 4
+	runFrame(500 * time.Millisecond)
+	runFrame(2 * time.Second)
+	// The sounds were played, and the event reached the AI's handler, in the
+	// frame the callbacks were called in, in the order raised.
+	if !slices.Equal(queue.Get().played, []int64{1, 2, 3}) || !slices.Equal(searched, []int32{4}) {
+		t.Fatalf("the frame played hits %v and published searches %v, want [1 2 3] and [4]", queue.Get().played, searched)
+	}
+	if turn := <-searchedTurns; turn != 4 {
+		t.Fatalf("the AI's task searched turn %d, want 4", turn)
+	}
+	runFrame(time.Second)
+	if !slices.Equal(queue.Get().played, []int64{1, 2, 3}) || !slices.Equal(searched, []int32{4}) {
+		t.Fatalf("a frame after played hits %v and published searches %v, want no more", queue.Get().played, searched)
+	}
+}

@@ -35,6 +35,13 @@ type timelineState[M any, D comparable] struct {
 	callbackCache []func(model *M, timeline writeTimeline[M, D])
 	// freeCallbackIndices holds the indices free in callbackCache.
 	freeCallbackIndices []int
+	// stepCount is how many Steps have ended, which tells the cues a job
+	// reads from those it no longer does.
+	stepCount uint64
+	// cueLists holds the list of each type of cue raised on the timeline, a
+	// *cueList[C] for a cue of type C, in the order each type was first
+	// raised.
+	cueLists []any
 }
 
 // findKeyTable answers the table of keys of type K, for a key that is the
@@ -50,6 +57,19 @@ func (s *timelineState[M, D]) findKeyTable[K comparable](operation string) *keyT
 	}
 	keyType := reflect.TypeFor[K]()
 	panic(fmt.Sprintf("mux: a %v key is %s, but no path of model %v crosses a map interning %v keys", keyType, operation, reflect.TypeFor[M](), keyType))
+}
+
+// findCueList answers the list of cues of type C, or nil when none was ever
+// raised.
+func (s *timelineState[M, D]) findCueList[C any]() *cueList[C] {
+	// Only C's list is a *cueList[C], so asserting each list's finds it,
+	// with no type hashed.
+	for _, list := range s.cueLists {
+		if found, ok := list.(*cueList[C]); ok {
+			return found
+		}
+	}
+	return nil
 }
 
 // findPathState answers path's state, or nil when nothing was ever scheduled

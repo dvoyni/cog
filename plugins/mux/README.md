@@ -88,6 +88,36 @@ and the [kernel](../../kernel).
   callback is called or cancelled, the index is free for the next `Call`. The
   timeline keeps each function in a cache, so it stays plain data, and
   callbacks are not saved with it.
+- A **cue**, `Raise(cue)` on the writing side, is how a callback reaches
+  beyond the model and the timeline, the only locks `Step` holds: a sound
+  on a beat of the narration, or the AI's search once the player's move has
+  played. A cue is a pointer-free value of the game's; a callback's is due
+  at its start, an update's at `Now`. A job the game orders after `Step`
+  reads the cues of a type with `Cues[C]()`, on either side, each with when
+  it was due, in the order raised, and acts on them under its own locks, in
+  the same frame:
+
+  ```go
+  writeTimeline.Call(hitAt, func(_ *Game, timeline mux.WriteTimeline[Game, GameDepth]) {
+  	timeline.Raise(HitSound{Unit: unit})
+  })
+
+  // Scheduled after Step, in the same handler: ex.Schedule(p.playCues, kernel.NoArg{}, step.Handle()).
+  func (p *gamePlugin) playCues(k *kernel.Kernel, _ kernel.NoArg, timeline kernel.Read[mux.Timeline[Game, GameDepth]], queue kernel.Write[sfx.Queue]) kernel.NoResult {
+  	for due := range timeline.Get().Cues[HitSound]() {
+  		if timeline.Get().Now()-due < 100*time.Millisecond { // not a hit Skip passed
+  			queue.Get().Play("sounds/hit.ogg", 0, sfx.VoiceOptions{})
+  		}
+  	}
+  	for _, cue := range timeline.Get().Cues[SearchStart]() {
+  		k.Publish(cue) // the AI's plugin subscribes
+  	}
+  	return kernel.NoResult{}
+  }
+  ```
+
+  After a `Step`, `Cues` answers what was raised since the `Step` before it
+  ended, and after the next, no longer.
 - A timeline's **time controls** are its own: `Pause()` holds its time,
   whatever `Step`'s delta, while the menu's timeline plays on; `Resume()`
   lets it go on; `SetSpeed(f)` multiplies each delta by `f`, so an AI's turn
