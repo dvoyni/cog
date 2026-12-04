@@ -19,9 +19,9 @@ type markupFault struct {
 
 // appendMarkupSpans appends to spans the spans markup, a run's String
 // whose Markup is set, reads as, a colour's name one registered in colors,
-// and answers them: `\i:name` an icon, `\c:colour{text}` a span of text in
-// colour, `#rgb`, `#rrggbb`, `#rrggbbaa` or a name, `\l:tag{text}` one in a
-// language, their braces counted, and `\\`, `\{` and `\}` a backslash and
+// and answers them: `\i:name` or `\i{name}` an icon, `\c:colour{text}` a
+// span of text in colour, `#rgb`, `#rrggbb`, `#rrggbbaa` or a name,
+// `\l:tag{text}` one in a language, their braces counted, and `\\`, `\{` and `\}` a backslash and
 // lone braces. Spans hold markup's own substrings, so reading it allocates
 // nothing once spans has room. For markup that does not parse, it answers
 // spans as given, with where and why it does not.
@@ -76,8 +76,9 @@ func (r *markupReader) readSpans(enclosingSpan Span, insideSpan bool) markupFaul
 }
 
 // readEscape reads the escape at the reader's offset, a backslash and what
-// follows it, in enclosingSpan's tint and language: an icon, a span of a colour
-// or of a language, or a backslash or a brace written as itself.
+// follows it, in enclosingSpan's tint and language: an icon, its name after a
+// colon or in braces, a span of a colour or of a language, or a backslash or
+// a brace written as itself.
 func (r *markupReader) readEscape(enclosingSpan Span) markupFault {
 	escape := r.offset
 	if escape+1 == len(r.markup) {
@@ -91,8 +92,9 @@ func (r *markupReader) readEscape(enclosingSpan Span) markupFault {
 		return markupFault{}
 	case 'i', 'c', 'l':
 		r.offset = escape + 2
-		if r.offset == len(r.markup) || r.markup[r.offset] != ':' {
-			return markupFault{offset: r.offset, problem: "a colon does not follow \\i, \\c or \\l"}
+		braced := r.markup[escape+1] == 'i' && r.offset < len(r.markup) && r.markup[r.offset] == '{'
+		if !braced && (r.offset == len(r.markup) || r.markup[r.offset] != ':') {
+			return markupFault{offset: r.offset, problem: "a colon does not follow \\i, \\c or \\l, nor a brace \\i"}
 		}
 		r.offset++
 		switch r.markup[escape+1] {
@@ -101,14 +103,28 @@ func (r *markupReader) readEscape(enclosingSpan Span) markupFault {
 		case 'l':
 			return r.readLanguageSpan(enclosingSpan)
 		}
-		name, fault := r.readName("an icon's")
-		if fault.problem == "" {
-			enclosingSpan.Icon = name
-			r.spans = append(r.spans, enclosingSpan)
-		}
+		return r.readIcon(enclosingSpan, braced)
+	}
+	return markupFault{offset: escape, problem: "a backslash is followed by none of \\, {, }, i:, i{, c: and l:"}
+}
+
+// readIcon reads an icon after its colon or, braced, its opening brace, in
+// enclosingSpan's tint and language: its name and, braced, the brace closing
+// it.
+func (r *markupReader) readIcon(enclosingSpan Span, braced bool) markupFault {
+	name, fault := r.readName("an icon's")
+	if fault.problem != "" {
 		return fault
 	}
-	return markupFault{offset: escape, problem: "a backslash is followed by none of \\, {, }, i:, c: and l:"}
+	if braced {
+		if r.offset == len(r.markup) || r.markup[r.offset] != '}' {
+			return markupFault{offset: r.offset, problem: "an icon's name in braces is not closed by }"}
+		}
+		r.offset++
+	}
+	enclosingSpan.Icon = name
+	r.spans = append(r.spans, enclosingSpan)
+	return markupFault{}
 }
 
 // readColorSpan reads a span of a colour after its colon, within enclosingSpan:

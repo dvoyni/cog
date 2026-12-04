@@ -16,7 +16,9 @@ type Text struct {
 	String string
 	// Markup is whether String is read as markup, the string form of
 	// spans: `\i:name` is an icon registered under name, of letters,
-	// digits, _, - and /, so "Press \i:a." keeps its full stop;
+	// digits, _, - and /, so "Press \i:a." keeps its full stop, and
+	// `\i{name}` is one whose name ends at its brace, so a letter may follow
+	// it, as Japanese puts no space after an icon: `\i{food}を集める`;
 	// `\c:colour{text}` is text in colour, `#rgb`, `#rrggbb` or `#rrggbbaa`
 	// in sRGB, or a name given to WriteFontLibrary.RegisterColor, read as
 	// the run is drawn, so a theme changes it in one place; `\l:tag{text}`

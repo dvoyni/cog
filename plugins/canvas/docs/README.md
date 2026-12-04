@@ -1472,7 +1472,8 @@ A run's `Spans`, when given, are the run instead of its `String`: each a
 `Span` of `Text` in its own `Tint`, or an `Icon` registered by name, the cap
 height tall and placed on the baseline like a glyph, a line breaking around
 it as around a letter. A run whose `Markup` is set reads its `String` as the
-string form of spans: `\i:name` an icon, `\c:colour{text}` text in `#rgb`,
+string form of spans: `\i:name` an icon, or `\i{name}` one a letter may
+follow, as in `\i{food}を集める`, `\c:colour{text}` text in `#rgb`,
 `#rrggbb`, `#rrggbbaa` or a registered colour, and `\\`, `\{` and `\}` the
 characters themselves. A run without `Markup`, such as a name a player
 typed, is drawn as written.
