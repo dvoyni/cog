@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build !darwin && !js && !linux && !windows
+//go:build android || !darwin && !js && !linux && !windows
+
+// Modified for cog: Android, whose backend is removed, finds no gamepads here, as the
+// Linux files leave it out.
 
 package gamepad
 

@@ -1,6 +1,6 @@
 // Added for cog: this file is not the vendored code's.
 
-//go:build windows || linux
+//go:build windows || linux && !android
 
 package gamepad_test
 

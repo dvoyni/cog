@@ -10,10 +10,11 @@
 //
 // The device code under internal/ is vendored, pure Go and cgo-free: XInput,
 // DirectInput and Sony HID on Windows, evdev on Linux, GameController and IOKit
-// on macOS, and the Gamepad API in the browser. It keeps one state for the whole
-// process, so one kernel of a process lists the plugin at a time, and one after
-// another may. On Windows it hears devices being plugged in through a hidden
-// window of its own, so it needs none of the game's.
+// on macOS, and the Gamepad API in the browser. On Android it builds and finds no
+// gamepads. It keeps one state for the whole process, so one kernel of a process
+// lists the plugin at a time, and one after another may. On Windows it hears
+// devices being plugged in through a hidden window of its own, so it needs none
+// of the game's.
 //
 // See docs/design.md.
 package gamepad

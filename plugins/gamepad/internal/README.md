@@ -32,7 +32,9 @@ where it is made.
 - The Android, Nintendo SDK, PlayStation 5 and Xbox (Microsoft GDK) backends
   are removed with their files. `gamepad/gamepad_windows.go` is rewritten to
   always pick the desktop DirectInput/XInput backend, and it now declares
-  `handleError`, which upstream declares in the removed Xbox file.
+  `handleError`, which upstream declares in the removed Xbox file. Android
+  builds `gamepad/gamepad_null.go` instead, which the Linux files leave out, and
+  finds no gamepads.
 - **A hidden window on Windows,** in `gamepad/gamepad_desktop_windows.go`.
   `theHiddenWindow`, of `gamepad/hiddenwindow_windows.go`, hears
   `WM_DEVICECHANGE`: `init` opens it before the devices are enumerated, and
@@ -90,5 +92,5 @@ where it is made.
 
 Copy the same packages from a newer commit, repeat the changes above, and run
 the tests here on Windows and Linux (`go test ./plugins/gamepad/...`), and
-`go vet` for windows, linux, darwin and js/wasm. To refresh the mappings alone,
-copy the `gamecontrollerdb*.txt` files.
+`go vet` for windows, linux, android, darwin and js/wasm. To refresh the mappings
+alone, copy the `gamecontrollerdb*.txt` files.

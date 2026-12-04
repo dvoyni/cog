@@ -1,5 +1,7 @@
 // Added for cog: this file is not the vendored code's.
 
+//go:build !android
+
 package gamepad
 
 import (

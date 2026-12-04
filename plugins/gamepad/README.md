@@ -11,6 +11,8 @@ input's, in [CONTEXT.md](../input/CONTEXT.md).
 
 - **Real gamepads, cgo-free:** XInput, DirectInput and Sony HID on Windows, evdev
   on Linux, GameController and IOKit on macOS, the Gamepad API in the browser.
+- **Builds for Android,** where it finds no gamepads, so a game that lists it on
+  desktop builds unchanged for Android.
 - **One layout.** Only a device with the standard layout is reported, by the
   system's own mapping or the SDL mapping database's, each with its
   `input.GamepadType`.

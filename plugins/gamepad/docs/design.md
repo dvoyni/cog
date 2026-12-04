@@ -15,7 +15,8 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
   `gamepaddb` packages (Apache-2.0), vendored under the module's `internal/`,
   with the SDL mapping database. Pure Go and cgo-free: XInput, DirectInput and
   Sony HID on Windows, evdev on Linux, GameController and IOKit on macOS, the
-  Gamepad API in the browser.
+  Gamepad API in the browser. On Android it builds and finds no gamepads, so a
+  game that lists the plugin on desktop builds unchanged there.
 - **Taken as it is, changed only as below.** Every change is listed beside the
   code, in [`internal/README.md`](../internal/README.md), so a refresh from
   upstream can repeat it.
