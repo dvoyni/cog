@@ -156,6 +156,10 @@ _Avoid_: Double tap
 A hold on an element that may be dragged, once the pointer has moved far enough from where it was pressed. It ends on release and is never also a click. A scroll area's content may be dragged too, which takes the button from what holds it.
 _Avoid_: Swipe
 
+**Long press**:
+A hold kept within the drag threshold for the long-press time: the game is told, and its release is no click. It may still become a drag.
+_Avoid_: Press and hold, tap and hold
+
 **Drop target**:
 The target under the pointer during a drag, on which its end drops what is dragged.
 _Avoid_: Drop zone, receiver

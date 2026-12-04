@@ -17,7 +17,7 @@ Anything that can be held down: a keyboard key, named by its position on a US ke
 _Avoid_: Button, scancode, key code
 
 **Made-up release**:
-A key's release that no input source reported, which input makes so that the key does not stay held: the focus was lost, a gamepad disconnected, or the keyboard gamepad's key was taken from it.
+A key's release that no input source reported, which input makes so that the key does not stay held: the focus was lost, a gamepad disconnected, the keyboard gamepad's key was taken from it, or a touch was cancelled.
 _Avoid_: Synthetic release, fake release, cancel
 
 **Key label**:
@@ -47,6 +47,18 @@ _Avoid_: Confirm, accept, back
 **Hidden pointer**:
 A window's pointer the game has taken out of play: it counts as outside its window while the mouse is still followed. The cursor, which is what is drawn at the pointer, is hidden apart from it.
 _Avoid_: Disabled pointer, hidden cursor
+
+**Touch**:
+A finger or a stylus on the screen, which drives its window's pointer while it is down: the pointer enters where it touches and leaves as it lifts. Only the first finger down is one; others are ignored until they lift.
+_Avoid_: Tap, finger event
+
+**Pointer kind**:
+Whether a mouse or touch drove a window's pointer last.
+_Avoid_: Device type, input mode
+
+**Finger mouse**:
+A window's mouse the game has made act as touch: its pointer is in the window only while a button is held.
+_Avoid_: Touch emulation, simulated touch
 
 **Stick direction**:
 One of the four ways a stick is pushed, which the keyboard gamepad's keys may push it.
