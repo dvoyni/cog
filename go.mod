@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/dvoyni/gogpu v0.54.1-0.20261203100717-6b69fee12da1
 	github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3
-	github.com/dvoyni/wgpu v0.34.6-0.20261201200543-c82347229c37
+	github.com/dvoyni/wgpu v0.34.6-0.20261204065133-d933571ba28c
 	github.com/ebitengine/oto/v3 v3.5.1
 	github.com/ebitengine/purego v0.11.0
 	github.com/go-text/typesetting v0.3.5
