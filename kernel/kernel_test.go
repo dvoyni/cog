@@ -169,10 +169,11 @@ func TestPanickingJobIsLoggedAndStillFinishes(t *testing.T) {
 	}
 }
 
-// spawnHooked spawns a kernel of plugin on s, failing t if it cannot.
-func spawnHooked(t *testing.T, s *Supervisor, plugin hookPlugin) *Kernel {
+// spawnHooked spawns a kernel of plugin on s with workerCount workers,
+// failing t if it cannot.
+func spawnHooked(t *testing.T, s *Supervisor, workerCount int, plugin hookPlugin) *Kernel {
 	t.Helper()
-	id, err := s.Spawn(nil, runtime.GOMAXPROCS(0), plugin)
+	id, err := s.Spawn(nil, workerCount, plugin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +196,7 @@ func TestDestroyWaitsForTheJobsStopSchedules(t *testing.T) {
 	var order recording
 	var ranBeforeDestroy bool
 	destroyed := make(chan struct{})
-	k := spawnHooked(t, s, hookPlugin{
+	k := spawnHooked(t, s, runtime.GOMAXPROCS(0), hookPlugin{
 		init: func(c *Configurator) {
 			// Pinned, so no worker can run it: only drain keeps Destroy
 			// waiting until the main thread has.
@@ -229,7 +230,7 @@ func TestPublishAfterDestroyPublishesNothing(t *testing.T) {
 	t.Cleanup(s.Quit)
 	var handled bool
 	destroyed := make(chan struct{})
-	k := spawnHooked(t, s, hookPlugin{
+	k := spawnHooked(t, s, runtime.GOMAXPROCS(0), hookPlugin{
 		init: func(c *Configurator) {
 			c.Subscribe(func(k *Kernel, ex *Executor, in JobHandle, e tick) (tick, JobHandle) {
 				handled = true
@@ -265,4 +266,82 @@ func TestPinnedJobRunsOnTickMainThread(t *testing.T) {
 		t.Fatalf("ran %v, want the pinned job on the tick", &order)
 	}
 	waitFor(t, k, out)
+}
+
+// On one worker, held by a job until the whole batch is ready, a job made
+// ready after three background jobs runs before them, and they run after it
+// in the order they became ready.
+func TestABackgroundJobWaitsUntilNoOtherJobIsReady(t *testing.T) {
+	var order recording
+	var out JobHandle
+	gate := make(chan struct{})
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	k := spawnHooked(t, s, 1, hookPlugin{init: func(c *Configurator) {
+		hold := holdTask(c, gate)
+		record := recordTask(c, &order)
+		background := recordTask(c, &order)
+		c.RunInBackground(background)
+		c.Subscribe(func(k *Kernel, ex *Executor, in JobHandle, e tick) (tick, JobHandle) {
+			out = ex.Schedule(hold, NoArg{}).Handle()
+			for entry := range int32(3) {
+				out = ex.Join(out, ex.Schedule(background, entry+1).Handle())
+			}
+			out = ex.Join(out, ex.Schedule(record, 4).Handle())
+			return e, out
+		})
+	}})
+	k.Publish(tick{})
+	close(gate)
+	waitFor(t, k, out)
+	if !order.is(4, 1, 2, 3) {
+		t.Fatalf("ran %v, want 4 before the background jobs 1, 2 and 3", &order)
+	}
+}
+
+// On one worker, held by a job until the whole batch is ready, a background
+// job writing a resource holds no lock while it waits: a job writing it,
+// made ready after it, runs first.
+func TestABackgroundJobHoldsNoLockWhileItWaits(t *testing.T) {
+	var order recording
+	var out JobHandle
+	gate := make(chan struct{})
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	k := spawnHooked(t, s, 1, hookPlugin{init: func(c *Configurator) {
+		c.InitResource(total{})
+		hold := holdTask(c, gate)
+		writeTotal := func(access *Access) TaskBody[int32, NoResult] {
+			access.Write[total]()
+			return func(k *Kernel, arg int32) NoResult {
+				order.record(arg)
+				return NoResult{}
+			}
+		}
+		background := c.RegisterTask(writeTotal)
+		c.RunInBackground(background)
+		record := c.RegisterTask(writeTotal)
+		c.Subscribe(func(k *Kernel, ex *Executor, in JobHandle, e tick) (tick, JobHandle) {
+			held := ex.Schedule(hold, NoArg{}).Handle()
+			out = ex.Join(held, ex.Schedule(background, 1).Handle(), ex.Schedule(record, 2).Handle())
+			return e, out
+		})
+	}})
+	k.Publish(tick{})
+	close(gate)
+	waitFor(t, k, out)
+	if !order.is(2, 1) {
+		t.Fatalf("ran %v, want 2 before the background job 1 writing the same resource", &order)
+	}
+}
+
+// holdTask registers a task locking nothing whose jobs wait until gate is
+// closed.
+func holdTask(c *Configurator, gate chan struct{}) *Task[NoArg, NoResult] {
+	return c.RegisterTask(func(access *Access) TaskBody[NoArg, NoResult] {
+		return func(k *Kernel, arg NoArg) NoResult {
+			<-gate
+			return NoResult{}
+		}
+	})
 }

@@ -12,9 +12,9 @@ type lockRequest struct {
 }
 
 // lockCombiner grants jobs the locks of their tasks. A job whose dependencies
-// have all finished arrives, and is handed to the kernel's runner once its
-// locks are held,
-// or at once if it locks nothing; a job that finishes releases them. Jobs
+// have all finished arrives, a background job once a worker admits it, and
+// is handed to the kernel's runner once its locks are held, or at once if it
+// locks nothing; a job that finishes releases them. Jobs
 // whose locks conflict are granted one at a time, oldest first, and a waiting
 // writer reserves what it writes, so no job that arrived after it locks that
 // first.
@@ -50,10 +50,22 @@ type lockCombiner struct {
 	released []uint32
 }
 
-// arrive asks for the locks of task for the job in slot, whose dependencies
-// have all finished. The job is handed to the runner once they are held, which
-// may be before arrive returns, or later on another goroutine.
+// arrive takes the job in slot, a job of task whose dependencies have all
+// finished: a job of a task run in the background goes to the runner, which
+// admits it once no other job is ready, so it holds no lock while it waits;
+// any other is admitted now.
 func (c *lockCombiner) arrive(slot, task uint32) {
+	if c.kernel.taskLocks[task].inBackground {
+		c.kernel.runner.holdInBackground(slot)
+		return
+	}
+	c.admit(slot, task)
+}
+
+// admit asks for the locks of task for the job in slot. The job is handed to
+// the runner once they are held, which may be before admit returns, or later
+// on another goroutine.
+func (c *lockCombiner) admit(slot, task uint32) {
 	if c.kernel.taskLocks[task].locksNothing() {
 		c.kernel.runner.makeReady(slot, task)
 		return

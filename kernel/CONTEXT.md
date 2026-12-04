@@ -70,6 +70,9 @@ A kernel's jobs that have not finished, with the dependencies and feedings betwe
 **Pinned task**:
 A task whose jobs run on the main thread rather than on the kernel's workers.
 
+**Background task**:
+A task whose ready jobs a worker takes only when no other job is ready, for long work beside a game's frames.
+
 ## Events
 
 **Event**:

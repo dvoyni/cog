@@ -8,7 +8,9 @@ nothing but the standard library.
 - **Job scheduler.** Each kernel runs its jobs on its own pool of workers,
   sized at spawn: `runtime.GOMAXPROCS(0)` to use every CPU, or 1 for a
   sequential kernel. Idle workers park until a job is ready. Tasks pinned to
-  the main thread run there, for window and GPU calls. A job always
+  the main thread run there, for window and GPU calls, and a worker takes a
+  job of a task run in the background only when no other job is ready, for
+  long work beside a game's frames. A job always
   completes: a panicking body is recovered, logged wrapping
   `ErrTaskPanicked`, and finishes with the zero result.
 - **Job ordering.** A job waits on any other job through `JobHandle`

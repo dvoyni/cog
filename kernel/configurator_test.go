@@ -348,6 +348,24 @@ func TestPinToMainThread(t *testing.T) {
 	other := newTestConfigurator()
 	expectPanic(t, "pinning another kernel's task", func() { other.PinToMainThread(task) })
 	expectPanic(t, "pinning a nil task", func() { c.PinToMainThread[NoArg, NoResult](nil) })
+	background := c.RegisterTask(nothing)
+	c.RunInBackground(background)
+	expectPanic(t, "pinning a task run in the background", func() { c.PinToMainThread(background) })
+}
+
+func TestRunInBackground(t *testing.T) {
+	c := newTestConfigurator()
+	task := c.RegisterTask(nothing)
+	c.RunInBackground(task)
+	if !task.locks.inBackground {
+		t.Fatal("task is not run in the background")
+	}
+	other := newTestConfigurator()
+	expectPanic(t, "running another kernel's task in the background", func() { other.RunInBackground(task) })
+	expectPanic(t, "running a nil task in the background", func() { c.RunInBackground[NoArg, NoResult](nil) })
+	pinned := c.RegisterTask(nothing)
+	c.PinToMainThread(pinned)
+	expectPanic(t, "running a pinned task in the background", func() { c.RunInBackground(pinned) })
 }
 
 func TestTaskRunAllocatesNothing(t *testing.T) {

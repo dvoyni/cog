@@ -133,7 +133,7 @@ A comparable value that turns each frame of an image into texels of the format i
 _Avoid_: Filter, processor, image effect
 
 **Conversion job**:
-A job of canvas's own, on the kernel's workers, converting one frame of an image a preload asked for, beside the frames canvas draws and the other conversion jobs, and keeping its output until the frame's first draw packs it. A preload is done once its image's conversion jobs have ended.
+A job of canvas's own, on the kernel's workers in the background, converting one frame of an image a preload asked for, beside the frames canvas draws and the other conversion jobs, and keeping its output until the frame's first draw packs it. A preload is done once its image's conversion jobs have ended.
 _Avoid_: Worker (the kernel's), background task, bake thread
 
 **Distance field**:

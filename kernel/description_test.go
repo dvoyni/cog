@@ -56,7 +56,7 @@ func spawnDescribedKernel(t *testing.T) (*Kernel, Description) {
 		c.BindSocket[describedSocket](2)
 		c.BindSocketIfDeclared[undeclaredSocket](3)
 		c.WrapSocket(func(value describedSocket) describedSocket { return value })
-		c.RegisterTask(constructDescribed)
+		c.RunInBackground(c.RegisterTask(constructDescribed))
 		c.RegisterTask(func(access *Access) TaskBody[NoArg, NoResult] {
 			access.Use(move)
 			return func(*Kernel, NoArg) NoResult { return NoResult{} }
@@ -95,7 +95,7 @@ func TestDescribeTellsWhatThePluginsRegisteredInOrder(t *testing.T) {
 		},
 		Tasks: []TaskDescription{
 			{Name: "kernel.moveDescribed", Plugin: "first", Reads: []reflect.Type{health}, Writes: []reflect.Type{position}, PinnedToMainThread: true},
-			{Name: "kernel.constructDescribed", Plugin: "second", Reads: []reflect.Type{health}},
+			{Name: "kernel.constructDescribed", Plugin: "second", Reads: []reflect.Type{health}, InBackground: true},
 			{Name: "kernel.spawnDescribedKernel.func3.2", Plugin: "second", Reads: []reflect.Type{health}, Writes: []reflect.Type{position}},
 			{Name: "kernel.spawnDescribedKernel.func3.3", Plugin: "second"},
 		},
@@ -134,7 +134,7 @@ sockets, each with the plugin that declared it:
   kernel.describedSocket (first): any number of bindings, required, bound by first, second, wrapped by second
 tasks, each with the plugin that registered it and its locks, those of the tasks it uses and of its parameters folded in:
   kernel.moveDescribed (first): reads kernel.describedHealth, writes kernel.describedPosition, pinned to the main thread
-  kernel.constructDescribed (second): reads kernel.describedHealth
+  kernel.constructDescribed (second): reads kernel.describedHealth, run in the background
   kernel.spawnDescribedKernel.func3.2 (second): reads kernel.describedHealth, writes kernel.describedPosition
   kernel.spawnDescribedKernel.func3.3 (second): locks nothing
 events, each with its handlers in the order they run, each with the plugin that subscribed it:

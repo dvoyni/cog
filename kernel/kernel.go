@@ -202,6 +202,7 @@ func (k *Kernel) init() error {
 		task.Reads = listLockedResources(locks.reads, k.description.Resources)
 		task.Writes = listLockedResources(locks.writes, k.description.Resources)
 		task.PinnedToMainThread = locks.pinnedToMainThread
+		task.InBackground = locks.inBackground
 	}
 	k.description.Contention = makeContentionDescription(k.taskLocks[1:], k.description.Resources)
 	k.combiner.locks = makeLockState(len(k.resources))

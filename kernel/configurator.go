@@ -158,7 +158,34 @@ func (c *Configurator) PinToMainThread[A, B any](task *Task[A, B]) {
 	if task == nil || task.kernel != c.kernel {
 		panic("kernel: pinning a task that is not this kernel's")
 	}
+	if task.locks.inBackground {
+		panic("kernel: pinning a task run in the background")
+	}
 	task.locks.pinnedToMainThread = true
+}
+
+// RunInBackground makes every job of task wait, once ready, until no other
+// job is ready: a worker takes a job of a background task only when it finds
+// nothing else to run, and the background jobs in the order they became
+// ready. It is for long work beside a game's frames, such as converting
+// assets ahead of their first draw, so a frame's jobs are not queued behind
+// it. A job of it already running is not stopped, so a job that becomes ready
+// meanwhile waits for a worker, as any does, for at most its run. A background
+// job waits for its dependencies like any other, and asks for its locks only
+// once a worker takes it, so while it waits it holds and reserves none, and
+// one at a time waits for them; jobs may depend on it and take its result. It
+// governs scheduled jobs only: a call through Access.Use runs at once.
+// Running a nil task in the background, one registered in another kernel,
+// or one pinned to the main thread, which has no workers to spare, is a
+// composition error, and panics.
+func (c *Configurator) RunInBackground[A, B any](task *Task[A, B]) {
+	if task == nil || task.kernel != c.kernel {
+		panic("kernel: running a task in the background that is not this kernel's")
+	}
+	if task.locks.pinnedToMainThread {
+		panic("kernel: running a task pinned to the main thread in the background")
+	}
+	task.locks.inBackground = true
 }
 
 // Subscribe adds fn to E's handlers and returns its subscription, for

@@ -49,7 +49,7 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 | `Logger`     | A kernel's way to the `LogHandler`, from `Kernel.Logger()`, or `Configurator.Logger()` for a value a plugin makes in `Init`: `LogErr`, `LogWarn`, `LogDebug`, their `Once` forms and `ForgetLogOnce`. |
 | `Signal`     | Reusable completion signal for code outside the kernel; armed by `Kernel.Notify`, read through `C()`. |
 | `Executor`   | One publication's work batch, handed to its handlers: `Schedule`, `ScheduleAfter`, `Join`, `Publish`. |
-| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `Subscribe`, `OrderSubscriptions`. |
+| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
 | `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers its binding, `Socket.GetAll()` its bindings in plugin order, and `Socket.Entries()` the same bindings in the same order as `SocketEntry[T]`s, each with the `Plugin` that bound its `Value`, from `Start` on. One private socket type implements both. |
 | `Access`     | Handed to a task's constructor: `Read[T]`, `Write[T]` and `Use(task)` declare its locks and return what the body uses. |
 | `*Task[A, B]`| Registered code with pointer-free arg `A` and pointer-free result `B`; returned by `RegisterTask`. |
@@ -288,6 +288,22 @@ c.announce = configurator.RegisterTask(func(access *kernel.Access) kernel.TaskBo
   locks like any other, and can feed and be depended on; only where it runs
   changes. The main thread runs them when `main` calls
   `Supervisor.TickMainThread` (see The main thread and pacing).
+- **Background tasks.** `Configurator.RunInBackground(task)` has a worker
+  take the task's ready jobs only when no other job is ready, in the order
+  they became ready, for long work beside a game's frames
+  ([canvas: Preload's conversion jobs take every kernel worker, so frames drawn during a preload fall to 8â€“20 fps](https://github.com/dvoyni/cog/issues/1141)).
+  Workers otherwise take ready jobs first come, first served, so a burst of
+  long jobs queued every job of the frames after it. A background job waits
+  for dependencies like any other, and asks for its locks only once a worker
+  takes it, so it holds and reserves none while it waits: a backlog of them
+  holding their locks would keep a frame's job writing what they read
+  waiting for the whole backlog. It can feed and be depended on. One
+  already running is not stopped, so a job that becomes ready while every
+  worker runs one waits for one to end.
+  Holding a worker back from them was weighed and left out: a kernel of two
+  workers would run its background work at half the pace. A pinned task
+  cannot run in the background, since the main thread has no workers to
+  spare.
 
 ### Pointer-free data
 
@@ -370,7 +386,7 @@ execution, such as a server simulation, where parallelism comes from running
 many kernels.
 
 - A job still waits for its dependencies, and runs in the order it became
-  ready.
+  ready, a background job only once no other is ready.
 - Locks never contend, since nothing runs alongside a job.
 - A task pinned to the main thread still runs there.
 - **No kernel is tied to an OS thread.** Only the main thread is, for pinned
@@ -648,10 +664,18 @@ comments carry the detail; this is the shape.
   first, granting each whose locks are free and letting each that cannot run
   reserve what it writes. It looks at the queues again after unlocking, so no
   queued work is stranded. A job that locks nothing skips it.
-- **Workers park on a token channel.** A worker that finds nothing ready
-  counts itself idle, looks once more, and parks; a job made ready while any
-  worker is idle puts a token in a channel with a slot per worker, so no wake
-  is lost and a busy kernel pays one atomic load per job for it.
+- **Background jobs wait in a queue of their own, before the combiner.** A
+  background job whose dependencies have finished goes to the runner's
+  background queue instead of the lock combiner. A worker that finds the
+  ready queue empty admits the oldest to the combiner, unless one admitted
+  is still waiting for its locks, so a lock held long keeps back one
+  background job, not the lot; once its locks are held it joins the ready
+  queue. A busy kernel pays nothing more per job.
+- **Workers park on a token channel.** A worker that finds nothing ready in
+  either queue counts itself idle, looks once more, and parks; a job made
+  ready while any worker is idle puts a token in a channel with a slot per
+  worker, so no wake is lost and a busy kernel pays one atomic load per job
+  for it.
 - **Draining counts what is outstanding.** One counter covers every job not
   yet finished and every `Publish` still running. A `Publish` counts itself
   before checking whether the kernel is closed, so a drain never sees zero

@@ -68,6 +68,9 @@ type TaskDescription struct {
 	Reads, Writes []reflect.Type
 	// PinnedToMainThread is set for a task whose jobs run on the main thread.
 	PinnedToMainThread bool
+	// InBackground is set for a task run in the background, whose jobs a
+	// worker takes only when no other job is ready.
+	InBackground bool
 }
 
 // EventDescription is one event of a Description.
@@ -144,6 +147,9 @@ func (d Description) String() string {
 		}
 		if task.PinnedToMainThread {
 			locks = append(locks, "pinned to the main thread")
+		}
+		if task.InBackground {
+			locks = append(locks, "run in the background")
 		}
 		fmt.Fprintf(&text, "  %s (%s): %s\n", task.Name, task.Plugin, strings.Join(locks, ", "))
 	}

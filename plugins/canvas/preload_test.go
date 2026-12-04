@@ -2,6 +2,7 @@ package canvas_test
 
 import (
 	"errors"
+	"image"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -128,6 +129,56 @@ func TestPreloadedImagesConvertInParallelOnTheKernelsWorkers(t *testing.T) {
 	if !<-bothBegan {
 		t.Errorf("the two images' conversions did not run at once within %v", rendertest.Timeout)
 	}
+}
+
+func TestFramesDrawnWhilePreloadedImagesConvertKeepTheirPace(t *testing.T) {
+	// Forty images are preloaded, each converted by a trimmer taking 10 ms,
+	// 200 ms on the harness's two workers. Their conversion jobs run in the
+	// background, so each frame drawn meanwhile waits at most for the
+	// conversions running, and frames go on being drawn until they are
+	// done; queued ahead of the frames' jobs, they would hold the frame
+	// after the one scheduling them until every one had run.
+	const imageCount, wantFrameCount = 40, 5
+	files := fstest.MapFS{}
+	addArtFiles(t, files)
+	images := make([]canvas.Image, imageCount)
+	for i := range images {
+		// Each trimmer counts into its own counter, so each is an image of
+		// its own.
+		converter := slowTrimmer{trimmer{convertedCount: &atomic.Int32{}}}
+		images[i] = canvas.ImageFromFile(artPath, canvas.ImageOptions{Convert: converter})
+	}
+	preloaded := &atomic.Bool{}
+	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
+		if frameIndex == 0 {
+			for _, image := range images {
+				assets.Preload(image)
+			}
+		}
+		done := true
+		for _, image := range images {
+			done = done && assets.Preloaded(image)
+		}
+		preloaded.Store(done)
+	}}
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: files}, tool)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	stepUntilPreloaded(t, h, preloaded)
+	if frameCount := len(h.Frames()); frameCount < wantFrameCount {
+		t.Errorf("%d frames were drawn while %d images converted, want at least %d", frameCount, imageCount, wantFrameCount)
+	}
+}
+
+// slowTrimmer is a trimmer whose conversion takes 10 ms more.
+type slowTrimmer struct {
+	trimmer
+}
+
+func (c slowTrimmer) Convert(frame *image.NRGBA, space canvas.ColorSpace) ([]byte, image.Rectangle) {
+	time.Sleep(10 * time.Millisecond)
+	return c.trimmer.Convert(frame, space)
 }
 
 func TestAFrameDrawnFirstWhileItsConversionRunsIsConvertedInThatDraw(t *testing.T) {

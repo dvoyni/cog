@@ -108,7 +108,9 @@ func scheduleConversions(ex *kernel.Executor, in kernel.JobHandle, event convers
 
 // convertQueuedFrame converts a frame of a converted image Assets.Preload
 // queued, as the file table's convertQueuedFrame does, holding canvas's
-// draw state for read alone, so it runs beside the frames canvas draws.
+// draw state for read alone, so it runs beside the frames canvas draws. Its
+// task runs in the background, so a worker takes it only when no job of a
+// frame is ready.
 func convertQueuedFrame(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState]) kernel.NoResult {
 	state.Get().fileTable.convertQueuedFrame()
 	return kernel.NoResult{}

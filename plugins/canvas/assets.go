@@ -44,13 +44,15 @@ func (Assets) Declare(access *kernel.Access) Assets {
 // caller's job, and each frame of its sheet converted in a job of canvas's
 // own, scheduled once canvas next draws, on the kernel's workers, beside
 // the frames it draws and the other frames preloaded, so its first draw
-// only packs it; Preloaded answers when they are done. A frame drawn first
-// while its conversion is still queued or running is converted in that
-// draw, from the file preloaded, as one not preloaded is. An image
-// preloaded and not yet drawn, or, for a converted image, preloaded since
-// its path was last unloaded, is not loaded again, nor is the zero Image,
-// the white texel, nor an image of a render texture, ImageFromTexture's,
-// which loads nothing.
+// only packs it; Preloaded answers when they are done. Those jobs run in
+// the background: a worker takes one only when no other job is ready, so
+// the frames drawn meanwhile wait at most for a conversion running. A
+// frame drawn first while its conversion is still queued or running is
+// converted in that draw, from the file preloaded, as one not preloaded
+// is. An image preloaded and not yet drawn, or, for a converted image,
+// preloaded since its path was last unloaded, is not loaded again, nor is
+// the zero Image, the white texel, nor an image of a render texture,
+// ImageFromTexture's, which loads nothing.
 func (a Assets) Preload(image Image) {
 	if image == (Image{}) {
 		return

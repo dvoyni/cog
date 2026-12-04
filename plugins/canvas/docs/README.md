@@ -609,11 +609,13 @@ func drawInBox(list canvas.CommandList, assets canvas.Assets, image canvas.Image
 nothing. A converted image's file is decoded in `Preload`'s job, and each of
 its frames converted in a job of canvas's own, scheduled as canvas next
 draws, on the kernel's workers, several at once, beside the frames canvas
-draws, so the frame drawing it first only packs it. `Preloaded` answers
-false until they are converted, and true for any other image; a frame drawn
-before its conversion ends is converted in that draw, as one not preloaded
-is. An unloaded path's regions are freed as canvas next draws, and a later
-draw loads it again.
+draws, so the frame drawing it first only packs it. They run in the
+background: a worker takes one only when no other job is ready, so a
+loading screen's frames keep their pace, waiting at most for a conversion
+already running. `Preloaded` answers false until they are converted, and
+true for any other image; a frame drawn before its conversion ends is
+converted in that draw, as one not preloaded is. An unloaded path's regions
+are freed as canvas next draws, and a later draw loads it again.
 
 ### An atlas of your own
 

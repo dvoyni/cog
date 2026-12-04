@@ -3,6 +3,7 @@ package kernel
 import (
 	"errors"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -328,7 +329,7 @@ func TestAPinnedJobScheduledInSpawnRunsOnTheMainThreadOnceItReturns(t *testing.T
 	t.Cleanup(s.Quit)
 	var order recording
 	var ranBeforeDestroy bool
-	spawnHooked(t, s, pinningPlugin(&order, &ranBeforeDestroy, nil))
+	spawnHooked(t, s, runtime.GOMAXPROCS(0), pinningPlugin(&order, &ranBeforeDestroy, nil))
 	if !order.is() {
 		t.Fatalf("ran %v before the main thread ticked, want nothing", &order)
 	}

@@ -466,6 +466,24 @@ and be depended on. Only where it runs changes: on the main thread, when
 `main` calls `TickMainThread`. A call through `Use` runs on its caller's
 goroutine, pinned or not.
 
+### Running in the background
+
+Long work beside a game's frames, such as converting assets ahead of their
+first draw, goes in a task run in the background, so the frames' jobs are
+not queued behind it:
+
+```go
+p.convert = c.RegisterTask1(convert)
+c.RunInBackground(p.convert)
+```
+
+A worker takes a background job only when no other job is ready, and the
+background jobs in the order they became ready. A background job already
+running is not stopped, so a job that becomes ready meanwhile may wait for
+it to end. It waits for dependencies like any other, and asks for its locks
+only once a worker takes it, so it holds none while it waits. It can feed
+and be depended on. A pinned task cannot run in the background.
+
 ## Events and handlers
 
 An event is any pointer-free type. A handler is subscribed in `Init`:

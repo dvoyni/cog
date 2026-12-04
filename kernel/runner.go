@@ -25,6 +25,15 @@ type runner struct {
 	// waiting for a worker. Pinned jobs go to the Supervisor instead.
 	ready container.Queue[uint32]
 
+	// background is every job of a task run in the background whose
+	// dependencies have finished, not yet admitted to the lock combiner, so
+	// it holds and reserves no lock. A worker that finds ready empty admits
+	// the oldest, unless one admitted is still waiting for its locks, which
+	// admittedBackgroundCount counts, 0 or 1: a lock held long keeps back one
+	// background job, not the lot. One whose locks are held goes to ready.
+	background              container.Queue[uint32]
+	admittedBackgroundCount atomic.Int32
+
 	// workers is every goroutine running jobs. A worker that finds ready
 	// empty counts itself in idle and parks on wake, which has a slot per
 	// worker: a job made ready while one is idle puts a token in it, so a
@@ -97,9 +106,12 @@ func (r *runner) settle() {
 }
 
 // makeReady hands on the job in slot, a job of task whose locks are held: to
-// the main thread if task is pinned there, otherwise to a worker.
+// the main thread if task is pinned there, otherwise to a worker. A job of a
+// task run in the background lets the next be admitted, and wakes a second
+// idle worker to admit it.
 func (r *runner) makeReady(slot, task uint32) {
-	if r.kernel.taskLocks[task].pinnedToMainThread {
+	locks := r.kernel.taskLocks[task]
+	if locks.pinnedToMainThread {
 		if r.holdingPinnedJobs.Load() && r.heldPinnedJobs.Push(slot) {
 			select {
 			case r.heldWake <- struct{}{}:
@@ -111,12 +123,46 @@ func (r *runner) makeReady(slot, task uint32) {
 		return
 	}
 	r.ready.Push(slot)
+	r.wakeIdle()
+	if locks.inBackground {
+		r.admittedBackgroundCount.Store(0)
+		if r.background.Len() > 0 {
+			r.wakeIdle()
+		}
+	}
+}
+
+// holdInBackground keeps the job in slot, of a task run in the background
+// whose dependencies have finished, until a worker admits it.
+func (r *runner) holdInBackground(slot uint32) {
+	r.background.Push(slot)
+	r.wakeIdle()
+}
+
+// wakeIdle wakes a worker if one is idle.
+func (r *runner) wakeIdle() {
 	if r.idle.Load() > 0 {
 		select {
 		case r.wake <- struct{}{}:
 		default: // every worker already has a token
 		}
 	}
+}
+
+// admitBackground admits the oldest background job to the lock combiner,
+// unless none waits or one admitted still waits for its locks, and answers
+// whether it did.
+func (r *runner) admitBackground() bool {
+	if !r.admittedBackgroundCount.CompareAndSwap(0, 1) {
+		return false
+	}
+	slot, ok := r.background.Pop()
+	if !ok {
+		r.admittedBackgroundCount.Store(0)
+		return false
+	}
+	r.kernel.combiner.admit(slot, r.kernel.graph.task(slot))
+	return true
 }
 
 // runPinned runs pinned job on the calling goroutine, the main thread, and
@@ -161,18 +207,22 @@ func (r *runner) awaitDrained() {
 	}
 }
 
-// work is one worker: it runs ready jobs until stop is closed, parking on
-// wake while there is none.
+// work is one worker: it runs ready jobs until stop is closed, a background
+// job only when no other is ready, parking on wake while there is none.
 func (r *runner) work() {
 	for {
 		if slot, ok := r.ready.Pop(); ok {
 			r.run(slot)
 			continue
 		}
-		// Counted idle before looking again, so a job pushed in between is
-		// either seen here or wakes this worker.
+		if r.admitBackground() {
+			continue
+		}
+		// Counted idle before looking again, so a job pushed in between, or
+		// a background job made admissible, is either seen here or wakes
+		// this worker.
 		r.idle.Add(1)
-		if r.ready.Len() == 0 {
+		if r.ready.Len() == 0 && (r.admittedBackgroundCount.Load() != 0 || r.background.Len() == 0) {
 			select {
 			case <-r.wake:
 			case <-r.stop:

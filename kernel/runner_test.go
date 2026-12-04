@@ -22,10 +22,10 @@ func (c *countedRuns) runJob(kernel *Kernel, slot uint32) {
 	kernel.completeJob(slot, NoResult{})
 }
 
-// newTestRunner answers a partial kernel whose one task is runs, with its
-// runner started on workerCount workers.
-func newTestRunner(runs *countedRuns, workerCount int) *Kernel {
-	k := newPartialKernel([]runnable{runs}, []*taskLocks{{}}, 0)
+// newTestRunner answers a partial kernel whose one task is runs, locking
+// what locks says, with its runner started on workerCount workers.
+func newTestRunner(runs *countedRuns, locks *taskLocks, workerCount int) *Kernel {
+	k := newPartialKernel([]runnable{runs}, []*taskLocks{locks}, 0)
 	k.runner.start(workerCount)
 	return k
 }
@@ -62,7 +62,7 @@ func returned(c chan struct{}, within time.Duration) bool {
 }
 
 func TestDrainWaitsForAnOutstandingPublication(t *testing.T) {
-	k := newTestRunner(&countedRuns{}, 1)
+	k := newTestRunner(&countedRuns{}, &taskLocks{}, 1)
 	// A job finishing before the drain leaves no early wake behind for it.
 	makeJobs(k, 1)
 	for deadline := time.Now().Add(time.Second); k.runner.outstanding.Load() != 0; {
@@ -93,7 +93,7 @@ func TestDrainWaitsForAnOutstandingPublication(t *testing.T) {
 
 func TestDrainWaitsForQueuedJobs(t *testing.T) {
 	runs := &countedRuns{gate: make(chan struct{})}
-	k := newTestRunner(runs, 2)
+	k := newTestRunner(runs, &taskLocks{}, 2)
 	slots := makeJobs(k, 100)
 	drained := drainAsync(k)
 	if returned(drained, 20*time.Millisecond) {
@@ -110,13 +110,24 @@ func TestDrainWaitsForQueuedJobs(t *testing.T) {
 	}
 }
 
-// Jobs are made ready in bursts from many goroutines, with pauses long enough
-// for the workers to park between them: every job runs exactly once, and none
-// is left in the queue with every worker parked.
 func TestEveryReadyJobRunsWhileWorkersPark(t *testing.T) {
+	checkEveryJobRunsWhileWorkersPark(t, &taskLocks{})
+}
+
+// A background job is admitted by a worker finding nothing ready, one at a
+// time, so none is left waiting for admission with every worker parked.
+func TestEveryBackgroundJobRunsWhileWorkersPark(t *testing.T) {
+	checkEveryJobRunsWhileWorkersPark(t, &taskLocks{inBackground: true})
+}
+
+// checkEveryJobRunsWhileWorkersPark makes jobs of a task locking what locks
+// says ready in bursts from many goroutines, with pauses long enough for the
+// workers to park between them: every job runs exactly once, and none is
+// left in a queue with every worker parked.
+func checkEveryJobRunsWhileWorkersPark(t *testing.T, locks *taskLocks) {
 	const makers, bursts, perBurst = 8, 40, 10
 	runs := &countedRuns{}
-	k := newTestRunner(runs, 4)
+	k := newTestRunner(runs, locks, 4)
 	var making sync.WaitGroup
 	var made sync.Mutex
 	var slots []uint32
@@ -161,7 +172,7 @@ func TestEveryReadyJobRunsWhileWorkersPark(t *testing.T) {
 // running once drain has returned.
 func TestNoPublicationRunsPastDrain(t *testing.T) {
 	for range 200 {
-		k := newTestRunner(&countedRuns{}, 1)
+		k := newTestRunner(&countedRuns{}, &taskLocks{}, 1)
 		var drainReturned, late atomic.Bool
 		var publishing sync.WaitGroup
 		for range 8 {

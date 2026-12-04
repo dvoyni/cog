@@ -114,6 +114,9 @@ type taskLocks struct {
 	// in writes. They include the locks of every task this one uses.
 	reads, writes      []uint64
 	pinnedToMainThread bool
+	// inBackground is set for a task whose ready jobs a worker takes only
+	// when no other job is ready.
+	inBackground bool
 }
 
 // locksNothing reports whether the task holds no lock, so its jobs need no
