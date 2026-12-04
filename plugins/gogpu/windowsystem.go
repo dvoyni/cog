@@ -26,7 +26,8 @@ type windowSystem struct {
 // Pump, at its sizes, and from later Pumps each resize, a scale change
 // included, and on Windows a minimize, as a resize to 0x0, and its restore.
 // The user's close of the window is reported, and keeps it open.
-// Its gains and losses of the focus are reported from the next Pump too, and,
+// The monitor it is on is read as it opens and again each time gogpu reports
+// it changed, for MonitorMetrics to answer. Its gains and losses of the focus are reported from the next Pump too, and,
 // with its keys, text, pointer and scroll, from the input source's next
 // AppendChanges. It answers an error before gfx's adapter request, which starts
 // the HostLoop.
@@ -57,10 +58,12 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 	opened.SetOnTextInput(func(text string) { inputSource(w).reportText(window, text) })
 	opened.SetOnPointer(func(event gpucontext.PointerEvent) { inputSource(w).reportPointer(window, event) })
 	opened.SetOnScroll(func(event gpucontext.ScrollEvent) { inputSource(w).reportScroll(window, event) })
+	opened.SetOnMonitorChange(func() { w.readMonitor(window, opened) })
 	if !entry.Hidden {
 		opened.Show()
 	}
 	w.plugin.windows[window] = opened
+	w.readMonitor(window, opened)
 	w.reportSizes(platform.WindowChangeOpened, window, opened)
 	return nil
 }
@@ -127,22 +130,17 @@ func (w windowSystem) EffectiveCursorMode(window platform.Window) platform.Curso
 	return platform.CursorMode(slices.Index(cursorModes[:], opened.CursorMode()))
 }
 
-// MonitorMetrics answers the monitor window is on as gogpu finds it at each
-// call: its size from the fork's Window.MonitorSize, and the window's own
-// scale, gogpu telling no monitor's. gogpu finds the monitor holding most of
-// the window on Windows, the main screen on macOS, and the default screen on
-// X11, which spans every monitor of a multi-head desktop. It answers false on
-// Wayland, where gogpu cannot tell, and for a window not open.
+// MonitorMetrics answers the monitor window is on, its size and its own
+// scale, as gogpu last told them: read as the window opened and again each
+// time gogpu reported a change, not at each call. gogpu finds the monitor
+// holding most of the window on Windows and macOS, and on X11 with RandR 1.5,
+// without which X11 answers the default screen, which spans every monitor of
+// a multi-head desktop; X11's scale is the process-wide one. On Wayland it is
+// the output the window entered last, unknown until the compositor tells. It
+// answers false while gogpu cannot tell, and for a window not open.
 func (w windowSystem) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
-	opened, ok := w.plugin.windows[window]
-	if !ok {
-		return platform.MonitorMetrics{}, false
-	}
-	width, height, known := opened.MonitorSize()
-	if !known {
-		return platform.MonitorMetrics{}, false
-	}
-	return platform.MonitorMetrics{Size: platform.Size{Width: width, Height: height}, Scale: float32(opened.ScaleFactor())}, true
+	metrics, ok := w.plugin.monitors[window]
+	return metrics, ok
 }
 
 // SetCursorPosition moves the cursor to position in window through gogpu,
@@ -166,6 +164,7 @@ func (w windowSystem) Close(window platform.Window) error {
 		return nil
 	}
 	delete(w.plugin.windows, window)
+	delete(w.plugin.monitors, window)
 	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.WindowChange) bool { return change.Window == window })
 	closed.Destroy()
 	return nil
@@ -211,6 +210,21 @@ func (w windowSystem) reportSizes(kind platform.WindowChangeKind, window platfor
 	})
 }
 
+// readMonitor keeps what the monitor opened is on measures, as gogpu answers
+// it, for MonitorMetrics to answer for window, and forgets it while gogpu
+// cannot tell.
+func (w windowSystem) readMonitor(window platform.Window, opened *host.Window) {
+	if _, open := w.plugin.windows[window]; !open {
+		return
+	}
+	width, height, scale, ok := opened.MonitorMetrics()
+	if !ok {
+		delete(w.plugin.monitors, window)
+		return
+	}
+	w.plugin.monitors[window] = platform.MonitorMetrics{Size: platform.Size{Width: width, Height: height}, Scale: float32(scale)}
+}
+
 // reportClosed reports from the next Pump the window gogpu closed by itself,
 // which closed names. A window Close destroyed is forgotten first, and so
 // not reported.
@@ -218,6 +232,7 @@ func (w windowSystem) reportClosed(closed host.WindowID) {
 	for window, opened := range w.plugin.windows {
 		if opened.ID() == closed {
 			delete(w.plugin.windows, window)
+			delete(w.plugin.monitors, window)
 			w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeClosed, Window: window})
 			return
 		}

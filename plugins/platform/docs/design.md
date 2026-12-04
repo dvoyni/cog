@@ -181,15 +181,19 @@ window and fullscreen by the display: fullscreen on Full HD or smaller.
   publishes `MonitorMetricsEvent` for each monitor first known or changed,
   after the run's other events and in the order the windows opened, so the
   first follows `WindowOpenedEvent` in the run that opens the window. An
-  implementation keeps nothing to tell a change.
+  implementation needs to keep nothing to tell a change, though its answer
+  should be cheap, since it is asked at every pump.
 - **Unknown is no guess:** nothing is published, and a game keeps its own
   default, a window for one that goes fullscreen on small displays.
-- **gogpu** answers the size its fork finds through `Window.MonitorSize`, and
-  the window's own scale: the monitor holding most of the window on Windows,
-  the main screen on macOS, the default screen on X11, which spans every
-  monitor of a multi-head desktop, and none on Wayland. Each platform made
-  right, with the monitor's own scale and a change callback, is
-  [gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132).
+- **gogpu** answers the size and the monitor's own scale its fork's
+  `Window.MonitorMetrics` finds, kept from the window's open and from each
+  call of the fork's `Window.SetOnMonitorChange`, so the pump's question
+  reads no system: the monitor holding most of the window on Windows, macOS
+  and X11 with RandR 1.5, and the output the window entered last on Wayland,
+  unknown until the compositor tells
+  ([gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132)).
+  X11 without RandR 1.5 answers the default screen, which spans every monitor
+  of a multi-head desktop, and X11's scale is the process-wide one.
 - **headless** puts every window on the monitor its `WindowsOptions` names,
   Full HD at scale 1 by default, and a test moves one with
   `SetMonitorMetrics`.

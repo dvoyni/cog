@@ -64,10 +64,10 @@ other device call or command answering an error naming it, and
   applies a window's new title, size, fullscreen and visibility. Its cursor
   calls set a window's cursor shape, visibility and mode, answer the mode in
   force, and move the cursor, answering why not where the system refuses.
-  Its `MonitorMetrics` answers the size of the monitor a window is on as the
-  fork finds it, with the window's own scale: on Windows the monitor holding
-  most of the window, on macOS the main screen, on X11 the default screen,
-  every monitor together on a desktop of several, and on Wayland none.
+  Its `MonitorMetrics` answers the size and own scale of the monitor a
+  window is on as the fork last told them: the monitor holding most of the
+  window on Windows, macOS and X11 with RandR 1.5, the default screen on X11
+  without it, and on Wayland the output the window entered last.
   `input.KeyboardMouseSocket`, with its input source, which reports the
   focus, keys, text, pointer and scroll of each window, the focus changes a
   second time beside `Pump`'s, in order with the keys.

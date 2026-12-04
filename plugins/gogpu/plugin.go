@@ -35,6 +35,10 @@ type Plugin struct {
 	// windows maps each window the window system opened to gogpu's; the
 	// instance makes it with the loop, and the device reads it.
 	windows map[platform.Window]*host.Window
+	// monitors holds what the monitor each open window is on measures, as
+	// gogpu last answered it, for each window whose monitor gogpu can tell;
+	// the instance makes it with windows.
+	monitors map[platform.Window]platform.MonitorMetrics
 	// changes is what the window system's next Pump reports, in the order it
 	// happened.
 	changes []platform.WindowChange

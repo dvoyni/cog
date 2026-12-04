@@ -641,28 +641,30 @@ func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	}
 }
 
-func TestAWindowsMonitorIsGogpusAtTheWindowsScale(t *testing.T) {
+// TestAShownWindowsMonitorBecomesKnown checks the monitor a shown window is
+// on, which Wayland tells once the window entered an output, after its first
+// present. On a desktop of one monitor its scale is the window's.
+func TestAShownWindowsMonitorBecomesKnown(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
-	var window platform.Window
-	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	window := h.openShownWindow()
+	var metrics platform.MonitorMetrics
+	known := false
+	deadline := time.Now().Add(2 * time.Second)
+	for !known && time.Now().Before(deadline) {
+		h.pump(func(manager *platform.WindowManager) { metrics, known = manager.MonitorMetrics(window) })
+		h.draw(nil)
+	}
+	if !known {
+		t.Fatal("the monitor is unknown 2s after the window was shown")
+	}
 	h.pump(func(manager *platform.WindowManager) {
-		metrics, known := manager.MonitorMetrics(window)
-		if runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != "" {
-			if known {
-				t.Errorf("on Wayland the monitor is %v, want unknown", metrics)
-			}
-			return
-		}
-		if !known {
-			t.Fatal("the monitor is unknown")
-		}
 		framebuffer := manager.FramebufferSize(window)
 		if metrics.Size.Width < framebuffer.Width || metrics.Size.Height < framebuffer.Height {
 			t.Errorf("the monitor is %v, smaller than the window's framebuffer, %v", metrics.Size, framebuffer)
 		}
 		if scale := manager.Scale(window); metrics.Scale != scale {
-			t.Errorf("the monitor's scale is %v, want the window's, %v", metrics.Scale, scale)
+			t.Errorf("the monitor's scale is %v, want the window's on a desktop of one monitor, %v", metrics.Scale, scale)
 		}
 	})
 }

@@ -37,7 +37,7 @@ type ResizeEvent struct {
 // system tells it at once, after its WindowOpenedEvent, and again whenever it
 // changes: the window moved to another monitor, or the monitor's size or
 // scale changed. Nothing is published while the window system cannot tell;
-// WindowManager.MonitorMetrics says where gogpu cannot.
+// WindowManager.MonitorMetrics says when gogpu cannot.
 type MonitorMetricsEvent struct {
 	Window  Window
 	Metrics MonitorMetrics

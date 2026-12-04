@@ -184,15 +184,16 @@ what `HostLoop` or the OS requires:
   `SetCursorPosition` answers gogpu's error where the system refuses, as
   Wayland does unless the cursor is locked
   ([gogpu plugin: the cursor: shape, mode, position and the mode in force](https://github.com/dvoyni/cog/issues/756)).
-- **`MonitorMetrics`** answers, at each call, the size the fork's
-  `Window.MonitorSize` finds and the window's `ScaleFactor`, the fork telling
-  no monitor's scale. The fork finds the monitor holding most of the window
-  on Windows, the main screen on macOS, and the default screen on X11, which
-  spans every monitor of a multi-head desktop, and answers false on Wayland,
-  where it tracks no output. platform asks it after every `Pump` and
-  publishes what changed, so the plugin keeps nothing
-  ([platform and gogpu: the size of the monitor a window is on](https://github.com/dvoyni/cog/issues/1122);
-  each platform made right is
+- **`MonitorMetrics`** answers the size and the monitor's own scale the
+  fork's `Window.MonitorMetrics` found, read as the window opens and again
+  each time the fork's `Window.SetOnMonitorChange` calls, and kept per
+  window, so platform's question after every `Pump` reads a map and no
+  system, and allocates nothing. The fork finds the monitor holding most of
+  the window on Windows, macOS and X11 with RandR 1.5, and the output the
+  window entered last on Wayland, unknown until the compositor tells; X11
+  without RandR 1.5 answers the default screen, which spans every monitor of
+  a multi-head desktop, and its scale is the process-wide one
+  ([platform and gogpu: the size of the monitor a window is on](https://github.com/dvoyni/cog/issues/1122),
   [gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132)).
 - **`Close`** destroys the window at once through the fork's public
   `Window.Destroy`.
