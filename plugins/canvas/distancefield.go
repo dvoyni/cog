@@ -81,140 +81,116 @@ var srgbWhiteOfAlpha = func() (whites [256]uint8) {
 // centre of each texel of a grid width by height, coverage holding each
 // texel's fraction inside the art row by row, to the art's edge, where the
 // coverage crosses ½: positive outside the art and negative inside it, its
-// magnitude no more than distanceLimit, which a texel farther from the edge, or of
-// a grid holding no edge, answers. It is canvas's one distance transform,
-// after Gustavson and Strand's anti-aliased Euclidean distance transform: a
-// texel wholly outside measures to the part of the edge the nearest texel
-// covered at all holds, which that texel's coverage places across its
-// coverage's gradient; a texel wholly inside does the same towards the
-// texels not wholly covered; and a texel the edge crosses measures to it
-// along its coverage's gradient.
+// magnitude no more than distanceLimit, which a texel farther from the edge,
+// or of a grid holding no edge, answers. It is canvas's one distance
+// transform, after Gustavson and Strand's anti-aliased Euclidean distance
+// transform: a texel the edge crosses measures to it along its coverage's
+// gradient, and every other texel to the nearest part of the edge a texel
+// of the other side or crossed by the edge holds, its seed, which
+// propagateSeeds finds.
 func measureEdgeDistances(coverage []float32, width, height int, distanceLimit float32) []float32 {
-	// The gradient of the coverage, by Sobel's kernel, points into the art.
-	gradients := make([]m.Vec2, len(coverage))
+	sides := make([]texelSide, len(coverage))
+	edges := make([]texelEdge, len(coverage))
+	distances := make([]float32, len(coverage))
 	for index, covered := range coverage {
-		if covered <= 0 || covered >= 1 {
-			continue
-		}
 		x := index % width
 		y := index / width
+		edges[index].start = m.Vec2{X: float32(x), Y: float32(y)}
+		switch {
+		case covered <= 0:
+			sides[index] = sideOutside
+			continue
+		case covered >= 1:
+			sides[index] = sideInside
+			continue
+		}
+		sides[index] = sideCrossed
+		// The gradient of the coverage, by Sobel's kernel, points into the
+		// art.
 		coverageAt := func(offsetX, offsetY int) float32 {
 			neighbourX := min(max(x+offsetX, 0), width-1)
 			neighbourY := min(max(y+offsetY, 0), height-1)
 			return coverage[neighbourY*width+neighbourX]
 		}
-		gradients[index] = m.Vec2{
+		gradient := m.Vec2{
 			X: coverageAt(1, -1) + 2*coverageAt(1, 0) + coverageAt(1, 1) - coverageAt(-1, -1) - 2*coverageAt(-1, 0) - coverageAt(-1, 1),
 			Y: coverageAt(-1, 1) + 2*coverageAt(0, 1) + coverageAt(1, 1) - coverageAt(-1, -1) - 2*coverageAt(0, -1) - coverageAt(1, -1),
 		}
+		distances[index] = findEdgeOffset(gradient, covered)
+		edges[index].placeCrossing(gradient, distances[index])
 	}
-	outsideDistances := measureOutsideDistances(coverage, gradients, width, height, false, distanceLimit)
-	insideDistances := measureOutsideDistances(coverage, gradients, width, height, true, distanceLimit)
-	distances := make([]float32, len(coverage))
-	for index, covered := range coverage {
-		switch {
-		case covered <= 0:
-			distances[index] = outsideDistances[index]
-		case covered >= 1:
-			distances[index] = -insideDistances[index]
-		default:
-			distances[index] = findEdgeOffset(gradients[index], covered)
+	squares := propagateSeeds(sides, edges, coverage, width, height, distanceLimit)
+	for index, side := range sides {
+		switch side {
+		case sideOutside:
+			distances[index] = float32(math.Sqrt(float64(squares[index])))
+		case sideInside:
+			distances[index] = -float32(math.Sqrt(float64(squares[index])))
 		}
 	}
 	return distances
 }
 
-// measureOutsideDistances answers, for each texel of a grid width by height
-// wholly outside a region, the distance from its centre to the region's
-// edge, no more than distanceLimit, and zero for the others: the region is the art
-// that coverage and its gradients describe, or, where inside is set, what
-// lies outside it. The distance is the least, over the texels the region
-// covers at all, its seeds, of the distance to the part of its edge a seed
-// holds. Each seed starts as its own, and sweeps down and up the grid,
-// each texel taking a neighbour's seed where its edge lies nearer and
-// within distanceLimit, until none does, as dead reckoning propagates it, measuring
-// to the seed's edge rather than its centre, since a seed whose centre is
-// nearer may hold its edge farther.
-func measureOutsideDistances(coverage []float32, gradients []m.Vec2, width, height int, inside bool, distanceLimit float32) []float32 {
-	seeds := make([]int32, len(coverage))
-	distances := make([]float32, len(coverage))
-	for index, covered := range coverage {
-		if inside {
-			covered = 1 - covered
-		}
-		seeds[index] = int32(index)
-		if covered <= 0 {
-			seeds[index] = -1
-			distances[index] = distanceLimit
-		}
-	}
-	// A sweep down the grid takes seeds from the neighbours each texel
-	// follows, and one up from those opposite.
-	neighbourOffsets := [4][2]int{{-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
-	for changed := true; changed; {
-		changed = false
-		for _, direction := range [2]int{1, -1} {
-			for step := range seeds {
-				index := step
-				if direction < 0 {
-					index = len(seeds) - 1 - step
-				}
-				if seeds[index] == int32(index) {
-					continue
-				}
-				x := index % width
-				y := index / width
-				for _, offset := range neighbourOffsets {
-					neighbourX := x + direction*offset[0]
-					neighbourY := y + direction*offset[1]
-					if neighbourX < 0 || neighbourX >= width || neighbourY < 0 || neighbourY >= height {
-						continue
-					}
-					seed := seeds[neighbourY*width+neighbourX]
-					if seed < 0 || seed == seeds[index] {
-						continue
-					}
-					covered := coverage[seed]
-					gradient := gradients[seed]
-					if inside {
-						covered = 1 - covered
-						gradient = gradient.Negate()
-					}
-					seedOffset := m.Vec2{X: float32(x - int(seed)%width), Y: float32(y - int(seed)/width)}
-					if distance := measureToTexelEdge(seedOffset, covered, gradient); distance < distances[index] {
-						seeds[index] = seed
-						distances[index] = distance
-						changed = true
-					}
-				}
-			}
-		}
-	}
-	return distances
+// texelSide is which side of the art's edge a texel lies on.
+type texelSide uint8
+
+const (
+	// sideOutside is a texel the art covers none of.
+	sideOutside texelSide = iota
+	// sideInside is a texel the art wholly covers.
+	sideInside
+	// sideCrossed is a texel the art's edge crosses, which lies on both
+	// sides, a seed of each.
+	sideCrossed
+)
+
+// edgeShape is the shape of the part of the art's edge a texel holds.
+type edgeShape uint8
+
+const (
+	// edgeSquare is a wholly covered or uncovered texel's square.
+	edgeSquare edgeShape = iota
+	// edgeSegment is the straight edge crossing a texel.
+	edgeSegment
+	// edgeFlat is the edge of a texel whose coverage has no gradient.
+	edgeFlat
+)
+
+// texelEdge is the part of the art's edge a texel holds as a seed of the
+// side it is not on, in the grid's coordinates, each texel's centre at its
+// column and row, by its shape: a wholly covered or uncovered texel's square,
+// about its centre, start; the straight edge crossing a texel, its normal
+// along its coverage's gradient and placed by its coverage as findEdgeOffset
+// places it, clipped to the texel, the segment from start to start plus
+// along; or, where the coverage has no gradient, an edge placed along the
+// direction to each point measured, as Gustavson and Strand place it, about
+// the texel's centre, start.
+type texelEdge struct {
+	start m.Vec2
+	along m.Vec2
+	// alongInverseSquare is one over along's length squared, or zero for a
+	// segment of no length.
+	alongInverseSquare float32
+	shape              edgeShape
 }
 
-// measureToTexelEdge answers the distance from a point, offset from a
-// texel's centre, outside the region that covers covered of the texel, to
-// the part of the region's edge within the texel: a wholly covered texel's
-// square, or the straight edge crossing it, its normal along gradient,
-// which points into the region, placed by its coverage as findEdgeOffset
-// places it, clipped to the texel. An edge of no gradient is placed along
-// the direction to the point instead, as Gustavson and Strand place it.
-func measureToTexelEdge(offset m.Vec2, covered float32, gradient m.Vec2) float32 {
-	if covered >= 1 {
-		outside := offset.Abs().SubS(0.5)
-		return m.Vec2{X: max(outside.X, 0), Y: max(outside.Y, 0)}.Length()
-	}
+// placeCrossing places the straight edge crossing e's texel, about its
+// centre, start: its normal along gradient, which points into the art, and
+// edgeOffset from the centre, as findEdgeOffset answers it, clipped to the
+// texel, or, of no gradient, flat.
+func (e *texelEdge) placeCrossing(gradient m.Vec2, edgeOffset float32) {
 	if gradient == (m.Vec2{}) {
-		return offset.Length() + findEdgeOffset(offset, covered)
+		e.shape = edgeFlat
+		return
 	}
-	// normal points out of the region, and tangent along its edge, which
+	e.shape = edgeSegment
+	// normal points out of the art, and tangent along its edge, which
 	// passes through edgeNearestCentre; the edge spans from tangentStart to
 	// tangentEnd along the tangent within the texel, between where it
 	// crosses each axis's two sides.
 	normal := gradient.Normalize().Negate()
 	tangent := m.Vec2{X: -normal.Y, Y: normal.X}
-	edgeNearestCentre := normal.MulS(-findEdgeOffset(gradient, covered))
+	edgeNearestCentre := normal.MulS(-edgeOffset)
 	tangentStart := float32(math.Inf(-1))
 	tangentEnd := float32(math.Inf(1))
 	for _, axisComponents := range [2][2]float32{{tangent.X, edgeNearestCentre.X}, {tangent.Y, edgeNearestCentre.Y}} {
@@ -226,13 +202,169 @@ func measureToTexelEdge(offset m.Vec2, covered float32, gradient m.Vec2) float32
 		tangentStart = max(tangentStart, min(lowSideCrossing, highSideCrossing))
 		tangentEnd = min(tangentEnd, max(lowSideCrossing, highSideCrossing))
 	}
-	tangentPosition := offset.Dot(tangent)
-	if tangentStart <= tangentEnd {
-		tangentPosition = min(max(tangentPosition, tangentStart), tangentEnd)
-	} else {
-		tangentPosition = 0
+	if tangentStart > tangentEnd {
+		tangentStart = 0
+		tangentEnd = 0
 	}
-	return offset.Sub(edgeNearestCentre.Add(tangent.MulS(tangentPosition))).Length()
+	e.start = e.start.Add(edgeNearestCentre).Add(tangent.MulS(tangentStart))
+	e.along = tangent.MulS(tangentEnd - tangentStart)
+	if lengthSquared := e.along.LengthSquared(); lengthSquared > 0 {
+		e.alongInverseSquare = 1 / lengthSquared
+	}
+}
+
+// measureSquare answers the square of the distance from point, a texel's
+// centre on side, to the part of the art's edge e holds as a seed of that
+// side, its texel covering covered of the art.
+func (e *texelEdge) measureSquare(point m.Vec2, side texelSide, covered float32) float32 {
+	offset := point.Sub(e.start)
+	switch e.shape {
+	case edgeSquare:
+		// max over the sign, rather than Abs, and min and max, rather than
+		// Clamp01, compile without branches.
+		outsideX := max(max(offset.X, -offset.X)-0.5, 0)
+		outsideY := max(max(offset.Y, -offset.Y)-0.5, 0)
+		return outsideX*outsideX + outsideY*outsideY
+	case edgeFlat:
+		if side == sideInside {
+			covered = 1 - covered
+		}
+		distance := offset.Length() + findEdgeOffset(offset, covered)
+		return distance * distance
+	}
+	position := min(max(offset.Dot(e.along)*e.alongInverseSquare, 0), 1)
+	nearestX := offset.X - e.along.X*position
+	nearestY := offset.Y - e.along.Y*position
+	return nearestX*nearestX + nearestY*nearestY
+}
+
+// propagateSeeds answers, for each texel of a grid width by height wholly
+// outside or inside the art, sides holding each texel's side, edges the part
+// of the edge each holds and coverage its fraction inside the art, the square
+// of the distance from its centre to the art's edge, no more than
+// distanceLimit's square. The distance is the least, over the texels of the
+// other side or crossed by the edge, its seeds, of the distance to the part
+// of the edge a seed holds, measured to that rather than the seed's centre,
+// since a seed whose centre is nearer may hold its edge farther. Dead
+// reckoning propagates the seeds as 8SSEDT does: a sweep down the grid and
+// one up, each row first along the sweep and then back, each texel taking a
+// neighbour's seed where its edge lies nearer, a neighbour of the other side
+// being a seed itself. A sweep passes over each strip of sweptStripWidth
+// texels of a row that no seed lies near enough for a texel of it to take.
+func propagateSeeds(sides []texelSide, edges []texelEdge, coverage []float32, width, height int, distanceLimit float32) []float32 {
+	seeds := make([]int32, len(sides))
+	squares := make([]float32, len(sides))
+	for index := range sides {
+		seeds[index] = -1
+		squares[index] = distanceLimit * distanceLimit
+	}
+	stripCount := (width + sweptStripWidth - 1) / sweptStripWidth
+	reachableStrips := findReachableStrips(sides, width, height, stripCount, int(distanceLimit)+1)
+	for _, direction := range [2]int{1, -1} {
+		for step := range height {
+			y := step
+			if direction < 0 {
+				y = height - 1 - step
+			}
+			// The pass along the sweep takes from the neighbours behind it
+			// in the row and in the row before; the pass back from the
+			// neighbour behind it.
+			for pass, neighbourOffsets := range [2][][2]int{{{-1, 0}, {-1, -1}, {0, -1}, {1, -1}}, {{1, 0}}} {
+				passDirection := direction * (1 - 2*pass)
+				for stripStep := range stripCount {
+					strip := stripStep
+					if passDirection < 0 {
+						strip = stripCount - 1 - stripStep
+					}
+					if !reachableStrips[y*stripCount+strip] {
+						continue
+					}
+					stripStart := strip * sweptStripWidth
+					stripEnd := min(stripStart+sweptStripWidth, width)
+					start := stripStart
+					end := stripEnd
+					if passDirection < 0 {
+						start = stripEnd - 1
+						end = stripStart - 1
+					}
+					for x := start; x != end; x += passDirection {
+						index := y*width + x
+						side := sides[index]
+						if side == sideCrossed {
+							continue
+						}
+						point := m.Vec2{X: float32(x), Y: float32(y)}
+						for _, offset := range neighbourOffsets {
+							neighbourX := x + direction*offset[0]
+							neighbourY := y + direction*offset[1]
+							if neighbourX < 0 || neighbourX >= width || neighbourY < 0 || neighbourY >= height {
+								continue
+							}
+							neighbour := neighbourY*width + neighbourX
+							seed := int32(neighbour)
+							if sides[neighbour] == side {
+								seed = seeds[neighbour]
+							}
+							if seed < 0 || seed == seeds[index] {
+								continue
+							}
+							if square := edges[seed].measureSquare(point, side, coverage[seed]); square < squares[index] {
+								seeds[index] = seed
+								squares[index] = square
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return squares
+}
+
+// sweptStripWidth is how many texels of a row propagateSeeds sweeps or passes
+// over as one.
+const sweptStripWidth = 32
+
+// findReachableStrips answers, of each strip of sweptStripWidth texels of
+// the rows of a grid width by height, stripCount to the row, sides holding
+// each texel's side, whether a texel the edge crosses, or one beside a texel
+// of the other side, lies within reach texels of the strip along each axis.
+func findReachableStrips(sides []texelSide, width, height, stripCount, reach int) []bool {
+	// Each such texel marks the strips of its row within reach of it, and each
+	// strip is reachable within reach of a marked one in its column, found down
+	// the column and then up it.
+	markedStrips := make([]bool, height*stripCount)
+	for y := range height {
+		for x := range width {
+			index := y*width + x
+			side := sides[index]
+			if side != sideCrossed && (x+1 >= width || sides[index+1] == side) && (y+1 >= height || sides[index+width] == side) {
+				continue
+			}
+			for strip := max(x-reach, 0) / sweptStripWidth; strip <= min(x+reach, width-1)/sweptStripWidth; strip++ {
+				markedStrips[y*stripCount+strip] = true
+			}
+		}
+	}
+	reachableStrips := make([]bool, height*stripCount)
+	for strip := range stripCount {
+		for _, direction := range [2]int{1, -1} {
+			lastMarkedY := -1
+			for step := range height {
+				y := step
+				if direction < 0 {
+					y = height - 1 - step
+				}
+				if markedStrips[y*stripCount+strip] {
+					lastMarkedY = y
+				}
+				if lastMarkedY >= 0 && (y-lastMarkedY)*direction <= reach {
+					reachableStrips[y*stripCount+strip] = true
+				}
+			}
+		}
+	}
+	return reachableStrips
 }
 
 // findEdgeOffset answers the distance from a texel's centre to a straight

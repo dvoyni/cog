@@ -105,6 +105,30 @@ func findRectDistance(x, y float64, rect image.Rectangle) float64 {
 	return math.Hypot(max(outX, 0), max(outY, 0)) + min(max(outX, outY), 0)
 }
 
+func TestADistanceFieldOfArtFarFromMuchOfItsPictureMatchesItsTrueDistanceEverywhere(t *testing.T) {
+	// Two opaque rectangles in a transparent picture of 120 by 100, baked
+	// with a spread of 8: a small one near a corner, and a large one whose
+	// inside lies deeper than the spread. Most of the field lies farther than
+	// the spread from either edge, outside or inside the art, and reads the
+	// limit, and the rest each rectangle's distance.
+	picture := image.NewNRGBA(image.Rect(0, 0, 120, 100))
+	small := image.Rect(4, 4, 10, 9)
+	large := image.Rect(40, 30, 110, 90)
+	for _, art := range []image.Rectangle{small, large} {
+		for y := art.Min.Y; y < art.Max.Y; y++ {
+			for x := art.Min.X; x < art.Max.X; x++ {
+				picture.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+			}
+		}
+	}
+
+	texels, bounds := canvas.DistanceField{Spread: 8}.Convert(picture, canvas.ColorSpaceLinear)
+
+	expectField(t, texels, bounds, image.Rect(-8, -8, 128, 108), image.Rect(-8, -8, 128, 108), 8, func(x, y float64) float64 {
+		return min(findRectDistance(x, y, small), findRectDistance(x, y, large))
+	})
+}
+
 func TestADistanceFieldOfAnAntiAliasedDiscMatchesItsTrueDistance(t *testing.T) {
 	// A white disc of radius 9.3 texels, off the texel grid, its edge's
 	// coverage taken from 16 by 16 samples a texel, in a picture of 32
@@ -189,4 +213,25 @@ func TestADistanceFieldAnswersItsColourSpacesRGBA8FormatItsWhitePremultipliedAsT
 			t.Errorf("the %s field has no translucent texel to show its colour encoded", space.name)
 		}
 	}
+}
+
+// BenchmarkDistanceFieldConvert benchmarks baking the distance field of art
+// as large as a board's unit, reporting the time per image: a flower of
+// five petals around a hole, anti-aliased, in a picture of 512 texels
+// square, baked with a spread of 36.
+func BenchmarkDistanceFieldConvert(b *testing.B) {
+	picture := image.NewNRGBA(image.Rect(0, 0, 512, 512))
+	for y := range 512 {
+		for x := range 512 {
+			radius := math.Hypot(float64(x)+0.5-256, float64(y)+0.5-256)
+			angle := math.Atan2(float64(y)+0.5-256, float64(x)+0.5-256)
+			outside := max(radius-180-50*math.Sin(5*angle), 40-radius)
+			picture.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: uint8(math.Round(255 * min(max(0.5-outside, 0), 1)))})
+		}
+	}
+	field := canvas.DistanceField{Spread: 36}
+	for b.Loop() {
+		field.Convert(picture, canvas.ColorSpaceSrgb)
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N), "ns/image")
 }

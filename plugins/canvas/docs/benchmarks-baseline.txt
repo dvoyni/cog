@@ -2,475 +2,485 @@ goos: windows
 goarch: amd64
 pkg: github.com/dvoyni/cog/plugins/canvas
 cpu: AMD Ryzen 9 7950X3D 16-Core Processor          
-BenchmarkSortByKey/passes=0  	    2251	    540574 ns/op	         5.406 ns/entry
-BenchmarkSortByKey/passes=0  	    2194	    542440 ns/op	         5.424 ns/entry
-BenchmarkSortByKey/passes=0  	    2208	    598545 ns/op	         5.985 ns/entry
-BenchmarkSortByKey/passes=0  	    2066	    557780 ns/op	         5.578 ns/entry
-BenchmarkSortByKey/passes=0  	    2228	    561993 ns/op	         5.620 ns/entry
-BenchmarkSortByKey/passes=0  	    1894	    585300 ns/op	         5.853 ns/entry
-BenchmarkSortByKey/passes=0  	    2112	    569537 ns/op	         5.695 ns/entry
-BenchmarkSortByKey/passes=0  	    2104	    558282 ns/op	         5.583 ns/entry
-BenchmarkSortByKey/passes=0  	    2025	    581849 ns/op	         5.818 ns/entry
-BenchmarkSortByKey/passes=0  	    2206	    586649 ns/op	         5.866 ns/entry
-BenchmarkSortByKey/passes=1  	    1662	    754364 ns/op	         7.544 ns/entry
-BenchmarkSortByKey/passes=1  	    1592	    747892 ns/op	         7.479 ns/entry
-BenchmarkSortByKey/passes=1  	    1620	    737802 ns/op	         7.378 ns/entry
-BenchmarkSortByKey/passes=1  	    1706	    720283 ns/op	         7.203 ns/entry
-BenchmarkSortByKey/passes=1  	    1664	    739130 ns/op	         7.391 ns/entry
-BenchmarkSortByKey/passes=1  	    1522	    729703 ns/op	         7.297 ns/entry
-BenchmarkSortByKey/passes=1  	    1528	    737509 ns/op	         7.375 ns/entry
-BenchmarkSortByKey/passes=1  	    1586	    720770 ns/op	         7.208 ns/entry
-BenchmarkSortByKey/passes=1  	    1478	    767792 ns/op	         7.678 ns/entry
-BenchmarkSortByKey/passes=1  	    1555	    734143 ns/op	         7.341 ns/entry
-BenchmarkSortByKey/passes=5  	     997	   1264324 ns/op	        12.64 ns/entry
-BenchmarkSortByKey/passes=5  	    1002	   1269414 ns/op	        12.69 ns/entry
-BenchmarkSortByKey/passes=5  	     934	   1292276 ns/op	        12.92 ns/entry
-BenchmarkSortByKey/passes=5  	     952	   1289082 ns/op	        12.89 ns/entry
-BenchmarkSortByKey/passes=5  	     777	   1510301 ns/op	        15.10 ns/entry
-BenchmarkSortByKey/passes=5  	     986	   1302539 ns/op	        13.03 ns/entry
-BenchmarkSortByKey/passes=5  	     896	   1284684 ns/op	        12.85 ns/entry
-BenchmarkSortByKey/passes=5  	     890	   1263758 ns/op	        12.64 ns/entry
-BenchmarkSortByKey/passes=5  	     969	   1400580 ns/op	        14.01 ns/entry
-BenchmarkSortByKey/passes=5  	     850	   1433726 ns/op	        14.34 ns/entry
-BenchmarkSortByKey/passes=8  	     528	   2022775 ns/op	        20.23 ns/entry
-BenchmarkSortByKey/passes=8  	     608	   1771864 ns/op	        17.72 ns/entry
-BenchmarkSortByKey/passes=8  	     465	   2378000 ns/op	        23.78 ns/entry
-BenchmarkSortByKey/passes=8  	     517	   2241150 ns/op	        22.41 ns/entry
-BenchmarkSortByKey/passes=8  	     711	   2110763 ns/op	        21.11 ns/entry
-BenchmarkSortByKey/passes=8  	     576	   2123620 ns/op	        21.24 ns/entry
-BenchmarkSortByKey/passes=8  	     532	   2276092 ns/op	        22.76 ns/entry
-BenchmarkSortByKey/passes=8  	     571	   1781053 ns/op	        17.81 ns/entry
-BenchmarkSortByKey/passes=8  	     699	   1689192 ns/op	        16.89 ns/entry
-BenchmarkSortByKey/passes=8  	     717	   1650451 ns/op	        16.50 ns/entry
-BenchmarkMakeGlyphField/latin/em=48         	    2066	    586606 ns/op	    586606 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    2054	    588997 ns/op	    588997 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    1900	    598275 ns/op	    598275 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    2064	    593077 ns/op	    593077 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    2017	    590257 ns/op	    590257 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    1990	    602346 ns/op	    602346 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    2064	    604218 ns/op	    604218 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    2060	    607133 ns/op	    607133 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    2014	    613765 ns/op	    613765 ns/glyph
-BenchmarkMakeGlyphField/latin/em=48         	    1842	    626497 ns/op	    626497 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     728	   1840655 ns/op	   1840655 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     733	   1784859 ns/op	   1784859 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     744	   1769631 ns/op	   1769631 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     750	   1811823 ns/op	   1811823 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     723	   1814757 ns/op	   1814757 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     727	   1816319 ns/op	   1816319 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     729	   1822099 ns/op	   1822099 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     705	   1874190 ns/op	   1874190 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     660	   1843869 ns/op	   1843869 ns/glyph
-BenchmarkMakeGlyphField/han/em=64           	     710	   1808168 ns/op	   1808168 ns/glyph
-BenchmarkLayoutCacheEndFrame/idle=2         	   16959	     69959 ns/op	      2000 layouts	        69.96 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   15382	     77559 ns/op	      2000 layouts	        77.56 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   17808	     68390 ns/op	      2000 layouts	        68.39 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   16242	     74446 ns/op	      2000 layouts	        74.45 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   14367	     82226 ns/op	      2000 layouts	        82.23 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   15367	     75868 ns/op	      2000 layouts	        75.87 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   17302	     68463 ns/op	      2000 layouts	        68.46 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   18028	     66506 ns/op	      2000 layouts	        66.51 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   16236	     76284 ns/op	      2000 layouts	        76.28 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=2         	   13558	     86218 ns/op	      2000 layouts	        86.22 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    137782 ns/op	     30000 layouts	       137.8 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	    9130	    136192 ns/op	     30000 layouts	       136.2 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	    7896	    159915 ns/op	     30000 layouts	       159.9 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    132219 ns/op	     30000 layouts	       132.2 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    134169 ns/op	     30000 layouts	       134.2 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    123356 ns/op	     30000 layouts	       123.4 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    116535 ns/op	     30000 layouts	       116.5 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	    8764	    141488 ns/op	     30000 layouts	       141.5 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    138455 ns/op	     30000 layouts	       138.5 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    127206 ns/op	     30000 layouts	       127.2 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    7302	    233003 ns/op	    120000 layouts	       233.0 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    5396	    224043 ns/op	    120000 layouts	       224.0 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    6560	    225383 ns/op	    120000 layouts	       225.4 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    6896	    215821 ns/op	    120000 layouts	       215.8 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    6760	    215729 ns/op	    120000 layouts	       215.7 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    7626	    215164 ns/op	    120000 layouts	       215.2 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    7102	    220087 ns/op	    120000 layouts	       220.1 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    7130	    207401 ns/op	    120000 layouts	       207.4 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    7980	    211126 ns/op	    120000 layouts	       211.1 ns/label	       0 B/op	       0 allocs/op
-BenchmarkLayoutCacheEndFrame/idle=120       	    6769	    208333 ns/op	    120000 layouts	       208.3 ns/label	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5625	    209812 ns/op	       209.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5580	    210259 ns/op	       210.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5614	    209573 ns/op	       209.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5653	    209615 ns/op	       209.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5660	    214327 ns/op	       214.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5562	    211263 ns/op	       211.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5544	    211579 ns/op	       211.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5583	    210576 ns/op	       210.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5193	    210793 ns/op	       210.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5505	    217203 ns/op	       217.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   18010	     66549 ns/op	        66.55 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17928	     67128 ns/op	        67.13 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   18021	     66482 ns/op	        66.48 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17994	     66812 ns/op	        66.81 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17851	     67106 ns/op	        67.11 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17934	     66975 ns/op	        66.98 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   18056	     66361 ns/op	        66.36 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17965	     66788 ns/op	        66.79 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17966	     66818 ns/op	        66.82 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17966	     66832 ns/op	        66.83 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5596	    210931 ns/op	       210.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5478	    210561 ns/op	       210.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5588	    210882 ns/op	       210.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5586	    210619 ns/op	       210.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5598	    210792 ns/op	       210.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5613	    211562 ns/op	       211.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5601	    212940 ns/op	       212.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5606	    211220 ns/op	       211.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5617	    211709 ns/op	       211.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5631	    210967 ns/op	       211.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5296	    215900 ns/op	       215.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5481	    214988 ns/op	       215.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5547	    213759 ns/op	       213.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5563	    213149 ns/op	       213.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5530	    214788 ns/op	       214.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5532	    213296 ns/op	       213.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5557	    213257 ns/op	       213.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5611	    213792 ns/op	       213.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5604	    214927 ns/op	       214.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5511	    215085 ns/op	       215.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3949	    305304 ns/op	       305.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3871	    304443 ns/op	       304.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3952	    303748 ns/op	       303.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3945	    304022 ns/op	       304.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3880	    304651 ns/op	       304.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3913	    305126 ns/op	       305.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3910	    303653 ns/op	       303.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3945	    303250 ns/op	       303.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3939	    304966 ns/op	       305.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3820	    304467 ns/op	       304.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15704	     76470 ns/op	        76.47 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15664	     76564 ns/op	        76.56 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15685	     76611 ns/op	        76.61 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15036	     78911 ns/op	        78.91 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15628	     76702 ns/op	        76.70 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15654	     76640 ns/op	        76.64 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15673	     76545 ns/op	        76.54 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15674	     76442 ns/op	        76.44 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15627	     76733 ns/op	        76.73 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15732	     76317 ns/op	        76.32 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2646	    455378 ns/op	       455.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2650	    454441 ns/op	       454.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2643	    453093 ns/op	       453.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2637	    451663 ns/op	       451.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2640	    452571 ns/op	       452.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2634	    453231 ns/op	       453.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2640	    452692 ns/op	       452.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2648	    451922 ns/op	       451.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2649	    452833 ns/op	       452.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2654	    451700 ns/op	       451.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   15085	     79605 ns/op	        79.61 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   15054	     79631 ns/op	        79.63 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   15052	     79683 ns/op	        79.68 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14970	     80079 ns/op	        80.08 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14974	     79987 ns/op	        79.99 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   15038	     79842 ns/op	        79.84 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   15025	     79893 ns/op	        79.89 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14864	     80557 ns/op	        80.56 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14990	     80053 ns/op	        80.05 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14835	     80659 ns/op	        80.66 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5113	    235469 ns/op	       235.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4778	    241450 ns/op	       241.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5104	    234643 ns/op	       234.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5130	    234508 ns/op	       234.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5086	    234186 ns/op	       234.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5086	    235780 ns/op	       235.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5034	    234256 ns/op	       234.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4839	    245964 ns/op	       246.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4530	    242018 ns/op	       242.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4810	    257926 ns/op	       257.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16345	     73527 ns/op	        73.53 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16071	     74696 ns/op	        74.70 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16310	     73381 ns/op	        73.38 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16396	     73642 ns/op	        73.64 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16408	     72910 ns/op	        72.91 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16413	     73062 ns/op	        73.06 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16422	     72960 ns/op	        72.96 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16426	     72749 ns/op	        72.75 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16722	     71842 ns/op	        71.84 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16486	     73977 ns/op	        73.98 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     530	   2250443 ns/op	       225.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     547	   2187613 ns/op	       218.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     547	   2180753 ns/op	       218.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     550	   2189386 ns/op	       218.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     547	   2273277 ns/op	       227.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     519	   2250074 ns/op	       225.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     505	   2452581 ns/op	       245.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     537	   2241450 ns/op	       224.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     530	   2289198 ns/op	       228.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     524	   2254295 ns/op	       225.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1701	    704190 ns/op	        70.42 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1678	    708954 ns/op	        70.90 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1682	    709333 ns/op	        70.93 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1633	    714973 ns/op	        71.50 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1711	    703486 ns/op	        70.35 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1713	    701888 ns/op	        70.19 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1563	    760403 ns/op	        76.04 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1544	    735375 ns/op	        73.54 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1554	    760152 ns/op	        76.02 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1660	    716922 ns/op	        71.69 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     548	   2193957 ns/op	       219.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     546	   2191310 ns/op	       219.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     552	   2185132 ns/op	       218.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     552	   2277649 ns/op	       227.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     514	   2349724 ns/op	       235.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     548	   2198782 ns/op	       219.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     542	   2161582 ns/op	       216.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     564	   2150405 ns/op	       215.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     565	   2137331 ns/op	       213.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     565	   2138885 ns/op	       213.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     554	   2153447 ns/op	       215.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     559	   2151810 ns/op	       215.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     546	   2313565 ns/op	       231.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     541	   2241514 ns/op	       224.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     554	   2270113 ns/op	       227.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     542	   2238765 ns/op	       223.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     529	   2270496 ns/op	       227.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     530	   2248588 ns/op	       224.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     546	   2197555 ns/op	       219.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     531	   2215982 ns/op	       221.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     361	   3354887 ns/op	       335.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     362	   3400698 ns/op	       340.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     330	   3619407 ns/op	       361.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     360	   3404897 ns/op	       340.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     332	   3513758 ns/op	       351.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     344	   3403639 ns/op	       340.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     356	   3351268 ns/op	       335.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     358	   3358326 ns/op	       335.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     345	   3365070 ns/op	       336.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     369	   3301084 ns/op	       330.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1334	    893289 ns/op	        89.33 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1356	    876185 ns/op	        87.62 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1366	    905734 ns/op	        90.57 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1194	    919444 ns/op	        91.94 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1291	    920614 ns/op	        92.06 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1326	    906336 ns/op	        90.63 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1324	    920474 ns/op	        92.05 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1304	    890731 ns/op	        89.07 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1356	    876746 ns/op	        87.67 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1364	    878470 ns/op	        87.85 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     238	   5038351 ns/op	       503.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     223	   5168948 ns/op	       516.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     243	   4950811 ns/op	       495.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     238	   5023018 ns/op	       502.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     241	   4980177 ns/op	       498.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     241	   4928825 ns/op	       492.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     242	   4985131 ns/op	       498.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     236	   5129528 ns/op	       513.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     232	   5044341 ns/op	       504.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     242	   5084167 ns/op	       508.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1250	    924154 ns/op	        92.42 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1239	    961656 ns/op	        96.17 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1196	    980421 ns/op	        98.04 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1320	    896888 ns/op	        89.69 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1327	    913580 ns/op	        91.36 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1314	    890284 ns/op	        89.03 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1341	    890664 ns/op	        89.07 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1338	    902803 ns/op	        90.28 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1346	    895424 ns/op	        89.54 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1351	    874638 ns/op	        87.46 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     490	   2444709 ns/op	       244.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     480	   2472944 ns/op	       247.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     490	   2455171 ns/op	       245.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     493	   2437881 ns/op	       243.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     488	   2462520 ns/op	       246.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     483	   2509744 ns/op	       251.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     475	   2459072 ns/op	       245.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     490	   2448552 ns/op	       244.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     490	   2438660 ns/op	       243.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     488	   2454099 ns/op	       245.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1610	    747776 ns/op	        74.78 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1591	    745688 ns/op	        74.57 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1596	    751286 ns/op	        75.13 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1610	    747543 ns/op	        74.75 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1606	    751180 ns/op	        75.12 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1598	    753121 ns/op	        75.31 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1602	    748401 ns/op	        74.84 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1596	    747430 ns/op	        74.74 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1611	    746272 ns/op	        74.63 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1612	    743616 ns/op	        74.36 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      45	  27262091 ns/op	       272.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      46	  25883400 ns/op	       258.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      46	  25844530 ns/op	       258.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      48	  25442404 ns/op	       254.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      45	  25761878 ns/op	       257.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      45	  25687500 ns/op	       256.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      46	  25861752 ns/op	       258.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      44	  26162977 ns/op	       261.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      44	  26730968 ns/op	       267.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      44	  26938966 ns/op	       269.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7216108 ns/op	        72.16 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7172540 ns/op	        71.73 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     165	   7237736 ns/op	        72.38 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     162	   7289519 ns/op	        72.90 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7168084 ns/op	        71.68 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     164	   7294668 ns/op	        72.95 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7169323 ns/op	        71.69 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7149330 ns/op	        71.49 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7155120 ns/op	        71.55 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7150298 ns/op	        71.50 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      44	  25880155 ns/op	       258.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      45	  26010669 ns/op	       260.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      44	  26032505 ns/op	       260.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      46	  25499348 ns/op	       255.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      44	  26498875 ns/op	       265.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      46	  25809100 ns/op	       258.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      45	  26744578 ns/op	       267.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      44	  26177086 ns/op	       261.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      45	  26207391 ns/op	       262.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      46	  25898661 ns/op	       259.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  26669834 ns/op	       266.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  26312836 ns/op	       263.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  26819030 ns/op	       268.2 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      43	  27067960 ns/op	       270.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  28195775 ns/op	       282.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      39	  28998882 ns/op	       290.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      40	  31152798 ns/op	       311.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      42	  27409402 ns/op	       274.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      42	  28232286 ns/op	       282.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      42	  27580943 ns/op	       275.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      27	  40763359 ns/op	       407.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  41985843 ns/op	       419.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      30	  39502173 ns/op	       395.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  38092986 ns/op	       380.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      32	  38683216 ns/op	       386.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      31	  40255058 ns/op	       402.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      25	  42005424 ns/op	       420.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  39393918 ns/op	       393.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      31	  39289965 ns/op	       392.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      30	  39175313 ns/op	       391.8 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     132	   9067298 ns/op	        90.67 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     129	   9180153 ns/op	        91.80 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     132	   9064475 ns/op	        90.64 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     128	   9356061 ns/op	        93.56 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     129	   9200570 ns/op	        92.01 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     128	   9257284 ns/op	        92.57 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     127	   9353693 ns/op	        93.54 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     130	   9135565 ns/op	        91.36 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     132	   9081491 ns/op	        90.81 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     130	   9109894 ns/op	        91.10 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      15	  71394440 ns/op	       713.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      15	  68609947 ns/op	       686.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      19	  61371226 ns/op	       613.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      16	  65950194 ns/op	       659.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  69530828 ns/op	       695.3 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      16	  76161475 ns/op	       761.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      14	  79491150 ns/op	       794.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      16	  68104594 ns/op	       681.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  65269350 ns/op	       652.7 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  66455928 ns/op	       664.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     124	   9742056 ns/op	        97.42 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     120	   9838858 ns/op	        98.39 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     124	   9539241 ns/op	        95.39 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     122	   9731037 ns/op	        97.31 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     127	   9408598 ns/op	        94.09 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     124	   9490834 ns/op	        94.91 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     128	   9249319 ns/op	        92.49 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     128	   9244710 ns/op	        92.45 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     128	   9331571 ns/op	        93.32 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     130	   9176815 ns/op	        91.77 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      42	  30109783 ns/op	       301.1 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      39	  29953972 ns/op	       299.5 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      36	  31892608 ns/op	       318.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      39	  31887710 ns/op	       318.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      31	  34842590 ns/op	       348.4 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      37	  32301573 ns/op	       323.0 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      32	  37757747 ns/op	       377.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      36	  33055183 ns/op	       330.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      36	  33164744 ns/op	       331.6 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      32	  33994331 ns/op	       339.9 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     145	   8158667 ns/op	        81.59 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     148	   8000416 ns/op	        80.00 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     150	   7962547 ns/op	        79.63 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     147	   8095048 ns/op	        80.95 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     150	   7877425 ns/op	        78.77 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     150	   7894357 ns/op	        78.94 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     151	   7924442 ns/op	        79.24 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     154	   7764327 ns/op	        77.64 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     150	   7968127 ns/op	        79.68 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     152	   7878614 ns/op	        78.79 ns/sprite	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     844	   1387570 ns/op	       138.8 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     820	   1490986 ns/op	       149.1 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     870	   1386294 ns/op	       138.6 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     855	   1387287 ns/op	       138.7 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     820	   1522154 ns/op	       152.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     835	   1444236 ns/op	       144.4 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     813	   1517309 ns/op	       151.7 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     841	   1482206 ns/op	       148.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     849	   1437561 ns/op	       143.8 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/fills                                                           	     819	   1504489 ns/op	       150.4 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     486	   2465373 ns/op	       246.5 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     495	   2443712 ns/op	       244.4 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     434	   2458148 ns/op	       245.8 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     505	   2422430 ns/op	       242.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     507	   2376614 ns/op	       237.7 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     505	   2370718 ns/op	       237.1 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     506	   2388534 ns/op	       238.9 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     499	   2372943 ns/op	       237.3 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     496	   2401758 ns/op	       240.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/sprites                                                         	     506	   2376899 ns/op	       237.7 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      93	  12593424 ns/op	      1259 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      92	  12796486 ns/op	      1280 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      91	  13100819 ns/op	      1310 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      96	  12706060 ns/op	      1271 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      93	  13177168 ns/op	      1318 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      97	  12278742 ns/op	      1228 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      98	  12370915 ns/op	      1237 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      87	  12461624 ns/op	      1246 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      98	  12213762 ns/op	      1221 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/texts                                                           	      94	  12435499 ns/op	      1244 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     859	   1425401 ns/op	       142.5 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     838	   1407866 ns/op	       140.8 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     866	   1393672 ns/op	       139.4 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     840	   1391305 ns/op	       139.1 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     853	   1400585 ns/op	       140.1 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     861	   1390553 ns/op	       139.1 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     867	   1392423 ns/op	       139.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     864	   1426062 ns/op	       142.6 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     849	   1398585 ns/op	       139.9 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/meshes                                                          	     850	   1402621 ns/op	       140.3 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     235	   5107031 ns/op	       510.7 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     224	   5268283 ns/op	       526.8 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     232	   5196542 ns/op	       519.7 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     230	   5242122 ns/op	       524.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     223	   5255298 ns/op	       525.5 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     223	   5211904 ns/op	       521.2 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     229	   5240345 ns/op	       524.0 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     222	   5532716 ns/op	       553.3 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     216	   5650644 ns/op	       565.1 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkEntries/triangles                                                       	     202	   5855945 ns/op	       585.6 ns/entry	       0 B/op	       0 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3122	    414634 ns/op	    414634 ns/image	  323086 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3039	    381584 ns/op	    381584 ns/image	  323085 B/op	     100 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3206	    373696 ns/op	    373696 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3319	    372080 ns/op	    372080 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3298	    383230 ns/op	    383230 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3093	    365515 ns/op	    365515 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3354	    355638 ns/op	    355638 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3336	    357420 ns/op	    357420 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3424	    359427 ns/op	    359427 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/plain                                                     	    3430	    359584 ns/op	    359584 ns/image	  323085 B/op	     101 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     240	   5012793 ns/op	   5012793 ns/image	 3299150 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     244	   4905198 ns/op	   4905198 ns/image	 3299133 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     242	   4896893 ns/op	   4896893 ns/image	 3299133 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     242	   4916306 ns/op	   4916306 ns/image	 3299132 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     242	   4982875 ns/op	   4982875 ns/image	 3299132 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     244	   4954339 ns/op	   4954339 ns/image	 3299133 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     240	   5013810 ns/op	   5013810 ns/image	 3299132 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     240	   4985597 ns/op	   4985597 ns/image	 3299132 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     237	   4982331 ns/op	   4982331 ns/image	 3299132 B/op	      93 allocs/op
-BenchmarkImageFirstUse/distance_field                                            	     243	   4917031 ns/op	   4917031 ns/image	 3299133 B/op	      93 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 323502550 ns/op	   1617513 ns/glyph	44164856 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 319923950 ns/op	   1599620 ns/glyph	44164856 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 320352725 ns/op	   1601764 ns/glyph	44164856 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 322075825 ns/op	   1610379 ns/glyph	44164856 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 321256575 ns/op	   1606283 ns/glyph	44164856 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 321628650 ns/op	   1608143 ns/glyph	44161456 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 322610350 ns/op	   1613052 ns/glyph	44161456 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 320516375 ns/op	   1602582 ns/glyph	44161456 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 321860825 ns/op	   1609304 ns/glyph	44164856 B/op	    3397 allocs/op
-BenchmarkFrameOfNewHanzi                                                         	       4	 320867775 ns/op	   1604339 ns/glyph	44161456 B/op	    3397 allocs/op
+BenchmarkSortByKey/passes=0   	    2232	    543355 ns/op	         5.434 ns/entry
+BenchmarkSortByKey/passes=0   	    2218	    542146 ns/op	         5.421 ns/entry
+BenchmarkSortByKey/passes=0   	    2223	    643704 ns/op	         6.437 ns/entry
+BenchmarkSortByKey/passes=0   	    2098	    543043 ns/op	         5.430 ns/entry
+BenchmarkSortByKey/passes=0   	    2263	    533316 ns/op	         5.333 ns/entry
+BenchmarkSortByKey/passes=0   	    2282	    534039 ns/op	         5.340 ns/entry
+BenchmarkSortByKey/passes=0   	    2283	    540238 ns/op	         5.402 ns/entry
+BenchmarkSortByKey/passes=0   	    2270	    534028 ns/op	         5.340 ns/entry
+BenchmarkSortByKey/passes=0   	    2169	    536234 ns/op	         5.362 ns/entry
+BenchmarkSortByKey/passes=0   	    2251	    530633 ns/op	         5.306 ns/entry
+BenchmarkSortByKey/passes=1   	    1783	    681850 ns/op	         6.819 ns/entry
+BenchmarkSortByKey/passes=1   	    1785	    682537 ns/op	         6.825 ns/entry
+BenchmarkSortByKey/passes=1   	    1738	    680324 ns/op	         6.803 ns/entry
+BenchmarkSortByKey/passes=1   	    1764	    678925 ns/op	         6.789 ns/entry
+BenchmarkSortByKey/passes=1   	    1786	    688835 ns/op	         6.888 ns/entry
+BenchmarkSortByKey/passes=1   	    1780	    680293 ns/op	         6.803 ns/entry
+BenchmarkSortByKey/passes=1   	    1784	    689014 ns/op	         6.890 ns/entry
+BenchmarkSortByKey/passes=1   	    1660	    684729 ns/op	         6.847 ns/entry
+BenchmarkSortByKey/passes=1   	    1766	    684190 ns/op	         6.842 ns/entry
+BenchmarkSortByKey/passes=1   	    1782	    681937 ns/op	         6.819 ns/entry
+BenchmarkSortByKey/passes=5   	     957	   1207139 ns/op	        12.07 ns/entry
+BenchmarkSortByKey/passes=5   	    1018	   1195876 ns/op	        11.96 ns/entry
+BenchmarkSortByKey/passes=5   	    1015	   1197560 ns/op	        11.98 ns/entry
+BenchmarkSortByKey/passes=5   	     930	   1225783 ns/op	        12.26 ns/entry
+BenchmarkSortByKey/passes=5   	    1000	   1210637 ns/op	        12.11 ns/entry
+BenchmarkSortByKey/passes=5   	    1004	   1210695 ns/op	        12.11 ns/entry
+BenchmarkSortByKey/passes=5   	    1010	   1207311 ns/op	        12.07 ns/entry
+BenchmarkSortByKey/passes=5   	     957	   1223961 ns/op	        12.24 ns/entry
+BenchmarkSortByKey/passes=5   	     924	   1225701 ns/op	        12.26 ns/entry
+BenchmarkSortByKey/passes=5   	     964	   1215877 ns/op	        12.16 ns/entry
+BenchmarkSortByKey/passes=8   	     778	   1549889 ns/op	        15.50 ns/entry
+BenchmarkSortByKey/passes=8   	     778	   1556391 ns/op	        15.56 ns/entry
+BenchmarkSortByKey/passes=8   	     744	   1548080 ns/op	        15.48 ns/entry
+BenchmarkSortByKey/passes=8   	     790	   1561257 ns/op	        15.61 ns/entry
+BenchmarkSortByKey/passes=8   	     765	   1551889 ns/op	        15.52 ns/entry
+BenchmarkSortByKey/passes=8   	     776	   1564277 ns/op	        15.64 ns/entry
+BenchmarkSortByKey/passes=8   	     787	   1555016 ns/op	        15.55 ns/entry
+BenchmarkSortByKey/passes=8   	     775	   1558955 ns/op	        15.59 ns/entry
+BenchmarkSortByKey/passes=8   	     772	   1564609 ns/op	        15.65 ns/entry
+BenchmarkSortByKey/passes=8   	     770	   1579421 ns/op	        15.79 ns/entry
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    108092 ns/op	    108092 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    108203 ns/op	    108203 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    108415 ns/op	    108415 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    108834 ns/op	    108834 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    107880 ns/op	    107880 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    108677 ns/op	    108677 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    109053 ns/op	    109053 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    107961 ns/op	    107961 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	    9648	    108023 ns/op	    108023 ns/glyph
+BenchmarkMakeGlyphField/latin/em=48         	   10000	    109035 ns/op	    109035 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4213	    304711 ns/op	    304711 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4294	    305151 ns/op	    305151 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4363	    301986 ns/op	    301986 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    3932	    308714 ns/op	    308714 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    3747	    307637 ns/op	    307637 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4258	    304073 ns/op	    304073 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4396	    304644 ns/op	    304644 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    3558	    306594 ns/op	    306594 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4411	    304086 ns/op	    304086 ns/glyph
+BenchmarkMakeGlyphField/han/em=64           	    4323	    301097 ns/op	    301097 ns/glyph
+BenchmarkLayoutCacheEndFrame/idle=2         	   18086	     66998 ns/op	      2000 layouts	        67.00 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   18298	     66467 ns/op	      2000 layouts	        66.47 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   18548	     65869 ns/op	      2000 layouts	        65.87 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   17984	     66864 ns/op	      2000 layouts	        66.86 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   18126	     66960 ns/op	      2000 layouts	        66.96 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   18008	     67205 ns/op	      2000 layouts	        67.20 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   17952	     67239 ns/op	      2000 layouts	        67.24 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   18129	     66726 ns/op	      2000 layouts	        66.73 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   18020	     66941 ns/op	      2000 layouts	        66.94 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=2         	   17924	     67353 ns/op	      2000 layouts	        67.35 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    112615 ns/op	     30000 layouts	       112.6 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    114113 ns/op	     30000 layouts	       114.1 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    111195 ns/op	     30000 layouts	       111.2 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    111757 ns/op	     30000 layouts	       111.8 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    115070 ns/op	     30000 layouts	       115.1 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	    9796	    117947 ns/op	     30000 layouts	       117.9 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	    9910	    116546 ns/op	     30000 layouts	       116.5 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    115547 ns/op	     30000 layouts	       115.5 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	   10000	    112007 ns/op	     30000 layouts	       112.0 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=30        	    9679	    116007 ns/op	     30000 layouts	       116.0 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    7087	    209131 ns/op	    120000 layouts	       209.1 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    7784	    213475 ns/op	    120000 layouts	       213.5 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    8257	    212659 ns/op	    120000 layouts	       212.7 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    6915	    217246 ns/op	    120000 layouts	       217.2 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    6885	    217943 ns/op	    120000 layouts	       217.9 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    5170	    229752 ns/op	    120000 layouts	       229.8 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    7035	    204488 ns/op	    120000 layouts	       204.5 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    8073	    205685 ns/op	    120000 layouts	       205.7 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    8076	    212768 ns/op	    120000 layouts	       212.8 ns/label	       0 B/op	       0 allocs/op
+BenchmarkLayoutCacheEndFrame/idle=120       	    7917	    210931 ns/op	    120000 layouts	       210.9 ns/label	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5646	    217161 ns/op	       217.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5601	    214379 ns/op	       214.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5623	    212664 ns/op	       212.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5646	    213933 ns/op	       213.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5570	    214630 ns/op	       214.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5464	    223336 ns/op	       223.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5586	    216512 ns/op	       216.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5599	    215056 ns/op	       215.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5530	    214723 ns/op	       214.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	    5629	    214032 ns/op	       214.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17776	     67825 ns/op	        67.83 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17829	     67831 ns/op	        67.83 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17527	     68367 ns/op	        68.37 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17584	     68492 ns/op	        68.49 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17546	     68167 ns/op	        68.17 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17515	     68192 ns/op	        68.19 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17832	     67494 ns/op	        67.49 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17796	     67565 ns/op	        67.57 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17707	     67767 ns/op	        67.77 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=0/layers=0         	   17620	     68067 ns/op	        68.07 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5404	    221515 ns/op	       221.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5560	    216963 ns/op	       217.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5478	    222652 ns/op	       222.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5499	    217534 ns/op	       217.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5500	    214875 ns/op	       214.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5602	    219182 ns/op	       219.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5322	    215938 ns/op	       215.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5136	    218772 ns/op	       218.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5584	    216646 ns/op	       216.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=4/cameras=1/switch=0/layers=0         	    5436	    218541 ns/op	       218.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5430	    217666 ns/op	       217.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5493	    216264 ns/op	       216.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5439	    219821 ns/op	       219.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    4878	    220780 ns/op	       220.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5487	    218449 ns/op	       218.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5271	    221864 ns/op	       221.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5449	    218899 ns/op	       218.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5557	    217900 ns/op	       217.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5605	    216725 ns/op	       216.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=16/cameras=1/switch=0/layers=0        	    5530	    219052 ns/op	       219.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3822	    312056 ns/op	       312.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3654	    312992 ns/op	       313.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3885	    315384 ns/op	       315.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3969	    306829 ns/op	       306.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3850	    311118 ns/op	       311.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3868	    309053 ns/op	       309.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3825	    311859 ns/op	       311.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3912	    312557 ns/op	       312.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3908	    316035 ns/op	       316.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	    3838	    312760 ns/op	       312.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15192	     78666 ns/op	        78.67 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15432	     78058 ns/op	        78.06 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15332	     78228 ns/op	        78.23 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15253	     78526 ns/op	        78.53 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15134	     79071 ns/op	        79.07 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15252	     78930 ns/op	        78.93 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15349	     78173 ns/op	        78.17 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15458	     78088 ns/op	        78.09 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15363	     77968 ns/op	        77.97 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=2/switch=0/layers=0         	   15390	     78026 ns/op	        78.03 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2575	    464755 ns/op	       464.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2562	    469203 ns/op	       469.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2518	    477618 ns/op	       477.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2536	    461738 ns/op	       461.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2625	    463320 ns/op	       463.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2490	    463364 ns/op	       463.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2574	    464722 ns/op	       464.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2342	    471414 ns/op	       471.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2496	    467494 ns/op	       467.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	    2607	    464980 ns/op	       465.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14667	     81715 ns/op	        81.71 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14809	     80818 ns/op	        80.82 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14727	     81378 ns/op	        81.38 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14858	     81469 ns/op	        81.47 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14734	     81853 ns/op	        81.85 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14502	     82633 ns/op	        82.63 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14652	     81584 ns/op	        81.58 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14776	     81016 ns/op	        81.02 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14774	     81236 ns/op	        81.24 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=4/switch=0/layers=0         	   14763	     81381 ns/op	        81.38 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5108	    239595 ns/op	       239.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5026	    244268 ns/op	       244.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4851	    242939 ns/op	       242.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4890	    241946 ns/op	       241.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5007	    238698 ns/op	       238.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5030	    238056 ns/op	       238.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4508	    240309 ns/op	       240.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5089	    240638 ns/op	       240.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    4958	    240575 ns/op	       240.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	    5010	    240476 ns/op	       240.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16208	     73752 ns/op	        73.75 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16479	     72889 ns/op	        72.89 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16482	     72850 ns/op	        72.85 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16228	     73259 ns/op	        73.26 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16452	     73221 ns/op	        73.22 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16260	     73579 ns/op	        73.58 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16239	     73828 ns/op	        73.83 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16372	     73224 ns/op	        73.22 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16432	     73167 ns/op	        73.17 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=1000/tasks=1/cameras=1/switch=16/layers=0        	   16545	     72555 ns/op	        72.55 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     537	   2224758 ns/op	       222.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     526	   2233644 ns/op	       223.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     542	   2236407 ns/op	       223.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     537	   2225812 ns/op	       222.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     535	   2244877 ns/op	       224.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     543	   2209642 ns/op	       221.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     518	   2231238 ns/op	       223.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     540	   2206407 ns/op	       220.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     532	   2241560 ns/op	       224.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	     534	   2236315 ns/op	       223.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1704	    709666 ns/op	        70.97 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1701	    704950 ns/op	        70.49 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1718	    703221 ns/op	        70.32 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1726	    699039 ns/op	        69.90 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1716	    703254 ns/op	        70.33 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1701	    706117 ns/op	        70.61 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1657	    712970 ns/op	        71.30 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1701	    711653 ns/op	        71.17 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1582	    704832 ns/op	        70.48 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=0/layers=0        	    1716	    702041 ns/op	        70.20 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     566	   2146711 ns/op	       214.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     559	   2152471 ns/op	       215.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     561	   2163599 ns/op	       216.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     524	   2219326 ns/op	       221.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     549	   2177016 ns/op	       217.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     548	   2155113 ns/op	       215.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     568	   2145448 ns/op	       214.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     559	   2138539 ns/op	       213.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     555	   2157653 ns/op	       215.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=4/cameras=1/switch=0/layers=0        	     542	   2180343 ns/op	       218.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     556	   2180220 ns/op	       218.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     556	   2178016 ns/op	       217.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     553	   2161315 ns/op	       216.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     555	   2165889 ns/op	       216.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     528	   2281863 ns/op	       228.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     565	   2172524 ns/op	       217.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     548	   2193275 ns/op	       219.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     556	   2169866 ns/op	       217.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     546	   2207426 ns/op	       220.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=16/cameras=1/switch=0/layers=0       	     538	   2166424 ns/op	       216.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     368	   3246345 ns/op	       324.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     372	   3253106 ns/op	       325.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     368	   3263249 ns/op	       326.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     358	   3286134 ns/op	       328.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     361	   3293855 ns/op	       329.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     363	   3248731 ns/op	       324.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     370	   3228993 ns/op	       322.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     352	   3277431 ns/op	       327.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     367	   3259798 ns/op	       326.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	     366	   3285833 ns/op	       328.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1332	    893324 ns/op	        89.33 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1371	    886411 ns/op	        88.64 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1344	    876011 ns/op	        87.60 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1375	    868026 ns/op	        86.80 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1354	    877171 ns/op	        87.72 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1378	    885122 ns/op	        88.51 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1344	    881758 ns/op	        88.18 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1389	    877455 ns/op	        87.75 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1360	    881346 ns/op	        88.13 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=2/switch=0/layers=0        	    1359	    878324 ns/op	        87.83 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     243	   4945337 ns/op	       494.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     241	   4985001 ns/op	       498.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     246	   4920808 ns/op	       492.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     242	   4978932 ns/op	       497.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     241	   4954556 ns/op	       495.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     240	   4983346 ns/op	       498.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     240	   5002878 ns/op	       500.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     247	   4901197 ns/op	       490.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     246	   4875806 ns/op	       487.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	     237	   4969795 ns/op	       497.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1328	    888520 ns/op	        88.85 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1294	    892992 ns/op	        89.30 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1357	    881857 ns/op	        88.19 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1352	    881002 ns/op	        88.10 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1382	    871668 ns/op	        87.17 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1388	    876314 ns/op	        87.63 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1375	    889975 ns/op	        89.00 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1374	    887891 ns/op	        88.79 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1365	    883842 ns/op	        88.38 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=4/switch=0/layers=0        	    1381	    877393 ns/op	        87.74 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     477	   2498932 ns/op	       249.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     466	   2484647 ns/op	       248.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     480	   2477728 ns/op	       247.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     486	   2496062 ns/op	       249.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     489	   2505944 ns/op	       250.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     483	   2486157 ns/op	       248.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     471	   2493398 ns/op	       249.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     481	   2475524 ns/op	       247.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     483	   2495773 ns/op	       249.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	     486	   2514262 ns/op	       251.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1610	    756493 ns/op	        75.65 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1527	    779460 ns/op	        77.95 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1584	    763376 ns/op	        76.34 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1604	    753369 ns/op	        75.34 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1569	    751000 ns/op	        75.10 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1599	    750638 ns/op	        75.06 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1617	    757636 ns/op	        75.76 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1592	    762728 ns/op	        76.27 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1526	    762728 ns/op	        76.27 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=10000/tasks=1/cameras=1/switch=16/layers=0       	    1575	    765178 ns/op	        76.52 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      45	  26640720 ns/op	       266.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      43	  27085677 ns/op	       270.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      43	  26692533 ns/op	       266.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      45	  26277211 ns/op	       262.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      44	  26734377 ns/op	       267.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      45	  26712493 ns/op	       267.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      40	  26747622 ns/op	       267.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      46	  26898565 ns/op	       269.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      44	  26674609 ns/op	       266.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	      42	  27118450 ns/op	       271.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     165	   7250381 ns/op	        72.50 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     166	   7178387 ns/op	        71.78 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     163	   7356387 ns/op	        73.56 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     162	   7335248 ns/op	        73.35 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     163	   7342660 ns/op	        73.43 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     162	   7380395 ns/op	        73.80 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     163	   7251841 ns/op	        72.52 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     163	   7289404 ns/op	        72.89 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     164	   7258934 ns/op	        72.59 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=0/layers=0       	     164	   7276558 ns/op	        72.77 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      39	  29361667 ns/op	       293.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      42	  27181314 ns/op	       271.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      45	  26827736 ns/op	       268.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      40	  27636010 ns/op	       276.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      42	  26799221 ns/op	       268.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      46	  26850448 ns/op	       268.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      46	  27089576 ns/op	       270.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      44	  26338805 ns/op	       263.4 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      44	  26528491 ns/op	       265.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=4/cameras=1/switch=0/layers=0       	      45	  26818662 ns/op	       268.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  29698018 ns/op	       297.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  29074764 ns/op	       290.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  29461298 ns/op	       294.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      45	  29202813 ns/op	       292.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      42	  28045617 ns/op	       280.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      39	  28173172 ns/op	       281.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      43	  27496577 ns/op	       275.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      42	  27877893 ns/op	       278.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      45	  27281907 ns/op	       272.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=16/cameras=1/switch=0/layers=0      	      44	  27680002 ns/op	       276.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      30	  40899523 ns/op	       409.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      26	  41164285 ns/op	       411.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  40915804 ns/op	       409.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  40959375 ns/op	       409.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  41264646 ns/op	       412.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      28	  40723414 ns/op	       407.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      30	  40827247 ns/op	       408.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      26	  43021362 ns/op	       430.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      30	  40595450 ns/op	       406.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	      27	  40897870 ns/op	       409.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     127	   9279183 ns/op	        92.79 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     132	   9117427 ns/op	        91.17 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     130	   9129395 ns/op	        91.29 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     132	   9154616 ns/op	        91.55 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     128	   9289729 ns/op	        92.90 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     124	   9506803 ns/op	        95.07 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     130	   9260912 ns/op	        92.61 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     132	   9160073 ns/op	        91.60 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     129	   9172371 ns/op	        91.72 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=2/switch=0/layers=0       	     130	   9107132 ns/op	        91.07 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  65652689 ns/op	       656.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  65731594 ns/op	       657.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  65271772 ns/op	       652.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      19	  64978542 ns/op	       649.8 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      19	  66266200 ns/op	       662.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  68660489 ns/op	       686.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  68252667 ns/op	       682.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      16	  66791112 ns/op	       667.9 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  65827406 ns/op	       658.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	      18	  66449967 ns/op	       664.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     130	   9196253 ns/op	        91.96 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     128	   9290387 ns/op	        92.90 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     129	   9258299 ns/op	        92.58 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     129	   9209977 ns/op	        92.10 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     126	   9382576 ns/op	        93.83 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     129	   9157448 ns/op	        91.57 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     132	   9020667 ns/op	        90.21 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     132	   9062761 ns/op	        90.63 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     128	   9340254 ns/op	        93.40 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=4/switch=0/layers=0       	     129	   9257853 ns/op	        92.58 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      38	  30011679 ns/op	       300.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      39	  29721018 ns/op	       297.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      39	  29713656 ns/op	       297.1 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      40	  29333210 ns/op	       293.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      40	  29363788 ns/op	       293.6 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      40	  29674692 ns/op	       296.7 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      42	  29219457 ns/op	       292.2 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      40	  29452825 ns/op	       294.5 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      38	  30004055 ns/op	       300.0 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/canvas/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	      42	  29526207 ns/op	       295.3 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     153	   7764209 ns/op	        77.64 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     154	   7728716 ns/op	        77.29 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     156	   7696919 ns/op	        76.97 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     157	   7727609 ns/op	        77.28 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     151	   7845935 ns/op	        78.46 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     151	   7844587 ns/op	        78.45 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     151	   7936460 ns/op	        79.36 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     156	   7749869 ns/op	        77.50 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     151	   7801163 ns/op	        78.01 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkSprites/render/sprites=100000/tasks=1/cameras=1/switch=16/layers=0      	     154	   7773992 ns/op	        77.74 ns/sprite	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     835	   1386002 ns/op	       138.6 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     848	   1403126 ns/op	       140.3 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     832	   1400785 ns/op	       140.1 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     870	   1400927 ns/op	       140.1 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     862	   1379306 ns/op	       137.9 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     841	   1379059 ns/op	       137.9 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     874	   1378617 ns/op	       137.9 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     878	   1404417 ns/op	       140.4 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     860	   1402001 ns/op	       140.2 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/fills                                                           	     874	   1386719 ns/op	       138.7 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     487	   2455896 ns/op	       245.6 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     466	   2488635 ns/op	       248.9 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     492	   2426442 ns/op	       242.6 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     493	   2467645 ns/op	       246.8 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     499	   2449245 ns/op	       244.9 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     477	   2477866 ns/op	       247.8 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     470	   2498296 ns/op	       249.8 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     495	   2464342 ns/op	       246.4 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     487	   2465468 ns/op	       246.5 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/sprites                                                         	     495	   2456344 ns/op	       245.6 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      96	  12424654 ns/op	      1242 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      96	  12541281 ns/op	      1254 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      96	  12581908 ns/op	      1258 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      96	  12542294 ns/op	      1254 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      88	  12603397 ns/op	      1260 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      97	  12353646 ns/op	      1235 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      97	  12379984 ns/op	      1238 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      97	  12391966 ns/op	      1239 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      96	  12513009 ns/op	      1251 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/texts                                                           	      96	  12457808 ns/op	      1246 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     853	   1422128 ns/op	       142.2 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     847	   1410379 ns/op	       141.0 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     843	   1402879 ns/op	       140.3 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     801	   1487204 ns/op	       148.7 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     825	   1421738 ns/op	       142.2 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     847	   1422057 ns/op	       142.2 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     837	   1426512 ns/op	       142.7 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     840	   1428278 ns/op	       142.8 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     807	   1408791 ns/op	       140.9 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/meshes                                                          	     832	   1416621 ns/op	       141.7 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     235	   5176610 ns/op	       517.7 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     224	   5255617 ns/op	       525.6 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     220	   5340397 ns/op	       534.0 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     217	   5491933 ns/op	       549.2 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     219	   5376048 ns/op	       537.6 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     234	   5147771 ns/op	       514.8 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     226	   5149950 ns/op	       515.0 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     228	   5181780 ns/op	       518.2 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     231	   5295209 ns/op	       529.5 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkEntries/triangles                                                       	     231	   5228232 ns/op	       522.8 ns/entry	       0 B/op	       0 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3249	    375866 ns/op	    375866 ns/image	  323087 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3301	    368206 ns/op	    368206 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3122	    372577 ns/op	    372577 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3265	    368065 ns/op	    368065 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3318	    370014 ns/op	    370014 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3273	    378168 ns/op	    378168 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    2880	    379399 ns/op	    379399 ns/image	  323085 B/op	     100 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3262	    375705 ns/op	    375705 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3336	    369102 ns/op	    369102 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/plain                                                     	    3303	    370092 ns/op	    370092 ns/image	  323085 B/op	     101 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     568	   2063513 ns/op	   2063513 ns/image	 3959892 B/op	      95 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     631	   1942015 ns/op	   1942015 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     594	   1969111 ns/op	   1969111 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     604	   1963183 ns/op	   1963183 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     600	   1950950 ns/op	   1950950 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     568	   1975298 ns/op	   1975298 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     602	   1943478 ns/op	   1943478 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     636	   1922408 ns/op	   1922408 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     627	   1954277 ns/op	   1954277 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkImageFirstUse/distance_field                                            	     622	   1954424 ns/op	   1954424 ns/image	 3959869 B/op	      94 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  58834790 ns/op	    294174 ns/glyph	53264142 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  57672100 ns/op	    288360 ns/glyph	53263462 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      21	  57771614 ns/op	    288858 ns/glyph	53258296 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  58073915 ns/op	    290370 ns/glyph	53264135 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      19	  57981042 ns/op	    289905 ns/glyph	53269880 B/op	    3597 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  57078935 ns/op	    285395 ns/glyph	53264142 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  58039275 ns/op	    290196 ns/glyph	53264134 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  57933515 ns/op	    289668 ns/glyph	53264142 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      20	  57203965 ns/op	    286020 ns/glyph	53263462 B/op	    3596 allocs/op
+BenchmarkFrameOfNewHanzi                                                         	      21	  57532914 ns/op	    287665 ns/glyph	53258937 B/op	    3596 allocs/op
+BenchmarkDistanceFieldConvert                                                    	     100	  10077661 ns/op	  10077661 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10094014 ns/op	  10094014 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10108931 ns/op	  10108931 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10060062 ns/op	  10060062 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10078283 ns/op	  10078283 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10042892 ns/op	  10042892 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10019207 ns/op	  10019207 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10251050 ns/op	  10251050 ns/image
+BenchmarkDistanceFieldConvert                                                    	     120	   9972368 ns/op	   9972368 ns/image
+BenchmarkDistanceFieldConvert                                                    	     100	  10073718 ns/op	  10073718 ns/image
 PASS
-ok  	github.com/dvoyni/cog/plugins/canvas	709.368s
+ok  	github.com/dvoyni/cog/plugins/canvas	710.994s
