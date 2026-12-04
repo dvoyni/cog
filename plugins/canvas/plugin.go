@@ -125,8 +125,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // render.RecoveredEvent and render.InspectedEvent, the Subs kept in the
 // Handlers resource; and
 // subscribes to its own private events delivering inspections, starting and
-// reloading font files, converting the frames of converted images
-// preloaded, in a task run in the background, and arming
+// reloading font files, decoding the files of converted images preloaded
+// and converting their frames, in tasks run in the background, and arming
 // canvas_inspection's calls; and binds
 // canvas_inspection, a read-only capability.Func, with BindSocketIfDeclared,
 // so a kernel that lists no mcp runs without it. A config of
@@ -179,6 +179,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	answerInspectionCallsTask := configurator.RegisterTask2(answerInspectionCalls)
 	makeDefaultFontSetTask := configurator.RegisterTask2(makeDefaultFontSet)
 	reloadChangedFontsTask := configurator.RegisterTask2(reloadChangedFonts)
+	decodeQueuedFileTask := configurator.RegisterTask2(decodeQueuedFile)
+	configurator.RunInBackground(decodeQueuedFileTask)
 	convertQueuedFrameTask := configurator.RegisterTask1(convertQueuedFrame)
 	configurator.RunInBackground(convertQueuedFrameTask)
 	configurator.InitResource(Handlers{
@@ -204,8 +206,11 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event fontReloadEvent) (fontReloadEvent, kernel.JobHandle) {
 		return reloadChangedFontsOnRequest(ex, in, event, reloadChangedFontsTask)
 	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event decodeEvent) (decodeEvent, kernel.JobHandle) {
+		return event, scheduleJobs(ex, in, event.count, decodeQueuedFileTask)
+	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event conversionEvent) (conversionEvent, kernel.JobHandle) {
-		return scheduleConversions(ex, in, event, convertQueuedFrameTask)
+		return event, scheduleJobs(ex, in, event.count, convertQueuedFrameTask)
 	})
 	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil

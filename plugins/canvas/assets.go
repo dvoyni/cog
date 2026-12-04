@@ -36,23 +36,26 @@ func (Assets) Declare(access *kernel.Access) Assets {
 	}
 }
 
-// Preload loads image ahead of its first draw, so the frame drawing it
-// first does not decode it: its file is acquired from render now, which
-// decodes it before the frame's submit, or the next frame's once this
-// frame's recording has ended, and canvas packs it as it is first drawn. A
-// converted image's file is read through platform's FS and decoded in the
-// caller's job, and each frame of its sheet converted in a job of canvas's
-// own, scheduled once canvas next draws, on the kernel's workers, beside
-// the frames it draws and the other frames preloaded, so its first draw
-// only packs it; Preloaded answers when they are done. Those jobs run in
-// the background: a worker takes one only when no other job is ready, so
-// the frames drawn meanwhile wait at most for a conversion running. A
-// frame drawn first while its conversion is still queued or running is
-// converted in that draw, from the file preloaded, as one not preloaded
-// is. An image preloaded and not yet drawn, or, for a converted image,
-// preloaded since its path was last unloaded, is not loaded again, nor is
-// the zero Image, the white texel, nor an image of a render texture,
-// ImageFromTexture's, which loads nothing.
+// Preload loads image ahead of its first draw, so neither the caller's job
+// nor the frame drawing it first decodes it: its file is acquired from
+// render now, with render.Inventory.AcquireTextureInBackground, which
+// decodes it in a job of render's own and writes it before the submit of
+// the frame after, and canvas packs it as it is first drawn. A converted
+// image's file is read through platform's FS and decoded in a job of
+// canvas's own, scheduled once canvas next draws, and each frame of its
+// sheet then converted in a job of its own, scheduled once the file is
+// decoded, all on the kernel's workers, beside the frames canvas draws and
+// the other files and frames preloaded, so its first draw only packs it. Preloaded answers when they are done.
+// Those jobs run in the background: a worker takes one only when no other
+// job is ready, so the frames drawn meanwhile wait at most for a decode or
+// a conversion running. An image drawn first while its file is still
+// decoding is decoded in that draw, as one not preloaded is, and a frame
+// drawn first while its conversion is still queued or running is
+// converted in that draw, from the file preloaded. An image preloaded and
+// not yet drawn, or, for a converted image, preloaded since its path was
+// last unloaded, is not loaded again, nor is the zero Image, the white
+// texel, nor an image of a render texture, ImageFromTexture's, which loads
+// nothing.
 func (a Assets) Preload(image Image) {
 	if image == (Image{}) {
 		return
@@ -63,28 +66,36 @@ func (a Assets) Preload(image Image) {
 	}
 	table := &a.state.Get().fileTable
 	if key.options.Convert != nil {
-		table.preloadConverted(a.files.Get(), image, key)
+		table.preloadConverted(image, key)
 		return
 	}
 	table.preloadTexture(a.inventory, sourceKey{path: key.path, colorSpace: key.options.ColorSpace})
 }
 
 // Preloaded answers whether image's preload is done: false from the
-// Preload of a converted image until each frame of its sheet is converted,
-// or taken by a draw first, and true otherwise, so a loading screen that
-// preloads its game's art holds until Preloaded answers true for each
-// image. An image converting nothing is done as Preload returns, render
-// decoding its file before the next submit, as is one never preloaded, or
+// Preload of an image converting nothing until render has decoded its
+// file, and of a converted image until its file is decoded and each frame
+// of its sheet converted, or taken by a draw first, and true otherwise, so
+// a loading screen that preloads its game's art holds until Preloaded
+// answers true for each image. One never preloaded is done, as is one
 // whose path was unloaded since, the zero Image and an image of a render
-// texture. A converter that panics in its conversion job is logged by the
-// kernel, and leaves its frame to its first draw, which converts it as it
-// would one not preloaded.
+// texture. A file that cannot be decoded is done, and loads, and is
+// reported, at its first draw. A converter that panics in its conversion
+// job is logged by the kernel, and leaves its frame to its first draw,
+// which converts it as it would one not preloaded.
 func (a Assets) Preloaded(image Image) bool {
 	if image == (Image{}) {
 		return true
 	}
 	key := imageNames.findKey(image)
-	return key.ofTexture || !a.state.Get().fileTable.isConverting(key.path, image)
+	if key.ofTexture {
+		return true
+	}
+	table := &a.state.Get().fileTable
+	if key.options.Convert != nil {
+		return !table.isConverting(key.path, image)
+	}
+	return !table.isDecoding(a.inventory, sourceKey{path: key.path, colorSpace: key.options.ColorSpace})
 }
 
 // Unload unloads the images of path, or, when path ends in a slash, of

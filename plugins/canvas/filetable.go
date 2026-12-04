@@ -17,22 +17,26 @@ import (
 // as ImageSize read it, its preloads, and the keys of the reports raised
 // for it, so unloading a path forgets all of them at once, whatever report
 // a later change raises. It queues the paths unloaded for the drawing job,
-// which unloads what it packed and loaded of them as it next draws, and the
-// frames of converted images preloaded for canvas's conversion jobs. The
-// drawing job, the conversion jobs and any task holding Assets use it, so
-// its mutex guards it all; a file is read, decoded or converted outside it,
-// so other calls do not wait for the work, and what was made is kept only
-// when no other call kept it first.
+// which unloads what it packed and loaded of them as it next draws, the
+// files of converted images preloaded for canvas's decode jobs, and their
+// frames for its conversion jobs. The drawing job, the decode and
+// conversion jobs and any task holding Assets use it, so its mutex guards
+// it all; a file is read, decoded or converted outside it, so other calls
+// do not wait for the work, and what was made is kept only when no other
+// call kept it first.
 type fileTable struct {
 	mutex         sync.RWMutex
 	usedFiles     map[string]*usedFile
 	unloadedPaths []string
-	// queuedConversions are the frames of converted images preloaded and
-	// waiting for a conversion job, and unscheduledConversionCount how many
-	// were queued since the drawing job last scheduled jobs for them, an
-	// atomic, so a frame queuing none takes no lock to learn it.
-	queuedConversions          []queuedConversion
-	unscheduledConversionCount atomic.Uint32
+	// queuedDecodes are the converted images preloaded whose files wait for
+	// a decode job, and unscheduledDecodeCount how many were queued since
+	// the drawing job last scheduled jobs for them, an atomic, so a frame
+	// queuing none takes no lock to learn it; queuedConversions are their
+	// frames waiting for a conversion job once decoded, each scheduled by
+	// the decode job queuing it.
+	queuedDecodes          []queuedDecode
+	queuedConversions      []queuedConversion
+	unscheduledDecodeCount atomic.Uint32
 }
 
 // stamp stamps the file at path in files, at its first use, unless it is
@@ -93,8 +97,8 @@ func (t *fileTable) findSize(files fs.FS, reporter *reporter, path string) (m.Ve
 
 // preloadTexture preloads the file of key, of an image converting
 // nothing, unless it is preloaded already: it acquires its texture through
-// textures, outside the mutex, and releases a texture acquired as another
-// call preloaded it.
+// textures, its body decoded in render's background jobs, outside the
+// mutex, and releases a texture acquired as another call preloaded it.
 func (t *fileTable) preloadTexture[H textureInventory](textures H, key sourceKey) {
 	t.mutex.RLock()
 	used, found := t.usedFiles[key.path]
@@ -106,7 +110,7 @@ func (t *fileTable) preloadTexture[H textureInventory](textures H, key sourceKey
 	if held {
 		return
 	}
-	texture := textures.AcquireTexture(key.path, key.makeTextureOptions())
+	texture := textures.AcquireTextureInBackground(key.path, key.makeTextureOptions())
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	used = t.findUsedFile(key.path)
@@ -137,21 +141,16 @@ func (t *fileTable) takePreloadedTexture[H textureInventory](textures H, key sou
 }
 
 // preloadConverted preloads image, of key, a converted image, unless it is
-// preloaded already: its file is read from files and decoded, outside the
-// mutex, the file stamped first, and each frame of its sheet that lies
-// within the file is queued for a conversion job, its count added to the
-// conversions unscheduled. A file that cannot be decoded is kept as
-// preloaded with no frame, so its first draw reads it again, and loads it
-// through render.
-func (t *fileTable) preloadConverted(files fs.FS, image Image, key imageKey) {
+// preloaded already: it keeps each frame of its sheet as decoding, and
+// queues its file for a decode job, adding one to the decodes unscheduled,
+// reading nothing.
+func (t *fileTable) preloadConverted(image Image, key imageKey) {
 	t.mutex.RLock()
 	held := t.findPreloadedImage(key.path, image) != nil
 	t.mutex.RUnlock()
 	if held {
 		return
 	}
-	t.stamp(files, key.path)
-	picture := decodeImageFile(files, key.path)
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	used := t.findUsedFile(key.path)
@@ -161,24 +160,52 @@ func (t *fileTable) preloadConverted(files fs.FS, image Image, key imageKey) {
 	if used.preloadedImages == nil {
 		used.preloadedImages = map[Image]*preloadedImage{}
 	}
-	preloaded := &preloadedImage{}
+	preloaded := &preloadedImage{frames: make([]convertedFrame, key.options.countFrames())}
 	used.preloadedImages[image] = preloaded
-	if picture == nil {
-		return
+	t.queuedDecodes = append(t.queuedDecodes, queuedDecode{preloaded: preloaded, key: key})
+	t.unscheduledDecodeCount.Add(1)
+}
+
+// decodeQueuedFile decodes the file queued first, unless none is or no
+// frame of its image is still decoding, read from files outside the mutex,
+// the file stamped first, and queues each frame still decoding that lies
+// within the file for a conversion job, the others done, and answers how
+// many it queued. A file that cannot be decoded has each frame still
+// decoding taken, so its first draw reads it again, and loads it through
+// render.
+func (t *fileTable) decodeQueuedFile(files fs.FS) (queuedCount uint32) {
+	queued, popped := t.popQueuedDecode()
+	if !popped {
+		return 0
 	}
-	preloaded.fileSize = picture.Bounds().Size()
-	preloaded.frames = make([]convertedFrame, key.options.countFrames())
+	t.stamp(files, queued.key.path)
+	picture := decodeImageFile(files, queued.key.path)
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	preloaded := queued.preloaded
+	if picture != nil {
+		preloaded.fileSize = picture.Bounds().Size()
+	}
 	for index := range preloaded.frames {
 		frame := &preloaded.frames[index]
-		rect, withinFile := key.options.findFrameRect(preloaded.fileSize.X, preloaded.fileSize.Y, uint32(index))
+		if frame.state != conversionDecoding {
+			continue
+		}
+		if picture == nil {
+			frame.state = conversionTaken
+			continue
+		}
+		rect, withinFile := queued.key.options.findFrameRect(preloaded.fileSize.X, preloaded.fileSize.Y, uint32(index))
 		if !withinFile {
 			frame.state = conversionDone
 			continue
 		}
+		frame.state = conversionPending
 		frame.picture = picture
-		t.queuedConversions = append(t.queuedConversions, queuedConversion{frame: frame, rect: rect, converter: key.options.Convert, space: key.options.ColorSpace})
-		t.unscheduledConversionCount.Add(1)
+		t.queuedConversions = append(t.queuedConversions, queuedConversion{frame: frame, rect: rect, converter: queued.key.options.Convert, space: queued.key.options.ColorSpace})
+		queuedCount++
 	}
+	return queuedCount
 }
 
 // convertQueuedFrame converts the frame queued first, unless none is or it
@@ -207,8 +234,9 @@ func (t *fileTable) convertQueuedFrame() {
 // Assets.Preload preloaded it, and answers the frame and its file's size:
 // done, holding its output, or, while it is pending, holding the file
 // decoded, for the caller to convert, a conversion running dropping its
-// output; false when converted is not preloaded, its file could not be
-// decoded, or the frame was taken before.
+// output; false when converted is not preloaded, its file is still
+// decoding, which takes the frame for the caller to decode and convert,
+// or could not be decoded, or the frame was taken before.
 func (t *fileTable) takePreloadedFrame(path string, converted Image, frame uint32) (taken convertedFrame, fileSize image.Point, found bool) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
@@ -218,11 +246,14 @@ func (t *fileTable) takePreloadedFrame(path string, converted Image, frame uint3
 	}
 	taken = preloaded.frames[frame]
 	preloaded.frames[frame] = convertedFrame{state: conversionTaken}
+	if taken.state == conversionDecoding {
+		return convertedFrame{}, image.Point{}, false
+	}
 	return taken, preloaded.fileSize, true
 }
 
 // isConverting answers whether a frame of image, of path, preloaded, is
-// pending.
+// decoding or pending.
 func (t *fileTable) isConverting(path string, image Image) bool {
 	t.mutex.RLock()
 	defer t.mutex.RUnlock()
@@ -231,11 +262,25 @@ func (t *fileTable) isConverting(path string, image Image) bool {
 		return false
 	}
 	for _, frame := range preloaded.frames {
-		if frame.state == conversionPending {
+		if frame.state == conversionDecoding || frame.state == conversionPending {
 			return true
 		}
 	}
 	return false
+}
+
+// isDecoding answers whether the texture of key preloaded, if any, waits
+// for its body's decode, as textures answers it outside the mutex.
+func (t *fileTable) isDecoding[H textureInventory](textures H, key sourceKey) bool {
+	t.mutex.RLock()
+	used, found := t.usedFiles[key.path]
+	var texture render.Texture
+	held := false
+	if found {
+		texture, held = used.textures[key.colorSpace]
+	}
+	t.mutex.RUnlock()
+	return held && !textures.TextureDecoded(texture)
 }
 
 // reportOnce raises report, once for path under logKey followed by path, as
@@ -249,8 +294,8 @@ func (t *fileTable) reportOnce(reporter *reporter, path, logKey string, report R
 
 // unload forgets what the table keeps of each path Unload(prefix) unloads,
 // its stamp, size and preloads, releasing its preloaded textures through
-// textures and taking its preloaded frames, so a conversion running drops
-// its output, and the reports raised for it, so they may be raised again;
+// textures and taking its preloaded frames, so a decode or a conversion
+// running drops its output, and the reports raised for it, so they may be raised again;
 // and queues prefix for the drawing job.
 func (t *fileTable) unload[H textureInventory](textures H, reporter *reporter, prefix string) {
 	t.mutex.Lock()
@@ -311,6 +356,26 @@ func (t *fileTable) findChangedPaths(files fs.FS) []string {
 	}
 	slices.Sort(changed)
 	return changed
+}
+
+// popQueuedDecode takes the file queued first off the decode queue, and
+// answers it, or false when none is queued or no frame of its image is
+// still decoding.
+func (t *fileTable) popQueuedDecode() (queued queuedDecode, popped bool) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	if len(t.queuedDecodes) == 0 {
+		return queuedDecode{}, false
+	}
+	queued = t.queuedDecodes[0]
+	t.queuedDecodes[0] = queuedDecode{}
+	t.queuedDecodes = t.queuedDecodes[1:]
+	for _, frame := range queued.preloaded.frames {
+		if frame.state == conversionDecoding {
+			return queued, true
+		}
+	}
+	return queuedDecode{}, false
 }
 
 // popQueuedConversion takes the frame queued first off the queue, and
@@ -375,8 +440,9 @@ type usedFile struct {
 	size  headerSize
 	sized bool
 	// textures are the textures of it preloaded, by colour space, acquired
-	// from render and held until an image of it is packed, so its packing's
-	// acquire shares what render decoded; preloadedImages are the converted
+	// from render, their bodies decoded in its background jobs, and held
+	// until an image of it is packed, so its packing's acquire shares what
+	// render decoded; preloadedImages are the converted
 	// images of it preloaded, each frame held until its first draw takes
 	// it, so that draw converts nothing.
 	textures        map[ColorSpace]render.Texture
@@ -385,12 +451,13 @@ type usedFile struct {
 	reportKeys []string
 }
 
-// textureInventory is the part of render's Inventory the table acquires
-// and releases preloaded textures through, met by the Inventory itself or
-// a test's counter. The methods taking it are generic over it, so an
-// Inventory passed is not boxed.
+// textureInventory is the part of render's Inventory the table acquires,
+// asks after and releases preloaded textures through, met by the Inventory
+// itself or a test's counter. The methods taking it are generic over it,
+// so an Inventory passed is not boxed.
 type textureInventory interface {
-	AcquireTexture(path string, options render.TextureOptions) render.Texture
+	AcquireTextureInBackground(path string, options render.TextureOptions) render.Texture
+	TextureDecoded(texture render.Texture) bool
 	ReleaseTexture(texture render.Texture)
 }
 

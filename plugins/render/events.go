@@ -141,3 +141,11 @@ type captureArmingEvent struct {
 	// first still.
 	notBefore uint64
 }
+
+// backgroundDecodeEvent is render's own event, published by the frame's
+// decode-and-write job once AcquireTextureInBackground has queued textures
+// for background decode jobs, count of them since it was last published,
+// whose handler schedules a background decode job for each.
+type backgroundDecodeEvent struct {
+	count uint32
+}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/plugins/canvas"
+	"github.com/dvoyni/cog/plugins/canvas/canvastest"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 )
 
@@ -50,12 +51,23 @@ func newConversionGate(heldCallCount int32) *conversionGate {
 	return &conversionGate{heldCallCount: heldCallCount, started: make(chan struct{}, heldCallCount), opened: make(chan struct{})}
 }
 
-// awaitStarted waits until count conversions held have begun to wait,
-// failing t once rendertest.Timeout passes.
-func (g *conversionGate) awaitStarted(t testing.TB, count int) {
+// stepUntilStarted steps h until count conversions held have begun to
+// wait, a preloaded file's decode job scheduled as canvas next draws and
+// its conversions after it, failing t once rendertest.Timeout passes.
+func (g *conversionGate) stepUntilStarted(t testing.TB, h *canvastest.Harness, count int) {
 	t.Helper()
-	if !g.waitStarted(count) {
-		t.Fatalf("%d conversions held at the gate did not begin in %v", count, rendertest.Timeout)
+	deadline := time.Now().Add(rendertest.Timeout)
+	for started := 0; started < count; {
+		select {
+		case <-g.started:
+			started++
+			continue
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d conversions held at the gate did not begin in %v", count, rendertest.Timeout)
+		}
+		h.Step()
 	}
 }
 

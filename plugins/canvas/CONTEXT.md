@@ -132,8 +132,12 @@ _Avoid_: Material parameter (render's), tail, style, instance data, instance pro
 A comparable value that turns each frame of an image into texels of the format it names, on the CPU, before they are packed into the atlas canvas keeps for it, such as a trim or a distance field's bake. Images converted by equal converters share that atlas. Its output's bounds place it within the frame; the image's size and pivot are measured on the frame.
 _Avoid_: Filter, processor, image effect
 
+**Decode job**:
+A job of canvas's own, on the kernel's workers in the background, reading and decoding the file of a converted image a preload asked for, beside the frames canvas draws and the other decode and conversion jobs, and queuing each of the image's frames for a conversion job. render decodes the file of an image converting nothing in a background decode job of its own.
+_Avoid_: Loader, reader thread
+
 **Conversion job**:
-A job of canvas's own, on the kernel's workers in the background, converting one frame of an image a preload asked for, beside the frames canvas draws and the other conversion jobs, and keeping its output until the frame's first draw packs it. A preload is done once its image's conversion jobs have ended.
+A job of canvas's own, on the kernel's workers in the background, converting one frame of an image a preload asked for, once its decode job has decoded its file, beside the frames canvas draws and the other decode and conversion jobs, and keeping its output until the frame's first draw packs it. A preload is done once its image's decode job and conversion jobs have ended.
 _Avoid_: Worker (the kernel's), background task, bake thread
 
 **Distance field**:

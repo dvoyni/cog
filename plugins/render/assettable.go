@@ -716,7 +716,10 @@ func (t *assetTable) writeTexture(device gfx.Device, texture Texture, region Tex
 func (t *assetTable) freeReleased(device gfx.Device) {
 	removeTexture := func(texture Texture) { t.removeTexture(device, texture) }
 	removeBuffer := func(buffer Buffer) { t.removeBuffer(device, buffer) }
-	t.loadedTextures.freeReleased(removeTexture)
+	t.loadedTextures.freeReleased(func(texture Texture) {
+		delete(t.loadedTextures.backgroundLoads, texture)
+		removeTexture(texture)
+	})
 	t.loadedBuffers.freeReleased(removeBuffer)
 	t.loadedShaders.freeReleased(func(shader Shader) { t.removeShader(device, shader) })
 	t.madeTextures.freeReleased(removeTexture)

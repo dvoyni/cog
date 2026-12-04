@@ -112,6 +112,10 @@ _Avoid_: Dynamic asset, runtime asset, procedural asset
 Filling a region of a buffer or texture from memory, which lands before every command list of the next submit, so it fills the asset for the whole frame; two writes to one region in a frame leave the last.
 _Avoid_: Upload, update
 
+**Background decode**:
+The decode of the body of a texture acquired with `AcquireTextureInBackground`, in a job of render's own on the kernel's workers that a worker takes only when no other job is ready, its texels written in the first frame after it is done; an acquire of the texture before then has its frame decode it.
+_Avoid_: Async load, streaming, preload (canvas's)
+
 **Asset key**:
 What identifies a loaded asset: its path, and the load options that make one file several assets, such as a shader's defines, a texture's colour space and mipmaps, or a buffer's usage.
 _Avoid_: Descriptor, asset ID, path

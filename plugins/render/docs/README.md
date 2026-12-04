@@ -447,6 +447,30 @@ func unloadCrate(k *kernel.Kernel, _ kernel.NoArg, inventory render.Inventory, c
   One acquired by a task the frame does not wait for lands in the next
   frame's submit instead. There is no loading state, ready event or
   callback.
+- **Decoded in the background.** A caller loading textures ahead of their
+  first use, such as a loading screen, acquires them with
+  `AcquireTextureInBackground` instead, so neither its job nor a frame's
+  decodes them: a texture it makes is decoded in a job of render's own on
+  the kernel's workers, which a worker takes only when no other job is
+  ready, several at once, and written before the submit of the first frame
+  after. `TextureDecoded` answers false until then, for the loading screen
+  to hold on. An `AcquireTexture` of the texture before then has it written
+  in that acquire's frame, as any acquire, so a draw never reads it empty.
+
+  ```go
+  func preloadCrate(k *kernel.Kernel, _ kernel.NoArg, inventory render.Inventory, crate kernel.Write[Crate]) kernel.NoResult {
+  	preloaded := crate.Get()
+  	preloaded.Albedo = inventory.AcquireTextureInBackground("crate/albedo.png", render.TextureOptions{ColorSpace: render.ColorSpaceSRGB, Mipmaps: true})
+  	crate.Set(preloaded)
+  	return kernel.NoResult{}
+  }
+
+  // isCrateDecoded answers whether the crate's texture is decoded, for a
+  // loading screen to hold on until it is.
+  func isCrateDecoded(inventory render.Inventory, crate Crate) bool {
+  	return inventory.TextureDecoded(crate.Albedo)
+  }
+  ```
 - **Textures** load from PNG and JPEG, 8 bits per channel. `ColorSpaceSRGB`,
   the zero value, gives an sRGB format, so sampling answers linear colour;
   `ColorSpaceLinear` answers the file's values as they are, for normal maps

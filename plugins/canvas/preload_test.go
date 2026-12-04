@@ -3,6 +3,7 @@ package canvas_test
 import (
 	"errors"
 	"image"
+	"image/color"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -84,8 +85,7 @@ func TestPreloadedAnswersFalseUntilEveryFrameOfAPreloadedSheetIsConverted(t *tes
 	h.Spawn(nil, nil, &fileMounter{files: files}, tool)
 	h.OpenWindow(platform.Size{Width: 64, Height: 48})
 
-	h.Step()
-	gate.awaitStarted(t, 1)
+	gate.stepUntilStarted(t, h, 1)
 	for frame := range 3 {
 		h.Step()
 		if preloaded.Load() {
@@ -204,20 +204,20 @@ func TestAFrameDrawnFirstWhileItsConversionRunsIsConvertedInThatDraw(t *testing.
 	h.Spawn(nil, nil, &fileMounter{files: files}, tool)
 	h.OpenWindow(platform.Size{Width: 64, Height: 48})
 
-	h.Step()
-	gate.awaitStarted(t, 1)
+	gate.stepUntilStarted(t, h, 1)
 	delete(files, artPath)
 	h.Record(makeSpriteRecord(art))
+	drawnIndex := len(h.Frames())
 	h.Step()
 	h.Step()
 
 	if converted := convertedCount.Load(); converted != 1 {
 		t.Errorf("the trimmer converted %d frames, the conversion held, want the draw's", converted)
 	}
-	if puts := findConvertedPuts(h.Frames()[1].Render); len(puts) != 1 {
+	if puts := findConvertedPuts(h.Frames()[drawnIndex].Render); len(puts) != 1 {
 		t.Errorf("the frame first drawing the art put %+v into converters' atlases, want its output's cell", puts)
 	}
-	if made := findLoadedTextures(h.Frames()[1].Render, artPath); len(made) != 0 {
+	if made := findLoadedTextures(h.Frames()[drawnIndex].Render, artPath); len(made) != 0 {
 		t.Errorf("the frame first drawing the art loaded %v of it, want none", made)
 	}
 	if !preloaded.Load() {
@@ -261,5 +261,112 @@ func stepUntilPreloaded(t *testing.T, h *canvastest.Harness, preloaded *atomic.B
 		if time.Now().After(deadline) {
 			t.Fatalf("what was preloaded was not done in %v", rendertest.Timeout)
 		}
+	}
+}
+
+func TestAPreloadDecodesNoFileInTheCallersJobNorInTheFrameFirstDrawingIt(t *testing.T) {
+	// A converted image and one converting nothing are preloaded in the
+	// first frame's job, which opens the converted one's file not at all,
+	// and the other's once, for its header. Once Preloaded answers true,
+	// each file has been read once more, in the background, and the frame
+	// drawing both opens neither.
+	files := fstest.MapFS{}
+	addArtFiles(t, files)
+	addSolidFile(t, files, redPath, 4, 4, color.NRGBA{R: 255, A: 255})
+	counting := &countingFS{files: files, openCounts: map[string]int{}}
+	art := canvas.ImageFromFile(artPath, canvas.ImageOptions{Convert: trimmer{convertedCount: &atomic.Int32{}}})
+	red := canvas.ImageFromFile(redPath)
+	var artOpensInJob, redOpensInJob int
+	preloaded := &atomic.Bool{}
+	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
+		if frameIndex == 0 {
+			assets.Preload(art)
+			assets.Preload(red)
+			artOpensInJob = counting.countOpens(artPath)
+			redOpensInJob = counting.countOpens(redPath)
+		}
+		preloaded.Store(assets.Preloaded(art) && assets.Preloaded(red))
+	}}
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: counting}, tool)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	stepUntilPreloaded(t, h, preloaded)
+	if artOpensInJob != 0 || redOpensInJob != 1 {
+		t.Errorf("the preloading job opened the converted file %d times and the other %d, want none and once, its header", artOpensInJob, redOpensInJob)
+	}
+	artOpensPreloaded := counting.countOpens(artPath)
+	redOpensPreloaded := counting.countOpens(redPath)
+	if artOpensPreloaded != 1 || redOpensPreloaded != 2 {
+		t.Errorf("once preloaded, the converted file was opened %d times and the other %d, want once and twice", artOpensPreloaded, redOpensPreloaded)
+	}
+	h.Record(makeSpriteRecord(art, red))
+	h.Step()
+
+	if artOpens, redOpens := counting.countOpens(artPath), counting.countOpens(redPath); artOpens != artOpensPreloaded || redOpens != redOpensPreloaded {
+		t.Errorf("the frame first drawing the images opened the converted file %d times and the other %d, want neither", artOpens-artOpensPreloaded, redOpens-redOpensPreloaded)
+	}
+	if puts := findConvertedPuts(h.Frames()[len(h.Frames())-1].Render); len(puts) != 1 {
+		t.Errorf("the frame first drawing the images put %+v into converters' atlases, want the converted one's cell", puts)
+	}
+}
+
+func TestPreloadedAnswersFalseForAnImageConvertingNothingUntilRenderDecodedItsFile(t *testing.T) {
+	// red is preloaded, and render's decode of its body held at the gate
+	// while frames are drawn: Preloaded answers false at each. Once the
+	// gate opens, it answers true.
+	files := fstest.MapFS{}
+	addSolidFile(t, files, redPath, 4, 4, color.NRGBA{R: 255, A: 255})
+	gated := newGatedFS(files, redPath, 2)
+	defer gated.open()
+	red := canvas.ImageFromFile(redPath)
+	preloaded := &atomic.Bool{}
+	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
+		if frameIndex == 0 {
+			assets.Preload(red)
+		}
+		preloaded.Store(assets.Preloaded(red))
+	}}
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: gated}, tool)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	h.Step()
+	gated.awaitHeld(t)
+	for frame := range 3 {
+		h.Step()
+		if preloaded.Load() {
+			t.Fatalf("Preloaded answered true at frame %d after the preload, as its file's decode was held", frame+1)
+		}
+	}
+	gated.open()
+	stepUntilPreloaded(t, h, preloaded)
+}
+
+func TestPreloadedConvertedFilesDecodeInParallelOnTheKernelsWorkers(t *testing.T) {
+	// Two converted images of two files are preloaded, and the first open
+	// of each file, its decode job's, waits until both have begun, which
+	// only decodes running at once on the harness's two workers do.
+	files := fstest.MapFS{}
+	addArtFiles(t, files)
+	rendezvous := &rendezvousFS{files: files, names: []string{artPath, artSheetPath}}
+	converter := trimmer{convertedCount: &atomic.Int32{}}
+	art := canvas.ImageFromFile(artPath, canvas.ImageOptions{Convert: converter})
+	sheet := canvas.ImageFromFile(artSheetPath, canvas.ImageOptions{Convert: converter})
+	preloaded := &atomic.Bool{}
+	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
+		if frameIndex == 0 {
+			assets.Preload(art)
+			assets.Preload(sheet)
+		}
+		preloaded.Store(assets.Preloaded(art) && assets.Preloaded(sheet))
+	}}
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: rendezvous}, tool)
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	stepUntilPreloaded(t, h, preloaded)
+	if !rendezvous.allMet.Load() {
+		t.Errorf("the two files' decodes did not run at once within %v", rendertest.Timeout)
 	}
 }

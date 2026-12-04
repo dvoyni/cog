@@ -95,15 +95,30 @@ func reloadChangedFonts(k *kernel.Kernel, _ kernel.NoArg, library kernel.Write[F
 	return kernel.NoResult{}
 }
 
-// scheduleConversions handles conversionEvent: after in, it schedules
-// convertQueuedFrameTask once for each frame event counts, so the kernel's
-// workers convert them in parallel, and returns their jobs joined with in.
-func scheduleConversions(ex *kernel.Executor, in kernel.JobHandle, event conversionEvent, convertQueuedFrameTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (conversionEvent, kernel.JobHandle) {
+// scheduleJobs handles decodeEvent and conversionEvent: after in, it
+// schedules task count times, a decode job for each file or a conversion
+// job for each frame the event counts, so the kernel's workers run them in
+// parallel, and returns their jobs joined with in.
+func scheduleJobs(ex *kernel.Executor, in kernel.JobHandle, count uint32, task *kernel.Task[kernel.NoArg, kernel.NoResult]) kernel.JobHandle {
 	out := in
-	for range event.count {
-		out = ex.Join(out, ex.Schedule(convertQueuedFrameTask, kernel.NoArg{}, in).Handle())
+	for range count {
+		out = ex.Join(out, ex.Schedule(task, kernel.NoArg{}, in).Handle())
 	}
-	return event, out
+	return out
+}
+
+// decodeQueuedFile decodes the file of a converted image Assets.Preload
+// queued, read through files, as the file table's decodeQueuedFile does,
+// and hands the frames it queued to canvas's conversion jobs, by
+// publishing conversionEvent, holding canvas's draw state and platform's
+// FS for read alone, so it runs beside the frames canvas draws. Its task
+// runs in the background, so a worker takes it only when no job of a
+// frame is ready.
+func decodeQueuedFile(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState], files kernel.Read[platform.FS]) kernel.NoResult {
+	if count := state.Get().fileTable.decodeQueuedFile(files.Get()); count > 0 {
+		k.Publish(conversionEvent{count: count})
+	}
+	return kernel.NoResult{}
 }
 
 // convertQueuedFrame converts a frame of a converted image Assets.Preload
@@ -139,9 +154,9 @@ func sortEntries(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState]
 // replaced, and frees the layouts now unused for Config.LayoutIdleFrames
 // frames. A reload of the font files Assets.ReloadChanged asked for is
 // handed to canvas's own task, under FontLibrary's write lock, by
-// publishing fontReloadEvent, and the frames of converted images
-// Assets.Preload queued since the frame before to canvas's conversion jobs,
-// by publishing conversionEvent. A frame inspected is written down for the
+// publishing fontReloadEvent, and the files of converted images
+// Assets.Preload queued since the frame before to canvas's decode jobs, by
+// publishing decodeEvent. A frame inspected is written down for the
 // pending request, with how long its sorting and its drawing took, and
 // render is asked again for its inspection, so a request render joined to
 // an inspection of an earlier frame still gets one.
@@ -159,8 +174,8 @@ func draw(k *kernel.Kernel, beat metronome.Beat, frame render.Frame, inventory r
 	if canvasState.fontReloadRequested.Load() && canvasState.fontReloadRequested.Swap(false) {
 		k.Publish(fontReloadEvent{})
 	}
-	if canvasState.fileTable.unscheduledConversionCount.Load() > 0 {
-		k.Publish(conversionEvent{count: canvasState.fileTable.unscheduledConversionCount.Swap(0)})
+	if canvasState.fileTable.unscheduledDecodeCount.Load() > 0 {
+		k.Publish(decodeEvent{count: canvasState.fileTable.unscheduledDecodeCount.Swap(0)})
 	}
 	if canvasState.frameInspected {
 		inspection := canvasState.makeInspection(beat, inventory, drawing)

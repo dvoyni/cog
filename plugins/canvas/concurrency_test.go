@@ -237,10 +237,13 @@ func TestImageSizeAskedFromTwoTasksWhileAFrameDrawsAnswersEachImagesSize(t *test
 }
 
 func TestPreloadAndUnloadFromTwoTasksWhileAFrameDrawsLeaveEveryImageDrawn(t *testing.T) {
-	// One task preloads every image and another unloads each, while canvas
-	// applies the requests queued before and draws them: the file table's
-	// mutex keeps the requests and the drawing job's taking of them apart,
-	// and every sprite is drawn, packed again where it was unloaded.
+	// One task preloads every image, another asks whether each is
+	// preloaded and a third unloads each, while canvas applies the requests
+	// queued before and draws them, and render's background decode jobs
+	// decode the files preloaded: the file table's mutex keeps the requests
+	// and the drawing job's taking of them apart, render's texture loader's
+	// the decodes from the questions, and every sprite is drawn, packed
+	// again where it was unloaded.
 	files := fstest.MapFS{}
 	paths := addConcurrentImages(t, files, "concurrent/resident")
 	h := canvastest.NewHarness(t)
@@ -250,6 +253,13 @@ func TestPreloadAndUnloadFromTwoTasksWhileAFrameDrawsLeaveEveryImageDrawn(t *tes
 			func(assets canvas.Assets, _ int) {
 				for _, path := range paths {
 					assets.Preload(canvas.ImageFromFile(path))
+				}
+			},
+			func(assets canvas.Assets, _ int) {
+				for range 16 {
+					for _, path := range paths {
+						assets.Preloaded(canvas.ImageFromFile(path))
+					}
 				}
 			},
 			func(assets canvas.Assets, _ int) {
@@ -275,15 +285,15 @@ func TestPreloadAndUnloadFromTwoTasksWhileAFrameDrawsLeaveEveryImageDrawn(t *tes
 func TestPreloadingConvertedImagesWhileTheyConvertDrawAndUnloadLeavesEveryDrawnImageDrawn(t *testing.T) {
 	// One task preloads every converted image, another asks again and again
 	// whether each is preloaded, and a third unloads the first half, which
-	// no frame draws, while canvas's conversion jobs convert the frames
-	// queued before, those of the first half each frame, as it is preloaded
-	// again, and the frame draws the second half, taking their frames
-	// preloaded, some before their jobs do: the file table's mutex keeps
-	// the queue and each frame's conversion apart from the calls and the
-	// drawing job, and the count of the conversions unscheduled, an atomic,
-	// apart from its taking. Every sprite of the second half is drawn. Each
-	// image is 48 texels square, so its conversion runs on into the next
-	// frame's calls.
+	// no frame draws, while canvas's decode and conversion jobs decode the
+	// files and convert the frames queued before, those of the first half
+	// each frame, as it is preloaded again, and the frame draws the second
+	// half, taking their frames preloaded, some before their jobs do: the
+	// file table's mutex keeps the queues and each file's decode and each
+	// frame's conversion apart from the calls and the drawing job, and the
+	// count of the decodes unscheduled, an atomic, apart from its taking. Every sprite of the second half is drawn. Each image is
+	// 48 texels square, so its conversion runs on into the next frame's
+	// calls.
 	files := fstest.MapFS{}
 	paths := make([]string, concurrentCount)
 	images := make([]canvas.Image, concurrentCount)

@@ -38,6 +38,13 @@
 //	crate := inventory.AcquireTexture("textures/crate.png", render.TextureOptions{ColorSpace: render.ColorSpaceSRGB, Mipmaps: true})
 //	inventory.ReleaseTexture(crate)
 //
+// A loading screen acquires its textures in the background instead, each
+// decoded off the frame on the kernel's workers, and holds until each is
+// decoded:
+//
+//	ground := inventory.AcquireTextureInBackground("textures/ground.png", render.TextureOptions{})
+//	ready := inventory.TextureDecoded(ground)
+//
 // A mistake render finds at run time is a Report, logged once and carried
 // past; its kind names it, so a test built on render/rendertest fails on a
 // report it did not expect.

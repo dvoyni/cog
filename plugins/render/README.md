@@ -82,7 +82,7 @@ or the ECS, and ships no materials.
   beginning reads for the stills a burst's interval held back.
 - **Resources it reads from other plugins:** `gfx.Device`, for read through
   `Frame` and `Inventory` and for write through `Surface`; `platform.FS`, for
-  read through `Inventory`; `metronome.PauseControl`, for write, to step the
+  read through `Inventory` and in its background decode jobs; `metronome.PauseControl`, for write, to step the
   track of `gfx.RenderEvent` while it is paused and a still of
   `render_capture` waits for a frame.
 - **Task parameters it offers:** `Inventory`, `Frame` and `Surface`.
@@ -92,9 +92,10 @@ or the ECS, and ships no materials.
 - **Events it subscribes to:** `gfx.DrawEvent`, `gfx.RenderEvent`,
   `gfx.DeviceRecoveredEvent`, `gfx.CapturedEvent` and `gfx.BufferMappedEvent`;
   and its own private events, among them the ones each `render_inspection`
-  and `render_capture` call publishes to arm, and those withdrawing the
+  and `render_capture` call publishes to arm, those withdrawing the
   stills of a `render_capture` call that gave up and stepping the paused
-  render track, kept in no `Handlers` field, as no plugin orders around them.
+  render track, and the one scheduling the background decode jobs of the
+  textures `AcquireTextureInBackground` queued, kept in no `Handlers` field, as no plugin orders around them.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets under
   the prefix `cog.render`, at the lowest priority; and mcp's

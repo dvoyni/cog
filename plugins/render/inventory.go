@@ -46,9 +46,47 @@ func (Inventory) Declare(access *kernel.Access) Inventory {
 // cannot read or decode is reported once, and draws magenta: one texel when
 // its header fails, its own size when its body does. A texture gfx refuses
 // to make is logged, and the zero Texture answered. PNG and JPEG files load.
+//
+// An acquire of a texture AcquireTextureInBackground made, whose body its
+// background decode has not yet decoded, has it decoded in render's jobs of
+// this frame and written before its submit, as one acquired now, the decode
+// running dropping what it decodes; one whose decode is done is written
+// before this frame's submit already.
 func (i Inventory) AcquireTexture(path string, options TextureOptions) Texture {
 	table := i.table.Get()
-	return table.loadedTextures.acquire(table, i.device.Get(), i.files.Get(), textureKey{path: path, options: options})
+	return table.loadedTextures.acquire(table, i.device.Get(), i.files.Get(), textureKey{path: path, options: options}, false)
+}
+
+// AcquireTextureInBackground hands out the texture of path in platform's
+// FS with options, as AcquireTexture does, sharing it with every acquire of
+// the same path and options, for a caller loading a texture ahead of its
+// first use, such as a loading screen: when it makes the texture, its body
+// is decoded in a job of render's own, scheduled at the next frame, on the
+// kernel's workers in the background, beside the frames and the other
+// textures it decodes, so neither the caller's job nor a frame's decodes
+// it, and written before the submit of the first frame after that decode is
+// done, and with Mipmaps its mips drawn then. TextureDecoded answers false
+// until the decode is done. Those jobs run in the background: a worker
+// takes one only when no other job is ready, so the frames drawn meanwhile
+// wait at most for a decode running. An AcquireTexture of the texture
+// before its body is written has it written in that acquire's frame, as
+// AcquireTexture says, and a reload of its file decodes it in the frame
+// after. A texture held already is answered as it is. A file render cannot
+// read or decode draws magenta as AcquireTexture says, a body that fails
+// once its decode is done.
+func (i Inventory) AcquireTextureInBackground(path string, options TextureOptions) Texture {
+	table := i.table.Get()
+	return table.loadedTextures.acquire(table, i.device.Get(), i.files.Get(), textureKey{path: path, options: options}, true)
+}
+
+// TextureDecoded answers whether texture's body is decoded: false from the
+// AcquireTextureInBackground that made it until its background decode is
+// done, or an AcquireTexture or a reload has it decoded in a frame, and
+// true for any other texture, held by render or not, so a loading screen
+// holds until it answers true for each texture it acquired in the
+// background. A texture decoded is written before the next submit.
+func (i Inventory) TextureDecoded(texture Texture) bool {
+	return !i.table.Get().loadedTextures.isDecoding(texture)
 }
 
 // AcquireBuffer hands out the buffer of path in platform's FS with usage,

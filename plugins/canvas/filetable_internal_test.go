@@ -94,9 +94,10 @@ func TestFileTableFindsChangedPathsReadingNone(t *testing.T) {
 }
 
 // TestFileTableReleasesPreloadsOnUnload shows a preloaded texture acquired
-// once and released by its path's unload, and a converted image's frame
-// queued as it was preloaded taken by it, so its conversion job converts
-// nothing and a packing after takes neither.
+// once in the background and released by its path's unload, and a
+// converted image's file queued as it was preloaded taken by it, so its
+// decode job reads nothing, its conversion job converts nothing and a
+// packing after takes neither.
 func TestFileTableReleasesPreloadsOnUnload(t *testing.T) {
 	files := fstest.MapFS{"hero.png": {Data: encodeTestPNG(t, 2, 2)}}
 	textures := &textureCounter{}
@@ -105,7 +106,7 @@ func TestFileTableReleasesPreloadsOnUnload(t *testing.T) {
 	converted := ImageFromFile("hero.png", ImageOptions{Convert: DistanceField{}})
 	table.preloadTexture(textures, key)
 	table.preloadTexture(textures, key)
-	table.preloadConverted(files, converted, imageNames.findKey(converted))
+	table.preloadConverted(converted, imageNames.findKey(converted))
 	if textures.acquired != 1 {
 		t.Fatalf("preloaded twice, the texture is acquired %d times, want 1", textures.acquired)
 	}
@@ -117,6 +118,7 @@ func TestFileTableReleasesPreloadsOnUnload(t *testing.T) {
 	if textures.released != 1 {
 		t.Fatalf("after its path's unload, the texture is released %d times, want 1", textures.released)
 	}
+	table.decodeQueuedFile(statOnlyFS{t: t, files: files})
 	table.convertQueuedFrame()
 	if _, _, found := table.takePreloadedFrame("hero.png", converted, 0); found {
 		t.Fatal("a packing after the unload takes the converted frame preloaded before it")
@@ -128,18 +130,25 @@ func TestFileTableReleasesPreloadsOnUnload(t *testing.T) {
 }
 
 // TestFileTableConvertsAPreloadedSheetsFramesAheadOfTheirFirstDraws shows
-// a converted sheet of two frames preloaded: both are queued, and preloading
-// it again queues none. The first, taken while still queued, holds the file
-// decoded for its draw to convert, and its conversion job skips it; the
-// second, converted by its job, holds its output, taken once.
+// a converted sheet of two frames preloaded: its file is queued, and
+// preloading it again queues none; its decode job queues both
+// frames. The first, taken while still queued, holds the file decoded for
+// its draw to convert, and its conversion job skips it; the second,
+// converted by its job, holds its output, taken once.
 func TestFileTableConvertsAPreloadedSheetsFramesAheadOfTheirFirstDraws(t *testing.T) {
 	files := fstest.MapFS{"sheet.png": {Data: encodeTestPNG(t, 4, 2)}}
 	var table fileTable
 	sheet := ImageFromFile("sheet.png", ImageOptions{Sheet: Grid{Columns: 2}, Convert: DistanceField{Spread: 1}})
-	table.preloadConverted(files, sheet, imageNames.findKey(sheet))
-	table.preloadConverted(files, sheet, imageNames.findKey(sheet))
-	if count := table.unscheduledConversionCount.Load(); count != 2 {
-		t.Fatalf("preloading the sheet twice queued %d frames, want its 2", count)
+	table.preloadConverted(sheet, imageNames.findKey(sheet))
+	table.preloadConverted(sheet, imageNames.findKey(sheet))
+	if count := table.unscheduledDecodeCount.Load(); count != 1 {
+		t.Fatalf("preloading the sheet twice queued %d files, want its 1", count)
+	}
+	if !table.isConverting("sheet.png", sheet) {
+		t.Fatal("the sheet is not converting as its file is queued")
+	}
+	if count := table.decodeQueuedFile(files); count != 2 {
+		t.Fatalf("the sheet's decode job queued %d frames, want its 2", count)
 	}
 	if !table.isConverting("sheet.png", sheet) {
 		t.Fatal("the sheet is not converting as its frames are queued")
@@ -162,6 +171,62 @@ func TestFileTableConvertsAPreloadedSheetsFramesAheadOfTheirFirstDraws(t *testin
 	}
 }
 
+// TestFileTableLeavesAFrameTakenWhileItsFileDecodesToItsDraw shows a frame
+// of a converted sheet taken before its file's decode job ran found not
+// preloaded, for its draw to decode and convert, and that job queuing the
+// other frame alone; and a sheet whose file cannot be decoded done, each
+// of its frames taken.
+func TestFileTableLeavesAFrameTakenWhileItsFileDecodesToItsDraw(t *testing.T) {
+	files := fstest.MapFS{"sheet.png": {Data: encodeTestPNG(t, 4, 2)}}
+	var table fileTable
+	sheet := ImageFromFile("sheet.png", ImageOptions{Sheet: Grid{Columns: 2}, Convert: DistanceField{Spread: 1}})
+	missing := ImageFromFile("missing.png", ImageOptions{Convert: DistanceField{Spread: 1}})
+	table.preloadConverted(sheet, imageNames.findKey(sheet))
+	table.preloadConverted(missing, imageNames.findKey(missing))
+	if _, _, found := table.takePreloadedFrame("sheet.png", sheet, 0); found {
+		t.Fatal("the first frame taken while its file was queued is found preloaded")
+	}
+	if count := table.decodeQueuedFile(files); count != 1 {
+		t.Fatalf("the sheet's decode job queued %d frames, want the second alone", count)
+	}
+	table.decodeQueuedFile(files)
+	if table.isConverting("missing.png", missing) {
+		t.Fatal("the image whose file is missing is converting once its decode job ran")
+	}
+	if _, _, found := table.takePreloadedFrame("missing.png", missing, 0); found {
+		t.Fatal("the frame of the image whose file is missing is found preloaded")
+	}
+	table.convertQueuedFrame()
+	if table.isConverting("sheet.png", sheet) {
+		t.Fatal("the sheet is still converting once its second frame's job ran")
+	}
+}
+
+// TestFileTableAnswersAPreloadedTextureDecodingUntilRenderDecodedIt shows
+// a plain image's texture preloaded decoding while render answers its body
+// is not decoded, and not once it is, or once a packing took it.
+func TestFileTableAnswersAPreloadedTextureDecodingUntilRenderDecodedIt(t *testing.T) {
+	textures := &textureCounter{decoding: true}
+	var table fileTable
+	key := sourceKey{path: "hero.png"}
+	if table.isDecoding(textures, key) {
+		t.Fatal("a texture never preloaded is decoding")
+	}
+	table.preloadTexture(textures, key)
+	if !table.isDecoding(textures, key) {
+		t.Fatal("the texture preloaded is not decoding as render decodes it")
+	}
+	textures.decoding = false
+	if table.isDecoding(textures, key) {
+		t.Fatal("the texture preloaded is decoding once render decoded it")
+	}
+	textures.decoding = true
+	table.takePreloadedTexture(textures, key)
+	if table.isDecoding(textures, key) {
+		t.Fatal("the texture preloaded is decoding once a packing took it")
+	}
+}
+
 // encodeTestPNG answers a PNG of width×height transparent texels.
 func encodeTestPNG(t *testing.T, width, height int) []byte {
 	t.Helper()
@@ -172,14 +237,20 @@ func encodeTestPNG(t *testing.T, width, height int) []byte {
 	return encoded.Bytes()
 }
 
-// textureCounter counts the textures acquired and released through it.
+// textureCounter counts the textures acquired and released through it,
+// answering each decoding while decoding is set.
 type textureCounter struct {
 	acquired, released int
+	decoding           bool
 }
 
-func (r *textureCounter) AcquireTexture(string, render.TextureOptions) render.Texture {
+func (r *textureCounter) AcquireTextureInBackground(string, render.TextureOptions) render.Texture {
 	r.acquired++
 	return render.Texture{}
+}
+
+func (r *textureCounter) TextureDecoded(render.Texture) bool {
+	return !r.decoding
 }
 
 func (r *textureCounter) ReleaseTexture(render.Texture) {

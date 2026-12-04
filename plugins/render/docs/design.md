@@ -216,7 +216,7 @@ serves, and a **test author** testing a plugin that draws.
 
 - **Loaded assets** are shaders, textures and buffers read from a path in platform's FileSystem:
   - `AcquireShader(path, defines…)`;
-  - `AcquireTexture(path, TextureOptions{ColorSpace, Mipmaps})`;
+  - `AcquireTexture(path, TextureOptions{ColorSpace, Mipmaps})`, and `AcquireTextureInBackground` of the same, its body decoded off the frame (see *The frame on the kernel*);
   - `AcquireBuffer(path, usage)`.
 
   Each is given back with its `Release…`. Acquire and release are the Go rules' pool pair: a load hands out the shared asset or a fresh one.
@@ -228,7 +228,7 @@ serves, and a **test author** testing a plugin that draws.
 - **A texture's descriptor is answered** by `Inventory.TextureDescriptor(texture) (TextureDescriptor, bool)`, read from gfx's `Device.TextureDescriptor` ([render: Inventory.TextureDescriptor, and rendertest's ExpectError and RecordNothing](https://github.com/dvoyni/cog/issues/883)): the label its user gave, its size, its counts and its format, and false for a texture render does not hold.
   - A made texture answers what it was made of; a loaded one as soon as its acquire returns, since its header fixes its descriptor, and its new file's after a reload; a temporary one the descriptor it was acquired of.
   - It allocates nothing, so a plugin reads a target's size every frame, as canvas places a camera's viewport in a render texture, rather than keeping a second account of it.
-- **A load is ready in the frame that asks for it.** The GPU object exists when the call returns, and there is no loading state, no ready event and no callback:
+- **A load is ready in the frame that asks for it.** The GPU object exists when the call returns, and there is no loading state, no ready event and no callback, but for a texture acquired in the background, whose `TextureDecoded` a loading screen asks:
   - **Texture:** `image.DecodeConfig` reads only the header, which with the colour space and mipmaps option fixes the descriptor: 8 bits per channel, an sRGB format for `ColorSpaceSRGB`, and every mip level down to one texel with `Mipmaps`. PNG and JPEG files load.
   - **Buffer:** `fs.Stat` gives the size, rounded up to a multiple of 4, the alignment of gfx's writes. The buffer is made with the usage its caller declares, `BufferUsageFlags` of vertex, index, uniform, storage, indirect and copy source, since only the layer above knows how it will use the buffer, and gfx refuses any other use. render adds the copy destination itself: it is how render fills a buffer, and costs nothing. Mapping at creation would fill one without it, but the wgpu fork keeps such a buffer in host memory for its life. Maps are not offered, since render maps no buffer.
   - **Shader:** read, preprocessed with its `ShaderDefine`s (gfx's, mirrored) and compiled in the caller's job, and its layouts built.
@@ -495,6 +495,11 @@ render's EndFrame, on gfx.RenderEvent, after the present:
   2. after the recording, for loads requested during it.
 
   A load acquired by a task the frame does not wait for, after the second point, is picked up at the next frame's first, so that frame's submit carries its body; `AcquireTexture` says so.
+
+  **A texture acquired in the background** ([canvas/render: a preload's files are decoded serially inside the frame's and the caller's jobs, so the Deck drops to 25–37 fps while a game preloads its art](https://github.com/dvoyni/cog/issues/1143)) is no load of either point. `AcquireTextureInBackground` makes it from its header, as `AcquireTexture` does, and queues its body for a background decode job: the first decode-and-write job of the next frame publishes a private event counting the textures queued since, and its handler schedules a decode job for each, holding the asset table and platform's FS for read alone, run with `Configurator.RunInBackground`, so a worker takes one only when no other job is ready, as canvas's conversion jobs are. A decode job hands the texels it decoded, or its error, to the next decode-and-write job as a pending load, under the texture loader's mutex, which writes them, or magenta for the error, reported, with the frame's loads. `TextureDecoded` answers false until the decode is done.
+  - **An `AcquireTexture` before then takes it,** a pending load of its frame, decoded at its pickup point as any load, the decode running dropping its texels, so a draw recorded after it, such as canvas packing an image it preloaded, never reads the texture empty. A decode done has already handed its texels to the next pickup point as a pending load, so the acquire finds nothing to take. Waiting for the background job was weighed: with the job not yet started, a kernel of one worker would wait for good.
+  - **A reload takes it the same way,** so a decode of the file read before its change is not written over the reload's; a device loss, whose rewrite decodes every texture held, drops it, and a texture freed drops it with the rest of its entry.
+  - Why: a game preloading its art behind a menu had every plain image's body decoded one after another in the frame's decode-and-write job, and the frames fell from 90 to 25–37 a second on the Deck. Decoding in the caller's job, or in a job of the frame's own per texture, were weighed: the first moves the stall into the game's update, and the second still runs ahead of every frame's jobs.
 
   Each pickup point has one decode-and-write job, which decodes and writes its loads one after another: the kernel adds no job to a frame once its handler has returned, and the handler cannot see how many loads are pending. The second waits for the first. One job then generates the mips of every texture loaded in the frame in render's encoder.
 

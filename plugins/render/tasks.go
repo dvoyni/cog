@@ -149,11 +149,40 @@ func beginFrame(k *kernel.Kernel, event gfx.DrawEvent, state kernel.Read[*frameS
 
 // writeLoads reads the file of each buffer loaded and not yet written, and
 // decodes the body of each such texture, one after another, and writes it,
-// so gfx's next submit carries it, and requests the mips of the textures
-// loaded with Mipmaps.
+// with the body of each texture a background decode job decoded, so gfx's
+// next submit carries it, and requests the mips of the textures loaded with
+// Mipmaps. The textures AcquireTextureInBackground queued since it last ran
+// are handed to render's background decode jobs, by publishing
+// backgroundDecodeEvent.
 func writeLoads(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*frameState], table kernel.Read[*assetTable], device kernel.Read[gfx.Device], files kernel.Read[platform.FS]) kernel.NoResult {
+	loader := &table.Get().loadedTextures
 	table.Get().loadedBuffers.writePending(table.Get(), device.Get(), files.Get())
-	state.Get().mips.request(table.Get().loadedTextures.writePending(table.Get(), device.Get(), files.Get())...)
+	state.Get().mips.request(loader.writePending(table.Get(), device.Get(), files.Get())...)
+	if loader.unscheduledDecodeCount.Load() > 0 {
+		k.Publish(backgroundDecodeEvent{count: loader.unscheduledDecodeCount.Swap(0)})
+	}
+	return kernel.NoResult{}
+}
+
+// scheduleBackgroundDecodes handles backgroundDecodeEvent: after in, it
+// schedules decodeQueuedTextureTask once for each texture event counts, so
+// the kernel's workers decode them in parallel, and returns their jobs
+// joined with in.
+func scheduleBackgroundDecodes(ex *kernel.Executor, in kernel.JobHandle, event backgroundDecodeEvent, decodeQueuedTextureTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (backgroundDecodeEvent, kernel.JobHandle) {
+	out := in
+	for range event.count {
+		out = ex.Join(out, ex.Schedule(decodeQueuedTextureTask, kernel.NoArg{}, in).Handle())
+	}
+	return event, out
+}
+
+// decodeQueuedTexture decodes the body of a texture
+// AcquireTextureInBackground queued, as the texture loader's decodeQueued
+// does, holding render's asset table and platform's FS for read alone, so
+// it runs beside the frames. Its task runs in the background, so a worker
+// takes it only when no job of a frame is ready.
+func decodeQueuedTexture(k *kernel.Kernel, _ kernel.NoArg, table kernel.Read[*assetTable], files kernel.Read[platform.FS]) kernel.NoResult {
+	table.Get().loadedTextures.decodeQueued(files.Get())
 	return kernel.NoResult{}
 }
 

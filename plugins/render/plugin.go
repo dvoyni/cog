@@ -64,8 +64,10 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // the Subs kept in the Handlers
 // resource; subscribes to its own private events delivering readbacks,
 // inspections and pass timings, arming render_inspection's and
-// render_capture's calls, withdrawing render_capture's stills and stepping
-// the paused render track for them; and binds
+// render_capture's calls, withdrawing render_capture's stills, stepping
+// the paused render track for them and scheduling the background decode
+// jobs of the textures AcquireTextureInBackground queued, whose task runs
+// in the background; and binds
 // render_inspection and render_capture, read-only capability.Funcs, with
 // BindSocketIfDeclared, so a kernel that lists no mcp runs without them. A
 // config of another type than *Config is a composition error, and panics.
@@ -98,6 +100,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	answerCaptureTask := configurator.RegisterTask2(answerCapture)
 	withdrawCapturesTask := configurator.RegisterTask2(withdrawCaptures)
 	stepRenderTrackTask := configurator.RegisterTask1(stepRenderTrack)
+	decodeQueuedTextureTask := configurator.RegisterTask2(decodeQueuedTexture)
+	configurator.RunInBackground(decodeQueuedTextureTask)
 	configurator.InitResource(Handlers{
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DrawEvent) (gfx.DrawEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, beginFrameTask, writeLoadsTask, generateMipsTask, readTimestampsBackTask, checkClearsTask)
@@ -135,6 +139,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event captureSteppingEvent) (captureSteppingEvent, kernel.JobHandle) {
 		return event, ex.Schedule(stepRenderTrackTask, event, in).Handle()
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event backgroundDecodeEvent) (backgroundDecodeEvent, kernel.JobHandle) {
+		return scheduleBackgroundDecodes(ex, in, event, decodeQueuedTextureTask)
 	})
 	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	configurator.BindSocketIfDeclared(capability.Func(captureName, captureDescription, capture, capability.ReadOnly()))
