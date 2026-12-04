@@ -63,6 +63,7 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 	i.plugin.loop = loop
 	i.plugin.app = app
 	i.plugin.windows = map[platform.Window]*host.Window{}
+	i.plugin.monitors = map[platform.Window]platform.MonitorMetrics{}
 	i.plugin.adapter = &adapter{loop: loop, app: app, windows: i.plugin.windows, adapter: wgpu.AdapterFromHandle(app.GPUContextProvider().Adapter())}
 	return i.plugin.adapter, nil
 }
@@ -93,6 +94,7 @@ func (i instance) Release() {
 		i.plugin.adapter = nil
 	}
 	i.plugin.windows = nil
+	i.plugin.monitors = nil
 	i.plugin.changes = nil
 	i.plugin.inputChanges = nil
 	i.plugin.pumpedInputChangeCount = 0

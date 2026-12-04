@@ -273,17 +273,16 @@ another monitor or the monitor's size or scale changes.
 - **Unknown is no guess.** Where the window implementation cannot tell,
   `MonitorMetrics` answers false and nothing is published, so a game keeps
   its own default. Once known, it stays what the implementation last told.
-- **Which monitor, and how well, is the implementation's.** gogpu's finds:
+- **Which monitor is the implementation's.** gogpu's finds:
 
   | System | The monitor |
   |---|---|
-  | Windows | the one holding most of the window |
-  | macOS | the main screen, the one with the focused window |
-  | X11 | the default screen: the display under gamescope, but every monitor together on a desktop of several |
-  | Wayland | none: unknown |
+  | Windows, macOS | the one holding most of the window |
+  | X11 | the RandR 1.5 monitor holding most of the window; without RandR 1.5, the default screen, every monitor together on a desktop of several |
+  | Wayland | the output the window entered last, unknown until the compositor tells, after the window is first drawn |
 
-  Its `Scale` is the window's own, as gogpu tells no monitor's
-  ([gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132)).
+  Its `Scale` is the monitor's own, except on X11, where it is the
+  process-wide scale every window has.
 
 ## The cursor
 
@@ -543,7 +542,8 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
 - **`MonitorMetrics`** answers the monitor a window is on, or false where
   the system cannot tell. The pump asks it of every window open after every
   `Pump` and publishes only what changed, so an implementation answers what
-  it finds at each call.
+  it finds, or what it keeps, at each call, and needs to tell no change
+  itself.
 - **`Pump`** handles the operating system's events and appends the window
   changes they make, the focus changes among them, as `WindowChange`s.
 
