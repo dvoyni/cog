@@ -53,6 +53,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 | `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game through `ElevateKeyboardGamepad`. |
 | `EditedTextFields` | resource | The windows in which a text field is being edited, and what keys press meanwhile, written by ui through `ElevateEditedTextFields`. |
 | `HiddenPointers` | resource | The windows whose pointer the game hides. |
+| `FingerMice` | resource | The windows whose mouse the game makes act as touch. |
+| `PointerKind` | value | Whether a mouse or touch drove a window's pointer. |
 | `Change` | value | One raw change a socket reports, pointer-free. |
 | `Tasks` | resource | `ProcessInput`. |
 | `ProcessInput` | pinned task | Collects the changes, folds them and publishes the events. |
@@ -68,10 +70,11 @@ is in [`CONTEXT.md`](../CONTEXT.md).
   1. collect the keyboard and mouse changes, then the gamepads', then what the
      agent queued ([Synthetic input](#synthetic-input));
   2. bring `State` in step with platform's window state and with
-     `HiddenPointers`, `KeyboardGamepad` and `EditedTextFields`, under its write
-     lock: release the keys held when the focused window is gone, forget and
-     track the pointers of windows gone and new, put each pointer where the pump
-     moved its cursor, hide and show, put the gamepads at rest when no window has
+     `HiddenPointers`, `FingerMice`, `KeyboardGamepad` and `EditedTextFields`,
+     under its write lock: release the keys held when the focused window is
+     gone, forget and track the pointers of windows gone and new, put each
+     pointer where the pump moved its cursor, hide and show, turn finger mice on
+     and off, put the gamepads at rest when no window has
      the focus, and connect, disconnect and release the keyboard gamepad as its
      map and typing say, releasing no key the agent pressed and leaving the
      agent's gamepad as it is;
@@ -150,11 +153,11 @@ and [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/6
 
 | Event | Carries |
 |---|---|
-| `KeyEvent` | the focused window, or the one under the pointer for a mouse button; key, pressed, made up, repeat, modifiers, label; the pointer position for mouse buttons |
+| `KeyEvent` | the focused window, or the one under the pointer for a mouse button; key, pressed, made up, repeat, modifiers, label; the pointer position and kind for mouse buttons |
 | `TextEvent` | the focused window; one committed character |
-| `PointerMoveEvent` | the window under the pointer, or the one that captured it during a drag; final position and summed delta; at most one per run per window |
+| `PointerMoveEvent` | the window under the pointer, or the one that captured it during a drag; final position and summed delta; the pointer kind; at most one per run per window |
 | `ScrollEvent` | the window under the pointer; the amounts, and whether in lines or points; the pointer position and the modifiers |
-| `PointerEnterEvent`, `PointerLeaveEvent` | the window |
+| `PointerEnterEvent`, `PointerLeaveEvent` | the window; the pointer kind for an enter |
 | `LayoutChangedEvent` | no window: key labels were rebuilt |
 
 ## Keys
@@ -338,6 +341,33 @@ learns that the mouse moved, to bring it back. v1 had this.
   position, so whoever hit-tests asks whether the pointer is inside.
 - **It is not the cursor,** which is platform's to hide: a game that hides the
   system's cursor and draws its own keeps its pointer.
+
+## A finger mouse
+
+A game with a touch mode builds and judges it on the desktop and through an
+agent before it runs on a phone. The mouse then acts as touch in input's own
+terms, rather than the game faking it with a hidden pointer, whose presses count
+as outside, and an agent needs no touch steps of its own.
+
+- **The game writes `FingerMice`,** the windows whose mouse is a finger mouse,
+  with `SetFingerMouse(window, on)`; the next run applies it, and takes out the
+  windows that have closed.
+- **The pointer is in only while the finger is down,** `KeyMouseLeft` held: its
+  press enters the pointer at the press's position, then presses, and its
+  release, a made-up one included, releases, then leaves. With the finger up the
+  pointer is out of play, as a hidden one is: moves publish nothing and
+  `PointerPosition` follows the mouse.
+- **Only the left button is a finger.** The right and middle buttons and the
+  wheel are as a mouse's.
+- **Its kind is touch.** `PointerEnterEvent`, `PointerMoveEvent` and a mouse
+  button's `KeyEvent` carry `PointerKindTouch`, and `State.PointerKind` answers
+  the kind that drove the pointer last: the mouse's elsewhere.
+- **Turning it on** with the button up makes the pointer leave, and with
+  `KeyMouseLeft` held over the window puts the finger down. **Turning it off**
+  puts the pointer back at the mouse, entering when the mouse is over the
+  window.
+- **An agent taps with no steps of its own.** `input_send`'s mouse is folded the
+  same way, so `move`, `key_down` and `key_up` of `KeyMouseLeft` are a tap.
 
 ## Gamepads
 

@@ -53,6 +53,9 @@ type sourcesHarness struct {
 	gamepads      *headless.Gamepads
 	caller        *callerPlugin
 	first, second platform.Window
+	// editFingerMice is what the next pump does to the FingerMice before its
+	// run, nil for nothing.
+	editFingerMice func(fingerMice *input.FingerMice)
 	// mutex guards published, the events published since the last
 	// takePublished, debugLines and errorList.
 	mutex      sync.Mutex
@@ -103,8 +106,15 @@ func (h *sourcesHarness) Init(c *kernel.Configurator, _ any) error {
 	manager, _ := c.Resource[*platform.WindowManager]()
 	h.first = manager.Open(platform.WindowEntry{Title: "first", Size: platform.Size{Width: 640, Height: 480}})
 	h.second = manager.Open(platform.WindowEntry{Title: "second", Size: platform.Size{Width: 800, Height: 600}})
+	editFingerMice := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, fingerMice kernel.Write[*input.FingerMice]) kernel.NoResult {
+		if h.editFingerMice != nil {
+			h.editFingerMice(fingerMice.Get())
+		}
+		return kernel.NoResult{}
+	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
-		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, in)
+		fingerMiceEdited := ex.Schedule(editFingerMice, kernel.NoArg{}, in)
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, fingerMiceEdited.Handle())
 		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
 	})
 	subscribeRecord[input.KeyEvent](c, h)
@@ -178,6 +188,16 @@ func (h *sourcesHarness) pump() {
 		}
 		runtime.Gosched()
 	}
+}
+
+// setFingerMouse makes window's mouse a finger mouse, or a mouse again when on
+// is false, and pumps, dropping what that published.
+func (h *sourcesHarness) setFingerMouse(window platform.Window, on bool) {
+	h.t.Helper()
+	h.editFingerMice = func(fingerMice *input.FingerMice) { fingerMice.SetFingerMouse(window, on) }
+	h.pump()
+	h.editFingerMice = nil
+	h.takePublished()
 }
 
 // pumpRun pumps once and answers what the run published.

@@ -137,6 +137,7 @@ type harness struct {
 	state               *input.State
 	edit                func(manager *platform.WindowManager, hiddenPointers *input.HiddenPointers)
 	editKeyboardGamepad func(keyboardGamepad input.WriteKeyboardGamepad, editedTextFields input.WriteEditedTextFields)
+	editFingerMice      func(fingerMice *input.FingerMice)
 	finished            *kernel.Signal
 	mutex               sync.Mutex
 	published           []any
@@ -181,10 +182,17 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 		}
 		return kernel.NoResult{}
 	})
+	editFingerMice := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, fingerMice kernel.Write[*input.FingerMice]) kernel.NoResult {
+		if h.editFingerMice != nil {
+			h.editFingerMice(fingerMice.Get())
+		}
+		return kernel.NoResult{}
+	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
 		keyboardGamepadEdited := ex.Schedule(editKeyboardGamepad, kernel.NoArg{}, edited.Handle())
-		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, keyboardGamepadEdited.Handle())
+		fingerMiceEdited := ex.Schedule(editFingerMice, kernel.NoArg{}, keyboardGamepadEdited.Handle())
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, fingerMiceEdited.Handle())
 		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
@@ -325,6 +333,21 @@ func (h *harness) setHidden(window platform.Window, hidden bool) {
 	h.pumpAfter(func(_ *platform.WindowManager, hiddenPointers *input.HiddenPointers) {
 		hiddenPointers.SetHidden(window, hidden)
 	})
+}
+
+// pumpAfterFingerMice runs edit under the write lock, and then pumps.
+func (h *harness) pumpAfterFingerMice(edit func(fingerMice *input.FingerMice)) {
+	h.t.Helper()
+	h.editFingerMice = edit
+	h.pump()
+	h.editFingerMice = nil
+}
+
+// setFingerMouse makes window's mouse a finger mouse, or a mouse again when on
+// is false, and pumps.
+func (h *harness) setFingerMouse(window platform.Window, on bool) {
+	h.t.Helper()
+	h.pumpAfterFingerMice(func(fingerMice *input.FingerMice) { fingerMice.SetFingerMouse(window, on) })
 }
 
 // setCursorMode requests mode for window's cursor and pumps.

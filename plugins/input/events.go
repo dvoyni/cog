@@ -37,6 +37,9 @@ type KeyEvent struct {
 	// button, one hidden through HiddenPointers included: whoever hit-tests it
 	// asks State.IsPointerInside first.
 	Position platform.Point
+	// PointerKind is what pressed or released a mouse button: touch for a
+	// finger mouse's. A key of the keyboard or a gamepad has the zero one.
+	PointerKind PointerKind
 	// Label is the character the layout prints on Key, as State.Label
 	// answered it when the change was folded, so a handler needs no lock.
 	Label rune
@@ -66,6 +69,8 @@ type PointerMoveEvent struct {
 	Position platform.Point
 	// Delta is the run's moves summed, in window space.
 	Delta platform.Point
+	// PointerKind is what moved the pointer: touch for a finger mouse.
+	PointerKind PointerKind
 }
 
 // ScrollEvent is published when the user scrolls over Window, the one under
@@ -88,13 +93,18 @@ type ScrollEvent struct {
 }
 
 // PointerEnterEvent is published when the pointer comes over Window, or is
-// shown over it after HiddenPointers hid it.
+// shown over it after HiddenPointers hid it, or, for a finger mouse, as its
+// finger goes down, or the finger mouse is turned off with the mouse over
+// Window.
 type PointerEnterEvent struct {
 	Window platform.Window
+	// PointerKind is what brought the pointer in: touch for a finger mouse.
+	PointerKind PointerKind
 }
 
 // PointerLeaveEvent is published when the pointer leaves Window, or
-// HiddenPointers hides it there.
+// HiddenPointers hides it there, or, for a finger mouse, as its finger lifts,
+// or the finger mouse is turned on with the finger up.
 type PointerLeaveEvent struct {
 	Window platform.Window
 }

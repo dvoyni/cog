@@ -16,8 +16,8 @@ gamepads a test plays.
   the application schedules right after platform's pump.
 - **`*State`** holds the input levels as of the last `ProcessInput` run: the
   keys held, read with `IsHeld`, the current layout's key labels, `Label`, each
-  window's pointer, `PointerPosition` in window space and `IsPointerInside`,
-  and that run's edges, `JustPressed` and `JustReleased`, correct only in the
+  window's pointer, `PointerPosition` in window space, `IsPointerInside` and
+  `PointerKind`, what drove it last, and that run's edges, `JustPressed` and `JustReleased`, correct only in the
   update that ran it. For gamepads it answers `Gamepads`, `IsGamepadConnected`,
   `GamepadName`, `GamepadType`, `IsGamepadHeld`, `GamepadJustPressed`,
   `GamepadJustReleased` and `GamepadAxis`, for one or, given the zero `Gamepad`,
@@ -25,6 +25,12 @@ gamepads a test plays.
 - **`*HiddenPointers`** holds the windows whose pointer the game hides,
   with `SetHidden` and `IsHidden`. A hidden pointer is outside its window and
   publishes no pointer event, while the mouse is still followed.
+- **`*FingerMice`** holds the windows whose mouse the game makes act as touch,
+  a finger mouse each, with `SetFingerMouse` and `IsFingerMouse`. Its pointer is
+  in the window only while the left button is held, entering at the press and
+  leaving after the release, and its events carry `PointerKindTouch`.
+  **`PointerKind`** is `PointerKindMouse` or `PointerKindTouch`, carried by
+  `PointerEnterEvent`, `PointerMoveEvent` and a mouse button's `KeyEvent`.
 - **`KeyboardGamepad`** is the map from keys to the keyboard gamepad's buttons
   and stick directions, read with `Buttons` and `StickDirections`.
   **`ElevateKeyboardGamepad`** answers a **`WriteKeyboardGamepad`** from a write
@@ -91,6 +97,8 @@ gamepads a test plays.
     lock and written by `ProcessInput` alone.
   - `*HiddenPointers`: the windows whose pointer is hidden, written by the game
     under its write lock; `ProcessInput` takes out those that closed.
+  - `*FingerMice`: the windows whose mouse is a finger mouse, written by the
+    game under its write lock; `ProcessInput` takes out those that closed.
   - `KeyboardGamepad`: the keys mapped to the keyboard gamepad's buttons and
     stick directions, written by the game under its write lock.
   - `EditedTextFields`: the windows in which a text field is being edited, and

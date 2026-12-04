@@ -5,9 +5,9 @@
 //
 // The *State resource holds the keys held, which gameplay polls with IsHeld
 // under the read lock, the key labels of the current layout, Label, each
-// window's pointer, PointerPosition and IsPointerInside, and the keys pressed
-// and released during the last ProcessInput run, JustPressed and JustReleased,
-// correct only in the update that ran it. KeyEvent, TextEvent,
+// window's pointer, PointerPosition, IsPointerInside and PointerKind, and the
+// keys pressed and released during the last ProcessInput run, JustPressed and
+// JustReleased, correct only in the update that ran it. KeyEvent, TextEvent,
 // LayoutChangedEvent, PointerMoveEvent, ScrollEvent, PointerEnterEvent and
 // PointerLeaveEvent carry every change in the order it happened, for UI and
 // text; a run's pointer moves in one window coalesce into one
@@ -40,7 +40,11 @@
 //
 // A game takes a window's pointer out of play through the *HiddenPointers
 // resource: it then counts as outside the window, and publishes no pointer
-// event until it is shown, while the mouse is still followed.
+// event until it is shown, while the mouse is still followed. Through the
+// *FingerMice resource it makes a window's mouse act as touch, a finger mouse:
+// the pointer is in the window only while the left button is held, entering as
+// it goes down and leaving as it comes up, and its events carry
+// PointerKindTouch.
 //
 // An agent reads what input holds through input_state, a read-only capability
 // input binds to mcp's socket when a plugin declares it, answering a

@@ -23,10 +23,10 @@ type Tasks struct {
 
 // State is the resource of the input levels as of the last ProcessInput run,
 // as a *State: the keys held and the key labels, which are global, each
-// window's pointer position and whether the pointer is inside it, the gamepads
-// connected, with their held buttons and axes, and the keys pressed and
-// released during that run. It is written only by ProcessInput; any job reads
-// it under the read lock. Its pointer getters given the zero Window read the
+// window's pointer position, whether the pointer is inside it and what drove it
+// last, the gamepads connected, with their held buttons and axes, and the keys
+// pressed and released during that run. It is written only by ProcessInput; any
+// job reads it under the read lock. Its pointer getters given the zero Window read the
 // only window platform's window state knew at that run, and panic unless it
 // knew exactly one. Its gamepad getters given the zero Gamepad answer for any.
 //
@@ -53,6 +53,27 @@ type State = state
 // whether the pointer is inside. Hiding the pointer leaves the cursor, what
 // is drawn at it, as it is: platform's WindowManager hides that.
 type HiddenPointers = hiddenPointers
+
+// FingerMice is the resource of the windows whose mouse the game makes act as
+// touch, a finger mouse each, as a *FingerMice: a job changes it with
+// SetFingerMouse under the write lock, and the next ProcessInput run applies
+// it. A window that closes is taken out of it.
+//
+// A finger mouse's pointer is in its window only while its finger is down,
+// KeyMouseLeft held: the button's press enters the pointer at the mouse,
+// publishing PointerEnterEvent before its KeyEvent, and its release, a made-up
+// one included, makes the pointer leave, publishing PointerLeaveEvent after its
+// KeyEvent. With the finger up the mouse is still followed, as a hidden
+// pointer's is, but it is outside the window: State.IsPointerInside answers
+// false, and moves publish nothing, so nothing is hovered. The right and middle
+// buttons and the wheel are as a mouse's. Its events carry PointerKindTouch,
+// and State.PointerKind answers it. Turning it on with the finger up makes the
+// pointer leave, and with KeyMouseLeft held over the window puts the finger
+// down; turning it off puts the pointer back at the mouse, publishing
+// PointerEnterEvent when the mouse is over the window. An agent's mouse through
+// input_send is folded the same way, so its move, key_down and key_up of
+// KeyMouseLeft are a tap.
+type FingerMice = fingerMice
 
 // KeyboardGamepad is the resource of the map from keys to the keyboard gamepad's
 // buttons and stick directions, as the interface of its reads alone:

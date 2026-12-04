@@ -18,7 +18,9 @@ const sendDescription = "Send input to the game as a player would, as a list of 
 	"Steps with no delay between them land in " +
 	"one run of the game's input: move, key_down KeyMouseLeft, key_up KeyMouseLeft in one call is a " +
 	"complete click. A delay between key_down and key_up is a held press, and a move between them a " +
-	"drag. Keys are input's names, such as KeyW, KeySpace, KeyEnter or KeyMouseLeft, for a position " +
+	"drag. In a window whose mouse the game makes act as touch, its pointer is inside only while " +
+	"KeyMouseLeft is held, so a move alone hovers nothing and the same click is a tap. " +
+	"Keys are input's names, such as KeyW, KeySpace, KeyEnter or KeyMouseLeft, for a position " +
 	"on a US keyboard whatever the layout. A mouse button goes to the window the pointer is in, and " +
 	"other keys and text to the focused window, or the main window while none has the focus. move, " +
 	"move_by and scroll name a window by its title, the main window, the first opened of those open, " +

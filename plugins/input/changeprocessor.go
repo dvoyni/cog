@@ -41,13 +41,15 @@ type changeProcessor struct {
 // ahead of the run's changes: it releases every held key but the agent's when
 // the window that had the focus is gone, forgets the pointer of each window gone and tracks
 // that of each new one, puts a pointer where the pump moved its cursor since
-// the last run, takes out of hiddenPointers and editedTextFields each window
-// gone, and hides and shows each pointer as hiddenPointers says, adding its leave
-// or enter to the run's events when the mouse is inside. Then, when there are
+// the last run, takes out of hiddenPointers, fingerMice and editedTextFields each
+// window gone, and hides and shows each pointer as hiddenPointers says and turns
+// each finger mouse on and off as fingerMice does, adding the pointer's leave or
+// enter to the run's events when the mouse is inside. A finger mouse turned on
+// while KeyMouseLeft is held over its window has its finger down. Then, when there are
 // windows and none has the focus, it releases the buttons of every gamepad but
 // the keyboard's and the agent's and puts their axes at rest, and at last it
 // follows keyboardGamepad.
-func (processor *changeProcessor) followWindows(state *State, manager *platform.WindowManager, hiddenPointers *HiddenPointers, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields) {
+func (processor *changeProcessor) followWindows(state *State, manager *platform.WindowManager, hiddenPointers *HiddenPointers, fingerMice *FingerMice, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields) {
 	processor.windows = manager.AppendWindows(processor.windows[:0])
 	if processor.focused != (platform.Window{}) && !slices.Contains(processor.windows, processor.focused) {
 		processor.releaseKeys(state, processor.focused)
@@ -55,6 +57,7 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 	focusedBefore := processor.focused
 	processor.focused = platform.Window{}
 	hiddenPointers.forgetGone(manager, processor.windows)
+	fingerMice.forgetGone(manager, processor.windows)
 	editedTextFields.forgetGone(manager, processor.windows)
 	state.pointers = slices.DeleteFunc(state.pointers, func(pointer windowPointer) bool {
 		return !slices.Contains(processor.windows, pointer.window)
@@ -73,15 +76,22 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 			pointer.move(position)
 			pointer.cursorMoveCount = moveCount
 		}
-		hidden := hiddenPointers.IsHidden(window)
-		if pointer.inside && hidden != pointer.hidden {
-			kind := ChangePointerEnter
-			if hidden {
-				kind = ChangePointerLeave
+		wasInside := pointer.isInside()
+		pointer.hidden = hiddenPointers.IsHidden(window)
+		if fingerMouse := fingerMice.IsFingerMouse(window); fingerMouse != pointer.fingerMouse {
+			pointer.fingerMouse = fingerMouse
+			pointer.fingerDown = fingerMouse && pointer.inside && state.keyboardMouse.held.has(KeyMouseLeft)
+			pointer.kind = PointerKindMouse
+			if fingerMouse {
+				pointer.kind = PointerKindTouch
 			}
-			processor.events = append(processor.events, Change{Kind: kind, Window: window})
 		}
-		pointer.hidden = hidden
+		switch inside := pointer.isInside(); {
+		case inside && !wasInside:
+			processor.events = append(processor.events, Change{Kind: ChangePointerEnter, Window: window, pointerKind: pointer.kind})
+		case !inside && wasInside:
+			processor.events = append(processor.events, Change{Kind: ChangePointerLeave, Window: window})
+		}
 	}
 	state.gamepadsAtRest = len(processor.windows) > 0 && processor.focused == platform.Window{}
 	if state.gamepadsAtRest {
@@ -95,13 +105,17 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 }
 
 // fold applies one change to state, and adds the events it makes to the
-// run's: the change itself, but for a hidden pointer's moves, enters and leaves
-// and a change naming a window state does not know, which make none, a pointer
+// run's: the change itself, but for the moves, enters and leaves of a pointer
+// out of play and a change naming a window state does not know, which make
+// none, a pointer
 // move, which replaces the window's earlier move of the run, its motion added,
 // and a focus change, which makes none of its own, its loss releasing every held
 // key but the agent's whichever window it names. A layout change rebuilds the labels. A pointer
 // move in a locked window keeps the position and moves by its PointerDelta. A key
-// change is foldKey's, and a gamepad's foldGamepad's.
+// change is foldKey's, and a gamepad's foldGamepad's. A pointer change, and a
+// mouse button's, drives the window's pointer, as touch in a finger mouse's
+// window. A touch press of KeyMouseLeft puts the finger down first, and the
+// release of KeyMouseLeft lifts it after.
 func (processor *changeProcessor) fold(state *State, manager *platform.WindowManager, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, change Change) {
 	if change.Kind >= ChangeGamepadConnected {
 		processor.foldGamepad(state, change)
@@ -125,7 +139,16 @@ func (processor *changeProcessor) fold(state *State, manager *platform.WindowMan
 	pointer := &state.pointers[pointerIndex]
 	switch change.Kind {
 	case ChangeKey:
+		if change.Key.IsMouseButton() {
+			pointer.drive(&change)
+		}
+		if change.Key == KeyMouseLeft && change.Pressed && change.pointerKind == PointerKindTouch && !pointer.fingerDown {
+			processor.putFingerDown(pointer, change.Position)
+		}
 		processor.foldKey(state, keyboardGamepad, editedTextFields, change)
+		if change.Key == KeyMouseLeft && !change.Pressed {
+			processor.liftFinger(state)
+		}
 		return
 	case ChangePointerMove:
 		if manager.EffectiveCursorMode(change.Window) == platform.CursorModeLocked {
@@ -142,11 +165,40 @@ func (processor *changeProcessor) fold(state *State, manager *platform.WindowMan
 	}
 	switch change.Kind {
 	case ChangePointerMove, ChangePointerEnter, ChangePointerLeave:
-		if pointer.hidden {
+		pointer.drive(&change)
+		if pointer.hidden || pointer.kind == PointerKindTouch && !pointer.fingerDown {
 			return
 		}
 	}
 	processor.events = append(processor.events, change)
+}
+
+// putFingerDown puts the finger of pointer, which touch drove last, down at
+// position, and adds the pointer's enter to the run's events when the mouse is
+// over its window and it is not hidden.
+func (processor *changeProcessor) putFingerDown(pointer *windowPointer, position platform.Point) {
+	pointer.move(position)
+	pointer.fingerDown = true
+	if pointer.isInside() {
+		processor.events = append(processor.events, Change{Kind: ChangePointerEnter, Window: pointer.window, pointerKind: pointer.kind})
+	}
+}
+
+// liftFinger lifts the finger that is down, KeyMouseLeft having been
+// released, and adds its pointer's leave to the run's events when the pointer
+// was inside.
+func (processor *changeProcessor) liftFinger(state *State) {
+	for index := range state.pointers {
+		pointer := &state.pointers[index]
+		if !pointer.fingerDown {
+			continue
+		}
+		wasInside := pointer.isInside()
+		pointer.fingerDown = false
+		if wasInside {
+			processor.events = append(processor.events, Change{Kind: ChangePointerLeave, Window: pointer.window})
+		}
+	}
 }
 
 // foldKey applies one key change to state, and adds its event to the run's, then
@@ -343,8 +395,9 @@ func (processor *changeProcessor) coalesceMove(move *Change) {
 // releaseKeys releases every held key of the keyboard and mouse but those the
 // agent pressed, and adds the releases, made up, to the run's events, in Key
 // order, naming window, with the lock states alone for modifiers, and a mouse
-// button's at window's pointer, each followed by those of what the key pressed
-// on the keyboard gamepad.
+// button's at window's pointer, of the kind that drove it last, each followed by
+// those of what the key pressed on the keyboard gamepad, and KeyMouseLeft's by
+// what lifting a finger makes.
 func (processor *changeProcessor) releaseKeys(state *State, window platform.Window) {
 	processor.modifiers &= ModifierCapsLock | ModifierNumLock
 	for key := range keyCount {
@@ -355,9 +408,13 @@ func (processor *changeProcessor) releaseKeys(state *State, window platform.Wind
 		release := Change{Kind: ChangeKey, Window: window, Key: key, Modifiers: processor.modifiers, label: state.Label(key), madeUp: true}
 		if index := state.findPointer(window); index >= 0 && key.IsMouseButton() {
 			release.Position = state.pointers[index].position
+			release.pointerKind = state.pointers[index].kind
 		}
 		processor.events = append(processor.events, release)
 		processor.releaseMapped(state, window, key, true)
+		if key == KeyMouseLeft {
+			processor.liftFinger(state)
+		}
 	}
 }
 

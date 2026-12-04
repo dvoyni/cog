@@ -99,6 +99,10 @@ type Change struct {
 	label  rune
 	// madeUp is whether a ChangeKey is a release that input made up.
 	madeUp bool
+	// pointerKind is what drives a mouse button's ChangeKey and a pointer
+	// change: touch for a finger mouse's, which input sets as it folds them,
+	// and a mouse for the rest.
+	pointerKind PointerKind
 	// agent is whether a ChangeKey is the agent's, which carries the modifiers
 	// of the keys held once it is folded, and whose press makes the key the
 	// agent's. No event carries it.

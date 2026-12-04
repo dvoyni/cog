@@ -7,13 +7,13 @@ import (
 
 // processInput is ProcessInput: it collects the keyboard and mouse changes
 // through the bound KeyboardMouseSocket and then the gamepads' through the
-// GamepadSocket, brings the state in step with platform's window state and the
-// pointers the game hides, the keyboard gamepad it maps and the text fields being
+// GamepadSocket, brings the state in step with platform's window state, the
+// pointers the game hides and the finger mice it makes, the keyboard gamepad it maps and the text fields being
 // edited, folds the changes into it, the sources' and then the steps of the
 // agent's calls that are due, answering each call whose last steps it folded,
 // then publishes the events in order. From a socket not bound it collects
 // nothing.
-func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers], keyboardGamepadHandle kernel.Read[KeyboardGamepad], editedTextFieldsHandle kernel.Write[EditedTextFields], queueHandle kernel.Write[*agentQueue]) kernel.NoResult {
+func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers], fingerMiceHandle kernel.Write[*FingerMice], keyboardGamepadHandle kernel.Read[KeyboardGamepad], editedTextFieldsHandle kernel.Write[EditedTextFields], queueHandle kernel.Write[*agentQueue]) kernel.NoResult {
 	processor := processorHandle.Get()
 	state := stateHandle.Get()
 	manager := managerHandle.Get()
@@ -36,7 +36,7 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 		processor.changes[index].check(index >= keyboardMouseCount)
 	}
 	state.startRun()
-	processor.followWindows(state, manager, hiddenPointersHandle.Get(), keyboardGamepad, editedTextFields)
+	processor.followWindows(state, manager, hiddenPointersHandle.Get(), fingerMiceHandle.Get(), keyboardGamepad, editedTextFields)
 	for _, change := range processor.changes {
 		processor.fold(state, manager, keyboardGamepad, editedTextFields, change)
 	}
@@ -44,15 +44,15 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 	for _, event := range processor.events {
 		switch event.Kind {
 		case ChangeKey:
-			k.Publish(KeyEvent{Window: event.Window, Gamepad: event.gamepad, Key: event.Key, Pressed: event.Pressed, MadeUp: event.madeUp, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, Label: event.label})
+			k.Publish(KeyEvent{Window: event.Window, Gamepad: event.gamepad, Key: event.Key, Pressed: event.Pressed, MadeUp: event.madeUp, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, PointerKind: event.pointerKind, Label: event.label})
 		case ChangeText:
 			k.Publish(TextEvent{Window: event.Window, Char: event.Char})
 		case ChangePointerMove:
-			k.Publish(PointerMoveEvent{Window: event.Window, Position: event.Position, Delta: event.PointerDelta})
+			k.Publish(PointerMoveEvent{Window: event.Window, Position: event.Position, Delta: event.PointerDelta, PointerKind: event.pointerKind})
 		case ChangeScroll:
 			k.Publish(ScrollEvent{Window: event.Window, Delta: event.ScrollDelta, Lines: event.ScrollLines, Position: event.Position, Modifiers: event.Modifiers})
 		case ChangePointerEnter:
-			k.Publish(PointerEnterEvent{Window: event.Window})
+			k.Publish(PointerEnterEvent{Window: event.Window, PointerKind: event.pointerKind})
 		case ChangePointerLeave:
 			k.Publish(PointerLeaveEvent{Window: event.Window})
 		case ChangeLayout:

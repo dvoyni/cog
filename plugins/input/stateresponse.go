@@ -42,7 +42,7 @@ type PointerEntry struct {
 	X float32 `json:"x" jsonschema:"where the pointer last was across the window, in its points"`
 	Y float32 `json:"y" jsonschema:"where the pointer last was down the window, in its points"`
 	// Inside is whether the pointer is over the window, which a hidden one
-	// never is.
+	// never is, nor a finger mouse's with its finger up.
 	Inside bool `json:"inside" jsonschema:"whether the pointer is over the window"`
 }
 
@@ -92,7 +92,7 @@ func makeStateResponse(state *State, processor *changeProcessor, manager *platfo
 			Window: entry.Title,
 			X:      pointer.position.X,
 			Y:      pointer.position.Y,
-			Inside: pointer.inside && !pointer.hidden,
+			Inside: pointer.isInside(),
 		})
 	}
 	for index := range state.gamepads {

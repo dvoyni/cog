@@ -10,8 +10,8 @@ import (
 const PluginName kernel.PluginName = "input"
 
 // Plugin is input: it declares the sockets the keyboard and mouse, and the
-// gamepads, are bound to, installs the State, HiddenPointers, KeyboardGamepad,
-// EditedTextFields and Tasks, and registers ProcessInput. It binds its
+// gamepads, are bound to, installs the State, HiddenPointers, FingerMice,
+// KeyboardGamepad, EditedTextFields and Tasks, and registers ProcessInput. It binds its
 // capabilities to mcp's socket when a plugin declares it. It subscribes to no
 // event but its own private one, through which input_send queues a call.
 type Plugin struct{}
@@ -29,7 +29,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init declares the optional exclusive sockets of the keyboard and mouse and of
-// the gamepads, and installs *State, *HiddenPointers, KeyboardGamepad,
+// the gamepads, and installs *State, *HiddenPointers, *FingerMice, KeyboardGamepad,
 // EditedTextFields and Tasks. ProcessInput is registered pinned to the main thread and scheduled nowhere. The kernel reports a socket
 // bound twice. It binds input_state, a read-only capability.Task answering what
 // State holds, and input_send, a capability.Func queueing an agent's steps for
@@ -39,6 +39,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.InitResource(&State{})
 	configurator.InitResource(&HiddenPointers{})
+	configurator.InitResource(&FingerMice{})
 	configurator.InitResource[KeyboardGamepad](&keyboardGamepad{})
 	configurator.InitResource[EditedTextFields](&editedTextFields{})
 	configurator.InitResource(&changeProcessor{
@@ -46,7 +47,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 		gamepads:      configurator.DeclareExclusiveSocket[GamepadSocket](true),
 	})
 	configurator.InitResource(&agentQueue{})
-	tasks := Tasks{ProcessInput: configurator.RegisterTask7(processInput)}
+	tasks := Tasks{ProcessInput: configurator.RegisterTask8(processInput)}
 	configurator.PinToMainThread(tasks.ProcessInput)
 	configurator.InitResource(tasks)
 	queueSendTask := configurator.RegisterTask2(queueSend)

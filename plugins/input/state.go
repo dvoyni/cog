@@ -81,10 +81,16 @@ func (s *state) PointerPosition(window platform.Window) platform.Point {
 }
 
 // IsPointerInside answers whether the pointer is over window, which one that
-// HiddenPointers hides never is.
+// HiddenPointers hides never is, nor a finger mouse's with its finger up.
 func (s *state) IsPointerInside(window platform.Window) bool {
 	pointer := s.pointer(window)
-	return pointer.inside && !pointer.hidden
+	return pointer.isInside()
+}
+
+// PointerKind answers what drove the pointer in window last: touch for a
+// finger mouse, and a mouse for a window nothing drove yet.
+func (s *state) PointerKind(window platform.Window) PointerKind {
+	return s.pointer(window).kind
 }
 
 // Gamepads answers every gamepad connected, in the order they connected. It is

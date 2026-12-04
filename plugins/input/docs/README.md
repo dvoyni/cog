@@ -63,7 +63,7 @@ func movePlayer(k *kernel.Kernel, beat metronome.UpdateEvent, state kernel.Read[
 | `IsHeld(key)` | Gameplay: is the key down now. |
 | `JustPressed(key)`, `JustReleased(key)` | The edges of the last `ProcessInput` run. |
 | `Label(key)` | What the layout prints on a key, for a bindings screen. |
-| `PointerPosition(window)`, `IsPointerInside(window)` | Each window's pointer. |
+| `PointerPosition(window)`, `IsPointerInside(window)`, `PointerKind(window)` | Each window's pointer, and whether a mouse or touch drove it last. |
 | `Gamepads()` and the rest of [Gamepads](#gamepads) | The gamepads connected, with their buttons and axes. |
 
 **The edges are correct only in the update that ran `ProcessInput`**: for the
@@ -169,6 +169,31 @@ which publishes `PointerEnterEvent` when the mouse is then inside.
 published as before, so whoever hit-tests them asks `IsPointerInside` first.
 Hiding it leaves the cursor, what is drawn at it, as it is: that is platform's
 `SetCursorHidden`.
+
+## A finger mouse
+
+A game makes a window's mouse act as touch, to build and judge a touch mode on
+the desktop and through an agent before it runs on a phone:
+
+```go
+func playByTouch(k *kernel.Kernel, window platform.Window, fingerMice kernel.Write[*input.FingerMice]) kernel.NoResult {
+	fingerMice.Get().SetFingerMouse(window, true)
+	return kernel.NoResult{}
+}
+```
+
+The next run applies it, and takes a window that closes out of it. The pointer
+is then in the window only while the left button is held, as a finger's is while
+it is down: the press publishes `PointerEnterEvent` and then its `KeyEvent`, and
+the release, a made-up one included, its `KeyEvent` and then
+`PointerLeaveEvent`. Moves with the button up publish nothing, so nothing is
+hovered, and `IsPointerInside` answers false, while `PointerPosition` follows the
+mouse, as for a hidden pointer. The right and middle buttons and the wheel are
+as a mouse's. The window's events carry `PointerKindTouch`, and `PointerKind`
+answers it. Turning it on with the button up makes the pointer leave; turning
+it off puts it back at the mouse, publishing `PointerEnterEvent` when the mouse
+is over the window. An agent's `move`, `key_down` and `key_up` of `KeyMouseLeft`
+there are a tap.
 
 ## Gamepads
 
@@ -387,11 +412,13 @@ follows the windows' focus alone. The test reads its `Gamepad` from
 - **The application schedules `ProcessInput`**, right after platform's pump, and
   returns it in the out dependency.
 - **Edges are the last run's.** Read them from a job scheduled after it.
-- **A hidden pointer's buttons and scrolls are published.** Ask
-  `IsPointerInside` before hit-testing them.
+- **A hidden pointer's buttons and scrolls are published,** and so are a
+  finger mouse's with its finger up. Ask `IsPointerInside` before hit-testing
+  them.
 - **A `Gamepad` is one connection.** Plugged back in, it is a new one.
 - **Composition errors panic** at `Spawn`: two bindings of the
   `KeyboardMouseSocket` or of the `GamepadSocket`, or gogpu listed without input. Hiding the pointer of
-  the zero `Window`, and setting its text field edited, panics too.
+  the zero `Window`, making its mouse a finger mouse, and setting its text field
+  edited, panic too.
 - **Mapping wrongly panics:** a key that is not the keyboard's or mouse's, OK or
   cancel, or a button or stick direction that is none.
