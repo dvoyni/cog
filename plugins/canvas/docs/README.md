@@ -564,14 +564,21 @@ image larger than `Config.OwnTextureSize`, or one no page holds, is drawn
 from a texture of its own. Nothing is refused for good.
 
 A task loads an image ahead of its first draw behind a loading screen,
-unloads a level's art, and sizes an image from its file's header before it
-is drawn, through its `Assets` parameter:
+learns when that is done, unloads a level's art, and sizes an image from its
+file's header before it is drawn, through its `Assets` parameter:
 
 ```go
 func loadLevel(k *kernel.Kernel, _ kernel.NoArg, assets canvas.Assets) kernel.NoResult {
 	assets.Unload("level1/") // every image and mesh file under level1/, not level10/
 	assets.Preload(walk)
+	assets.Preload(knightField) // a DistanceField's image, converted on the kernel's workers
 	return kernel.NoResult{}
+}
+
+// isLevelReady answers whether the level's art is ready, for its loading
+// screen to hold until it is.
+func isLevelReady(assets canvas.Assets) bool {
+	return assets.Preloaded(walk) && assets.Preloaded(knightField)
 }
 
 // measureTile answers a frame of tiles' size, 16 by 16 texels, from its
@@ -599,8 +606,14 @@ func drawInBox(list canvas.CommandList, assets canvas.Assets, image canvas.Image
 ```
 
 `Preload` acquires the file now, so the frame drawing it first decodes
-nothing. An unloaded path's regions are freed as canvas next draws, and a
-later draw loads it again.
+nothing. A converted image's file is decoded in `Preload`'s job, and each of
+its frames converted in a job of canvas's own, scheduled as canvas next
+draws, on the kernel's workers, several at once, beside the frames canvas
+draws, so the frame drawing it first only packs it. `Preloaded` answers
+false until they are converted, and true for any other image; a frame drawn
+before its conversion ends is converted in that draw, as one not preloaded
+is. An unloaded path's regions are freed as canvas next draws, and a later
+draw loads it again.
 
 ### An atlas of your own
 
@@ -716,7 +729,9 @@ func measureCorners(assets canvas.Assets, texelScale float32) m.Vec2 {
 An image's `Convert`, a `Converter`, converts each of its frames on the CPU
 before it is packed: a trim, a palette swap, or `DistanceField`'s bake.
 canvas reads and decodes the file itself in the job that first draws the
-frame, or in `Preload`'s. A converter names the format its output is in,
+frame, or in `Preload`'s, which has canvas's conversion jobs convert it
+ahead, several at once, so a converter's calls share nothing unguarded. A
+converter names the format its output is in,
 for the image's colour space, and canvas keeps an atlas for each converter
 and format. A converter is a comparable value, a plain struct, so images of
 equal converters share their atlas and their texels, and batch together,

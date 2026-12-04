@@ -277,8 +277,7 @@ func (a *atlasSet) find(image Image, frame uint32) {
 		a.drawnImages = append(a.drawnImages, nil)
 	}
 	if a.drawnImages[image.index] == nil {
-		sheet := imageNames.findKey(image).options.Sheet
-		a.drawnImages[image.index] = make([]drawnImage, cmp.Or(sheet.Columns, 1)*cmp.Or(sheet.Rows, 1)+1)
+		a.drawnImages[image.index] = make([]drawnImage, imageNames.findKey(image).options.countFrames()+1)
 	}
 	drawn := a.placed(image, frame)
 	switch {
@@ -391,7 +390,7 @@ func (a *atlasSet) placeMissed(inventory render.Inventory, files fs.FS, glyphs *
 			continue
 		}
 		table.stamp(files, key.path)
-		packed, drawsTexels, packedNow := a.packImage(inventory, files, reporter, table, key, missed.frame)
+		packed, drawsTexels, packedNow := a.packImage(inventory, files, reporter, table, missed.image, key, missed.frame)
 		if !drawsTexels {
 			drawn.drawsNothing = true
 			continue
@@ -502,48 +501,56 @@ func (a *atlasSet) orderGlyphEvictions() {
 	a.glyphEvictionsOrdered = true
 }
 
-// packImage packs frame of the image of key, marked drawn this frame, and
-// answers where, and whether it draws texels: false for a frame whose
-// rectangle does not lie within its file, which is not packed and is
-// reported once for its path, and for a converted frame whose
-// converter answered no texel; and whether it packed the frame now, not one
-// sharing the cell of one packed before. A converted image's file is read
-// from files and decoded, as decodeConvertedFile does, and its frame packed
-// as packConverted packs it; any other's, or one that could not be decoded,
-// which render draws magenta, is acquired from render with its colour
-// space, sharing the texture Assets.Preload acquired, which it then
+// packImage packs frame of drawn, an image of key, marked drawn this
+// frame, and answers where, and whether it draws texels: false for a frame
+// whose rectangle does not lie within its file, which is not packed and is
+// reported once for its path, and for a converted frame whose converter
+// answered no texel; and whether it packed the frame now, not one
+// sharing the cell of one packed before. A converted image's frame is
+// taken from table as Assets.Preload preloaded it, converted already or,
+// while its conversion is queued or running, converted now from the file
+// preloaded; one not preloaded is converted now from its file, read from
+// files and decoded, as decodeConvertedFile does; and it is packed as
+// packConverted packs it. Any other image's, or one whose file could not
+// be decoded, which render draws magenta, is acquired from render with its
+// colour space, sharing the texture Assets.Preload acquired, which it then
 // releases through table, of the size render's descriptor of it gives, its
 // file's header's, a texture render could not make one texel, and its
 // frame packed as packPlain packs it. A frame of the texels of one packed
 // already, of the same rectangle of the file, converter and wrap, shares
 // its cell, its source released.
-func (a *atlasSet) packImage(inventory render.Inventory, files fs.FS, reporter *reporter, table *fileTable, key imageKey, frame uint32) (packed *packedImage, drawsTexels, packedNow bool) {
+func (a *atlasSet) packImage(inventory render.Inventory, files fs.FS, reporter *reporter, table *fileTable, drawn Image, key imageKey, frame uint32) (packed *packedImage, drawsTexels, packedNow bool) {
 	sourceKey := sourceKey{path: key.path, colorSpace: key.options.ColorSpace}
 	converter := key.options.Convert
-	var picture image.Image
+	var preloaded convertedFrame
+	var source render.Texture
+	fileSize := image.Pt(1, 1)
 	if converter != nil {
-		picture = a.decodeConvertedFile(inventory, files, table, sourceKey)
-		if picture == nil {
+		var preloadedSize image.Point
+		var found bool
+		preloaded, preloadedSize, found = table.takePreloadedFrame(key.path, drawn, frame)
+		if !found {
+			preloaded.picture = a.decodeConvertedFile(files, sourceKey)
+		}
+		switch {
+		case found:
+			fileSize = preloadedSize
+		case preloaded.picture != nil:
+			fileSize = preloaded.picture.Bounds().Size()
+		default:
 			converter = nil
 		}
 	}
-	var source render.Texture
-	fileWidth := 1
-	fileHeight := 1
-	if picture != nil {
-		fileWidth = picture.Bounds().Dx()
-		fileHeight = picture.Bounds().Dy()
-	} else {
+	if converter == nil {
 		source = inventory.AcquireTexture(sourceKey.path, sourceKey.makeTextureOptions())
-		table.takePreload(inventory, sourceKey, false)
+		table.takePreloadedTexture(inventory, sourceKey)
 		if descriptor, held := inventory.TextureDescriptor(source); held {
-			fileWidth = int(descriptor.Width)
-			fileHeight = int(descriptor.Height)
+			fileSize = image.Pt(int(descriptor.Width), int(descriptor.Height))
 		}
 	}
-	frameRect, withinFile := key.options.findFrameRect(fileWidth, fileHeight, frame)
+	frameRect, withinFile := key.options.findFrameRect(fileSize.X, fileSize.Y, frame)
 	if !withinFile {
-		reportFrameOutOfBounds(reporter, table, key, frame, "file", fileWidth, fileHeight)
+		reportFrameOutOfBounds(reporter, table, key, frame, "file", fileSize.X, fileSize.Y)
 	}
 	packedKey := packedKey{source: sourceKey, rect: frameRect, converter: converter, wrap: key.options.Wrap}
 	packed, shared := a.packedImages[packedKey]
@@ -559,8 +566,13 @@ func (a *atlasSet) packImage(inventory render.Inventory, files fs.FS, reporter *
 	packed = &packedImage{lastDrawnFrame: a.drawnFrameCount}
 	if converter == nil {
 		a.packPlain(inventory, reporter, key, packed, source, frameRect)
-	} else if !a.packConverted(inventory, reporter, key, packed, picture, frameRect) {
-		return nil, false, false
+	} else {
+		if preloaded.state != conversionDone {
+			preloaded.texels, preloaded.bounds = convertFrame(preloaded.picture, frameRect, converter, key.options.ColorSpace)
+		}
+		if !a.packConverted(inventory, reporter, key, packed, preloaded.texels, preloaded.bounds, frameRect) {
+			return nil, false, false
+		}
 	}
 	a.packedImages[packedKey] = packed
 	return packed, true, true
@@ -590,17 +602,16 @@ func (a *atlasSet) packPlain(inventory render.Inventory, reporter *reporter, key
 	a.packings = append(a.packings, atlasPacking{packed: packed, source: source, frameRect: frameRect, wrap: key.options.Wrap})
 }
 
-// packConverted packs into packed the frame at frameRect of picture, the
-// file of key decoded, converted by key's converter, and answers whether
-// its output holds any texel: into the atlas of its converter and the
-// format it answers for key's colour space, as packIntoImageAtlas packs
-// it, its texels put there with the image's wrap, or into a texture of its
-// own made of them, as makeOwnTexture makes it. Its frame's bounds within
-// the output place it.
-func (a *atlasSet) packConverted(inventory render.Inventory, reporter *reporter, key imageKey, packed *packedImage, picture image.Image, frameRect m.Recti) bool {
+// packConverted packs into packed texels, key's converter's output of the
+// frame at frameRect of key's file, of bounds within the frame, and
+// answers whether it holds any texel: into the atlas of its converter and
+// the format it answers for key's colour space, as packIntoImageAtlas
+// packs it, its texels put there with the image's wrap, or into a texture
+// of its own made of them, as makeOwnTexture makes it. Its frame's bounds
+// within the output place it.
+func (a *atlasSet) packConverted(inventory render.Inventory, reporter *reporter, key imageKey, packed *packedImage, texels []byte, bounds image.Rectangle, frameRect m.Recti) bool {
 	converter := key.options.Convert
 	format := converter.Format(key.options.ColorSpace)
-	texels, bounds := convertFrame(picture, frameRect, converter, key.options.ColorSpace)
 	if bounds.Empty() {
 		return false
 	}
@@ -644,17 +655,13 @@ func (a *atlasSet) makeOwnTexture(inventory render.Inventory, packed *packedImag
 }
 
 // decodeConvertedFile answers the file of key, a converted image's, read
-// from files and decoded, once for each frame, taking the picture
-// Assets.Preload decoded from table, or nil when it cannot be decoded,
-// as decodeImageFile answers it.
-func (a *atlasSet) decodeConvertedFile(inventory render.Inventory, files fs.FS, table *fileTable, key sourceKey) image.Image {
+// from files and decoded, once for each frame, or nil when it cannot be
+// decoded, as decodeImageFile answers it.
+func (a *atlasSet) decodeConvertedFile(files fs.FS, key sourceKey) image.Image {
 	if picture, decoded := a.decodedFiles[key]; decoded {
 		return picture
 	}
-	picture := table.takePreload(inventory, key, true)
-	if picture == nil {
-		picture = decodeImageFile(files, key.path)
-	}
+	picture := decodeImageFile(files, key.path)
 	a.decodedFiles[key] = picture
 	return picture
 }

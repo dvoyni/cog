@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/render"
@@ -16,15 +17,22 @@ import (
 // as ImageSize read it, its preloads, and the keys of the reports raised
 // for it, so unloading a path forgets all of them at once, whatever report
 // a later change raises. It queues the paths unloaded for the drawing job,
-// which unloads what it packed and loaded of them as it next draws. The
-// drawing job and any task holding Assets use it, so its mutex guards it
-// all; a file is read or decoded outside it, so other calls do not wait for
-// the read, and what was read is kept only when no other call kept it
-// first.
+// which unloads what it packed and loaded of them as it next draws, and the
+// frames of converted images preloaded for canvas's conversion jobs. The
+// drawing job, the conversion jobs and any task holding Assets use it, so
+// its mutex guards it all; a file is read, decoded or converted outside it,
+// so other calls do not wait for the work, and what was made is kept only
+// when no other call kept it first.
 type fileTable struct {
 	mutex         sync.RWMutex
 	usedFiles     map[string]*usedFile
 	unloadedPaths []string
+	// queuedConversions are the frames of converted images preloaded and
+	// waiting for a conversion job, and unscheduledConversionCount how many
+	// were queued since the drawing job last scheduled jobs for them, an
+	// atomic, so a frame queuing none takes no lock to learn it.
+	queuedConversions          []queuedConversion
+	unscheduledConversionCount atomic.Uint32
 }
 
 // stamp stamps the file at path in files, at its first use, unless it is
@@ -83,41 +91,26 @@ func (t *fileTable) findSize(files fs.FS, reporter *reporter, path string) (m.Ve
 	return size.size, size.read
 }
 
-// preload preloads the file of key, unless it is preloaded already: a
-// converted image's read from files and decoded, the file stamped first,
-// one that cannot be decoded not held; any other's acquired through
-// textures. The read or the acquire runs outside the mutex, and a texture
-// acquired as another call preloaded it is released.
-func (t *fileTable) preload[H textureInventory](textures H, files fs.FS, key sourceKey, converted bool) {
+// preloadTexture preloads the file of key, of an image converting
+// nothing, unless it is preloaded already: it acquires its texture through
+// textures, outside the mutex, and releases a texture acquired as another
+// call preloaded it.
+func (t *fileTable) preloadTexture[H textureInventory](textures H, key sourceKey) {
 	t.mutex.RLock()
 	used, found := t.usedFiles[key.path]
-	preloaded := found && used.holdsPreload(key.colorSpace, converted)
-	t.mutex.RUnlock()
-	if preloaded {
-		return
+	held := false
+	if found {
+		_, held = used.textures[key.colorSpace]
 	}
-	if converted {
-		t.stamp(files, key.path)
-		picture := decodeImageFile(files, key.path)
-		if picture == nil {
-			return
-		}
-		t.mutex.Lock()
-		defer t.mutex.Unlock()
-		used = t.findUsedFile(key.path)
-		if !used.holdsPreload(key.colorSpace, true) {
-			if used.pictures == nil {
-				used.pictures = map[ColorSpace]image.Image{}
-			}
-			used.pictures[key.colorSpace] = picture
-		}
+	t.mutex.RUnlock()
+	if held {
 		return
 	}
 	texture := textures.AcquireTexture(key.path, key.makeTextureOptions())
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	used = t.findUsedFile(key.path)
-	if used.holdsPreload(key.colorSpace, false) {
+	if _, held := used.textures[key.colorSpace]; held {
 		textures.ReleaseTexture(texture)
 		return
 	}
@@ -127,27 +120,122 @@ func (t *fileTable) preload[H textureInventory](textures H, files fs.FS, key sou
 	used.textures[key.colorSpace] = texture
 }
 
-// takePreload takes the preload of key, which it forgets: a converted
-// image's file decoded, answered, or nil when none was preloaded; any
-// other's texture, released through textures as an image of it is packed,
-// its packing's acquire sharing it.
-func (t *fileTable) takePreload[H textureInventory](textures H, key sourceKey, converted bool) image.Image {
+// takePreloadedTexture releases through textures the texture of key
+// preloaded, if any, which it forgets, as an image of it is packed, its
+// packing's acquire sharing it.
+func (t *fileTable) takePreloadedTexture[H textureInventory](textures H, key sourceKey) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	used, found := t.usedFiles[key.path]
 	if !found {
-		return nil
-	}
-	if converted {
-		picture := used.pictures[key.colorSpace]
-		delete(used.pictures, key.colorSpace)
-		return picture
+		return
 	}
 	if texture, held := used.textures[key.colorSpace]; held {
 		textures.ReleaseTexture(texture)
 		delete(used.textures, key.colorSpace)
 	}
-	return nil
+}
+
+// preloadConverted preloads image, of key, a converted image, unless it is
+// preloaded already: its file is read from files and decoded, outside the
+// mutex, the file stamped first, and each frame of its sheet that lies
+// within the file is queued for a conversion job, its count added to the
+// conversions unscheduled. A file that cannot be decoded is kept as
+// preloaded with no frame, so its first draw reads it again, and loads it
+// through render.
+func (t *fileTable) preloadConverted(files fs.FS, image Image, key imageKey) {
+	t.mutex.RLock()
+	held := t.findPreloadedImage(key.path, image) != nil
+	t.mutex.RUnlock()
+	if held {
+		return
+	}
+	t.stamp(files, key.path)
+	picture := decodeImageFile(files, key.path)
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	used := t.findUsedFile(key.path)
+	if used.preloadedImages[image] != nil {
+		return
+	}
+	if used.preloadedImages == nil {
+		used.preloadedImages = map[Image]*preloadedImage{}
+	}
+	preloaded := &preloadedImage{}
+	used.preloadedImages[image] = preloaded
+	if picture == nil {
+		return
+	}
+	preloaded.fileSize = picture.Bounds().Size()
+	preloaded.frames = make([]convertedFrame, key.options.countFrames())
+	for index := range preloaded.frames {
+		frame := &preloaded.frames[index]
+		rect, withinFile := key.options.findFrameRect(preloaded.fileSize.X, preloaded.fileSize.Y, uint32(index))
+		if !withinFile {
+			frame.state = conversionDone
+			continue
+		}
+		frame.picture = picture
+		t.queuedConversions = append(t.queuedConversions, queuedConversion{frame: frame, rect: rect, converter: key.options.Convert, space: key.options.ColorSpace})
+		t.unscheduledConversionCount.Add(1)
+	}
+}
+
+// convertQueuedFrame converts the frame queued first, unless none is or it
+// was taken meanwhile, outside the mutex, and keeps its output for its
+// first draw, unless that draw or an unload took the frame as it
+// converted. A converter that panics leaves the frame taken, so its first
+// draw converts it as it would one not preloaded.
+func (t *fileTable) convertQueuedFrame() {
+	queued, picture, popped := t.popQueuedConversion()
+	if !popped {
+		return
+	}
+	finalFrame := convertedFrame{state: conversionTaken}
+	defer func() {
+		t.mutex.Lock()
+		defer t.mutex.Unlock()
+		if queued.frame.state == conversionPending {
+			*queued.frame = finalFrame
+		}
+	}()
+	texels, bounds := convertFrame(picture, queued.rect, queued.converter, queued.space)
+	finalFrame = convertedFrame{state: conversionDone, texels: texels, bounds: bounds}
+}
+
+// takePreloadedFrame takes frame of converted, an image of path, as
+// Assets.Preload preloaded it, and answers the frame and its file's size:
+// done, holding its output, or, while it is pending, holding the file
+// decoded, for the caller to convert, a conversion running dropping its
+// output; false when converted is not preloaded, its file could not be
+// decoded, or the frame was taken before.
+func (t *fileTable) takePreloadedFrame(path string, converted Image, frame uint32) (taken convertedFrame, fileSize image.Point, found bool) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	preloaded := t.findPreloadedImage(path, converted)
+	if preloaded == nil || int(frame) >= len(preloaded.frames) || preloaded.frames[frame].state == conversionTaken {
+		return convertedFrame{}, image.Point{}, false
+	}
+	taken = preloaded.frames[frame]
+	preloaded.frames[frame] = convertedFrame{state: conversionTaken}
+	return taken, preloaded.fileSize, true
+}
+
+// isConverting answers whether a frame of image, of path, preloaded, is
+// pending.
+func (t *fileTable) isConverting(path string, image Image) bool {
+	t.mutex.RLock()
+	defer t.mutex.RUnlock()
+	preloaded := t.findPreloadedImage(path, image)
+	if preloaded == nil {
+		return false
+	}
+	for _, frame := range preloaded.frames {
+		if frame.state == conversionPending {
+			return true
+		}
+	}
+	return false
 }
 
 // reportOnce raises report, once for path under logKey followed by path, as
@@ -161,7 +249,8 @@ func (t *fileTable) reportOnce(reporter *reporter, path, logKey string, report R
 
 // unload forgets what the table keeps of each path Unload(prefix) unloads,
 // its stamp, size and preloads, releasing its preloaded textures through
-// textures, and the reports raised for it, so they may be raised again;
+// textures and taking its preloaded frames, so a conversion running drops
+// its output, and the reports raised for it, so they may be raised again;
 // and queues prefix for the drawing job.
 func (t *fileTable) unload[H textureInventory](textures H, reporter *reporter, prefix string) {
 	t.mutex.Lock()
@@ -173,6 +262,11 @@ func (t *fileTable) unload[H textureInventory](textures H, reporter *reporter, p
 		}
 		for _, texture := range used.textures {
 			textures.ReleaseTexture(texture)
+		}
+		for _, preloaded := range used.preloadedImages {
+			for index := range preloaded.frames {
+				preloaded.frames[index] = convertedFrame{state: conversionTaken}
+			}
 		}
 		for _, key := range used.reportKeys {
 			reporter.forget(key)
@@ -219,6 +313,34 @@ func (t *fileTable) findChangedPaths(files fs.FS) []string {
 	return changed
 }
 
+// popQueuedConversion takes the frame queued first off the queue, and
+// answers it and its file decoded, or false when none is queued or the
+// one taken is no longer pending.
+func (t *fileTable) popQueuedConversion() (queued queuedConversion, picture image.Image, popped bool) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	if len(t.queuedConversions) == 0 {
+		return queuedConversion{}, nil, false
+	}
+	queued = t.queuedConversions[0]
+	t.queuedConversions[0] = queuedConversion{}
+	t.queuedConversions = t.queuedConversions[1:]
+	if queued.frame.state != conversionPending {
+		return queuedConversion{}, nil, false
+	}
+	return queued, queued.frame.picture, true
+}
+
+// findPreloadedImage answers image, of path, as Assets.Preload preloaded
+// it, or nil when it is not. The mutex is held.
+func (t *fileTable) findPreloadedImage(path string, image Image) *preloadedImage {
+	used, found := t.usedFiles[path]
+	if !found {
+		return nil
+	}
+	return used.preloadedImages[image]
+}
+
 // findUsedFile answers what the table keeps of path, made when it keeps
 // nothing of it. The mutex is held for writing.
 func (t *fileTable) findUsedFile(path string) *usedFile {
@@ -254,24 +376,13 @@ type usedFile struct {
 	sized bool
 	// textures are the textures of it preloaded, by colour space, acquired
 	// from render and held until an image of it is packed, so its packing's
-	// acquire shares what render decoded; pictures are the file decoded, by
-	// colour space, preloaded for a converted image and held until a
-	// converted image of it is packed, so its packing decodes nothing.
-	textures map[ColorSpace]render.Texture
-	pictures map[ColorSpace]image.Image
+	// acquire shares what render decoded; preloadedImages are the converted
+	// images of it preloaded, each frame held until its first draw takes
+	// it, so that draw converts nothing.
+	textures        map[ColorSpace]render.Texture
+	preloadedImages map[Image]*preloadedImage
 	// reportKeys are the keys of the reports raised for it.
 	reportKeys []string
-}
-
-// holdsPreload answers whether f holds a preload in colorSpace: a decoded
-// file when converted, else a texture.
-func (f *usedFile) holdsPreload(colorSpace ColorSpace, converted bool) bool {
-	if converted {
-		_, held := f.pictures[colorSpace]
-		return held
-	}
-	_, held := f.textures[colorSpace]
-	return held
 }
 
 // textureInventory is the part of render's Inventory the table acquires

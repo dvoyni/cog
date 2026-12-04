@@ -49,7 +49,8 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
 - **Meshes.** Triangles given for one frame, and mesh files drawn instanced,
   in canvas's vertex or a layout of your own through your material's vertex
   stage.
-- **The frame's other work.** Preloads and unloads, hot reload of images,
+- **The frame's other work.** Preloads, converting images on the kernel's
+  workers behind a loading screen, and unloads, hot reload of images,
   fonts, mesh files and shaders, device recovery, and frame inspections for
   agents.
 - **Tested without a GPU.** `canvastest` runs canvas in a real kernel on

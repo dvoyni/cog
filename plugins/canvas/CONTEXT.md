@@ -132,6 +132,10 @@ _Avoid_: Material parameter (render's), tail, style, instance data, instance pro
 A comparable value that turns each frame of an image into texels of the format it names, on the CPU, before they are packed into the atlas canvas keeps for it, such as a trim or a distance field's bake. Images converted by equal converters share that atlas. Its output's bounds place it within the frame; the image's size and pivot are measured on the frame.
 _Avoid_: Filter, processor, image effect
 
+**Conversion job**:
+A job of canvas's own, on the kernel's workers, converting one frame of an image a preload asked for, beside the frames canvas draws and the other conversion jobs, and keeping its output until the frame's first draw packs it. A preload is done once its image's conversion jobs have ended.
+_Avoid_: Worker (the kernel's), background task, bake thread
+
 **Distance field**:
 An image whose alpha holds each texel's distance to an edge, baked from a sprite's alpha or kept by distance-field glyphs. The SDF material draws outlines, halos, glows and drop shadows from it.
 _Avoid_: SDF image, signed distance texture

@@ -41,10 +41,16 @@ func (Assets) Declare(access *kernel.Access) Assets {
 // decodes it before the frame's submit, or the next frame's once this
 // frame's recording has ended, and canvas packs it as it is first drawn. A
 // converted image's file is read through platform's FS and decoded in the
-// caller's job, and converted as it is first drawn. An image packed
-// already, or preloaded and not yet drawn, is not loaded again, nor is the
-// zero Image, the white texel, nor an image of a render texture,
-// ImageFromTexture's, which loads nothing.
+// caller's job, and each frame of its sheet converted in a job of canvas's
+// own, scheduled once canvas next draws, on the kernel's workers, beside
+// the frames it draws and the other frames preloaded, so its first draw
+// only packs it; Preloaded answers when they are done. A frame drawn first
+// while its conversion is still queued or running is converted in that
+// draw, from the file preloaded, as one not preloaded is. An image
+// preloaded and not yet drawn, or, for a converted image, preloaded since
+// its path was last unloaded, is not loaded again, nor is the zero Image,
+// the white texel, nor an image of a render texture, ImageFromTexture's,
+// which loads nothing.
 func (a Assets) Preload(image Image) {
 	if image == (Image{}) {
 		return
@@ -53,8 +59,30 @@ func (a Assets) Preload(image Image) {
 	if key.ofTexture {
 		return
 	}
-	source := sourceKey{path: key.path, colorSpace: key.options.ColorSpace}
-	a.state.Get().fileTable.preload(a.inventory, a.files.Get(), source, key.options.Convert != nil)
+	table := &a.state.Get().fileTable
+	if key.options.Convert != nil {
+		table.preloadConverted(a.files.Get(), image, key)
+		return
+	}
+	table.preloadTexture(a.inventory, sourceKey{path: key.path, colorSpace: key.options.ColorSpace})
+}
+
+// Preloaded answers whether image's preload is done: false from the
+// Preload of a converted image until each frame of its sheet is converted,
+// or taken by a draw first, and true otherwise, so a loading screen that
+// preloads its game's art holds until Preloaded answers true for each
+// image. An image converting nothing is done as Preload returns, render
+// decoding its file before the next submit, as is one never preloaded, or
+// whose path was unloaded since, the zero Image and an image of a render
+// texture. A converter that panics in its conversion job is logged by the
+// kernel, and leaves its frame to its first draw, which converts it as it
+// would one not preloaded.
+func (a Assets) Preloaded(image Image) bool {
+	if image == (Image{}) {
+		return true
+	}
+	key := imageNames.findKey(image)
+	return key.ofTexture || !a.state.Get().fileTable.isConverting(key.path, image)
 }
 
 // Unload unloads the images of path, or, when path ends in a slash, of

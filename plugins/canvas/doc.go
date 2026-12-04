@@ -228,11 +228,14 @@
 //	list.DrawSpriteWith(canvas.Sprite{Image: unit, Material: dissolve}, Dissolve{Amount: 0.4})
 //	list.DrawSpritesWith(sprites, dissolves)
 //
-// A task loads an image ahead of its first draw, unloads a level's images,
-// sizes an image before it is drawn, and reloads every changed image, font
-// file, mesh file and 2D material's shader through its Assets parameter:
+// A task loads an image ahead of its first draw, converting a converted
+// image's frames on the kernel's workers, learns when that is done, unloads
+// a level's images, sizes an image before it is drawn, and reloads every
+// changed image, font file, mesh file and 2D material's shader through its
+// Assets parameter:
 //
 //	assets.Preload(hero)
+//	ready := assets.Preloaded(hero)
 //	assets.Unload("level1/")
 //	size, ok := assets.ImageSize(hero)
 //	insets := assets.ImageSlice(panel)

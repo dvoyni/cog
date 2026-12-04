@@ -272,6 +272,68 @@ func TestPreloadAndUnloadFromTwoTasksWhileAFrameDrawsLeaveEveryImageDrawn(t *tes
 	}
 }
 
+func TestPreloadingConvertedImagesWhileTheyConvertDrawAndUnloadLeavesEveryDrawnImageDrawn(t *testing.T) {
+	// One task preloads every converted image, another asks again and again
+	// whether each is preloaded, and a third unloads the first half, which
+	// no frame draws, while canvas's conversion jobs convert the frames
+	// queued before, those of the first half each frame, as it is preloaded
+	// again, and the frame draws the second half, taking their frames
+	// preloaded, some before their jobs do: the file table's mutex keeps
+	// the queue and each frame's conversion apart from the calls and the
+	// drawing job, and the count of the conversions unscheduled, an atomic,
+	// apart from its taking. Every sprite of the second half is drawn. Each
+	// image is 48 texels square, so its conversion runs on into the next
+	// frame's calls.
+	files := fstest.MapFS{}
+	paths := make([]string, concurrentCount)
+	images := make([]canvas.Image, concurrentCount)
+	for index := range paths {
+		paths[index] = fmt.Sprintf("concurrent/converted/%d.png", index)
+		addSolidFile(t, files, paths[index], 48, 48, opaqueGreen)
+		images[index] = canvas.ImageFromFile(paths[index], canvas.ImageOptions{Convert: canvas.DistanceField{Spread: 16}})
+	}
+	unloaded := paths[:concurrentCount/2]
+	drawn := images[concurrentCount/2:]
+	h := canvastest.NewHarness(t)
+	h.Spawn(nil, nil, &fileMounter{files: files}, &concurrentUser{
+		records: []recordFunc{func(list canvas.CommandList, _ canvas.Assets, _ int) {
+			for _, image := range drawn {
+				list.DrawSprite(canvas.Sprite{Image: image})
+			}
+		}},
+		whileDrawing: []func(canvas.Assets, int){
+			func(assets canvas.Assets, _ int) {
+				for _, image := range images {
+					assets.Preload(image)
+				}
+			},
+			func(assets canvas.Assets, _ int) {
+				for range 16 {
+					for _, image := range images {
+						assets.Preloaded(image)
+					}
+				}
+			},
+			func(assets canvas.Assets, _ int) {
+				for _, path := range unloaded {
+					assets.Unload(path)
+				}
+			},
+		},
+	})
+	h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	for range 4 {
+		h.Step()
+	}
+
+	for index, frame := range h.Frames() {
+		if drawnCounts := countDrawnImages(frame); len(drawnCounts) != len(drawn) {
+			t.Errorf("frame %d drew sprites of %d images, want each of the %d drawn", index, len(drawnCounts), len(drawn))
+		}
+	}
+}
+
 func TestReloadChangedWhileAFrameDrawsNewImagesPacksEachNewImage(t *testing.T) {
 	// A task calls ReloadChanged again and again in each frame while
 	// canvas packs the frame's new images and a second task asks their

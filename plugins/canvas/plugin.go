@@ -125,7 +125,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // render.RecoveredEvent and render.InspectedEvent, the Subs kept in the
 // Handlers resource; and
 // subscribes to its own private events delivering inspections, starting and
-// reloading font files, and arming canvas_inspection's calls; and binds
+// reloading font files, converting the frames of converted images
+// preloaded, and arming canvas_inspection's calls; and binds
 // canvas_inspection, a read-only capability.Func, with BindSocketIfDeclared,
 // so a kernel that lists no mcp runs without it. A config of
 // another type than *Config is a composition error, and panics.
@@ -177,6 +178,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	answerInspectionCallsTask := configurator.RegisterTask2(answerInspectionCalls)
 	makeDefaultFontSetTask := configurator.RegisterTask2(makeDefaultFontSet)
 	reloadChangedFontsTask := configurator.RegisterTask2(reloadChangedFonts)
+	convertQueuedFrameTask := configurator.RegisterTask1(convertQueuedFrame)
 	configurator.InitResource(Handlers{
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event render.FrameEvent) (render.FrameEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, openFrameTask, sortEntriesTask, copyTargetsTask, drawTask)
@@ -199,6 +201,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event fontReloadEvent) (fontReloadEvent, kernel.JobHandle) {
 		return reloadChangedFontsOnRequest(ex, in, event, reloadChangedFontsTask)
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event conversionEvent) (conversionEvent, kernel.JobHandle) {
+		return scheduleConversions(ex, in, event, convertQueuedFrameTask)
 	})
 	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil

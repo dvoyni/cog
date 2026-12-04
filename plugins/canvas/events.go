@@ -44,6 +44,13 @@ type startEvent struct{}
 // handler reloads them under FontLibrary's write lock.
 type fontReloadEvent struct{}
 
+// conversionEvent is canvas's own event, published by the drawing job once
+// Assets.Preload has queued frames of converted images, count of them since
+// it was last published, whose handler schedules a conversion job for each.
+type conversionEvent struct {
+	count uint32
+}
+
 // inspectionDeliveryEvent carries the inspection of the frame of beat, once
 // render's inspection of it is beside it, from the job that matched them to
 // canvas's handler, which publishes it as InspectedEvent in its own batch,

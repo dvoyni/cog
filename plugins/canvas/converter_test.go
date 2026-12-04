@@ -15,7 +15,6 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/canvas/canvastest"
-	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 )
@@ -310,39 +309,6 @@ func findConvertedPuts(frame render.Inspection) []render.InspectedCopy {
 		}
 	}
 	return puts
-}
-
-func TestAPreloadedConvertedImageIsDecodedInThePreloadingJob(t *testing.T) {
-	// The art's trimmed image is preloaded, its file then taken from the
-	// FS, and drawn: it is packed from what the preload decoded, its output
-	// put into its trimmer's atlas, reporting no failure to load.
-	files := fstest.MapFS{}
-	addArtFiles(t, files)
-	convertedCount := &atomic.Int32{}
-	trimmed := canvas.ImageFromFile(artPath, canvas.ImageOptions{Convert: trimmer{convertedCount: convertedCount}})
-	h := canvastest.NewHarness(t)
-	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
-		if frameIndex == 0 {
-			assets.Preload(trimmed)
-		}
-	}}
-	h.Spawn(nil, nil, &fileMounter{files: files}, tool)
-	h.OpenWindow(platform.Size{Width: 64, Height: 48})
-
-	h.Step()
-	delete(files, artPath)
-	h.Record(makeSpriteRecord(trimmed))
-	h.Step()
-
-	if converted := convertedCount.Load(); converted != 1 {
-		t.Errorf("the trimmer converted %d frames, want the preloaded art's", converted)
-	}
-	if made := findLoadedTextures(h.Frames()[1].Render, artPath); len(made) != 0 {
-		t.Errorf("the frame first drawing the art loaded %v of it, want none, its output put into its trimmer's atlas", made)
-	}
-	if puts := findConvertedPuts(h.Frames()[1].Render); len(puts) != 1 {
-		t.Errorf("the frame first drawing the art put %+v into converters' atlases, want its output's cell", puts)
-	}
 }
 
 func TestTheConvertedFramesOfOneFileFirstDrawnInOneFrameDecodeItOnce(t *testing.T) {

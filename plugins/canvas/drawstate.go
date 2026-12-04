@@ -53,7 +53,8 @@ type drawState struct {
 	// until it is unloaded: its stamp, which Assets.ReloadChanged compares,
 	// its header's size Assets.ImageSize read, Assets.Preload's preloads and
 	// the reports raised for it, and it queues Assets.Unload's paths for the
-	// renderer. fontReloadRequested is set by Assets.ReloadChanged until
+	// renderer and the frames Assets.Preload converts ahead for canvas's
+	// conversion jobs. fontReloadRequested is set by Assets.ReloadChanged until
 	// the drawing job hands the font files' reload to a task under
 	// FontLibrary's write lock.
 	fileTable           fileTable

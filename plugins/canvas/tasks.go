@@ -95,6 +95,25 @@ func reloadChangedFonts(k *kernel.Kernel, _ kernel.NoArg, library kernel.Write[F
 	return kernel.NoResult{}
 }
 
+// scheduleConversions handles conversionEvent: after in, it schedules
+// convertQueuedFrameTask once for each frame event counts, so the kernel's
+// workers convert them in parallel, and returns their jobs joined with in.
+func scheduleConversions(ex *kernel.Executor, in kernel.JobHandle, event conversionEvent, convertQueuedFrameTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (conversionEvent, kernel.JobHandle) {
+	out := in
+	for range event.count {
+		out = ex.Join(out, ex.Schedule(convertQueuedFrameTask, kernel.NoArg{}, in).Handle())
+	}
+	return event, out
+}
+
+// convertQueuedFrame converts a frame of a converted image Assets.Preload
+// queued, as the file table's convertQueuedFrame does, holding canvas's
+// draw state for read alone, so it runs beside the frames canvas draws.
+func convertQueuedFrame(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState]) kernel.NoResult {
+	state.Get().fileTable.convertQueuedFrame()
+	return kernel.NoResult{}
+}
+
 // openFrame opens the frame for entries.
 func openFrame(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState]) kernel.NoResult {
 	state.Get().recording.Store(true)
@@ -118,7 +137,9 @@ func sortEntries(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*drawState]
 // replaced, and frees the layouts now unused for Config.LayoutIdleFrames
 // frames. A reload of the font files Assets.ReloadChanged asked for is
 // handed to canvas's own task, under FontLibrary's write lock, by
-// publishing fontReloadEvent. A frame inspected is written down for the
+// publishing fontReloadEvent, and the frames of converted images
+// Assets.Preload queued since the frame before to canvas's conversion jobs,
+// by publishing conversionEvent. A frame inspected is written down for the
 // pending request, with how long its sorting and its drawing took, and
 // render is asked again for its inspection, so a request render joined to
 // an inspection of an earlier frame still gets one.
@@ -135,6 +156,9 @@ func draw(k *kernel.Kernel, beat metronome.Beat, frame render.Frame, inventory r
 	library.layouts.endFrame()
 	if canvasState.fontReloadRequested.Load() && canvasState.fontReloadRequested.Swap(false) {
 		k.Publish(fontReloadEvent{})
+	}
+	if canvasState.fileTable.unscheduledConversionCount.Load() > 0 {
+		k.Publish(conversionEvent{count: canvasState.fileTable.unscheduledConversionCount.Swap(0)})
 	}
 	if canvasState.frameInspected {
 		inspection := canvasState.makeInspection(beat, inventory, drawing)

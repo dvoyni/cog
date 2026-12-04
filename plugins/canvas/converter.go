@@ -28,7 +28,11 @@ import (
 //
 // Convert is called with each frame apart, its bounds beginning at 0, 0,
 // its texels straight alpha as the file holds them, encoded as space says,
-// in the job that first draws the frame. It answers its output: texels in
+// in the job that first draws the frame, or, for an image Assets.Preload
+// preloaded, in a conversion job of canvas's own, on the kernel's workers,
+// beside the frames canvas draws and the other frames preloaded, so a
+// converter's calls may run at once, and share nothing that is not safe
+// for that. It answers its output: texels in
 // the format Format answers for space, row by row, each texel's bytes after
 // the one before with no padding, colour premultiplied, by alpha in linear,
 // so an sRGB texel's colour is decoded, multiplied and encoded again, as

@@ -94,21 +94,18 @@ func TestFileTableFindsChangedPathsReadingNone(t *testing.T) {
 }
 
 // TestFileTableReleasesPreloadsOnUnload shows a preloaded texture acquired
-// once and released by its path's unload, and a converted image's file
-// decoded as it was preloaded forgotten by it, so a packing after takes
-// neither.
+// once and released by its path's unload, and a converted image's frame
+// queued as it was preloaded taken by it, so its conversion job converts
+// nothing and a packing after takes neither.
 func TestFileTableReleasesPreloadsOnUnload(t *testing.T) {
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	files := fstest.MapFS{"hero.png": {Data: encoded.Bytes()}}
+	files := fstest.MapFS{"hero.png": {Data: encodeTestPNG(t, 2, 2)}}
 	textures := &textureCounter{}
 	var table fileTable
 	key := sourceKey{path: "hero.png"}
-	table.preload(textures, files, key, false)
-	table.preload(textures, files, key, false)
-	table.preload(textures, files, key, true)
+	converted := ImageFromFile("hero.png", ImageOptions{Convert: DistanceField{}})
+	table.preloadTexture(textures, key)
+	table.preloadTexture(textures, key)
+	table.preloadConverted(files, converted, imageNames.findKey(converted))
 	if textures.acquired != 1 {
 		t.Fatalf("preloaded twice, the texture is acquired %d times, want 1", textures.acquired)
 	}
@@ -120,13 +117,59 @@ func TestFileTableReleasesPreloadsOnUnload(t *testing.T) {
 	if textures.released != 1 {
 		t.Fatalf("after its path's unload, the texture is released %d times, want 1", textures.released)
 	}
-	if picture := table.takePreload(textures, key, true); picture != nil {
-		t.Fatal("a packing after the unload takes the converted file preloaded before it")
+	table.convertQueuedFrame()
+	if _, _, found := table.takePreloadedFrame("hero.png", converted, 0); found {
+		t.Fatal("a packing after the unload takes the converted frame preloaded before it")
 	}
-	table.takePreload(textures, key, false)
+	table.takePreloadedTexture(textures, key)
 	if textures.released != 1 {
 		t.Fatalf("a packing after the unload releases the texture again, %d times in all, want 1", textures.released)
 	}
+}
+
+// TestFileTableConvertsAPreloadedSheetsFramesAheadOfTheirFirstDraws shows
+// a converted sheet of two frames preloaded: both are queued, and preloading
+// it again queues none. The first, taken while still queued, holds the file
+// decoded for its draw to convert, and its conversion job skips it; the
+// second, converted by its job, holds its output, taken once.
+func TestFileTableConvertsAPreloadedSheetsFramesAheadOfTheirFirstDraws(t *testing.T) {
+	files := fstest.MapFS{"sheet.png": {Data: encodeTestPNG(t, 4, 2)}}
+	var table fileTable
+	sheet := ImageFromFile("sheet.png", ImageOptions{Sheet: Grid{Columns: 2}, Convert: DistanceField{Spread: 1}})
+	table.preloadConverted(files, sheet, imageNames.findKey(sheet))
+	table.preloadConverted(files, sheet, imageNames.findKey(sheet))
+	if count := table.unscheduledConversionCount.Load(); count != 2 {
+		t.Fatalf("preloading the sheet twice queued %d frames, want its 2", count)
+	}
+	if !table.isConverting("sheet.png", sheet) {
+		t.Fatal("the sheet is not converting as its frames are queued")
+	}
+	first, fileSize, found := table.takePreloadedFrame("sheet.png", sheet, 0)
+	if !found || first.state != conversionPending || first.picture == nil || fileSize != image.Pt(4, 2) {
+		t.Fatalf("the first frame taken while queued is %+v of a file of %v, found %v, want it pending, with the 4×2 file decoded", first, fileSize, found)
+	}
+	table.convertQueuedFrame()
+	table.convertQueuedFrame()
+	if table.isConverting("sheet.png", sheet) {
+		t.Fatal("the sheet is still converting once its jobs ran")
+	}
+	second, _, found := table.takePreloadedFrame("sheet.png", sheet, 1)
+	if !found || second.state != conversionDone || second.bounds != image.Rect(-1, -1, 3, 3) || len(second.texels) != 4*4*4 {
+		t.Fatalf("the second frame is %v of %d bytes, found %v, want its 2×2 frame's field grown by 1 texel", second.bounds, len(second.texels), found)
+	}
+	if _, _, found := table.takePreloadedFrame("sheet.png", sheet, 1); found {
+		t.Fatal("the second frame is taken twice")
+	}
+}
+
+// encodeTestPNG answers a PNG of width×height transparent texels.
+func encodeTestPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, width, height))); err != nil {
+		t.Fatal(err)
+	}
+	return encoded.Bytes()
 }
 
 // textureCounter counts the textures acquired and released through it.

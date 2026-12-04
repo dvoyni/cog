@@ -195,8 +195,14 @@ func (o ImageOptions) findFrameRect(fileWidth, fileHeight int, frame uint32) (m.
 	frameWidth := sheetRect.Width / int(columns)
 	frameHeight := sheetRect.Height / int(rows)
 	withinFile := file.Contains(sheetRect.Min()) && file.Contains(sheetRect.Max())
-	if !withinFile || frame >= columns*rows || frameWidth <= 0 || frameHeight <= 0 {
+	if !withinFile || frame >= o.countFrames() || frameWidth <= 0 || frameHeight <= 0 {
 		return m.Recti{}, false
 	}
 	return m.Recti{X: sheetRect.X + int(frame%columns)*frameWidth, Y: sheetRect.Y + int(frame/columns)*frameHeight, Width: frameWidth, Height: frameHeight}, true
+}
+
+// countFrames answers how many frames o's sheet cuts an image into: its
+// columns times its rows, zero columns or rows counting as one.
+func (o ImageOptions) countFrames() uint32 {
+	return cmp.Or(o.Sheet.Columns, 1) * cmp.Or(o.Sheet.Rows, 1)
 }
