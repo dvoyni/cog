@@ -17,6 +17,7 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gfx/recording"
 	"github.com/dvoyni/cog/plugins/mcp/capability"
+	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
@@ -25,17 +26,23 @@ import (
 // captureAgentPlugin stands in for mcp in render_capture's tests: it makes a
 // capability.Caller in Init, which declares mcp's socket so render binds its
 // capability, keeps the kernel in Start, for callCapture to call it in, and
-// edits the windows in a task of its own, for editWindows.
+// edits the windows and the tracks' pauses in tasks of its own, for
+// editWindows and controlTracks.
 type captureAgentPlugin struct {
 	caller *capability.Caller
 	kernel *kernel.Kernel
-	// mutex guards edit, what the next windowEditEvent's task does.
-	mutex sync.Mutex
-	edit  func(manager *platform.WindowManager)
+	// mutex guards edit, what the next windowEditEvent's task does, and
+	// control, what the next trackControlEvent's task does.
+	mutex   sync.Mutex
+	edit    func(manager *platform.WindowManager)
+	control func(control metronome.PauseControl)
 }
 
 // windowEditEvent has captureAgentPlugin's task edit the windows.
 type windowEditEvent struct{}
+
+// trackControlEvent has captureAgentPlugin's task act on the tracks' pauses.
+type trackControlEvent struct{}
 
 func (*captureAgentPlugin) Name() kernel.PluginName { return "agent" }
 
@@ -53,6 +60,15 @@ func (p *captureAgentPlugin) Init(configurator *kernel.Configurator, _ any) erro
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event windowEditEvent) (windowEditEvent, kernel.JobHandle) {
 		return event, ex.Schedule(editTask, event, in).Handle()
+	})
+	controlTask := configurator.RegisterTask1(func(k *kernel.Kernel, _ trackControlEvent, control kernel.Write[metronome.PauseControl]) kernel.NoResult {
+		p.mutex.Lock()
+		defer p.mutex.Unlock()
+		p.control(control.Get())
+		return kernel.NoResult{}
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event trackControlEvent) (trackControlEvent, kernel.JobHandle) {
+		return event, ex.Schedule(controlTask, event, in).Handle()
 	})
 	return nil
 }
@@ -76,6 +92,18 @@ func (p *captureAgentPlugin) editWindows(h *rendertest.Harness, edit func(manage
 	_, out := p.kernel.Publish(windowEditEvent{})
 	p.kernel.Notify(signal, out)
 	h.WaitForReceive("the windows' edit", signal.C())
+}
+
+// controlTracks runs control on metronome's PauseControl in a task, and
+// returns once it has.
+func (p *captureAgentPlugin) controlTracks(h *rendertest.Harness, control func(control metronome.PauseControl)) {
+	p.mutex.Lock()
+	p.control = control
+	p.mutex.Unlock()
+	signal := kernel.NewSignal()
+	_, out := p.kernel.Publish(trackControlEvent{})
+	p.kernel.Notify(signal, out)
+	h.WaitForReceive("the tracks' control", signal.C())
 }
 
 // callCapture calls render_capture with request on a goroutine of its own,
@@ -395,9 +423,98 @@ func TestACaptureNoFrameServesAnswersUnavailableAtItsDeadline(t *testing.T) {
 
 	_, err := agent.callCapture(t, h, render.CaptureRequest{Path: filepath.Join(t.TempDir(), "still.png")}, false)
 
-	requireUnavailable(t, err, "no frame was rendered within 2.017s: the game may be paused, minimised, or not rendering")
+	requireUnavailable(t, err, "no frame was rendered within 2.017s: the window may be minimised, or the game not rendering")
 	if waited := time.Since(called); waited < 2*time.Second {
 		t.Errorf("render_capture gave up after %v, before its deadline", waited)
+	}
+}
+
+// A capture that gave up withdraws its request from gfx before it answers,
+// so the frame after takes nothing for it, and the window may be captured
+// again at once.
+func TestACaptureThatGaveUpLeavesNoRequestInFlight(t *testing.T) {
+	h := rendertest.NewHarness(t)
+	frames := newCapturePlugin()
+	var window platform.Window
+	// mutex guards requested, what RequestCapture answered in the frame after.
+	var mutex sync.Mutex
+	var requested error
+	frames.duringFrame = func(frameIndex int, frame render.Frame) {
+		if frameIndex == 1 {
+			mutex.Lock()
+			defer mutex.Unlock()
+			requested = frame.RequestCapture(window)
+		}
+	}
+	agent := &captureAgentPlugin{}
+	h.Spawn(nil, frames, agent)
+	window = h.OpenWindow(platform.Size{Width: 64, Height: 48})
+	h.Step()
+	_, err := agent.callCapture(t, h, render.CaptureRequest{Path: filepath.Join(t.TempDir(), "still.png")}, false)
+	requireUnavailable(t, err, "no frame was rendered within")
+
+	h.Step()
+
+	mutex.Lock()
+	defer mutex.Unlock()
+	if requested != nil {
+		t.Errorf("RequestCapture in the frame after a capture gave up answered %v, want the window free", requested)
+	}
+}
+
+// A capture while both tracks are paused steps the render track, and it
+// alone, until its still is delivered: the still shows the frame drawn from
+// the update tick the pause held, and both tracks stay paused. A burst steps
+// it to each still's frame.
+func TestACaptureWhileTheTracksArePausedStepsTheRenderTrackAlone(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		amount, interval int
+	}{
+		{"a still", 1, 1},
+		{"a burst", 3, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := rendertest.NewHarness(t)
+			h.AddTrack(metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)))
+			frames := newCapturePlugin()
+			agent := &captureAgentPlugin{}
+			h.Spawn(nil, frames, agent)
+			size := platform.Size{Width: 64, Height: 48}
+			h.OpenWindow(size)
+			h.Step()
+			h.Step()
+			agent.controlTracks(h, func(control metronome.PauseControl) { control.Pause("update", "render") })
+			frames.mutex.Lock()
+			held := frames.frameBeats[len(frames.frameBeats)-1].InterpolatedTick
+			frames.mutex.Unlock()
+			path := filepath.Join(t.TempDir(), "still-%d.png")
+
+			// Each Step has the GPU finish what was submitted, and moves no
+			// paused track.
+			response, err := agent.callCapture(t, h, render.CaptureRequest{Path: path, Amount: test.amount, Interval: test.interval}, true)
+
+			if err != nil {
+				t.Fatalf("render_capture while the tracks are paused answered %v", err)
+			}
+			if len(response.Stills) != test.amount {
+				t.Fatalf("render_capture answered %d stills, want %d", len(response.Stills), test.amount)
+			}
+			for index, still := range response.Stills {
+				if still.InterpolatedTick != held {
+					t.Errorf("still %d was drawn from update tick %d, want %d, the tick the pause held", index, still.InterpolatedTick, held)
+				}
+				if index > 0 && still.Tick < response.Stills[index-1].Tick+uint64(test.interval) {
+					t.Errorf("still %d is of render tick %d, want %d at the earliest", index, still.Tick, response.Stills[index-1].Tick+uint64(test.interval))
+				}
+				requirePNGOfSize(t, still.Path, size)
+			}
+			agent.controlTracks(h, func(control metronome.PauseControl) {
+				if !control.Paused("update") || !control.Paused("render") {
+					t.Error("a track runs after the capture, want both still paused")
+				}
+			})
+		})
 	}
 }
 

@@ -38,7 +38,8 @@ type pauseState struct {
 // setPaused pauses the tracks named, or resumes them, at the clock's time. It
 // first finds every one, so a name of no track, or no name, panics before any
 // track is changed. A track resumed leaves the walk under the same hold of
-// the mutex, so a track walking is always paused.
+// the mutex, so a track walking is always paused, and drops the beats a step
+// with a variable track first still owes it.
 func (s *pauseState) setPaused(names []string, paused bool) {
 	if err := s.checkNames(names); err != nil {
 		panic("metronome: " + err.Error())
@@ -50,13 +51,17 @@ func (s *pauseState) setPaused(names []string, paused bool) {
 	for _, name := range names {
 		t := s.findTrack(name)
 		t.pause.set(paused, now)
-		if !paused && t.walking {
+		if !paused {
+			walkLeft = walkLeft || t.walking
 			t.walking = false
-			walkLeft = true
+			t.steppedBeatsOwed = 0
 		}
 	}
 	if walkLeft {
 		s.walkOn()
+	}
+	if !paused {
+		s.settleChanged.Broadcast()
 	}
 }
 
@@ -64,7 +69,9 @@ func (s *pauseState) setPaused(names []string, paused bool) {
 // running, and returns: the walk publishes their beats. The tracks join the
 // walk where the steps asked before end, and walk the span of times steps of
 // the first track named; a track named again while it still walks walks on
-// to the new end. Misuse panics before any track is changed, as
+// to the new end. With a variable track first, every track named is
+// variable, and each owes times beats more where its own time stands,
+// outside the walk. Misuse panics before any track is changed, as
 // PauseControl.StepOnce says.
 func (s *pauseState) stepOnce(times int, names []string) {
 	if err := s.checkStepOnce(times, names); err != nil {
@@ -77,6 +84,11 @@ func (s *pauseState) stepOnce(times int, names []string) {
 	for _, name := range names {
 		t := s.findTrack(name)
 		t.pause.set(true, now)
+		t.pause.wake()
+		if span == 0 {
+			t.steppedBeatsOwed += times
+			continue
+		}
 		if !t.walking {
 			t.walking = true
 			t.walkFrom = s.walkEnd
@@ -84,15 +96,30 @@ func (s *pauseState) stepOnce(times int, names []string) {
 			t.walkBeatenAt = t.walkFrom
 		}
 		t.walkTo = s.walkEnd + span
-		t.pause.wake()
 	}
 	s.walkEnd += span
 }
 
 // waitSteppedOnce returns once every step once asked has settled, the walk's
-// last beats finished, or with ctx's error if ctx ends first.
+// last beats and those owed with a variable track first finished, or with
+// ctx's error if ctx ends first.
 func (s *pauseState) waitSteppedOnce(ctx context.Context) error {
-	return waitUntil(ctx, s.mutex, s.settleChanged, func() bool { return s.walkEnd == 0 })
+	return waitUntil(ctx, s.mutex, s.settleChanged, s.isSteppedOnce)
+}
+
+// isSteppedOnce answers whether every step once asked has settled: the walk
+// has ended, and no track owes a beat stepped with a variable track first or
+// has one in flight while paused. The caller holds the mutex.
+func (s *pauseState) isSteppedOnce() bool {
+	if s.walkEnd != 0 {
+		return false
+	}
+	for _, t := range s.tracks {
+		if paused, _ := t.pause.load(); t.steppedBeatsOwed > 0 || paused && t.inFlightCount > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // answerTime is metronome_time's body. It pauses, resumes or steps once the
@@ -230,8 +257,8 @@ func (s *pauseState) checkNames(names []string) error {
 }
 
 // checkStepOnce answers why the tracks names cannot be stepped once times
-// times: times outside 1 to 600, a mistake checkNames answers, or a variable
-// track first; nil when they can.
+// times: times outside 1 to 600, a mistake checkNames answers, or a
+// fixed-step track after a variable track first; nil when they can.
 func (s *pauseState) checkStepOnce(times int, names []string) error {
 	if times < 1 || times > maxStepOnceTimes {
 		return fmt.Errorf("stepping once %d times, not 1 to %d", times, maxStepOnceTimes)
@@ -239,8 +266,14 @@ func (s *pauseState) checkStepOnce(times int, names []string) error {
 	if err := s.checkNames(names); err != nil {
 		return err
 	}
-	if first := s.findTrack(names[0]); first.settings.Step == 0 {
-		return fmt.Errorf("stepping once first the variable track %q; the first track named counts the steps, and must be fixed-step; the tracks are %s", first.name, s.listNames())
+	first := s.findTrack(names[0])
+	if first.settings.Step > 0 {
+		return nil
+	}
+	for _, name := range names[1:] {
+		if t := s.findTrack(name); t.settings.Step > 0 {
+			return fmt.Errorf("stepping once the fixed-step track %q after the variable track %q; a variable track first beats the variable tracks named alone, moving no time, so name a fixed-step track first to move time; the tracks are %s", t.name, first.name, s.listNames())
+		}
 	}
 	return nil
 }

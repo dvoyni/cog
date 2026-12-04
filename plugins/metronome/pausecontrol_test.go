@@ -396,6 +396,90 @@ func TestSteppingOnceWalksTheTracksNamedDeadlineByDeadline(t *testing.T) {
 	checkInvariant(t, draw.all())
 }
 
+func TestSteppingAVariableTrackFirstBeatsItAtItsOwnTimeMovingNoOtherTrack(t *testing.T) {
+	const ms = time.Millisecond
+	clock := metronome.NewManualClock()
+	update, draw, other := &recorder{}, &recorder{}, &recorder{}
+	control := spawnControlled(t, clock, []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+		metronome.NewTrack[drawEvent]("draw", metronome.Variable()),
+		metronome.NewTrack[otherDrawEvent]("other", metronome.Variable()),
+	}, func(c *kernel.Configurator) {
+		record(c, update, updateBeat)
+		record(c, draw, drawBeat)
+		record(c, other, otherDrawBeat)
+	})
+	clock.Advance(200 * ms)
+	control.pause("update", "draw", "other")
+	clock.Advance(time.Second)
+
+	control.stepOnce(t, 3, "draw")
+
+	// Its own time stands at 200ms, where it beat last, however much clock
+	// time passes: each beat stands for none of it.
+	want := []metronome.Beat{variableBeat(1, 200*ms, 0, 200*ms), variableBeat(2, 0, 0, 200*ms), variableBeat(3, 0, 0, 200*ms), variableBeat(4, 0, 0, 200*ms)}
+	if got := draw.all(); !slices.Equal(got, want) {
+		t.Errorf("stepped once three times, the draw track published %v, want %v", got, want)
+	}
+	if got, want := update.all(), fixedBeats(100*ms, 1, 2); !slices.Equal(got, want) {
+		t.Errorf("stepping the draw track moved the update track: %v, want %v", got, want)
+	}
+	if got := len(other.all()); got != 1 {
+		t.Errorf("stepping the draw track alone moved the other variable track: %d beats, want 1", got)
+	}
+	if !control.paused("draw") {
+		t.Error("the draw track runs after stepping once, want it paused")
+	}
+
+	// Each variable track named beats, and none of its beats is dropped by
+	// MinInterval.
+	control.stepOnce(t, 2, "other", "draw")
+	if got, gotOther := len(draw.all()), len(other.all()); got != 6 || gotOther != 3 {
+		t.Errorf("stepped twice together, the draw and other tracks published %d and %d beats, want 6 and 3", got, gotOther)
+	}
+}
+
+func TestResumingAVariableTrackDropsTheBeatsItsStepOnceOwes(t *testing.T) {
+	clock := metronome.NewManualClock()
+	published := &recorder{}
+	gate := make(chan struct{})
+	// One beat in flight at most, each held by gate: the step's beats after
+	// the first wait for it.
+	control := spawnControlled(t, clock, []metronome.Track{
+		metronome.NewTrack[drawEvent]("draw", metronome.Variable()),
+	}, func(c *kernel.Configurator) {
+		heldRecord(c, published, drawBeat, gate)
+	})
+	control.pause("draw")
+
+	control.do(func(control metronome.PauseControl) { control.StepOnce(5, "draw") })
+	control.resume("draw")
+	close(gate)
+	control.waitSteppedOnce(t)
+
+	// The clock never moved: a beat at its start, if the track beat before
+	// the pause, and the step's first, in flight when it was resumed.
+	if got := len(published.all()); got > 2 {
+		t.Errorf("resumed with its step's first beat held, the draw track published %d beats, want 2 at most", got)
+	}
+}
+
+func TestTrackNameAnswersTheTrackOfAnEvent(t *testing.T) {
+	control := spawnControlled(t, metronome.NewManualClock(), []metronome.Track{
+		metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(10)),
+		metronome.NewTrack[drawEvent]("draw", metronome.Variable()),
+	}, func(c *kernel.Configurator) {})
+
+	control.do(func(control metronome.PauseControl) {
+		if name, ok := control.TrackName[drawEvent](); name != "draw" || !ok {
+			t.Errorf("TrackName of drawEvent answered %q, %v; want draw, true", name, ok)
+		}
+		if name, ok := control.TrackName[otherDrawEvent](); name != "" || ok {
+			t.Errorf("TrackName of an event no track publishes answered %q, %v; want \"\", false", name, ok)
+		}
+	})
+}
+
 func TestAStepOnceSettlesOnceItsLastBeatHasFinished(t *testing.T) {
 	clock := metronome.NewManualClock()
 	r := &recorder{}
@@ -472,7 +556,7 @@ func TestMisusingStepOncePanicsSteppingNothing(t *testing.T) {
 		tracks  []string
 		mention string
 	}{
-		{"a variable track first", 1, []string{"draw", "update"}, `variable track "draw"`},
+		{"a fixed-step track after a variable track first", 1, []string{"draw", "update"}, `fixed-step track "update" after the variable track "draw"`},
 		{"zero times", 0, []string{"update"}, "0 times"},
 		{"601 times", 601, []string{"update"}, "601 times"},
 	} {

@@ -117,6 +117,16 @@ type readbackDeliveryEvent struct {
 	delivered ReadbackEvent
 }
 
+// captureSteppingEvent has render's handler schedule the task stepping the
+// render track once while it is paused, for a still of render_capture that
+// waits for a frame.
+type captureSteppingEvent struct{}
+
+// captureWithdrawalEvent has render's handler schedule the task withdrawing
+// the stills of the calls of render_capture that gave up, as
+// pendingCaptures.withdraw does.
+type captureWithdrawalEvent struct{}
+
 // captureArmingEvent carries one still of a call of render_capture, by its
 // slot, from the call's body to render's handler, which schedules the task
 // asking gfx for its capture.

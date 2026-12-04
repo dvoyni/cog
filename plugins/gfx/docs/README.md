@@ -1142,7 +1142,10 @@ if err := device.Get().RequestCapture(window); err != nil {
   textures cannot be copied draws the captured frame offscreen, then onto
   the window, so the window still shows what was captured; the cost falls
   only on frames captured.
-- **One capture is in flight per window** at a time.
+- **One capture is in flight per window** at a time. A caller that gave up
+  waiting withdraws its request with `WithdrawCapture(window)`, which frees
+  the window at once while no frame's acquire has taken it, and answers
+  false once one has: that capture is still delivered.
 
 **`CapturedEvent`** delivers it a frame later. `Beat` is the captured
 frame's, the moment it shows. Read it with **`gfx.ReadCapture`**, in a task

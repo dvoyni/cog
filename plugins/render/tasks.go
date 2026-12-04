@@ -92,9 +92,31 @@ func publishReadback(ex *kernel.Executor, in kernel.JobHandle, event readbackDel
 
 // armCapture keeps the still of render_capture event carries, asking gfx
 // for its capture unless an interval holds it back, as pendingCaptures.arm
-// does.
+// does, and, once it has kept it, publishes captureSteppingEvent, so a
+// paused render track draws the frame it waits for.
 func armCapture(k *kernel.Kernel, event captureArmingEvent, frame Frame, captures kernel.Read[*pendingCaptures], manager kernel.Read[*platform.WindowManager]) kernel.NoResult {
-	captures.Get().arm(event, frame, manager.Get())
+	if captures.Get().arm(event, frame, manager.Get()) {
+		k.Publish(captureSteppingEvent{})
+	}
+	return kernel.NoResult{}
+}
+
+// stepRenderTrack steps the track of gfx.RenderEvent once while it is
+// paused, for a still of render_capture waiting for a frame: a variable track
+// first, it beats once where its own time stands, moving no other track. A
+// running track, or none, is left as it is.
+func stepRenderTrack(k *kernel.Kernel, _ captureSteppingEvent, control kernel.Write[metronome.PauseControl]) kernel.NoResult {
+	pauseControl := control.Get()
+	if name, declared := pauseControl.TrackName[gfx.RenderEvent](); declared && pauseControl.Paused(name) {
+		pauseControl.StepOnce(1, name)
+	}
+	return kernel.NoResult{}
+}
+
+// withdrawCaptures withdraws the stills of the calls of render_capture that
+// gave up, as pendingCaptures.withdraw does.
+func withdrawCaptures(k *kernel.Kernel, _ captureWithdrawalEvent, device kernel.Read[gfx.Device], captures kernel.Read[*pendingCaptures]) kernel.NoResult {
+	captures.Get().withdraw(device.Get())
 	return kernel.NoResult{}
 }
 
@@ -111,14 +133,17 @@ func answerCapture(k *kernel.Kernel, event CapturedEvent, frame Frame, captures 
 // buffers reloaded since the last frame began, requesting the mips of those
 // with Mipmaps; and it asks gfx for the captures of render_capture's stills
 // held back that the next frame may be taken for, as
-// pendingCaptures.requestDue does.
+// pendingCaptures.requestDue does, publishing captureSteppingEvent while a
+// still waits for a frame, so a paused render track draws the next.
 func beginFrame(k *kernel.Kernel, event gfx.DrawEvent, state kernel.Read[*frameState], table kernel.Read[*assetTable], device kernel.Read[gfx.Device], captures kernel.Read[*pendingCaptures]) kernel.NoResult {
 	frameState := state.Get()
 	frameState.setRecordingFrame(event.Frame, event.Beat.Tick)
 	frameState.inspector.begin(event.Beat)
 	frameState.passTimer.begin(event.Beat, device.Get(), frameState.reporter)
 	frameState.mips.request(table.Get().swapReloads(device.Get())...)
-	captures.Get().requestDue(device.Get(), event.Beat.Tick)
+	if captures.Get().requestDue(device.Get(), event.Beat.Tick) {
+		k.Publish(captureSteppingEvent{})
+	}
 	return kernel.NoResult{}
 }
 

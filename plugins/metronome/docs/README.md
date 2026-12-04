@@ -319,8 +319,8 @@ paused game a tick at a time, drawing each:
 control.Get().StepOnce(1, "update", "render")
 ```
 
-- **The count is beats of the first track named,** which must be
-  fixed-step: `times` of its steps are the span stepped, at most 600.
+- **With a fixed-step track first, the count is beats of it:** `times` of
+  its steps are the span stepped, at most 600.
 - **Every track named moves its own time on by that span,** and only
   those. The fixed-step ones publish what falls due in it, deadline by
   deadline as `ManualClock.Advance` walks them, each beat settling before
@@ -333,8 +333,21 @@ control.Get().StepOnce(1, "update", "render")
   while it is stepped takes it out of what is left of the step once.
 - **A `StepOnce` while another still publishes** walks after it: the tracks
   it names join where the earlier span ends.
-- **Misuse panics:** besides a name of no track or none, a variable track
-  first, or `times` outside 1 to 600.
+- **With a variable track first,** every track named is variable, and each
+  beats `times` times where its own time stands, moving no time: a paused
+  render track draws the paused game again while the update track holds
+  still. The first such beat's `Delta` is the time from its last beat to the
+  pause, the others' zero. Resuming the track drops the beats it still owes.
+
+  ```go
+  control.Get().StepOnce(1, "render")
+  ```
+
+- **`TrackName[E]()`** answers the name of the track of event type `E`, so a
+  plugin steps the track its handlers run on without being told its name:
+  render steps the track of `gfx.RenderEvent` for an agent's capture.
+- **Misuse panics:** besides a name of no track or none, a fixed-step track
+  after a variable track first, or `times` outside 1 to 600.
 
 ### From an agent
 
@@ -447,7 +460,8 @@ if err := clock.Wait(t.Context()); err != nil {
   track name that is not a lowercase identifier, two tracks of one name or of
   one event type, a negative setting, or a reference that is not a fixed-step
   track. So does a `PauseControl` call naming no track, or a name of none,
-  and a `StepOnce` with a variable track first or `times` outside 1 to 600.
+  and a `StepOnce` with a fixed-step track after a variable track first or
+  `times` outside 1 to 600.
 - **Zero allocations per beat.** Publishing a beat and waiting on it allocate
   nothing, and neither do pausing, resuming and stepping once; the tests
   assert it.

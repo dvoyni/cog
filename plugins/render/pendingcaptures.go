@@ -26,9 +26,15 @@ type captureSlot = capability.Slot[CaptureRequest, capturedStill]
 // holds it back, as the frame before the first it may be taken from
 // begins. Its entry is taken by the delivery of its window's capture, which
 // gfx publishes for every capture it takes, a frame after the frame it took
-// it from. A call that gave up leaves a still held back until the next
-// frame begins, and one asked for until its capture is delivered, and is
-// answered nothing.
+// it from. A call that gave up has its stills withdrawn before it answers:
+// those held back dropped, and those asked for and not yet taken withdrawn
+// from gfx; one a frame has taken stays until its capture is delivered, and
+// is answered nothing.
+//
+// While a still waits, held back or for its delivery, each frame, and the
+// arming of a still, has the render track stepped once if it is paused, so a
+// capture while the game is paused draws the paused game until the still is
+// delivered.
 type pendingCaptures struct {
 	mutex   sync.Mutex
 	entries []pendingCapture
@@ -41,11 +47,12 @@ type pendingCaptures struct {
 // one recording, or recorded last, which holds it back for requestDue. It
 // answers the call at once instead with an Unavailable naming why when no
 // window answers the request, and with what pendingCapture.requestIfDue
-// answers when gfx refuses the still.
-func (c *pendingCaptures) arm(event captureArmingEvent, frame Frame, manager *platform.WindowManager) {
+// answers when gfx refuses the still. It answers whether it kept the still,
+// which then waits for a frame.
+func (c *pendingCaptures) arm(event captureArmingEvent, frame Frame, manager *platform.WindowManager) bool {
 	request, waiting := event.slot.Request()
 	if !waiting {
-		return
+		return false
 	}
 	window := event.window
 	if window == (platform.Window{}) {
@@ -53,7 +60,7 @@ func (c *pendingCaptures) arm(event captureArmingEvent, frame Frame, manager *pl
 		window, err = findCaptureWindow(manager, request.Window)
 		if err != nil {
 			event.slot.Answer(capturedStill{}, err)
-			return
+			return false
 		}
 	}
 	entry, _ := manager.Entry(window)
@@ -71,16 +78,18 @@ func (c *pendingCaptures) arm(event captureArmingEvent, frame Frame, manager *pl
 	defer c.mutex.Unlock()
 	if err := pending.requestIfDue(frame.device.Get(), frame.state.Get().recordingTick()); err != nil {
 		event.slot.Answer(capturedStill{}, err)
-		return
+		return false
 	}
 	c.entries = append(c.entries, pending)
+	return true
 }
 
 // requestDue asks device for the capture of each still held back that may
 // be taken from the frame after the one of tick, the frame beginning,
 // answering its call with what pendingCapture.requestIfDue answers when gfx
-// refuses it, and drops each still held back whose call gave up.
-func (c *pendingCaptures) requestDue(device gfx.Device, tick uint64) {
+// refuses it, and drops each still held back whose call gave up. It answers
+// whether a still still waits for a frame, held back or for its delivery.
+func (c *pendingCaptures) requestDue(device gfx.Device, tick uint64) bool {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	kept := c.entries[:0]
@@ -98,6 +107,20 @@ func (c *pendingCaptures) requestDue(device gfx.Device, tick uint64) {
 	}
 	clear(c.entries[len(kept):])
 	c.entries = kept
+	return len(kept) > 0
+}
+
+// withdraw drops each still whose call gave up: one held back, and one asked
+// of device whose request no frame has taken yet, which it withdraws, so the
+// window may be captured again at once. A still whose capture a frame has
+// taken is kept until its delivery, which answers nothing.
+func (c *pendingCaptures) withdraw(device gfx.Device) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	c.entries = slices.DeleteFunc(c.entries, func(pending pendingCapture) bool {
+		_, waiting := pending.slot.Request()
+		return !waiting && (!pending.requested || device.WithdrawCapture(pending.window))
+	})
 }
 
 // deliver answers the still waiting for event's capture, if one does: with

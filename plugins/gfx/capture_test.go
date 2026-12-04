@@ -362,6 +362,72 @@ func TestASecondCaptureInFlightAnswersErrCaptureBusyUntilTheFirstIsDelivered(t *
 	}
 }
 
+func TestACaptureWithdrawnBeforeAnAcquireTookItIsNeitherTakenNorBusy(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow()
+	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.advance(time.Millisecond)
+
+	h.readDevice(func(device gfx.Device) {
+		mustSucceed(t, device.RequestCapture(window))
+		if !device.WithdrawCapture(window) {
+			t.Error("WithdrawCapture of a request no acquire took answered false, want true")
+		}
+		if device.WithdrawCapture(window) {
+			t.Error("a second WithdrawCapture answered true, want false: nothing is requested")
+		}
+	})
+	h.advance(time.Millisecond)
+
+	if captured := h.capturedEvents(); len(captured) != 0 {
+		t.Errorf("published %+v, want nothing for a withdrawn capture", captured)
+	}
+	if acquires := acquireArguments(h); len(acquires) != 2 || acquires[1].Captured {
+		t.Errorf("acquired %+v, want the frame after the withdrawal not captured", acquires)
+	}
+	h.readDevice(func(device gfx.Device) {
+		if err := device.RequestCapture(window); err != nil {
+			t.Errorf("RequestCapture after the withdrawal answered %v", err)
+		}
+	})
+}
+
+func TestACaptureAnAcquireTookIsNotWithdrawnAndIsDelivered(t *testing.T) {
+	h := newHarness(t)
+	var mutex sync.Mutex
+	// requested is the window whose capture was requested, once it was, so
+	// the frame after tries to withdraw it.
+	var requested platform.Window
+	var withdrawn []bool
+	h.readFrame = func(event gfx.DrawEvent, device gfx.Device) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		if requested != (platform.Window{}) {
+			withdrawn = append(withdrawn, device.WithdrawCapture(requested))
+		}
+	}
+	h.mustSpawn(nil)
+	window := h.openWindow()
+	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.advance(time.Millisecond)
+	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
+	mutex.Lock()
+	requested = window
+	mutex.Unlock()
+
+	h.advance(time.Millisecond)
+
+	mutex.Lock()
+	defer mutex.Unlock()
+	if !slices.Equal(withdrawn, []bool{false}) {
+		t.Errorf("WithdrawCapture in the frame that took the capture answered %v, want false", withdrawn)
+	}
+	if captured := h.capturedEvents(); len(captured) != 1 || captured[0].Status != gfx.CaptureStatusCaptured {
+		t.Errorf("published %+v, want the capture taken delivered", captured)
+	}
+}
+
 func TestAWindowAcquiringNothingInTheFrameIsDeliveredNotAcquired(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)

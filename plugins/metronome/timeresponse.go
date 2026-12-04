@@ -17,9 +17,11 @@ const timeDescription = "Pause, resume or step once the game's tracks, each by i
 	"`resume` lets them run again from exactly where they stopped: the time spent paused does not exist " +
 	"for them, so nothing catches up. Pausing a paused track or resuming a running one changes nothing.\n\n" +
 	"`stepOnce` pauses the tracks named, if they run, moves them on by `times` steps of the first track " +
-	"named, which must be fixed-step (default 1, at most 600), and answers once their beats have " +
-	"finished, `beats` saying how many the first track published. The other tracks named publish what " +
-	"falls due in that span, so stepping `update` then `render` moves the game and draws it. A step that " +
+	"named (default 1, at most 600), and answers once their beats have finished, `beats` saying how many " +
+	"the first track published. With a fixed-step track first, the other tracks named publish what falls " +
+	"due in that span, so stepping `update` then `render` moves the game and draws it. With a variable " +
+	"track first, every track named must be variable, and each beats `times` times without moving any " +
+	"time: stepping `render` alone draws the paused game again while `update` holds still. A step that " +
 	"outlasts the call goes on publishing; `status` shows where it got to.\n\n" +
 	"Use it to take an observation nothing moved underneath, or to hold a key for exactly one step: press " +
 	"it, step once, release it, step once. Nothing resumes the game when you disconnect: a paused track " +
@@ -31,9 +33,10 @@ type TimeRequest struct {
 	Action string `json:"action" jsonschema:"one of pause, resume, stepOnce or status"`
 	// Tracks names the tracks pause, resume and stepOnce act on; status
 	// ignores it.
-	Tracks []string `json:"tracks,omitempty" jsonschema:"the tracks pause, resume and stepOnce act on, by name; for stepOnce the first counts the steps and must be fixed-step"`
+	Tracks []string `json:"tracks,omitempty" jsonschema:"the tracks pause, resume and stepOnce act on, by name; for stepOnce the first counts the steps, and a variable first steps variable tracks alone"`
 	// Times is how many steps of the first track named stepOnce moves the
-	// tracks on by: zero is 1, at most 600. The other actions ignore it.
+	// tracks on by, or, with a variable track first, how many times each
+	// beats: zero is 1, at most 600. The other actions ignore it.
 	Times int `json:"times,omitempty" jsonschema:"stepOnce: how many steps of the first track named; default 1, at most 600"`
 }
 

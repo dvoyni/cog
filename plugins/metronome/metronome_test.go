@@ -762,6 +762,13 @@ type drawEvent struct {
 
 func drawBeat(event drawEvent) metronome.Beat { return event.Beat }
 
+// otherDrawEvent is the event of a second variable track.
+type otherDrawEvent struct {
+	metronome.Beat
+}
+
+func otherDrawBeat(event otherDrawEvent) metronome.Beat { return event.Beat }
+
 // variableBeat answers a variable-track beat: tick, its Delta and Lost, and
 // its publish time from the epoch.
 func variableBeat(tick uint64, delta, lost, timeFromStart time.Duration) metronome.Beat {

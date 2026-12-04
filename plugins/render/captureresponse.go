@@ -29,6 +29,9 @@ const captureDescription = "Take a picture of a game window and write it as PNG 
 	"window points, the units `input_send` clicks in: divide one by the other to turn a point you see in " +
 	"the picture into a point you can click. Open the file to look at it; the picture is never answered " +
 	"inline.\n\n" +
+	"While the render track is paused, as `metronome_time` pauses it, it steps that track a frame at a " +
+	"time until the still is read back, so the picture shows the paused game drawn again, `update` and " +
+	"every other track held still; the tracks stay paused after.\n\n" +
 	"For a burst, set `amount` (up to 60) and `interval` (render ticks between stills, counted from the " +
 	"previous still's, so `interval: 60` is about a second apart at 60 frames a second; amount × interval " +
 	"at most 600), and put `%04d` in the path: `frame-%04d.png` writes `frame-0000.png` onward. A burst " +
@@ -36,7 +39,7 @@ const captureDescription = "Take a picture of a game window and write it as PNG 
 	"moments; while the game's update is paused its stills' `interpolatedTick`s are equal.\n\n" +
 	"A capture and a `render_inspection` show one moment when their `interpolatedTick`s match, and a " +
 	"snapshot of the update beat pairs with them when its `tick` equals that `interpolatedTick`. It " +
-	"changes nothing in the game, and writes only the files you name."
+	"changes nothing in the game's state, and writes only the files you name."
 
 // captureDeadlineFloor is the part of render_capture's deadline a burst does
 // not lengthen: v1's, 2 s.
@@ -117,7 +120,8 @@ type Still struct {
 // cannot make and a file it cannot write answer an Unavailable naming why,
 // as a first still not taken by the deadline does; a later still not taken,
 // by the deadline, ctx ending or any error, cuts the burst short, which
-// answers the stills written.
+// answers the stills written. A still it gives up on is withdrawn before it
+// answers, as withdrawStills does.
 func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (CaptureResponse, error) {
 	amount := cmp.Or(request.Amount, 1)
 	interval := cmp.Or(request.Interval, 1)
@@ -131,7 +135,7 @@ func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (Cap
 	}
 	deadline := captureDeadlineFloor + time.Duration(amount*interval)*nominalRenderBeat
 	ctx, cancel := context.WithTimeoutCause(ctx, deadline, capability.Unavailable{
-		Reason: fmt.Sprintf("no frame was rendered within %v: the game may be paused, minimised, or not rendering", deadline.Round(time.Millisecond)),
+		Reason: fmt.Sprintf("no frame was rendered within %v: the window may be minimised, or the game not rendering", deadline.Round(time.Millisecond)),
 	})
 	defer cancel()
 	var response CaptureResponse
@@ -140,6 +144,7 @@ func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (Cap
 	for index := range amount {
 		still, err := slot.Wait(ctx)
 		if err != nil {
+			withdrawStills(k)
 			if index == 0 {
 				return CaptureResponse{}, err
 			}
@@ -156,6 +161,7 @@ func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (Cap
 				// Gives the next still's call up.
 				cancel()
 				_, _ = slot.Wait(ctx)
+				withdrawStills(k)
 			}
 			return CaptureResponse{}, capability.Unavailable{Reason: fmt.Sprintf("the picture could not be written to %s: %v", path, err)}
 		}
@@ -168,6 +174,16 @@ func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (Cap
 		response.Stills = append(response.Stills, Still{Index: index, Path: path, Tick: still.beat.Tick, InterpolatedTick: still.beat.InterpolatedTick})
 	}
 	return response, nil
+}
+
+// withdrawStills has render's task withdraw the stills of the calls that gave
+// up, as pendingCaptures.withdraw does, and returns once it has, so a call
+// asked next finds their windows free even while no frame is drawn.
+func withdrawStills(k *kernel.Kernel) {
+	signal := kernel.NewSignal()
+	_, withdrawn := k.Publish(captureWithdrawalEvent{})
+	k.Notify(signal, withdrawn)
+	<-signal.C()
 }
 
 // checkCaptureRequest checks a render_capture request's path, amount and

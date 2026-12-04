@@ -166,6 +166,10 @@ type track struct {
 	walkTo       time.Duration
 	walkBeatOwed bool
 	walkBeatenAt time.Duration
+	// steppedBeatsOwed counts the beats a variable track owes the steps once
+	// asked with a variable track first, which beat it where its own time
+	// stands, apart from the walk.
+	steppedBeatsOwed int
 	// reference is the track this one interpolates against, found at Start;
 	// nil for none.
 	reference *track
@@ -278,7 +282,7 @@ func (t *track) publishDue(p *Plugin, k *kernel.Kernel) (rearmed bool) {
 // beats due where the walk of the steps once asked has got to, then moves the
 // walk on if every track walking has settled there.
 func (t *track) walk(p *Plugin, k *kernel.Kernel) {
-	for t.publishWalkDue(p, k) {
+	for t.publishSteppedDue(p, k) {
 	}
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
@@ -287,26 +291,30 @@ func (t *track) walk(p *Plugin, k *kernel.Kernel) {
 	}
 }
 
-// publishWalkDue publishes the track's next beat if the walk has reached it
-// and a slot is free, and answers whether it did. The beat stands at the
-// track's own time, moved on by the walk, and drops no step: the walk ignores
-// MaxDebt.
-func (t *track) publishWalkDue(p *Plugin, k *kernel.Kernel) bool {
+// publishSteppedDue publishes the paused track's next beat if a slot is free
+// and the walk has reached it, or a step once with a variable track first
+// owes it one, and answers whether it did. The beat stands at the track's own
+// time: moved on by the walk, which drops no step, as it ignores MaxDebt; or,
+// for a step with a variable track first, unmoved, so its Delta is the time
+// since its last beat there, none once it has beaten since the pause.
+func (t *track) publishSteppedDue(p *Plugin, k *kernel.Kernel) bool {
 	p.mutex.Lock()
 	ownTime := t.pause.loadOwnTime()
-	if !t.walking || !t.paused || !t.owesInWalk(p.pauseState.walked, ownTime) || !(t.settings.MaxInFlight == 0 || t.inFlightCount < t.settings.MaxInFlight) {
+	walkDue := t.walking && t.owesInWalk(p.pauseState.walked, ownTime)
+	if !t.paused || !walkDue && t.steppedBeatsOwed == 0 || !(t.settings.MaxInFlight == 0 || t.inFlightCount < t.settings.MaxInFlight) {
 		p.mutex.Unlock()
 		return false
 	}
 	reference := t.loadReference()
 	beat := t.advanceBeat(ownTime + t.spentPaused)
-	if t.settings.Step == 0 {
+	switch {
+	case !walkDue:
+		t.steppedBeatsOwed--
+	case t.settings.Step == 0:
 		t.walkBeatOwed = false
 		t.walkBeatenAt = p.pauseState.walked
 	}
-	if t.reference != nil {
-		t.interpolate(&beat, reference, p.clock.Now())
-	}
+	t.interpolate(&beat, reference, p.clock.Now())
 	t.publishBeat(p, k, beat)
 	return true
 }

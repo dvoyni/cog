@@ -84,8 +84,8 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
 - **`SurfaceRequest`** is what every window's surface is configured with:
   `BGRA8Unorm` and Fifo unless asked otherwise.
 - **`MapBuffer`**, **`BufferMappedEvent`**, **`RequestCapture`**,
-  **`CapturedEvent`** and **`ReadCapture`** are readback and capture,
-  asynchronous, delivered by events.
+  **`WithdrawCapture`**, **`CapturedEvent`** and **`ReadCapture`** are
+  readback and capture, asynchronous, delivered by events.
 - **`DeviceLostEvent`** and **`DeviceRecoveredEvent`** frame a device loss:
   gfx recreates every object in place, and owners refill their contents.
 - **`PreprocessShader`** has the backend handle a WGSL file's directives,

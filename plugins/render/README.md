@@ -82,7 +82,9 @@ or the ECS, and ships no materials.
   beginning reads for the stills a burst's interval held back.
 - **Resources it reads from other plugins:** `gfx.Device`, for read through
   `Frame` and `Inventory` and for write through `Surface`; `platform.FS`, for
-  read through `Inventory`.
+  read through `Inventory`; `metronome.PauseControl`, for write, to step the
+  track of `gfx.RenderEvent` while it is paused and a still of
+  `render_capture` waits for a frame.
 - **Task parameters it offers:** `Inventory`, `Frame` and `Surface`.
 - **Events it publishes:** `FrameEvent`, `RecoveredEvent`, `CapturedEvent`,
   `ReadbackEvent`, `InspectedEvent` and `PassTimingsEvent`, each inside its
@@ -90,16 +92,17 @@ or the ECS, and ships no materials.
 - **Events it subscribes to:** `gfx.DrawEvent`, `gfx.RenderEvent`,
   `gfx.DeviceRecoveredEvent`, `gfx.CapturedEvent` and `gfx.BufferMappedEvent`;
   and its own private events, among them the ones each `render_inspection`
-  and `render_capture` call publishes to arm, kept in no `Handlers` field, as
-  no plugin orders around them.
+  and `render_capture` call publishes to arm, and those withdrawing the
+  stills of a `render_capture` call that gave up and stepping the paused
+  render track, kept in no `Handlers` field, as no plugin orders around them.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets under
   the prefix `cog.render`, at the lowest priority; and mcp's
   `capability.Socket`, with `render_inspection` and `render_capture`, by
   `BindSocketIfDeclared`, so a kernel that lists no mcp runs without them.
 
-render is listed after gfx and platform, and a plugin that draws is listed
-after render.
+render is listed after gfx, platform and metronome, and a plugin that draws
+is listed after render.
 
 See [docs/README.md](docs/README.md) for the guide with examples,
 [docs/design.md](docs/design.md) for the design and why it is this way, and

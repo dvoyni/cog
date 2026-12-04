@@ -599,6 +599,22 @@ func (d *device) RequestCapture(window platform.Window) error {
 	return nil
 }
 
+// WithdrawCapture takes window out of the captures requested, and of those
+// in flight, while no acquire has taken it.
+func (d *device) WithdrawCapture(window platform.Window) bool {
+	d.mapMutex.Lock()
+	defer d.mapMutex.Unlock()
+	index := slices.Index(d.requestedCaptures, window)
+	if index < 0 {
+		return false
+	}
+	d.requestedCaptures = slices.Delete(d.requestedCaptures, index, index+1)
+	if index := slices.Index(d.capturingWindows, window); index >= 0 {
+		d.capturingWindows = slices.Delete(d.capturingWindows, index, index+1)
+	}
+	return true
+}
+
 // checkLoss answers err. When err is a device loss and the device was not
 // lost yet, it marks the device lost, logs err, publishes DeviceLostEvent
 // and fails the maps pending, from this job: once, whichever job sees it

@@ -49,7 +49,8 @@ mcp's [capability](../mcp/capability) contract.
 - **`Settings`** paces a track, with the presets `FixedStep(hz)` and
   `Variable()`.
 - **`PauseControl`** pauses, resumes and steps once tracks by name:
-  `Pause`, `Resume`, `StepOnce`, `Paused`.
+  `Pause`, `Resume`, `StepOnce`, `Paused`, and `TrackName`, the name of the
+  track of an event type.
 - **`TimeRequest`** and **`TimeResponse`**, with **`TrackEntry`**, are
   `metronome_time`'s, the capability through which an agent pauses, resumes
   and steps once tracks by name and reads them: each track's name, kind, step

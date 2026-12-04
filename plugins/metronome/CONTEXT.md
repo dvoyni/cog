@@ -13,7 +13,7 @@ A track that publishes no beats until it is resumed or stepped once. The time it
 _Avoid_: Frozen, stopped, halted
 
 **Step once**:
-To publish a paused track's next beat at once, as if one step of its time had passed. Several are asked for as a number of times.
+To publish a paused track's next beat at once, as if one step of its time had passed; with a variable track named first, a beat where its own time stands, no time passing. Several are asked for as a number of times.
 _Avoid_: Advance, tick, step (which is the span a fixed-step track's beats stand for)
 
 **Beat**:

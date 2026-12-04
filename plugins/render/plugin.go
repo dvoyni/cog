@@ -7,6 +7,7 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/mcp/capability"
+	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -44,10 +45,12 @@ func NewPlugin() *Plugin { return &Plugin{} }
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
-// Dependencies names gfx, which render draws through, and platform; render is
-// listed after both, so its handlers on gfx's events run after gfx's own.
+// Dependencies names gfx, which render draws through, platform, and
+// metronome, whose render track render_capture steps while it is paused;
+// render is listed after them, so its handlers on gfx's events run after
+// gfx's own.
 func (*Plugin) Dependencies() []kernel.PluginName {
-	return []kernel.PluginName{gfx.PluginName, platform.PluginName}
+	return []kernel.PluginName{gfx.PluginName, platform.PluginName, metronome.PluginName}
 }
 
 // Init installs the frame state, with Config's counts or their defaults where
@@ -60,10 +63,11 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // gfx.DeviceRecoveredEvent, gfx.CapturedEvent and gfx.BufferMappedEvent,
 // the Subs kept in the Handlers
 // resource; subscribes to its own private events delivering readbacks,
-// inspections and pass timings, and arming render_inspection's and
-// render_capture's calls; and binds render_inspection and render_capture,
-// read-only capability.Funcs, with BindSocketIfDeclared, so a kernel that
-// lists no mcp runs without them. A
+// inspections and pass timings, arming render_inspection's and
+// render_capture's calls, withdrawing render_capture's stills and stepping
+// the paused render track for them; and binds
+// render_inspection and render_capture, read-only capability.Funcs, with
+// BindSocketIfDeclared, so a kernel that lists no mcp runs without them. A
 // config of another type than *Config is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -92,6 +96,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	dropPassTimingsTask := configurator.RegisterTask1(dropPassTimings)
 	armCaptureTask := configurator.RegisterTask3(armCapture)
 	answerCaptureTask := configurator.RegisterTask2(answerCapture)
+	withdrawCapturesTask := configurator.RegisterTask2(withdrawCaptures)
+	stepRenderTrackTask := configurator.RegisterTask1(stepRenderTrack)
 	configurator.InitResource(Handlers{
 		RecordFrame: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DrawEvent) (gfx.DrawEvent, kernel.JobHandle) {
 			return recordFrame(ex, in, event, beginFrameTask, writeLoadsTask, generateMipsTask, readTimestampsBackTask, checkClearsTask)
@@ -123,6 +129,12 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event captureArmingEvent) (captureArmingEvent, kernel.JobHandle) {
 		return event, ex.Schedule(armCaptureTask, event, in).Handle()
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event captureWithdrawalEvent) (captureWithdrawalEvent, kernel.JobHandle) {
+		return event, ex.Schedule(withdrawCapturesTask, event, in).Handle()
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event captureSteppingEvent) (captureSteppingEvent, kernel.JobHandle) {
+		return event, ex.Schedule(stepRenderTrackTask, event, in).Handle()
 	})
 	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	configurator.BindSocketIfDeclared(capability.Func(captureName, captureDescription, capture, capability.ReadOnly()))

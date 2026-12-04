@@ -470,6 +470,12 @@ device's release and the recovery among them, for a backend to pin.
   `image.NRGBA`: rows un-strided, BGRA swapped, alpha opaque, no colour
   conversion. An event that is not `CaptureStatusCaptured` answers an
   error. One capture is in flight per window (`ErrCaptureBusy`).
+  `Device.WithdrawCapture(window)` takes a request no acquire has taken back
+  out, freeing the window at once, and answers whether it did; a request an
+  acquire took cannot be withdrawn, since its copy is recorded, and is
+  delivered as any other. render withdraws the request of a `render_capture`
+  call that gave up, which a paused game would otherwise keep in flight
+  until a frame took it.
 - **Every configured window of an 8-bit format can be captured:** no
   surface is configured for it, so every backend captures, DX12 and the
   software adapter included. A window not yet configured, or whose format

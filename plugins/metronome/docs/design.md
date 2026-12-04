@@ -38,7 +38,7 @@ section links the ticket that holds its detail.
 | `Plugin` | The kernel plugin, from `NewPlugin()`. Runs one goroutine per track between `Start` and `Stop`. It installs its `Clock` as a resource, for a plugin listed after it, such as gfx, to make stopwatches from, and `PauseControl` beside it. It binds `metronome_time` when mcp is listed. |
 | `Config` | metronome's part of the kernel's config, under `PluginName`: its `Clock` and its `Tracks`. |
 | `NewTrack[E]` | Declares a track publishing `E`, by its name and its `Settings`, for `Config.Tracks`: `NewTrack[E](name, settings)`. |
-| `PauseControl` | The resource that pauses, resumes and steps once the tracks it names: `Pause`, `Resume`, `StepOnce`, `Paused`. |
+| `PauseControl` | The resource that pauses, resumes and steps once the tracks it names: `Pause`, `Resume`, `StepOnce`, `Paused`; and names the track of an event type: `TrackName`. |
 | `Beat` | The header every track event embeds: `Tick`, `Delta`, `Lost`, `TimeFromStart`, `Alpha`, `InterpolatedTick`. |
 | `Settings` | A track's pacing: step or interval, in-flight limit, debt cap, delta clamp, reference track. Presets `FixedStep(hz)` and `Variable()`. |
 | `UpdateEvent` | The one event metronome ships: a plain `struct{ Beat }` for an update track. |
@@ -229,7 +229,7 @@ section links the ticket that holds its detail.
   tick's state.
 - **Step once.** A paused track is stepped once a given number of times, at
   most 600:
-  - The count is beats of the first track named, which must be fixed-step.
+  - With a fixed-step track first, the count is beats of that track.
   - Every track named moves its own time on by that span, `times` of the
     first track's steps: the time a step once stands for exists for the
     track, as the time it spends paused does not, so a track resumed after
@@ -252,6 +252,18 @@ section links the ticket that holds its detail.
     had moved it.
   - *Step* keeps meaning the span a fixed-step track's beats stand for; the
     action is *step once*, so the word has one meaning.
+  - With a variable track first, every track named is variable, and each
+    beats `times` times where its own time stands, apart from the walk:
+    no time moves, so the beat shows the paused state drawn again, and the
+    fixed-step tracks hold still. A variable track has no step to count, and
+    a span of none would move nothing for a fixed-step track named beside
+    it, so one is refused. The first such beat's `Delta` is the time from
+    its last beat to the pause, the others' zero, and `MinInterval` holds
+    none back. Resuming the track drops the beats it still owes. Such a step
+    does not walk: its beats publish at once, beside a walk still under way,
+    since a beat that moves no time has no place in it to wait for. A step is
+    done once those beats have finished, as the walk's
+    ([mcp: render_capture while both tracks are paused](https://github.com/dvoyni/cog/issues/1138)).
 - **`PauseControl`** is the Go API, a resource reached with
   `kernel.Write[metronome.PauseControl]`:
 
@@ -260,11 +272,18 @@ section links the ticket that holds its detail.
   Resume(tracks ...string)
   StepOnce(times int, tracks ...string) // asks and returns: a task never waits
   Paused(track string) bool
+  TrackName[E any]() (string, bool)    // the track of event type E
   ```
 
+  `TrackName` lets a plugin step or pause the track its handlers run on
+  without being told its name, which the game gives in `Config.Tracks`:
+  render steps the track of `gfx.RenderEvent` while an agent's capture
+  waits on a paused game. Tracks are of one event type each, so the answer
+  is one.
+
   Misuse panics: in game code it is a programming mistake. That is an
-  unknown name, no track named, a variable track first in `StepOnce`, or
-  `times` outside 1–600.
+  unknown name, no track named, a fixed-step track after a variable track
+  first in `StepOnce`, or `times` outside 1–600.
 - **The pause state** is a private value of metronome's own. The
   `PauseControl` resource and `metronome_time`'s body both hold it, and
   the track goroutines read it outside the kernel. Each track's pause is
@@ -418,7 +437,8 @@ type Stopwatch interface {
 - **Pausing a paused track or resuming a running one** changes nothing and
   is no error.
 - **`Unavailable`** answers an unknown action, an unknown name, an empty
-  `tracks` for an action that needs one, a variable track first in a step,
+  `tracks` for an action that needs one, a fixed-step track after a variable
+  track first in a step,
   or `times` outside 1 to 600, naming the tracks there are where it helps. It checks these before it
   calls the pause state, which panics on them as `PauseControl` does.
 - **A step that outlives the broker's timeout** keeps publishing what it was

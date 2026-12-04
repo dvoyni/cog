@@ -249,6 +249,12 @@ type Device interface {
 	// configured, or whose format is not 8-bit BGRA or RGBA,
 	// ErrCaptureUnsupported.
 	RequestCapture(window platform.Window) error
+	// WithdrawCapture withdraws window's capture request if no frame's
+	// acquire has taken it yet, so the window may be captured again at once,
+	// and answers whether it did: a caller that gave up waiting leaves no
+	// request in flight. A request a frame has taken is not withdrawn, and
+	// CapturedEvent delivers it as any other.
+	WithdrawCapture(window platform.Window) bool
 }
 
 // ElevateDeviceAccess answers the Device a job holds the write lock on as an
