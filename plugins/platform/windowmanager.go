@@ -174,7 +174,8 @@ func (m *WindowManager) Close(window Window) {
 func (m *WindowManager) IsOpen(window Window) bool { return m.state(window).open }
 
 // Size answers window's current size in window space, or the zero Size for a
-// window not open.
+// window not open; the window system may report a zero size for an open
+// window too, such as a minimized one.
 func (m *WindowManager) Size(window Window) Size { return m.state(window).size }
 
 // FramebufferSize answers the size of window's framebuffer in pixels: its

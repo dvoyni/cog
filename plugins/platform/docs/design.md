@@ -152,7 +152,7 @@ Every event names its `Window`.
 | `WindowOpenedEvent`, `WindowClosedEvent` | see Windows |
 | `CloseRequestedEvent` | the user asked to close the window |
 | `FocusEvent` | gained or lost |
-| `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published |
+| `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 
 ## Coordinates

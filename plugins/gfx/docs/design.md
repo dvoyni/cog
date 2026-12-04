@@ -407,6 +407,9 @@ device's release and the recovery among them, for a backend to pin.
   present and before the acquire. A window that is hidden, as its entry
   requests, or has a zero framebuffer is neither configured nor acquired; it
   stays marked, so it is configured on the first frame it is drawable again.
+  A window minimized on Windows has a zero framebuffer, as gogpu reports it,
+  so no beat acquires it
+  ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
 - **One surface request for the whole application:**
   `SurfaceRequest{Format, PresentMode}` in `Config.Surface`,
   replaced at runtime with `ExclusiveDevice.RequestSurface`. Zero means

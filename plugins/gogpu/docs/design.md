@@ -202,6 +202,12 @@ what `HostLoop` or the OS requires:
   each resize, a scale change included, at the window's sizes and the
   system's scale, as `Open` reports them
   ([gogpu plugin: resizes, scale and focus reported, for several windows](https://github.com/dvoyni/cog/issues/757)).
+  On Windows the fork reports a minimized window 0x0, as its `WM_SIZE`
+  says, so gfx configures and acquires nothing for it, and canvas draws no
+  camera into it, until its restore: before, it kept its last size, and each
+  render beat's `BeginFrame` reconfigured its zero-extent Vulkan surface
+  twice and failed, which kept a core busy
+  ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
 - **The user's close** is reported and the window kept: closing is the
   application's, and gogpu's quit on the last window closed is off.
 - **The main window** is `Config.MainWindow`, opened at start through

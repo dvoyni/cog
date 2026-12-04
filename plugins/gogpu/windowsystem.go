@@ -24,7 +24,8 @@ type windowSystem struct {
 // size and fullscreen, gogpu's default size for a zero width or height, and
 // shows it unless entry hides it. It reports the window open from the next
 // Pump, at its sizes, and from later Pumps each resize, a scale change
-// included. The user's close of the window is reported, and keeps it open.
+// included, and on Windows a minimize, as a resize to 0x0, and its restore.
+// The user's close of the window is reported, and keeps it open.
 // Its gains and losses of the focus are reported from the next Pump too, and,
 // with its keys, text, pointer and scroll, from the input source's next
 // AppendChanges. It answers an error before gfx's adapter request, which starts

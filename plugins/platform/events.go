@@ -20,7 +20,9 @@ type CloseRequestedEvent struct {
 }
 
 // ResizeEvent is published when Window's size, framebuffer size or scale
-// changes, with all three as the window state now holds them.
+// changes, with all three as the window state now holds them. A window
+// system may report a window resized to zero, such as when it is minimized;
+// nothing is drawn into a zero framebuffer.
 type ResizeEvent struct {
 	Window Window
 	// Size is in window space.
