@@ -13,13 +13,7 @@ import (
 
 // writeTimeline is model M's writing side, which WriteTimeline names: a
 // timelineSide with every write.
-type writeTimeline[M any, D comparable] struct {
-	timelineSide[M, D]
-	// isCallback is whether Step handed this side to a callback, which
-	// started at callbackStart, so a cue the callback raises is due then.
-	isCallback    bool
-	callbackStart time.Duration
-}
+type writeTimeline[M any, D comparable] struct{ timelineSide[M, D] }
 
 // Tween schedules a tween of the property path names, at the address holes
 // fill: from from to to, eased by easing, over length from start on the
@@ -239,8 +233,8 @@ func (w writeTimeline[M, D]) Raise[C any](cue C) {
 		state.cueLists = append(state.cueLists, list)
 	}
 	due := state.now
-	if w.isCallback {
-		due = w.callbackStart
+	if state.isCalling {
+		due = state.callingStart
 	}
 	list.add(cueEntry[C]{due: due, stepCount: state.stepCount, cue: cue})
 }

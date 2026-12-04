@@ -25,13 +25,18 @@ func step[M any, D comparable](_ *kernel.Kernel, delta time.Duration, modelHandl
 	// the callbacks it schedules or cancels find both as they stand, and one
 	// it schedules at or before now is called in turn.
 	model := modelHandle.Get()
+	timeline := ElevateTimeline(timelineHandle)
+	// A callback that panics leaves Step calling no callback all the same.
+	defer func() { state.isCalling = false }()
 	for lastIndex := len(state.callbacks) - 1; lastIndex >= 0 && state.callbacks[lastIndex].start <= state.now; lastIndex = len(state.callbacks) - 1 {
 		scheduled := state.callbacks[lastIndex]
 		function := state.callbackCache[scheduled.index]
 		state.callbacks = state.callbacks[:lastIndex]
 		state.callbackCache[scheduled.index] = nil
 		state.freeCallbackIndices = append(state.freeCallbackIndices, scheduled.index)
-		function(model, WriteTimeline[M, D]{timelineSide: timelineSide[M, D]{state}, isCallback: true, callbackStart: scheduled.start})
+		state.isCalling = true
+		state.callingStart = scheduled.start
+		function(model, timeline)
 	}
 	state.stepCount++
 	return kernel.NoResult{}

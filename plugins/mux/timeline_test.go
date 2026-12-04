@@ -2190,6 +2190,16 @@ func TestACallbackSkipPassedRaisesACueDueWhenItWas(t *testing.T) {
 	expectCues(t, probe, timedCue[hitSound]{due: time.Second, cue: hitSound{Unit: 1}}, timedCue[hitSound]{due: 5 * time.Second, cue: hitSound{Unit: 5}})
 }
 
+func TestACueAnUpdateRaisesAfterACallbackPanickedIsDueAtNow(t *testing.T) {
+	probe := spawnTimelineProbe(t, nil)
+	timeline := ElevateTimeline(probe.timeline)
+	timeline.Call(time.Second, func(_ *game, _ WriteTimeline[game, depth]) { panic("a callback's mistake") })
+	// Step's body runs outside a job, so the panic reaches the test.
+	expectPanic(t, "a callback's mistake", func() { step(nil, 2*time.Second, probe.model, probe.timeline) })
+	timeline.Raise(hitSound{Unit: 1})
+	expectCues(t, probe, timedCue[hitSound]{due: 2 * time.Second, cue: hitSound{Unit: 1}})
+}
+
 func TestRaisingACueThatIsNotPointerFreePanics(t *testing.T) {
 	probe := spawnTimelineProbe(t, nil)
 	expectPanic(t, "a struct { Clip string } cue is raised on model mux.game's timeline, but a cue must be pointer-free", func() {

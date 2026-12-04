@@ -29,7 +29,7 @@ type Timeline[M any, D comparable] = timeline[M, D]
 // writing side. Only the write handle gives it, so a job holding the read
 // lock cannot write.
 func ElevateTimeline[M any, D comparable](handle kernel.Write[Timeline[M, D]]) WriteTimeline[M, D] {
-	return WriteTimeline[M, D]{timelineSide: handle.Get().timelineSide}
+	return WriteTimeline[M, D]{handle.Get().timelineSide}
 }
 
 // WriteTimeline is the writing side of model M's timeline, which

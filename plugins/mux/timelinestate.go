@@ -35,6 +35,13 @@ type timelineState[M any, D comparable] struct {
 	callbackCache []func(model *M, timeline writeTimeline[M, D])
 	// freeCallbackIndices holds the indices free in callbackCache.
 	freeCallbackIndices []int
+	// isCalling is whether Step is calling a callback, which started at
+	// callingStart, so a cue raised meanwhile is the callback's, due then.
+	// They are the state's, not the side's a callback is given, so a side
+	// stays one pointer: a Sequence, which holds one, is built for each
+	// unit an update schedules.
+	isCalling    bool
+	callingStart time.Duration
 	// stepCount is how many Steps have ended, which tells the cues a job
 	// reads from those it no longer does.
 	stepCount uint64
