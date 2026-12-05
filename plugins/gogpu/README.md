@@ -26,7 +26,8 @@ buffers, a captured frame is drawn offscreen, then onto the window, a device
 lost at acquire, present or submit answers gfx's `ErrDeviceLost` and is
 replaced, its windows kept, with every
 other device call or command answering an error naming it, and
-`plugins/gogpu/shader` preprocesses shaders. The design is in
+`plugins/gogpu/shader` preprocesses shaders, and on Windows, macOS and Linux
+a URL opens with the system's own command. The design is in
 [`docs/design.md`](docs/design.md), the guide in
 [`docs/README.md`](docs/README.md), and the build on the
 [gogpu map](https://github.com/dvoyni/cog/issues/611).
@@ -35,7 +36,8 @@ other device call or command answering an error naming it, and
 
 - **`gogpu.NewPlugin()`**, listed after gfx and platform. It binds
   `gfx.BackendSocket`, `platform.WindowsSocket` and
-  `input.KeyboardMouseSocket`, and pins the gfx tasks its OS needs on the
+  `input.KeyboardMouseSocket`, on Windows, macOS and Linux
+  `platform.URLSocket`, and pins the gfx tasks its OS needs on the
   main thread.
 - **`gogpu.Config`:** `Backend`, overriding gogpu's choice on each OS, and
   `MainWindow`, the window platform opens at start.
@@ -74,6 +76,11 @@ other device call or command answering an error naming it, and
   focus, keys, text, pointer and scroll of each window, the focus changes a
   second time beside `Pump`'s, in order with the keys, and the primary finger
   or stylus as touch, the others not at all.
+  `platform.URLSocket`, on Windows, macOS and Linux, with its URL opener,
+  which opens a URL with the system's own command through
+  [`libs/desktop`](../../libs/desktop): `rundll32`, `open` or `xdg-open`.
+  On Android it binds none, so platform's `URLOpener` answers
+  `ErrNoURLOpener` there.
 
 The plugin is listed after gfx and platform, and checks them with
 `Dependencies`: it reads their resources in its `Init`. input is listed too,

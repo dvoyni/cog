@@ -579,6 +579,21 @@ func TestTheKernelQuitsCleanly(t *testing.T) {
 	again.mustSpawn(nil, nil)
 }
 
+func TestTheURLSocketIsBoundOnDesktop(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	for _, socket := range h.kernel.Describe().Sockets {
+		if socket.Type == reflect.TypeFor[platform.URLSocket]() {
+			if !slices.Equal(socket.Binders, []kernel.PluginName{gogpu.PluginName}) {
+				t.Errorf("platform.URLSocket is bound by %v, want gogpu", socket.Binders)
+			}
+			return
+		}
+	}
+	t.Error("no plugin declares platform.URLSocket")
+}
+
 func TestShadersArePreprocessedByGogpuShader(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)

@@ -13,6 +13,7 @@ with [metronome](../../metronome/docs/README.md).
 - [Files](#files)
 - [The filesystems package](#the-filesystems-package)
 - [Values](#values)
+- [Opening a URL](#opening-a-url)
 - [Implementing the window seam](#implementing-the-window-seam)
 - [Rules](#rules)
 
@@ -21,12 +22,13 @@ with [metronome](../../metronome/docs/README.md).
 ```
 window implementation ──┐  WindowsSocket       (gogpu)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
-read mounts ────────────┘  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
+read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
+URL opener ─────────────┘  URLSocket           (gogpu, on desktop)
                               │
                          platform
-          ┌───────────────────┴──────────────────────┐
-   *WindowManager                               FS, *Values
-   request + state                        the overlay + the values
+          ┌───────────────────┼──────────────────────┐
+   *WindowManager         URLOpener             FS, *Values
+   request + state      opens URLs        the overlay + the values
           └─ ProcessEvents, the pump: applies the request, folds what
              changed, publishes WindowOpenedEvent, FocusEvent, ResizeEvent, …
 ```
@@ -37,12 +39,14 @@ read mounts ────────────┘  ReadMountSocket     (an emb
 | `Config` | platform's part of the kernel's config: `ValuesFile`, `config.json` when empty. |
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
+| `URLSocket` | The seam that opens URLs, which gogpu binds on Windows, macOS and Linux. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
 | `Handlers` | `FlushValues`, platform's one handler, for others to order theirs around. |
 | `FS`, `WriteFS` | The files: `FS` reads the overlay, and `ElevateFileAccess` gives the `WriteFS` that writes. |
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
+| `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
 | `filesystemsandroid` | Android's, a package beside the plugins: the APK's assets, `NewAssetFS`, and the app's private files directory for `NewDiskWriteFS`, `InternalDataPath`. |
 | `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
@@ -576,6 +580,32 @@ write := configurator.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, files
   implementation, reads the values in a job, destroys it, and spawns the real
   kernel with that config.
 
+## Opening a URL
+
+A job opens a URL, a link in a menu, under `kernel.Read[platform.URLOpener]`,
+and learns at once whether it could be handed on:
+
+```go
+open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener kernel.Read[platform.URLOpener]) kernel.NoResult {
+	if err := opener.Get().Open("https://example.com/news"); err != nil {
+		// tell the player the link could not be opened
+	}
+	return kernel.NoResult{}
+})
+```
+
+- **The binding opens it.** gogpu's, on Windows, macOS and Linux, asks the
+  system to open the URL with what it has registered for the scheme, the
+  default browser for `https://`, through
+  [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
+  `xdg-open`. Its error says only that the command could not start: a URL
+  the system then fails to open is not told.
+- **Nothing bound is an error.** A kernel with no `URLSocket` bound, such as
+  a test's or one on Android for now, answers `ErrNoURLOpener`.
+- **Any job, at once.** It needs no window and no pump: `Open` reaches the
+  binding on the spot, under the read lock, so several jobs may open URLs
+  at the same time.
+
 ## Implementing the window seam
 
 A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
@@ -610,13 +640,15 @@ platform's own tests do. The keyboard and mouse are reported through
 
 - **The application schedules the pump**, and returns it in the out
   dependency.
-- **Nothing reaches the operating system but in the pump.** A job changes the
-  window request; the next run applies it.
+- **Nothing of the windows reaches the operating system but in the pump.** A
+  job changes the window request; the next run applies it. A URL is opened
+  at once.
 - **A close request closes nothing.** The application calls `Close`.
 - **Filesystems are adapters.** The application's plugin makes them, binds
   them and closes them; platform's `Config` names no path.
 - **Writes take the write lock.** Only `ElevateFileAccess` gives a `WriteFS`,
   from `kernel.Write[platform.FS]`.
+- **Opening a URL with nothing bound is an error,** `ErrNoURLOpener`.
 - **Composition errors panic** at `Spawn`: two bindings of an exclusive
   socket, a read mount without an `FS`, a config of another type than
   `Config`.

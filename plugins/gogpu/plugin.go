@@ -18,10 +18,11 @@ const PluginName kernel.PluginName = "gogpu"
 
 // Plugin is the gogpu plugin. Its Init binds gfx.BackendSocket,
 // platform.WindowsSocket and input.KeyboardMouseSocket to an instance, a
-// window system and an input source of its own, each over the plugin, which
-// holds what they share: the instance starts the fork's HostLoop at gfx's
-// adapter request and stops it at gfx's release of the instance, which Init
-// pins to the main thread.
+// window system and an input source of its own, each over the plugin, and on
+// Windows, macOS and Linux platform.URLSocket to a URL opener. The plugin
+// holds what the first three share: the instance starts the fork's HostLoop
+// at gfx's adapter request and stops it at gfx's release of the instance,
+// which Init pins to the main thread.
 type Plugin struct {
 	// loop is the fork's HostLoop, which the instance starts at the adapter
 	// request; nil before it and after the instance's Release.
@@ -80,7 +81,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 
 // Init binds an instance to gfx.BackendSocket, a window system to
 // platform.WindowsSocket and its input source to input.KeyboardMouseSocket,
-// and pins to the main thread gfx's tasks the HostLoop or the OS requires
+// on Windows, macOS and Linux a URL opener over package desktop to
+// platform.URLSocket, and pins to the main thread gfx's tasks the HostLoop or the OS requires
 // there: acquire and present, which begin and end frames through the HostLoop, the device's recovery and release, and on
 // Windows the surfaces' configure, and on Vulkan their release. It then opens
 // Config.MainWindow in platform's WindowManager, which the first
@@ -91,6 +93,9 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p, backend: gogpuConfig.Backend})
 	configurator.BindSocket[platform.WindowsSocket](windowSystem{plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](inputSource{plugin: p})
+	if runtime.GOOS != "android" {
+		configurator.BindSocket[platform.URLSocket](urlOpener{})
+	}
 	tasks, _ := configurator.Resource[gfx.Tasks]()
 	configurator.PinToMainThread(tasks.AcquireFramebuffers)
 	configurator.PinToMainThread(tasks.PresentFramebuffers)

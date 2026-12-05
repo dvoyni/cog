@@ -60,3 +60,9 @@ type WriteFS interface {
 	// AppendFile appends data to name, creating it with perm.
 	AppendFile(name string, data []byte, perm fs.FileMode) error
 }
+
+// URLOpener is the resource that opens URLs, read under
+// kernel.Read[platform.URLOpener] by any job, several at once: its Open hands
+// a URL to the URLSocket bound, such as the system's browser on desktop, and
+// answers ErrNoURLOpener when none is.
+type URLOpener = urlOpener

@@ -66,7 +66,7 @@ The actor is a **game developer** shipping a game on Steam.
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront and `ebitengine/purego` v0.11.0, v1's version. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront, `ebitengine/purego` v0.11.0, v1's version, and `libs/desktop`, which opens a link with the system's own command and which the gogpu plugin shares. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
 - **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
 - **`Config{AppID uint32, ResetStats bool}`,** a plain value given to the constructor.
@@ -127,7 +127,7 @@ These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, ea
 | `PlayerName` | `GetPersonaName` | the name the player's friends see |
 | `ShowTextInput` | `ShowFloatingGamepadTextInput`, single line | whether it opened, which it does on a Steam Deck and in Big Picture mode |
 | `HideTextInput` | `DismissFloatingGamepadTextInput` | nothing |
-| `ShowStorePage` | `IsOverlayEnabled`, then `ActivateGameOverlayToStore` with no flag; with the overlay off, the system asked to open `steam://store/<id>`, then `https://store.steampowered.com/app/<id>/` | whether one opened: the overlay always, a link when the system could be asked to open it. A backend that could not reach Steam asks for the links alone. The link opener is `openBackend`'s parameter, as the library's loader is, so a test records it |
+| `ShowStorePage` | `IsOverlayEnabled`, then `ActivateGameOverlayToStore` with no flag; with the overlay off, the system asked through `libs/desktop` to open `steam://store/<id>`, then `https://store.steampowered.com/app/<id>/` | whether one opened: the overlay always, a link when the system could be asked to open it. A backend that could not reach Steam asks for the links alone. The link opener is `openBackend`'s parameter, as the library's loader is, so a test records it |
 | `Update` | `SteamAPI_RunCallbacks` | `ErrUnavailable` once when Steam was not reached, otherwise nil |
 | `Close` | none | nothing |
 
