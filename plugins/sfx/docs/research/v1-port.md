@@ -14,7 +14,7 @@ flush pacing, [#949](https://github.com/dvoyni/cog/issues/949) clips, cache
 and preparing, [#950](https://github.com/dvoyni/cog/issues/950) pause,
 [#951](https://github.com/dvoyni/cog/issues/951) testing.
 
-**Sources.** v1's code and specs under `_legacy/`, and v2's code and docs in the
+**Sources.** v1's code and specs under [`_legacy/`](https://github.com/dvoyni/cog/tree/v1-final/_legacy) at tag `v1-final`, and v2's code and docs in the
 working tree at `330dba2`. A path under `_legacy/` is v1, and every other path
 is v2, from the repository root. `L` is a line in the file named. I read v1's
 three plugins' non-test code in full, `sound.md` in full, `otosound.md` by
@@ -83,30 +83,30 @@ v2 also offers three things v1 lacked:
 
 **What v1 does.** A v1 subscription is a factory answering a `Lock`, which
 binds the handler's resource handles and so declares its locks, and an
-`Observe`, its body (`_legacy/kernel/contract.go` L58, L72, L92). sound has two
+`Observe`, its body ([`_legacy/kernel/contract.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/kernel/contract.go#L58) L58, L72, L92). sound has two
 subscriptions, and each backend has one:
 
 - **The flush,** `flushOnUpdate` on `app.UpdateEvent`
-  (`_legacy/slots/sound/internal/plugin-flush.go` L48-126). Its `Lock` takes
+  ([`_legacy/slots/sound/internal/plugin-flush.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/plugin-flush.go#L48-L126) L48-126). Its `Lock` takes
   write handles on eight resources (`Queue`, `Voices`, `Clips`, `Buses`,
   `Listener`, `Device`, the private `flushScratch` and `lastFlush`) and a read
   on `storage.FileSystem` (L49-67). The body drains the prepares, applies the
   operations, computes and emits, then publishes one `VoiceEndedEvent` per
   ending with `k.PublishEvent` (L123). It is registered with `.Last()`
-  (`_legacy/slots/sound/internal/plugin.go` L67).
+  ([`_legacy/slots/sound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/plugin.go#L67) L67).
 - **The pause response,** `suspendOnPauseChange` on `app.PauseChangeEvent`
-  (`_legacy/slots/sound/internal/plugin-pause.go` L29-48). It locks `Voices` and
+  ([`_legacy/slots/sound/internal/plugin-pause.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/plugin-pause.go#L29-L48) L29-48). It locks `Voices` and
   the scratch only, and emits one batch of updates.
 - **Each backend's report,** `reportOnUpdate` on `app.UpdateEvent`, locking
-  nothing (`_legacy/extensions/otosound/internal/plugin.go` L98-112,
-  `_legacy/extensions/nosound/internal/plugin.go` L69-75). It exists because *"a
+  nothing ([`_legacy/extensions/otosound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/plugin.go#L98-L112) L98-112,
+  [`_legacy/extensions/nosound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/nosound/internal/plugin.go#L69-L75) L69-75). It exists because *"a
   Backend has no Kernel of its own"* (nosound `plugin.go` L14-17). It drains
   atomics and a queue the backend's goroutines wrote, and reports them.
 
 The subscription's type is its identity, and sound exports it: `FlushOnUpdate`
-and `SuspendOnPauseChange` (`_legacy/slots/sound/id.go` L8-22) let *"a recording
+and `SuspendOnPauseChange` ([`_legacy/slots/sound/id.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/id.go#L8-L22) L8-22) let *"a recording
 System - ecsaudio's, or a game's own - order itself Before it"*, through
-`Ordering.Before[T]` (`_legacy/kernel/subscription.go` L21, `Last` L36).
+`Ordering.Before[T]` ([`_legacy/kernel/subscription.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/kernel/subscription.go#L21) L21, `Last` L36).
 
 **What v2 offers.**
 
@@ -143,7 +143,7 @@ System - ecsaudio's, or a game's own - order itself Before it"*, through
 - **Publishing from the flush.** *"A task may publish. Its handlers run inline
   in the job while the job's locks are held"* (design L456-457).
   `VoiceEndedEvent{Voice uint64, Reason uint8}` is pointer-free, as every v2
-  event must be (L261-282; `_legacy/slots/sound/internal/voice.go` L20,
+  event must be (L261-282; [`_legacy/slots/sound/internal/voice.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/voice.go#L20) L20,
   `ending.go` L12). An event cannot carry a `ClipRef` holding a path (L280-282),
   and v1's carries none.
 - **The backends' report subscriptions go.** `Configurator.Logger()` answers a
@@ -157,16 +157,16 @@ System - ecsaudio's, or a game's own - order itself Before it"*, through
 ### 1.2 Ports, Adapters and `ErrMissingAdapter`
 
 **What v1 does.** `BackendPort kernel.RequiredPort[Backend]`
-(`_legacy/slots/sound/internal/ports.go` L8; shape at `_legacy/kernel/contract.go`
+([`_legacy/slots/sound/internal/ports.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/ports.go#L8) L8; shape at [`_legacy/kernel/contract.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/kernel/contract.go#L103)
 L103). sound calls `registrar.RequireAdapter[BackendPort]()` in `Register` and
 keeps the `RequiredAdapter[Backend]` in a plugin field (`plugin.go` L14, L40),
 read with `.Get()` from `Start` on (L76-78) and in each flush (`plugin-flush.go`
 L69). Each backend declares an identity type
 `SoundBackend kernel.Adapter[sound.BackendPort]` and calls `ProvideAdapter`
-(`_legacy/extensions/otosound/internal/adapters.go` L10, `plugin.go` L74;
+([`_legacy/extensions/otosound/internal/adapters.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/adapters.go#L10) L10, `plugin.go` L74;
 nosound `adapters.go` L9, `plugin.go` L55). A composition with no Adapter, or
 two, fails with `ErrMissingAdapter` or `ErrDuplicateAdapter`
-(`_legacy/kernel/registrar.go` L125-129, `err.go` L141-150). sound also provides
+([`_legacy/kernel/registrar.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/kernel/registrar.go#L125-L129) L125-129, `err.go` L141-150). sound also provides
 an `McpProvider` Adapter to the mcp broker (`plugin.go` L69), which is out of
 scope.
 
@@ -188,15 +188,15 @@ plugins to each other, and are no resources"* (design L158-184):
   nothing else"* (root `AGENTS.md`, *Plugins*). So `Batch`, `VoiceStart`,
   `VoiceUpdate`, `VoiceParams`, `PreparedClip`, `Prepared`, `ClipID`,
   `VoiceSlot`, `LoopRegion` and the `Device` value, which v1 declared beside
-  `Backend` in `seam.go` (`_legacy/slots/sound/internal/seam.go` L10-184), go in
+  `Backend` in `seam.go` ([`_legacy/slots/sound/internal/seam.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/seam.go#L10-L184) L10-184), go in
   files of their own.
 - v1's `internal/` package and the friend functions it needed
-  (`_legacy/slots/sound/internal/friends.go` L11-15) existed because v1's Slot
+  ([`_legacy/slots/sound/internal/friends.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/friends.go#L11-L15) L11-15) existed because v1's Slot
   layout aliased internal types from its root. v2 has one package, so
   unexported methods do that work. The potential rule *"a resource type ... is a
   private type in a file named after it, and `resources.go` names it with a
   public alias"* (root `AGENTS.md`, *Potential rules*, [4]) is v2's spelling of
-  v1's read-only aliased views (`_legacy/slots/sound/resources.go` L12-71).
+  v1's read-only aliased views ([`_legacy/slots/sound/resources.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/resources.go#L12-L71) L12-71).
 
 ### 1.3 Report-once, and what an error does
 
@@ -204,22 +204,22 @@ plugins to each other, and are no resources"* (design L158-184):
 
 - `kernel.ReportErrorOnce[T comparable](key T, errs ...error)` keys by any
   comparable value, and distinct key types never collide
-  (`_legacy/kernel/kernel.go` L25-54). `ForgetReportedError(key)` clears one key,
+  ([`_legacy/kernel/kernel.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/kernel/kernel.go#L25-L54) L25-54). `ForgetReportedError(key)` clears one key,
   and `ForgetReportedErrors[T](match)` clears a family (L56-79).
 - sound keys a Clip's prepare failure by `clipFailureKey(ClipRef)`, a type of
-  its own (`_legacy/slots/sound/internal/clips.go` L109-112, L165, L336-339). It
+  its own ([`_legacy/slots/sound/internal/clips.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/clips.go#L109-L112) L109-112, L165, L336-339). It
   forgets the key at release (L243-249), *"which is what makes a release the one
   thing that clears a terminal failure"* (L209-211).
 - The Library keys a read failure by the `assets.Descr` itself
-  (`_legacy/libs/assets/cache.go` L65-71), forgets it on `Free` (L91-100), and
+  ([`_legacy/libs/assets/cache.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/cache.go#L65-L71) L65-71), forgets it on `Free` (L91-100), and
   `FreeAll` forgets the whole family with `ForgetReportedErrors` (L118).
 - otosound reports `ErrDeviceUnavailable` and `ErrDeviceConfigIgnored` once,
-  under singleton key types (`_legacy/extensions/otosound/internal/plugin.go`
+  under singleton key types ([`_legacy/extensions/otosound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/plugin.go#L17-L24)
   L17-24, L100-105). Both backends report each dropped Loop Region with
   `ReportError`, because the drained queue is the dedupe (otosound L106-110;
   nosound L60-74).
 - **v1's default error handler logs and carries on** for everything but a
-  plugin panic (`_legacy/kernel/engine-reporting.go` L108-115).
+  plugin panic ([`_legacy/kernel/engine-reporting.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/kernel/engine-reporting.go#L108-L115) L108-115).
 
 **What v2 offers.**
 
@@ -244,7 +244,7 @@ plugins to each other, and are no resources"* (design L158-184):
     stops a game from starting"* (`sound.md` L1110-1111) and rejects *"Failing
     the composition when no Device opens"* (L1797-1798).
   - `ErrLoopRegionIgnored`, which *"is not terminal: the Clip plays"*
-    (`_legacy/extensions/otosound/internal/err.go` L100-111).
+    ([`_legacy/extensions/otosound/internal/err.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/err.go#L100-L111) L100-111).
 
   Under v2's default, reporting either through `LogErr` ends the process.
   `LogWarnOnce` exists. **Gap:** v2 has no "error that is not fatal" level, so
@@ -256,19 +256,19 @@ plugins to each other, and are no resources"* (design L158-184):
 **What v1 does.**
 
 - **Dependencies:** sound depends on storage only. Subscribing to an event
-  needs no dependency (`_legacy/slots/sound/internal/plugin.go` L27-33), and the
+  needs no dependency ([`_legacy/slots/sound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/plugin.go#L27-L33) L27-33), and the
   backends depend on nothing (otosound `plugin.go` L45-49).
 - **Register:** sound validates its config with errors, `ErrInvalidConfig` and
   `ErrInvalidMaxVoices` (L42-56; `internal/err.go` L39-52), and initializes its
   resources (L58-65). otosound validates three fields with errors
-  (`_legacy/extensions/otosound/internal/plugin.go` L56-72; `err.go` L8-39).
+  ([`_legacy/extensions/otosound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/plugin.go#L56-L72) L56-72; `err.go` L8-39).
 - **Start:** sound calls `backend.Voices(n)` (`plugin.go` L76-79), which is when
   otosound takes the device (otosound `plugin.go` L51-54).
 - **Stop:** otosound closes the device and joins its watcher goroutine (L79-86).
 - **Constructors:** each plugin has a constructor package
-  (`_legacy/slots/sound/soundplugin/soundplugin.go`,
-  `_legacy/extensions/otosound/otosoundplugin/otosoundplugin.go`). Configs are
-  values with `With*` builders (`_legacy/slots/sound/internal/config.go` L22-26).
+  ([`_legacy/slots/sound/soundplugin/soundplugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/soundplugin/soundplugin.go),
+  [`_legacy/extensions/otosound/otosoundplugin/otosoundplugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/otosoundplugin/otosoundplugin.go)). Configs are
+  values with `With*` builders ([`_legacy/slots/sound/internal/config.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/config.go#L22-L26) L22-26).
 
 **What v2 offers.**
 
@@ -305,7 +305,7 @@ plugins to each other, and are no resources"* (design L158-184):
 
 ### 1.5 Commands
 
-`registrar.HandleCommand[voicesCmd]` (`_legacy/slots/sound/internal/plugin.go`
+`registrar.HandleCommand[voicesCmd]` ([`_legacy/slots/sound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/plugin.go#L66)
 L66; `mcpprovider.go` L241-260) and the `lastFlush` ring it reads
 (`lastflush.go` L3-56) serve the MCP provider alone. v2 has no commands: *"jobs
 replace commands and resource-holding subscribers"* (design L5-6). MCP is out of
@@ -319,10 +319,10 @@ the map's scope, so both go, and `endingsHeld` with them.
 
 **What v1 does.** `app.UpdateEvent{Dt float64, Last bool, Tick int64}` is the
 fixed-step tick. app publishes it once per step, catching up when frames run
-long and dropping steps past `MaxPending` (`_legacy/slots/app/internal/events.go`
+long and dropping steps past `MaxPending` ([`_legacy/slots/app/internal/events.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/app/internal/events.go#L7-L24)
 L7-24; `loop.go` L78-135). sound flushes on every step, not only the `Last`
 one, and advances each playhead by `Dt` scaled by the Voice's rate
-(`plugin-flush.go` L79; `_legacy/slots/sound/internal/voices.go` L742-748).
+(`plugin-flush.go` L79; [`_legacy/slots/sound/internal/voices.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/voices.go#L742-L748) L742-748).
 `Tick` is read only for the MCP ring (`plugin-flush.go` L113-120). The backends
 use `UpdateEvent` only as a moment to report (section 1.1).
 
@@ -379,18 +379,18 @@ Facts a choice meets:
 - **The event.** app publishes `PauseChangeEvent{Paused bool}` when its tick
   source starts or stops publishing ticks. It publishes on the first frame that
   sees the change, and waits for it before that frame's ticks
-  (`_legacy/slots/app/internal/events.go` L34-55; `loop.go` L78-83). The tick
+  ([`_legacy/slots/app/internal/events.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/app/internal/events.go#L34-L55) L34-55; `loop.go` L78-83). The tick
   source is paused by `TimeCmd`: *"it pauses the update loop, resumes it, steps
   it"*, from gameplay, a test harness or a frame-step debugger
-  (`_legacy/slots/app/internal/commands.go` L59-82). Nothing in v1 pauses on
+  ([`_legacy/slots/app/internal/commands.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/app/internal/commands.go#L59-L82) L59-82). Nothing in v1 pauses on
   focus or minimizing.
 - **sound's response.** It sets `enginePaused` over the whole Voice table and
   emits one batch restating the Voices it moved
-  (`_legacy/slots/sound/internal/plugin-pause.go` L8-48; `voices.go` L346-350,
+  ([`_legacy/slots/sound/internal/plugin-pause.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/plugin-pause.go#L8-L48) L8-48; `voices.go` L346-350,
   L571-590). A suspended Voice's playhead does not advance (`voices.go`
   L745-748). It is a subscription of its own because *"pause stops
   app.UpdateEvent, and an Adapter left holding the last batch it was given keeps
-  mixing it"* (`_legacy/slots/sound/id.go` L14-22).
+  mixing it"* ([`_legacy/slots/sound/id.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/id.go#L14-L22) L14-22).
 
 **What v2 offers: nothing.**
 
@@ -435,7 +435,7 @@ Facts a choice meets:
 **What v1 does.**
 
 - **The read.** `storage.FileSystem` is *"the single storage resource"*, a
-  read-only overlay of every mount (`_legacy/slots/storage/resources.go`
+  read-only overlay of every mount ([`_legacy/slots/storage/resources.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/storage/resources.go#L5-L11)
   L5-11; `internal/filesystem.go` L17-79). The flush reads it under
   `kernel.Read[storage.FileSystem]` and boxes it as an `fs.FS` only on the
   first Play of a tick, to save 32 bytes (`plugin-flush.go` L57, L132-166).
@@ -445,13 +445,13 @@ Facts a choice meets:
   in the flush and only the prepare moves off the tick.
 - **Seeking.** `storage.FileSystem.Open` promises no `Seek`, so nosound
   header-parses a `bytes.Reader` over the bytes it was handed
-  (`_legacy/extensions/nosound/internal/backend.go` L83-88; `sound.md`
+  ([`_legacy/extensions/nosound/internal/backend.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/nosound/internal/backend.go#L83-L88) L83-88; `sound.md`
   L1680-1686).
 - **Mounts.** Tests contribute clip bytes as a read mount through
-  `ReadMountPort` (`_legacy/slots/storage/ports.go` L36-51;
+  `ReadMountPort` ([`_legacy/slots/storage/ports.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/storage/ports.go#L36-L51) L36-51;
   `internal/mounts.go` L18-22). Every composition also needs a
   `PermanentFSPort` Adapter, so each sound and backend test carries an empty
-  `permanentAdapter` (`_legacy/slots/sound/internal/permanentadapter_test.go`
+  `permanentAdapter` ([`_legacy/slots/sound/internal/permanentadapter_test.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/permanentadapter_test.go#L12-L47)
   L12-47; `example_test.go` L33-37). The spec counts *"seven identical copies"*
   (`sound.md` L1639-1641).
 
@@ -484,13 +484,13 @@ Facts a choice meets:
 
 - **The cache.** sound's `Clips` holds an
   `assets.Cache[clipParams, struct{}, assets.Blob]` beside its own entries
-  (`_legacy/slots/sound/internal/clips.go` L114-138).
+  ([`_legacy/slots/sound/internal/clips.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/clips.go#L114-L138) L114-138).
 - **The loader is the identity:** `Load` returns the bytes the Library read,
   `Default` returns the zero `Blob` (read as "the read failed"), and `Free` does
   nothing (L82-99).
 - **What the Library gives,** *"in exchange"*:
   - the read, `fs.ReadFile` on a `Name`, skipped when a `Blob` payload is given
-    (`_legacy/libs/assets/cache.go` L54-82);
+    ([`_legacy/libs/assets/cache.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/cache.go#L54-L82) L54-82);
   - report-once under the descriptor key, *"the entry is the once"* (L22-24,
     L65-74);
   - terminal failure until a `Free`, and the forget (L84-100).
@@ -498,15 +498,15 @@ Facts a choice meets:
   are not there (`clips.go` L157-167).
 - **Identity.** `ClipRef{name string; blob assets.Blob}` names a Clip by path,
   or by encoded Ogg the caller holds: `ClipWithResource`, `ClipWithBytes`
-  (`_legacy/slots/sound/internal/clipref.go` L17-42). Identity is the path
+  ([`_legacy/slots/sound/internal/clipref.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/clipref.go#L17-L42) L17-42). Identity is the path
   when there is one, else the Blob's pointer and length, so `ClipRef` is
-  compared with `Equal` (L44-66; `_legacy/libs/assets/blob.go` L14-36;
+  compared with `Equal` (L44-66; [`_legacy/libs/assets/blob.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/blob.go#L14-L36) L14-36;
   `descr.go` L3-49).
 - **The bytes cross the seam as a Blob:**
   `Prepare(token any, encoded assets.Blob)`
-  (`_legacy/slots/sound/internal/seam.go` L169-174). otosound keeps a streamed
+  ([`_legacy/slots/sound/internal/seam.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/seam.go#L169-L174) L169-174). otosound keeps a streamed
   Clip's Blob and opens decoders over it
-  (`_legacy/extensions/otosound/internal/clipdata.go` L109, L301-426;
+  ([`_legacy/extensions/otosound/internal/clipdata.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/clipdata.go#L109) L109, L301-426;
   `stream.go` L64-71). A Blob *"references the same run the cache holds"*
   (`otosound.md` L439-441).
 - **The Library holds every Clip's encoded bytes** until the Clip is released,
@@ -567,7 +567,7 @@ code lands. Each is listed so that a ticket can claim it.
   constructor in a subpackage of the declaring plugin that the application's own
   plugin calls and binds"*. The map's `plugins/sfx/headless` sits where such an
   adapter would. v1's nosound is a plugin with a `Config` (`SampleRate`) and a
-  report subscription (`_legacy/extensions/nosound/internal/plugin.go` L19-75;
+  report subscription ([`_legacy/extensions/nosound/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/nosound/internal/plugin.go#L19-L75) L19-75;
   `config.go`). As an adapter it has no `Configurator` and so no Logger. Its one
   report, a dropped Loop Region, then has to leave through what `Prepare`
   answers or through a Logger its binder hands it. gogpu, the real backend, is
@@ -577,12 +577,12 @@ code lands. Each is listed so that a ticket can claim it.
   stated default, not a constant left for a later measurement to set"* (root
   `AGENTS.md`). v1 keeps five such values as constants, each saying *"a constant
   until something asks otherwise"*:
-  - otosound's batch ring depth of 8 (`_legacy/extensions/otosound/internal/ring.go`
+  - otosound's batch ring depth of 8 ([`_legacy/extensions/otosound/internal/ring.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/ring.go#L7-L11)
     L7-11);
   - otosound's read-ahead of 200 ms and refill wait of 5 ms (`stream.go`
     L28-39);
   - otosound's device retry of 1 s (`backend-device.go` L17-21);
-  - sound's 32 Buses (`_legacy/slots/sound/internal/buses.go` L5-9).
+  - sound's 32 Buses ([`_legacy/slots/sound/internal/buses.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/internal/buses.go#L5-L9) L5-9).
 - **File layout.** Each of these has a file of its own: `handles.go` for the
   `Voice` handle, `resources.go` with `Tasks` and `Handlers` first, `tasks.go`
   for every task body and subscribed handler, `plugin.go` holding the plugin
@@ -594,7 +594,7 @@ code lands. Each is listed so that a ticket can claim it.
   tests with `-count=10` instead, for want of a race detector (`otosound.md`
   L652-654).
 - **Upstream forks.** v1 reaches `dvoyni/vorbis` and `dvoyni/oggvorbis` by
-  `replace` directives on the `jfreymuth` paths (`_legacy/go.mod` L41-43). The
+  `replace` directives on the `jfreymuth` paths ([`_legacy/go.mod`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/go.mod#L41-L43) L41-43). The
   new modules need the same.
 
 ---
@@ -628,7 +628,7 @@ restated in `plugins/sfx/docs/design.md` (or otosound's). The vocabulary swap
 the map already settled (Slot, Port, Adapter, Extension and Bundle becoming
 plugin, socket, backend and resource) is not repeated per line.
 
-### `_legacy/slots/sound/docs/specs/sound.md`
+### [`_legacy/slots/sound/docs/specs/sound.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/docs/specs/sound.md)
 
 | Lines | Passage | Tied to |
 |---|---|---|
@@ -667,7 +667,7 @@ plugin, socket, backend and resource) is not repeated per line.
 | L1755-1756 | **Rejected: "A Port named `sfx`"**: *"In game audio SFX means effects as opposed to music, and it is the Bus name most games declare"* | Naming; see section 8 |
 | L1818-1865 | *Required work*: the Slot layout, `soundplugin`, `internal/types`, `archtest`'s `ruleSlotPort` and `ruleRootFiles`, `kernel.ReportErrorOnce` at `kernel/kernel.go:52` | v1 layout and archtest |
 
-### `_legacy/extensions/otosound/docs/specs/otosound.md`
+### [`_legacy/extensions/otosound/docs/specs/otosound.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/docs/specs/otosound.md)
 
 | Lines | Passage | Tied to |
 |---|---|---|

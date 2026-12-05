@@ -691,7 +691,7 @@ running game and set up the situation it tests without the game adding a tool
 for each case. Each is a capability from `plugins/mcp/capability`, bound with
 `BindSocketIfDeclared`, so a game that lists ecs and not mcp binds nothing and
 runs; the broker names each tool `ecs_` and the capability's name. They are
-v1's, in `_legacy/bundles/ecs/docs/specs/mcp.md`, ported as they were, their
+v1's, in [`_legacy/bundles/ecs/docs/specs/mcp.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/ecs/docs/specs/mcp.md), ported as they were, their
 refusals, outcomes and `agentWrites` included, and reshaped only where v2's
 worlds differ from v1's one. All six are built.
 

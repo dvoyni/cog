@@ -5,7 +5,7 @@ Research for [#801](https://github.com/dvoyni/cog/issues/801), under the map
 feature list starts from. It records facts and v1's own judgements, and
 decides nothing for draw.
 
-**Sources.** v1's docs, specs and code under `_legacy/`, and the maps
+**Sources.** v1's docs, specs and code under [`_legacy/`](https://github.com/dvoyni/cog/tree/v1-final/_legacy) at tag `v1-final`, and the maps
 [#443](https://github.com/dvoyni/cog/issues/443),
 [#374](https://github.com/dvoyni/cog/issues/374),
 [#450](https://github.com/dvoyni/cog/issues/450) and
@@ -15,7 +15,7 @@ named. I read the READMEs in full and the specs by section, and skimmed the
 code to confirm the API surfaces and constants the docs name. Where docs and
 code disagree, the code wins; §6 lists each case and what I could not verify.
 
-**What `_legacy` holds.** Three reshapes landed before v1 was frozen, and
+**What v1 holds.** Three reshapes landed before v1 was frozen, and
 older docs still speak of what they replaced:
 
 - The recording renderer once called `scene` (a frame-local `OpQueue` of
@@ -380,7 +380,7 @@ L553-556); the map makes them draw's.
    `extensions/gfx/translate.go`. Both are stale: the preprocessor exists,
    and the path is gone.
 6. The ticket names scene's `OpQueue`, which #573 removed. Only canvas and
-   gfx declare an `OpQueue` in `_legacy`.
+   gfx declare an `OpQueue` in v1.
 
 **Not verified:**
 
