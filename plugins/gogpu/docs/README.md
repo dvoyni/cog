@@ -37,7 +37,8 @@ func main() {
   call, and requests its device at the next, both inside `Spawn`, and every
   window and frame call runs on the thread that started it, as does its stop
   at the kernel's teardown. Spawning from another goroutine is not checked
-  and fails on macOS.
+  and fails on macOS. On Android the fork's bootstrap runs `main.main` on a
+  thread of its own, which is the main thread there.
 - **Order.** gogpu reads `gfx.Tasks` in its `Init` to pin them, so it comes
   after gfx and platform. It binds input's keyboard and mouse, so input is
   listed too, anywhere before or after it.
@@ -47,7 +48,7 @@ func main() {
 The plugin's part of the kernel's config is a `*gogpu.Config`:
 
 - **`Backend`:** leave it zero for gogpu's choice on each OS: Metal on macOS,
-  Vulkan on Linux and Windows. Set it to try DX12 on Windows, or in a test.
+  Vulkan on Linux, Windows and Android. Set it to try DX12 on Windows, or in a test.
 - **`MainWindow`:** the window opened at start, as a `platform.WindowEntry`.
   Zero opens none; the application opens its windows through
   `platform.WindowManager`.
@@ -78,9 +79,17 @@ made for that frame, then onto the window, so the window shows what was
 captured. A capture is a one-off request: one a frame works, but makes and
 frees a window-sized texture each time.
 
+## Building for Android
+
+A game for Android is the shared library a NativeActivity loads, arm64 for
+API 29 and later, built with cgo and the NDK's clang, its `main` the one it
+has on the desktop: [the fork's README](https://github.com/dvoyni/gogpu#android) gives the command.
+
 ## Limits
 
 - Wayland supports one window; a second fails to open.
+- Android has one window, always fullscreen, and no cursor: a second window
+  fails to open, and the window's title, size and cursor change nothing.
 - Committed text from the IME, the emoji picker and dictation arrives on
   Windows only.
 - Metal never reports a device loss, so gfx never recovers there.

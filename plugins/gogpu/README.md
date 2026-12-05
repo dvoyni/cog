@@ -80,6 +80,8 @@ no `ProcessInput` reads no input, and gogpu keeps none for it.
 ## Runs on
 
 macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan over X11 and
-Wayland, and wgpu's software adapter anywhere. Wayland supports one window,
-and committed IME text works on Windows only. Metal never detects a lost
-device, so a device on Metal is never replaced.
+Wayland, Android on Vulkan (arm64, API 29 and later, built with cgo), and
+wgpu's software adapter anywhere. Wayland supports one window, and committed
+IME text works on Windows only. Android has one window, always fullscreen and
+with no cursor. Metal never detects a lost device, so a device on Metal is
+never replaced.

@@ -50,9 +50,13 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   fork's `gogpu` package as `host`, for what hosts the windows and the
   device.
 - **Targets:** macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan
-  over X11 and Wayland. Never GL: its context is bound to one thread.
+  over X11 and Wayland, and Android on Vulkan: arm64, API 29 and later, the
+  game built with cgo as the shared library a NativeActivity loads, since
+  the fork's bootstrap is C. Never GL: its context is bound to one thread.
 - **The application spawns from the main thread,** as the kernel's documented
-  `main` does. `HostLoop` requires it, and it is documented, not checked.
+  `main` does. `HostLoop` requires it, and it is documented, not checked. On
+  Android the main thread is the one the fork's bootstrap runs `main.main`
+  on, a goroutine locked to a thread of its own, not Android's UI thread.
 - **Fork changes go upstream.** Every change the plugin needs in the fork,
   goffi, wgpu or naga is proposed upstream as a PR. Until they merge, the plugin
   builds against the forks.
@@ -101,8 +105,9 @@ The package is `plugins/gogpu`. Cog's `go.mod` requires our forks,
   - The fork checks the required features and limits against the adapter
     before it requests the device, since Vulkan and Metal ignore them and
     DX12 checks only features.
-- **The backend** is gogpu's default on each OS, GL excluded. `Config.Backend`
-  overrides it; there is no environment variable, and tests set the field.
+- **The backend** is gogpu's default on each OS, GL excluded: Metal on macOS
+  and Vulkan elsewhere. `Config.Backend` overrides it; there is no
+  environment variable, and tests set the field.
 - **The adapter answers** gogpu's `Info`, `Features` and `Limits`; the device
   answers what was requested.
 - **Objects go straight to the device.** Buffers, textures, pipelines and the
@@ -124,7 +129,7 @@ gfx pins nothing. The plugin is listed after gfx and platform, reads
 `gfx.Tasks` in its `Init`, and pins with `configurator.PinToMainThread` only
 what `HostLoop` or the OS requires:
 
-| gfx task | macOS / Metal | Windows / Vulkan | Windows / DX12 | Linux |
+| gfx task | macOS / Metal | Windows / Vulkan | Windows / DX12 | Linux and Android |
 |---|---|---|---|---|
 | `AcquireFramebuffers` | pinned | pinned | pinned | pinned |
 | `PresentFramebuffers` | pinned | pinned | pinned | pinned |
@@ -213,6 +218,20 @@ what `HostLoop` or the OS requires:
   application's, and gogpu's quit on the last window closed is off.
 - **The main window** is `Config.MainWindow`, opened at start through
   platform's window request like any other window.
+- **On Android** the fork has the one window the NativeActivity holds, as
+  [the fork's README](https://github.com/dvoyni/gogpu#android) says
+  ([gogpu plugin: Android on Vulkan as a target](https://github.com/dvoyni/cog/issues/1149)):
+  - a second `Open` while it is open answers the fork's error;
+  - it is always fullscreen, so `Change` changes nothing, and it has no
+    cursor: `SetCursor` does nothing, the mode in force is Normal, and
+    `SetCursorPosition` answers an error;
+  - while Android holds no native window for it, in the background or with
+    the screen locked, it is 0x0, as a minimized window is on Windows;
+  - `MonitorMetrics` answers its last size other than 0x0, the screen it
+    fills;
+  - the user's close is the activity finishing, reported as on the desktop;
+    `Close` forgets the window, and the activity finishes once `main`
+    returns.
 
 ## Input
 
@@ -568,6 +587,7 @@ Beside the gogpu fork:
 ## Documented limits
 
 - **Wayland supports one window.** A second fails to open with an error.
+- **Android has one window and no cursor,** always fullscreen.
 - **Committed text from the IME, the emoji picker and dictation** works on
   Windows only. On macOS, X11 and Wayland it waits for the IME composition
   effort.
@@ -597,7 +617,10 @@ Three seams, no new one:
   after the request.
 
 The suites pass under `-race`. Builds are checked with `CGO_ENABLED=0` and
-`1`, as in [the WSL run](https://github.com/dvoyni/cog/issues/724).
+`1`, as in [the WSL run](https://github.com/dvoyni/cog/issues/724). A test
+builds the plugin for android/arm64 without cgo, so it needs no NDK; the
+cgo build and an example run on a phone are checked by hand
+([gogpu plugin: Android on Vulkan as a target](https://github.com/dvoyni/cog/issues/1149)).
 
 ## Out of scope
 

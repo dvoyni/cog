@@ -25,7 +25,10 @@ type windowSystem struct {
 // shows it unless entry hides it. It reports the window open from the next
 // Pump, at its sizes, and from later Pumps each resize, a scale change
 // included, and on Windows a minimize, as a resize to 0x0, and its restore.
-// The user's close of the window is reported, and keeps it open.
+// On Android, where gogpu has one window, a second answers gogpu's error
+// while the first is open, and the window is resized to 0x0 while Android
+// holds no native window for it. The user's close of the window is reported,
+// and keeps it open.
 // The monitor it is on is read as it opens and again each time gogpu reports
 // it changed, for MonitorMetrics to answer. Its gains and losses of the focus are reported from the next Pump too, and,
 // with its keys, text, pointer and scroll, from the input source's next
@@ -104,7 +107,8 @@ func (w windowSystem) Change(window platform.Window, previous, next platform.Win
 // SetCursor applies cursor to window's gogpu window: its mode, then its
 // shape, which converts by cast, or gogpu's CursorNone while it is hidden.
 // The shape comes last because X11 gives the window its parent's cursor when
-// a lock is released. It answers an error for a window not open.
+// a lock is released. On Android, which has no cursor, it does nothing. It
+// answers an error for a window not open.
 func (w windowSystem) SetCursor(window platform.Window, cursor platform.CursorRequest) error {
 	changed, ok := w.plugin.windows[window]
 	if !ok {
@@ -136,8 +140,9 @@ func (w windowSystem) EffectiveCursorMode(window platform.Window) platform.Curso
 // holding most of the window on Windows and macOS, and on X11 with RandR 1.5,
 // without which X11 answers the default screen, which spans every monitor of
 // a multi-head desktop; X11's scale is the process-wide one. On Wayland it is
-// the output the window entered last, unknown until the compositor tells. It
-// answers false while gogpu cannot tell, and for a window not open.
+// the output the window entered last, unknown until the compositor tells,
+// and on Android the window's own last size other than 0x0, the screen it
+// fills. It answers false while gogpu cannot tell, and for a window not open.
 func (w windowSystem) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
 	metrics, ok := w.plugin.monitors[window]
 	return metrics, ok
