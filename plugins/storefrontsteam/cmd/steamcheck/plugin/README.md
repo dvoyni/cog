@@ -1,12 +1,16 @@
 # steamcheck plugin
 
-`cmd/steamcheck`' own plugin, listed after storefront. Its `Init` opens Steam on
-app 480 with `storefrontsteam.NewBackend` and binds the backend, answering
-`storefrontsteam.ErrRelaunching` when Steam starts the app again. Once gogpu has
-opened the window, it prints the language and the player's name, and on each
-update beat it does what the buttons pressed ask: unlock `ACH_WIN_ONE_GAME`, set
-`NumGames`, show Steam's keyboard and hide it, a keyboard pressing them through
-the keyboard gamepad. It clears the window each frame, so that Steam's overlay
+`cmd/steamcheck`' own plugin, listed after storefront and gogpu. Its `Init`
+opens Steam on app 480 with `storefrontsteam.NewBackend` and binds the backend,
+answering `storefrontsteam.ErrRelaunching` when Steam starts the app again, and
+overrides platform's on-screen keyboard and URL opener, which gogpu binds, with
+`storefrontsteam.NewOnScreenKeyboard` and `storefrontsteam.NewURLOpener`. Once
+gogpu has opened the window, it prints the language and the player's name, and
+on each update beat it does what the buttons pressed ask: unlock
+`ACH_WIN_ONE_GAME`, set `NumGames`, show Steam's keyboard and hide it through
+platform's `OnScreenKeyboard`, show Portal 2's store page, and open a web page
+through platform's `URLOpener`, a keyboard pressing them through the keyboard
+gamepad. It clears the window each frame, so that Steam's overlay
 has frames to draw over, and quits the supervisor when the player asks to close
 the window.
 
@@ -25,8 +29,9 @@ configs := map[kernel.PluginName]any{
     last.
 - **Resources it reads from other plugins:** `platform.Tasks`, `input.Tasks`
   and `storefront.Tasks`, in its `Init`; `*input.State`, for read;
-  `storefront.Storefront`, for read and for write; `input.KeyboardGamepad` and
-  `input.EditedTextFields`, for write; and render's `Frame` parameter.
+  `storefront.Storefront`, for read and for write; `input.KeyboardGamepad`,
+  `input.EditedTextFields` and `platform.OnScreenKeyboard`, for write;
+  `platform.URLOpener`, for read; and render's `Frame` parameter.
 - **Events it publishes:** none.
 - **Events it subscribes to:**
   - `platform.WindowOpenedEvent` (`Handlers.Begin`): it notes the window, maps
@@ -42,3 +47,6 @@ configs := map[kernel.PluginName]any{
 - **Sockets it declares:** none.
 - **Sockets it binds:** `storefront.BackendSocket`, with the backend
   `storefrontsteam.NewBackend` answers.
+- **Sockets it overrides:** `platform.OnScreenKeyboardSocket`, with
+  `storefrontsteam.NewOnScreenKeyboard()`, and `platform.URLSocket`, with
+  `storefrontsteam.NewURLOpener()`, both in place of gogpu's.

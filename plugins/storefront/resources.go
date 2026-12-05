@@ -65,13 +65,6 @@ type WriteStorefront interface {
 	// with the next upload Tasks.Pump makes. A name the backend refuses is
 	// logged once for that name, as an error, and leaves nothing to upload.
 	SetStat(name string, value int32)
-	// ShowTextInput opens the on-screen keyboard beside field, and reports
-	// whether it opened. Most of the time it does not: a desktop player has a
-	// keyboard, and a storefront offers its own only on a handheld or in a
-	// gamepad mode. What is typed on it arrives as ordinary input.
-	ShowTextInput(field TextFieldBounds) bool
-	// HideTextInput closes the on-screen keyboard, if it is open.
-	HideTextInput()
 	// ShowStorePage shows the player the storefront's page for appID, its id
 	// on that storefront, where they wishlist or buy it themselves, and
 	// reports whether anything opened. A demo or a playtest names the full

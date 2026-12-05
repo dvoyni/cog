@@ -307,9 +307,11 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
   input's `EditedTextFields`; ui is to show and hide it as a text field
   starts and ends being edited.
 - **Who binds it:** the gogpu plugin, whose keyboard opens none for now.
-  Android's keyboard, through the fork, and Steam's, overriding it, come
-  with the rest of the
+  Android's keyboard, through the fork, comes with the rest of the
   [Android map](https://github.com/dvoyni/cog/issues/1158).
+  storefrontsteam's `NewOnScreenKeyboard`, Steam's floating keyboard, is
+  what a game on Steam overrides it with
+  ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
 ## Filesystems
 
@@ -506,7 +508,10 @@ built in [platform and the gogpu plugin: a game opens a URL on desktop](https://
   the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,
   moved out so both share it. Its error says only that the command did not
-  start. platform keeps holding no OS code.
+  start. platform keeps holding no OS code. storefrontsteam's
+  `NewURLOpener`, Steam's overlay falling back to the library, is what a
+  game on Steam overrides it with
+  ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
 ## The headless windows adapter
 

@@ -22,6 +22,9 @@ const (
 	// overlayToStoreNone shows the store page as it is, with nothing put in
 	// the cart, k_EOverlayToStoreFlag_None.
 	overlayToStoreNone = 0
+	// overlayToWebPageDefault opens the page in the overlay's own browser,
+	// k_EActivateGameOverlayToWebPageMode_Default.
+	overlayToWebPageDefault = 0
 )
 
 // api is the part of the Steamworks flat API storefrontsteam calls, bound with
@@ -48,9 +51,10 @@ type api struct {
 	apps                   func() uintptr
 	getCurrentGameLanguage func(self uintptr) string
 
-	friends                    func() uintptr
-	getPersonaName             func(self uintptr) string
-	activateGameOverlayToStore func(self uintptr, appID uint32, flag int32)
+	friends                      func() uintptr
+	getPersonaName               func(self uintptr) string
+	activateGameOverlayToStore   func(self uintptr, appID uint32, flag int32)
+	activateGameOverlayToWebPage func(self uintptr, url string, mode int32)
 
 	utils                           func() uintptr
 	showFloatingGamepadTextInput    func(self uintptr, mode int32, x, y, width, height int32) bool
@@ -99,6 +103,7 @@ func (a *api) functions() []apiFunction {
 		{&a.friends, "SteamAPI_SteamFriends_v018"},
 		{&a.getPersonaName, "SteamAPI_ISteamFriends_GetPersonaName"},
 		{&a.activateGameOverlayToStore, "SteamAPI_ISteamFriends_ActivateGameOverlayToStore"},
+		{&a.activateGameOverlayToWebPage, "SteamAPI_ISteamFriends_ActivateGameOverlayToWebPage"},
 		{&a.utils, "SteamAPI_SteamUtils_v011"},
 		{&a.showFloatingGamepadTextInput, "SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput"},
 		{&a.dismissFloatingGamepadTextInput, "SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput"},

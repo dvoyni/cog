@@ -4,10 +4,14 @@
 [storefront](../storefront) Steam: an adapter, not a plugin, implementing
 storefront's `BackendSocket` over the Steamworks flat API, which it binds
 through `ebitengine/purego` v0.11.0, without cgo, on Windows, Linux and macOS.
-It imports storefront, purego and [`libs/desktop`](../../libs/desktop), which
-opens a link with the system's own command, and storefront imports neither it
-nor purego, so a game on another storefront builds neither. Its words are storefront's, in
-[CONTEXT.md](../storefront/CONTEXT.md).
+Beside it, it answers Steam's on-screen keyboard and a URL opener over Steam's
+overlay, which override [platform](../platform)'s. It imports storefront,
+platform, purego and [`libs/desktop`](../../libs/desktop), which opens a link
+with the system's own command, and neither storefront nor platform imports it
+or purego, so a game on another storefront builds neither. Its words are
+storefront's and platform's, in storefront's
+[CONTEXT.md](../storefront/CONTEXT.md) and platform's
+[CONTEXT.md](../platform/CONTEXT.md).
 
 ## Features
 
@@ -19,10 +23,16 @@ nor purego, so a game on another storefront builds neither. Its words are storef
 - **Never stopped by Steam.** With no Steam to reach, the game runs as if on
   no storefront, warned once.
 - **Steam's language as a BCP 47 tag,** `""` for one Steam added later; the
-  player's Steam name; and Steam's keyboard, on a Steam Deck and in Big
-  Picture mode, answering whether it opened.
+  player's Steam name.
+- **Steam's keyboard through platform,** on a Steam Deck and in Big Picture
+  mode, opening beside the field and answering whether it opened.
+- **Links in Steam's overlay,** opened through platform, over the game; with
+  the overlay off or Steam not running, in the system's browser.
 - **The store page in the overlay,** over the game, or with the overlay off
-  in the Steam client, by its `steam://` link, and failing that on the web.
+  in the Steam client, by its `steam://` link, and failing that on the web,
+  both through the URL opener `NewURLOpener` answers: the same opener a game
+  overrides platform's URL socket with, not platform's `URLOpener` resource,
+  which a backend cannot reach.
 - **A name Steam refuses is reported by that name,** an achievement or a stat
   missing from the app's Steamworks configuration.
 - **Several kernels, one Steam.** Kernels come and go in the process, at once
@@ -34,6 +44,15 @@ nor purego, so a game on another storefront builds neither. Its words are storef
   `storefront.BackendSocket` for the game's plugin to bind, and an error,
   `ErrRelaunching`, when Steam starts the game again.
 - **`Config`** is what Steam opens with, below.
+- **`NewOnScreenKeyboard()`** answers a `platform.OnScreenKeyboardSocket`:
+  Steam's floating keyboard of one line, opening beside the field on a Steam
+  Deck and in Big Picture mode and answering false elsewhere and while Steam
+  is not open. It takes no window, places itself by the field's window-space
+  coordinates as Steam would the window's pixels, one and the same on a Steam
+  Deck, and covers nothing, since Steam does not tell where it is.
+- **`NewURLOpener()`** answers a `platform.URLSocket`: an `http` or `https`
+  URL opens in Steam's overlay when Steam is open with its overlay on, and
+  any other URL, or any URL otherwise, through `libs/desktop`.
 - **`ErrRelaunching`**, **`ErrUnavailable`**, **`ErrInitFailed`**,
   **`ErrAchievementRefused`** and **`ErrStatRefused`** are what it answers,
   under *Reports*.
@@ -57,14 +76,20 @@ A `Config` given after Steam opened is ruled by *Several kernels*.
 
 ## Kernel surface
 
-None of its own: an adapter has no `NewPlugin`, `PluginName` or lifecycle, so
-there is no plugin order to keep. It is the value the game's plugin binds to
-storefront's [`BackendSocket`](../storefront/docs/design.md#the-seam).
+None of its own: an adapter has no `NewPlugin`, `PluginName` or lifecycle. Its
+values are what the game's plugin binds to storefront's
+[`BackendSocket`](../storefront/docs/design.md#the-seam), and overrides
+platform's `OnScreenKeyboardSocket` and `URLSocket` with. The overrides replace
+what a plugin listed before the game's binds, such as gogpu, and fill the
+sockets when none does, so the game's plugin is listed after it; a plugin
+listed after the game's that binds either is a composition error.
 
 ## Binding
 
-The game's plugin, listed anywhere, makes the backend in its `Init` and binds
-it. It never closes it: storefront does, after the last upload.
+The game's plugin, listed after the plugin that binds platform's sockets,
+makes the backend in its `Init` and binds it, and overrides platform's
+on-screen keyboard and URL opener with Steam's. It never closes the backend:
+storefront does, after the last upload.
 
 ```go
 func (p *game) Init(c *kernel.Configurator, _ any) error {
@@ -73,10 +98,17 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 		return err // storefrontsteam.ErrRelaunching
 	}
 	c.BindSocket[storefront.BackendSocket](backend)
+	c.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard())
+	c.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener())
 	// ...
 	return nil
 }
 ```
+
+The game then shows the keyboard and opens links through platform's
+`OnScreenKeyboard` and `URLOpener` resources, as it does on any OS. The kernel's
+description shows each socket bound by gogpu and overridden by the game's
+plugin.
 
 ## Steam's library
 
@@ -123,9 +155,11 @@ When the library does not load or lacks a function, or Steam does not open, as
 when its client is not running, `NewBackend` answers a backend that accepts
 every call and sends it nowhere, as storefront's headless backend does, and no
 error. Its first `Update` answers `ErrUnavailable`, wrapping why, and later
-ones nil, so storefront tells it once. The game goes on as if on no storefront, its language and the player's
-name `""` and no keyboard, but for the store page, which it still asks the
-system to open by its `steam://` link, and failing that on the web.
+ones nil, so storefront tells it once. The game goes on as if on no
+storefront, its language and the player's name `""` and no keyboard, but for
+the store page, which it still opens by its `steam://` link, and failing that
+on the web, through the URL opener, which asks the system while Steam is not
+open. Its links open in the system's browser.
 
 The next `NewBackend`, in a kernel spawned later, tries Steam again.
 
@@ -143,7 +177,7 @@ same Steam, loading and asking nothing again:
   for the next. A spawn that fails leaves Steam open as well, and the next
   `NewBackend` uses it.
 - **Calls reach Steam one at a time,** every kernel's, `Language` and
-  `PlayerName` included.
+  `PlayerName` included, and the on-screen keyboard's and the URL opener's.
 - **Each kernel uploads on its own interval,** each upload carrying every
   kernel's changes.
 

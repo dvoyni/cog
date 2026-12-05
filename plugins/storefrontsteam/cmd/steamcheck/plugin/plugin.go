@@ -1,8 +1,10 @@
-// Package plugin is cmd/steamcheck's own plugin, listed after storefront: it
-// binds storefrontsteam's backend on Steam's test app 480 and, once gogpu has
-// opened the window, prints the language and the player's name, and on a
-// button each unlocks an achievement, sets a stat, and shows and hides Steam's
-// keyboard.
+// Package plugin is cmd/steamcheck's own plugin, listed after storefront and
+// gogpu: it binds storefrontsteam's backend on Steam's test app 480, overrides
+// platform's on-screen keyboard and URL opener with Steam's, and, once gogpu
+// has opened the window, prints the language and the player's name, and on a
+// button each unlocks an achievement, sets a stat, shows and hides Steam's
+// keyboard through platform, shows a store page, and opens a web page through
+// platform.
 package plugin
 
 import (
@@ -33,8 +35,8 @@ type Config struct {
 	ResetStats bool
 }
 
-// Plugin is the command's plugin: it binds the backend over Steam, and
-// schedules platform's pump, input's ProcessInput, what the buttons pressed
+// Plugin is the command's plugin: it binds the backend over Steam, overrides
+// platform's on-screen keyboard and URL opener with Steam's, and schedules platform's pump, input's ProcessInput, what the buttons pressed
 // ask and storefront's pump on each update beat, and the window's clear on
 // each frame.
 type Plugin struct{}
@@ -53,7 +55,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 
 // Init opens Steam on app 480 with storefrontsteam.NewBackend and binds the
 // backend to storefront.BackendSocket, answering NewBackend's error, which is
-// storefrontsteam.ErrRelaunching when Steam starts the app again; installs the
+// storefrontsteam.ErrRelaunching when Steam starts the app again; overrides
+// platform.OnScreenKeyboardSocket and platform.URLSocket, which gogpu binds,
+// with storefrontsteam's NewOnScreenKeyboard and NewURLOpener; installs the
 // check's state and Handlers; and subscribes the handlers Handlers holds. A
 // config of another type than *Config, or a nil Config.Supervisor, is a
 // composition error, and panics.
@@ -67,6 +71,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return err
 	}
 	configurator.BindSocket[storefront.BackendSocket](backend)
+	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard())
+	configurator.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener())
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	inputTasks, _ := configurator.Resource[input.Tasks]()
@@ -75,7 +81,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pumpStorefront := storefrontTasks.Pump
 	configurator.InitResource(&checkState{})
 	beginTask := configurator.RegisterTask3(beginCheck)
-	actTask := configurator.RegisterTask4(act)
+	actTask := configurator.RegisterTask6(act)
 	printTextTask := configurator.RegisterTask0(printText)
 	clearTask := configurator.RegisterTask2(clearWindow)
 	supervisor := pluginConfig.Supervisor

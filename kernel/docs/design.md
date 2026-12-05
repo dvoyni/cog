@@ -210,8 +210,8 @@ silently.
     socket, `OverrideSocket[T](impl)`, an exclusive socket only: the
     declarer gets `impl` in place of the bindings of the plugins listed
     before it, or alone when nothing else binds it, so one call both fills
-    and overrides. It is how a storefront's on-screen keyboard is to
-    replace the system's one the gogpu plugin binds.
+    and overrides. It is how storefrontsteam's on-screen keyboard and URL
+    opener replace the ones the gogpu plugin binds.
     - It is not handed what it replaces, so an adapter that falls back to
       the system's behaviour carries that fallback itself.
     - Two overrides of one socket, a binding listed after an override, an
