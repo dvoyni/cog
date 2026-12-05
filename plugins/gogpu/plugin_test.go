@@ -604,6 +604,27 @@ func TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter(t *testing.T) {
 	})
 }
 
+func TestAMachineWithNoHardwareAdapterSpawnsOnTheSoftwareAdapter(t *testing.T) {
+	h := newHarness(t)
+	gogpu.HideHardwareAdapters(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		if info := device.AdapterInfo(); info.DeviceType != gfx.DeviceTypeCPU {
+			t.Errorf("AdapterInfo answered %+v, want wgpu's software adapter", info)
+		}
+	})
+}
+
+func TestConfigHardwareAdapterOnlyFailsSpawnOnAMachineWithNoHardwareAdapter(t *testing.T) {
+	h := newHarness(t)
+	gogpu.HideHardwareAdapters(t)
+
+	if err := h.spawn(nil, &gogpu.Config{HardwareAdapterOnly: true}); !errors.Is(err, wgpu.ErrNoHardwareAdapter) {
+		t.Errorf("Spawn answered %v, want %v", err, wgpu.ErrNoHardwareAdapter)
+	}
+}
+
 func TestALimitBeyondTheAdaptersFailsSpawnNamingIt(t *testing.T) {
 	h := newHarness(t)
 	limits := gfx.DefaultLimits()
@@ -1282,16 +1303,24 @@ func TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T) {
 
 	h.pump(func(manager *platform.WindowManager) { manager.SetCursorPosition(window, position) })
 
+	// Windows can still deliver the move inside after the cursor moved on,
+	// as the user's, and the move to position after it. So the pointer is
+	// waited for at position.
 	logged := h.takeLogged()
-	h.readInputState(func(state *input.State) {
-		placed := state.PointerPosition(window) == position
-		if len(logged) == 0 && !placed {
-			t.Errorf("the pointer is at %v after the cursor moved to %v, want there", state.PointerPosition(window), position)
-		}
-		if len(logged) > 0 && placed {
-			t.Errorf("the pointer was placed at %v although moving the cursor logged %v", position, logged)
-		}
-	})
+	var pointer platform.Point
+	readPointer := func(state *input.State) { pointer = state.PointerPosition(window) }
+	h.readInputState(readPointer)
+	for deadline := time.Now().Add(2 * time.Second); len(logged) == 0 && pointer != position && time.Now().Before(deadline); {
+		h.pump(nil)
+		h.readInputState(readPointer)
+	}
+	placed := pointer == position
+	if len(logged) == 0 && !placed {
+		t.Errorf("the pointer is at %v after the cursor moved to %v, want there", pointer, position)
+	}
+	if len(logged) > 0 && placed {
+		t.Errorf("the pointer was placed at %v although moving the cursor logged %v", position, logged)
+	}
 	for _, err := range logged {
 		if !errors.Is(err, host.ErrCursorPositionUnsupported) {
 			t.Errorf("moving the cursor logged %v, want the system's refusal, %v", err, host.ErrCursorPositionUnsupported)

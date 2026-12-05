@@ -124,8 +124,12 @@ func findPassSummaries(list render.InspectedCommandList, labels map[render.Textu
 }
 
 // findBatchAtlases answers the label, as labels has it, of the atlas of each
-// batch of frame's first camera.
+// batch of frame's first camera, and none for a frame seen through no
+// camera, so a test wanting a batch fails saying it drew from none.
 func findBatchAtlases(frame canvas.Inspection, labels map[render.Texture]string) []string {
+	if len(frame.Cameras) == 0 {
+		return nil
+	}
 	var atlases []string
 	for _, inspectedBatch := range frame.Cameras[0].Batches {
 		atlases = append(atlases, labels[inspectedBatch.Texture])
@@ -753,6 +757,9 @@ func TestAnAtlasAtItsCeilingEvictsTheImageDrawnLeastLatelyToPackANewOne(t *testi
 
 	frames := h.Frames()
 	labels := findTextureLabels(findRenderFrames(frames)...)
+	if len(frames[0].Cameras) == 0 || len(frames[0].Cameras[0].Batches) == 0 {
+		t.Fatalf("the first frame drew no batch, seen through %d cameras, want red's from the sprite atlas", len(frames[0].Cameras))
+	}
 	spriteAtlas := frames[0].Cameras[0].Batches[0].Texture
 	for index, want := range [][]string{{redPath}, {quadrantsPath}, {greenPath}, {redPath}} {
 		var packed []string

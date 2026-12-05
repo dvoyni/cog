@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,6 +117,48 @@ func TestTimePausesAndResumesTheTracksNamed(t *testing.T) {
 	if got, want := update.all(), fixedBeats(100*ms, 1, 3); !slices.Equal(got, want) {
 		t.Fatalf("update, resumed at 500ms, published %v by 600ms, want %v", got, want)
 	}
+}
+
+func TestTimePauseAnswersOnceTheLastBeatOfTheTracksNamedHasFinished(t *testing.T) {
+	clock := metronome.NewManualClock()
+	started, release := make(chan struct{}), make(chan struct{})
+	var finished atomic.Bool
+	a := spawnAgent(t, clock, updateAndDraw(), func(c *kernel.Configurator) {
+		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+			if event.Tick == 1 {
+				close(started)
+				<-release
+				finished.Store(true)
+			}
+			return event, in
+		})
+		discard[drawEvent](c)
+	})
+	advanced := make(chan struct{})
+	go func() {
+		defer close(advanced)
+		clock.Advance(100 * time.Millisecond)
+	}()
+	<-started
+
+	answered := make(chan bool, 1)
+	go func() {
+		if _, err := a.callTime(metronome.TimeRequest{Action: "pause", Tracks: []string{"update"}}); err != nil {
+			t.Errorf("pausing update answered %v", err)
+		}
+		answered <- finished.Load()
+	}()
+	select {
+	case <-answered:
+		t.Error("pausing update answered while its beat 1 still ran")
+		close(release)
+	case <-time.After(50 * time.Millisecond):
+		close(release)
+		if !<-answered {
+			t.Error("pausing update answered before its beat 1 had finished")
+		}
+	}
+	<-advanced
 }
 
 func TestTimeStepsOnceAndAnswersTheBeats(t *testing.T) {

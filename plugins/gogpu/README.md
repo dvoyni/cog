@@ -36,8 +36,10 @@ other device call or command answering an error naming it, and
   `gfx.BackendSocket`, `platform.WindowsSocket` and
   `input.KeyboardMouseSocket`, and pins the gfx tasks its OS needs on the
   main thread.
-- **`gogpu.Config`:** `Backend`, overriding gogpu's choice on each OS, and
-  `MainWindow`, the window platform opens at start.
+- **`gogpu.Config`:** `Backend`, overriding gogpu's choice on each OS,
+  `MainWindow`, the window platform opens at start, and
+  `HardwareAdapterOnly`, which fails the adapter's request on a machine with
+  no GPU instead of falling back to wgpu's software adapter.
 - **`plugins/gogpu/shader`:** `Preprocess` over an `fs.FS`, with `#include`,
   `#define`, `#const` and `#if`. gfx reaches it through
   `Device.PreprocessShader`; a tool with no GPU imports it directly.
@@ -80,6 +82,7 @@ no `ProcessInput` reads no input, and gogpu keeps none for it.
 ## Runs on
 
 macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan over X11 and
-Wayland, and wgpu's software adapter anywhere. Wayland supports one window,
+Wayland, and wgpu's software adapter anywhere, which a machine with no GPU
+falls back to. Wayland supports one window,
 and committed IME text works on Windows only. Metal never detects a lost
 device, so a device on Metal is never replaced.

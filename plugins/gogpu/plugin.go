@@ -63,6 +63,11 @@ type Config struct {
 	// MainWindow is the window opened at start, through platform's
 	// WindowManager like any other. The zero entry opens none.
 	MainWindow platform.WindowEntry
+	// HardwareAdapterOnly fails the adapter's request where Backend finds no
+	// hardware adapter, as on a machine with no GPU. Unset, the request
+	// answers wgpu's software adapter there, which draws on the CPU, many
+	// times slower; its AdapterInfo's DeviceType is gfx.DeviceTypeCPU.
+	HardwareAdapterOnly bool
 }
 
 // NewPlugin returns the gogpu plugin.
@@ -88,7 +93,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	gogpuConfig := kernel.PluginConfigOrDefault[Config](config)
-	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p, backend: gogpuConfig.Backend})
+	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p, config: *gogpuConfig})
 	configurator.BindSocket[platform.WindowsSocket](windowSystem{plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](inputSource{plugin: p})
 	tasks, _ := configurator.Resource[gfx.Tasks]()

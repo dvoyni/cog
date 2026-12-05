@@ -1,7 +1,6 @@
 package metronome_test
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -36,21 +35,39 @@ func awaitBeats(t *testing.T, r *recorder, count int, within time.Duration) {
 	}
 }
 
+// TestWallClockIsTheDefault checks what wall time guarantees a fixed-step
+// track: no beat runs ahead of it, and the ticks follow each other, each
+// standing for a step. That every step publishes, none dropped, it does not
+// guarantee: a stall of the track's goroutine past the debt cap, as a loaded
+// machine gives, drops steps into the next beat's Lost.
 func TestWallClockIsTheDefault(t *testing.T) {
+	const step = 10 * time.Millisecond
 	r := &recorder{}
+	early := &recorder{}
 	plugin := metronome.NewPlugin()
 	time.Sleep(100 * time.Millisecond) // an epoch at NewPlugin would make every beat below due at once
 	started := time.Now()
 	spawnPlugin(t, plugin, metronomeConfig(nil, metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(100))), func(c *kernel.Configurator) {
+		c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
+			if time.Since(started) < event.TimeFromStart {
+				early.add(event.Beat)
+			}
+			return event, in
+		})
 		record(c, r, updateBeat)
 	})
 
 	awaitBeats(t, r, 10, 5*time.Second)
-	if elapsed := time.Since(started); elapsed < 100*time.Millisecond {
-		t.Fatalf("ten beats of 10ms published %v after Spawn, want at least 100ms", elapsed)
+	if beats := early.all(); len(beats) > 0 {
+		t.Fatalf("the beats %v published before their TimeFromStart had passed since Spawn", beats)
 	}
-	if got, want := r.all()[:10], fixedBeats(10*time.Millisecond, 1, 10); !slices.Equal(got, want) {
-		t.Fatalf("the jobs saw %v, want %v", got, want)
+	beats := r.all()[:10]
+	var sum time.Duration
+	for i, beat := range beats {
+		sum += beat.Delta + beat.Lost
+		if beat.Tick != uint64(i+1) || beat.Delta != step || beat.Lost%step != 0 || beat.TimeFromStart != sum || beat.Alpha != 0 || beat.InterpolatedTick != 0 {
+			t.Fatalf("the jobs saw %v, want ticks 1 to 10 each of a Delta of %v, its Lost whole steps, and TimeFromStart the sum of Delta + Lost", beats, step)
+		}
 	}
 }
 
