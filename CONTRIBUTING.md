@@ -53,7 +53,9 @@ go test ./...
 `go test -short ./...` skips the slow tests while you work. On Linux, without a
 display the window and pixel tests skip too: run them with `xvfb-run -a`. A
 change to concurrent code also runs under `go test -race`. With a `go.work`, run
-them with `GOWORK=off` too: that is what CI builds.
+them with `GOWORK=off` too: that is what CI builds. The nested `redist` module,
+which `./...` leaves out, runs its own from `redist/`, and its library packages
+once more with `-tags nolibraries`.
 
 ## Send it
 

@@ -4,9 +4,6 @@ package storefrontsteam
 
 import "syscall"
 
-// steamLibrary is the 64-bit Windows Steam library.
-const steamLibrary = "steam_api64.dll"
-
 // openLibrary loads the library at path.
 func openLibrary(path string) (uintptr, error) {
 	handle, err := syscall.LoadLibrary(path)

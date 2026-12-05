@@ -24,6 +24,13 @@ type Config struct {
 	// on the same start. It acts only in the NewBackend that opens Steam, so
 	// a later kernel does not wipe what an earlier one unlocked.
 	ResetStats bool
+	// LibraryDir is a folder holding Steam's library, looked in before any
+	// other place, to which NewBackend joins the library's file name for the
+	// system: steam_api64.dll on Windows, libsteam_api.so on Linux,
+	// libsteam_api.dylib on macOS. Empty means the shipped places alone:
+	// beside the executable, or in a .app's Contents/Frameworks, and then the
+	// copy embedded in the build.
+	LibraryDir string
 }
 
 // NewBackend opens Steam and answers a backend over it, which the game's
@@ -33,14 +40,19 @@ type Config struct {
 // its overlay can hook the device: wherever the game's plugin is listed,
 // every Init runs before any Start.
 //
-// It loads Steam's library, from beside the executable and then by name,
-// binds its functions, asks Steam whether it must start the game again, and
-// opens Steam, in that order:
+// It loads Steam's library, binds its functions, asks Steam whether it must
+// start the game again, and opens Steam, in that order. It loads the library
+// by its absolute path, never by name, from the first place that holds it:
+// config.LibraryDir, if set; beside the executable, symlinks resolved, or in
+// Contents/Frameworks when the executable is in a .app; and the copy embedded
+// in the build, written once to os.UserCacheDir()/cog/steam_api-1.65/. A build
+// tagged nolibraries embeds no copy. Then:
 //
 //   - When Steam starts the game again, it answers ErrRelaunching and opens
 //     nothing.
-//   - When the library does not load or lacks a function, or Steam does not
-//     open, it answers a backend that accepts everything and sends it
+//   - When the library is in no place, as a redist.ErrNotFound naming every
+//     folder looked in, or does not load or lacks a function, or Steam does
+//     not open, it answers a backend that accepts everything and sends it
 //     nowhere, as storefront's headless backend does, and no error: that
 //     backend's first Update answers ErrUnavailable, and later ones nil.
 //
@@ -65,7 +77,7 @@ func NewBackend(config Config) (storefront.BackendSocket, error) {
 	if config.AppID == 0 {
 		panic("storefrontsteam: NewBackend with a zero Config.AppID")
 	}
-	return openBackend(config, loadAPI, desktop.OpenURL)
+	return openBackend(config, func() (*api, error) { return loadAPI(config.LibraryDir) }, desktop.OpenURL)
 }
 
 // openBackend is NewBackend over the api loadSteamAPI answers, its backend

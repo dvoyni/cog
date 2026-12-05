@@ -3,6 +3,7 @@ module github.com/dvoyni/cog
 go 1.27
 
 require (
+	github.com/dvoyni/cog/redist v0.1.0
 	github.com/dvoyni/gogpu v0.54.1-0.20261205174856-e4b57a5e7e86
 	github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf
 	github.com/dvoyni/oggvorbis v1.0.6-0.20261205085806-32c9f6aaf5d1
@@ -30,3 +31,8 @@ require (
 	golang.org/x/sync v0.20.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
+
+// Until redist/v0.1.0 is tagged and pushed, cog builds against the redist
+// module in this repository. The release step that pushes that first tag
+// removes this replace; see AGENTS.md's Layout.
+replace github.com/dvoyni/cog/redist => ./redist
