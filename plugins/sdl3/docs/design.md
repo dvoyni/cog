@@ -289,6 +289,12 @@ The embedded copies live in a nested module; see
     and architecture, so a build carries only its own platform's files.
   - cog's `go.mod` requires it at a tagged version (`redist/vX.Y.Z`). go.sum
     then pins every file.
+  - **The first release:** until `redist/v0.1.0` is tagged and pushed, cog's
+    `go.mod` carries `replace github.com/dvoyni/cog/redist => ./redist` beside
+    `require github.com/dvoyni/cog/redist v0.1.0`, so the tree builds before
+    anything is published. The release step that pushes that first tag
+    removes the replace in the same change. After it, a change to the module
+    is released by a new tag and the require moved to it.
   - It is the one exception to `AGENTS.md`'s "the repository is one Go
     module", and `AGENTS.md`'s Layout says so.
   - Only games using these plugins download it, about 70 MB per cog version.

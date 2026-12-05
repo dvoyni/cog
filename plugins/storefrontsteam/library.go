@@ -2,30 +2,14 @@
 
 package storefrontsteam
 
-import (
-	"os"
-	"path/filepath"
-)
+import "github.com/dvoyni/cog/redist/steam"
 
-// openSteamLibrary opens steamLibrary from the executable's directory, where a
-// Steam depot puts it, and failing that by bare name, as the system searches.
-func openSteamLibrary() (uintptr, error) {
-	executable, err := os.Executable()
+// openSteamLibrary opens Steam's library by the absolute path steam.Find
+// answers, looking in libraryDir first, never by name.
+func openSteamLibrary(libraryDir string) (uintptr, error) {
+	path, err := steam.Find(libraryDir)
 	if err != nil {
-		return openLibrary(steamLibrary)
+		return 0, err
 	}
-	if resolved, err := filepath.EvalSymlinks(executable); err == nil {
-		executable = resolved
-	}
-	return openSteamLibraryFrom(filepath.Dir(executable))
-}
-
-// openSteamLibraryFrom opens steamLibrary from directory, and failing that by
-// bare name, as the system searches.
-func openSteamLibraryFrom(directory string) (uintptr, error) {
-	beside := filepath.Join(directory, steamLibrary)
-	if _, err := os.Stat(beside); err == nil {
-		return openLibrary(beside)
-	}
-	return openLibrary(steamLibrary)
+	return openLibrary(path)
 }

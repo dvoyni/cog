@@ -22,9 +22,10 @@ render. Its plugin is in [`plugin`](plugin).
 | Right trigger | P | shows Portal 2's store page, app 620: Spacewar has none |
 | Left trigger | O | opens Steam's page on its overlay, `https://partner.steamgames.com/doc/features/overlay` |
 
-Steam's library is looked for beside the executable, and `steam_appid.txt` in
-the folder the command runs in, so the steps build it into a folder of its own
-with both and run it from there. Building on Linux and macOS takes
+Steam's library is the copy the build embeds, written to the user's cache on
+the first run, and `steam_appid.txt` is looked for in the folder the command
+runs in, so the steps build it into a folder of its own with that file and run
+it from there. Building on Linux and macOS takes
 `CGO_ENABLED=0` and `-tags nofakecgo`: gogpu's goffi and purego each carry a
 cgo shim, and without the tag the link fails with a duplicate `_cgo_init`.
 
@@ -38,15 +39,14 @@ names: that is the window's text input, not more than the step says.
 
 ### Building
 
-1. Build the command into a folder of its own, copy Steam's library beside it,
-   and write `480` into `steam_appid.txt` there.
+1. Build the command into a folder of its own, and write `480` into
+   `steam_appid.txt` there.
 
    On Windows, in PowerShell:
 
    ```powershell
    New-Item -ItemType Directory -Force $HOME\steamcheck
    go build -o $HOME\steamcheck\steamcheck.exe ./plugins/storefrontsteam/cmd/steamcheck
-   Copy-Item plugins\storefrontsteam\redist\steam_api64.dll $HOME\steamcheck
    Set-Content $HOME\steamcheck\steam_appid.txt 480
    cd $HOME\steamcheck
    ```
@@ -56,7 +56,6 @@ names: that is the window's text input, not more than the step says.
    ```sh
    mkdir -p ~/steamcheck
    CGO_ENABLED=0 go build -tags nofakecgo -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
-   cp plugins/storefrontsteam/redist/libsteam_api.so ~/steamcheck
    echo 480 > ~/steamcheck/steam_appid.txt
    cd ~/steamcheck
    ```
@@ -66,13 +65,12 @@ names: that is the window's text input, not more than the step says.
    ```sh
    mkdir -p ~/steamcheck
    CGO_ENABLED=0 go build -tags nofakecgo -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
-   cp plugins/storefrontsteam/redist/libsteam_api.dylib ~/steamcheck
    echo 480 > ~/steamcheck/steam_appid.txt
    cd ~/steamcheck
    ```
 
-   Each command prints nothing, and the folder holds the program, the library
-   and `steam_appid.txt`. The steps after it run in that folder; on Windows the
+   Each command prints nothing, and the folder holds the program and
+   `steam_appid.txt`. The steps after it run in that folder; on Windows the
    program is `.\steamcheck.exe` where they say `./steamcheck`.
 
 ### Without Steam
