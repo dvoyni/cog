@@ -78,7 +78,9 @@
 // Element.Mask hides the text, Element.MaxLength and Element.AllowRunes limit what is typed, and
 // Tree.StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward drive a field from the
 // game. While a field is edited, ui shows platform's OnScreenKeyboard in its window, beside the
-// caret; a game that edits text without ui shows and hides it itself.
+// caret; a game that edits text without ui shows and hides it itself. The field is kept clear of
+// what the keyboard covers: its scroll areas scroll it above that, and where they cannot, its root
+// is moved up by what is left until editing ends, unless the root is Element.CoverScreen.
 //
 // The topmost element under the pointer takes it, a layout container too. A container that
 // covers the screen, as a HUD's does, takes every click on what lies beneath, the game's

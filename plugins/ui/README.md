@@ -68,8 +68,8 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   right to left too. A multi-line field wraps, grows with its lines up to a height and then scrolls,
   with a scrollbar if it has one. Focus a click gave it goes back once its editing ends, and typing
   neither navigates nor plays on the keyboard gamepad. While it is edited, platform's on-screen
-  keyboard is open. A field hides a password, is limited in its length and its characters, and is
-  driven by a game's own on-screen keyboard.
+  keyboard is open, and the field moves clear of what it covers. A field hides a password, is
+  limited in its length and its characters, and is driven by a game's own on-screen keyboard.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -163,8 +163,9 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   `platform.WindowManager`, for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `input.EditedTextFields`, for write, as an update ends, to
   hold the keyboard gamepad off in the windows where a text field is edited, but for what the
-  bindings have end the editing; `platform.OnScreenKeyboard`, for write, as an update ends, to
-  show the on-screen keyboard in a window as editing starts there and hide it as editing ends;
+  bindings have end the editing; `platform.OnScreenKeyboard`, for read, as it lays out, for what
+  the on-screen keyboard covers, and for write, as an update ends, to show it in a window as
+  editing starts there and hide it as editing ends;
   `canvas.FontLibrary`,
   for read, to measure text with; render's, for read through `render.Inventory`, for the size of a
   texture a camera draws

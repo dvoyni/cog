@@ -150,6 +150,8 @@ type typist struct {
 	trees   []placedTree
 	// positions are used again by each layout.
 	positions scrollPositions
+	// covered is what of the window something over the trees covers, as each layout has it.
+	covered m.Rect
 }
 
 // newTypist answers a typist of the screen declare declares, laid out.
@@ -196,6 +198,7 @@ func (typist *typist) layOut(requests ...focusRequest) {
 	tree.SetScrollPositions(&typist.positions)
 	typist.trees = []placedTree{placeTree(tree)}
 	placedTrees(typist.trees).SettleScrollPositions(&typist.positions)
+	typist.state.KeepEditedFieldClear(typist.trees, typist.window, typist.covered)
 	typist.state.SettleVisualStates(typist.trees, nil)
 	typist.settleFocus(requests, typist.trees...)
 	typist.state.SettleTextFields(typist.trees, measurer{})

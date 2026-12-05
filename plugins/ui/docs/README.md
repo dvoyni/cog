@@ -1193,6 +1193,12 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   windows its own fields are edited in. A game that edits text without ui shows and hides it
   itself, through `platform.ElevateOnScreenKeyboard` on a write handle of
   `platform.OnScreenKeyboard`, as it tells input's `EditedTextFields` itself.
+- **The field edited stays clear of the on-screen keyboard.** While the keyboard covers part of
+  the window, ui first scrolls the field's scroll areas so that it shows above what is covered, as
+  `ScrollIntoView` does. Where that is not enough, it moves the field's root up by what is left, and
+  the root lies where it is laid out again once editing ends. A root that is `CoverScreen` never
+  moves, and a field clear of the keyboard moves nothing. The keyboard tells what it covers once it
+  has opened, so this follows by an update.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
 characters and no line breaks but those Enter makes in a multi-line field. A text of the game's with

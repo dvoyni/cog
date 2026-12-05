@@ -175,6 +175,8 @@ Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
   `SetAlwaysShowFocus`, `SetFocusRepeatDelay` and `SetFocusRepeatInterval` say when its look shows and how what is held repeats, and
   `SetScrollStep`, `SetScrollGlide`, `SetScrollCoast` and `SetInstantScroll` how far a notch
   scrolls, and how long it glides and content that was dragged coasts.
+  `KeepEditedFieldClear` keeps the text field edited in a window clear of what covers part of it,
+  as an on-screen keyboard does, by its scroll areas and then by moving its root up.
   `SettleTextFields` finds how the text fields edited show it in trees just laid out, `Editing`
   answers which is, `AppendEditedWindows` in which windows one is and `Selection` what is selected in
   one, **`EditingAction`** is what a key does in one, `SetWordJumpToStart` how a word is gone

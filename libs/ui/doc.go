@@ -132,6 +132,7 @@
 //	tree.SetScrollPositions(&positions)
 //	tree.LayOut(screen, measurer)
 //	trees.SettleScrollPositions(&positions)
+//	state.KeepEditedFieldClear(trees, window, keyboardArea)
 //	state.SettleTextFields(trees, measurer)
 //	state.KeepScrollPositions(&positions)
 //
@@ -182,7 +183,9 @@
 // and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
 // what a key does in it, and the left button selecting in it. SettleTextFields finds where its caret
 // and its selection are in the trees laid out with the new text, and Tree.CaretRect answers where the
-// caret is. One that is Multiline wraps its text,
+// caret is. KeepEditedFieldClear has the scroll areas around one that is edited scroll it above
+// what covers part of its window, as an on-screen keyboard does, and where that is not enough
+// moves its root up, unless the root is CoverScreen. One that is Multiline wraps its text,
 // has its lines broken and is a scroll area. Mask hides the text, and MaxLength and AllowRunes limit
 // what is typed. What Tree.StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward ask
 // of a field is done by the next ApplyInput.

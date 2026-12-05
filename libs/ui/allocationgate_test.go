@@ -211,7 +211,8 @@ func TestEditingAFieldAllocatesNothing(t *testing.T) {
 	}
 }
 
-// testEditingAllocatesNothing edits the gate's field with id, at y, which the game drives too.
+// testEditingAllocatesNothing edits the gate's field with id, at y, which the game drives too,
+// with what lies below 10 above the field's bottom covered.
 func testEditingAllocatesNothing(t *testing.T, id gameID, y float32) {
 	player := newPlayer(t)
 	tree := newTree()
@@ -219,8 +220,10 @@ func testEditingAllocatesNothing(t *testing.T, id gameID, y float32) {
 	trees := []placedTree{placeTree(tree)}
 	player.press(ui.ButtonLeft, 5, y)
 	player.update(trees...)
+	covered := m.Rect{Y: y + 5, Width: screen.Width, Height: screen.Height - y - 5}
 	shownCount := 0
 	selectedCount := 0
+	movedCount := 0
 	var cursorShapes []ui.WindowCursorShape[windowID]
 	var windows []windowID
 	update := func() {
@@ -249,6 +252,10 @@ func testEditingAllocatesNothing(t *testing.T, id gameID, y float32) {
 		tree.SetSelection(gateFieldID+2, 0, 0)
 		tree.DeleteBackward(gateFieldID + 2)
 		tree.LayOut(screen, measurer{})
+		player.state.KeepEditedFieldClear(trees, player.window, covered)
+		if rect, _ := tree.Rect(id); rect.Y == y-15 {
+			movedCount++
+		}
 		cursorShapes = player.state.SettleVisualStates(trees, cursorShapes[:0])
 		player.state.SettleTextFields(trees, measurer{})
 		tree.Draw(measurer{}, func(element ui.DrawnElement[measurer, material]) (drawer, bool) {
@@ -262,11 +269,15 @@ func testEditingAllocatesNothing(t *testing.T, id gameID, y float32) {
 	update()
 	shownCount = 0
 	selectedCount = 0
+	movedCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredRunCount, update)
 
 	if shownCount != gateMeasuredRunCount+1 {
 		t.Errorf("a field was drawn as edited %d times, want each of %d", shownCount, gateMeasuredRunCount+1)
+	}
+	if movedCount != gateMeasuredRunCount+1 {
+		t.Errorf("the field was moved clear of what is covered %d times, want each of %d", movedCount, gateMeasuredRunCount+1)
 	}
 	if selectedCount != gateMeasuredRunCount+1 {
 		t.Errorf("text was selected %d times, want each of %d", selectedCount, gateMeasuredRunCount+1)

@@ -192,7 +192,8 @@ func (trees PlacedTrees[I, W, M, D, T]) isScrollAreaDisabled(id I) bool {
 func (trees PlacedTrees[I, W, M, D, T]) scrollIntoView(id I) {
 	for index := range trees {
 		if found := trees[index].Tree.elementsByID[id]; found != nil {
-			found.scrollIntoView()
+			// No edge lies below the whole screen.
+			found.scrollIntoView(float32(math.Inf(1)))
 			return
 		}
 	}
