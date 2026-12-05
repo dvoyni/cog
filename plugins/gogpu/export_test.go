@@ -73,6 +73,13 @@ func ReportFocus(p *Plugin, window platform.Window, focused bool) {
 	inputSource{plugin: p}.reportFocus(window, focused)
 }
 
+// MakeOnScreenKeyboard answers p's on-screen keyboard, as Init binds it, for
+// a test to call from a goroutine of its own, as platform calls it from any
+// job.
+func MakeOnScreenKeyboard(p *Plugin) platform.OnScreenKeyboardSocket {
+	return onScreenKeyboard{plugin: p}
+}
+
 // MarkDeviceLoss answers err as the device's acquire, present and submit
 // answer it.
 func MarkDeviceLoss(err error) error { return markDeviceLoss(err) }

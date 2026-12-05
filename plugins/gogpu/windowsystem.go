@@ -65,7 +65,9 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 	if !entry.Hidden {
 		opened.Show()
 	}
+	w.plugin.windowsMutex.Lock()
 	w.plugin.windows[window] = opened
+	w.plugin.windowsMutex.Unlock()
 	w.readMonitor(window, opened)
 	w.reportSizes(platform.WindowChangeOpened, window, opened)
 	return nil
@@ -168,7 +170,9 @@ func (w windowSystem) Close(window platform.Window) error {
 	if !ok {
 		return nil
 	}
+	w.plugin.windowsMutex.Lock()
 	delete(w.plugin.windows, window)
+	w.plugin.windowsMutex.Unlock()
 	delete(w.plugin.monitors, window)
 	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.WindowChange) bool { return change.Window == window })
 	closed.Destroy()
@@ -236,7 +240,9 @@ func (w windowSystem) readMonitor(window platform.Window, opened *host.Window) {
 func (w windowSystem) reportClosed(closed host.WindowID) {
 	for window, opened := range w.plugin.windows {
 		if opened.ID() == closed {
+			w.plugin.windowsMutex.Lock()
 			delete(w.plugin.windows, window)
+			w.plugin.windowsMutex.Unlock()
 			delete(w.plugin.monitors, window)
 			w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeClosed, Window: window})
 			return
