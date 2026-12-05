@@ -33,7 +33,7 @@ jobs:
       - run: go test -count=1 ./... 2>&1 | tee go-test.log
       # The nested redist module, which the root's ./... leaves out, with and
       # without its embedded libraries.
-      - run: go vet ./... && go test -count=1 ./... && go test -count=1 -tags nolibraries ./steam
+      - run: go vet ./... && go test -count=1 ./... && go test -count=1 -tags nolibraries ./steam ./wgpunative
         working-directory: redist
       # A failing package's whole output is kept, so a flake can be read
       # without running it again.
@@ -54,7 +54,7 @@ jobs:
           go-version-file: go.mod
       # The window and pixel tests skip without a display.
       - run: xvfb-run -a go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
-      - run: go vet ./... && go test -race -count=1 ./... && go test -race -count=1 -tags nolibraries ./steam
+      - run: go vet ./... && go test -race -count=1 ./... && go test -race -count=1 -tags nolibraries ./steam ./wgpunative
         working-directory: redist
       - if: failure()
         uses: actions/upload-artifact@v7
