@@ -45,7 +45,7 @@ read mounts ────────────┘  ReadMountSocket     (an emb
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
 | `filesystemsandroid` | Android's, a package beside the plugins: the APK's assets, `NewAssetFS`, and the app's private files directory for `NewDiskWriteFS`, `InternalDataPath`. |
-| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
+| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
 
 platform holds no platform code. The window implementation is another plugin
 (gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611)), and the
@@ -215,7 +215,7 @@ manager.Close(window)
   publishes it too. Its `Window` names nothing from then on.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
-  `Size`, `FramebufferSize`, `Scale`, `Native`, `MonitorMetrics`,
+  `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `MonitorMetrics`,
   `EffectiveCursorMode`, `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
   `FirstOpenWindow`, the first opened of those open, the zero `Window` when
   none is, allocating nothing however many are open.
@@ -249,8 +249,8 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 4. asks the `WindowsSocket` for the monitor of every window open, and keeps
    in the window state each one first known or changed;
 5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent`, `ResizeEvent`, `ApplicationSuspendedEvent` and
-   `ApplicationResumedEvent`, in the order the changes happened, then a
+   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `ApplicationSuspendedEvent`
+   and `ApplicationResumedEvent`, in the order the changes happened, then a
    `MonitorMetricsEvent` for each monitor kept, in the order the windows
    opened.
 
@@ -295,6 +295,22 @@ another monitor or the monitor's size or scale changes.
 
   Its `Scale` is the monitor's own, except on X11, where it is the
   process-wide scale every window has.
+
+## The safe area
+
+`SafeArea(window)` answers the part of a window the system leaves uncovered,
+a `Rect` in window space: the window less its display cutout and its visible
+system bars. A game keeps its controls inside it, so none sits under a notch
+or the navigation bar, while backgrounds still cover the whole window.
+
+- **Until the window implementation reports one, it is the whole window**,
+  following its size, as on desktop.
+- **`SafeAreaEvent`** is published when the window implementation reports a
+  safe area other than the one the window had, such as on a turn or when the
+  system bars show, in order with the run's other changes. A window whose safe
+  area was never reported publishes none: its whole window changes with
+  `ResizeEvent`.
+- **Gesture zones and a hidden status bar don't count**: they cover nothing.
 
 ## The cursor
 
@@ -594,8 +610,12 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
   it finds, or what it keeps, at each call, and needs to tell no change
   itself.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, the focus changes among them, and the application's
-  suspends and resumes, as `WindowChange`s.
+  changes they make, the focus changes and safe areas among them, and the
+  application's suspends and resumes, as `WindowChange`s. An implementation
+  that knows no safe area, as on desktop, reports none, and the window's
+  whole area is its safe area; one that does reports it with a
+  `WindowChangeSafeArea` whenever the system tells it, and platform publishes
+  only what changed.
 
 A `WindowChange` is pointer-free and, but for the application's suspend and
 resume, which name none, names a window the window implementation was asked

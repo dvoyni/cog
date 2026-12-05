@@ -98,10 +98,10 @@ From [Several windows, and which window an event belongs to](https://github.com/
   The pump applies only what changed, so repeated writes in one frame cost
   one OS call. Titles live in the resource.
 - **The window state**, per window: open or not yet, window size, framebuffer
-  size, scale, focus, effective cursor mode, the cursor position last applied
-  with a count of those applied, and the native handle gfx creates its
-  `Surface` from. `AppendWindows` answers every window it knows, and
-  `FirstOpenWindow` the first opened of those open, allocating nothing
+  size, scale, focus, safe area, effective cursor mode, the cursor position
+  last applied with a count of those applied, and the native handle gfx
+  creates its `Surface` from. `AppendWindows` answers every window it knows,
+  and `FirstOpenWindow` the first opened of those open, allocating nothing
   however many are open, for a plugin drawing into one window unless told
   another, as canvas's camera naming no target does.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
@@ -156,6 +156,7 @@ which are no window's.
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
+| `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 
 ## Coordinates
@@ -165,6 +166,33 @@ which are no window's.
 - **Framebuffer space** is window space times the window's scale; the window
   state holds both sizes and the scale. Picking against a render target
   converts at that one point.
+
+## Safe area
+
+From [Safe area](https://github.com/dvoyni/cog/issues/1197#issuecomment-7439738507),
+on the [Android map](https://github.com/dvoyni/cog/issues/1158): apps
+targeting SDK 35 draw under the display cutout and the system bars, and
+Android 15 gives no way out, so a game must be told what they cover.
+
+- **The safe area** is the part of a window the system leaves uncovered: the
+  window less its display cutout and its visible system bars, a `Rect` in
+  window space. Gesture zones don't count, since they take only an edge swipe
+  and cover nothing; nor does a hidden status bar.
+- **The window state holds it**, `SafeArea(window)`. Until the window
+  implementation reports one, it is the whole window, following its size, so
+  desktop, which reports none, needs nothing.
+- **The implementation reports it** with a `WindowChangeSafeArea` among its
+  window changes, whenever the system tells it, and the pump folds it in
+  order with the rest. Once reported, it is what was reported: the
+  implementation reports it again when a turn or a resize moves it.
+- **`SafeAreaEvent{Window, Area}`** is published when a report differs from
+  the safe area the window had. It is no field of `ResizeEvent`, since it
+  changes without the size changing, as when the bars show; a window whose
+  safe area was never reported publishes none, its whole window changing
+  with `ResizeEvent`.
+- **The on-screen keyboard is no part of it**, so the whole layout does not
+  jump when typing starts.
+- **headless** reports the safe area a test gives with `SetSafeArea`.
 
 ## Monitor
 
@@ -428,7 +456,10 @@ the test's own plugin binds, an adapter, not a plugin. A window opens from the
 next pump at its requested size, at scale 1, with the zero native handle, from
 which gfx's gogpu backend makes a headless surface, on the monitor the options
 name, a zero size being 1920×1080 and a zero scale 1; closing it reports it
-gone. **`SetMonitorMetrics(window, metrics)`**, the test's call, moves an open
+gone. **`SetSafeArea(window, area)`**, the test's call, reports an open
+window's safe area from the next pump, so platform publishes `SafeAreaEvent`
+when it differs from the one the window had.
+**`SetMonitorMetrics(window, metrics)`**, the test's call, moves an open
 window to another monitor, which platform publishes from the next pump.
 **`Resize(window, size, framebufferSize, scale)`**, the test's call, reports
 the window resized from the next pump, so platform publishes `ResizeEvent`; a

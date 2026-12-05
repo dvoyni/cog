@@ -18,7 +18,7 @@ What the application wants its windows to be: which exist, and each one's title,
 _Avoid_: Window config, window descriptor
 
 **Window state**:
-What a window currently is: open or not yet, its sizes, scale, focus, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
+What a window currently is: open or not yet, its sizes, scale, focus, safe area, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
 _Avoid_: Window info, window status
 
 **Monitor metrics**:
@@ -42,6 +42,10 @@ _Avoid_: Screen space, DIP, logical pixels
 **Framebuffer space**:
 Coordinates in the pixels of a window's framebuffer: window space times the window's scale.
 _Avoid_: Physical pixels, device pixels
+
+**Safe area**:
+The part of a window the system leaves uncovered: the window less its display cutout and its visible system bars. On desktop, the whole window.
+_Avoid_: Insets, content rect, safe zone
 
 **Cursor request**:
 What the application wants a window's cursor to be: its shape, whether it is visible, its mode, and a pending cursor position; part of the window request.

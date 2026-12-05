@@ -17,11 +17,12 @@ type WindowsOptions struct {
 // Windows is a platform.WindowsSocket whose windows exist only as platform's
 // window state: a window opens at its requested size, at scale 1, with the
 // zero native handle and the focus, on the monitor of its WindowsOptions,
-// takes the size a test gives it with Resize, the monitor it gives it with
-// SetMonitorMetrics and the focus SetFocused gives it or takes away, keeps the
-// rest of its entry as it was last applied, and is gone once closed. platform
-// calls it on the main thread; a test may call Resize, SetMonitorMetrics,
-// SetFocused and IsHidden from any goroutine.
+// takes the size a test gives it with Resize, the safe area it gives it with
+// SetSafeArea, the monitor it gives it with SetMonitorMetrics and the focus
+// SetFocused gives it or takes away, keeps the rest of its entry as it was
+// last applied, and is gone once closed. platform calls it on the main
+// thread; a test may call Resize, SetSafeArea, SetMonitorMetrics, SetFocused
+// and IsHidden from any goroutine.
 type Windows struct {
 	mutex sync.Mutex
 	// monitor is the monitor every window opens on.
@@ -32,7 +33,8 @@ type Windows struct {
 	// focused is the window that has the focus, zero for none.
 	focused platform.Window
 	// changes are what the next Pump reports: a window opened for each Open, a
-	// resize for each Resize, and each change of the focus, since the last.
+	// resize for each Resize, a safe area for each SetSafeArea, and each change
+	// of the focus, since the last.
 	changes []platform.WindowChange
 }
 
@@ -118,8 +120,8 @@ func (w *Windows) Close(window platform.Window) error {
 	return nil
 }
 
-// Pump appends the windows opened and resized and the changes of the focus
-// since the last Pump to changes, and answers it.
+// Pump appends the windows opened and resized, their safe areas and the
+// changes of the focus since the last Pump to changes, and answers it.
 func (w *Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
@@ -144,6 +146,18 @@ func (w *Windows) Resize(window platform.Window, size, framebufferSize platform.
 		FramebufferSize: framebufferSize,
 		Scale:           scale,
 	})
+}
+
+// SetSafeArea reports window's safe area from the next Pump, in window space,
+// as a window system does when the cutout or the system bars cover part of
+// it. A window that is not open, or closed before the Pump, takes none.
+func (w *Windows) SetSafeArea(window platform.Window, area platform.Rect) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	if _, open := w.opened[window]; !open {
+		return
+	}
+	w.changes = append(w.changes, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: area})
 }
 
 // SetMonitorMetrics puts window on a monitor that measures metrics, as

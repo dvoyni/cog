@@ -26,6 +26,8 @@ const (
 	// WindowChangeApplicationResumed reports that the application came back
 	// from the background. It names no window.
 	WindowChangeApplicationResumed
+	// WindowChangeSafeArea reports a window's safe area: SafeArea.
+	WindowChangeSafeArea
 )
 
 // WindowChange is one raw change the WindowsSocket reports from its Pump,
@@ -45,4 +47,7 @@ type WindowChange struct {
 	Native          NativeHandle
 	// Focused is a WindowChangeFocus's: false when the focus is lost.
 	Focused bool
+	// SafeArea is a WindowChangeSafeArea's, in window space: the part of the
+	// window the system leaves uncovered.
+	SafeArea Rect
 }
