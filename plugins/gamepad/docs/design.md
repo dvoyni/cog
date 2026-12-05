@@ -11,7 +11,7 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
 
 ## The device code
 
-- **Taken from v1's `_legacy/libs/gamepad`:** Ebitengine's `gamepad` and
+- **Taken from v1's [`_legacy/libs/gamepad`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/libs/gamepad):** Ebitengine's `gamepad` and
   `gamepaddb` packages (Apache-2.0), vendored under the module's `internal/`,
   with the SDL mapping database. Pure Go and cgo-free: XInput, DirectInput and
   Sony HID on Windows, evdev on Linux, GameController and IOKit on macOS, the

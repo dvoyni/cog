@@ -477,7 +477,7 @@ on the contract of
 [mcp's socket](https://github.com/dvoyni/cog/issues/1083) and
 [mcp on the kernel](https://github.com/dvoyni/cog/issues/1084). v1's two tools
 carry over, `input_send` to act and `input_state` to look, as v1's
-`_legacy/bundles/input/docs/specs/mcp.md` gives them but for what follows.
+[`_legacy/bundles/input/docs/specs/mcp.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/input/docs/specs/mcp.md) gives them but for what follows.
 
 - **input binds each** of `plugins/mcp/capability` with
   `BindSocketIfDeclared`, so a game that does not list mcp runs without them,

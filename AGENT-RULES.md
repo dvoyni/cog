@@ -31,4 +31,4 @@
 
 ## Design
 
-- Before a design accepts that something cannot work, it looks at how v1 in `_legacy` achieved the same thing: v1 drew the frame being captured offscreen and then onto the window, so its screenshots worked on DX12, where copying the back buffer does not.
+- Before a design accepts that something cannot work, it looks at how v1 achieved the same thing, under `_legacy/` at the `v1-final` tag (`git show v1-final:_legacy/<path>`, or `git worktree add ../cog_v1 v1-final` for the whole tree): v1 drew the frame being captured offscreen and then onto the window, so its screenshots worked on DX12, where copying the back buffer does not.

@@ -16,7 +16,7 @@ marked as such.
 
 | System | What was read |
 |---|---|
-| v1 | `_legacy/bundles/ui` in the working tree at `28a06b9` |
+| v1 | [`_legacy/bundles/ui`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/bundles/ui) in the working tree at `28a06b9` |
 | Clay | `clay.h` and README at [`e6cc369`](https://github.com/nicbarker/clay/tree/e6cc36941ab2af5d81107617039d6f527a1c660b) (2026-05-20) |
 | Unity uGUI | Unity's mirror of `com.unity.ugui` at [`dd45d2c`](https://github.com/Unity-Technologies/uGUI/tree/dd45d2cee4422de98a375b937cef0728a79f28e8) (version 7.0.0, "Unity 7000.0.0a23", an alpha), and the released [2.0 manual](https://docs.unity3d.com/Packages/com.unity.ugui@2.0/manual/UIAutoLayout.html) |
 | CSS | W3C editor's drafts of Flexbox 1, Sizing 3 and 4 and Position 3 at [`7027ab6`](https://github.com/w3c/csswg-drafts/tree/7027ab6fdf3c98d9c44666820041cb075b0e28dd) (2026-11-27). No browser engine. |
@@ -27,7 +27,7 @@ marked as such.
 
 **How the verdicts were reached.** By reading, except v1: its cells marked
 "(run)" come from a temporary test injected with `go test -overlay`, built with a
-copy of `_legacy/go.mod` less its `gogpu` replace, which names a directory that
+copy of [`_legacy/go.mod`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/go.mod) less its `gogpu` replace, which names a directory that
 is not there; nothing was added to the repository. No other engine was run. `L` is a line in the file
 named. The tables across systems summarise the sections below them, where the
 citations are.

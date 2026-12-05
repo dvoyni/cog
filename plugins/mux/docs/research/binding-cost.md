@@ -29,7 +29,7 @@ step with the model costs 2 to 5 ns.
   `TestZeroAllocations` (`testing.AllocsPerRun`); both agree.
 - Timing loops use the classic `for range b.N` form, not `b.Loop`, which wraps
   loop-carried values in `runtime.KeepAlive` and flattens register-use differences
-  (found by the ecs map, `_legacy/docs/research/ecs-go-mechanics.md`).
+  (found by the ecs map, [`_legacy/docs/research/ecs-go-mechanics.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/docs/research/ecs-go-mechanics.md)).
 - `TestResolveAgreesWithDirect` checks the unsafe path reads what direct code reads,
   including after the slice is reallocated by `append`, and from a map.
 
