@@ -171,7 +171,8 @@ func declareGateMaskedField(tree tree) element {
 
 // The game drives the field and so does the player, who moves the caret and selects, by the keyboard
 // and by the mouse, and a key that moves the caret is mapped to the keyboard gamepad's cancel and bound
-// straight to it, and presses neither.
+// straight to it, and presses neither. The on-screen keyboard covers the field's last 5 units, so its
+// root is moved up.
 func TestAFieldBeingEditedAllocatesNothingOnceWarm(t *testing.T) {
 	for name, id := range map[string]gameID{"with looks of its own": gateFieldID, "plain": gateFieldID + 1, "masked": gateMaskedFieldID, "multi-line": gateMultilineFieldID} {
 		t.Run(name, func(t *testing.T) { expectEditingAllocatesNothing(t, id) })
@@ -185,10 +186,15 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	h.RecordNothing()
 	editedCount := 0
 	pressedCount := 0
+	movedCount := 0
+	// movedY is where the field lies once moved clear of the on-screen keyboard.
+	var movedY float32
+	keyboardPlugin, keyboard := makeKeyboardPlugin()
 	bind := func(keys ui.WriteFocusKeys) {
 		keys.SetKeys(ui.NavigationDismiss, input.KeyHome, input.KeyGamepadCancel)
 	}
 	h.Spawn(nil, nil, nil,
+		keyboardPlugin,
 		makeFocusKeysPlugin(&bind),
 		testPlugin{name: "mapping", init: func(configurator *kernel.Configurator) {
 			joinReacting(configurator, configurator.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad], state kernel.Read[*input.State]) kernel.NoResult {
@@ -222,6 +228,9 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 			if from, to, _ := interactions.Selection(id); edited == id && from != to {
 				editedCount++
 			}
+			if rect, _ := interactions.Rect(id); rect.Y == movedY {
+				movedCount++
+			}
 		}),
 	)
 	window := h.OpenWindow(windowSize)
@@ -229,6 +238,8 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	h.Click(id)
 	lineKey := input.KeyUp
 	rect, _ := h.Rect(id)
+	movedY = rect.Y - 5
+	keyboard.SetCoveredArea(window, platform.Rect{Y: rect.Max().Y - 5, Width: 320, Height: 240})
 	inside := platform.Point{X: rect.X + 20, Y: rect.Y + 5}
 	past := platform.Point{X: rect.Max().X + 40, Y: inside.Y}
 	tap := func(keys ...input.Key) {
@@ -268,11 +279,15 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 		update()
 	}
 	editedCount = 0
+	movedCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
 	if editedCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates found the field edited, with text selected, want each of %d", editedCount, gateMeasuredStepCount+1)
+	}
+	if movedCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates found the field moved clear of the on-screen keyboard, want each of %d", movedCount, gateMeasuredStepCount+1)
 	}
 	// The field is clicked in the first.
 	if pressedCount > 1 {

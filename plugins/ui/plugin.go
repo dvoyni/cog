@@ -156,7 +156,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	collectTask := configurator.RegisterTask1(collectInput)
 	applyInputTask := configurator.RegisterTask6(applyInput[ID])
 	openTask := configurator.RegisterTask2(openDeclaring[ID])
-	layOutTask := configurator.RegisterTask6(layOut[ID])
+	layOutTask := configurator.RegisterTask7(layOut[ID])
 	exchangeTask := configurator.RegisterTask2(exchange[ID])
 	showCursorsTask := configurator.RegisterTask3(showCursors[ID])
 	tellEditedTextFieldsTask := configurator.RegisterTask6(tellEditedTextFields[ID])

@@ -148,10 +148,11 @@ func openDeclaring[ID comparable](k *kernel.Kernel, _ kernel.NoArg, declaringHan
 	return kernel.NoResult{}
 }
 
-// layOut closes the trees to the update's declaring and lays them out. It only reads
-// Interactions, so a frame is drawn, and the game reads, while it runs.
-func layOut[ID comparable](k *kernel.Kernel, update metronome.Beat, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Read[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
-	declaringHandle.Get().layOut(update, &interactionsHandle.Get().(*interactions[ID]).state, managerHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get(), assets: assets})
+// layOut closes the trees to the update's declaring and lays them out, each edited field clear of
+// what the on-screen keyboard covers. It only reads Interactions, so a frame is drawn, and the game
+// reads, while it runs.
+func layOut[ID comparable](k *kernel.Kernel, update metronome.Beat, declaringHandle kernel.Write[*declaringState[ID]], interactionsHandle kernel.Read[Interactions[ID]], managerHandle kernel.Read[*platform.WindowManager], keyboardHandle kernel.Read[platform.OnScreenKeyboard], inventory render.Inventory, fontsHandle kernel.Read[canvas.FontLibrary], assets canvas.Assets) kernel.NoResult {
+	declaringHandle.Get().layOut(update, &interactionsHandle.Get().(*interactions[ID]).state, managerHandle.Get(), keyboardHandle.Get(), inventory, Measurer{fonts: fontsHandle.Get(), assets: assets})
 	return kernel.NoResult{}
 }
 
