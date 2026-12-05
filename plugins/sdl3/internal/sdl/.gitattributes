@@ -1,0 +1,4 @@
+# The tests compare the headers with the release's bytes and the table with
+# what clang compiles them to, so a Windows checkout keeps their line ends.
+headers/** text eol=lf
+testdata/* text eol=lf

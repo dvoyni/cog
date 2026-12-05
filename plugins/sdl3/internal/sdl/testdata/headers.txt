@@ -1,0 +1,21 @@
+# What headers/SDL3 compiles to, for every struct and integer constant the
+# binding mirrors: "struct name size alignment", "member struct name offset"
+# and "const name value". Every target the binding builds for compiles them
+# alike. Written by
+# go test -run TestTheTableIsWhatTheHeadersCompileTo -update, with clang.
+struct SDL_Event 128 8
+member SDL_Event type 0
+struct SDL_WindowEvent 32 8
+member SDL_WindowEvent type 0
+member SDL_WindowEvent reserved 4
+member SDL_WindowEvent timestamp 8
+member SDL_WindowEvent windowID 16
+member SDL_WindowEvent data1 20
+member SDL_WindowEvent data2 24
+const SDL_INIT_VIDEO 32
+const SDL_WINDOW_FULLSCREEN 1
+const SDL_WINDOW_HIDDEN 8
+const SDL_WINDOW_RESIZABLE 32
+const SDL_WINDOW_HIGH_PIXEL_DENSITY 8192
+const SDL_EVENT_WINDOW_CLOSE_REQUESTED 528
+const SDL_VERSION 3004022
