@@ -69,11 +69,12 @@ func TestACameraViewOfACameraNamingBothAWindowAndATextureIsRefused(t *testing.T)
 }
 
 func TestAnEntryShowsWhereItsCamerasViewSaysItDoes(t *testing.T) {
-	// A camera into the window's right half, turned a quarter and zoomed
-	// twice about (100, 50), cleared to green, and a white fill 20×10 units
-	// about that point. Each edge is probed a unit, two points, either side,
-	// where the view puts those points of the world.
-	camera := canvas.Camera{Position: m.Vec2{X: 100, Y: 50}, Zoom: 2, Rotation: math.Pi / 2, Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Clear: true, ClearColor: green}
+	// A camera into the middle half of the window's right half, turned a
+	// quarter and zoomed twice about (100, 50), cleared to green, and a
+	// white fill 20×10 units about that point. Each edge is probed a unit,
+	// two points, either side, where the view puts those points of the
+	// world.
+	camera := canvas.Camera{Position: m.Vec2{X: 100, Y: 50}, Zoom: 2, Rotation: math.Pi / 2, Viewport: m.Rect{X: 0.5, Y: 0.25, Width: 0.5, Height: 0.5}, Clear: true, ClearColor: green}
 
 	picture := captureDrawing(t, func(list canvas.CommandList) {
 		list.SetCamera(camera)

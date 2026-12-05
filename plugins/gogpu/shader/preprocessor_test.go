@@ -11,8 +11,9 @@ import (
 	"github.com/dvoyni/cog/plugins/gogpu/shader"
 )
 
-// Ported from v1's preprocessor, _legacy/slots/gfx/internal/shader, with the
-// source map left out: Preprocess answers text alone.
+// Ported from v1's preprocessor,
+// https://github.com/dvoyni/cog/tree/v1-final/_legacy/slots/gfx/internal/shader,
+// with the source map left out: Preprocess answers text alone.
 
 // ----- comments, sigils and errors -----
 

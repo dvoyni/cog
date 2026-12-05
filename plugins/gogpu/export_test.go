@@ -1,11 +1,29 @@
 package gogpu
 
 import (
+	"fmt"
+	"testing"
+
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/dvoyni/gogpu"
+	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gpucontext"
 )
+
+// HideHardwareAdapters has every start of the HostLoop that does not force
+// the fallback adapter fail as gogpu's does on a machine with no GPU, with
+// wgpu's ErrNoHardwareAdapter, until t ends.
+func HideHardwareAdapters(t testing.TB) {
+	start := startHostLoop
+	startHostLoop = func(app *host.App) (*host.HostLoop, error) {
+		if !app.Config().ForceFallbackAdapter {
+			return nil, fmt.Errorf("%w: request adapter: %w", host.ErrNoGPU, wgpu.ErrNoHardwareAdapter)
+		}
+		return start(app)
+	}
+	t.Cleanup(func() { startHostLoop = start })
+}
 
 // RequestClose runs the close callback of window's gogpu window, as the
 // operating system does at the user's close, and answers what it answers:
@@ -90,6 +108,10 @@ func MakeOnScreenKeyboard(p *Plugin) platform.OnScreenKeyboardSocket {
 // MarkDeviceLoss answers err as the device's acquire, present and submit
 // answer it.
 func MarkDeviceLoss(err error) error { return markDeviceLoss(err) }
+
+// MapAcquireError answers err as the device's acquire maps the HostLoop's
+// BeginFrame's.
+func MapAcquireError(err error) (gfx.AcquireStatus, error) { return mapAcquireError(err) }
 
 // MapPresentError answers err as the device's present maps the HostLoop's
 // EndFrame's.

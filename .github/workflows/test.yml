@@ -12,6 +12,12 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
+# bash's pipefail, which GitHub sets, fails a step whose go test fails
+# although tee does not.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -22,7 +28,17 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test ./...
+      # -count=1 runs every test each time: setup-go's cache keeps the test
+      # results too, and a result taken from it never shows a flake.
+      - run: go test -count=1 ./... 2>&1 | tee go-test.log
+      # A failing package's whole output is kept, so a flake can be read
+      # without running it again.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-test-windows
+          path: go-test.log
+          if-no-files-found: ignore
 
   linux-race:
     runs-on: ubuntu-latest
@@ -33,4 +49,10 @@ jobs:
         with:
           go-version-file: go.mod
       # The window and pixel tests skip without a display.
-      - run: xvfb-run -a go test -race -timeout 30m ./...
+      - run: xvfb-run -a go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-test-linux-race
+          path: go-test.log
+          if-no-files-found: ignore

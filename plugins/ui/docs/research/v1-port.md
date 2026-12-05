@@ -3,7 +3,7 @@
 Research for [cog#977](https://github.com/dvoyni/cog/issues/977), on the map
 [cog#975](https://github.com/dvoyni/cog/issues/975). Gathered 2026-11-28.
 
-The question: what does v1's UI (`_legacy/bundles/ui`) take from v1's kernel,
+The question: what does v1's UI ([`_legacy/bundles/ui`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/bundles/ui)) take from v1's kernel,
 canvas, app, input, assets and MCP provider, and what does v2 offer in place of
 each? Where does v2 offer nothing? Which promises of v1's guide rest on v1's
 kernel or canvas and must be restated?
@@ -22,10 +22,10 @@ feed: [#978](https://github.com/dvoyni/cog/issues/978) declaring,
 [#989](https://github.com/dvoyni/cog/issues/989) layout inspection and
 [#990](https://github.com/dvoyni/cog/issues/990) testing.
 
-**Sources.** v1's code and docs under `_legacy/`, and v2's code and docs in the
+**Sources.** v1's code and docs under [`_legacy/`](https://github.com/dvoyni/cog/tree/v1-final/_legacy) at tag `v1-final`, and v2's code and docs in the
 working tree at `28a06b9`. A path under `_legacy/` is v1, and every other path
 is v2, from the repository root. `L` is a line in the file named. `ui/` stands
-for `_legacy/bundles/ui/`.
+for [`_legacy/bundles/ui/`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/bundles/ui).
 
 **Run or read.** Throwaway programs outside the repository ran canvas's `font`
 package and canvas under `canvastest`. A finding they produced says *(ran)*.
@@ -178,7 +178,7 @@ ui has no `Config` and publishes no event. The exported subscription type
 ### 2.1 What ui takes
 
 - **`app.UpdateEvent`** (`Dt`, `Last`, `Tick`;
-  `_legacy/slots/app/internal/events.go` L10). All of ui's work hangs off it,
+  [`_legacy/slots/app/internal/events.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/app/internal/events.go#L10) L10). All of ui's work hangs off it,
   on every tick, catch-up ticks included (`ui/docs/README.md` L80-83). In that
   one handler ui measures, arranges, snaps, resolves clips and order, hit-tests
   the pointer, draws, publishes interactions and clears the frame
@@ -234,7 +234,7 @@ ui has no `Config` and publishes no event. The exported subscription type
 - `State.Pointer()`, one position, the latest, in window units.
 - `State.JustPressed` and `JustReleased` for five mouse keys, edges promoted
   once per tick, so every handler after `input.AdvanceOnUpdate` sees the same
-  ones (`_legacy/bundles/input/internal/state.go` L146).
+  ones ([`_legacy/bundles/input/internal/state.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/input/internal/state.go#L146) L146).
 - Nothing else. Both edges are placed at the current pointer position, and a
   tick's downs are processed before its ups.
 
@@ -292,7 +292,7 @@ Facts a design meets:
   (`ui/internal/plugin.go` L144-153); the pointer's conversion from window
   units (L168-176); the pixel scale for snapping (L161-166). The logical size
   is the game's policy, resolved by gfx: fixed width, fixed height, fit or
-  cover (`_legacy/slots/gfx/internal/commandsimpl.go` L107).
+  cover ([`_legacy/slots/gfx/internal/commandsimpl.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/gfx/internal/commandsimpl.go#L107) L107).
 - `gfx.FilterMode` in sprite params; `gfx.ShaderParameterColor` to pass tint;
   `gfx.SnapshotView` in the snapshot.
 
@@ -349,7 +349,7 @@ and `ShapeDraw`, `canvas.TintSlot`, `DefaultTint` and the default font path
 
 - **`Size().X` is the wrap width** when wrapping, not the widest line
   (`font/shaper.go` L517-522) *(ran)*. v1 answered the widest line
-  (`_legacy/bundles/canvas/internal/lookup.go` L327).
+  ([`_legacy/bundles/canvas/internal/lookup.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/canvas/internal/lookup.go#L327) L327).
 - **Height for a width** is one `Layout` call with `WrapWidth`. Zero or less
   means no wrapping, so a width of zero cannot be asked about.
 - **No narrowest width.** A very small `WrapWidth` does not give it: a word too
@@ -428,7 +428,7 @@ and `ShapeDraw`, `canvas.TintSlot`, `DefaultTint` and the default font path
 ### 5.2 Sprite sizes
 
 - v1: `lookup.SpriteSize(path)`, from the file's header, zero and reported once
-  when it fails (`_legacy/bundles/canvas/internal/lookup.go` L265).
+  when it fails ([`_legacy/bundles/canvas/internal/lookup.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/canvas/internal/lookup.go#L265) L265).
 - v2: `canvas.Assets.ImageSize(image) (m.Vec2, bool)`, from the header, of the
   image's `SourceRect` or one sheet frame
   (`plugins/canvas/assets.go` L120-140). The zero `Image` is 1 by 1, the white
@@ -487,10 +487,10 @@ visual reads the set, params included, from `State.Materials`
   text (`instancedata.go` L141-144).
 - **For a `Shape` zero is transparent** (L105-108, passed through as it is).
   v1's `ShapeDraw` read a zero colour as opaque white
-  (`_legacy/bundles/canvas/docs/README.md` L214), so v1's `ColorPanel` with no
+  ([`_legacy/bundles/canvas/docs/README.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/canvas/docs/README.md#L214) L214), so v1's `ColorPanel` with no
   colour drew white.
 - v1's ramp is `sampled.rgb * tint.rgb / 0.1529` with plain alpha
-  (`_legacy/bundles/canvas/internal/builtin/canvas/tint.wgsl` L29): a multiply
+  ([`_legacy/bundles/canvas/internal/builtin/canvas/tint.wgsl`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/canvas/internal/builtin/canvas/tint.wgsl#L29) L29): a multiply
   whose neutral is `#6D6D6D`. A v1 tint reaches the same product in v2 divided
   by that number, values above 1 included. v1's `defaultTint` for a zero tint
   (`ui/internal/elements.go` L563-568) is v2's zero.
@@ -515,7 +515,7 @@ visual reads the set, params included, from `State.Materials`
 
 v1's tiled nine-slice draws its top and bottom with `TileX` alone and its sides
 with `TileY` alone (`ui/internal/elements.go` L358-362), so each stretches
-across (`tiledRepeat`, `_legacy/bundles/canvas/internal/plugin.go` L823). v2 differs
+across (`tiledRepeat`, [`_legacy/bundles/canvas/internal/plugin.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/canvas/internal/plugin.go#L823) L823). v2 differs
 whenever an edge image's cross size, times the texel scale, is not the inset it
 is drawn into, or the rect is too small for the corners. **Gap** (2).
 
@@ -648,12 +648,12 @@ In v2:
   (`ui/internal/plugin.go` L110, L127). In v2 canvas's parameters declare
   `platform.FS` themselves; ui needs it only if it makes font sets
   (`ElevateFontLibrary`).
-- **`_legacy/libs/assets`.** ui imports it nowhere. Through canvas it gets lazy
+- **[`_legacy/libs/assets`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/libs/assets).** ui imports it nowhere. Through canvas it gets lazy
   loading, a failure reported once and terminal, and unloading. v2's canvas loads
   an image at its first draw, offers `Preload`, `Unload` and `ReloadChanged`,
   draws a missing image magenta, and answers `ImageSize` false for it.
 - **Reports.** v1's canvas reports and carries on
-  (`_legacy/bundles/canvas/docs/README.md`, *Lookup API*, L759). In v2 render,
+  ([`_legacy/bundles/canvas/docs/README.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/canvas/docs/README.md), *Lookup API*, L759). In v2 render,
   which loads images, logs through `LogErr` (`plugins/render/reporter.go` L23)
   and canvas through `LogErrOnce` (`plugins/canvas/reporter.go` L23), and the
   default `StdLogger` panics on every `LogErr` (`kernel/logger.go` L132-135). A
@@ -736,7 +736,7 @@ listed; the map redesigns sizing apart from this study.
 
 Two more statements are tied to v1:
 
-- `_legacy/CONTEXT.md`, *UI Declarations*: **Pixel value** is *"an absolute
+- [`_legacy/CONTEXT.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/CONTEXT.md), *UI Declarations*: **Pixel value** is *"an absolute
   distance in screen pixels"*. ui's units are the logical viewport's, and v2's
   would be a camera's world units. **UI Frame** is *"produced for one update
   tick"*.

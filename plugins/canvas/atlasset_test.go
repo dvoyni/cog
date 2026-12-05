@@ -124,8 +124,12 @@ func findPassSummaries(list render.InspectedCommandList, labels map[render.Textu
 }
 
 // findBatchAtlases answers the label, as labels has it, of the atlas of each
-// batch of frame's first camera.
+// batch of frame's first camera, and none for a frame seen through no
+// camera, so a test wanting a batch fails saying it drew from none.
 func findBatchAtlases(frame canvas.Inspection, labels map[render.Texture]string) []string {
+	if len(frame.Cameras) == 0 {
+		return nil
+	}
 	var atlases []string
 	for _, inspectedBatch := range frame.Cameras[0].Batches {
 		atlases = append(atlases, labels[inspectedBatch.Texture])
@@ -364,7 +368,7 @@ func TestATinyShapeDrawsTheWhiteTexelWrittenAtEveryMipLevel(t *testing.T) {
 	// half of one at 1 to 2 pixels a point, read the white texel's cell at
 	// a level below the first, which is white as the first is; laid a
 	// fifth of a unit apart, they cover every pixel of their square.
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+	picture := captureDrawing(t, func(list canvas.CommandList) {
 		for row := range 10 {
 			for column := range 10 {
 				list.DrawShape(canvas.Shape{Rect: m.Rect{X: -1 + 0.2*float32(column), Y: -1 + 0.2*float32(row), Width: 0.25, Height: 0.25}, Tint: m.White})
@@ -753,6 +757,9 @@ func TestAnAtlasAtItsCeilingEvictsTheImageDrawnLeastLatelyToPackANewOne(t *testi
 
 	frames := h.Frames()
 	labels := findTextureLabels(findRenderFrames(frames)...)
+	if len(frames[0].Cameras) == 0 || len(frames[0].Cameras[0].Batches) == 0 {
+		t.Fatalf("the first frame drew no batch, seen through %d cameras, want red's from the sprite atlas", len(frames[0].Cameras))
+	}
 	spriteAtlas := frames[0].Cameras[0].Batches[0].Texture
 	for index, want := range [][]string{{redPath}, {quadrantsPath}, {greenPath}, {redPath}} {
 		var packed []string

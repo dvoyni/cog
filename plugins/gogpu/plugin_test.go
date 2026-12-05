@@ -26,6 +26,7 @@ import (
 	host "github.com/dvoyni/gogpu"
 	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gpucontext"
+	"github.com/gogpu/gputypes"
 )
 
 // init keeps the main goroutine on the main thread, where TestMain runs what
@@ -158,7 +159,7 @@ func (h *harness) skipOnSoftware() {
 	h.t.Helper()
 	var info gfx.AdapterInfo
 	h.readDevice(func(device gfx.Device) { info = device.AdapterInfo() })
-	if info.Backend == gfx.BackendEmpty {
+	if info.Backend == gfx.BackendSoftware {
 		h.t.Skipf("gogpu picked %q: no GPU of the backend asked for", info.Name)
 	}
 }
@@ -558,6 +559,35 @@ func TestTheDeviceIsGogpusOnItsAdapter(t *testing.T) {
 	})
 }
 
+func TestTheAdaptersBackendAndDeviceTypeAreGputypesNumberedAsGfxs(t *testing.T) {
+	backends := map[gfx.Backend]gputypes.Backend{
+		gfx.BackendEmpty:         gputypes.BackendEmpty,
+		gfx.BackendVulkan:        gputypes.BackendVulkan,
+		gfx.BackendMetal:         gputypes.BackendMetal,
+		gfx.BackendDX12:          gputypes.BackendDX12,
+		gfx.BackendGL:            gputypes.BackendGL,
+		gfx.BackendBrowserWebGPU: gputypes.BackendBrowserWebGPU,
+		gfx.BackendSoftware:      gputypes.BackendSoftware,
+	}
+	for backend, want := range backends {
+		if uint64(backend) != uint64(want) {
+			t.Errorf("gfx's backend %d is gputypes' %v, numbered %d", backend, want, want)
+		}
+	}
+	deviceTypes := map[gfx.DeviceType]gputypes.DeviceType{
+		gfx.DeviceTypeOther:         gputypes.DeviceTypeOther,
+		gfx.DeviceTypeIntegratedGPU: gputypes.DeviceTypeIntegratedGPU,
+		gfx.DeviceTypeDiscreteGPU:   gputypes.DeviceTypeDiscreteGPU,
+		gfx.DeviceTypeVirtualGPU:    gputypes.DeviceTypeVirtualGPU,
+		gfx.DeviceTypeCPU:           gputypes.DeviceTypeCPU,
+	}
+	for deviceType, want := range deviceTypes {
+		if uint64(deviceType) != uint64(want) {
+			t.Errorf("gfx's device type %d is gputypes' %v, numbered %d", deviceType, want, want)
+		}
+	}
+}
+
 func TestConfigBackendPicksTheBackend(t *testing.T) {
 	backends := map[string][]gfx.Backend{
 		"darwin":  {gfx.BackendMetal},
@@ -637,10 +667,31 @@ func TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter(t *testing.T) {
 	h.mustSpawn(&gfx.Config{ForceFallbackAdapter: true}, nil)
 
 	h.readDevice(func(device gfx.Device) {
+		if info := device.AdapterInfo(); info.DeviceType != gfx.DeviceTypeCPU || info.Backend != gfx.BackendSoftware {
+			t.Errorf("AdapterInfo answered %+v, want wgpu's software adapter", info)
+		}
+	})
+}
+
+func TestAMachineWithNoHardwareAdapterSpawnsOnTheSoftwareAdapter(t *testing.T) {
+	h := newHarness(t)
+	gogpu.HideHardwareAdapters(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
 		if info := device.AdapterInfo(); info.DeviceType != gfx.DeviceTypeCPU {
 			t.Errorf("AdapterInfo answered %+v, want wgpu's software adapter", info)
 		}
 	})
+}
+
+func TestConfigHardwareAdapterOnlyFailsSpawnOnAMachineWithNoHardwareAdapter(t *testing.T) {
+	h := newHarness(t)
+	gogpu.HideHardwareAdapters(t)
+
+	if err := h.spawn(nil, &gogpu.Config{HardwareAdapterOnly: true}); !errors.Is(err, wgpu.ErrNoHardwareAdapter) {
+		t.Errorf("Spawn answered %v, want %v", err, wgpu.ErrNoHardwareAdapter)
+	}
 }
 
 func TestALimitBeyondTheAdaptersFailsSpawnNamingIt(t *testing.T) {
@@ -893,25 +944,39 @@ func TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta(t *testing.T) 
 	h.mustSpawn(nil, nil)
 	window := h.openShownWindow()
 	h.pump(func(manager *platform.WindowManager) { manager.SetCursorMode(window, platform.CursorModeLocked) })
-	if !h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.IsFocused(window) }) {
-		t.Skip("the shown window never took the focus")
-	}
-	h.awaitCursorLock(window)
-	h.takePublished()
 
-	// gogpu reports a locked move at the window's centre, the mouse's
-	// motion in its delta.
-	onMainThread(func() {
-		gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerEnter, X: 50, Y: 60})
-		gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerMove, X: 160, Y: 120, DeltaX: 3, DeltaY: -4})
-	})
-	h.pump(nil)
+	// A window another test process shows can take the focus, and the lock
+	// with it, while the move is pumped, which then reads as an unlocked
+	// one. The move is made again once the lock is back in force.
+	var moves []any
+	for attempt := 0; ; attempt++ {
+		if attempt == 5 || !h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.IsFocused(window) }) {
+			t.Skip("the shown window never kept the focus through a move")
+		}
+		h.awaitCursorLock(window)
+		h.takePublished()
+
+		// gogpu reports a locked move at the window's centre, the mouse's
+		// motion in its delta.
+		onMainThread(func() {
+			gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerEnter, X: 50, Y: 60})
+			gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerMove, X: 160, Y: 120, DeltaX: 3, DeltaY: -4})
+		})
+		h.pump(nil)
+		moves = slices.DeleteFunc(h.takePublished(), func(event any) bool {
+			_, isMove := event.(input.PointerMoveEvent)
+			return !isMove
+		})
+		locked := false
+		h.pump(func(manager *platform.WindowManager) {
+			locked = manager.EffectiveCursorMode(window) == platform.CursorModeLocked
+		})
+		if locked {
+			break
+		}
+	}
 
 	want := []any{input.PointerMoveEvent{Window: window, Position: platform.Point{X: 50, Y: 60}, Delta: platform.Point{X: 3, Y: -4}}}
-	moves := slices.DeleteFunc(h.takePublished(), func(event any) bool {
-		_, isMove := event.(input.PointerMoveEvent)
-		return !isMove
-	})
 	if !slices.Equal(moves, want) {
 		t.Errorf("the locked move published %v, want %v", moves, want)
 	}
@@ -1408,7 +1473,12 @@ func TestALockedCursorReadsNormalWhileItsWindowLacksTheFocusAndLockedAfter(t *te
 	checkCursorMode(platform.CursorModeNormal, "while another window has the focus")
 	h.pump(func(manager *platform.WindowManager) { manager.SetHidden(locked, true) })
 	h.pump(func(manager *platform.WindowManager) { manager.SetHidden(locked, false) })
-	checkCursorMode(platform.CursorModeLocked, "once shown again, which gives it the focus")
+	// Showing a window gives it the focus where the system lets it: Windows
+	// refuses while another process's window holds the foreground.
+	if !h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.IsFocused(locked) }) {
+		t.Skip("the window shown again never took the focus back")
+	}
+	checkCursorMode(platform.CursorModeLocked, "once shown again with the focus")
 }
 
 func TestTheCursorsShapeAndHidingReachAWindowWithoutAnError(t *testing.T) {
@@ -1443,16 +1513,24 @@ func TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T) {
 
 	h.pump(func(manager *platform.WindowManager) { manager.SetCursorPosition(window, position) })
 
+	// Windows can still deliver the move inside after the cursor moved on,
+	// as the user's, and the move to position after it. So the pointer is
+	// waited for at position.
 	logged := h.takeLogged()
-	h.readInputState(func(state *input.State) {
-		placed := state.PointerPosition(window) == position
-		if len(logged) == 0 && !placed {
-			t.Errorf("the pointer is at %v after the cursor moved to %v, want there", state.PointerPosition(window), position)
-		}
-		if len(logged) > 0 && placed {
-			t.Errorf("the pointer was placed at %v although moving the cursor logged %v", position, logged)
-		}
-	})
+	var pointer platform.Point
+	readPointer := func(state *input.State) { pointer = state.PointerPosition(window) }
+	h.readInputState(readPointer)
+	for deadline := time.Now().Add(2 * time.Second); len(logged) == 0 && pointer != position && time.Now().Before(deadline); {
+		h.pump(nil)
+		h.readInputState(readPointer)
+	}
+	placed := pointer == position
+	if len(logged) == 0 && !placed {
+		t.Errorf("the pointer is at %v after the cursor moved to %v, want there", pointer, position)
+	}
+	if len(logged) > 0 && placed {
+		t.Errorf("the pointer was placed at %v although moving the cursor logged %v", position, logged)
+	}
 	for _, err := range logged {
 		if !errors.Is(err, host.ErrCursorPositionUnsupported) {
 			t.Errorf("moving the cursor logged %v, want the system's refusal, %v", err, host.ErrCursorPositionUnsupported)
@@ -2353,8 +2431,15 @@ func TestADeviceLossIsGfxsAndAnotherErrorIsAnsweredAsItIs(t *testing.T) {
 	}
 }
 
+// deviceLossesAtFrame are device losses a frame's acquire or present answers:
+// wgpu's, and one gogpu escalated from a surface's loss, which also wraps
+// wgpu's lost surface.
+var deviceLossesAtFrame = []error{
+	fmt.Errorf("wgpu: present failed: %w", wgpu.ErrDeviceLost),
+	fmt.Errorf("gogpu: GPU device lost: %w: surface could not be recovered after 3 attempts: %w", wgpu.ErrDeviceLost, wgpu.ErrSurfaceLost),
+}
+
 func TestAnOutdatedOrLostSurfaceAtPresentIsAStatusAndAnotherErrorIsAnswered(t *testing.T) {
-	loss := fmt.Errorf("wgpu: present failed: %w", wgpu.ErrDeviceLost)
 	other := errors.New("gogpu: not a surface's")
 	for _, test := range []struct {
 		err    error
@@ -2368,10 +2453,36 @@ func TestAnOutdatedOrLostSurfaceAtPresentIsAStatusAndAnotherErrorIsAnswered(t *t
 			t.Errorf("%v is answered as %v and %v, want %v and no error", test.err, status, err, test.status)
 		}
 	}
-	if _, err := gogpu.MapPresentError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
-		t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+	for _, loss := range deviceLossesAtFrame {
+		if _, err := gogpu.MapPresentError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
+			t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+		}
 	}
 	if _, err := gogpu.MapPresentError(other); err != other {
+		t.Errorf("%v is answered as %v, not as it is", other, err)
+	}
+}
+
+func TestAnOutdatedLostOrLateSurfaceAtAcquireIsAStatusAndAnotherErrorIsAnswered(t *testing.T) {
+	other := errors.New("gogpu: not a surface's")
+	for _, test := range []struct {
+		err    error
+		status gfx.AcquireStatus
+	}{
+		{fmt.Errorf("gogpu: acquiring: %w", wgpu.ErrSurfaceOutdated), gfx.AcquireStatusOutdated},
+		{fmt.Errorf("gogpu: acquiring: %w", wgpu.ErrSurfaceLost), gfx.AcquireStatusLost},
+		{fmt.Errorf("gogpu: acquiring: %w", wgpu.ErrTimeout), gfx.AcquireStatusTimeout},
+	} {
+		if status, err := gogpu.MapAcquireError(test.err); status != test.status || err != nil {
+			t.Errorf("%v is answered as %v and %v, want %v and no error", test.err, status, err, test.status)
+		}
+	}
+	for _, loss := range deviceLossesAtFrame {
+		if _, err := gogpu.MapAcquireError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
+			t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+		}
+	}
+	if _, err := gogpu.MapAcquireError(other); err != other {
 		t.Errorf("%v is answered as %v, not as it is", other, err)
 	}
 }

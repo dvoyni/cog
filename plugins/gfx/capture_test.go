@@ -29,7 +29,7 @@ func TestEveryConfiguredWindowOfAn8BitFormatCanBeCaptured(t *testing.T) {
 			h := newHarness(t)
 			h.mustSpawn(&gfx.Config{Surface: gfx.SurfaceRequest{Format: test.format}})
 			window := h.openWindow()
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.advance(time.Millisecond)
 
 			h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
@@ -57,7 +57,7 @@ func TestAFramebuffersTextureIsDescribedByItsConfigurationUntilThePresent(t *tes
 	}
 	h.mustSpawn(nil)
 	window = h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -99,7 +99,7 @@ func TestAWindowThatCannotBeCapturedAnswersErrCaptureUnsupported(t *testing.T) {
 			h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: capabilities})
 			h.mustSpawn(&gfx.Config{Surface: test.request})
 			window := h.openWindow()
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			if test.configured {
 				h.advance(time.Millisecond)
 			}
@@ -135,7 +135,7 @@ func TestACaptureIsCopiedAfterEverySubmitOrderAndDeliveredWithItsFramesBeat(t *t
 	}
 	h.mustSpawn(nil)
 	window := h.openWindowOfSize(platform.Size{Width: 50, Height: 30})
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	buffers = h.createBuffers(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
@@ -201,7 +201,7 @@ func TestACaptureRequestedAfterAFramesAcquireIsTakenFromTheNextFrameAcquired(t *
 	}
 	h.mustSpawn(nil)
 	window = h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	for range 3 {
 		h.advance(time.Millisecond)
@@ -237,7 +237,7 @@ func TestAFramebuffersTextureIsACopySourceOnlyOnACapturedFrame(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	window = h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 
@@ -266,7 +266,7 @@ func TestACaptureTakenByAFrameLostBeforeItsFlushIsTakenAfterTheRecovery(t *testi
 	}
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 	mutex.Lock()
@@ -312,7 +312,7 @@ func TestACapturesBufferIsUnmappedAndReleasedAfterThePublicationsOutDependency(t
 	}
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 
@@ -340,7 +340,7 @@ func TestASecondCaptureInFlightAnswersErrCaptureBusyUntilTheFirstIsDelivered(t *
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 
 	h.readDevice(func(device gfx.Device) {
@@ -366,7 +366,7 @@ func TestACaptureWithdrawnBeforeAnAcquireTookItIsNeitherTakenNorBusy(t *testing.
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 
 	h.readDevice(func(device gfx.Device) {
@@ -409,7 +409,7 @@ func TestACaptureAnAcquireTookIsNotWithdrawnAndIsDelivered(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 	mutex.Lock()
@@ -432,7 +432,7 @@ func TestAWindowAcquiringNothingInTheFrameIsDeliveredNotAcquired(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 	h.instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusTimeout)})
@@ -465,7 +465,7 @@ func TestACaptureTheBackendFailsIsDeliveredFailedWithItsErrorInLogErr(t *testing
 			h := newHarness(t)
 			h.mustSpawn(nil)
 			window := h.openWindow()
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.advance(time.Millisecond)
 			h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 			h.instance.AnswerNext(test.kind, recording.Answer{Error: failure})
@@ -577,7 +577,7 @@ func TestReadCaptureAnswersTheFramebufferUnstridedWithAlphaOpaqueAndBGRASwapped(
 			}
 			h.mustSpawn(&gfx.Config{Surface: gfx.SurfaceRequest{Format: test.format}})
 			window := h.openWindowOfSize(platform.Size{Width: 3, Height: 2})
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.advance(time.Millisecond)
 			h.readDevice(func(device gfx.Device) { mustSucceed(t, device.RequestCapture(window)) })
 

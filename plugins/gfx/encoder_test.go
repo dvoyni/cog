@@ -30,7 +30,7 @@ func TestFrameEncodersAreSubmittedOnceSortedByOrder(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	buffers = h.createBuffers(3)
 
 	h.advance(time.Millisecond)
@@ -54,7 +54,7 @@ func TestEachFramesCallsRunFromItsFirstAcquireToTheNextFramesAndTheFirstFrameHas
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 	h.advance(time.Millisecond)
@@ -86,7 +86,7 @@ func TestAFrameEncoderIsSubmittedUnderItsLabel(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -116,7 +116,7 @@ func TestManyTasksTakeEncodersOfOneFrameAtOnce(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	buffers = h.createBuffers(taskCount)
 
 	h.advance(time.Millisecond)
@@ -169,7 +169,7 @@ func TestAFlushedFrameAnswersErrFrameFlushedWithAnEncoderRecordingNothing(t *tes
 	}
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	buffers = h.createBuffers(3)
 	h.clock.Jump(time.Millisecond)
 	h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)
@@ -230,7 +230,7 @@ func TestAFrameWithNoEncoderSubmitsNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -250,7 +250,7 @@ func TestFramesGroupEachFramesSubmissionWithItsAcquiresAndPresents(t *testing.T)
 	h.mustSpawn(nil)
 	first := h.openWindow()
 	second := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 2)
+	h.waitForSurfaces(2)
 	buffers = h.createBuffers(2)
 
 	h.advance(time.Millisecond)

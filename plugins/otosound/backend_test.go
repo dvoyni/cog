@@ -32,17 +32,20 @@ func makeTestBackend(t testing.TB, config Config) backend {
 // none finishes for sfxtest.Timeout.
 func waitPrepared(t testing.TB, b backend, count int) []sfx.Prepared {
 	t.Helper()
+	// The prepares decode at once, each on a goroutine of its own sharing the
+	// cores, so the first finishes only once most of the decoding of them all
+	// is done, which on a runner of two cores under the detector takes many
+	// seconds. The wait is then for the next to finish, not for all of them.
+	wait := sfxtest.Timeout
 	var completions []sfx.Prepared
-	deadline := time.Now().Add(sfxtest.Timeout)
+	deadline := time.Now().Add(wait)
 	for len(completions) < count {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d of %d prepares finished, and none more in %v", len(completions), count, sfxtest.Timeout)
+			t.Fatalf("%d of %d prepares finished, and none more in %v", len(completions), count, wait)
 		}
-		// The prepares decode at once, so a slow machine takes longer for
-		// more: the wait is for the next to finish, not for all of them.
 		if taken := b.TakePrepared(); len(taken) > 0 {
 			completions = append(completions, taken...)
-			deadline = time.Now().Add(sfxtest.Timeout)
+			deadline = time.Now().Add(wait)
 		}
 		time.Sleep(time.Millisecond)
 	}

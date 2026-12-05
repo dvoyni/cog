@@ -154,13 +154,6 @@ func TestEachProfileDrawsItsBandAroundASpritesDistanceField(t *testing.T) {
 	}
 	centreX := func(index int) float32 { return -120 + 80*float32(index) }
 
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
-		for index, profile := range profiles {
-			sprite := canvas.Sprite{Image: field, Material: canvas.SDFMaterial, Transform: m.Translation2x3(centreX(index), 0), Size: m.Vec2{X: 16 * sdfScale}}
-			list.DrawSpriteWith(sprite, profile.profile)
-		}
-	}, &fileMounter{files: files})
-
 	var probes []profileProbe
 	for index, profile := range profiles {
 		// The frame's top left, and the art's right edge on the middle row.
@@ -174,6 +167,18 @@ func TestEachProfileDrawsItsBandAroundASpritesDistanceField(t *testing.T) {
 			probes = append(probes, profileProbe{name: profile.name, point: edge.Add(m.Vec2{X: distance * sdfScale}), profile: profile.profile, distanceAt: distanceAt})
 		}
 	}
+
+	// Each sprite is drawn clipped to each region its probes lie in.
+	regions := findProfileRegions(probes)
+	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+		for _, region := range regions {
+			for index, profile := range profiles {
+				sprite := canvas.Sprite{Image: field, Material: canvas.SDFMaterial, Transform: m.Translation2x3(centreX(index), 0), Size: m.Vec2{X: 16 * sdfScale}, Clip: region}
+				list.DrawSpriteWith(sprite, profile.profile)
+			}
+		}
+	}, &fileMounter{files: files})
+
 	picture.expectProfiles(t, probes)
 }
 
@@ -191,12 +196,6 @@ func TestEachProfileDrawsItsBandAroundARoundedFillItsQuadGrownToHoldIt(t *testin
 	const radius = 10
 	findRect := func(index int) m.Rect { return m.Rect{X: -140 + 80*float32(index), Y: -20, Width: 40, Height: 40} }
 
-	picture := captureDrawing(t, func(list canvas.CommandList) {
-		for index, profile := range profiles {
-			list.DrawShapeWith(canvas.Shape{Kind: canvas.Fill, Rect: findRect(index), Radius: radius, Tint: m.White, Material: canvas.SDFMaterial}, profile.profile)
-		}
-	})
-
 	var probes []profileProbe
 	for index, profile := range profiles {
 		rect := findRect(index)
@@ -212,6 +211,17 @@ func TestEachProfileDrawsItsBandAroundARoundedFillItsQuadGrownToHoldIt(t *testin
 			probes = append(probes, profileProbe{name: profile.name + " by its corner", point: cornerCentre.Add(m.Vec2{X: along, Y: -along}), profile: profile.profile, distanceAt: distanceAt})
 		}
 	}
+
+	// Each fill is drawn clipped to each region its probes lie in.
+	regions := findProfileRegions(probes)
+	picture := captureDrawing(t, func(list canvas.CommandList) {
+		for _, region := range regions {
+			for index, profile := range profiles {
+				list.DrawShapeWith(canvas.Shape{Kind: canvas.Fill, Rect: findRect(index), Radius: radius, Tint: m.White, Material: canvas.SDFMaterial, Clip: region}, profile.profile)
+			}
+		}
+	})
+
 	picture.expectProfiles(t, probes)
 }
 
@@ -239,29 +249,36 @@ func TestADropShadowFallsTheSameWayInTheWorldUnderARotatedOrMirroredTransform(t 
 	findCentre := func(index int, row float32) m.Vec2 { return m.Vec2{X: -100 + 100*float32(index), Y: row} }
 	const spriteRow, fillRow = -60, 60
 
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
-		for index, transform := range transforms {
-			sprite := canvas.Sprite{Image: field, Material: canvas.SDFMaterial, Transform: m.TRS2x3(findCentre(index, spriteRow), transform.angle, transform.scale), Size: m.Vec2{X: 16 * sdfScale}}
-			list.DrawSpriteWith(sprite, shadow)
-			fill := canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -12, Y: -12, Width: 24, Height: 24}, Transform: m.TRS2x3(findCentre(index, fillRow), transform.angle, transform.scale), Tint: m.White, Material: canvas.SDFMaterial}
-			list.DrawShapeWith(fill, shadow)
-		}
-	}, &fileMounter{files: files})
-
+	var probes []probe
 	for index, transform := range transforms {
 		for _, row := range []struct {
 			name string
 			y    float32
 		}{{"sprite", spriteRow}, {"fill", fillRow}} {
 			centre := findCentre(index, row.y)
-			picture.expect(t, []probe{
+			probes = append(probes, []probe{
 				{transform.name + " " + row.name + "'s shadow past its bottom-right corner", centre.Add(m.Vec2{X: 15, Y: 15}), orangeShown},
 				{transform.name + " " + row.name + "'s shadow past its bottom side", centre.Add(m.Vec2{Y: 15}), orangeShown},
 				{transform.name + " " + row.name + " past its bottom-left corner", centre.Add(m.Vec2{X: -15, Y: 15}), opaqueBlack},
 				{transform.name + " " + row.name + " past its top-right corner", centre.Add(m.Vec2{X: 15, Y: -15}), opaqueBlack},
-			})
+			}...)
 		}
 	}
+	regions := findProbeRegions(probes)
+
+	// Each entry is drawn clipped to each region a probe lies in.
+	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+		for _, region := range regions {
+			for index, transform := range transforms {
+				sprite := canvas.Sprite{Image: field, Material: canvas.SDFMaterial, Transform: m.TRS2x3(findCentre(index, spriteRow), transform.angle, transform.scale), Size: m.Vec2{X: 16 * sdfScale}, Clip: region}
+				list.DrawSpriteWith(sprite, shadow)
+				fill := canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -12, Y: -12, Width: 24, Height: 24}, Transform: m.TRS2x3(findCentre(index, fillRow), transform.angle, transform.scale), Tint: m.White, Material: canvas.SDFMaterial, Clip: region}
+				list.DrawShapeWith(fill, shadow)
+			}
+		}
+	}, &fileMounter{files: files})
+
+	picture.expect(t, probes)
 }
 
 func TestAShapesBandKeepsItDrawnWhileItLiesOutsideTheViewByLessThanItsReach(t *testing.T) {

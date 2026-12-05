@@ -52,6 +52,11 @@ The plugin's part of the kernel's config is a `*gogpu.Config`:
 - **`MainWindow`:** the window opened at start, as a `platform.WindowEntry`.
   Zero opens none; the application opens its windows through
   `platform.WindowManager`.
+- **`HardwareAdapterOnly`:** on a machine with no GPU, where `Backend` finds
+  no hardware adapter, the plugin falls back to wgpu's software adapter,
+  which draws on the CPU, many times slower, and whose `AdapterInfo` has
+  `DeviceType` `gfx.DeviceTypeCPU`. Set it to fail `Spawn` there instead,
+  with an error that `errors.Is` matches to `wgpu.ErrNoHardwareAdapter`.
 
 The device is gfx's to configure: `gfx.Config`'s `PowerPreference`,
 `RequiredFeatures` and `RequiredLimits` reach gogpu, and

@@ -2,7 +2,7 @@
 
 Answers [#947](https://github.com/dvoyni/cog/issues/947) on the map [#945](https://github.com/dvoyni/cog/issues/945). Gathered 2026-11-27. Facts, with what each one means for carrying v1's otosound over; no design.
 
-v1's spike ran against oto v3.5.0 on 2026-09-12, on Windows (WASAPI) and Chrome; its findings are in [#294](https://github.com/dvoyni/cog/issues/294). v1's own reading of oto's Windows recovery is in [#485](https://github.com/dvoyni/cog/issues/485). The calls v1 makes are in `_legacy/extensions/otosound/internal/otoaudio.go`, `clipdata.go`, `stream.go` and `_legacy/extensions/nosound/internal/backend.go`, `loopregion.go`.
+v1's spike ran against oto v3.5.0 on 2026-09-12, on Windows (WASAPI) and Chrome; its findings are in [#294](https://github.com/dvoyni/cog/issues/294). v1's own reading of oto's Windows recovery is in [#485](https://github.com/dvoyni/cog/issues/485). The calls v1 makes are in [`_legacy/extensions/otosound/internal/otoaudio.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/otoaudio.go), `clipdata.go`, `stream.go` and [`_legacy/extensions/nosound/internal/backend.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/nosound/internal/backend.go), `loopregion.go`.
 
 ## Sources and versions
 
@@ -12,8 +12,8 @@ v1's spike ran against oto v3.5.0 on 2026-09-12, on Windows (WASAPI) and Chrome;
 | oto, unreleased | `main` at [`0ec3dae`](https://github.com/ebitengine/oto/tree/0ec3daeb5af8fc4d30ce5602d04ce4ab2f75fe1d) (2026-11-14), 45 commits past v3.5.1; tags `v3.6.0-alpha` (`fef5b79`) and `v3.6.0-alpha.1` (`d169121`) |
 | oto issues | [open issues](https://github.com/ebitengine/oto/issues), read 2026-11-27 |
 | jfreymuth/pulse | `v0.1.3`, the version oto requires; [open issues](https://github.com/jfreymuth/pulse/issues) |
-| dvoyni/vorbis | `cog` branch at [`ab3e6ce`](https://github.com/dvoyni/vorbis/commit/ab3e6ce988a8), the pin in `_legacy/go.mod` |
-| dvoyni/oggvorbis | `cog` branch; pin [`546236b`](https://github.com/dvoyni/oggvorbis/commit/546236badfd4) in `_legacy/go.mod`, branch head `29b20f4` |
+| dvoyni/vorbis | `cog` branch at [`ab3e6ce`](https://github.com/dvoyni/vorbis/commit/ab3e6ce988a8), the pin in [`_legacy/go.mod`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/go.mod) |
+| dvoyni/oggvorbis | `cog` branch; pin [`546236b`](https://github.com/dvoyni/oggvorbis/commit/546236badfd4) in [`_legacy/go.mod`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/go.mod), branch head `29b20f4` |
 | jfreymuth/vorbis | `master` at [`8e67b20`](https://github.com/jfreymuth/vorbis/commit/8e67b20) (2026-03-30), latest tag `v1.0.2` |
 | jfreymuth/oggvorbis | `master` at [`3110185`](https://github.com/jfreymuth/oggvorbis/commit/3110185) (2026-11-22), latest tag `v1.0.6` |
 | Go | `go 1.27` in cog's `go.work`; toolchain `go1.27.4 windows/amd64` |
@@ -54,7 +54,7 @@ v1's spike ran against oto v3.5.0 on 2026-09-12, on Windows (WASAPI) and Chrome;
 
 ## 2. The API otosound uses
 
-v1's otosound calls `oto.NewContext(&oto.NewContextOptions{SampleRate, ChannelCount, Format: oto.FormatFloat32LE, BufferSize, ApplicationName})`, waits on the ready channel, then calls `Context.Err`, `Context.NewPlayer(io.Reader)`, `Player.SetBufferSize`, `Player.Play`, `Player.Err` and `Player.PauseAndStopReading` (`_legacy/extensions/otosound/internal/otoaudio.go`). All of them exist with the same signatures in v3.5.1 and `main`. A probe making exactly those calls compiled against both.
+v1's otosound calls `oto.NewContext(&oto.NewContextOptions{SampleRate, ChannelCount, Format: oto.FormatFloat32LE, BufferSize, ApplicationName})`, waits on the ready channel, then calls `Context.Err`, `Context.NewPlayer(io.Reader)`, `Player.SetBufferSize`, `Player.Play`, `Player.Err` and `Player.PauseAndStopReading` ([`_legacy/extensions/otosound/internal/otoaudio.go`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/otoaudio.go)). All of them exist with the same signatures in v3.5.1 and `main`. A probe making exactly those calls compiled against both.
 
 The same probe, run on this machine (Windows 11, WASAPI, Go 1.27.4) at 48 kHz stereo float32 with `BufferSize` 10 ms and a 480-frame player buffer, for 3 s:
 
@@ -135,7 +135,7 @@ Bugs fixed on `main` but still in v3.5.1, on these platforms: ALSA accepting ano
 
 ### What they are
 
-`_legacy/go.mod` replaces `jfreymuth/vorbis` with `dvoyni/vorbis v1.0.3-0.20260921150454-ab3e6ce988a8` and `jfreymuth/oggvorbis` with `dvoyni/oggvorbis v1.0.6-0.20260921150857-546236badfd4`. Both pins are on the forks' `cog` branches. The oggvorbis branch has moved on to `29b20f4`, but its two newer commits change only `alloc_test.go` and add `reader_alloc_test.go`.
+[`_legacy/go.mod`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/go.mod) replaces `jfreymuth/vorbis` with `dvoyni/vorbis v1.0.3-0.20260921150454-ab3e6ce988a8` and `jfreymuth/oggvorbis` with `dvoyni/oggvorbis v1.0.6-0.20260921150857-546236badfd4`. Both pins are on the forks' `cog` branches. The oggvorbis branch has moved on to `29b20f4`, but its two newer commits change only `alloc_test.go` and add `reader_alloc_test.go`.
 
 Over upstream `master` (`8e67b20`), the vorbis fork adds the benchmarks, the bump-pointer and codeword-assigning Huffman builder, allocation-free packet decoding, window and IMDCT tables built once per blocksize, and the shared setup cache ([#511](https://github.com/dvoyni/cog/issues/511)'s decisions). The oggvorbis fork, over upstream `94cd36b`, adds the benchmarks, pages read into buffers the reader keeps, and a packet table sized once. Neither adds public API. v1 calls only upstream's: `NewReader`, `Reader.Read`, `SetPosition`, `SampleRate`, `Channels`, `Length`, `GetCommentHeader`, `GetLength`, `ReadAll`.
 
@@ -143,7 +143,7 @@ Over upstream `master` (`8e67b20`), the vorbis fork adds the benchmarks, the bum
 
 - Built with `CGO_ENABLED=0` for the three targets on Go 1.27.4, in the module of section 3, which requires them through the two `replace` lines.
 - `go vet` on both packages compiles their tests. It reports two self-assignments, `m, a = m, m-a`, at `decode.go:183` and `:189`. That code comes from upstream, and upstream's integrated copy has since removed it. `go test`'s vet subset doesn't include that check.
-- The probe decoded `_legacy/extensions/otosound/internal/testdata/pianoroll.ogg` (44.1 kHz stereo, 48704 frames) through every call v1 makes, with no error.
+- The probe decoded [`_legacy/extensions/otosound/internal/testdata/pianoroll.ogg`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/extensions/otosound/internal/testdata/pianoroll.ogg) (44.1 kHz stereo, 48704 frames) through every call v1 makes, with no error.
 - Both forks' `go.mod` say `go 1.15`. The Go 1.27 toolchain builds them at that language version.
 - In a workspace, two modules with identical `replace` lines for the forks build. Differing ones fail with `conflicting replacements for github.com/jfreymuth/oggvorbis`, tested in a scratch workspace. So `otosound` and `sfx/headless` carry the same pins, or `go.work` settles them. Modules outside the repository still repeat the `replace` lines, because Go ignores `replace` in a dependency ([#512](https://github.com/dvoyni/cog/issues/512)).
 

@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
@@ -13,100 +14,105 @@ import (
 	"github.com/dvoyni/cog/plugins/render"
 )
 
-func TestTwoCamerasOfHalfViewportsEachClearOnlyTheirHalf(t *testing.T) {
-	// Each camera clears its half and draws its own layer's white fill, the
-	// left's 30 units left of its viewport's centre and the right's 30
-	// right: a camera clearing past its half would wipe the fill of the one
-	// set before it, whichever that is, and one drawing the other's layer
-	// would show its fill too.
-	left := canvas.Camera{Layers: canvas.MakeLayer(0), Viewport: m.Rect{Width: 0.5, Height: 1}, Clear: true, ClearColor: green}
-	right := canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Clear: true, ClearColor: orange}
-	for _, setting := range []struct {
-		name    string
-		cameras []canvas.Camera
+func TestCamerasOfAdjoiningViewportsEachClearOnlyTheirOwn(t *testing.T) {
+	// Four cameras' viewports, a quarter of the window wide and tall each,
+	// make a block about its centre, set in the order top left, top right,
+	// bottom right, bottom left, so the top row's left one is set first and
+	// the bottom row's right one: each clears its viewport, green or orange,
+	// its neighbours apart, and draws its own layer's white fill, a left
+	// one's 20 units left of its viewport's centre and a right one's 20
+	// right. A camera clearing past its viewport would wipe the fills and
+	// clears of those set before it, and one drawing its row neighbour's
+	// layer would show its fill too.
+	viewports := []struct {
+		name   string
+		camera canvas.Camera
+		// centre is the viewport's centre, in the window's points from its
+		// centre; side is -1 for a left viewport and 1 for a right one.
+		centre m.Vec2
+		side   float32
+		shown  color.NRGBA
 	}{
-		{"the left set first", []canvas.Camera{left, right}},
-		{"the right set first", []canvas.Camera{right, left}},
-	} {
-		t.Run(setting.name, func(t *testing.T) {
-			picture := captureDrawing(t, func(list canvas.CommandList) {
-				for _, camera := range setting.cameras {
-					list.SetCamera(camera)
-				}
-				list.DrawShape(canvas.Shape{Rect: m.Rect{X: -40, Y: -10, Width: 20, Height: 20}, Tint: m.White})
-				list.DrawShape(canvas.Shape{Rect: m.Rect{X: 20, Y: -10, Width: 20, Height: 20}, Tint: m.White, Layer: 1})
-			})
+		{"the top left viewport", canvas.Camera{Layers: canvas.MakeLayer(0), Viewport: m.Rect{X: 0.25, Y: 0.25, Width: 0.25, Height: 0.25}, Clear: true, ClearColor: green}, m.Vec2{X: -40, Y: -30}, -1, greenShown},
+		{"the top right viewport", canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{X: 0.5, Y: 0.25, Width: 0.25, Height: 0.25}, Clear: true, ClearColor: orange}, m.Vec2{X: 40, Y: -30}, 1, orangeShown},
+		{"the bottom right viewport", canvas.Camera{Layers: canvas.MakeLayer(2), Viewport: m.Rect{X: 0.5, Y: 0.5, Width: 0.25, Height: 0.25}, Clear: true, ClearColor: green}, m.Vec2{X: 40, Y: 30}, 1, greenShown},
+		{"the bottom left viewport", canvas.Camera{Layers: canvas.MakeLayer(3), Viewport: m.Rect{X: 0.25, Y: 0.5, Width: 0.25, Height: 0.25}, Clear: true, ClearColor: orange}, m.Vec2{X: -40, Y: 30}, -1, orangeShown},
+	}
+	picture := captureDrawing(t, func(list canvas.CommandList) {
+		for _, viewport := range viewports {
+			list.SetCamera(viewport.camera)
+		}
+		for _, viewport := range viewports {
+			list.DrawShape(canvas.Shape{Rect: m.Rect{X: 20*viewport.side - 5, Y: -5, Width: 10, Height: 10}, Tint: m.White, Layer: viewport.camera.Layers[0].From})
+		}
+	})
 
-			// The probes are in the window's points from its centre.
-			picture.expect(t, []probe{
-				{"the left half's fill", m.Vec2{X: -110}, opaqueWhite},
-				{"the left half where the right's layer would show", m.Vec2{X: -50}, greenShown},
-				{"the left half's corner", m.Vec2{X: -155, Y: -115}, greenShown},
-				{"the left half by the middle", m.Vec2{X: -2, Y: 100}, greenShown},
-				{"the right half's fill", m.Vec2{X: 110}, opaqueWhite},
-				{"the right half where the left's layer would show", m.Vec2{X: 50}, orangeShown},
-				{"the right half's corner", m.Vec2{X: 155, Y: 115}, orangeShown},
-				{"the right half by the middle", m.Vec2{X: 2, Y: -100}, orangeShown},
-			})
+	// The probes are in the window's points from its centre: a viewport's
+	// outer corner, and its pixels by the block's middle lines.
+	for _, viewport := range viewports {
+		up := float32(1)
+		if viewport.centre.Y < 0 {
+			up = -1
+		}
+		picture.expect(t, []probe{
+			{viewport.name + "'s fill", viewport.centre.Add(m.Vec2{X: 20 * viewport.side}), opaqueWhite},
+			{viewport.name + " where its neighbour's layer would show", viewport.centre.Add(m.Vec2{X: -20 * viewport.side}), viewport.shown},
+			{viewport.name + "'s corner", m.Vec2{X: 78 * viewport.side, Y: 58 * up}, viewport.shown},
+			{viewport.name + " by the vertical middle", m.Vec2{X: 2 * viewport.side, Y: 50 * up}, viewport.shown},
+			{viewport.name + " by the horizontal middle", m.Vec2{X: 70 * viewport.side, Y: 2 * up}, viewport.shown},
 		})
 	}
 }
 
 func TestAnInscribedCamerasBarsShowItsClearColourAndItsEntriesDrawOnlyBetweenThem(t *testing.T) {
-	// A logical size 100 units square inscribed, its white fill reaching far
-	// past it: into the whole window of 320×240 points, 240 points square
-	// between bars 40 wide left and right, the viewport cleared by the
-	// pass's load; and into the left half, 160 points square between bars
-	// 40 tall above and below, the clear drawn over it. The probes are in
-	// the window's points from its centre.
-	for _, inscribed := range []struct {
-		name     string
-		viewport m.Rect
-		probes   []probe
-	}{
-		{"into the whole window", m.Rect{}, []probe{
-			{"the left bar", m.Vec2{X: -150}, greenShown},
-			{"the left bar by the logical size", m.Vec2{X: -122, Y: 100}, greenShown},
-			{"the logical size by the left bar", m.Vec2{X: -118, Y: 100}, opaqueWhite},
-			{"the middle", m.Vec2{}, opaqueWhite},
-			{"the logical size by the right bar", m.Vec2{X: 118, Y: -100}, opaqueWhite},
-			{"the right bar by the logical size", m.Vec2{X: 122, Y: -100}, greenShown},
-			{"the right bar", m.Vec2{X: 150}, greenShown},
-		}},
-		{"into the left half", m.Rect{Width: 0.5, Height: 1}, []probe{
-			{"the top bar", m.Vec2{X: -80, Y: -110}, greenShown},
-			{"the top bar by the logical size", m.Vec2{X: -150, Y: -82}, greenShown},
-			{"the logical size by the top bar", m.Vec2{X: -150, Y: -78}, opaqueWhite},
-			{"the middle", m.Vec2{X: -80}, opaqueWhite},
-			{"the logical size by the bottom bar", m.Vec2{X: -10, Y: 78}, opaqueWhite},
-			{"the bottom bar by the logical size", m.Vec2{X: -10, Y: 82}, greenShown},
-			{"the bottom bar", m.Vec2{X: -80, Y: 110}, greenShown},
-		}},
-	} {
-		t.Run(inscribed.name, func(t *testing.T) {
-			picture := captureDrawing(t, func(list canvas.CommandList) {
-				list.SetCamera(canvas.Camera{Viewport: inscribed.viewport, Size: m.Vec2{X: 100, Y: 100}, Fit: canvas.FitInscribe, Clear: true, ClearColor: green})
-				list.DrawShape(canvas.Shape{Rect: m.Rect{X: -1000, Y: -1000, Width: 2000, Height: 2000}, Tint: m.White})
-			})
+	// A logical size 100 units square inscribed: into the whole window of
+	// 320×240 points, 240 points square between bars 40 wide left and right,
+	// the viewport cleared green by the pass's load, its layer's white band
+	// reaching across it far past the logical size; and, by a camera set
+	// after it, into a viewport of 80×120 points at the window's left edge,
+	// 80 points square between bars 20 tall above and below, cleared orange
+	// by a clear drawn over the first camera's picture, its layer's band
+	// reaching down it. The probes are in the window's points from its
+	// centre, the whole window's in its right half.
+	picture := captureDrawing(t, func(list canvas.CommandList) {
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(0), Size: m.Vec2{X: 100, Y: 100}, Fit: canvas.FitInscribe, Clear: true, ClearColor: green})
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{Y: 0.25, Width: 0.25, Height: 0.5}, Size: m.Vec2{X: 100, Y: 100}, Fit: canvas.FitInscribe, Clear: true, ClearColor: orange})
+		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -1000, Y: -10, Width: 2000, Height: 20}, Tint: m.White})
+		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -10, Y: -1000, Width: 20, Height: 2000}, Tint: m.White, Layer: 1})
+	})
 
-			picture.expect(t, inscribed.probes)
-		})
-	}
+	picture.expect(t, []probe{
+		{"the whole window's band", m.Vec2{X: 40}, opaqueWhite},
+		{"the whole window's band by the right bar", m.Vec2{X: 118}, opaqueWhite},
+		{"the right bar by the band", m.Vec2{X: 122}, greenShown},
+		{"the right bar across the band", m.Vec2{X: 150}, greenShown},
+		{"the right bar below the band", m.Vec2{X: 150, Y: 100}, greenShown},
+		{"the top bar", m.Vec2{X: -150, Y: -55}, orangeShown},
+		{"the top bar across the left viewport's band", m.Vec2{X: -120, Y: -55}, orangeShown},
+		{"the top bar by the band", m.Vec2{X: -120, Y: -42}, orangeShown},
+		{"the left viewport's band by the top bar", m.Vec2{X: -120, Y: -38}, opaqueWhite},
+		{"the left viewport's middle", m.Vec2{X: -120}, opaqueWhite},
+		{"the left viewport's band by the bottom bar", m.Vec2{X: -120, Y: 38}, opaqueWhite},
+		{"the bottom bar by the band", m.Vec2{X: -120, Y: 42}, orangeShown},
+		{"the bottom bar", m.Vec2{X: -120, Y: 55}, orangeShown},
+	})
 }
 
 func TestAHairlineIsOneTargetPixelWideAtTwoCameraZooms(t *testing.T) {
-	// Each half of the window is a camera's, at zoom 1 or 3, cleared to
-	// black, drawing a hairline stroke 120 points square about its
-	// viewport's centre and two hairlines 70.5 points from it, on a
-	// pixel's middle, each the same in the window's points whatever the
-	// zoom: world units are points over the zoom.
+	// A camera at zoom 1, of the whole window cleared to black and centred
+	// 80 points right of the world's origin, and one at zoom 3, of the right
+	// half, set after it, each draw a hairline stroke 120 points square
+	// about a centre, the window's left half's or the right half's, and two
+	// hairlines 70.5 points from it, on a pixel's middle, each the same in
+	// the window's points whatever the zoom: world units are points over the
+	// zoom.
 	halves := []struct {
 		name   string
 		camera canvas.Camera
 		centre m.Vec2
 	}{
-		{"at zoom 1", canvas.Camera{Layers: canvas.MakeLayer(0), Viewport: m.Rect{Width: 0.5, Height: 1}, Zoom: 1, Clear: true, ClearColor: m.Color{A: 1}}, m.Vec2{X: -80}},
-		{"at zoom 3", canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Zoom: 3, Clear: true, ClearColor: m.Color{A: 1}}, m.Vec2{X: 80}},
+		{"at zoom 1", canvas.Camera{Layers: canvas.MakeLayer(0), Position: m.Vec2{X: 80}, Zoom: 1, Clear: true, ClearColor: m.Color{A: 1}}, m.Vec2{X: -80}},
+		{"at zoom 3", canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Zoom: 3}, m.Vec2{X: 80}},
 	}
 	picture := captureDrawing(t, func(list canvas.CommandList) {
 		for _, half := range halves {
@@ -204,17 +210,17 @@ func TestAPixelPerfectCamerasStretchIsReportedOnce(t *testing.T) {
 
 func TestAClippedEntryDrawsNothingOutsideItsClipInEachOfTwoViewports(t *testing.T) {
 	// A white fill far larger than the window, clipped to 40×20 units about
-	// the world's origin, seen by two cameras cleared to green: the left
-	// half's, at the origin and zoom 1, a unit a point, its viewport's
-	// centre 80 points left of the window's; and the right half's, at
-	// (10, 5) and zoom 2, its centre 80 points right. The clip lies from
-	// (-100, -10) to (-60, 10) in the window's points from its centre
-	// through the left camera, and from (20, -30) to (100, 10) through the
-	// right.
+	// the world's origin, seen by two cameras: the whole window's, cleared to
+	// green, at (80, 0) and zoom 1, a unit a point, the world's origin 80
+	// points left of the window's centre; and the right half's, set after
+	// it, at (10, 5) and zoom 2, its viewport's centre 80 points right. The
+	// clip lies from (-100, -10) to (-60, 10) in the window's points from its
+	// centre through the first camera, and from (20, -30) to (100, 10)
+	// through the right half's, which draws nothing outside it.
 	clip := m.Rect{X: -20, Y: -10, Width: 40, Height: 20}
 	picture := captureDrawing(t, func(list canvas.CommandList) {
-		list.SetCamera(canvas.Camera{Viewport: m.Rect{Width: 0.5, Height: 1}, Clear: true, ClearColor: green})
-		list.SetCamera(canvas.Camera{Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Position: m.Vec2{X: 10, Y: 5}, Zoom: 2, Clear: true, ClearColor: green})
+		list.SetCamera(canvas.Camera{Position: m.Vec2{X: 80}, Clear: true, ClearColor: green})
+		list.SetCamera(canvas.Camera{Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Position: m.Vec2{X: 10, Y: 5}, Zoom: 2})
 		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -1000, Y: -1000, Width: 2000, Height: 2000}, Tint: m.White, Clip: clip})
 	})
 
@@ -614,18 +620,20 @@ func TestCheckSampleCountRefusesTheSampleCountsSetCameraPanicsAt(t *testing.T) {
 	}
 }
 
-func TestAFourSampleCameraOfHalfTheWindowSmoothsADiagonalEdgeAndLeavesTheOtherHalfAsAnotherCameraDrewIt(t *testing.T) {
-	// The left half is a camera of one sample's, cleared to green under its
-	// layer's white fill; the right half a 4-sample camera's, set after it,
-	// cleared to orange under its layer's white square turned 45° about its
+func TestAFourSampleCameraOfPartOfTheWindowSmoothsADiagonalEdgeAndLeavesTheRestAsAnotherCameraDrewIt(t *testing.T) {
+	// The whole window is a camera of one sample's, cleared to green under
+	// its layer's white fill, centred 80 points right of the world's origin
+	// so the fill lies in the window's left half; the middle half of the
+	// right half, 160×120 points, a 4-sample camera's, set after it, cleared
+	// to orange under its layer's white square turned 45° about its
 	// viewport's centre, 80 points right of the window's. A row across a
 	// 45° edge holds one pixel the edge crosses, whatever the display's
 	// scale, which 4 samples blend between the square and the clear, and
 	// one sample draws as one or the other. The probes are in the window's
 	// points from its centre.
 	picture := captureDrawing(t, func(list canvas.CommandList) {
-		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(0), Viewport: m.Rect{Width: 0.5, Height: 1}, Clear: true, ClearColor: green})
-		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Clear: true, ClearColor: orange, SampleCount: 4})
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(0), Position: m.Vec2{X: 80}, Clear: true, ClearColor: green})
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{X: 0.5, Y: 0.25, Width: 0.5, Height: 0.5}, Clear: true, ClearColor: orange, SampleCount: 4})
 		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -40, Y: -10, Width: 20, Height: 20}, Tint: m.White})
 		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -40, Y: -40, Width: 80, Height: 80}, Transform: m.Rotation2x3(math.Pi / 4), Tint: m.White, Layer: 1})
 	})
@@ -635,9 +643,11 @@ func TestAFourSampleCameraOfHalfTheWindowSmoothsADiagonalEdgeAndLeavesTheOtherHa
 		{"the left half's clear", m.Vec2{X: -50}, greenShown},
 		{"the left half's corner", m.Vec2{X: -155, Y: -115}, greenShown},
 		{"the left half by the middle", m.Vec2{X: -2, Y: 100}, greenShown},
-		{"the right half's square", m.Vec2{X: 80}, opaqueWhite},
-		{"the right half's corner", m.Vec2{X: 155, Y: 115}, orangeShown},
-		{"the right half by the middle", m.Vec2{X: 2, Y: -100}, orangeShown},
+		{"the 4-sample camera's square", m.Vec2{X: 80}, opaqueWhite},
+		{"the 4-sample camera's corner", m.Vec2{X: 155, Y: 55}, orangeShown},
+		{"the 4-sample camera's viewport by the middle", m.Vec2{X: 2, Y: -50}, orangeShown},
+		{"below the 4-sample camera's viewport", m.Vec2{X: 155, Y: 65}, greenShown},
+		{"above the 4-sample camera's viewport", m.Vec2{X: 2, Y: -65}, greenShown},
 	})
 	// 20 points above the square's centre, its edges cross the row 36.6
 	// points either side of it.
@@ -655,23 +665,25 @@ func TestAFourSampleCameraOfHalfTheWindowSmoothsADiagonalEdgeAndLeavesTheOtherHa
 
 func TestAFourSampleCameraThatDoesNotClearDrawsOverWhatTheWindowAlreadyHolds(t *testing.T) {
 	// A camera of one sample clears the window to green under its layer's
-	// white fill left of the middle; a 4-sample camera of the whole window,
-	// set after it, clears nothing and draws its layer's orange fill right
-	// of the middle, and below both a translucent orange band across the
-	// white fill and the green. The probes are in the window's points from
-	// its centre.
+	// white fill left of the middle; a 4-sample camera of the window's
+	// bottom half, set after it, centred on the same point of the world,
+	// clears nothing and draws its layer's orange fill right of the middle,
+	// and below both a translucent orange band across the white fill and
+	// the green. The probes are in the window's points from its centre.
 	picture := captureDrawing(t, func(list canvas.CommandList) {
 		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(0), Clear: true, ClearColor: green})
-		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), SampleCount: 4})
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(1), Viewport: m.Rect{Y: 0.5, Width: 1, Height: 0.5}, Position: m.Vec2{Y: 60}, SampleCount: 4})
 		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -120, Y: -40, Width: 80, Height: 120}, Tint: m.White})
-		list.DrawShape(canvas.Shape{Rect: m.Rect{X: 40, Y: -40, Width: 80, Height: 80}, Tint: orange, Layer: 1})
+		list.DrawShape(canvas.Shape{Rect: m.Rect{X: 40, Y: 5, Width: 80, Height: 40}, Tint: orange, Layer: 1})
 		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -100, Y: 50, Width: 200, Height: 40}, Tint: translucentOrange, Layer: 1})
 	})
 
 	picture.expect(t, []probe{
 		{"the green", m.Vec2{Y: -100}, greenShown},
-		{"the white fill", m.Vec2{X: -80}, opaqueWhite},
-		{"the orange fill", m.Vec2{X: 80}, orangeShown},
+		{"the white fill", m.Vec2{X: -80, Y: -20}, opaqueWhite},
+		{"the white fill under the 4-sample camera", m.Vec2{X: -80, Y: 20}, opaqueWhite},
+		{"the green under the 4-sample camera", m.Vec2{Y: 20}, greenShown},
+		{"the orange fill", m.Vec2{X: 80, Y: 25}, orangeShown},
 		{"the green beside the band", m.Vec2{X: 140, Y: 70}, greenShown},
 		// 0.6 of the encoded (255, 85, 0) over 0.4 of what lies under it.
 		{"the band over the white fill", m.Vec2{X: -70, Y: 70}, color.NRGBA{R: 255, G: 153, B: 102, A: 255}},
@@ -767,21 +779,44 @@ func TestASpriteDrawsItsImageAtItsTransformSizeAndPivotMirroredTurnedTintedAndCr
 	})
 }
 
-func TestASpriteWhoseImageFailsToLoadDrawsMagentaReportedOnce(t *testing.T) {
-	h := canvastest.NewHarness(t)
-	h.Harness.ExpectReport(render.ReportKindLoadFailed)
-	missing := canvas.ImageFromFile("missing.png")
+func TestASpriteWhoseImageFailsToLoadPlainOrConvertedIsPackedFromRendersMagentaTextureReportedOnce(t *testing.T) {
+	// render loads a file that is missing as a magenta texture, as its own
+	// pixel tests show, and reports it once: an image of it, plain or
+	// converted, which reaches render's load either way, is packed from that
+	// texture into the sprite atlas, which the sprite draws from.
+	for _, test := range []struct {
+		name  string
+		image canvas.Image
+	}{
+		{"plain", canvas.ImageFromFile("missing.png")},
+		{"converted to a distance field", canvas.ImageFromFile("missing.png", canvas.ImageOptions{Convert: canvas.DistanceField{}})},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := canvastest.NewHarness(t)
+			h.Harness.ExpectReport(render.ReportKindLoadFailed)
+			h.Spawn(nil, nil, &fileMounter{files: fstest.MapFS{}})
+			h.OpenWindow(platform.Size{Width: 64, Height: 48})
+			for range 3 {
+				h.Record(func(list canvas.CommandList) {
+					list.DrawSprite(canvas.Sprite{Image: test.image, Size: m.Vec2{X: 40, Y: 40}})
+				})
+				h.Step()
+			}
 
-	picture := captureHarnessDrawing(t, h, nil, func(list canvas.CommandList) {
-		list.DrawSprite(canvas.Sprite{Image: missing, Size: m.Vec2{X: 40, Y: 40}})
-	})
-
-	picture.expect(t, []probe{
-		{"the sprite's middle", m.Vec2{}, color.NRGBA{R: 255, B: 255, A: 255}},
-		{"beside the sprite", m.Vec2{X: 30}, opaqueBlack},
-	})
-	if reports := h.Harness.Reports(); len(reports) != 1 || reports[0].Kind != render.ReportKindLoadFailed {
-		t.Errorf("the frames drawing a missing image reported %v, want render's one report of its load failing", reports)
+			frames := h.Frames()
+			labels := findTextureLabels(findRenderFrames(frames)...)
+			if packings := findPackings(t, frames[0].Render, labels); len(packings) != 1 || packings[0].source != "missing.png" || labels[packings[0].atlas] != spriteAtlasLabel {
+				t.Errorf("the first frame packed %+v, want the missing file's texture into the sprite atlas", packings)
+			}
+			for index, frame := range frames {
+				if batches := frame.Cameras[0].Batches; len(batches) != 1 || batches[0].TextureLabel != spriteAtlasLabel || batches[0].InstanceCount != 1 {
+					t.Errorf("frame %d drew the batches %+v, want the sprite drawn from the sprite atlas", index, batches)
+				}
+			}
+			if reports := h.Harness.Reports(); len(reports) != 1 || reports[0].Kind != render.ReportKindLoadFailed {
+				t.Errorf("the frames drawing the missing file's image reported %v, want render's one report of its load failing", reports)
+			}
+		})
 	}
 }
 

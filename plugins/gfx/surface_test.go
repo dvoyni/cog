@@ -24,7 +24,7 @@ func TestAnOpenedWindowGetsASurfaceFromItsNativeHandle(t *testing.T) {
 	h.editWindows(func(manager *platform.WindowManager) { native = manager.Native(window) })
 
 	var created []recording.CreateSurfaceArguments
-	for _, call := range h.waitForCalls(recording.CallKindCreateSurface, 2) {
+	for _, call := range h.waitForSurfaces(2) {
 		created = append(created, call.Arguments.(recording.CreateSurfaceArguments))
 	}
 	if !slices.Contains(created, recording.CreateSurfaceArguments{Window: window, Native: native}) {
@@ -36,7 +36,7 @@ func TestAClosedWindowsSurfaceIsReleased(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.closeWindow(window)
 
@@ -49,7 +49,7 @@ func TestTeardownReleasesTheSurfacesOfOpenWindowsBeforeTheDevice(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.quit()
 
@@ -61,7 +61,7 @@ func TestAPinnedReleaseOfOpenSurfacesRunsOnTheMainThreadAtTeardown(t *testing.T)
 	h.pinTasks = true
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.quit()
 
@@ -92,7 +92,7 @@ func TestAFailedSurfaceIsLoggedAndNeverReleased(t *testing.T) {
 	h.instance.AnswerNext(recording.CallKindCreateSurface, recording.Answer{Error: failure})
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.closeWindow(window)
 	h.quit()
@@ -129,7 +129,7 @@ func TestANewSurfaceIsConfiguredWithBGRA8UnormAndFifoBeforeItsFirstAcquire(t *te
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -156,7 +156,7 @@ func TestEverySurfaceIsConfiguredFromConfigSurface(t *testing.T) {
 	h.mustSpawn(&gfx.Config{Surface: gfx.SurfaceRequest{Format: gfx.TextureFormatBGRA8UnormSrgb, PresentMode: gfx.PresentModeMailbox}})
 	first := h.openWindow()
 	second := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 2)
+	h.waitForSurfaces(2)
 
 	h.advance(time.Millisecond)
 
@@ -176,7 +176,7 @@ func TestASurfaceIsConfiguredOnceAcrossFrames(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	for range 3 {
 		h.advance(time.Millisecond)
@@ -202,7 +202,7 @@ func TestAPartTheSurfaceLacksFallsBackWithALogErr(t *testing.T) {
 	}})
 	h.mustSpawn(&gfx.Config{Surface: gfx.SurfaceRequest{Format: gfx.TextureFormatRGBA8UnormSrgb, PresentMode: gfx.PresentModeMailbox}})
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -281,7 +281,7 @@ func TestAFailingConfigureIsLoggedAndItsWindowNotAcquired(t *testing.T) {
 	h.instance.AnswerNext(recording.CallKindConfigureSurface, recording.Answer{Error: failure})
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -302,7 +302,7 @@ func TestAClosedWindowHasNoSurfaceConfiguration(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 
 	h.closeWindow(window)
@@ -319,7 +319,7 @@ func TestAResizedSurfaceIsConfiguredAtItsNewSizeBeforeTheNextAcquire(t *testing.
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -360,7 +360,7 @@ func TestAHiddenWindowIsNeitherConfiguredNorAcquiredUntilShown(t *testing.T) {
 		window = manager.Open(platform.WindowEntry{Size: platform.Size{Width: 64, Height: 48}, Hidden: true})
 	})
 	h.pump()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 
@@ -389,7 +389,7 @@ func TestAWindowHiddenAfterItsConfigureIsNotAcquired(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -406,7 +406,7 @@ func TestAZeroFramebufferIsNeitherConfiguredNorAcquiredUntilResized(t *testing.T
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -434,7 +434,7 @@ func TestASuboptimalFramebufferIsDrawnAndItsSurfaceConfiguredAgain(t *testing.T)
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -474,7 +474,7 @@ func TestAnOutdatedSurfaceOrAFailedPresentDrawsNothingMoreAndIsConfiguredBeforeT
 			h := newHarness(t)
 			h.mustSpawn(nil)
 			h.openWindow()
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.advance(time.Millisecond)
 			before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -518,7 +518,7 @@ func TestALostSurfaceIsRecreatedFromItsNativeHandleAndConfiguredAgain(t *testing
 			window := h.openWindow()
 			var native platform.NativeHandle
 			h.editWindows(func(manager *platform.WindowManager) { native = manager.Native(window) })
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.advance(time.Millisecond)
 			before := len(surfaceLifeCalls(h.instance.Recording().Calls))
 
@@ -556,7 +556,7 @@ func TestALostSurfaceThatFailsToRecreateIsLoggedAndNeverAcquired(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceLifeCalls(h.instance.Recording().Calls))
 
@@ -587,7 +587,7 @@ func TestATimedOutAcquireSkipsTheWindowWithoutAConfigure(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -610,7 +610,7 @@ func TestAnAcquireWithNoFramebufferLeavesItsTextureAndViewStale(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusTimeout)})
 
 	h.advance(time.Millisecond)
@@ -631,7 +631,7 @@ func TestAFailingAcquireIsLoggedAndItsSurfaceConfiguredAgain(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -656,7 +656,7 @@ func TestARequestedPresentModeReachesEverySurfaceBeforeTheNextAcquire(t *testing
 	h.mustSpawn(nil)
 	first := h.openWindow()
 	second := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 2)
+	h.waitForSurfaces(2)
 	h.advance(time.Millisecond)
 	before := len(surfaceCalls(h.instance.Recording().Calls))
 
@@ -699,7 +699,7 @@ func TestAWindowOpenedAfterARequestIsConfiguredFromIt(t *testing.T) {
 		gfx.ElevateDeviceAccess(device).RequestSurface(gfx.SurfaceRequest{Format: gfx.TextureFormatBGRA8UnormSrgb, PresentMode: gfx.PresentModeImmediate})
 	})
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 
 	want := gfx.SurfaceConfiguration{Format: gfx.TextureFormatBGRA8UnormSrgb, PresentMode: gfx.PresentModeImmediate, Width: 64, Height: 48}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/mcp/capability"
+	"github.com/dvoyni/cog/plugins/render/internal/capturedeadline"
 )
 
 // captureName is the name render binds render_capture's capability under,
@@ -40,10 +41,6 @@ const captureDescription = "Take a picture of a game window and write it as PNG 
 	"A capture and a `render_inspection` show one moment when their `interpolatedTick`s match, and a " +
 	"snapshot of the update beat pairs with them when its `tick` equals that `interpolatedTick`. It " +
 	"changes nothing in the game's state, and writes only the files you name."
-
-// captureDeadlineFloor is the part of render_capture's deadline a burst does
-// not lengthen: v1's, 2 s.
-const captureDeadlineFloor = 2 * time.Second
 
 // nominalRenderBeat is what render_capture's deadline counts each of a
 // burst's render beats as: v1's 1/60 s.
@@ -133,7 +130,7 @@ func capture(ctx context.Context, k *kernel.Kernel, request CaptureRequest) (Cap
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return CaptureResponse{}, capability.Unavailable{Reason: fmt.Sprintf("the directory %s could not be made: %v", directory, err)}
 	}
-	deadline := captureDeadlineFloor + time.Duration(amount*interval)*nominalRenderBeat
+	deadline := capturedeadline.Floor() + time.Duration(amount*interval)*nominalRenderBeat
 	ctx, cancel := context.WithTimeoutCause(ctx, deadline, capability.Unavailable{
 		Reason: fmt.Sprintf("no frame was rendered within %v: the window may be minimised, or the game not rendering", deadline.Round(time.Millisecond)),
 	})

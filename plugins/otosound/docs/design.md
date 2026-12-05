@@ -3,7 +3,7 @@
 The design of `github.com/dvoyni/cog/plugins/otosound`, the backend that
 implements [sfx](../../sfx/docs/design.md)'s socket on desktop: a software
 mixer of our own over `ebitengine/oto/v3`, in pure Go, decoding Ogg Vorbis
-through `dvoyni/oggvorbis` and `dvoyni/vorbis`, our forks of jfreymuth's. It is v1's
+through `dvoyni/oggvorbis`, our fork of jfreymuth's. It is v1's
 otosound carried over whole and reshaped onto the v2 kernel, mapped in
 [sfx: v1's sound, otosound and nosound carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/945);
 each section links the tickets that hold its decisions, v1's own among them.
@@ -155,7 +155,7 @@ otosound to a new oto or decoder.
 26. As a test author, I want every obligation otosound owes proved without a sound card, so that the proofs run in CI.
 27. As a test author, I want the device thread's allocations measured at zero over a full block, so that a change that allocates there fails at once.
 28. As a test author, I want every piece of state shared between the flush and otosound's goroutines tested under the race detector, each test seen failing with its guard removed, so that a broken handoff is caught.
-29. As a maintainer, I want oto's version, the forks' pins and oto's known issues stated, so that a bump checks exactly what otosound leans on.
+29. As a maintainer, I want oto's version, the fork's pin and oto's known issues stated, so that a bump checks exactly what otosound leans on.
 
 ## Implementation Decisions
 
@@ -163,7 +163,7 @@ otosound to a new oto or decoder.
 
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), [sfx research: oto v3 and our Vorbis forks today](https://github.com/dvoyni/cog/issues/947))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/otosound`, importing kernel, sfx, `ebitengine/oto/v3` at v3.5.1, our fork `dvoyni/oggvorbis` (see *oto and the Vorbis forks*), and `golang.org/x/sys/windows` for the Windows probe.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/otosound`, importing kernel, sfx, `ebitengine/oto/v3` at v3.5.1, our fork `dvoyni/oggvorbis` (see *oto and the Vorbis fork*), and `golang.org/x/sys/windows` for the Windows probe.
 - **Desktop only.** Its files carry `//go:build !js`, so a web build composing otosound fails to compile rather than quietly ship a mixer that starves. Go's wasm target is single-threaded, so the mixer would compete with frame work, and oto requests each chunk by `postMessage` to the main thread and fills silence when the reply is late: v1's spike measured 1.880 s of audio produced for a 4.000 s window at a 20 ms buffer, on an idle page. v2 builds for no browser yet.
 - **`otosound.PluginName`** is `"otosound"`. It is also the name its `Device` reports, so a game or a test reading sfx's `Device` learns which backend it got, and the `ApplicationName` it gives oto.
 - **Its shape:**
@@ -601,17 +601,17 @@ sfx's design lists what a backend owes, numbered. otosound meets each so:
 
 Beside the list, otosound keeps three properties of its own that the seam relies on: no flush's changes are lost (*The handoff ring*), the mixer never frees and never reads freed memory (*The mixer never frees*), and the resampler does not alias (*Resampling*).
 
-### oto and the Vorbis forks
+### oto and the Vorbis fork
 
 ([sfx research: oto v3 and our Vorbis forks today](https://github.com/dvoyni/cog/issues/947), [sfx on the kernel](https://github.com/dvoyni/cog/issues/948), item 12)
 
 - **otosound requires oto v3.5.1,** the current release: v3.5.0, which v1 required, plus one fix, to the unsigned 8-bit conversion, which otosound's float32 output never reaches. The API is v3.5.0's. It requires purego v0.11.0, `jfreymuth/pulse` v0.1.3 and `golang.org/x/sys` v0.47.0.
-- **Ogg Vorbis is decoded through our forks,** `dvoyni/vorbis` and `dvoyni/oggvorbis`, as v1 decoded: each names itself in its own `go.mod`, on its `cog` branch, and cog's `go.mod` requires `dvoyni/oggvorbis`, which otosound alone imports and which requires `dvoyni/vorbis`. Go ignores `replace` in a dependency, so the two `replace` lines cog had before would have left a game with upstream's decoder unless its own module repeated them.
-  - The forks add the benchmarks, a Huffman builder that assigns codewords as it goes, allocation-free packet decoding, window and IMDCT tables built once per block size, the shared setup cache, pages read into buffers the reader keeps, and a packet table sized once. They add no public API: otosound calls only upstream's `NewReader`, `Reader.Read`, `SetPosition`, `SampleRate`, `Channels`, `Length`, `GetCommentHeader`, `GetLength` and `ReadAll`.
-  - They build and decode on Go 1.27, which cog's `go.mod` names, at `CGO_ENABLED=0` for the three targets.
-  - **The forks are permanent.** Upstream declined to review AI-generated code, archived `jfreymuth/vorbis`, moved the decoder into `jfreymuth/oggvorbis/vorbis` in v1.0.6, and its README refuses LLM-generated contributions; our pull requests are closed.
-  - **The pair works only while the oggvorbis fork stays on its pre-1.0.6 base.** Rebased onto v1.0.6, the fork would decode with its own `vorbis/` subpackage, the vorbis fork would then do nothing, with no error, and the decoder work would have to move into that subpackage. Something else that requires upstream's oggvorbis gets upstream's decoder, beside ours.
-  - **Upstream's one decoding change since the fork** is a floor 0 fix, an odd order starting at `1 / 4`, an integer zero, now `1. / 4`. Our fork still has the old line. No encoder since Xiph's own beta 4 emits floor 0.
+- **Ogg Vorbis is decoded through our fork,** `dvoyni/oggvorbis`, on its `cog` branch, the decoder in its `vorbis` subpackage. It names itself in its own `go.mod`, requires nothing, and is imported by otosound alone. Go ignores `replace` in a dependency, so the two `replace` lines cog had before would have left a game with upstream's decoder unless its own module repeated them.
+  - The fork adds the benchmarks, a Huffman builder that assigns codewords as it goes, allocation-free packet decoding, window and IMDCT tables built once per block size, the shared setup cache, pages read into buffers the reader keeps, and a packet table sized once. It adds no public API: otosound calls only upstream's `NewReader`, `Reader.Read`, `SetPosition`, `SampleRate`, `Channels`, `Length`, `GetCommentHeader`, `GetLength` and `ReadAll`.
+  - It builds and decodes on Go 1.27, which cog's `go.mod` names, at `CGO_ENABLED=0` for the three targets.
+  - **The fork is permanent.** Upstream declined to review AI-generated code, and its README refuses LLM-generated contributions; our pull requests are closed.
+  - **It follows upstream:** upstream moved the decoder into `jfreymuth/oggvorbis/vorbis` in v1.0.6 and archived `jfreymuth/vorbis`, so `dvoyni/vorbis`'s decoder commits were ported into the subpackage and `dvoyni/vorbis` is required no more ([oggvorbis fork: upstream absorbed vorbis; follow it, or keep both forks](https://github.com/dvoyni/cog/issues/1163)). Upstream's `master` is merged into the `cog` branch, so its decoder changes reach ours. Something else that requires upstream's oggvorbis gets upstream's decoder, beside ours.
+  - The merge brought upstream's one decoding change since the fork, a floor 0 fix (`1 / 4`, an integer zero, now `1. / 4`); no encoder since Xiph's own beta 4 emits floor 0.
 
 ### oto's open issues and known risks
 
@@ -695,7 +695,7 @@ Under the detector, a test that counts allocations skips its count, since the ra
 ## Out of Scope
 
 - **Anything sfx owns:** the queue, voices and their handles, buses, the cap, stealing, the listener, the equations, the clip table, the endings, the pause flag, the restart on readiness, the seam's types and the list of what a backend owes, and every report about a clip.
-- **The browser.** v1's jssound, the Web Audio backend, stays in v1 until v2 targets the web ([sfx: v1's sound, otosound and nosound carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/945)).
+- **The browser.** v1's jssound, the Web Audio backend, is kept in v1 at tag `v1-final` until v2 targets the web ([sfx: v1's sound, otosound and nosound carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/945)).
 - **Moving to oto v3.6.0** once it ships ([#945](https://github.com/dvoyni/cog/issues/945)). It changes three things otosound leans on: a source read asks only for the room left, so on drivers that drain in smaller pieces (macOS, from oto's source) the declick ramp is no longer one buffer long; WASAPI's "not found" narrows to `E_NOTFOUND`, which the Windows probe mirrors, so the probe would no longer agree with oto exactly; and `Player.UnplayedSize` appears, its Windows support still pending. It also fixes the Windows, ALSA and darwin bugs above. v2 forces none of it, so it is a later bump, with the re-check of what otosound leans on that v1 asked of every bump ([The Device lifecycle: absent, not ready yet, and lost](https://github.com/dvoyni/cog/issues/485)).
 - **Measuring the 10 ms default on Linux** ([#945](https://github.com/dvoyni/cog/issues/945)). v2 forces no change to it, so it is tuning after the port.
 - **HRTF.** It would redraw the seam: otosound receives a gain matrix and nothing a convolver could use.
@@ -731,7 +731,7 @@ Under the detector, a test that counts allocations skips its count, since the ra
   - **A pause is the game's, through sfx's `Queue.SetPaused`,** where v1 followed the engine's pause; to otosound it is still `VoiceParams.Paused`, never oto's `Suspend` ([#950](https://github.com/dvoyni/cog/issues/950)).
   - **The tick is the flush,** which the game schedules on its update beat; the ring's depth and the latency are counted in flushes ([#948](https://github.com/dvoyni/cog/issues/948), item 1).
   - **oto v3.5.1,** in place of v3.5.0: one fix otosound does not use, and the same API ([#948](https://github.com/dvoyni/cog/issues/948), item 12; [#947](https://github.com/dvoyni/cog/issues/947)).
-  - **The Vorbis forks are permanent,** where v1 expected the `replace` lines to come out once upstream merged; they hold only while the oggvorbis fork stays on its pre-1.0.6 base ([#947](https://github.com/dvoyni/cog/issues/947)).
+  - **One Vorbis fork, `dvoyni/oggvorbis`, permanent and following upstream,** where v1 had two and expected the `replace` lines to come out once upstream merged ([#947](https://github.com/dvoyni/cog/issues/947), [#1163](https://github.com/dvoyni/cog/issues/1163)).
   - **Concurrency tests run under `-race`, in WSL on Windows,** each checked by breaking what it guards, replacing v1's `-count=10`; and there is still no conformance suite, now for v1's reason on the merits rather than v1's architecture test ([#951](https://github.com/dvoyni/cog/issues/951), items 6 and 7).
   - **The seam's `Batch` is sfx's `FlushChanges`,** and otosound's batch ring and staging batch are its handoff ring and staging changes, since the kernel's glossary already defines *Batch* as the jobs one publication's handlers schedule (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
   - **`ErrLoopRegionIgnored` is sfx's, declared once with a `Path`,** and otosound's copy goes: otosound answers it with no path, and sfx fills it in when it reports it. The Ogg header errors stay in otosound's `err.go`, and sfx wraps them in `ErrClipFailed`, which carries the path (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).

@@ -1,5 +1,10 @@
 package render
 
+import (
+	"testing"
+	"time"
+)
+
 // FrameState is the private frame state, for render's tests to read what Init
 // made of Config.
 type FrameState = frameState
@@ -31,3 +36,13 @@ func (f Frame) AcquireMippedTexture(descriptor TextureDescriptor) Texture {
 // InspectionCallEvent is the private event arming a call of
 // render_inspection, for render's tests to see each call armed.
 type InspectionCallEvent = inspectionCallEvent
+
+// SetInspectionWaitLimit has render_inspection wait at most limit for a frame until t
+// ends, and answers the limit it waits by default, so a test of the limit
+// takes milliseconds.
+func SetInspectionWaitLimit(t testing.TB, limit time.Duration) time.Duration {
+	defaultLimit := inspectionWaitLimit
+	inspectionWaitLimit = limit
+	t.Cleanup(func() { inspectionWaitLimit = defaultLimit })
+	return defaultLimit
+}

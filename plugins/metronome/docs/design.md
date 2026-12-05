@@ -434,6 +434,13 @@ type Stopwatch interface {
 
 - **Every call answers the state,** `status` included, which is how an
   agent learns the tracks' names.
+- **A `pause` answers once the tracks named have stopped:** each track's
+  goroutine has followed the pause, so it publishes no beat that was due
+  when the pause came, and none of its beats is in flight. An agent's next
+  observation, of the counter a paused `update` moves, then holds still
+  ([CI flakes](https://github.com/dvoyni/cog/issues/1169)).
+  `PauseControl.Pause` stays a request that returns at once, as a task
+  calling it must never wait on its own track's beat.
 - **Pausing a paused track or resuming a running one** changes nothing and
   is no error.
 - **`Unavailable`** answers an unknown action, an unknown name, an empty

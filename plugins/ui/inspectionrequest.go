@@ -34,8 +34,8 @@ const inspectionDescription = "Inspect the next frame the game draws, in the ter
 
 // inspectionWaitLimit bounds how long ui_inspection waits for a frame, v1's: anything
 // slower is not slow, it is not rendering, and saying so beats the broker's longer
-// timeout.
-const inspectionWaitLimit = 2 * time.Second
+// timeout. It is a variable only so the package's tests can shorten it.
+var inspectionWaitLimit = 2 * time.Second
 
 // InspectionRequest is ui_inspection's request: where to write the text, if anywhere.
 type InspectionRequest struct {

@@ -1,6 +1,6 @@
 # kernel v2: design
 
-The v1 kernel lives in `_legacy/kernel`. v2 keeps its resource model and lock
+The v1 kernel lives in [`_legacy/kernel`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/kernel). v2 keeps its resource model and lock
 semantics and changes three things: several kernels run under one supervisor,
 Ports and Adapters become sockets, which are no resources, and jobs replace
 commands and resource-holding subscribers.

@@ -25,7 +25,7 @@ func TestDrawPublishesDrawEventAfterTheAcquire(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	window = h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(16 * time.Millisecond)
 
@@ -63,7 +63,7 @@ func TestTheBeatLastsUntilThePresent(t *testing.T) {
 	h.holdFrame = func(gfx.DrawEvent) { <-release }
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.clock.Jump(time.Millisecond)
 	h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)
 
@@ -83,7 +83,7 @@ func TestEachAcquireFollowsThePreviousPresent(t *testing.T) {
 	h.render.MaxInFlight = 3
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	for count := 1; count <= 3; count++ {
 		h.clock.Jump(time.Millisecond)
@@ -125,7 +125,7 @@ func TestAPresentedFrameAnswersTheZeroViewAndItsSlotIsReused(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	window = h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 
 	h.advance(time.Millisecond)
 	h.advance(time.Millisecond)
@@ -155,7 +155,7 @@ func TestAWindowWithNoFramebufferAnswersTheZeroView(t *testing.T) {
 	h.mustSpawn(nil)
 	first = h.openWindow()
 	second = h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 2)
+	h.waitForSurfaces(2)
 
 	h.advance(time.Millisecond)
 
@@ -193,7 +193,7 @@ func TestAClosedWindowsSurfaceIsReleasedAfterTheLastPresent(t *testing.T) {
 	h.holdFrame = func(gfx.DrawEvent) { <-release }
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.clock.Jump(time.Millisecond)
 	h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)
 
@@ -225,7 +225,7 @@ func TestAWindowClosedDuringAFrameIsNotAcquiredByTheNext(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.clock.Jump(time.Millisecond)
 	h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)
 

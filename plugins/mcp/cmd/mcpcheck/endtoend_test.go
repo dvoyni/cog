@@ -244,10 +244,10 @@ func (a *agentSession) expectTheECSToolsReadAndWriteTheWorld(count int) {
 }
 
 // expectInputSendPlaysAndStopsTheSound clicks the button through input_send, and
-// fails the test unless sfx_voices then lists the sound looping; it then presses
-// Space, which the keyboard gamepad makes its North button, and fails the test
-// unless the sound has stopped; and then the agent's gamepad's North, and fails
-// the test unless it plays again.
+// fails the test unless sfx_voices then comes to list the sound looping; it then
+// presses Space, which the keyboard gamepad makes its North button, and fails the
+// test unless the sound comes to have stopped; and then the agent's gamepad's
+// North, and fails the test unless it comes to play again.
 func (a *agentSession) expectInputSendPlaysAndStopsTheSound() {
 	a.t.Helper()
 	if state := decodeAnswer[input.StateResponse](a, "input_state", map[string]any{}); len(state.Keys) != 0 || len(state.Pointers) != 1 {
@@ -266,21 +266,25 @@ func (a *agentSession) expectInputSendPlaysAndStopsTheSound() {
 	if len(sent.Pointers) != 1 || !sent.Pointers[0].Inside || sent.Pointers[0].X != middle.X || sent.Pointers[0].Y != middle.Y {
 		a.t.Errorf("input_send answered the pointers %+v, want the pointer inside the window at %v", sent.Pointers, middle)
 	}
-	playing := decodeAnswer[voicesAnswer](a, "sfx_voices", map[string]any{})
-	if len(playing.Voices) != 1 || playing.Voices[0].Path != plugin.ClipPath || !playing.Voices[0].Loop {
-		a.t.Errorf("after the button's click sfx_voices answered %+v, want %s looping", playing, plugin.ClipPath)
-	}
+	a.awaitVoices(fmt.Sprintf("after the button's click, want %s looping", plugin.ClipPath), func(playing voicesAnswer) bool {
+		return len(playing.Voices) == 1 && playing.Voices[0].Path == plugin.ClipPath && playing.Voices[0].Loop
+	})
 
-	a.sendAndStep(input.SendStep{Kind: "key_down", Key: input.KeySpace}, input.SendStep{Kind: "key_up", Key: input.KeySpace})
-	stopped := decodeAnswer[voicesAnswer](a, "sfx_voices", map[string]any{})
-	if len(stopped.Voices) != 0 || len(stopped.Endings) != 1 || stopped.Endings[0].Path != plugin.ClipPath || stopped.Endings[0].Reason != "stopped" {
-		a.t.Errorf("after Space sfx_voices answered %+v, want no voice and %s stopped", stopped, plugin.ClipPath)
-	}
+	decodeAnswer[input.StateResponse](a, "input_send", input.SendRequest{Steps: []input.SendStep{
+		{Kind: "key_down", Key: input.KeySpace},
+		{Kind: "key_up", Key: input.KeySpace},
+	}})
+	a.awaitVoices(fmt.Sprintf("after Space, want no voice and %s stopped", plugin.ClipPath), func(stopped voicesAnswer) bool {
+		return len(stopped.Voices) == 0 && len(stopped.Endings) == 1 && stopped.Endings[0].Path == plugin.ClipPath && stopped.Endings[0].Reason == "stopped"
+	})
 
-	a.sendAndStep(input.SendStep{Kind: "gamepad_down", Button: input.KeyGamepadNorth}, input.SendStep{Kind: "gamepad_up", Button: input.KeyGamepadNorth})
-	if again := decodeAnswer[voicesAnswer](a, "sfx_voices", map[string]any{}); len(again.Voices) != 1 {
-		a.t.Errorf("after the agent's gamepad's North sfx_voices answered %+v, want %s playing again", again, plugin.ClipPath)
-	}
+	decodeAnswer[input.StateResponse](a, "input_send", input.SendRequest{Steps: []input.SendStep{
+		{Kind: "gamepad_down", Button: input.KeyGamepadNorth},
+		{Kind: "gamepad_up", Button: input.KeyGamepadNorth},
+	}})
+	a.awaitVoices(fmt.Sprintf("after the agent's gamepad's North, want %s playing again", plugin.ClipPath), func(again voicesAnswer) bool {
+		return len(again.Voices) == 1
+	})
 }
 
 // expectInputCrossesKeysAndAxesByName holds a key, a button and an axis of the
@@ -320,13 +324,28 @@ func (a *agentSession) expectInputCrossesKeysAndAxesByName() {
 	}
 }
 
-// sendAndStep calls input_send with steps, and then steps the game once more: a
-// toggle of the sound that a key's event schedules may land after the flush of
-// the update that ran input over steps, and the next one applies it.
-func (a *agentSession) sendAndStep(steps ...input.SendStep) {
+// awaitVoices calls sfx_voices, stepping the game between calls, until its
+// answer is one matches says it wants, and fails the test, saying want and the
+// last answer, once callTimeout has passed without it. input_send answers from
+// the run of input that folds its steps, before input publishes the events they
+// make, and the game reacts to those in jobs the update does not wait for: ui
+// collects a click in one, and the check's plugin toggles the sound on a North
+// button in another. sfx_voices answers what the last flush left, so the flush
+// that applies the toggle may come after the first answer.
+func (a *agentSession) awaitVoices(want string, matches func(voicesAnswer) bool) {
 	a.t.Helper()
-	decodeAnswer[input.StateResponse](a, "input_send", input.SendRequest{Steps: steps})
-	a.harness.Step()
+	deadline := time.Now().Add(callTimeout)
+	for {
+		answer := decodeAnswer[voicesAnswer](a, "sfx_voices", map[string]any{})
+		if matches(answer) {
+			return
+		}
+		if time.Now().After(deadline) {
+			a.t.Errorf("sfx_voices still answered %+v %v on, %s", answer, callTimeout, want)
+			return
+		}
+		a.harness.Step()
+	}
 }
 
 // call calls the tool named name with arguments, stepping the game until it

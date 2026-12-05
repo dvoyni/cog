@@ -135,23 +135,20 @@ func TestABitmapGlyphPackedIntoAnEvictedGlyphsCellDrawsAsInAnEmptyAtlas(t *testi
 	config.AtlasPageSize = 12
 	config.AtlasLayerCeiling = 1
 	fullStop := canvas.Text{String: ".", Size: 100, Filter: canvas.FilterLinear}
-	reference := captureInSubtest(t, "in an empty atlas", func(t *testing.T) windowPicture {
-		return captureHarnessDrawing(t, canvastest.NewHarness(t), &config, func(list canvas.CommandList) {
-			list.DrawText(fullStop)
-		})
+	reference := captureHarnessDrawing(t, canvastest.NewHarness(t), &config, func(list canvas.CommandList) {
+		list.DrawText(fullStop)
 	})
-	h := canvastest.NewHarness(t)
-	frameCount := 0
-	evictedCellPicture := captureHarnessDrawing(t, h, &config, func(list canvas.CommandList) {
-		frameCount++
-		if frameCount == 1 {
-			list.DrawText(canvas.Text{String: "▀", Size: 100, Filter: canvas.FilterLinear})
-			return
-		}
+	h := spawnPictureHarness(t, canvastest.NewHarness(t), &config)
+	h.Record(func(list canvas.CommandList) {
+		list.DrawText(canvas.Text{String: "▀", Size: 100, Filter: canvas.FilterLinear})
+	})
+	h.Step()
+	evictedCellPicture := h.capture(t, func(list canvas.CommandList) {
 		list.DrawText(fullStop)
 	})
 
-	cells := findGlyphCells(h.Frames())
+	// The frame asking for the capture, between the two, draws nothing.
+	cells := slices.DeleteFunc(findGlyphCells(h.Frames()), func(frameCells []render.TextureRegion) bool { return len(frameCells) == 0 })
 	if len(cells) < 2 || !slices.Equal(cells[0], []render.TextureRegion{{}}) || !slices.Equal(cells[1], []render.TextureRegion{{}}) {
 		t.Fatalf("the frames copied glyphs into cells %+v, want the upper half block's at the top left, then the full stop's there", cells)
 	}

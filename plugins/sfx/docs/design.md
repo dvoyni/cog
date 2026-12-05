@@ -203,7 +203,7 @@ backend or a game's sound.
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), from v1's [sound: a Slot beneath audio, the way gfx sits beneath canvas](https://github.com/dvoyni/cog/issues/373))
 
 - **A package of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform, libs/m and `plugins/mcp/capability`, the capability contract, which imports no protocol SDK (see *Agent tool*).
-  - It imports no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin imports nothing an implementation of its socket needs; the Vorbis decoder, through cog's forks, is otosound's alone.
+  - It imports no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin imports nothing an implementation of its socket needs; the Vorbis decoder, through cog's fork, is otosound's alone.
   - Its `loopregion` package reads a clip's `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` comments into a `LoopRegion`, or the `ErrLoopRegionIgnored` of a region dropped whole (see *The loop region*), working on the plain comments and the clip's length in frames. The headless backend and otosound both import it, so they run one arithmetic.
   - Its `sfxtest` package also imports metronome.
   - It imports no ECS, no renderer and no camera.
@@ -1165,7 +1165,7 @@ outcome rather than an exemption.
 
 ### Agent tool
 
-([mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089), on the contract of [mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083) and [mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084), mapped in [mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082), from v1's [The agent-facing capability: what an agent that cannot hear should ask](https://github.com/dvoyni/cog/issues/305) and its specification, `_legacy/slots/sound/docs/specs/mcp.md`)
+([mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyni/cog/issues/1089), on the contract of [mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083) and [mcp on the kernel: how a capability called from outside reaches resources and answers](https://github.com/dvoyni/cog/issues/1084), mapped in [mcp: v1's agent interface, a broker plugin and every provider's capabilities, carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/1082), from v1's [The agent-facing capability: what an agent that cannot hear should ask](https://github.com/dvoyni/cog/issues/305) and its specification, [`_legacy/slots/sound/docs/specs/mcp.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/slots/sound/docs/specs/mcp.md))
 
 sfx offers an agent one tool, **`sfx_voices`**, v1's `sound_voices` on v2: what
 is playing, what just ended, and whether anything could have been heard at all.
@@ -1295,7 +1295,7 @@ own obligations in its own package.
 ## Out of Scope
 
 - **Ruled out by the map** ([sfx: v1's sound, otosound and nosound carried onto the v2 kernel](https://github.com/dvoyni/cog/issues/945)):
-  - **v1's jssound,** the Web Audio backend. v2 has no web build yet, so it stays with v1 until v2 targets the web. The arithmetic stays W3C's so that it, or a `PannerNode` backend, agrees by construction when it comes.
+  - **v1's jssound,** the Web Audio backend. v2 has no web build yet, so it is kept in v1 at tag `v1-final` until v2 targets the web. The arithmetic stays W3C's so that it, or a `PannerNode` backend, agrees by construction when it comes.
   - **v1's ecsaudio,** the ECS face. It would be the first ECS face in v2 and would set the convention for every other, so it is an effort of its own. sfx's queue and `VoiceOptions` stay shaped for it.
   - **v1's MCP provider,** its capability listing what plays, its endings ring and its command, while v2 had no mcp plugin to contribute it to. [mcp's map](https://github.com/dvoyni/cog/issues/1082) brings the capability and the ring back as `sfx_voices`, and the command goes (see *Agent tool*).
   - **Moving to oto v3.6.0** once it ships, and **measuring otosound's 10 ms default buffer on macOS and Linux**: otosound's.

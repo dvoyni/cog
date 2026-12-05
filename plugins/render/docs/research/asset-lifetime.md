@@ -17,7 +17,7 @@ What was read, 2026-11-12:
 | Bevy `bevy_asset`, `bevy_render` | tag `v0.20.1`, commit `a0577b5c6a7b208719dd761c5c6a7a539e472a97` | `handle.rs`, `id.rs`, `assets.rs`, `event.rs`, `loader.rs`, `lib.rs`, `server/mod.rs`, `server/info.rs`, `render_asset.rs` (both crates), `render_resource/bind_group.rs` |
 | Godot | tag `4.7.2-stable`, commit `ed1daf0bf001b61586d9930840f2f1394092c079` | `core/io/resource.{h,cpp}`, `core/io/resource_loader.{h,cpp}`, `core/object/ref_counted.h`, `core/templates/rid_owner.h`, `scene/resources/{image_texture,mesh,material}.cpp`, the class reference XML of `Resource`, `RefCounted`, `ResourceLoader`, `RID`, `RenderingServer`, `Image`, `ImageTexture` |
 | Unity Addressables | manual and API 2.7.6; older manuals 1.20.5, 1.21.21, 1.13.1 where 2.7.6 is silent | memory management, operation handles, unloading |
-| cog v1 | `_legacy/libs/assets` in this repo, map [#443](https://github.com/dvoyni/cog/issues/443) and its closed children | the Library's README and spec, the map's two build comments |
+| cog v1 | [`_legacy/libs/assets`](https://github.com/dvoyni/cog/tree/v1-final/_legacy/libs/assets) in this repo, map [#443](https://github.com/dvoyni/cog/issues/443) and its closed children | the Library's README and spec, the map's two build comments |
 | cog v2 | `main` at `f3d0dcc` | `kernel/`, `ecs/`, `gfx/`, `platform/` docs and code |
 
 ## At a glance
@@ -50,7 +50,7 @@ What was read, 2026-11-12:
 
 | | Bevy 0.20.1 | Godot 4.7.2 | Unity Addressables 2.7.6 | cog v1 Library |
 |---|---|---|---|---|
-| **What a user holds** | `Handle<A>`: `Strong(Arc<StrongHandle>)` or `Uuid` ([handle.rs#L115-L122](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_asset/src/handle.rs#L115-L122)) | `Ref<T>` to a `Resource`, a `RefCounted` object ([Resource.xml#L7-L9](https://github.com/godotengine/godot/blob/4.7.2-stable/doc/classes/Resource.xml#L7-L9)) | `AsyncOperationHandle<T>`, a struct ([API](https://docs.unity3d.com/Packages/com.unity.addressables@2.7/api/UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle-1.html)) | the loader's own `T`, returned by `Cache.Get` ([README](../../../_legacy/libs/assets/docs/README.md)) |
+| **What a user holds** | `Handle<A>`: `Strong(Arc<StrongHandle>)` or `Uuid` ([handle.rs#L115-L122](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_asset/src/handle.rs#L115-L122)) | `Ref<T>` to a `Resource`, a `RefCounted` object ([Resource.xml#L7-L9](https://github.com/godotengine/godot/blob/4.7.2-stable/doc/classes/Resource.xml#L7-L9)) | `AsyncOperationHandle<T>`, a struct ([API](https://docs.unity3d.com/Packages/com.unity.addressables@2.7/api/UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle-1.html)) | the loader's own `T`, returned by `Cache.Get` ([README](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/docs/README.md)) |
 | **Plain id beside it** | `AssetId<A>`: `Copy`, an `AssetIndex{generation, index}`, "not directly tied to the lifetime of the Asset" ([id.rs#L15-L35](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_asset/src/id.rs#L15-L35)) | `RID`: 64 bits, an index and a validator, freed explicitly on its server ([RID.xml#L6-L11](https://github.com/godotengine/godot/blob/4.7.2-stable/doc/classes/RID.xml#L6-L11), [rid_owner.h#L157-L163](https://github.com/godotengine/godot/blob/4.7.2-stable/core/templates/rid_owner.h#L157-L163)) | none read | none: the `Descr` is the key, "never the handle" |
 | **What makes two loads one** | path and asset type: `path_to_index` ([info.rs#L123](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_asset/src/server/info.rs#L123)) | path: `ResourceCache`, a map of path to `Resource*` ([resource.h#L197-L215](https://github.com/godotengine/godot/blob/4.7.2-stable/core/io/resource.h#L197-L215)) | the address: three loads of one address give three handles on one operation with a count of three ([1.13 manual](https://docs.unity3d.com/Packages/com.unity.addressables@1.13/manual/MemoryManagement.html)) | `Descr{Name, Blob, Params}`, comparable; `Name` wins over `Blob` |
 | **Who counts holders** | `Arc`: cloning a strong handle counts, dropping it sends a `DropEvent` on a channel ([handle.rs#L81-L96](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_asset/src/handle.rs#L81-L96)) | `RefCounted`; `Ref<T>`'s destructor deletes the object at zero ([ref_counted.h#L199-L228](https://github.com/godotengine/godot/blob/4.7.2-stable/core/object/ref_counted.h#L199-L228)) | the system: every load increments, every `Release` decrements ([memory-assets](https://docs.unity3d.com/Packages/com.unity.addressables@2.7/manual/memory-assets.html)) | nobody: "It does not refcount. An entry is freed when it is freed." |
@@ -190,8 +190,8 @@ What was read, 2026-11-12:
 
 ### cog v1's Library
 
-From [`_legacy/libs/assets/docs/README.md`](../../../_legacy/libs/assets/docs/README.md)
-and [`specs/assets.md`](../../../_legacy/libs/assets/docs/specs/assets.md),
+From [`_legacy/libs/assets/docs/README.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/docs/README.md)
+and [`specs/assets.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/docs/specs/assets.md),
 built from map [#443](https://github.com/dvoyni/cog/issues/443):
 
 - **One cache per asset family**, `Cache[P, U, T]`, keyed by
@@ -209,7 +209,7 @@ built from map [#443](https://github.com/dvoyni/cog/issues/443):
   Failed` state machine, its generation counter (for "an unload landing while
   a load is in flight") and its release queue were deleted, and scene's flush
   took the parse and decode inside the frame, `Preload` being "the documented
-  lever" ([spec, scene](../../../_legacy/libs/assets/docs/specs/assets.md#scene-the-state-machine-deletes)).
+  lever" ([spec, scene](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/docs/specs/assets.md#scene-the-state-machine-deletes)).
   The five unload verbs had "zero non-test call sites".
 - **Left open by the build** ([#443, comments](https://github.com/dvoyni/cog/issues/443)):
   `Load` does not receive the `Descr`, so two migrations carried the name in
@@ -217,7 +217,7 @@ built from map [#443](https://github.com/dvoyni/cog/issues/443):
   cache tiers sharing one `P` type shared one report-once namespace.
 - **v1's model library deferred buffer releases** to the frame boundary "so
   nothing the frame already recorded draws from a dead buffer"
-  ([lookup.go#L37-L40](../../../_legacy/bundles/model/internal/lookup.go#L37-L40)).
+  ([lookup.go#L37-L40](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/model/internal/lookup.go#L37-L40)).
 
 ## 2. cog's ground
 
@@ -323,7 +323,7 @@ observes nothing and counts nothing.
 | A gfx release is immediate; wgpu keeps the object until the submits using it finish. | [gfx design](../../../gfx/docs/design.md), *Types, descriptors and handles* |
 | A stale handle in a recording call is a deferred error; a frame encoder's errors go to `LogErr` at the flush, and "an encoder whose `Finish` fails goes to `LogErr` and is dropped". A free racing a recording job that still uses the handle can therefore cost that job's whole encoder for the frame. | [gfx design](../../../gfx/docs/design.md), *Frames*; [`gfx/encoders.go`](../../../gfx/encoders.go); the drop of the encoder is read from the design, not tested |
 | Kept apart by locks: a free under draw's table write cannot overlap a recording job holding its read. Kept apart by order: gfx schedules `ReleaseSurface` "after the last present", the same shape for an asset. | [kernel design](../../../kernel/docs/design.md), [gfx design, *Surfaces*](../../../gfx/docs/design.md) |
-| v1's model library released buffers at the frame boundary for this reason; v1's Library freed at the call, its spec finding that both plugins "drain before they resolve", so a same-tick unload reloaded rather than dangled. | [lookup.go](../../../_legacy/bundles/model/internal/lookup.go#L37-L40), [spec, *Release*](../../../_legacy/libs/assets/docs/specs/assets.md#release) |
+| v1's model library released buffers at the frame boundary for this reason; v1's Library freed at the call, its spec finding that both plugins "drain before they resolve", so a same-tick unload reloaded rather than dangled. | [lookup.go](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/model/internal/lookup.go#L37-L40), [spec, *Release*](https://github.com/dvoyni/cog/blob/v1-final/_legacy/libs/assets/docs/specs/assets.md#release) |
 | Bevy frees in `PreUpdate`, before the frame's systems; its render world drops a GPU copy on `Unused` at extraction. | [lib.rs#L418-L438](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_asset/src/lib.rs#L418-L438), [render_asset.rs#L335-L339](https://github.com/bevyengine/bevy/blob/v0.20.1/crates/bevy_render/src/render_asset.rs#L335-L339) |
 
 ### 3.4 Saves and mirrors

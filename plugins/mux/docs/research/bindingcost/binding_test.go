@@ -11,7 +11,7 @@ import (
 
 // Timing loops use the classic b.N form: b.Loop keeps loop-carried values alive
 // through runtime.KeepAlive, which flattens differences in register use (see
-// _legacy/docs/research/ecs-go-mechanics.md).
+// https://github.com/dvoyni/cog/blob/v1-final/_legacy/docs/research/ecs-go-mechanics.md).
 
 var counts = []int{16, 256, 4096}
 
