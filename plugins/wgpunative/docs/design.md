@@ -148,6 +148,12 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **`wgpuGetVersion()`** is checked for an exact match. It packs the release
   tag's first four numbers into a `uint32` (v29.0.1.1 is `0x1D000101`), so the
   fork's tags keep upstream's four numbers.
+- **Until the fork's release replaces them**
+  ([#1236](https://github.com/dvoyni/cog/issues/1236)), the `redist` module
+  holds upstream's v29.0.1.1 release files
+  ([#1232](https://github.com/dvoyni/cog/issues/1232)): the Windows DLLs,
+  upstream's MSVC builds, need the Visual C++ runtime's `VCRUNTIME140.dll`,
+  and macOS has a file for each architecture, not a universal one.
 
 ## The adapter and the device
 
