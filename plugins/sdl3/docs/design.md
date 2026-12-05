@@ -1,0 +1,373 @@
+# sdl3: design
+
+`github.com/dvoyni/cog/plugins/sdl3` is the plugin that implements
+[platform](../../platform/docs/design.md)'s window seam and
+[input](../../input/docs/design.md)'s keyboard and mouse seam over
+[SDL3](https://libsdl.org), on Windows, Linux (X11 and Wayland) and macOS. It
+calls SDL through a purego binding of its own, with no cgo. Its partner on the
+GPU side is [wgpunative](../../wgpunative/docs/design.md). Together they replace
+[the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
+
+Status: designed, not built. The design is the map
+[cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
+Each decision links the ticket that holds its detail.
+
+## Problem
+
+The gogpu plugin runs cog's windows, input and GPU through our fork of gogpu:
+
+- The fork is about 126 commits and 13k lines ahead of upstream.
+- Its own per-OS window code, about 37k lines, is ours to keep in step.
+- Its documented limits stay with it. Wayland has one window, and committed IME
+  text works on Windows only.
+
+A game should get its windows, keys and mouse from a maintained library that
+covers every desktop, with no fork of ours in the way.
+
+## Solution
+
+SDL3 opens the windows and reports their events, keys, mouse and text. The
+plugin binds platform's and input's seams over it, the way the gogpu plugin
+does, so a game swaps one plugin for the other and changes nothing else. SDL3
+ships beside the game, and inside every build for development.
+
+## User stories
+
+1. As a game developer, I want to list `sdl3` and `wgpunative` in place of
+   `gogpu`, so that my game runs on Windows, Linux and macOS with no other
+   change.
+2. As a game developer, I want `go run` and `go test` to find SDL3 with no setup
+   step, so that I can start working at once.
+3. As a game developer, I want my shipped game to carry SDL3 beside its
+   executable, or inside its `.app`, so that players need nothing installed.
+4. As a game developer, I want one `Config.LibraryDir` that works on every
+   system, so that I need no `GOOS` switch to point at my libraries.
+5. As a game developer on Linux, I want several windows under Wayland, so that
+   my tools and editors work there as on X11.
+6. As a player on Linux, I want the game to run under X11 or Wayland, whichever
+   my session has, so that I need not choose.
+7. As a player who types in Chinese, Japanese or Korean, I want my IME to commit
+   text into a text field on every system, so that I can name my character.
+8. As a player using an IME, I want gameplay keys not to go into the IME while
+   I play, so that WASD moves my unit and does not start a composition.
+9. As a player using an IME, I want the candidate window beside the field I am
+   typing in, so that I can see what I pick.
+10. As a player, I want dead keys and Compose to work on Linux, so that I can
+    type accented letters.
+11. As a player, I want key hints to show the labels of my layout, so that
+    "press A" names the key I actually press.
+12. As a player, I want the game's hints to change when I switch layout, so
+    that they stay right.
+13. As a game developer, I want every cursor shape on every system, macOS's
+    included, so that my UI looks the same everywhere.
+14. As a game developer, I want to lock and hide the cursor and move it, so
+    that my camera controls work.
+15. As a game developer, I want each window's scale and its changes reported,
+    so that my UI stays sharp when a window moves to another monitor.
+16. As a game developer, I want sizes and positions in window space on every
+    system, so that my layout code needs no per-system conversion.
+17. As a game developer, I want gfx to know whether a Linux window is X11 or
+    Wayland, so that it builds the right surface.
+18. As a game developer on macOS, I want a development run started from a
+    terminal to come forward, so that I see my game draw.
+19. As a game developer, I want a missing or wrong SDL3 to be an error naming
+    the file and the places looked in, so that I know what to fix.
+20. As a game developer, I want the plugin's limits written down, so that I
+    know what freezes and what is an estimate.
+21. As a maintainer, I want the plugin tested in CI on Windows, Linux under X11
+    and Wayland, and macOS, so that a change cannot break one system unseen.
+
+## Constraints
+
+- **purego, no cgo** on the desktop: builds at `CGO_ENABLED=0`. cgo would buy
+  about 30 ns a call on Linux and nothing on Windows
+  ([the map's Notes](https://github.com/dvoyni/cog/issues/1175)).
+- **SDL 3.4.22**, the version the binding is written against. At `Load`, SDL's
+  version is checked as major 3 and at least that version.
+- **Every SDL call on the main thread.** SDL requires it on every system
+  ([SDL3 research](https://github.com/dvoyni/cog/issues/1177)), and every SDL
+  call is inside a task pinned there.
+- **Gamepads stay out of SDL.** The gamepad plugin stays as it is.
+
+## Shape
+
+([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
+
+- `NewPlugin()`, configured by a `*Config`:
+  - `LibraryDir string`: a folder, to which the plugin joins its own file name
+    for the system (`SDL3.dll`, `libSDL3.so.0`, `SDL3.framework/SDL3`). Empty
+    means the shipped place; see [Loading SDL3](#loading-sdl3).
+  - `MainWindow platform.WindowEntry`: the window opened at start through
+    platform's `WindowManager`, as in the gogpu plugin. The zero entry opens none.
+- It binds `platform.WindowsSocket` and `input.KeyboardMouseSocket`, each
+  through a private type of its own with a back reference to the plugin, as
+  `AGENT-RULES.md` asks.
+- The binding is in `internal/sdl`. It moves under `libs/` only if a second
+  plugin ever calls SDL.
+
+## The binding
+
+([SDL3 binding](https://github.com/dvoyni/cog/issues/1184))
+
+- **A subset of our own,** about 50 functions:
+  - start and pump: init, quit, hints, errors, `SDL_PollEvent`, event watches,
+    the current video driver;
+  - windows and their properties: create, destroy, ID, flags, title, size,
+    fullscreen, show and hide, raise;
+  - scale and monitors: display scale, pixel density, the display and its mode
+    and content scale;
+  - native handles: window properties, `SDL_Metal_CreateView`,
+    `SDL_Metal_GetLayer` and `SDL_Metal_DestroyView`;
+  - the cursor: system cursors, show and hide, mouse grab, relative mode,
+    warp, mouse state;
+  - the keyboard: key from scancode, text input start and stop, the text input
+    area, the modifier state.
+
+  Beside them it has the `SDL_Event` union with its window, display, keyboard,
+  text, motion, button and wheel views, `SDL_DisplayMode`, and the constants:
+  event types, window flags, key modifiers, system cursors, property names and
+  hints. It is written against SDL 3.4's headers and checked against
+  Zyko0/go-sdl3's generated layouts.
+- **Calls go through `purego.SyscallN`** with argument slices reused, so a
+  pump allocates nothing per event. Go pointers are converted inline in the
+  `SyscallN` call, never passed as a `uintptr` through a helper, since escape
+  analysis keeps them on a stack that may move
+  ([wgpu-native spike](https://github.com/dvoyni/cog/issues/1180)). The code
+  passes `go vet`.
+- **`RegisterFunc`** serves the four calls with float arguments or results:
+  `SDL_GetWindowDisplayScale`, `SDL_GetWindowPixelDensity`,
+  `SDL_GetDisplayContentScale` and `SDL_WarpMouseInWindow`. They run rarely.
+- **`Load(path) error`** opens the library and resolves every symbol once. A
+  missing symbol, or a version below the binding's, is an error naming it.
+  There is no panic, and nothing happens in `init`.
+
+## Loading SDL3
+
+([shipping SDL3 and wgpu-native](https://github.com/dvoyni/cog/issues/1222),
+[shipping research](https://github.com/dvoyni/cog/issues/1219))
+
+`Load` looks in this order:
+
+1. `Config.LibraryDir`, if set;
+2. beside the executable, symlinks resolved, or `Contents/Frameworks` when the
+   executable is in a `.app`;
+3. the copy embedded in the build, written once to
+   `os.UserCacheDir()/cog/<library>-<version>/` and loaded from there.
+
+So `go run`, tests and CI need nothing. The `nolibraries` build tag leaves the
+embedded copy out of a shipped executable. A missing library is then an error
+naming the file and every place looked in. The plugins always load our SDL by
+absolute path, never the Steam Runtime's or the system's by name.
+
+The embedded copies live in a nested module; see
+[The redist module](#the-redist-module).
+
+## The main thread
+
+([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
+
+- `Start` runs on `Spawn`'s goroutine, so it schedules SDL's init as a pinned
+  job. `Stop` schedules `SDL_Quit` the same way.
+- Every other SDL call is in platform's `ProcessEvents` and input's
+  `ProcessInput`, which their plugins already pin. The plugin pins nothing
+  else.
+
+## Windows
+
+([SDL3 research](https://github.com/dvoyni/cog/issues/1177),
+[NativeHandle](https://github.com/dvoyni/cog/issues/1195))
+
+- **Every behaviour of `WindowsSocket`** is served on all four systems:
+  opening and closing, title, size, fullscreen and visibility, resizes, scale,
+  focus, the monitor's metrics, the cursor's shape, its hidden and locked modes
+  and the mode in force, and moving it.
+- **Coordinates.** Window space is SDL's window coordinates times
+  `SDL_GetWindowPixelDensity`, divided by `SDL_GetWindowDisplayScale`. That is
+  an identity on macOS and Wayland, and a division by the scale on Windows and
+  X11. Sizes asked for go the other way. It applies to sizes, positions and
+  relative motion.
+- **The cursor is per window.** SDL's cursor shape and visibility are
+  process-wide, so the plugin keeps each window's request and sets the shape
+  and visibility of the window the pointer enters.
+- **The cursor mode in force** is normal while the window lacks the input
+  focus or SDL refused the mode, and otherwise the mode requested. On Wayland
+  it is an estimate, since SDL hides whether the compositor's lock holds.
+- **Warping** clears SDL's error, warps, reads the error, and drops the motion
+  SDL queues for the warp.
+- **The native handle** is `platform.NativeHandle{System, Display, Window}`:
+
+  | System | `Display` | `Window` |
+  |---|---|---|
+  | `WindowSystemWindows` | HINSTANCE | HWND |
+  | `WindowSystemX11` | `Display*` | the window's XID |
+  | `WindowSystemWayland` | `wl_display*` | `wl_surface*` |
+  | `WindowSystemMacOS` | 0 | the `CAMetalLayer` of the window's Metal view |
+
+  `System` comes from `SDL_GetCurrentVideoDriver()`, since SDL picks X11 or
+  Wayland at run time. On WSLg it picks X11, because WSLg's compositor lacks
+  `fifo-v1`.
+- **macOS's Metal view** is the plugin's. It is created at `Open`, its layer
+  reported as the native handle, and destroyed at `Close`, before
+  `SDL_DestroyWindow`.
+- **Closing.** gfx releases a window's surface on `WindowClosedEvent`, after
+  `Close` has destroyed the window. That order is safe on every system, provided
+  nothing presents in between, so gfx never presents a window platform has
+  closed ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)).
+- **Each window is raised as it opens** (`SDL_RaiseWindow`). A bare binary
+  started from a macOS terminal may still open behind other windows, under
+  macOS's cooperative activation, and draws once uncovered
+  ([pacing](https://github.com/dvoyni/cog/issues/1199)).
+
+## The pump
+
+([modal loops](https://github.com/dvoyni/cog/issues/1194))
+
+- `Pump` drains SDL with `SDL_PollEvent` from platform's pinned
+  `ProcessEvents`. It never waits, as `TickMainThread` requires.
+- **A Windows modal loop, or a macOS live resize or move, freezes the frame**
+  while a window is dragged or resized, as with the gogpu plugin. Nothing draws
+  from SDL's event watch, and the kernel's beats stop inside `SDL_PollEvent`
+  until the drag ends. SDL resets the keyboard as such a loop starts, so held
+  keys are released. Drawing through it is
+  [its own task](https://github.com/dvoyni/cog/issues/1218).
+
+## Input
+
+([SDL3 research](https://github.com/dvoyni/cog/issues/1177),
+[text fields](https://github.com/dvoyni/cog/issues/1191))
+
+- **Keys and modifiers** come from SDL's scancodes, mapped to input's `Key`
+  by position. A repeat is input's, from the keys it holds.
+- **Labels** are `SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false)`, or
+  0 for a control character or a keycode with `SDLK_SCANCODE_MASK`. A layout
+  change is reported as input's layout change. macOS reports it only at the
+  next key press.
+- **The mouse:** motion, enter and leave, buttons, and scroll.
+  - The position on entering is read with `SDL_GetMouseState` at
+    `SDL_EVENT_WINDOW_MOUSE_ENTER`.
+  - Scrolls are in lines, a touchpad's as fractions of a line, since SDL does
+    not say which device scrolled.
+  - SDL's mouse events carry no modifiers, so the plugin keeps those of the
+    last key event it passed on.
+- **Touch and pen.** SDL's mouse events made up from touch or a pen are
+  reported as the mouse. The pointer's kind is decided on the
+  [Android map](https://github.com/dvoyni/cog/issues/1215).
+- **Text input is on only while a text field is edited,** on every system.
+  The socket's new `SetEdited` calls `SDL_StartTextInput` or
+  `SDL_StopTextInput` for the window, and its sibling call for the area
+  calls `SDL_SetTextInputArea`. An IME then never catches gameplay keys, and
+  its candidate window sits by the field. Each `SDL_EVENT_TEXT_INPUT` is split
+  into characters. Dead keys, Compose and IME commits work on every system.
+
+## Changes beside the plugin
+
+- **platform** ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)):
+  - `NativeHandle` gains `System WindowSystem`. `WindowSystem` is a plain enum
+    with `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland` and
+    `WindowSystemMacOS`, and its zero value means none. The Android, iOS and
+    browser maps add theirs. The field comments say what each system puts in
+    `Display` and `Window`.
+- **input** ([text fields](https://github.com/dvoyni/cog/issues/1191)):
+  - `KeyboardMouseSocket` gains `SetEdited(window platform.Window, edited bool)`,
+    and a sibling call for the edited field's area in window space with the
+    cursor's offset. `ProcessInput` calls them on the main thread whenever a
+    window enters or leaves `EditedTextFields`, or its area changes.
+  - `EditedTextFields`' writer gains `SetArea(window, area platform.Rect, cursor int)`.
+  - The glossary entry **Text** gains "while a text field is edited".
+  - The gogpu plugin's input source gets no-op implementations of the new calls.
+- **ui:** `editedTextFieldTeller` sets the edited field's area.
+- **The redist module and storefrontsteam:** see below.
+
+## The redist module
+
+([shipping SDL3 and wgpu-native](https://github.com/dvoyni/cog/issues/1222))
+
+- **The nested module `github.com/dvoyni/cog/redist`** holds SDL3, wgpu-native
+  and Steam's library. They are gzipped in plain git, not LFS: a game gets cog
+  through the module proxy, which would hand out LFS files as pointers.
+  - It has a package per library, with build-tagged `//go:embed` files per OS
+    and architecture, so a build carries only its own platform's files.
+  - cog's `go.mod` requires it at a tagged version (`redist/vX.Y.Z`). go.sum
+    then pins every file.
+  - It is the one exception to `AGENTS.md`'s "the repository is one Go
+    module", and `AGENTS.md`'s Layout says so.
+  - Only games using these plugins download it, about 70 MB per cog version.
+- **SDL3's files:**
+  - Windows x64 and arm64: `SDL3.dll` from SDL's release zips.
+  - macOS: the universal `SDL3.framework` from the `.dmg`'s `SDL3.xcframework`.
+  - Linux x64 and arm64: `libSDL3.so.0` built by a workflow in cog's own
+    repository, at SDL's release tag, in the Steam sniper SDK container
+    (glibc 2.31: Ubuntu 20.04 and later, and Steam's runtime). The result is
+    committed to the module. SDL publishes no Linux binary, and distributions
+    carry SDL3 too rarely.
+- **storefrontsteam** moves to the same scheme: its `redist/` becomes a
+  package of the nested module, and its config gains `LibraryDir`, with the
+  same order of places looked in.
+
+## Shipping
+
+([shipping research](https://github.com/dvoyni/cog/issues/1219))
+
+- **Windows and Linux:** the libraries go beside the executable.
+- **macOS:** the libraries go in the `.app`'s `Contents/Frameworks`, since a
+  shipped Mac build cannot use the embedded copy: the hardened runtime refuses
+  libraries written at run time without the game's signature. The plugins'
+  READMEs document it:
+  - the layout;
+  - joining the game's own Go binaries into a universal binary with `lipo`;
+  - signing from the inside out with Developer ID, `--timestamp` and the
+    hardened runtime;
+  - notarizing with `notarytool` and stapling.
+
+  A bundling tool is a later effort.
+- **Windows signing:** a game that signs its executable signs the DLLs too,
+  for Smart App Control.
+
+## Documented limits
+
+- **A Windows modal loop or a macOS live resize freezes the frame** while a
+  window is dragged or resized
+  ([its own task](https://github.com/dvoyni/cog/issues/1218)).
+- **On Wayland, the cursor mode in force is an estimate.**
+- **macOS reports a layout change at the next key press.**
+- **Scrolls are in lines.**
+- **Touch and pen drive the mouse,** with no pointer kind.
+- **A bare macOS binary started from a terminal may open behind other
+  windows,** and draws once uncovered. A shipped game runs as an `.app`.
+
+## Testing
+
+([testing](https://github.com/dvoyni/cog/issues/1223),
+[CI research](https://github.com/dvoyni/cog/issues/1220))
+
+- **The plugin, through platform's and input's public API,** in a kernel with
+  gfx, platform, input, `sdl3` and `wgpunative`, on a real display. Tests assert
+  only through `WindowManager`, input's `State` and their events, and skip where
+  there is no display. The bar for "done" is the gogpu plugin's behaviour tests,
+  ported. A good test drives the plugin as a game does and checks what platform
+  and input publish, never the plugin's own state.
+- **The binding's own unit tests:** struct sizes and offsets against SDL's
+  headers, and `Load`'s version check.
+- **CI** (`.github/workflows/test.yml`):
+  - **Windows:** the runner has an interactive session, so windows open there.
+  - **Ubuntu:** the whole suite under `xvfb-run` with `-race`, as today. This
+    plugin's package also runs under weston's headless backend, installed with
+    `weston`, with `XDG_RUNTIME_DIR` and `SDL_VIDEO_DRIVER=wayland`.
+  - **macOS, new:** `macos-latest`.
+
+  Builds are checked at `CGO_ENABLED=0` and `1`.
+- The gogpu plugin's own tests keep running, untouched.
+
+## Out of scope
+
+- **Android, iOS and the browser:** their own maps,
+  [Android](https://github.com/dvoyni/cog/issues/1215),
+  [iOS](https://github.com/dvoyni/cog/issues/1216) and
+  [the browser](https://github.com/dvoyni/cog/issues/1217).
+- **Drawing through a modal loop or a live resize:**
+  [its own task](https://github.com/dvoyni/cog/issues/1218).
+- **Gamepads through SDL.**
+- **Kinds of on-screen keyboard** (number, email, password).
+- **Retiring the gogpu plugin:** the owner decides after all four maps.
+- **A bundling tool** for `.app`s and signing.
+- **cgo on the desktop.**

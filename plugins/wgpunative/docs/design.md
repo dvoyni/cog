@@ -1,0 +1,369 @@
+# wgpunative: design
+
+`github.com/dvoyni/cog/plugins/wgpunative` is the plugin that implements
+[gfx](../../gfx/docs/design.md)'s backend seam over
+[wgpu-native](https://github.com/gfx-rs/wgpu-native), the Rust wgpu's C API, on
+Windows (Vulkan and DX12), Linux (Vulkan) and macOS (Metal). It calls
+wgpu-native through a purego binding of its own, with no cgo, and loads it from
+our fork, `dvoyni/wgpu-native`. Its partner on the window side is
+[sdl3](../../sdl3/docs/design.md). Together they replace
+[the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
+
+Status: designed, not built. The design is the map
+[cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
+Each decision links the ticket that holds its detail.
+
+## Problem
+
+gfx's backend today is the gogpu plugin, over our forks of gogpu, wgpu (the Go
+port) and goffi. We have been fixing the Go port's bugs in forks: naga's MSL
+writer, and Vulkan's present queue. Rust wgpu is more mature.
+
+A game should draw through a maintained GPU library with its device-loss
+recovery intact, and with no Go port of wgpu to keep in step.
+
+## Solution
+
+gfx's seam is served by wgpu-native, called through purego. gfx keeps its handle
+tables, frames, surfaces, capture and recovery, and the plugin passes each call
+through to wgpu-native. Where wgpu-native aborts on a lost device, our fork
+reports it instead. Shader preprocessing and reflection stay in Go, over naga.
+
+## User stories
+
+1. As a game developer, I want to list `wgpunative` in place of `gogpu`, so
+   that my game draws with Rust wgpu with no other change.
+2. As a game developer, I want my game to survive a GPU driver reset, so that a
+   player's crash becomes a short hiccup.
+3. As a game developer, I want gfx's recovery to recreate my resources under
+   their old handles after a loss, as it does today, so that my code needs no
+   change.
+4. As a game developer, I want to choose DX12 or Vulkan on Windows, or leave it
+   to wgpu-native, so that I can work around a driver.
+5. As a game developer, I want a software adapter where no GPU exists, so that
+   my game and tests run on CI and on virtual machines.
+6. As a game developer, I want to forbid the software adapter, so that a player
+   with no usable GPU gets a clear error instead of a slideshow.
+7. As a game developer, I want a validation error logged with its message, so
+   that I can find the bug without a debugger.
+8. As a game developer, I want calls to stay fast, so that error handling costs
+   nothing on the hot path.
+9. As a game developer, I want `go run` and `go test` to find wgpu-native with
+   no setup step, so that I can start working at once.
+10. As a game developer, I want my shipped game to carry wgpu-native beside its
+    executable, or inside its `.app`, with no Visual C++ runtime to install, so
+    that players need nothing installed.
+11. As a game developer, I want a wrong wgpu-native to be an error naming the
+    file and its version, so that I know what to fix.
+12. As a game developer, I want closing a window never to hang or stall
+    presenting, so that my other windows keep drawing.
+13. As a player on macOS, I want a covered window to cost no GPU work, so that
+    my laptop stays cool.
+14. As a game developer, I want my WGSL preprocessed and reflected as it is
+    today, so that my shaders need no change.
+15. As a game developer, I want the plugin's limits written down, so that I
+    know what Metal does not report.
+16. As a maintainer, I want device-loss recovery tested in CI on Vulkan and
+    DX12, so that it cannot rot unseen.
+
+## Constraints
+
+- **purego, no cgo** on the desktop: builds at `CGO_ENABLED=0`.
+- **wgpu-native comes from our fork,** `dvoyni/wgpu-native`, at upstream's
+  v29.0.1.1 plus the fixes listed under [The fork](#the-fork)
+  ([device loss](https://github.com/dvoyni/cog/issues/1189)). It is checked at
+  `Load` for an exact version.
+- **Fork changes stay upstreamable:** each is offered upstream, and nothing
+  waits on upstream taking it.
+
+## Shape
+
+([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
+
+- `NewPlugin()`, configured by a `*Config`:
+  - `LibraryDir string`: a folder, to which the plugin joins its own file name
+    for the system (`wgpu_native.dll`, `libwgpu_native.so`,
+    `libwgpu_native.dylib`). Empty means the shipped place, as in
+    [sdl3's Loading SDL3](../../sdl3/docs/design.md#loading-sdl3).
+  - `Backend gfx.Backend`: the graphics API the adapter is requested on. Zero
+    is wgpu-native's choice, which picked Vulkan on an NVIDIA card and WARP on
+    CI's Windows runner.
+  - `HardwareAdapterOnly bool`, with the gogpu plugin's meaning. Unset, the
+    request falls back to the software adapter (WARP, lavapipe) where there is
+    no hardware.
+- It binds `gfx.BackendSocket` through a private type of its own.
+- **The binding is in `internal/wgpu`:**
+  - Types, enums, structs and the function list are generated from the
+    release's `webgpu.yml`, by a `go:generate` tool in the plugin's `internal`.
+  - `wgpu.h` is written by hand.
+  - Functions wgpu-native leaves unimplemented abort when called, so they are
+    left out: `SetLabel`, `WaitAny`, `GetLostFuture`, and the async pipeline
+    calls.
+  - About a dozen of gfx's enums take other values than `webgpu.h`'s, such as
+    `VertexFormat`, `QueryType` and the binding types, and are converted by
+    table.
+
+## Calling wgpu-native
+
+([wgpu-native research](https://github.com/dvoyni/cog/issues/1176),
+[wgpu-native spike](https://github.com/dvoyni/cog/issues/1180))
+
+- **`purego.SyscallN`, with argument slices reused.** A variadic call
+  allocates its slice; a reused one allocates nothing.
+- **No Go address passes as a `uintptr` through a helper.** Escape analysis keeps
+  descriptors on a goroutine stack, which may move before the C call.
+  Descriptors are written into one block, allocated once and pinned once, and
+  addresses into it are passed. Strings are copied in. wgpu-native keeps no
+  descriptor pointer after the call.
+- **The code passes `go vet`:** C pointers are held as `unsafe.Pointer` from
+  the start, not turned back from `uintptr`.
+- **Structs passed by value:** `WGPUStringView` and the 40-byte
+  `…CallbackInfo`s are lowered to integer arguments per target. That is a
+  pointer to a copy for structs over 16 bytes on Windows x64, Windows arm64 and
+  AArch64, the struct's words on the stack on System V, and two registers for a
+  16-byte struct where the ABI passes it so.
+- **Floats:** `SetViewport` and `GetTimestampPeriod` go through
+  `RegisterFunc`.
+- **Callbacks:** one `purego.NewCallback` per callback type, made once, told
+  apart by userdata, which is an integer key into a Go table, never a Go
+  pointer.
+  - A callback's `WGPUStringView` is declared per target: a pointer on Windows
+    x64, two words on Windows arm64, and the struct or its two words elsewhere.
+  - Every callback runs on the calling thread, before or during the call that
+    caused it.
+  - The device-lost and uncaptured-error callbacks run under wgpu-native's
+    error-sink mutex and must not call back into the device.
+
+## Loading wgpu-native
+
+([shipping SDL3 and wgpu-native](https://github.com/dvoyni/cog/issues/1222))
+
+- `Load` looks where sdl3's `Load` looks:
+  1. `Config.LibraryDir`;
+  2. beside the executable or in `Contents/Frameworks`;
+  3. the embedded copy from the nested `redist` module, written to the user's
+     cache folder.
+
+  The `nolibraries` tag leaves the embedded copy out.
+- **`wgpuGetVersion()`** is checked for an exact match. It packs the release
+  tag's first four numbers into a `uint32` (v29.0.1.1 is `0x1D000101`), so the
+  fork's tags keep upstream's four numbers.
+
+## The adapter and the device
+
+- **The instance** is created once. The backend is chosen through
+  `WGPUInstanceExtras.backends`.
+- **The adapter request** carries `Backend` and `forceFallbackAdapter` (WARP on
+  DX12, lavapipe on Vulkan, nothing on Metal). With `HardwareAdapterOnly` unset,
+  a request that finds no hardware adapter is made again with the fallback.
+- **`AdapterInfo`:** wgpu-native fills `vendor` with the driver's name or
+  version, so gfx's `Vendor` has no source. `VendorID` and `DeviceID` are
+  reliable.
+- **Features and limits** map to `WGPUFeatureName` and `WGPULimits`, with
+  wgpu.h's native features for 64-bit floats, 64-bit vertex attributes and
+  subgroups.
+- **The device descriptor** always sets the device-lost callback and the
+  uncaptured-error callback, whose default panics.
+
+## Submit and poll
+
+- **`Submit`** calls `wgpuQueueSubmit` and answers an index the plugin counts
+  itself, from one on each device. After each submit it registers
+  `wgpuQueueOnSubmittedWorkDone`, its userdata the index.
+- **`Poll`** calls `wgpuDevicePoll(device, false, NULL)` and answers the largest
+  index a work-done callback has seen. The callbacks fire inside the next submit
+  or poll.
+- **`WaitIdle`** polls with `wait` true.
+
+## Mapping
+
+- `MapBuffer` is `wgpuBufferMapAsync`, and `MapStatus` reads what its callback
+  recorded: the plugin tracks map state itself, since `GetMapState` aborts.
+- Sizes are always passed explicitly, since `WGPU_WHOLE_MAP_SIZE` is broken in
+  v29.0.1.1.
+
+## Surfaces
+
+([NativeHandle](https://github.com/dvoyni/cog/issues/1195),
+[pacing](https://github.com/dvoyni/cog/issues/1199))
+
+- **The surface source** follows `NativeHandle.System`:
+  - Windows: `WGPUSurfaceSourceWindowsHWND`;
+  - X11: `WGPUSurfaceSourceXlibWindow`;
+  - Wayland: `WGPUSurfaceSourceWaylandSurface`;
+  - macOS: `WGPUSurfaceSourceMetalLayer`.
+- **Capabilities** are freed with `wgpuSurfaceCapabilitiesFreeMembers`.
+  **Configure** chains `WGPUSurfaceConfigurationExtras` for the frame latency.
+- **Acquire statuses** map to gfx's:
+  - SuccessOptimal is Acquired, and SuccessSuboptimal is Suboptimal.
+  - Outdated, Lost and Timeout map to gfx's statuses of the same names.
+  - **Occluded** (`0x30001`, which macOS answers while a window is fully covered)
+    is `AcquireStatusTimeout`: nothing is drawn that frame, nothing is
+    configured, and nothing is logged.
+- **Present** drops Outdated and Lost; the next acquire reports them.
+- **Pacing** stays metronome's: the vsync preset's 1/240 s floor bounds every
+  case where a present does not block, such as an occluded window, or X11 under
+  WSLg, whose Fifo does not pace.
+
+## Errors
+
+([validation errors](https://github.com/dvoyni/cog/issues/1190))
+
+- **wgpu-native's own validation errors are logged, not answered.** The
+  uncaptured-error callback sends each one to `LogErr`. No error scopes are
+  used, so nothing is added to any call's path.
+- **A call answers** only what gfx and naga check in Go, and `ErrDeviceLost`.
+- **A submit is kept valid by the backend.** For example, a buffer that is
+  mapped is never used by the commands submitted.
+
+## Device loss
+
+([device loss](https://github.com/dvoyni/cog/issues/1189),
+[Metal](https://github.com/dvoyni/cog/issues/1224))
+
+- **A loss reported** by the device-lost callback, or met by a call through the
+  fork's error sink, is latched. Every later call answers `ErrDeviceLost`, and
+  gfx's recovery runs as it does today: handles survive, and contents are their
+  owners'.
+- **The callback's reason is ignored.** It is always Destroyed.
+- **On Metal no loss is reported:** wgpu-hal maps neither a removed device nor
+  a GPU timeout to one. That is a documented limit.
+
+## Shaders and reflection
+
+([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
+
+- **Preprocessing** is `libs/shader`, gogpu's WGSL preprocessor moved
+  unchanged from `plugins/gogpu/shader`. It uses gfx and the standard library
+  only.
+- **Reflection** is `libs/shaderreflection`, gogpu's reflection over our naga
+  fork, moved from the gogpu plugin. wgpu-native has no reflection beyond an
+  auto layout's `GetBindGroupLayout`.
+- **Invalid WGSL** answers an error from `CreateShaderModule`, through naga.
+
+## The main thread
+
+([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
+
+On every system, every gfx task that touches a surface or the device's lifetime
+is pinned:
+
+- `CreateSurface`, `ConfigureSurfaces`, `AcquireFramebuffers`,
+  `PresentFramebuffers`;
+- `ReleaseSurface`, `ReleaseOpenSurfaces`;
+- `RecoverDevice`, `ReleaseDevice`.
+
+Windows' swapchain calls may send messages to the window, and macOS wants the
+main thread for the Metal layer's properties. Creates, writes, submits and
+polls run on workers. The pinning is conservative: a task is unpinned only
+after a run on each system shows it is safe.
+
+## Changes beside the plugin
+
+- **gfx** ([NativeHandle](https://github.com/dvoyni/cog/issues/1195),
+  [validation errors](https://github.com/dvoyni/cog/issues/1190)):
+  - **Present never presents a closed window.** Its task also takes
+    `Read[*platform.WindowManager]`, and skips any window platform no longer has
+    open, releasing its framebuffer unpresented. Presenting after a window's
+    destruction hangs Wayland forever, and stalls DX12 for a second a frame.
+  - **`BackendDevice`'s doc and its `Create…` calls** say: "a backend's own
+    validation errors are logged through `LogErr`, not answered; a call answers
+    only what gfx and naga check in Go, and `ErrDeviceLost`". gfx's design says
+    so beside "Device loss".
+- **libs:** `libs/shader` and `libs/shaderreflection`, as above. The gogpu
+  plugin, render's tests and gfx's recording adapter import them from there.
+- **The redist module** carries wgpu-native's release files, as in
+  [sdl3's redist module](../../sdl3/docs/design.md#the-redist-module).
+
+## The fork
+
+([device loss](https://github.com/dvoyni/cog/issues/1189))
+
+`dvoyni/wgpu-native`, at upstream's v29.0.1.1:
+
+- **Every fatal path a loss can reach reports an error instead.** Each
+  `handle_error_fatal` becomes an error sent to the device's error sink. The
+  paths are:
+  - `wgpuQueueSubmit` and `wgpuQueueSubmitForIndex`;
+  - `wgpuDevicePoll` and `wgpuInstanceProcessEvents`;
+  - `wgpuSurfaceGetCurrentTexture`, which then answers Error with a null
+    texture;
+  - `wgpuSurfaceConfigure`;
+  - `wgpuBufferGetMappedRange` and `…GetConstMappedRange`;
+  - **`wgpuTextureRelease` of a surface texture never presented,** which gfx
+    now does for a closed window;
+  - the release paths that wait on a lost device, the last `wgpuDeviceRelease`
+    included.
+- **A lost parent device reaches the device-lost callback,** not the
+  uncaptured-error callback as a validation error, as wgpu-native does after
+  DX12's `RemoveDevice` today.
+- **[#638](https://github.com/gfx-rs/wgpu-native/issues/638) is fixed:** a
+  command buffer finished and never submitted no longer leaks, nor breaks
+  DX12's next configure.
+- **Its own CI builds every target** with upstream's release workflow, and
+  publishes zips in upstream's layout. On top of upstream's it:
+  - links the C runtime statically on Windows (Rust's `+crt-static`, x64 and
+    arm64), so no `VCRUNTIME140.dll` ships;
+  - publishes a universal macOS `libwgpu_native.dylib`, joined with `lipo`.
+
+  Its release tags keep upstream's four numbers.
+- **Each fix is offered upstream** as a PR following wgpu-native's
+  `CONTRIBUTING.md`, after or beside
+  [#641](https://github.com/gfx-rs/wgpu-native/pull/641). If upstream takes them
+  all, the fork can go.
+
+## Documented limits
+
+- **Metal reports no device loss:** wgpu-hal maps neither a removed device nor
+  a GPU timeout to one, and a command buffer the watchdog kills loses that
+  frame's work.
+- **`AdapterInfo.Vendor` is empty.**
+- **Validation errors are logged, not answered.**
+
+## Testing
+
+([testing](https://github.com/dvoyni/cog/issues/1223),
+[CI research](https://github.com/dvoyni/cog/issues/1220))
+
+- **The plugin, through gfx's public API,** in a kernel with gfx, platform,
+  input, `sdl3` and `wgpunative`. Tests assert only through gfx's `Device` and
+  events, and skip where there is no adapter or display. The bar for "done" is
+  the gogpu plugin's behaviour tests, ported. A good test draws a known scene,
+  captures it with `RequestCapture` and checks the image, never the plugin's
+  own state.
+- **Pixel tests force the fallback adapter** where one exists: WARP on Windows,
+  lavapipe on Linux. On macOS they run on Metal, the paravirtual device in CI or
+  the real GPU locally, with the tolerance the capture tests allow.
+- **The binding's own unit tests:** struct sizes and offsets against the
+  headers, the enum tables, and `Load`'s version check.
+- **gfx's recording harness,** unchanged, for gfx's own changes: present
+  skipping a closed window.
+- **Device loss:**
+  - **Vulkan:**
+    - a C layer of our own, about 145 lines, answers `VK_ERROR_DEVICE_LOST` on
+      demand. Its source and manifest are in the plugin's
+      `testdata/losslayer`, with a prebuilt Linux x64 `.so` committed beside
+      them and a script that rebuilds it;
+    - the test loads it with `VK_ADD_LAYER_PATH` and `VK_INSTANCE_LAYERS`, and
+      triggers it through a function it exports, called with purego;
+    - it runs on Linux, and skips elsewhere or where the layer cannot load.
+  - **DX12:** the test gets wgpu-native's device on WARP, and calls
+    `ID3D12Device5::RemoveDevice` through `syscall`.
+  - **Metal:** none, since no loss can be caused there.
+  - Both are the fork's acceptance too: on upstream, a loss aborts.
+- **CI:**
+  - Windows: WARP on DX12.
+  - Ubuntu: lavapipe from `mesa-vulkan-drivers`, under Xvfb with `-race`, and
+    under weston's headless backend.
+  - macOS: the paravirtual Metal device.
+
+  Builds are checked at `CGO_ENABLED=0` and `1`.
+
+## Out of scope
+
+- **Android, iOS and the browser:** their own maps.
+- **GLES, and 32-bit targets.**
+- **Detecting Metal's GPU timeouts as a loss:** a later follow-up, if hung
+  frames show up, through a fork of wgpu-hal.
+- **Retiring the gogpu plugin** and the gogpu, wgpu and goffi forks: the owner
+  decides after all four maps.
