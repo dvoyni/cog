@@ -174,8 +174,9 @@ func TestInspectionRefusesARelativePathBeforeArming(t *testing.T) {
 
 func TestInspectionWithNoFrameWithinTwoSecondsAnswersUnavailableNamingTheLikelyCauses(t *testing.T) {
 	// The test waits 20ms in place of the default 2s.
-	if limit := ui.SetInspectionWaitLimit(t, 20*time.Millisecond); limit != 2*time.Second {
-		t.Errorf("ui_inspection waits %v for a frame by default, want 2s", limit)
+	defaultLimit := ui.SetInspectionWaitLimit(t, 20*time.Millisecond)
+	if defaultLimit != 2*time.Second {
+		t.Errorf("ui_inspection waits %v for a frame by default, want 2s", defaultLimit)
 	}
 	agent := newInspectionAgent()
 	h := newHarness(t, agent)
@@ -191,7 +192,9 @@ func TestInspectionWithNoFrameWithinTwoSecondsAnswersUnavailableNamingTheLikelyC
 		t.Errorf("ui_inspection gave up after %v, want 20ms", waited)
 	}
 
-	// The call that gave up holds back no other.
+	// The call that gave up holds back no other. This one waits the default
+	// limit for the frame stepped, which takes longer than 20ms under -race.
+	ui.SetInspectionWaitLimit(t, defaultLimit)
 	answers := agent.armCall(t, ui.InspectionRequest{})
 	h.Step()
 	if answer := receiveAnswer(t, answers); answer.err != nil {

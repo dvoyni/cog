@@ -1,4 +1,4 @@
-// Code generated from gputypes v0.8.0 for the listing; the numbering is gputypes', so the gogpu backend converts by cast. DO NOT EDIT.
+// Code generated from gputypes v0.9.2 for the listing; the numbering is gputypes', so the gogpu backend converts by cast. DO NOT EDIT.
 
 package gfx
 
@@ -23,6 +23,7 @@ const (
 	BackendDX12          Backend = 0x3
 	BackendGL            Backend = 0x4
 	BackendBrowserWebGPU Backend = 0x5
+	BackendSoftware      Backend = 0x6
 )
 
 // PowerPreference is which GPU gfx asks for when several are present.

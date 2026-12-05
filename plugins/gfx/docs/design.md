@@ -84,8 +84,9 @@ records nothing, for benchmarks and allocation gates. The vocabulary is in [`CON
 - **Targets:** desktop native first, Vulkan, DX12 and Metal. gfx is designed
   against WebGPU's default limits; features are opt-in. GLES and the web are
   deferred.
-- **Versions are pinned:** gogpu/wgpu v0.34.2, gputypes v0.8.0, gpucontext
-  v0.31.3. wgpu is pre-1.0 and changes daily.
+- **Versions are pinned:** our forks of gogpu and wgpu, wgpu at its v0.35.6
+  merge, gputypes v0.9.2, gpucontext v0.32.1. wgpu is pre-1.0 and changes
+  daily.
 
 ## Shape
 
@@ -161,7 +162,7 @@ device's release and the recovery among them, for a backend to pin.
 
 - **Enums are gfx's own, numbered as gputypes numbers them,** so gogpu
   converts by cast, checked by a test in the gogpu plugin. They are generated
-  from gputypes v0.8.0. Ray tracing, push constants, indirect-count and
+  from gputypes v0.9.2, whose `BackendSoftware` is wgpu's software adapter's. Ray tracing, push constants, indirect-count and
   adapter-specific bits are left out.
 - **Descriptors mirror wgpu's,** with handles in place of objects. **An
   optional part is a value whose zero means none,** never a pointer:

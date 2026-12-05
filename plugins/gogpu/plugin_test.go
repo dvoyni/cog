@@ -26,6 +26,7 @@ import (
 	host "github.com/dvoyni/gogpu"
 	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gpucontext"
+	"github.com/gogpu/gputypes"
 )
 
 // init keeps the main goroutine on the main thread, where TestMain runs what
@@ -152,7 +153,7 @@ func (h *harness) skipOnSoftware() {
 	h.t.Helper()
 	var info gfx.AdapterInfo
 	h.readDevice(func(device gfx.Device) { info = device.AdapterInfo() })
-	if info.Backend == gfx.BackendEmpty {
+	if info.Backend == gfx.BackendSoftware {
 		h.t.Skipf("gogpu picked %q: no GPU of the backend asked for", info.Name)
 	}
 }
@@ -534,6 +535,35 @@ func TestTheDeviceIsGogpusOnItsAdapter(t *testing.T) {
 	})
 }
 
+func TestTheAdaptersBackendAndDeviceTypeAreGputypesNumberedAsGfxs(t *testing.T) {
+	backends := map[gfx.Backend]gputypes.Backend{
+		gfx.BackendEmpty:         gputypes.BackendEmpty,
+		gfx.BackendVulkan:        gputypes.BackendVulkan,
+		gfx.BackendMetal:         gputypes.BackendMetal,
+		gfx.BackendDX12:          gputypes.BackendDX12,
+		gfx.BackendGL:            gputypes.BackendGL,
+		gfx.BackendBrowserWebGPU: gputypes.BackendBrowserWebGPU,
+		gfx.BackendSoftware:      gputypes.BackendSoftware,
+	}
+	for backend, want := range backends {
+		if uint64(backend) != uint64(want) {
+			t.Errorf("gfx's backend %d is gputypes' %v, numbered %d", backend, want, want)
+		}
+	}
+	deviceTypes := map[gfx.DeviceType]gputypes.DeviceType{
+		gfx.DeviceTypeOther:         gputypes.DeviceTypeOther,
+		gfx.DeviceTypeIntegratedGPU: gputypes.DeviceTypeIntegratedGPU,
+		gfx.DeviceTypeDiscreteGPU:   gputypes.DeviceTypeDiscreteGPU,
+		gfx.DeviceTypeVirtualGPU:    gputypes.DeviceTypeVirtualGPU,
+		gfx.DeviceTypeCPU:           gputypes.DeviceTypeCPU,
+	}
+	for deviceType, want := range deviceTypes {
+		if uint64(deviceType) != uint64(want) {
+			t.Errorf("gfx's device type %d is gputypes' %v, numbered %d", deviceType, want, want)
+		}
+	}
+}
+
 func TestConfigBackendPicksTheBackend(t *testing.T) {
 	backends := map[string][]gfx.Backend{
 		"darwin":  {gfx.BackendMetal},
@@ -598,7 +628,7 @@ func TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter(t *testing.T) {
 	h.mustSpawn(&gfx.Config{ForceFallbackAdapter: true}, nil)
 
 	h.readDevice(func(device gfx.Device) {
-		if info := device.AdapterInfo(); info.DeviceType != gfx.DeviceTypeCPU {
+		if info := device.AdapterInfo(); info.DeviceType != gfx.DeviceTypeCPU || info.Backend != gfx.BackendSoftware {
 			t.Errorf("AdapterInfo answered %+v, want wgpu's software adapter", info)
 		}
 	})
