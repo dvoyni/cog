@@ -63,6 +63,10 @@ func ReportFocus(p *Plugin, window platform.Window, focused bool) {
 // answer it.
 func MarkDeviceLoss(err error) error { return markDeviceLoss(err) }
 
+// MapAcquireError answers err as the device's acquire maps the HostLoop's
+// BeginFrame's.
+func MapAcquireError(err error) (gfx.AcquireStatus, error) { return mapAcquireError(err) }
+
 // MapPresentError answers err as the device's present maps the HostLoop's
 // EndFrame's.
 func MapPresentError(err error) (gfx.PresentStatus, error) { return mapPresentError(err) }

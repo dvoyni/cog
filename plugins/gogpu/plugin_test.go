@@ -2192,8 +2192,15 @@ func TestADeviceLossIsGfxsAndAnotherErrorIsAnsweredAsItIs(t *testing.T) {
 	}
 }
 
+// deviceLossesAtFrame are device losses a frame's acquire or present answers:
+// wgpu's, and one gogpu escalated from a surface's loss, which also wraps
+// wgpu's lost surface.
+var deviceLossesAtFrame = []error{
+	fmt.Errorf("wgpu: present failed: %w", wgpu.ErrDeviceLost),
+	fmt.Errorf("gogpu: GPU device lost: %w: surface could not be recovered after 3 attempts: %w", wgpu.ErrDeviceLost, wgpu.ErrSurfaceLost),
+}
+
 func TestAnOutdatedOrLostSurfaceAtPresentIsAStatusAndAnotherErrorIsAnswered(t *testing.T) {
-	loss := fmt.Errorf("wgpu: present failed: %w", wgpu.ErrDeviceLost)
 	other := errors.New("gogpu: not a surface's")
 	for _, test := range []struct {
 		err    error
@@ -2207,10 +2214,36 @@ func TestAnOutdatedOrLostSurfaceAtPresentIsAStatusAndAnotherErrorIsAnswered(t *t
 			t.Errorf("%v is answered as %v and %v, want %v and no error", test.err, status, err, test.status)
 		}
 	}
-	if _, err := gogpu.MapPresentError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
-		t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+	for _, loss := range deviceLossesAtFrame {
+		if _, err := gogpu.MapPresentError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
+			t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+		}
 	}
 	if _, err := gogpu.MapPresentError(other); err != other {
+		t.Errorf("%v is answered as %v, not as it is", other, err)
+	}
+}
+
+func TestAnOutdatedLostOrLateSurfaceAtAcquireIsAStatusAndAnotherErrorIsAnswered(t *testing.T) {
+	other := errors.New("gogpu: not a surface's")
+	for _, test := range []struct {
+		err    error
+		status gfx.AcquireStatus
+	}{
+		{fmt.Errorf("gogpu: acquiring: %w", wgpu.ErrSurfaceOutdated), gfx.AcquireStatusOutdated},
+		{fmt.Errorf("gogpu: acquiring: %w", wgpu.ErrSurfaceLost), gfx.AcquireStatusLost},
+		{fmt.Errorf("gogpu: acquiring: %w", wgpu.ErrTimeout), gfx.AcquireStatusTimeout},
+	} {
+		if status, err := gogpu.MapAcquireError(test.err); status != test.status || err != nil {
+			t.Errorf("%v is answered as %v and %v, want %v and no error", test.err, status, err, test.status)
+		}
+	}
+	for _, loss := range deviceLossesAtFrame {
+		if _, err := gogpu.MapAcquireError(loss); !errors.Is(err, gfx.ErrDeviceLost) || !errors.Is(err, loss) {
+			t.Errorf("%v is answered as %v, not as gfx's ErrDeviceLost wrapping it", loss, err)
+		}
+	}
+	if _, err := gogpu.MapAcquireError(other); err != other {
 		t.Errorf("%v is answered as %v, not as it is", other, err)
 	}
 }

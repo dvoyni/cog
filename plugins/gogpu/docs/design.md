@@ -278,7 +278,8 @@ what `HostLoop` or the OS requires:
   most once per pump, and its frames come no faster than the track that
   pumps. gogpu offers no surface texture, so the texture's index stays
   empty. Nothing to draw to is gfx's `Timeout`, an outdated or lost surface
-  its `Outdated` or `Lost`, and an error is answered, not logged.
+  its `Outdated` or `Lost`, a device lost gfx's `ErrDeviceLost`, and an
+  error is answered, not logged.
 - **`Present`** is `HostLoop.EndFrame`. Its outdated surface, which
   `EndFrame` has already reconfigured for the frame it dropped, is gfx's
   `Outdated`, and its lost surface gfx's `Lost`, so gfx configures the
@@ -492,6 +493,16 @@ what `HostLoop` or the OS requires:
   error. A loss `vkQueueSubmit` itself
   reports wgpu leaves untyped, and the plugin does not read its text
   ([gogpu plugin: device loss detected on Vulkan and DX12](https://github.com/dvoyni/cog/issues/762)).
+- **gogpu's own losses reach the plugin at the frame.** gogpu records a device
+  lost at its own submits, at DX12's health check after a submit that
+  succeeded, and when a surface fails to recover three times in a row. The
+  fork's `BeginFrame` answers that loss, typed as wgpu's `ErrDeviceLost`,
+  until `ReplaceDevice` clears it, and `EndFrame` answers one recorded during
+  its frame, so the plugin answers each as gfx's `ErrDeviceLost` at acquire
+  or present. A loss escalated from a surface's also wraps wgpu's
+  `ErrSurfaceLost`, so the plugin checks for a device lost before the
+  surface's statuses
+  ([gogpu fork: HostLoop learns of the losses upstream's loss handoff records](https://github.com/dvoyni/cog/issues/1166)).
 - **Replacement keeps the windows.** The fork releases gogpu's device-level
   objects and the device, requests a device from the same or a fresh adapter
   with the same descriptor, and marks every surface unconfigured. gfx's
@@ -530,7 +541,8 @@ entry follows gogpu's `CONTRIBUTING.md`, as cog's `AGENT-RULES.md` says.
   `HostLoop.RequestDevice` the device, with the features and limits gfx asks
   for once it has the adapter.
 - **Frame errors:** `BeginFrame` and `EndFrame` answer them.
-- **Device replacement** that keeps the windows.
+- **Device replacement** that keeps the windows, and clears the device
+  loss gogpu recorded, which `BeginFrame` and `EndFrame` answer until then.
 - **Resizes applied at `BeginFrame`** for every window.
 - **No live-resize hook under `HostLoop`:** today it draws `App`'s own frame
   from inside `PumpEvents` during a macOS live resize
