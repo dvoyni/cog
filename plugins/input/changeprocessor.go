@@ -88,7 +88,7 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 		}
 		switch inside := pointer.isInside(); {
 		case inside && !wasInside:
-			processor.events = append(processor.events, Change{Kind: ChangePointerEnter, Window: window, pointerKind: pointer.kind})
+			processor.events = append(processor.events, Change{Kind: ChangePointerEnter, Window: window, PointerKind: pointer.kind})
 		case !inside && wasInside:
 			processor.events = append(processor.events, Change{Kind: ChangePointerLeave, Window: window})
 		}
@@ -115,7 +115,8 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 // change is foldKey's, and a gamepad's foldGamepad's. A pointer change, and a
 // mouse button's, drives the window's pointer, as touch in a finger mouse's
 // window. A touch press of KeyMouseLeft puts the finger down first, and the
-// release of KeyMouseLeft lifts it after.
+// release of KeyMouseLeft lifts it after. A touch's leave while its finger is
+// down makes up that release first: the touch was cancelled.
 func (processor *changeProcessor) fold(state *State, manager *platform.WindowManager, keyboardGamepad *keyboardGamepad, editedTextFields *editedTextFields, change Change) {
 	if change.Kind >= ChangeGamepadConnected {
 		processor.foldGamepad(state, change)
@@ -142,7 +143,7 @@ func (processor *changeProcessor) fold(state *State, manager *platform.WindowMan
 		if change.Key.IsMouseButton() {
 			pointer.drive(&change)
 		}
-		if change.Key == KeyMouseLeft && change.Pressed && change.pointerKind == PointerKindTouch && !pointer.fingerDown {
+		if change.Key == KeyMouseLeft && change.Pressed && change.PointerKind == PointerKindTouch && !pointer.fingerDown {
 			processor.putFingerDown(pointer, change.Position)
 		}
 		processor.foldKey(state, keyboardGamepad, editedTextFields, change)
@@ -161,6 +162,9 @@ func (processor *changeProcessor) fold(state *State, manager *platform.WindowMan
 		pointer.move(change.Position)
 		pointer.inside = true
 	case ChangePointerLeave:
+		if change.PointerKind == PointerKindTouch && pointer.fingerDown {
+			processor.releaseMadeUp(state, change.Window, KeyMouseLeft)
+		}
 		pointer.inside = false
 	}
 	switch change.Kind {
@@ -180,7 +184,7 @@ func (processor *changeProcessor) putFingerDown(pointer *windowPointer, position
 	pointer.move(position)
 	pointer.fingerDown = true
 	if pointer.isInside() {
-		processor.events = append(processor.events, Change{Kind: ChangePointerEnter, Window: pointer.window, pointerKind: pointer.kind})
+		processor.events = append(processor.events, Change{Kind: ChangePointerEnter, Window: pointer.window, PointerKind: pointer.kind})
 	}
 }
 
@@ -393,28 +397,37 @@ func (processor *changeProcessor) coalesceMove(move *Change) {
 }
 
 // releaseKeys releases every held key of the keyboard and mouse but those the
-// agent pressed, and adds the releases, made up, to the run's events, in Key
-// order, naming window, with the lock states alone for modifiers, and a mouse
-// button's at window's pointer, of the kind that drove it last, each followed by
-// those of what the key pressed on the keyboard gamepad, and KeyMouseLeft's by
-// what lifting a finger makes.
+// agent pressed, as releaseMadeUp does, in Key order, naming window, with the
+// lock states alone for modifiers.
 func (processor *changeProcessor) releaseKeys(state *State, window platform.Window) {
 	processor.modifiers &= ModifierCapsLock | ModifierNumLock
 	for key := range keyCount {
-		if !state.keyboardMouse.held.has(key) || state.agentKeys.has(key) {
-			continue
+		if !state.agentKeys.has(key) {
+			processor.releaseMadeUp(state, window, key)
 		}
-		state.keyboardMouse.release(key)
-		release := Change{Kind: ChangeKey, Window: window, Key: key, Modifiers: processor.modifiers, label: state.Label(key), madeUp: true}
-		if index := state.findPointer(window); index >= 0 && key.IsMouseButton() {
-			release.Position = state.pointers[index].position
-			release.pointerKind = state.pointers[index].kind
-		}
-		processor.events = append(processor.events, release)
-		processor.releaseMapped(state, window, key, true)
-		if key == KeyMouseLeft {
-			processor.liftFinger(state)
-		}
+	}
+}
+
+// releaseMadeUp releases key, whoever's, when it is held, and adds its
+// release, made up, to the run's events, naming window, with the modifiers the
+// sources last reported, and a mouse button's at window's pointer, of the kind
+// that drove it last, followed by those of what the key pressed on the
+// keyboard gamepad, and KeyMouseLeft's by what lifting a finger makes.
+func (processor *changeProcessor) releaseMadeUp(state *State, window platform.Window, key Key) {
+	if !state.keyboardMouse.held.has(key) {
+		return
+	}
+	state.keyboardMouse.release(key)
+	state.agentKeys.remove(key)
+	release := Change{Kind: ChangeKey, Window: window, Key: key, Modifiers: processor.modifiers, label: state.Label(key), madeUp: true}
+	if index := state.findPointer(window); index >= 0 && key.IsMouseButton() {
+		release.Position = state.pointers[index].position
+		release.PointerKind = state.pointers[index].kind
+	}
+	processor.events = append(processor.events, release)
+	processor.releaseMapped(state, window, key, true)
+	if key == KeyMouseLeft {
+		processor.liftFinger(state)
 	}
 }
 

@@ -268,9 +268,16 @@ what `HostLoop` or the OS requires:
   Committed text from the IME, the emoji picker and dictation arrives on
   Windows only.
 - **The pointer:** moves, enter and leave, buttons, the implicit capture in a
-  drag, and locked motion as `PointerDelta`, from `AppendChanges`. A cancel,
-  and a button no `Key` names, the pen's eraser, report nothing
+  drag, and locked motion as `PointerDelta`, from `AppendChanges`. A mouse's
+  cancel, and a button no `Key` names, report nothing
   ([gogpu plugin: pointer moves, enter and leave, buttons, and locked motion](https://github.com/dvoyni/cog/issues/759)).
+- **Touch,** a finger's or a stylus's, the eraser's included, is the primary
+  pointer's alone, the one gogpu marks as down first while no other was: its
+  down is the pointer's enter and `KeyMouseLeft`'s press, its moves are moves,
+  its up the release and a leave, and its cancel the leave alone, from which
+  input makes up the release, each of `PointerKindTouch`. Every other
+  pointer's events report nothing, and gogpu's gestures are not read
+  ([gogpu plugin and input: the first finger drives its window's pointer, entering as it touches and leaving as it lifts, and the pointer's kind is told](https://github.com/dvoyni/cog/issues/1150)).
 - **Until `AppendChanges` is first called,** each `Pump` drops what the one
   before it left, so a kernel that never schedules input's `ProcessInput` keeps
   nothing of what it does not read.

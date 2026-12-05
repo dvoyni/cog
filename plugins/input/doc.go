@@ -44,7 +44,9 @@
 // *FingerMice resource it makes a window's mouse act as touch, a finger mouse:
 // the pointer is in the window only while the left button is held, entering as
 // it goes down and leaving as it comes up, and its events carry
-// PointerKindTouch.
+// PointerKindTouch. Touch, the first finger or stylus down, drives its
+// window's pointer the same way, and a touch the system cancels ends in a
+// made-up release.
 //
 // An agent reads what input holds through input_state, a read-only capability
 // input binds to mcp's socket when a plugin declares it, answering a

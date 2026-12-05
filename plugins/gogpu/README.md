@@ -10,7 +10,8 @@ close through platform, their title, size, fullscreen and visibility
 change, their resizes, scale, focus and monitor, keys with their modifiers, repeats
 and labels in the current layout, the layout's changes, typed text, the
 pointer's moves, enter and leave and buttons, and scroll are reported,
-a locked cursor's motion as its delta, each window's cursor shape, mode and
+a locked cursor's motion as its delta, the first finger's touch as the
+pointer's, each window's cursor shape, mode and
 position are set, each beat acquires and presents every shown
 window's framebuffer, a surface outdated or lost at either answering gfx's
 status,
@@ -71,7 +72,8 @@ other device call or command answering an error naming it, and
   without it, and on Wayland the output the window entered last.
   `input.KeyboardMouseSocket`, with its input source, which reports the
   focus, keys, text, pointer and scroll of each window, the focus changes a
-  second time beside `Pump`'s, in order with the keys.
+  second time beside `Pump`'s, in order with the keys, and the primary finger
+  or stylus as touch, the others not at all.
 
 The plugin is listed after gfx and platform, and checks them with
 `Dependencies`: it reads their resources in its `Init`. input is listed too,
