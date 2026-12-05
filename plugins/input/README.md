@@ -29,8 +29,11 @@ gamepads a test plays.
   a finger mouse each, with `SetFingerMouse` and `IsFingerMouse`. Its pointer is
   in the window only while the left button is held, entering at the press and
   leaving after the release, and its events carry `PointerKindTouch`.
-  **`PointerKind`** is `PointerKindMouse` or `PointerKindTouch`, carried by
-  `PointerEnterEvent`, `PointerMoveEvent` and a mouse button's `KeyEvent`.
+  Touch, the first finger or stylus a source reports, drives its window's
+  pointer the same way, and a touch the system cancels ends in a made-up
+  release. **`PointerKind`** is `PointerKindMouse` or `PointerKindTouch`,
+  carried by `PointerEnterEvent`, `PointerMoveEvent` and a mouse button's
+  `KeyEvent`.
 - **`KeyboardGamepad`** is the map from keys to the keyboard gamepad's buttons
   and stick directions, read with `Buttons` and `StickDirections`.
   **`ElevateKeyboardGamepad`** answers a **`WriteKeyboardGamepad`** from a write
@@ -43,10 +46,10 @@ gamepads a test plays.
   `SetPressableButtons` and `SetEditingKeys`. While it holds the focused window,
   the keyboard's keys press nothing on the keyboard gamepad but its pressable
   buttons, and those that print or edit not even them.
-- **`Key`** names a position on a US keyboard whatever the layout, a mouse
-  button, or a gamepad button by its position, in one space; `KeyGamepadOK` and
-  `KeyGamepadCancel` are held along with the button that means yes or no on that
-  gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back;
+- **`Key`** names a position on a US keyboard whatever the layout, Android's
+  back key, a mouse button, or a gamepad button by its position, in one space;
+  `KeyGamepadOK` and `KeyGamepadCancel` are held along with the button that
+  means yes or no on that gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back;
   `PrintsCharacter` answers whether a keyboard key's position prints a character,
   the same on every system. **`Modifiers`** is the bitmask a
   key event carries.

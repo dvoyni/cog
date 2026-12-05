@@ -6,8 +6,6 @@ import (
 	"runtime"
 	"slices"
 	"sync"
-
-	"github.com/dvoyni/cog/plugins/storefront"
 )
 
 // fakeBackend is the backend storefront's tests bind, recording every call
@@ -22,8 +20,6 @@ type fakeBackend struct {
 	// refusedNames are the achievements and stats the backend refuses, with
 	// an error naming each.
 	refusedNames []string
-	// opensTextInput is what ShowTextInput answers.
-	opensTextInput bool
 	// opensStorePage is what ShowStorePage answers.
 	opensStorePage bool
 	// updateError is what every Update answers.
@@ -76,13 +72,6 @@ func (b *fakeBackend) PlayerName() string {
 	return b.playerName
 }
 
-func (b *fakeBackend) ShowTextInput(field storefront.TextFieldBounds) bool {
-	b.record(fakeCall{method: "ShowTextInput", field: field})
-	return b.opensTextInput
-}
-
-func (b *fakeBackend) HideTextInput() { b.record(fakeCall{method: "HideTextInput"}) }
-
 func (b *fakeBackend) ShowStorePage(appID uint32) bool {
 	b.record(fakeCall{method: "ShowStorePage", appID: appID})
 	return b.opensStorePage
@@ -107,8 +96,6 @@ func (b *fakeBackend) calls() []string {
 			calls[i] = call.method + " " + call.name
 		case "SetStat":
 			calls[i] = fmt.Sprintf("%s %s %d", call.method, call.name, call.value)
-		case "ShowTextInput":
-			calls[i] = fmt.Sprintf("%s %v", call.method, call.field)
 		case "ShowStorePage":
 			calls[i] = fmt.Sprintf("%s %d", call.method, call.appID)
 		default:
@@ -166,6 +153,5 @@ type fakeCall struct {
 	method string
 	name   string
 	value  int32
-	field  storefront.TextFieldBounds
 	appID  uint32
 }

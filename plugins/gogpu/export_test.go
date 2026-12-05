@@ -32,6 +32,20 @@ func RequestClose(p *Plugin, window platform.Window) bool {
 	return windowSystem{plugin: p}.requestClose(window)
 }
 
+// ReportSuspended reports the application's trip to the background, as the
+// plugin's suspend callback on gogpu's App does when the operating system
+// calls it.
+func ReportSuspended(p *Plugin) {
+	windowSystem{plugin: p}.reportSuspended()
+}
+
+// ReportResumed reports the application's return from the background, as the
+// plugin's resume callback on gogpu's App does when the operating system
+// calls it.
+func ReportResumed(p *Plugin) {
+	windowSystem{plugin: p}.reportResumed()
+}
+
 // ReportPointer reports event in window, as the plugin's pointer callback on
 // window's gogpu window does when the operating system calls it.
 func ReportPointer(p *Plugin, window platform.Window, event gpucontext.PointerEvent) {
@@ -76,6 +90,19 @@ func ReportClosed(p *Plugin, window platform.Window) {
 // the operating system calls it.
 func ReportFocus(p *Plugin, window platform.Window, focused bool) {
 	inputSource{plugin: p}.reportFocus(window, focused)
+}
+
+// ReportInsets reports insets for window, as the plugin's insets callback on
+// window's gogpu window does when the fork tells them, on Android.
+func ReportInsets(p *Plugin, window platform.Window, insets host.WindowInsets) {
+	windowSystem{plugin: p}.reportInsets(window, p.windows[window], insets)
+}
+
+// MakeOnScreenKeyboard answers p's on-screen keyboard, as Init binds it, for
+// a test to call from a goroutine of its own, as platform calls it from any
+// job.
+func MakeOnScreenKeyboard(p *Plugin) platform.OnScreenKeyboardSocket {
+	return onScreenKeyboard{plugin: p}
 }
 
 // MarkDeviceLoss answers err as the device's acquire, present and submit

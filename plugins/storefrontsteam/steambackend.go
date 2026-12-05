@@ -5,15 +5,14 @@ package storefrontsteam
 import (
 	"fmt"
 	"sync"
-
-	"github.com/dvoyni/cog/plugins/storefront"
 )
 
 // processSteam is the process's Steam, nil until the first openBackend that
 // reaches Steam opens it, under steamMutex. It is package state because Steam
 // is the process's: every backend after the first shares it, in every kernel,
-// and it is never shut down. steamMutex is also held through every call a
-// steamBackend makes, so that two kernels' calls never reach Steam at once.
+// and it is never shut down. steamMutex is also held through every call to
+// Steam a steamBackend, the on-screen keyboard or the URL opener makes, so
+// that two jobs' calls, in one kernel or two, never reach Steam at once.
 var (
 	steamMutex   sync.Mutex
 	processSteam *openedSteam
@@ -25,8 +24,9 @@ var (
 type steamBackend struct {
 	// steam is the Steam the calls go to.
 	steam *openedSteam
-	// openURL asks the system to open a URL.
-	openURL func(url string) error
+	// urlOpener is the URL opener NewURLOpener answers, which the store page
+	// falls back to with the overlay off.
+	urlOpener urlOpener
 }
 
 // UnlockAchievement sets the achievement with SetAchievement, and answers
@@ -83,37 +83,17 @@ func (b *steamBackend) PlayerName() string {
 	return b.steam.api.getPersonaName(b.steam.friends)
 }
 
-// ShowTextInput opens Steam's floating keyboard of one line beside field,
-// which types into the game as the operating system's keyboard does. Steam
-// opens it only on a Steam Deck or in Big Picture mode, and answers false
-// everywhere else.
-func (b *steamBackend) ShowTextInput(field storefront.TextFieldBounds) bool {
-	steamMutex.Lock()
-	defer steamMutex.Unlock()
-	return b.steam.api.showFloatingGamepadTextInput(b.steam.utils, floatingTextInputModeSingleLine,
-		int32(field.X), int32(field.Y), int32(field.Width), int32(field.Height))
-}
-
-// HideTextInput dismisses Steam's floating keyboard.
-func (b *steamBackend) HideTextInput() {
-	steamMutex.Lock()
-	defer steamMutex.Unlock()
-	b.steam.api.dismissFloatingGamepadTextInput(b.steam.utils)
-}
-
 // ShowStorePage shows the app's store page in the Steam overlay, over the
-// game, when the overlay is enabled. With it off, it asks the system to open
-// the page in the Steam client, and failing that on the web, in the browser.
-// It answers whether one opened.
+// game, when the overlay is enabled. With it off, it opens the page in the
+// Steam client, and failing that on the web, through the URL opener
+// NewURLOpener answers, the same one a game overrides platform's URL socket
+// with, which asks the system. It answers whether one opened.
 func (b *steamBackend) ShowStorePage(appID uint32) bool {
-	steamMutex.Lock()
-	defer steamMutex.Unlock()
-	if b.steam.api.isOverlayEnabled(b.steam.utils) {
-		b.steam.api.activateGameOverlayToStore(b.steam.friends, appID, overlayToStoreNone)
+	if b.showStoreInOverlay(appID) {
 		return true
 	}
-	return b.openURL(fmt.Sprintf("steam://store/%d", appID)) == nil ||
-		b.openURL(fmt.Sprintf("https://store.steampowered.com/app/%d/", appID)) == nil
+	return b.urlOpener.Open(fmt.Sprintf("steam://store/%d", appID)) == nil ||
+		b.urlOpener.Open(fmt.Sprintf("https://store.steampowered.com/app/%d/", appID)) == nil
 }
 
 // Update runs Steam's callbacks, which nothing reads but Steam needs drained.
@@ -127,6 +107,20 @@ func (b *steamBackend) Update() error {
 // Close does nothing: SteamAPI_Shutdown is never called, and Steam stays
 // open until the process ends, for every other backend over it.
 func (b *steamBackend) Close() {}
+
+// showStoreInOverlay shows the app's store page in the Steam overlay and
+// answers true when the overlay is enabled, and answers false otherwise. It
+// holds steamMutex while it calls Steam, and lets it go before the URL opener,
+// which takes it again, is asked.
+func (b *steamBackend) showStoreInOverlay(appID uint32) bool {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
+	if !b.steam.api.isOverlayEnabled(b.steam.utils) {
+		return false
+	}
+	b.steam.api.activateGameOverlayToStore(b.steam.friends, appID, overlayToStoreNone)
+	return true
+}
 
 // openedSteam is Steam once opened: the app it opened for, its bound
 // functions, and the interfaces they are called on.

@@ -8,9 +8,10 @@ the kernel's main-thread tick. Its `shader` package is the WGSL preprocessor.
 Status: being built: gfx gets gogpu's adapter and device, windows open and
 close through platform, their title, size, fullscreen and visibility
 change, their resizes, scale, focus and monitor, keys with their modifiers, repeats
-and labels in the current layout, the layout's changes, typed text, the
+and labels in the current layout, Android's back as `KeyBrowserBack`, the layout's changes, typed text, the
 pointer's moves, enter and leave and buttons, and scroll are reported,
-a locked cursor's motion as its delta, each window's cursor shape, mode and
+a locked cursor's motion as its delta, the first finger's touch as the
+pointer's, each window's cursor shape, mode and
 position are set, each beat acquires and presents every shown
 window's framebuffer, a surface outdated or lost at either answering gfx's
 status,
@@ -24,8 +25,15 @@ name, buffers and textures are copied into
 buffers, a captured frame is drawn offscreen, then onto the window, a device
 lost at acquire, present or submit answers gfx's `ErrDeviceLost` and is
 replaced, its windows kept, with every
-other device call or command answering an error naming it, and
-`plugins/gogpu/shader` preprocesses shaders. The design is in
+other device call or command answering an error naming it, an Android
+game's stdout and stderr reach logcat under `CogLog`,
+`plugins/gogpu/shader` preprocesses shaders, a URL opens with the
+system's own command on Windows, macOS and Linux and with an
+`Intent.ACTION_VIEW` on Android, Android's on-screen keyboard opens and
+closes through platform, its typing reported as text and backspaces and the
+area it covers as its covered area, and an Android window's safe area leaves
+out the display cutout and the visible system bars. The
+design is in
 [`docs/design.md`](docs/design.md), the guide in
 [`docs/README.md`](docs/README.md), and the build on the
 [gogpu map](https://github.com/dvoyni/cog/issues/611).
@@ -33,8 +41,9 @@ other device call or command answering an error naming it, and
 ## Shape
 
 - **`gogpu.NewPlugin()`**, listed after gfx and platform. It binds
-  `gfx.BackendSocket`, `platform.WindowsSocket` and
-  `input.KeyboardMouseSocket`, and pins the gfx tasks its OS needs on the
+  `gfx.BackendSocket`, `platform.WindowsSocket`,
+  `input.KeyboardMouseSocket`, `platform.OnScreenKeyboardSocket` and
+  `platform.URLSocket`, and pins the gfx tasks its OS needs on the
   main thread.
 - **`gogpu.Config`:** `Backend`, overriding gogpu's choice on each OS,
   `MainWindow`, the window platform opens at start, and
@@ -62,8 +71,14 @@ other device call or command answering an error naming it, and
   `platform.WindowsSocket`, with its window system: its `Open` opens a gogpu
   window with its surface, its `Close` destroys it, and its `Pump` pumps the
   `HostLoop` and reports a window opened, resized, focused or not, closed by
-  gogpu, or asked to close by the user, which keeps it open. Its `Change`
-  applies a window's new title, size, fullscreen and visibility. Its cursor
+  gogpu, or asked to close by the user, which keeps it open, its safe area,
+  and the application's suspend and resume, which gogpu tells on Android
+  alone. The safe area is the window less the fork's `Window.Insets`' display
+  cutout and system bars shown, reported as the window opens, at each resize
+  and at each change of the insets: on Android, the notch's side and the
+  navigation bar stay out of it, while a hidden status bar and the gesture
+  zones don't shrink it. On Windows, macOS and Linux it is the whole window. Its
+  `Change` applies a window's new title, size, fullscreen and visibility. Its cursor
   calls set a window's cursor shape, visibility and mode, answer the mode in
   force, and move the cursor, answering why not where the system refuses.
   Its `MonitorMetrics` answers the size and own scale of the monitor a
@@ -72,7 +87,23 @@ other device call or command answering an error naming it, and
   without it, and on Wayland the output the window entered last.
   `input.KeyboardMouseSocket`, with its input source, which reports the
   focus, keys, text, pointer and scroll of each window, the focus changes a
-  second time beside `Pump`'s, in order with the keys.
+  second time beside `Pump`'s, in order with the keys, and the primary finger
+  or stylus as touch, the others not at all.
+  `platform.OnScreenKeyboardSocket`, with the fork's keyboard of each window,
+  from any thread. On Android, under the fork's `org.gogpu.GoGPUActivity`,
+  its `Show` opens the system's keyboard at the bottom of the screen and
+  answers true, and its `Hide` closes it; what is typed on it arrives as the
+  window's text, and its deletions as `KeyBackspace` presses. Its
+  `CoveredArea` is the window's width up from the bottom to the keyboard's
+  top, from the keyboard's insets, while it shows. Windows, macOS
+  and Linux have none, so there `Show` answers false, as it always has, and
+  `CoveredArea` is empty.
+  `platform.URLSocket`, with its URL opener, which opens a URL with the
+  system's own command on Windows, macOS and Linux, through
+  [`libs/desktop`](../../libs/desktop): `rundll32`, `open` or `xdg-open`.
+  On Android, built with cgo, it starts the browser or the app that takes
+  the URL with an `Intent.ACTION_VIEW` from the fork's activity, through JNI,
+  and answers an error when no app takes it or no activity lives.
 
 The plugin is listed after gfx and platform, and checks them with
 `Dependencies`: it reads their resources in its `Init`. input is listed too,
@@ -82,7 +113,8 @@ no `ProcessInput` reads no input, and gogpu keeps none for it.
 ## Runs on
 
 macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan over X11 and
-Wayland, and wgpu's software adapter anywhere, which a machine with no GPU
-falls back to. Wayland supports one window,
-and committed IME text works on Windows only. Metal never detects a lost
-device, so a device on Metal is never replaced.
+Wayland, Android on Vulkan (arm64, API 29 and later, built with cgo), and
+wgpu's software adapter anywhere, which a machine with no GPU falls back to.
+Wayland supports one window, and committed IME text works on Windows only.
+Android has one window, always fullscreen and with no cursor. Metal never
+detects a lost device, so a device on Metal is never replaced.

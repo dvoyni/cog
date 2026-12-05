@@ -38,6 +38,8 @@ type fake struct {
 	// monitors is what MonitorMetrics answers for each window, and unknown
 	// for a window missing.
 	monitors map[platform.Window]platform.MonitorMetrics
+	// keyboard is bound as the on-screen keyboard, unless nil.
+	keyboard platform.OnScreenKeyboardSocket
 }
 
 func newFake() *fake {
@@ -63,6 +65,9 @@ func (f *fake) Init(c *kernel.Configurator, config any) error {
 	}
 	for _, mount := range f.mounts {
 		c.BindSocket(mount)
+	}
+	if f.keyboard != nil {
+		c.BindSocket[platform.OnScreenKeyboardSocket](f.keyboard)
 	}
 	return nil
 }
@@ -142,6 +147,18 @@ type readEvent struct{}
 // writeEvent asks it to run the harness's write under their write locks.
 type writeEvent struct{}
 
+// useKeyboardEvent asks it to run the harness's useKeyboard under the
+// on-screen keyboard's write lock.
+type useKeyboardEvent struct{}
+
+// readKeyboardEvent asks it to run the harness's readKeyboard under the
+// on-screen keyboard's read lock.
+type readKeyboardEvent struct{}
+
+// openURLEvent asks it to run the harness's openURL under the URLOpener's
+// read lock.
+type openURLEvent struct{}
+
 // harness is a kernel of the fake, platform and a test plugin, which
 // schedules ProcessEvents and request edits on demand and records every
 // window event platform publishes.
@@ -154,9 +171,14 @@ type harness struct {
 	edit       func(manager *platform.WindowManager)
 	read       func(filesystem platform.FS, values *platform.Values)
 	write      func(filesystem platform.WriteFS, values *platform.Values)
-	mutex      sync.Mutex
-	published  []any
-	errors     []error
+	// useKeyboard and readKeyboard are what useKeyboardEvent and
+	// readKeyboardEvent run.
+	useKeyboard  func(keyboard platform.WriteOnScreenKeyboard)
+	readKeyboard func(keyboard platform.OnScreenKeyboard)
+	openURL      func(opener platform.URLOpener)
+	mutex        sync.Mutex
+	published    []any
+	errors       []error
 }
 
 func (h *harness) Name() kernel.PluginName { return "test" }
@@ -190,12 +212,36 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event writeEvent) (writeEvent, kernel.JobHandle) {
 		return event, ex.Schedule(write, kernel.NoArg{}, in).Handle()
 	})
+	useKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.useKeyboard(platform.ElevateOnScreenKeyboard(keyboard))
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
+	})
+	readKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Read[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.readKeyboard(keyboard.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readKeyboardEvent) (readKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readKeyboard, kernel.NoArg{}, in).Handle()
+	})
+	openURL := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener kernel.Read[platform.URLOpener]) kernel.NoResult {
+		h.openURL(opener.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event openURLEvent) (openURLEvent, kernel.JobHandle) {
+		return event, ex.Schedule(openURL, kernel.NoArg{}, in).Handle()
+	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
 	subscribeRecord[platform.FocusEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
+	subscribeRecord[platform.SafeAreaEvent](c, h)
+	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
+	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	return nil
 }
 
@@ -275,6 +321,34 @@ func (h *harness) writing(write func(filesystem platform.WriteFS, values *platfo
 	h.t.Helper()
 	h.write = write
 	_, out := h.kernel.Publish(writeEvent{})
+	h.wait(out)
+}
+
+// usingKeyboard runs use under the on-screen keyboard's write lock, and
+// waits for it.
+func (h *harness) usingKeyboard(use func(keyboard platform.WriteOnScreenKeyboard)) {
+	h.t.Helper()
+	h.useKeyboard = use
+	_, out := h.kernel.Publish(useKeyboardEvent{})
+	h.wait(out)
+}
+
+// coveredArea answers the on-screen keyboard's covered area in window, read
+// under its read lock.
+func (h *harness) coveredArea(window platform.Window) platform.Rect {
+	h.t.Helper()
+	var area platform.Rect
+	h.readKeyboard = func(keyboard platform.OnScreenKeyboard) { area = keyboard.CoveredArea(window) }
+	_, out := h.kernel.Publish(readKeyboardEvent{})
+	h.wait(out)
+	return area
+}
+
+// openingURL runs openURL under the URLOpener's read lock, and waits for it.
+func (h *harness) openingURL(openURL func(opener platform.URLOpener)) {
+	h.t.Helper()
+	h.openURL = openURL
+	_, out := h.kernel.Publish(openURLEvent{})
 	h.wait(out)
 }
 
@@ -557,6 +631,31 @@ func TestAFocusChangeReachesTheWindowState(t *testing.T) {
 	}
 }
 
+func TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.takePublished()
+
+	restored := platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 820, Height: 360}, FramebufferSize: platform.Size{Width: 1640, Height: 720}, Scale: 2}
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeResize, Window: window},
+		platform.WindowChange{Kind: platform.WindowChangeApplicationSuspended},
+		platform.WindowChange{Kind: platform.WindowChangeApplicationResumed},
+		restored,
+	)
+	h.pump()
+	want := []any{
+		platform.ResizeEvent{Window: window},
+		platform.ApplicationSuspendedEvent{},
+		platform.ApplicationResumedEvent{},
+		platform.ResizeEvent{Window: window, Size: restored.Size, FramebufferSize: restored.FramebufferSize, Scale: restored.Scale},
+	}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+}
+
 func TestTheWindowStateAnswersEveryWindowItKnows(t *testing.T) {
 	h := spawn(t, newFake())
 	first := h.open(platform.WindowEntry{Title: "first"})
@@ -642,6 +741,74 @@ func TestAResizeReachesTheWindowStateInWindowSpace(t *testing.T) {
 	}
 	if got := h.manager.Scale(window); got != 3 {
 		t.Errorf("the window state's scale is %v", got)
+	}
+}
+
+func TestASafeAreaReportedIsPublishedWhenItChangesAndAnswered(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main", Size: platform.Size{Width: 800, Height: 400}})
+	h.pump()
+	h.takePublished()
+
+	notched := platform.Rect{X: 32, Y: 0, Width: 720, Height: 400}
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true},
+		platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: notched},
+	)
+	h.pump()
+	want := []any{platform.FocusEvent{Window: window, Focused: true}, platform.SafeAreaEvent{Window: window, Area: notched}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+	if got := h.manager.SafeArea(window); got != notched {
+		t.Fatalf("SafeArea = %v, want %v", got, notched)
+	}
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: notched})
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Fatalf("the same safe area reported again published %v", got)
+	}
+
+	turned := platform.Rect{X: 48, Y: 0, Width: 720, Height: 400}
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: turned})
+	h.pump()
+	want = []any{platform.SafeAreaEvent{Window: window, Area: turned}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("a changed safe area published %v, want %v", got, want)
+	}
+	if got := h.manager.SafeArea(window); got != turned {
+		t.Errorf("SafeArea = %v, want %v", got, turned)
+	}
+}
+
+func TestASafeAreaNeverReportedIsTheWholeWindowAndFollowsItsSize(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main", Size: platform.Size{Width: 800, Height: 400}})
+	if got := h.manager.SafeArea(window); got != (platform.Rect{}) {
+		t.Fatalf("SafeArea of a window not open yet = %v, want the zero Rect", got)
+	}
+	h.pump()
+	h.takePublished()
+	if got, want := h.manager.SafeArea(window), (platform.Rect{Width: 800, Height: 400}); got != want {
+		t.Fatalf("SafeArea = %v, want the whole window, %v", got, want)
+	}
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 300, Height: 200}, FramebufferSize: platform.Size{Width: 600, Height: 400}, Scale: 2})
+	h.pump()
+	want := []any{platform.ResizeEvent{Window: window, Size: platform.Size{Width: 300, Height: 200}, FramebufferSize: platform.Size{Width: 600, Height: 400}, Scale: 2}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the resize published %v, want %v", got, want)
+	}
+	if got, want := h.manager.SafeArea(window), (platform.Rect{Width: 300, Height: 200}); got != want {
+		t.Errorf("SafeArea after the resize = %v, want the whole window, %v", got, want)
+	}
+
+	whole := platform.Rect{Width: 300, Height: 200}
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: whole})
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Errorf("a safe area reported as the whole window it was published %v", got)
 	}
 }
 

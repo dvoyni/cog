@@ -3,7 +3,9 @@
 `cmd/uidemo`'s own plugin, listed after ui. On each update it runs platform's pump and
 input's `ProcessInput` before ui, notes what the player did, has ui read the pointer's presses
 as by touch while the drags screen asks it to, and declares the screen its
-`Config.Screen` names, the first where it names none. It binds the keys that navigate as a
+`Config.Screen` names, the first where it names none, over a background root that covers
+the whole screen, so on a phone the background reaches past the notch while the screen lies
+inside the safe area. It binds the keys that navigate as a
 window opens, closes a window when asked to, and quits `Config.Supervisor` once one has
 closed. On the inspection screen it asks for an inspection of each frame, and shows what the
 last wrote in a tree of its own.

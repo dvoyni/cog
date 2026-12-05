@@ -1,9 +1,9 @@
 # storefront: design
 
 The design of `github.com/dvoyni/cog/plugins/storefront`, the plugin through
-which a game unlocks achievements, sets stats and asks its storefront for the
-player's language, name and on-screen keyboard. It is v1's platform Slot carried
-over and reshaped onto the v2 kernel, mapped in
+which a game unlocks achievements, sets stats, asks its storefront for the
+player's language and name, and shows the game's store page. It is v1's
+platform Slot carried over and reshaped onto the v2 kernel, mapped in
 [its wayfinder map](https://github.com/dvoyni/cog/issues/1044); each section
 links the ticket that holds its decisions. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md). The backend over Steam is
@@ -13,6 +13,10 @@ Status: built, every section, ticket by ticket on the
 [map](https://github.com/dvoyni/cog/issues/1044), from
 [storefront: unlocks, stats, reads and the keyboard over a bound backend](https://github.com/dvoyni/cog/issues/1060)
 to [storefront: README and AGENTS.md](https://github.com/dvoyni/cog/issues/1064).
+The on-screen keyboard has since moved to
+[platform](../../platform/docs/design.md), in
+[storefront and storefrontsteam: Steam's keyboard and overlay override platform's](https://github.com/dvoyni/cog/issues/1206),
+so that one seam serves the system's keyboard and a storefront's.
 
 ## Problem Statement
 
@@ -60,31 +64,26 @@ a game that uses it.
 8. As a game developer, I want the name the player goes by, to offer as their own.
 9. As a game developer, I want both empty when the storefront has none, so that I fall back to my own choice.
 
-### The on-screen keyboard
-
-10. As a game developer, I want to open the storefront's keyboard beside a field, and to know in the same call whether it opened.
-11. As a game developer, I want what is typed on it to arrive as ordinary input, so that a text field needs no second path.
-
 ### The store page
 
-12. As a game developer, I want to show the player my game's store page, where they wishlist or buy it themselves, and to know in the same call whether it opened, so that a build on no storefront opens my own link instead.
+10. As a game developer, I want to show the player my game's store page, where they wishlist or buy it themselves, and to know in the same call whether it opened, so that a build on no storefront opens my own link instead.
 
 ([storefront and storefrontsteam: open the store page, v1's ShowStorePageCmd](https://github.com/dvoyni/cog/issues/1123))
 
 ### Composing and reports
 
-13. As a game developer, I want to choose a storefront by binding its backend, so that nothing else in my game names it.
-14. As a game developer, I want a kernel with no backend to panic in `Spawn`, so that forgetting Steam cannot lose every unlock in silence.
-15. As a game developer, I want a backend for a build on no storefront.
-16. As a game developer, I want a name the storefront refuses reported once, as an error, so that I find it while developing.
-17. As a game developer, I want an upload that fails, and a storefront that cannot be reached, to be warnings, so that neither stops my game.
+11. As a game developer, I want to choose a storefront by binding its backend, so that nothing else in my game names it.
+12. As a game developer, I want a kernel with no backend to panic in `Spawn`, so that forgetting Steam cannot lose every unlock in silence.
+13. As a game developer, I want a backend for a build on no storefront.
+14. As a game developer, I want a name the storefront refuses reported once, as an error, so that I find it while developing.
+15. As a game developer, I want an upload that fails, and a storefront that cannot be reached, to be warnings, so that neither stops my game.
 
 ### Backends and tests
 
-18. As a backend author, I want my calls made one at a time but for two reads, so that I need no lock against storefront.
-19. As a backend author, I want `Close` to be the last call I get, after the last upload.
-20. As a test author, I want to pass the pump any time I like, so that a test of the interval never sleeps.
-21. As a test author, I want to bind a backend that does nothing.
+16. As a backend author, I want my calls made one at a time but for two reads, so that I need no lock against storefront.
+17. As a backend author, I want `Close` to be the last call I get, after the last upload.
+18. As a test author, I want to pass the pump any time I like, so that a test of the interval never sleeps.
+19. As a test author, I want to bind a backend that does nothing.
 
 ## Implementation Decisions
 
@@ -127,11 +126,6 @@ type WriteStorefront interface {
 	UnlockAchievement(name string)
 	// SetStat sets the named stat to value, never adding to it.
 	SetStat(name string, value int32)
-	// ShowTextInput opens the on-screen keyboard beside field, and reports
-	// whether it opened.
-	ShowTextInput(field TextFieldBounds) bool
-	// HideTextInput closes the on-screen keyboard, if it is open.
-	HideTextInput()
 	// ShowStorePage shows the storefront's page for appID, and reports
 	// whether anything opened.
 	ShowStorePage(appID uint32) bool
@@ -142,7 +136,6 @@ type WriteStorefront interface {
 - **The write lock serializes the calls,** as v1's lock on its state did, but for `Language` and `PlayerName`, which several jobs may call at once under the read lock.
 - **The value is a private type** that cannot be asserted into writing from a read handle.
 - **An unlock or a stat answers nothing.** A refused one is reported once per name (*Reports*), since no caller can act on it. One that was accepted marks an upload pending.
-- **`TextFieldBounds{X, Y, Width, Height int}`** is v1's `TextField`, renamed because ui's glossary has *Text field* as an element. It is in platform's framebuffer space, from the top left corner of the window the player is typing in; a game using ui multiplies by the window's scale. No window is named, since v1's backend takes none.
 
 ### The pump
 
@@ -184,15 +177,13 @@ type BackendSocket interface {
 	Store() error
 	Language() string
 	PlayerName() string
-	ShowTextInput(field TextFieldBounds) bool
-	HideTextInput()
 	ShowStorePage(appID uint32) bool
 	Update() error
 	Close()
 }
 ```
 
-These are v1's ten methods and contract, `ShowStorePage` the one v1 gained after the snapshot the port started from, alone in `sockets.go`, its doc comments v1's reworded for v2:
+These are v1's methods and contract, `ShowStorePage` the one v1 gained after the snapshot the port started from, but for its keyboard's two, which are platform's on-screen keyboard, alone in `sockets.go`, its doc comments v1's reworded for v2:
 
 - what a backend is told is final, never incremental;
 - unlocking an achievement already earned is no error;
@@ -225,7 +216,7 @@ Every report is storefront's; a backend answers errors and never logs. As in sfx
 
 ([storefront: where the empty backend goes](https://github.com/dvoyni/cog/issues/1047))
 
-`headless.NewBackend()`, in `plugins/storefront/headless`, answers a `*headless.Backend`, v1's noplatform carried over. Every unlock, stat and upload succeeds and goes nowhere, `Language` and `PlayerName` answer `""`, `ShowTextInput` and `ShowStorePage` answer false, and the rest do nothing. It records nothing, and has no dependencies and no build tags, so a web build binds it.
+`headless.NewBackend()`, in `plugins/storefront/headless`, answers a `*headless.Backend`, v1's noplatform carried over. Every unlock, stat and upload succeeds and goes nowhere, `Language` and `PlayerName` answer `""`, `ShowStorePage` answers false, and the rest do nothing. It records nothing, and has no dependencies and no build tags, so a web build binds it.
 
 ## Testing Decisions
 
@@ -239,7 +230,6 @@ A test drives storefront through a real kernel: a test plugin schedules the jobs
 | Retry | a failed upload stays pending, goes up at the next interval, and is warned of once |
 | Refusal | a refused name is an error once, marks nothing pending, and does not stop the others |
 | Reads | language and player name are the backend's |
-| The keyboard | show and hide reach the backend, and show answers whether one opened |
 | The store page | it reaches the backend with the app's id, and answers whether one opened |
 | The end | what is pending goes up once, whatever the interval, and then `Close`, the last call; nothing pending, no upload |
 | Late unlocks | one from a game's `Stop`, and one from a beat after storefront's `Stop`, are in the last upload |
@@ -257,7 +247,6 @@ A test drives storefront through a real kernel: a test plugin schedules the jobs
 
 - **What v1 left out:** cloud saves, reading anything back, achievement progress.
 - **Other storefronts,** Epic among them.
-- **Naming a window** for the on-screen keyboard.
 
 ## Further Notes
 
@@ -268,7 +257,7 @@ A test drives storefront through a real kernel: a test plugin schedules the jobs
 | `platform` | `storefront` | `platform` is v2's windows and filesystems |
 | commands | the `Storefront` resource and `WriteStorefront` | v2 has no commands, and a task's arg is pointer-free |
 | `UnlockAchievementsCmd{Names}`, `SetStatsCmd{Stats}` | one unlock or stat per call | a task holds the lock across its calls, so there is nothing to batch |
-| `TextField` | `TextFieldBounds` | ui's *Text field* is an element |
+| `ShowTextInput`, `HideTextInput` and `TextField` | platform's on-screen keyboard | one seam serves the system's keyboard and a storefront's, which overrides it |
 | every call serialized | all but `Language` and `PlayerName` | a read lock is shared |
 | `BackendPort` | `BackendSocket` | v2's sockets |
 | pump on the last update of a frame | `Tasks.Pump`, scheduled by the game | v2's tracks are the application's |

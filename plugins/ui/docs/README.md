@@ -15,6 +15,7 @@ for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Declaring](#declaring)
 - [Layers](#layers)
 - [Cameras](#cameras)
+- [The safe area](#the-safe-area)
 - [Labels](#labels)
 - [Pictures](#pictures)
 - [Visuals](#visuals)
@@ -318,6 +319,30 @@ func declarePlayerHUD(tree ui.Tree[GameID], player int32, health float32) {
 
 A game that draws its own things over the interface, in units of its own, gives ui a
 camera of the game's and orders the two.
+
+## The safe area
+
+On a phone the window reaches under the cutout and the system bars. platform tells each
+window's safe area, the part they leave uncovered, and ui lays every root out inside it,
+mapped through the tree's camera into what that shows and kept inside its viewport, so each
+half of a split screen keeps clear of what covers it. A turn that moves the cutout moves the
+roots in the same update. On desktop the safe area is the whole window, and nothing changes.
+
+A root marked `CoverScreen()` is laid out against the whole screen instead, for a
+background or full-bleed art:
+
+```go
+func declareTitle(tree ui.Tree[GameID]) {
+	// The backdrop reaches under the notch and the bars.
+	tree.Add(0, tree.ColorPanel(ui.ColorParams{Color: m.Color{B: 0.2, A: 1}}).Fill().CoverScreen())
+	// The button stays clear of them, at the safe area's lower right.
+	tree.Add(0, tree.Button(playID, tree.Label(ui.TextParams{Text: "Play"})).Right(16).Bottom(16))
+}
+```
+
+A background that stops short of the edge was not marked. `StayOnScreen` keeps an element
+inside the room its root was laid out in, so a tooltip near the notch stays clear of it too.
+An inspection writes a tree's safe area beside its screen where it is less than the screen.
 
 ## Labels
 
@@ -1161,6 +1186,19 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   nothing more. Shift, Ctrl, Alt and the other modifier keys count among the keys that edit, so a
   Shift bound to one of the three ends no editing as a capital is typed. A game that reads the
   keyboard's keys itself asks `Editing`.
+- **The on-screen keyboard opens while a field is edited.** As editing starts in a window, ui
+  shows platform's on-screen keyboard there, beside the field's caret, and as editing ends there it
+  hides it, so a player with no physical keyboard, as on a phone, types with the system's own. A
+  click from one field onto another of the window leaves it open. ui shows and hides it only in the
+  windows its own fields are edited in. A game that edits text without ui shows and hides it
+  itself, through `platform.ElevateOnScreenKeyboard` on a write handle of
+  `platform.OnScreenKeyboard`, as it tells input's `EditedTextFields` itself.
+- **The field edited stays clear of the on-screen keyboard.** While the keyboard covers part of
+  the window, ui first scrolls the field's scroll areas so that it shows above what is covered, as
+  `ScrollIntoView` does. Where that is not enough, it moves the field's root up by what is left, and
+  the root lies where it is laid out again once editing ends. A root that is `CoverScreen` never
+  moves, and a field clear of the keyboard moves nothing. The keyboard tells what it covers once it
+  has opened, so this follows by an update.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
 characters and no line breaks but those Enter makes in a multi-line field. A text of the game's with

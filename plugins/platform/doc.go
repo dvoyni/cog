@@ -1,6 +1,6 @@
 // Package platform is what the operating system provides to a kernel,
 // declared as sockets implementing plugins bind: the window implementation,
-// the writable filesystem and the read mounts.
+// the writable filesystem, the read mounts and the URL opener.
 // platform holds no platform code; it owns what is the same for every
 // implementation.
 //
@@ -22,8 +22,8 @@
 // request through the WindowsSocket, lets it pump, folds the window changes
 // it reports into the manager's window state under the write lock, then
 // publishes WindowOpenedEvent, WindowClosedEvent, CloseRequestedEvent,
-// FocusEvent and ResizeEvent in the order the changes arrived, then a
-// MonitorMetricsEvent for each window whose monitor is first known or
+// FocusEvent, ResizeEvent and SafeAreaEvent in the order the changes arrived,
+// then a MonitorMetricsEvent for each window whose monitor is first known or
 // changed, which the window state answers as MonitorMetrics. A close request
 // closes nothing: the application calls Close. Beside the entry, SetCursorShape, SetCursorHidden
 // and SetCursorMode request the cursor's shape, visibility and mode;
@@ -32,11 +32,21 @@
 // the mode in force, EffectiveCursorMode, which ProcessEvents re-applies when
 // the focus returns. SetCursorPosition moves the cursor on the next run, and
 // AppliedCursorPosition answers the last position applied. Positions are in
-// window space, a window's logical points.
+// window space, a window's logical points. SafeArea answers the part of a
+// window the system leaves uncovered, the whole window until the window
+// system reports one, as on desktop.
 //
 // What the user does in the windows with a keyboard and a mouse is package
 // input's, which reads the window state; its ProcessInput is scheduled after
 // ProcessEvents.
+//
+// The on-screen keyboard is bound to OnScreenKeyboardSocket, and every plugin
+// reaches it through the OnScreenKeyboard resource: under its write lock,
+// ElevateOnScreenKeyboard gives the WriteOnScreenKeyboard whose Show opens it
+// beside a field, answering whether it opened, and whose Hide closes it;
+// CoveredArea answers the rect it covers in a window. Its calls reach the
+// binding on the spot, not through ProcessEvents. With none bound, Show
+// answers false and nothing is covered.
 //
 // ProcessEvents is pinned to the main thread and scheduled nowhere by
 // platform. The application schedules it, from the Tasks resource, in the
@@ -51,6 +61,10 @@
 // FS, named by Config.ValuesFile: Get takes the FS, Set, Delete and Flush
 // the WriteFS. The file is read once and kept; changes are written by Flush,
 // and by platform itself when a window closes.
+//
+// A job opens a URL under kernel.Read[platform.URLOpener], whose Open hands
+// it at once to the URLSocket bound, gogpu's on Windows, macOS, Linux and
+// Android, and answers ErrNoURLOpener when none is.
 //
 // See docs/design.md.
 package platform

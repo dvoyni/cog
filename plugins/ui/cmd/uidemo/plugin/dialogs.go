@@ -83,7 +83,7 @@ func declareDialogs(tree ui.Tree[ElementID], demo *demoState) {
 		tree.Label(ui.TextParams{Text: "focus is on " + state.focusedName}),
 	).Width(260).GapY(8).ChildrenAlignmentX(ui.AlignStretch)
 	tree.Add(0, tree.Horizontal(menu, tree.Spacer(), state.log.declare(tree, dialogNames)).
-		Fill().Padding(24).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+		Fill().Padding(24))
 	if state.isOpen[optionsDialogID] {
 		tree.Add(1, declareDialog(tree, optionsDialogID,
 			declareDialogButton(tree, optionButtonID),

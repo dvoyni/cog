@@ -1,7 +1,7 @@
 github.com/dvoyni/goffi v0.6.9-0.20261205072627-ea39576a6ef6 h1:awS7XeM7jbpuqNOeu2yNXurP40Ykp5GS9NXTlzIkDxA=
 github.com/dvoyni/goffi v0.6.9-0.20261205072627-ea39576a6ef6/go.mod h1:GAk/CSUlquBsEz3Gs9AX8vPf+YS+M/mILQeHtBLyW/4=
-github.com/dvoyni/gogpu v0.54.1-0.20261205095222-f0e7121b5717 h1:TyK/z7mUFlyZlDgHM7nfqwm/IWvuX/+ordZoBkdh3E0=
-github.com/dvoyni/gogpu v0.54.1-0.20261205095222-f0e7121b5717/go.mod h1:jRKafkOT/BV9yj+uPpYByt5NKzHEVPScgPYwCp3oPeg=
+github.com/dvoyni/gogpu v0.54.1-0.20261205174856-e4b57a5e7e86 h1:gPX3M4CxLqtZ8YOVrZ4c0gZJ2CiXPx1CH4pCtyLLANc=
+github.com/dvoyni/gogpu v0.54.1-0.20261205174856-e4b57a5e7e86/go.mod h1:jRKafkOT/BV9yj+uPpYByt5NKzHEVPScgPYwCp3oPeg=
 github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf h1:jqvlLANznfgh9dA7DHXi+nIsq/KyN0W5bLXi4CvHn9k=
 github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf/go.mod h1:39tlSGrArRqxW3tLL+tDwyt4g/7SreJoPmIyg8XCixo=
 github.com/dvoyni/oggvorbis v1.0.6-0.20261205085806-32c9f6aaf5d1 h1:yKIpqTquFZZq8m6+jxgOuivwBl2JIDzDDQFiJqNlq9s=

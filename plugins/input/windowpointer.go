@@ -50,7 +50,7 @@ func (p *windowPointer) isInside() bool {
 // pointer last, as touch when the window's mouse is a finger mouse.
 func (p *windowPointer) drive(change *Change) {
 	if p.fingerMouse {
-		change.pointerKind = PointerKindTouch
+		change.PointerKind = PointerKindTouch
 	}
-	p.kind = change.pointerKind
+	p.kind = change.PointerKind
 }

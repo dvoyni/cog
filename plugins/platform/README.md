@@ -1,13 +1,14 @@
 # platform
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides
-to a Cog kernel: windows and filesystems. It depends on nothing but the
+to a Cog kernel: windows, filesystems and opening URLs. It depends on nothing but the
 standard library and [kernel](../../kernel). It holds no platform code: it
 declares interfaces that implementing plugins fill, and owns the logic that is
 the same for every implementation. Its [`filesystems`](filesystems) package
 holds the writable filesystems an application binds and the memory mount, and
 its [`headless`](headless) package the windows a test binds, without an
-operating system, which take the focus as they open and as the test says.
+operating system, which take the focus as they open and as the test says,
+and an on-screen keyboard whose covered area the test sets.
 
 ## Shape
 
@@ -20,8 +21,9 @@ operating system, which take the focus as they open and as the test says.
   be, set whole with `Change` or a field at a time with `SetTitle`,
   `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
-  currently is, the effective cursor mode, `EffectiveCursorMode`, and the
-  monitor it is on, `MonitorMetrics`, among it.
+  currently is, the effective cursor mode, `EffectiveCursorMode`, the
+  monitor it is on, `MonitorMetrics`, and its safe area, `SafeArea`, among
+  it.
   `RequestedCursorShape` answers the shape last set, the default shape before
   any. `SetCursorPosition` moves the cursor on the next pump run, and
   `AppliedCursorPosition` answers where it was last moved, with a count of the
@@ -30,6 +32,11 @@ operating system, which take the focus as they open and as the test says.
 - **`MonitorMetrics`** is what the monitor a window is on measures: its
   size in pixels, the area fullscreen covers, and its scale. It is unknown
   where the window implementation cannot tell, as gogpu cannot on Wayland.
+- **The safe area** is the part of a window the system leaves uncovered, a
+  **`Rect`** in window space: the window less its display cutout and its
+  visible system bars, as the window implementation reports it with a
+  `WindowChangeSafeArea`, and the whole window, following its size, until it
+  reports one, as on desktop.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main
@@ -38,17 +45,34 @@ operating system, which take the focus as they open and as the test says.
   subscribes, `FlushValues`, so a plugin listed after platform orders its
   own around it.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
-  **`CloseRequestedEvent`**, **`FocusEvent`** and **`ResizeEvent`** are what
+  **`CloseRequestedEvent`**, **`FocusEvent`**, **`ResizeEvent`**,
+  **`SafeAreaEvent`**, when the implementation reports a safe area other than
+  the one the window had,
+  **`ApplicationSuspendedEvent`** and **`ApplicationResumedEvent`** are what
   the pump publishes, in the order the changes happened, and
   **`MonitorMetricsEvent`** after them, when a window's monitor is first known
-  or changes. Keys, text, the pointer
+  or changes. The application's suspend and resume name no window: Android
+  reports them as the application goes to the background and comes back, and
+  desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
+- **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
+  one binding: gogpu's, which opens Android's keyboard and none on the
+  desktop. Every plugin reaches it
+  through the **`OnScreenKeyboard`** resource, whose `CoveredArea(window)`
+  answers the **`Rect`** it covers in window space, empty while it is
+  closed. Under its write lock, **`ElevateOnScreenKeyboard`** gives the
+  **`WriteOnScreenKeyboard`**: `Show(window, field)` opens it beside the
+  field being edited and answers whether it opened, and `Hide(window)`
+  closes it. Its calls reach the binding on the spot. With none bound,
+  `Show` answers false and nothing is covered.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
-  `NewDiskWriteFS(directory)` on desktop or `NewLocalStorageWriteFS(key)` in
-  a browser. Without one, every write fails with **`ErrNoWriteFS`**. Any
+  `NewDiskWriteFS(directory)` on desktop and on Android, there over
+  [`filesystemsandroid`](../filesystemsandroid)'s `InternalDataPath()`, or
+  `NewLocalStorageWriteFS(key)` in a browser. Without one, every write fails with **`ErrNoWriteFS`**. Any
   plugin binds read-only **`ReadMountSocket`**s, each any `fs.FS` at a
-  priority, such as an `embed.FS` or an `os.Root`'s `FS`, and optionally
+  priority, such as an `embed.FS`, an `os.Root`'s `FS` or, on Android, the
+  APK's assets, `filesystemsandroid.NewAssetFS()`, and optionally
   under a prefix, a folder its files appear in alone: render's built-in
   assets are bound under `cog.render`. A memory mount,
   `filesystems.NewMemoryFS()`, is one held in memory, for bytes that are not
@@ -65,6 +89,13 @@ operating system, which take the focus as they open and as the test says.
   are written by `Flush`, and by platform when a window closes, through a
   temporary file renamed over it, so a write cut off midway leaves the old
   file.
+- **`URLSocket`** is the seam that opens URLs, taking at most one binding:
+  gogpu's, which opens a URL with the system's own command on Windows, macOS
+  and Linux, through [`libs/desktop`](../../libs/desktop), and with an
+  `Intent.ACTION_VIEW` on Android. **`URLOpener`**
+  is the resource every plugin opens URLs through, from any job under its
+  read lock: its `Open(url)` hands the URL to the binding and answers its
+  error, or **`ErrNoURLOpener`** when nothing is bound.
 
 ## Kernel surface
 
@@ -75,15 +106,22 @@ operating system, which take the focus as they open and as the test says.
     `ElevateFileAccess` under its write lock.
   - `*Values`: the key-value store kept in a file in `FS`.
   - `*WindowManager`: the window request and the window state.
+  - `OnScreenKeyboard`: the on-screen keyboard, its covered area read under
+    its read lock, and shown and hidden through `ElevateOnScreenKeyboard`
+    under its write lock.
+  - `URLOpener`: opens URLs through the `URLSocket` bound.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
-  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`
+  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
+  `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
   and `MonitorMetricsEvent`.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
   which flushes the values after the handlers before it.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the
-  window implementation; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
-  `ReadMountSocket`, optional, for the read mounts.
+  window implementation; `OnScreenKeyboardSocket`, optional and exclusive,
+  for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
+  `ReadMountSocket`, optional, for the read mounts; `URLSocket`, optional
+  and exclusive, for opening URLs.
 - **Sockets it binds:** none.
 
 A plugin that reads `Tasks` or `Handlers` in its `Init` is listed after
@@ -136,6 +174,18 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 }
 
 func (p *game) Destroy() error { return p.writable.Close() }
+```
+
+A job opens a URL under `kernel.Read[platform.URLOpener]`, and tells the
+player when nothing could open it:
+
+```go
+open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener kernel.Read[platform.URLOpener]) kernel.NoResult {
+	if err := opener.Get().Open("https://example.com/news"); err != nil {
+		// ...
+	}
+	return kernel.NoResult{}
+})
 ```
 
 To open a window, a job calls `Open` under the manager's write lock and

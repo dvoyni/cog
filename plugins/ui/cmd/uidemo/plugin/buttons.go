@@ -68,7 +68,6 @@ func declareButtons(tree ui.Tree[ElementID], demo *demoState) {
 			declareCountingButton(tree, state, cutButtonID).Left(120).Width(200).ShrinkX(0),
 		).Width(220).Height(48).AlignX(ui.AlignStart),
 	).Width(340).Padding(8).GapY(8).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
-	tree.Add(0, declarePanel(tree, backgroundColor).Fill().IgnoreHitTest())
 	tree.Add(0, tree.Horizontal(buttons, tree.Spacer().IgnoreHitTest(), state.log.declare(tree, buttonNames)).Fill().Padding(12).IgnoreHitTest())
 }
 

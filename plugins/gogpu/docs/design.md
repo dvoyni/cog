@@ -41,18 +41,22 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   `platform.WindowsSocket` and `input.KeyboardMouseSocket`, because the
   windows it opens are the ones whose surfaces gfx draws to and whose keyboard
   and mouse input reads. It binds all three always, so a kernel that lists it
-  lists gfx, platform and input.
+  lists gfx, platform and input. It binds `platform.URLSocket` too.
 - **gfx is not reworked for it.** gfx stays a mirror of wgpu with its own
   frame chain. The plugin adapts gogpu to gfx's seam, not the other way
   round ([where the seam between gfx and gogpu sits](https://github.com/dvoyni/cog/issues/712)).
-- **Imports:** kernel, gfx, platform, input, and our gogpu, wgpu and naga
+- **Imports:** kernel, gfx, platform, input, `libs/desktop`, and our gogpu, wgpu and naga
   forks at the commits cog's `go.mod` requires. Its own files import the
   fork's `gogpu` package as `host`, for what hosts the windows and the
   device.
 - **Targets:** macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan
-  over X11 and Wayland. Never GL: its context is bound to one thread.
+  over X11 and Wayland, and Android on Vulkan: arm64, API 29 and later, the
+  game built with cgo as the shared library a NativeActivity loads, since
+  the fork's bootstrap is C. Never GL: its context is bound to one thread.
 - **The application spawns from the main thread,** as the kernel's documented
-  `main` does. `HostLoop` requires it, and it is documented, not checked.
+  `main` does. `HostLoop` requires it, and it is documented, not checked. On
+  Android the main thread is the one the fork's bootstrap runs `main.main`
+  on, a goroutine locked to a thread of its own, not Android's UI thread.
 - **Fork changes go upstream.** Every change the plugin needs in the fork,
   goffi, wgpu or naga is proposed upstream as a PR. Until they merge, the plugin
   builds against the forks.
@@ -63,10 +67,12 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `Plugin` | plugin, `gogpu.NewPlugin()` | Listed after gfx and platform. Implements `kernel.Plugin` alone, and holds what its sockets share: the `HostLoop`, the windows open, and what the next `Pump` and `AppendChanges` report. Its `Init` binds the three sockets to the types below, each over the plugin, and pins gfx's surface tasks. |
+| `Plugin` | plugin, `gogpu.NewPlugin()` | Listed after gfx and platform. Implements `kernel.Plugin` alone, and holds what its sockets share: the `HostLoop`, the windows open, and what the next `Pump` and `AppendChanges` report. Its `Init` binds the four sockets to the types below, each over the plugin, and pins gfx's surface tasks. |
 | `instance` | `gfx.BackendSocket` | Starts the `HostLoop` at gfx's adapter request and stops it at its release. |
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
 | `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
+| `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens and closes the fork's keyboard of each window, which Android alone has, under the fork's `GoGPUActivity`, and answers the area it covers, from its insets: on Windows, macOS and Linux `Show` answers false, as it always has, and the area is empty. |
+| `urlOpener` | `platform.URLSocket` | Opens a URL: with the system's own command, through `libs/desktop`, on Windows, macOS and Linux (`urlopener.go`), and with an `Intent.ACTION_VIEW` through JNI on Android built with cgo (`urlopener_android.go`). It shares nothing with the plugin, so it holds no reference to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 
@@ -113,8 +119,9 @@ The package is `plugins/gogpu`. Cog's `go.mod` requires our forks,
   - The fork checks the required features and limits against the adapter
     before it requests the device, since Vulkan and Metal ignore them and
     DX12 checks only features.
-- **The backend** is gogpu's default on each OS, GL excluded. `Config.Backend`
-  overrides it; there is no environment variable, and tests set the field.
+- **The backend** is gogpu's default on each OS, GL excluded: Metal on macOS
+  and Vulkan elsewhere. `Config.Backend` overrides it; there is no
+  environment variable, and tests set the field.
 - **The adapter answers** gogpu's `Info`, `Features` and `Limits`; the device
   answers what was requested.
 - **Objects go straight to the device.** Buffers, textures, pipelines and the
@@ -136,7 +143,7 @@ gfx pins nothing. The plugin is listed after gfx and platform, reads
 `gfx.Tasks` in its `Init`, and pins with `configurator.PinToMainThread` only
 what `HostLoop` or the OS requires:
 
-| gfx task | macOS / Metal | Windows / Vulkan | Windows / DX12 | Linux |
+| gfx task | macOS / Metal | Windows / Vulkan | Windows / DX12 | Linux and Android |
 |---|---|---|---|---|
 | `AcquireFramebuffers` | pinned | pinned | pinned | pinned |
 | `PresentFramebuffers` | pinned | pinned | pinned | pinned |
@@ -221,10 +228,48 @@ what `HostLoop` or the OS requires:
   render beat's `BeginFrame` reconfigured its zero-extent Vulkan surface
   twice and failed, which kept a core busy
   ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
+- **The safe area** is reported as the window opens, after each resize and
+  each time the fork's `Window.SetOnInsetsChange` calls: the window's size
+  less the fork's `Window.Insets`, the larger of the display cutout and the
+  system bars shown at each edge. The fork tells no gesture zones and no
+  hidden bar, so neither shrinks it, and the keyboard's insets stay out of it,
+  so the layout doesn't jump when typing starts. Where the fork tells no
+  insets, on Windows, macOS and Linux and under a plain `NativeActivity`, it
+  is the whole window, which platform answers anyway, so it publishes no
+  `SafeAreaEvent` there. It is reported at every resize, not only when the
+  insets change, since platform holds a reported area until the next report
+  ([gogpu fork and plugin: Android's insets become the safe area and the keyboard's covered area](https://github.com/dvoyni/cog/issues/1214),
+  from [Safe area](https://github.com/dvoyni/cog/issues/1197)).
 - **The user's close** is reported and the window kept: closing is the
   application's, and gogpu's quit on the last window closed is off.
 - **The main window** is `Config.MainWindow`, opened at start through
   platform's window request like any other window.
+- **On Android** the fork has the one window the NativeActivity holds, as
+  [the fork's README](https://github.com/dvoyni/gogpu#android) says
+  ([gogpu plugin: Android on Vulkan as a target](https://github.com/dvoyni/cog/issues/1149)):
+  - a second `Open` while it is open answers the fork's error;
+  - it is always fullscreen, so `Change` changes nothing, and it has no
+    cursor: `SetCursor` does nothing, the mode in force is Normal, and
+    `SetCursorPosition` answers an error;
+  - while Android holds no native window for it, in the background or with
+    the screen locked, it is 0x0, as a minimized window is on Windows;
+  - `Pump` runs on the main thread between the tasks pinned there, so it may
+    come while a gfx frame drawn on the window is between its acquire and its
+    present, its encoders still to be submitted. When Android takes the
+    native window back then, the fork keeps the surface until the frame's
+    present ends it, and only then releases it and lets Android go on, so the
+    frame's submit still finds its surface
+    ([gfx and the gogpu plugin: going to the background never crashes on a frame drawn into the surface Android takes back](https://github.com/dvoyni/cog/issues/1172));
+  - `MonitorMetrics` answers its last size other than 0x0, the screen it
+    fills;
+  - the application's trips to the background and back are reported from the
+    fork's `App.OnSuspended` and `OnResumed`, in order with the window's
+    changes: on the device the suspend follows the 0x0 resize, and the resume
+    comes before the size returns
+    ([platform and the gogpu plugin: the application's suspend and resume are published](https://github.com/dvoyni/cog/issues/1152));
+  - the user's close is the activity finishing, reported as on the desktop;
+    `Close` forgets the window, and the activity finishes once `main`
+    returns.
 
 ## Input
 
@@ -240,7 +285,11 @@ what `HostLoop` or the OS requires:
   with the keys, so input releases at a loss the keys that went down before it
   ([platform: a key that goes down in the run that loses the focus stays held](https://github.com/dvoyni/cog/issues/993)).
 - **Keys** map from gogpu's physical keys by a table, dense on cog's side.
-  Modifiers convert by cast, Caps and Num Lock included.
+  Modifiers convert by cast, Caps and Num Lock included. Android's back, which
+  the fork reports as `KeyBrowserBack` and finishes as handled, is input's
+  `KeyBrowserBack`, so the activity keeps running whatever the game does with
+  it
+  ([input and the gogpu plugin: the Android back key is a Key](https://github.com/dvoyni/cog/issues/1151)).
 - **Repeats** arrive as further key-downs on every OS, and are reported as the
   presses they are: input tells a press of a key it holds for a repeat
   ([gogpu plugin: keys, modifiers and repeats](https://github.com/dvoyni/cog/issues/758)).
@@ -256,9 +305,16 @@ what `HostLoop` or the OS requires:
   Committed text from the IME, the emoji picker and dictation arrives on
   Windows only.
 - **The pointer:** moves, enter and leave, buttons, the implicit capture in a
-  drag, and locked motion as `PointerDelta`, from `AppendChanges`. A cancel,
-  and a button no `Key` names, the pen's eraser, report nothing
+  drag, and locked motion as `PointerDelta`, from `AppendChanges`. A mouse's
+  cancel, and a button no `Key` names, report nothing
   ([gogpu plugin: pointer moves, enter and leave, buttons, and locked motion](https://github.com/dvoyni/cog/issues/759)).
+- **Touch,** a finger's or a stylus's, the eraser's included, is the primary
+  pointer's alone, the one gogpu marks as down first while no other was: its
+  down is the pointer's enter and `KeyMouseLeft`'s press, its moves are moves,
+  its up the release and a leave, and its cancel the leave alone, from which
+  input makes up the release, each of `PointerKindTouch`. Every other
+  pointer's events report nothing, and gogpu's gestures are not read
+  ([gogpu plugin and input: the first finger drives its window's pointer, entering as it touches and leaving as it lifts, and the pointer's kind is told](https://github.com/dvoyni/cog/issues/1150)).
 - **Until `AppendChanges` is first called,** each `Pump` drops what the one
   before it left, so a kernel that never schedules input's `ProcessInput` keeps
   nothing of what it does not read.
@@ -270,6 +326,78 @@ what `HostLoop` or the OS requires:
   are the last that one was told. No system reports pages
   ([gogpu plugin: scroll and text](https://github.com/dvoyni/cog/issues/760)).
 
+## URLs
+
+([platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203),
+[the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/cog/issues/1204),
+from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635))
+
+- **On Windows, macOS and Linux** the URL opener asks the system to open a
+  URL with what it has registered for the scheme, through
+  [`libs/desktop`](../../../libs/desktop): `rundll32
+  url.dll,FileProtocolHandler` on Windows, `open` on macOS and `xdg-open` on
+  Linux. The command is started and reaped on a goroutine of its own, so
+  `Open` answers only an error starting it, and it runs on any thread, as
+  platform's `URLOpener` calls it from any job. gogpu has no call of its
+  own for it, so the plugin needs no fork change.
+- **On Android** the URL opener starts an activity on
+  `new Intent(Intent.ACTION_VIEW, Uri.parse(url))` from the fork's current
+  activity, `gogpu.CurrentAndroidActivity`, through JNI, as a link in any
+  other app does: the browser or the app that takes the URL opens over the
+  game, which is suspended behind it and resumed on Back. The URL reaches
+  Java as UTF-16, so no text of it is lost to JNI's modified UTF-8.
+  - **Any thread.** `Open` attaches its thread to the Java VM for the call
+    when it is not attached, and detaches it after; the references it makes
+    live in a local frame it pops, so none is left behind.
+  - **Its errors:** `ActivityNotFoundException`, no app taking the URL, is an
+    error naming the URL, as is any other exception `startActivity` throws.
+    No activity living, before the first or between a destruction and the
+    next creation, is an error of its own, as is a thread the Java VM cannot
+    attach. Nothing is thrown into the game: the exception is cleared, and
+    the game keeps running.
+  - **cgo alone.** The file is built for Android with cgo alone
+    (`urlopener_android.go`, `//go:build cgo`), so desktop builds don't
+    change. Built for Android without cgo, which runs no activity, the
+    desktop opener is bound, and `libs/desktop` answers
+    `errors.ErrUnsupported`.
+  - The fork already hands hosts the activity and the Java VM, so this
+    needs no fork change.
+
+## The on-screen keyboard
+
+([the gogpu plugin: Android's keyboard fills platform's](https://github.com/dvoyni/cog/issues/1211),
+from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
+
+- **The fork's keyboard of each window:** `Show` finds the window's gogpu
+  window and calls the fork's `Window.ShowOnScreenKeyboard`, answering what it
+  answers, and `Hide` its `Window.HideOnScreenKeyboard`. A window not open
+  answers false and hides nothing.
+- **On Android,** under the fork's `org.gogpu.GoGPUActivity`, the call empties
+  and focuses the activity's hidden text field, and Android's keyboard opens
+  at the bottom of the screen, whatever the field's rect; `Show` answers true.
+  What is typed on it arrives through the window's text and key callbacks, so
+  the input source reports it as it reports a physical keyboard's: each rune
+  as text and each deletion as a `KeyBackspace` press, a word being composed
+  as it is typed, and a correction as backspaces and the new text. Its action
+  key is a `KeyEnter` press. Back while it shows closes it, and the game gets
+  no back. Under a plain `NativeActivity` `Show` answers false, as the fork's
+  call does.
+- **On Windows, macOS and Linux** the fork's windows have no keyboard, so
+  `Show` answers false and `Hide` does nothing, as before the fork had its
+  call.
+- **The area it covers** is the window's width, up from the bottom by the
+  keyboard's bottom inset in the fork's `Window.Insets`, kept per window as
+  the safe area is reported and read under the same mutex as the windows. It
+  is empty while the keyboard is closed and wherever the fork tells no
+  insets. Android tells the keyboard's insets once it has opened, so the area
+  is still empty just after `Show`, and ui's edited field moves a few frames
+  later ([#1214](https://github.com/dvoyni/cog/issues/1214)).
+- **Any thread.** platform calls the keyboard from the job that holds its
+  resource. The fork hands the call to Android's UI thread itself, and the
+  plugin's map of the open windows is read under a mutex that the window
+  system and the instance hold as they change it, so a window opening or
+  closing on the main thread never meets the keyboard's read.
+
 ## Surfaces and frames
 
 ([where the seam sits](https://github.com/dvoyni/cog/issues/712),
@@ -277,12 +405,18 @@ what `HostLoop` or the OS requires:
 
 - **`CreateSurface`** attaches to the surface gogpu made for the window;
   `ReleaseSurface` lets it go with the window.
-- **`SurfaceCapabilities`** are what gogpu configures every surface with:
-  BGRA8Unorm, Fifo and Opaque, which are gfx's defaults. gogpu exposes no
-  window's surface, so it cannot be given another format or present mode;
-  gfx falls back to these, with a `LogErr`, when asked for others. gogpu's
-  vsync picks FifoRelaxed where Vulkan offers it. **`ConfigureSurface`**
-  accepts them, and gogpu applies the window's size when its frame begins.
+- **`SurfaceCapabilities`** are what gogpu configures the window's surface
+  with: the format gogpu chose for it, `Window.SurfaceFormat`, the first of
+  BGRA8Unorm and RGBA8Unorm the app's first surface offered, so BGRA8Unorm
+  on the desktop and RGBA8Unorm on Android, which gfx takes by default; Fifo;
+  and Opaque. A window gogpu has made no surface for yet, as Android's before
+  its native window comes, offers no format, and is never drawable then.
+  gogpu exposes no window's surface, so it cannot be given another format or
+  present mode; gfx falls back to these, with a `LogErr`, when asked for
+  others. gogpu's vsync picks FifoRelaxed where Vulkan offers it.
+  **`ConfigureSurface`** accepts them, and gogpu applies the window's size
+  when its frame begins
+  ([gfx, canvas and the gogpu plugin: a window's framebuffer format is the one its surface offers](https://github.com/dvoyni/cog/issues/1148)).
 - **`AcquireFramebuffer`** is `HostLoop.BeginFrame`: it applies the window's
   latest size, observes Wayland's frame gate, and stores the surface's view
   at gfx's index. The gate opens once a pump has read the compositor's frame
@@ -307,11 +441,13 @@ what `HostLoop` or the OS requires:
   even when that draw fails. The barrier between gfx's copy and that sample
   is wgpu's, from the texture's last use. The texture, its view and its bind
   group are made at each captured acquire, after `BeginFrame`, at the size
-  the surface is configured with, which gfx copies at, and released at its
+  and in the format the surface is configured with, which gfx copies at and
+  reads back by, and released at its
   present: captures are one-off requests, never every frame, so keeping a
   window-sized texture between them would hold memory for nothing. The
-  pipeline drawing them is made at the first capture and released, with its
-  layouts, at the device's `Release`. A frame not captured costs nothing extra,
+  pipeline drawing them is made at the first capture, in that format, which
+  gogpu gives every window, and released, with its layouts, at the device's
+  `Release`. A frame not captured costs nothing extra,
   and every backend can capture, DX12 and the software adapter included
   ([gfx: a capture is taken from the frame acquired after the request](https://github.com/dvoyni/cog/issues/721),
   [gogpu plugin: a captured frame is drawn offscreen, then onto the window](https://github.com/dvoyni/cog/issues/722)).
@@ -536,6 +672,34 @@ what `HostLoop` or the OS requires:
 - **Metal never detects a loss,** so a device on Metal is never replaced. It
   is a backend gap, recorded in gfx's design.
 
+## Android's log
+
+([the gogpu plugin: an Android game's stdout and stderr reach logcat](https://github.com/dvoyni/cog/issues/1209),
+decided in [Logs](https://github.com/dvoyni/cog/issues/1187#issuecomment-7438486328))
+
+On Android nothing reads fd 1 and fd 2, so the plugin sends them to logcat.
+Every cog game on Android lists the plugin, the only window host, so a game
+logs with no code of its own, and it has no API: it is always on.
+
+- **What reaches logcat:** everything written to fd 1 and fd 2: Go's `fmt`,
+  `log` and `slog`'s default handler, the kernel's `StdLogger`, its warnings
+  on stderr and its debug lines on stdout, and C libraries such as the
+  Vulkan loader.
+- **Where:** `logcat_android.go`, built for Android with cgo alone, so
+  desktop builds are unchanged. A C constructor in its preamble, ordered
+  before Go's runtime starts, runs when the shared library loads. It points
+  fd 1 and fd 2 at pipes, sets C's stdout to line buffering, and starts a C
+  thread that reads both, which keeps reading while Go panics. Not in the
+  fork, which stays upstreamable, since the tag names cog; not in a package
+  of its own, which a game could forget to import; not in platform, which
+  stays clean of cgo.
+- **Each line is one entry,** under the tag `CogLog`: stdout at INFO and
+  stderr at WARN. A line over 4000 bytes, past which logcat drops what it is
+  given, is sent in pieces, each cut before a UTF-8 character it would
+  split. A last line with no newline is sent when its stream closes.
+- **A panic shows twice:** Go's runtime writes it to fd 2, so under
+  `CogLog`, and also under its own tag, `Go`.
+
 ## The fork changes
 
 ([the device changes](https://github.com/dvoyni/cog/issues/713),
@@ -571,6 +735,11 @@ entry follows gogpu's `CONTRIBUTING.md`, as cog's `AGENT-RULES.md` says.
 - **Dead keys and Compose** on X11 and Wayland, through libxkbcommon's compose
   functions.
 - **Wayland scrolls in lines.**
+- **Android's insets:** `org.gogpu.GoGPUActivity` sets an
+  `OnApplyWindowInsetsListener` and hands Go the display cutout, the visible
+  system bars and the keyboard whenever they change; `Window.Insets` answers
+  them in DIP and `Window.SetOnInsetsChange` tells their change
+  ([#1214](https://github.com/dvoyni/cog/issues/1214)).
 
 Beside the gogpu fork:
 
@@ -584,6 +753,10 @@ Beside the gogpu fork:
 ## Documented limits
 
 - **Wayland supports one window.** A second fails to open with an error.
+- **Android has one window and no cursor,** always fullscreen.
+- **A panic's trace is cut on Android:** on the moto g06 only its first
+  line reaches logcat, under `Go` and `CogLog` alike, as it did under `Go`
+  before the log was redirected.
 - **Committed text from the IME, the emoji picker and dictation** works on
   Windows only. On macOS, X11 and Wayland it waits for the IME composition
   effort.
@@ -613,7 +786,12 @@ Three seams, no new one:
   after the request.
 
 The suites pass under `-race`. Builds are checked with `CGO_ENABLED=0` and
-`1`, as in [the WSL run](https://github.com/dvoyni/cog/issues/724).
+`1`, as in [the WSL run](https://github.com/dvoyni/cog/issues/724). A test
+builds the plugin for android/arm64 without cgo, so it needs no NDK; the
+cgo build and an example run on a phone, its log in logcat, a URL opened in
+the browser and one no app takes answering an error among them, are checked
+by hand
+([gogpu plugin: Android on Vulkan as a target](https://github.com/dvoyni/cog/issues/1149)).
 
 ## Out of scope
 

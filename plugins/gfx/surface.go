@@ -50,10 +50,13 @@ const (
 // after. A part the surface cannot honour falls back, with a LogErr, and
 // Device.SurfaceConfiguration answers what each window got.
 type SurfaceRequest struct {
-	// Format is the framebuffer's format; zero is TextureFormatBGRA8Unorm,
-	// which every backend accepts, leaving sRGB encoding to the last pass.
-	// TextureFormatBGRA8UnormSrgb is honoured where the backend's surfaces
-	// offer it; gogpu's offer BGRA8Unorm alone.
+	// Format is the framebuffer's format; zero is TextureFormatBGRA8Unorm
+	// where the surface offers it, else the first format it offers, as
+	// Android's TextureFormatRGBA8Unorm, with no LogErr; either leaves sRGB
+	// encoding to the last pass. A format the surface lacks falls back to
+	// zero's. TextureFormatBGRA8UnormSrgb is honoured where the backend's
+	// surfaces offer it; gogpu's offer the one format gogpu chose for the
+	// window.
 	Format TextureFormat
 	// PresentMode is the present mode; zero is PresentModeFifo, the fallback
 	// when the surface lacks the one asked for. gogpu's surfaces offer Fifo
@@ -180,7 +183,9 @@ func releaseOpenSurfaces(k *kernel.Kernel, _ kernel.NoArg, deviceHandle kernel.W
 // surface an acquire answered lost is released and created again from its
 // window's native handle first; a creation that fails goes to LogErr, and
 // the window stays without a surface. A window hidden, or whose framebuffer
-// is zero, is skipped and stays marked, to be configured once it is drawable.
+// is zero, or whose surface offers no format yet, as gogpu's Android window
+// before its native window comes, is skipped and stays marked, to be
+// configured once it is drawable.
 // A lost device configures nothing, and its surfaces stay marked.
 func configureSurfaces(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Read[*platform.WindowManager], deviceHandle kernel.Write[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)
@@ -205,10 +210,18 @@ func configureSurfaces(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Read[*pl
 			continue
 		}
 		capabilities := d.backend.SurfaceCapabilities(window)
-		format := cmp.Or(d.surfaceRequest.Format, TextureFormatBGRA8Unorm)
+		if len(capabilities.Formats) == 0 {
+			d.frames.markUnconfigured(window)
+			continue
+		}
+		defaultFormat := TextureFormatBGRA8Unorm
+		if !slices.Contains(capabilities.Formats, defaultFormat) {
+			defaultFormat = capabilities.Formats[0]
+		}
+		format := cmp.Or(d.surfaceRequest.Format, defaultFormat)
 		if !slices.Contains(capabilities.Formats, format) {
-			k.Logger().LogErr(fmt.Errorf("gfx: the surface of %v lacks format %v, falling back to BGRA8Unorm", window, format))
-			format = TextureFormatBGRA8Unorm
+			k.Logger().LogErr(fmt.Errorf("gfx: the surface of %v lacks format %v, falling back to %v", window, format, defaultFormat))
+			format = defaultFormat
 		}
 		presentMode := cmp.Or(d.surfaceRequest.PresentMode, PresentModeFifo)
 		if !slices.Contains(capabilities.PresentModes, presentMode) {

@@ -97,6 +97,10 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   (`KeyGamepadSouth`), in one space. It prints as its name, which
   `ParseKey` reads back, for saved bindings. `KeyEvent` carries the
   `Modifiers` and the key's `Label`.
+- **Back is a key.** Android's back is `KeyBrowserBack`, as is a keyboard's
+  or a mouse's back where the platform reports it so; elsewhere a mouse's
+  back is `KeyMouse4`. It does nothing on its own: the game reads it as any
+  key, and decides what backing out means.
 - **Text is not keys.** A text field reads `TextEvent`, one per character
   typed, after the layout, dead keys and the input method. Gameplay and
   shortcuts read keys.
@@ -108,8 +112,8 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   platform's `FocusEvent` or `WindowClosedEvent`, and name that window. A
   gamepad's keys are released when no window has the focus.
 - **A release input makes up is marked,** with `KeyEvent.MadeUp`: each of those, a
-  gamepad's as it disconnects, and the keyboard gamepad's as its key is mapped to
-  something else or typing holds it off. The player may still hold the key, so a
+  gamepad's as it disconnects, the keyboard gamepad's as its key is mapped to
+  something else or typing holds it off, and a touch's as the system takes it. The player may still hold the key, so a
   game that acts as a key is released does not act on that: one that fires the
   bow drawn lowers it.
 
@@ -169,6 +173,18 @@ which publishes `PointerEnterEvent` when the mouse is then inside.
 published as before, so whoever hit-tests them asks `IsPointerInside` first.
 Hiding it leaves the cursor, what is drawn at it, as it is: that is platform's
 `SetCursorHidden`.
+
+## Touch
+
+A finger or a stylus drives its window's pointer as the left button: the first
+finger down publishes `PointerEnterEvent` where it touches and then
+`KeyMouseLeft`'s `KeyEvent`, its moves `PointerMoveEvent`, and its lift the
+release and then `PointerLeaveEvent`, so nothing is hovered between touches.
+Other fingers are ignored, and one still down as the first lifts drives nothing
+until a new touch. A touch the system takes, as a swipe from the screen's edge
+does, ends in a made-up release and then the leave, so it is no click. Its
+events carry `PointerKindTouch`, and `PointerKind` answers it; a mouse's carry
+`PointerKindMouse`.
 
 ## A finger mouse
 
@@ -336,6 +352,11 @@ A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
   system tells them in `Modifiers`, whichever window has the focus.
 - **A release** is reported where the system reports one. input makes up the
   others, and marks them.
+- **Touch** is reported with `PointerKindTouch` in `Change.PointerKind`, for the
+  first finger alone: its down as `ChangePointerEnter` and then `KeyMouseLeft`'s
+  press, its moves, and its lift as the release and then `ChangePointerLeave`.
+  A touch the system cancels is its leave alone, from which input makes up the
+  release.
 - **`Label`** answers what the current layout prints on a key.
 
 input folds the changes into the state and the events, so an implementation

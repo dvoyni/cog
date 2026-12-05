@@ -168,6 +168,10 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   and SDL scancodes do: `KeyW` is above `KeyS` on every keyboard. Keyboard
   keys and mouse buttons share the one `Key` space, so a binding is a single
   lookup. A `Key` prints as its name and parses back (`"KeyW"`).
+- **Back is a key,** `KeyBrowserBack`, web `code`'s `BrowserBack`: Android's
+  back, and a keyboard's or a mouse's back where the platform reports it as
+  that key. input gives it no meaning; the game does
+  ([input and the gogpu plugin: the Android back key is a Key](https://github.com/dvoyni/cog/issues/1151)).
 - **Key labels.** `State.Label(key) rune` gives the character the current layout
   prints on a key, unshifted, or 0, and `KeyEvent.Label` the same value, so a
   handler needs no lock. `ProcessInput` asks the socket for every keyboard key's
@@ -206,7 +210,8 @@ From [input: a scroll's place and modifiers, and the releases input makes up](ht
   - a gamepad button's as the gamepad disconnects, or another takes its slot,
     and as no window has the focus;
   - a keyboard gamepad button's as the key that holds it is released so, as that
-    key is no longer mapped to it, or as typing holds it off.
+    key is no longer mapped to it, or as typing holds it off;
+  - a touch's `KeyMouseLeft` as the system cancels the touch.
 
   OK's and cancel's are made up where those of the buttons that mean them are.
 - **None is made up for a key or button the agent pressed** as the focus is
@@ -341,6 +346,28 @@ learns that the mouse moved, to bring it back. v1 had this.
   position, so whoever hit-tests asks whether the pointer is inside.
 - **It is not the cursor,** which is platform's to hide: a game that hides the
   system's cursor and draws its own keeps its pointer.
+
+## Touch
+
+From [gogpu plugin and input: the first finger drives its window's pointer, entering as it touches and leaving as it lifts, and the pointer's kind is told](https://github.com/dvoyni/cog/issues/1150),
+as [feuds-26#209](https://github.com/dvoyni/feuds-26/issues/209) decided.
+
+- **A finger or a stylus drives the window's existing pointer** as its left
+  button; input keeps no state or events per finger. The source reports the
+  touch's down as `ChangePointerEnter` and then `KeyMouseLeft`'s press, its
+  moves, and its lift as the release and then `ChangePointerLeave`, each with
+  `PointerKindTouch` in `Change.PointerKind`. input folds them as a finger
+  mouse's: the pointer is in only while the finger is down, so ui hovers
+  nothing between touches.
+- **Only the first finger counts,** the one down while no other was, which the
+  source alone can tell: it drops the others. One still down as the first lifts
+  does not take over; a new touch is needed.
+- **A cancelled touch,** one a system gesture takes, is reported as its leave
+  alone. A touch's leave while its finger is down makes up the release first,
+  so ui loses the hold without a click and ends any drag; a mouse's leave with
+  its button held releases nothing.
+- **A mouse is a mouse,** a USB or Bluetooth one on a phone, with its hover
+  moves, among them. Gestures gogpu derives, as pinch and pan, stay unused.
 
 ## A finger mouse
 

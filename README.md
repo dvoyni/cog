@@ -167,6 +167,7 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | ecs | Entities, components and systems | [overview](plugins/ecs/README.md), [guide](plugins/ecs/docs/README.md) |
 | mux | A game's true state, and what is shown catching up with it | [overview](plugins/mux/README.md), [guide](plugins/mux/docs/README.md) |
 | platform | Windows and filesystems | [overview](plugins/platform/README.md), [guide](plugins/platform/docs/README.md) |
+| filesystemsandroid | Android's assets and data path, for platform | [overview](plugins/filesystemsandroid/README.md) |
 | input | Keyboard, mouse and gamepads | [overview](plugins/input/README.md), [guide](plugins/input/docs/README.md) |
 | gamepad | The machine's gamepads, for input | [overview](plugins/gamepad/README.md) |
 | gfx | The GPU, as a thin mirror of wgpu | [overview](plugins/gfx/README.md), [guide](plugins/gfx/docs/README.md) |

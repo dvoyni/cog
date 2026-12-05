@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 
+	"github.com/dvoyni/cog/libs/m"
 	engine "github.com/dvoyni/cog/libs/ui"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/metronome"
@@ -33,6 +34,8 @@ type declaringState[ID comparable] struct {
 	// leaves it, for the exchange.
 	focusRequests []engine.FocusRequest[ID, platform.Window]
 	settledFocus  engine.SettledFocus[ID, platform.Window]
+	// editedWindows are layOut's, kept for their capacity.
+	editedWindows []platform.Window
 	reporter      reporter
 	// treeElementCount and floatingPointPosition are Config's.
 	treeElementCount      int
@@ -60,11 +63,12 @@ func (s *declaringState[ID]) open(manager *platform.WindowManager) {
 }
 
 // layOut closes the trees to declaring, lays each out on the screen its camera shows,
-// measured with measurer, scrolled from where state has it, and in the visual states of its
-// input, and leaves them in laidOut for exchange, as laid out in the update of beat update.
-// Until then what declares between updates, to measure, does so in the same trees, so their
-// declaration has not ended.
-func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState[ID], manager *platform.WindowManager, inventory render.Inventory, measurer Measurer) {
+// measured with measurer, scrolled from where state has it, with the field edited in each
+// window clear of what keyboard covers there, and in the visual states of its input, and
+// leaves them in laidOut for exchange, as laid out in the update of beat update. Until then
+// what declares between updates, to measure, does so in the same trees, so their declaration
+// has not ended.
+func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState[ID], manager *platform.WindowManager, keyboard platform.OnScreenKeyboard, inventory render.Inventory, measurer Measurer) {
 	s.isDeclaring = false
 	s.isLaidOut = false
 	s.laidOut.update = update
@@ -82,6 +86,7 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 		tree.cameraIndex = s.findCamera(declarer, manager, inventory)
 		view := s.laidOut.cameras[tree.cameraIndex].view
 		declarer.setPixels(view)
+		tree.elements.SetSafeArea(view.safeArea)
 		tree.elements.LayOut(view.screen, measurer)
 		tree.layers = tree.elements.AppendVisualLayers(tree.layers[:0])
 		s.foundReports = tree.elements.AppendReports(s.foundReports[:0])
@@ -95,6 +100,10 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 	s.laidOut.settleLayers(s.reporter)
 	s.laidOut.placeTrees()
 	s.laidOut.placed.SettleScrollPositions(&s.scrollPositions)
+	s.editedWindows = state.AppendEditedWindows(s.editedWindows[:0])
+	for _, window := range s.editedWindows {
+		state.KeepEditedFieldClear(s.laidOut.placed, window, m.Rect(keyboard.CoveredArea(window)))
+	}
 	s.laidOut.cursorShapes = state.SettleVisualStates(s.laidOut.placed, s.laidOut.cursorShapes[:0])
 	s.gatherFocusRequests()
 	state.SettleFocus(s.laidOut.placed, s.focusRequests, &s.settledFocus)

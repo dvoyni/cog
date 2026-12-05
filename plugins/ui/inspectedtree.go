@@ -26,9 +26,11 @@ type InspectedTree[ID comparable] struct {
 	// Update is the beat of the update it was laid out in.
 	Update metronome.Beat
 	// Screen is the screen it was laid out on, in the camera's units, cut to whole pixels
-	// where it is on them, PixelsPerUnit its pixels to a unit, and FloatingPointPosition
-	// whether nothing was rounded.
+	// where it is on them, SafeArea the part of it the window's safe area shows, which the
+	// roots but CoverScreen ones were laid out inside, cut inward to them, PixelsPerUnit its
+	// pixels to a unit, and FloatingPointPosition whether nothing was rounded.
 	Screen                m.Rect
+	SafeArea              m.Rect
 	PixelsPerUnit         float32
 	FloatingPointPosition bool
 	// Elements are the roots and everything inside them, in the tree's order: roots in
@@ -37,8 +39,8 @@ type InspectedTree[ID comparable] struct {
 }
 
 // String writes the tree as text: its update, the camera and the window it is seen in, its
-// screen, and then its elements, each on lines of its own, indented under its parent's, as
-// InspectedElement.String writes it.
+// screen, its safe area where that is less than the screen, and then its elements, each on
+// lines of its own, indented under its parent's, as InspectedElement.String writes it.
 func (t InspectedTree[ID]) String() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "laid out in update %d, ", t.Update.Tick)
@@ -52,6 +54,9 @@ func (t InspectedTree[ID]) String() string {
 		text.WriteString("not drawn")
 	}
 	fmt.Fprintf(&text, "\n  screen (%g, %g) %g×%g, %g px/unit", t.Screen.X, t.Screen.Y, t.Screen.Width, t.Screen.Height, t.PixelsPerUnit)
+	if t.SafeArea != t.Screen {
+		fmt.Fprintf(&text, ", safe area (%g, %g) %g×%g", t.SafeArea.X, t.SafeArea.Y, t.SafeArea.Width, t.SafeArea.Height)
+	}
 	if t.FloatingPointPosition {
 		text.WriteString(", floating point positions")
 	}

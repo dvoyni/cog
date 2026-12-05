@@ -547,6 +547,53 @@ func TestAMultisampledCameraDrawsIntoAFourSampleTextureOfItsViewportResolvedInto
 	}
 }
 
+func TestAWindowCameraDrawsInItsFramebuffersFormatEncodingWhereItEncodesNothing(t *testing.T) {
+	gray := m.Color{R: 0.5, G: 0.5, B: 0.5, A: 1}
+	red, green, blue, _ := gray.Srgb()
+	encodedGray := render.Color{R: float64(red), G: float64(green), B: float64(blue), A: 1}
+	for _, test := range []struct {
+		name       string
+		request    render.TextureFormat
+		format     render.TextureFormat
+		clearColor render.Color
+	}{
+		{"BGRA8Unorm, asked for by none", render.TextureFormatUndefined, render.TextureFormatBGRA8Unorm, encodedGray},
+		{"RGBA8Unorm, as on Android", render.TextureFormatRGBA8Unorm, render.TextureFormatRGBA8Unorm, encodedGray},
+		{"BGRA8UnormSrgb, which encodes itself", render.TextureFormatBGRA8UnormSrgb, render.TextureFormatBGRA8UnormSrgb, render.Color{R: 0.5, G: 0.5, B: 0.5, A: 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := canvastest.NewHarness(t)
+			describer := &textureDescriber{}
+			h.Spawn(nil, nil, describer, &surfaceRequester{request: render.SurfaceRequest{Format: test.request}})
+			h.OpenWindow(platform.Size{Width: 64, Height: 48})
+			record := func(list canvas.CommandList) {
+				list.SetCamera(canvas.Camera{Clear: true, ClearColor: gray, SampleCount: 4})
+			}
+			// The request is made in the first frame, and configured before
+			// the second.
+			for range 2 {
+				h.Record(record)
+				h.Step()
+			}
+
+			lists := findCameraLists(h.Frames()[1].Render)
+			if len(lists) != 1 || len(lists[0].Passes) == 0 || len(lists[0].Passes[0].ColorTargets) != 1 {
+				t.Fatalf("canvas began %+v, want one list whose first pass draws the camera into its texture", lists)
+			}
+			multisampled := lists[0].Passes[0].ColorTargets[0]
+			if multisampled.ClearColor != test.clearColor {
+				t.Errorf("the camera's texture is cleared to %+v, want %+v", multisampled.ClearColor, test.clearColor)
+			}
+			describer.describe(multisampled.Texture)
+			h.Record(record)
+			h.Step()
+			if described := describer.describedTextures(); len(described) != 1 || described[0].Format != test.format {
+				t.Errorf("the camera's texture is %+v, want one of format %v, the window's", described, test.format)
+			}
+		})
+	}
+}
+
 func TestACameraOfASampleCountOtherThanOneOrFourPanicsAsItIsSet(t *testing.T) {
 	h := canvastest.NewHarness(t)
 	h.Spawn(nil, nil)

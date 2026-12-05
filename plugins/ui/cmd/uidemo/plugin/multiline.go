@@ -108,7 +108,7 @@ func declareMultiline(tree ui.Tree[ElementID], demo *demoState) {
 			strings.Count(state.texts[notesFieldID], "\n")+1, state.notesPosition.Y)}),
 	).Width(360).GapY(8).ChildrenAlignmentX(ui.AlignStretch)
 	tree.Add(0, tree.Horizontal(fields, tree.Spacer(), state.log.declare(tree, multilineNames)).
-		Fill().Padding(24).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+		Fill().Padding(24))
 }
 
 // declareMultilineField declares the field with id, its text looking as params have it.

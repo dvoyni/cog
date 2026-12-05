@@ -82,7 +82,8 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   view. **`CreateCommandEncoder`** answers a standalone encoder its owner
   finishes and submits.
 - **`SurfaceRequest`** is what every window's surface is configured with:
-  `BGRA8Unorm` and Fifo unless asked otherwise.
+  `BGRA8Unorm`, or the first format a surface lacking it offers, and Fifo
+  unless asked otherwise.
 - **`MapBuffer`**, **`BufferMappedEvent`**, **`RequestCapture`**,
   **`WithdrawCapture`**, **`CapturedEvent`** and **`ReadCapture`** are
   readback and capture, asynchronous, delivered by events.

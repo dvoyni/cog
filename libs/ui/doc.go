@@ -74,8 +74,17 @@
 // layout and places it so in the parent's whole box, whatever the parent, where
 // it is centred or put at the end even when it is the larger of the two.
 //
+// SetSafeArea gives a tree the safe area, the part of its screen nothing covers,
+// such as a phone's notch and system bars: every root is laid out inside it, as
+// it is on the screen without one, but one that is CoverScreen, as a background
+// is, which is laid out against the whole screen.
+//
+//	tree.SetSafeArea(m.Rect{X: 30, Width: 770, Height: 600})
+//	tree.Add(0, tree.NewElement().Fill().CoverScreen())
+//
 // WithFloating hangs a tooltip, a dropdown or a badge on an anchor without
-// resizing it, and StayOnScreen slides an element back onto the screen. Layer
+// resizing it, and StayOnScreen slides an element back onto the screen, inside the
+// safe area unless its root covers the screen. Layer
 // puts an element, with what is inside it, a number of layers from its root's,
 // and within a layer what is later in the tree lies on top. An element cuts its
 // children to its rectangle, but only one that sticks out is cut, so what draws
@@ -123,6 +132,7 @@
 //	tree.SetScrollPositions(&positions)
 //	tree.LayOut(screen, measurer)
 //	trees.SettleScrollPositions(&positions)
+//	state.KeepEditedFieldClear(trees, window, keyboardArea)
 //	state.SettleTextFields(trees, measurer)
 //	state.KeepScrollPositions(&positions)
 //
@@ -172,7 +182,10 @@
 // Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
 // and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
 // what a key does in it, and the left button selecting in it. SettleTextFields finds where its caret
-// and its selection are in the trees laid out with the new text. One that is Multiline wraps its text,
+// and its selection are in the trees laid out with the new text, and Tree.CaretRect answers where the
+// caret is. KeepEditedFieldClear has the scroll areas around one that is edited scroll it above
+// what covers part of its window, as an on-screen keyboard does, and where that is not enough
+// moves its root up, unless the root is CoverScreen. One that is Multiline wraps its text,
 // has its lines broken and is a scroll area. Mask hides the text, and MaxLength and AllowRunes limit
 // what is typed. What Tree.StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward ask
 // of a field is done by the next ApplyInput.

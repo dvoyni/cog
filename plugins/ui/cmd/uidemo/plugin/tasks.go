@@ -88,10 +88,13 @@ func bindKeys(_ *kernel.Kernel, _ kernel.NoArg, focusKeys kernel.Write[ui.FocusK
 	return kernel.NoResult{}
 }
 
-// declare declares the screen shown, making the demo's materials the first time.
+// declare declares the screen shown over the demo's background, which covers the whole
+// screen while the screen's own roots lie inside the safe area, making the demo's materials
+// the first time.
 func declare(_ *kernel.Kernel, _ kernel.NoArg, tree ui.Tree[ElementID], shown kernel.Read[*screen], stateHandle kernel.Write[*demoState], assets canvas.Assets) kernel.NoResult {
 	state := stateHandle.Get()
 	state.materials.makeOnce(assets)
+	tree.Add(0, declarePanel(tree, backgroundColor).Fill().CoverScreen().IgnoreHitTest())
 	shown.Get().declare(tree, state)
 	return kernel.NoResult{}
 }

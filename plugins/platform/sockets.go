@@ -33,14 +33,36 @@ type WindowsSocket interface {
 	// WindowClosedEvent itself; Close reports nothing.
 	Close(window Window) error
 	// Pump handles the operating system's pending events, appends the window
-	// changes they make to changes, the focus changes among them, in the order
-	// they happened, and answers it.
+	// changes they make to changes, the focus changes among them, and the
+	// application's suspends and resumes, in the order they happened, and
+	// answers it.
 	Pump(changes []WindowChange) []WindowChange
+}
+
+// OnScreenKeyboardSocket is the on-screen keyboard: the keyboard the system
+// or the storefront shows over the game, for a player with no physical one,
+// whose typing arrives as ordinary input. At most one plugin binds it, in its
+// Init, with configurator.BindSocket[platform.OnScreenKeyboardSocket]; with
+// none, the OnScreenKeyboard resource opens nothing and covers nothing.
+// platform calls it on the spot, from the job that holds the resource, on any
+// thread: a keyboard the system shows from one thread alone takes it there
+// itself.
+type OnScreenKeyboardSocket interface {
+	// Show opens the keyboard over window, beside field, the rect being
+	// edited in window space, and answers whether it opened.
+	Show(window Window, field Rect) bool
+	// Hide closes the keyboard over window, if it is open.
+	Hide(window Window)
+	// CoveredArea answers the rect the keyboard covers in window, in window
+	// space: empty while it is closed there, and where the keyboard does not
+	// tell.
+	CoveredArea(window Window) Rect
 }
 
 // WriteFSSocket is the writable filesystem, which at most one plugin binds in
 // its Init with configurator.BindSocket[platform.WriteFSSocket], made by
-// package filesystems: NewDiskWriteFS or NewLocalStorageWriteFS. It is
+// package filesystems: NewDiskWriteFS, on Android over
+// filesystemsandroid.InternalDataPath, or NewLocalStorageWriteFS. It is
 // searched before every read mount, and writes land in it; with none bound,
 // every write fails with ErrNoWriteFS. It is no
 // resource: jobs write through ElevateFileAccess, so the lock on the FS
@@ -52,7 +74,7 @@ type WriteFSSocket interface {
 // ReadMountSocket is one read-only layer of the FS resource, which any
 // plugin binds in its Init with
 // configurator.BindSocket(platform.ReadMountSocket{...}): an embed.FS, an
-// os.DirFS, any fs.FS. Higher priorities are searched first, equal ones in
+// os.DirFS, filesystemsandroid's AssetFS on Android, any fs.FS. Higher priorities are searched first, equal ones in
 // plugin order, all after the writable filesystem. With a Prefix, a valid
 // path such as "cog.render", the mount's files appear under that folder
 // alone: its "mip.wgsl" is read as "cog.render/mip.wgsl", and a higher layer
@@ -61,4 +83,16 @@ type ReadMountSocket struct {
 	FS       FS
 	Priority int
 	Prefix   string
+}
+
+// URLSocket opens URLs for the URLOpener resource, which at most one plugin
+// binds in its Init with configurator.BindSocket[platform.URLSocket]: the
+// gogpu plugin, through package desktop on Windows, macOS and Linux and an
+// Intent.ACTION_VIEW on Android. With none bound, URLOpener answers
+// ErrNoURLOpener. platform calls it from any job reading URLOpener, several
+// at once, so it takes calls from any goroutine.
+type URLSocket interface {
+	// Open asks the system to open url with what takes it, such as the
+	// default browser for https://, and answers why it could not.
+	Open(url string) error
 }

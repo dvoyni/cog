@@ -324,9 +324,9 @@ c.BindSocket(platform.ReadMountSocket{FS: assets})
   each tool with its plugin's name. A socket takes no lock and has no lookup, so no task reaches an
   implementation but through the resources the declaring plugin installs.
 - **Bindings resolve after every `Init` and before any `Start`**, so the
-  order of plugins in `Spawn` does not matter to them. `Get`, `GetAll` and
-  `Entries` panic in `Init`: keep the handle, and read it from `Start` on, or when the
-  resource is used.
+  order of plugins in `Spawn` does not matter to them, but for an override
+  (below). `Get`, `GetAll` and `Entries` panic in `Init`: keep the handle,
+  and read it from `Start` on, or when the resource is used.
 - **A socket is its type**, named with the suffix `Socket`. Two sockets of
   one interface need two named types. Go infers `T` from the value, so a
   concrete value bound to an interface socket names `T`:
@@ -346,6 +346,27 @@ c.BindSocket(platform.ReadMountSocket{FS: assets})
   ```go
   c.BindSocketIfDeclared(capability.Func("world", "Lists the worlds...", world, capability.ReadOnly()))
   ```
+
+### Overrides
+
+An adapter that replaces what another plugin binds overrides an exclusive
+socket. The declaring plugin gets the override in place of the bindings of
+the plugins listed before it, or alone when nothing else binds the socket:
+
+```go
+// an adapter's plugin, listed after the gogpu plugin, replacing its windows:
+c.OverrideSocket[platform.WindowsSocket](windows)
+```
+
+- **It is not handed what it replaces.** An adapter that falls back to the
+  system's behaviour carries that fallback itself.
+- **Composition errors panic** at `Spawn`, naming the socket and the
+  plugins: two overrides of one socket, a binding listed after an override,
+  an override of a socket taking any number of bindings or of one nobody
+  declares, and a nil override. Swapping two plugins in the list never
+  silently changes the binding a game runs on.
+- **The description shows it**: `bound by gogpu, overridden by adapter`.
+- **Wraps apply to the override** as to any binding.
 
 ### Wraps
 

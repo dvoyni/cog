@@ -34,7 +34,9 @@ const (
 	ChangeScroll
 	// ChangePointerEnter reports the pointer come over a window, at Position.
 	ChangePointerEnter
-	// ChangePointerLeave reports the pointer gone from a window.
+	// ChangePointerLeave reports the pointer gone from a window. Touch's,
+	// while KeyMouseLeft is held as touch, is a cancelled touch: input makes
+	// up the release first.
 	ChangePointerLeave
 	// ChangeLayout reports that the keyboard layout changed. It names no
 	// Window: the keyboard is global. input asks the KeyboardMouseSocket for
@@ -93,16 +95,21 @@ type Change struct {
 	// PointerDelta is a ChangePointerMove's motion in window space, as the
 	// mouse reports it, which a locked window moves by.
 	PointerDelta platform.Point
+	// PointerKind is what drives a pointer change and a mouse button's
+	// ChangeKey: a mouse, the zero one, or touch. A touch is reported as the
+	// pointer's ChangePointerEnter where it touches and KeyMouseLeft's press,
+	// its moves, and as it lifts the release and a ChangePointerLeave, each
+	// of PointerKindTouch; a cancelled one is its leave alone. input
+	// publishes a touch's enter and leave with its press and release, the
+	// source's own only placing the pointer, and makes a finger mouse's
+	// changes touch as it folds them.
+	PointerKind PointerKind
 	// repeat and label are a ChangeKey's, which input takes from the State's
 	// held keys and labels as it folds it.
 	repeat bool
 	label  rune
 	// madeUp is whether a ChangeKey is a release that input made up.
 	madeUp bool
-	// pointerKind is what drives a mouse button's ChangeKey and a pointer
-	// change: touch for a finger mouse's, which input sets as it folds them,
-	// and a mouse for the rest.
-	pointerKind PointerKind
 	// agent is whether a ChangeKey is the agent's, which carries the modifiers
 	// of the keys held once it is folded, and whose press makes the key the
 	// agent's. No event carries it.

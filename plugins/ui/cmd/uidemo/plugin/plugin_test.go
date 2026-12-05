@@ -11,6 +11,7 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
@@ -438,6 +439,62 @@ func TestTheTextFieldsScreensFieldsAreSelectedInByTheMouse(t *testing.T) {
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseLeft)
 		expectSelected("clicked", want)
+	}
+}
+
+// 11 is the third field of the list, which the keyboard covers from its top down.
+func TestTheTextFieldsScreensFieldIsScrolledAboveTheOnScreenKeyboard(t *testing.T) {
+	keyboard := headless.NewOnScreenKeyboard()
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "textfields"}}, keyboardPlugin{keyboard: keyboard})
+	window := h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	h.Step()
+	rect, _ := h.Rect(11)
+	keyboard.SetCoveredArea(window, platform.Rect{Y: rect.Y, Width: 960, Height: 640 - rect.Y})
+	h.Click(11)
+	stepGlide(h)
+	if shown, _ := h.Rect(11); shown.Max().Y > rect.Y {
+		t.Errorf("the field edited lies at %+v, into the keyboard from %v down", shown, rect.Y)
+	}
+}
+
+// The panels screen lies inside the safe area of a phone turned either way, its cutout of 40
+// on the left and then on the right and its navigation bar of 24 at the bottom, while the
+// background still covers the whole screen.
+func TestThePanelsScreenLiesInsideTheSafeAreaOverABackgroundCoveringTheScreen(t *testing.T) {
+	var windows *headless.Windows
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "panels"}}, windowsPlugin{windows: &windows})
+	window := h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	for _, safeArea := range []m.Rect{{X: 40, Width: 920, Height: 616}, {Width: 920, Height: 616}} {
+		windows.SetSafeArea(window, platform.Rect(safeArea))
+		h.Step()
+
+		inspections := h.Inspections()
+		var elements []ui.InspectedElement[plugin.ElementID]
+		for _, tree := range inspections[len(inspections)-1].Trees {
+			elements = append(elements, tree.Elements...)
+		}
+		coveringRootCount := 0
+		insideRootCount := 0
+		for _, element := range elements {
+			switch {
+			case element.ParentIndex >= 0:
+			case element.Declaration.CoverScreen:
+				coveringRootCount++
+				if element.Box != (m.Rect{Width: 960, Height: 640}) {
+					t.Errorf("with the safe area at %+v, the background lies at %+v, want the whole screen", safeArea, element.Box)
+				}
+			default:
+				insideRootCount++
+				if element.Box != safeArea {
+					t.Errorf("with the safe area at %+v, the screen lies at %+v, want it filled", safeArea, element.Box)
+				}
+			}
+		}
+		if coveringRootCount != 1 || insideRootCount != 1 {
+			t.Errorf("the screen has %d roots covering the screen and %d inside the safe area, want 1 and 1", coveringRootCount, insideRootCount)
+		}
 	}
 }
 

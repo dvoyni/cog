@@ -92,8 +92,10 @@ type declaredElement[I comparable, M, D, T any] struct {
 	// ignoresClip is whether nothing around the element cuts it.
 	ignoresClip bool
 	// staysOnScreen is whether the element is slid back onto the screen once it
-	// is placed.
+	// is placed, and coversScreen whether, as a root, it is laid out against the
+	// whole screen rather than the safe area.
 	staysOnScreen bool
+	coversScreen  bool
 	// ignoresVisualSize is whether the visual gives the element no size, and
 	// preservesAspectRatio whether the element keeps the visual's ratio.
 	ignoresVisualSize    bool
@@ -1591,16 +1593,22 @@ func (declared *declaredElement[I, M, D, T]) placeAcrossLine(
 	}
 }
 
-// keepOnScreen slides declared, once placed, back onto the screen where it
-// stays on screen: along an axis it is longer than the screen on, to the
-// screen's start. What it holds, placed after it, goes with it.
+// keepOnScreen slides declared, once placed, back into the room its root was
+// laid out in where it stays on screen: along an axis it is longer than the room
+// on, to the room's start. What it holds, placed after it, goes with it.
 func (declared *declaredElement[I, M, D, T]) keepOnScreen() {
 	if !declared.staysOnScreen {
 		return
 	}
+	root := declared
+	for root.parent != nil {
+		root = root.parent
+	}
+	room := declared.tree.findRootRoom(root)
+	start := [2]float32{room.X, room.Y}
+	end := [2]float32{room.X + room.Width, room.Y + room.Height}
 	for _, axis := range [2]axis{axisX, axisY} {
-		screenSize := declared.tree.screenSize[axis]
-		declared.position[axis] = max(min(declared.position[axis], screenSize-declared.size[axis]), 0)
+		declared.position[axis] = max(min(declared.position[axis], end[axis]-declared.size[axis]), start[axis])
 	}
 }
 
@@ -2151,15 +2159,20 @@ func (declared *declaredElement[I, M, D, T]) scrolledContentBox() m.Rect {
 }
 
 // scrollIntoView has the content of each scroll area around declared, laid out, glide just far
-// enough to show it there, from its start where it is longer than the visible box. Where
-// nothing glides it moves it there instead, keeping where each then is, and places anew what
-// that moves. One around another shows what the inner one will of declared.
-func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
+// enough to show it there above edge, a place on the screen in pixels, from its start where it
+// is longer than what of the visible box lies above edge. Where nothing glides it moves it there
+// instead, keeping where each then is, and places anew what that moves. One around another
+// shows what the inner one will of declared. It answers where what of declared shows will then
+// lie, as scrollAreasAround does.
+func (declared *declaredElement[I, M, D, T]) scrollIntoView(edge float32) (start, length [2]float32) {
 	if declared.tree.scrollPositions == nil {
-		return
+		return declared.position, declared.size
 	}
 	var outermostMoved *declaredElement[I, M, D, T]
-	declared.scrollAreasAround(func(area *declaredElement[I, M, D, T], start, length [2]float32) [2]float32 {
+	start, length = declared.scrollAreasAround(func(area *declaredElement[I, M, D, T], start, length [2]float32) [2]float32 {
+		// Shown above edge, declared is shown with what lies below edge of the visible box after it.
+		visibleStart, visibleLength := area.contentRange(axisY)
+		length[axisY] += max(visibleStart+visibleLength-max(edge, visibleStart), 0)
 		movement := area.scrollToShow(start, length)
 		if movement != [2]float32{} && area.tree.scrollPositions.glideTime == 0 {
 			outermostMoved = area
@@ -2169,17 +2182,43 @@ func (declared *declaredElement[I, M, D, T]) scrollIntoView() {
 	if outermostMoved != nil {
 		outermostMoved.placeAnew(outermostMoved.findAncestorClip())
 	}
+	return start, length
+}
+
+// keepClearOf shows declared, laid out, clear of covered, in the units of its screen, as
+// Interface.KeepEditedFieldClear says.
+func (declared *declaredElement[I, M, D, T]) keepClearOf(covered m.Rect) {
+	tree := declared.tree
+	pixelsPerUnit := tree.scale.pixelsPerUnit
+	left := (covered.X - tree.screenOrigin[axisX]) * pixelsPerUnit
+	right := left + covered.Width*pixelsPerUnit
+	if !(covered.Width > 0 && covered.Height > 0) || declared.position[axisX] >= right || declared.position[axisX]+declared.size[axisX] <= left {
+		return
+	}
+	edge := (covered.Y - tree.screenOrigin[axisY]) * pixelsPerUnit
+	start, length := declared.scrollIntoView(edge)
+	root := declared
+	for root.parent != nil {
+		root = root.parent
+	}
+	shift := start[axisY] + length[axisY] - edge
+	if !(shift > 0) || root.coversScreen {
+		return
+	}
+	root.position[axisY] -= tree.scale.roundUp(shift)
+	root.placeAnew(m.Maybe[m.Rect]{})
 }
 
 // scrollAreasAround has scrollToShow scroll each scroll area around declared, laid out, from the
 // innermost on, for what lies in its content at start, length long, to show: declared, or what
 // the area inside it shows of that. scrollToShow answers how far the content will then have
-// moved from where it is drawn.
+// moved from where it is drawn. It answers where what of declared shows will then lie, in pixels
+// of the screen.
 func (declared *declaredElement[I, M, D, T]) scrollAreasAround(
 	scrollToShow func(area *declaredElement[I, M, D, T], start, length [2]float32) (movement [2]float32),
-) {
-	start := declared.position
-	length := declared.size
+) (start, length [2]float32) {
+	start = declared.position
+	length = declared.size
 	for child := declared; child.parent != nil; child = child.parent {
 		area := child.parent
 		// What ignores layout stays put on an area.
@@ -2197,6 +2236,7 @@ func (declared *declaredElement[I, M, D, T]) scrollAreasAround(
 			}
 		}
 	}
+	return start, length
 }
 
 // scrollToShow has declared, where it has an ID, be headed just far enough from where it is

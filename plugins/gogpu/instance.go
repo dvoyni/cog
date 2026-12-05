@@ -34,8 +34,8 @@ type instance struct {
 // request, a recovery's after the adapter's RequestDevice failed, answers the
 // same adapter, whose next RequestDevice tries the replacement again. gogpu
 // keeps running with no window open, and reports to the window system a
-// window it closes by itself, and to the input source each change of the
-// keyboard layout.
+// window it closes by itself and the application's trips to the background
+// and back, and to the input source each change of the keyboard layout.
 func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.BackendAdapter, error) {
 	if i.plugin.adapter != nil {
 		return i.plugin.adapter, nil
@@ -71,18 +71,24 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 	}
 	i.plugin.loop = loop
 	i.plugin.app = app
+	i.plugin.windowsMutex.Lock()
 	i.plugin.windows = map[platform.Window]*host.Window{}
+	i.plugin.coveredAreas = map[platform.Window]platform.Rect{}
+	i.plugin.windowsMutex.Unlock()
 	i.plugin.monitors = map[platform.Window]platform.MonitorMetrics{}
 	i.plugin.adapter = &adapter{loop: loop, app: app, windows: i.plugin.windows, adapter: wgpu.AdapterFromHandle(app.GPUContextProvider().Adapter())}
 	return i.plugin.adapter, nil
 }
 
 // start starts a HostLoop over a new App of config, which keeps running with
-// no window open and reports to the plugin the windows it closes by itself
-// and the keyboard layout's changes, and answers both.
+// no window open and reports to the plugin the windows it closes by itself,
+// the application's trips to the background and back and the keyboard
+// layout's changes, and answers both.
 func (i instance) start(config host.Config) (*host.App, *host.HostLoop, error) {
 	app := host.NewApp(config).SetQuitOnLastWindowClosed(false).
 		OnAnyWindowClosed(windowSystem{plugin: i.plugin}.reportClosed).
+		OnSuspended(windowSystem{plugin: i.plugin}.reportSuspended).
+		OnResumed(windowSystem{plugin: i.plugin}.reportResumed).
 		OnKeyboardLayoutChanged(inputSource{plugin: i.plugin}.reportLayoutChanged)
 	loop, err := startHostLoop(app)
 	if err != nil {
@@ -123,7 +129,10 @@ func (i instance) Release() {
 		i.plugin.app = nil
 		i.plugin.adapter = nil
 	}
+	i.plugin.windowsMutex.Lock()
 	i.plugin.windows = nil
+	i.plugin.coveredAreas = nil
+	i.plugin.windowsMutex.Unlock()
 	i.plugin.monitors = nil
 	i.plugin.changes = nil
 	i.plugin.inputChanges = nil

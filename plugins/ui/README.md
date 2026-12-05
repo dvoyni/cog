@@ -21,6 +21,9 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 - **No camera to set up.** ui's default camera shows the main window, keeps canvas's
   default camera for the game's own layers, and is drawn after every other. A tree
   can be given another camera, into part of a window or a texture.
+- **Clear of the notch.** Roots lie inside the window's safe area, through each camera
+  and inside each viewport, while one marked `CoverScreen()`, as a background, reaches the
+  screen's edges. On desktop nothing changes.
 - **Pictures.** Images fitted into their box, turned, mirrored and tinted, and
   nine-slices of one picture or of nine, sized by their art.
 - **Materials over a subtree.** One set on a root paints everything inside it.
@@ -64,8 +67,9 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   have it, and the pointer by a press, a drag, Shift and two or three clicks, in text that reads
   right to left too. A multi-line field wraps, grows with its lines up to a height and then scrolls,
   with a scrollbar if it has one. Focus a click gave it goes back once its editing ends, and typing
-  neither navigates nor plays on the keyboard gamepad. A field hides a password, is limited in its
-  length and its characters, and is driven by a game's own on-screen keyboard.
+  neither navigates nor plays on the keyboard gamepad. While it is edited, platform's on-screen
+  keyboard is open, and the field moves clear of what it covers. A field hides a password, is
+  limited in its length and its characters, and is driven by a game's own on-screen keyboard.
 - **Looks for a state,** such as hovered or disabled or one of the game's own, by one
   call on any visual, and never another size.
 - **Drawn at any rate.** Every frame draws the trees last laid out, while the next are
@@ -151,7 +155,7 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   input and as it ends; a private state of
   what is being declared, which every task with a `Tree` locks for read; one of what
   the player did since the last update; one of the cursor shapes it shows; one of the windows
-  it told input a text field is edited in; one of the
+  it told input a text field is edited in and showed the on-screen keyboard in; one of the
   inspection asked for, locked for read alone, by every task with an `Inspector` and by
   drawing; and one of `ui_inspection`'s calls waiting.
 - **Resources it reads from other plugins:** `input.State`, for read, for where a
@@ -159,7 +163,10 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   `platform.WindowManager`, for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `input.EditedTextFields`, for write, as an update ends, to
   hold the keyboard gamepad off in the windows where a text field is edited, but for what the
-  bindings have end the editing; `canvas.FontLibrary`,
+  bindings have end the editing; `platform.OnScreenKeyboard`, for read, as it lays out, for what
+  the on-screen keyboard covers, and for write, as an update ends, to show it in a window as
+  editing starts there and hide it as editing ends;
+  `canvas.FontLibrary`,
   for read, to measure text with; render's, for read through `render.Inventory`, for the size of a
   texture a camera draws
   into; and what `canvas.Assets` locks, for read, for the images. A task with a `Tree`

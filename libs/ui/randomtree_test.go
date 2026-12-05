@@ -861,6 +861,10 @@ func (random *randomTree) setPlacement(declared element, index int) {
 	if random.drawChance(20) {
 		declared.IgnoreClip()
 	}
+	// The trees are given no safe area, so a root that covers the screen lies where it would.
+	if random.drawChance(20) {
+		declared.CoverScreen()
+	}
 	if random.drawChance(15) {
 		declared.Layer(int32(random.random.IntN(7) - 3))
 	}

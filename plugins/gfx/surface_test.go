@@ -215,6 +215,66 @@ func TestAPartTheSurfaceLacksFallsBackWithALogErr(t *testing.T) {
 	}
 }
 
+func TestASurfaceLackingBGRA8UnormTakesTheFirstFormatItOffers(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		request gfx.TextureFormat
+		logged  int
+	}{
+		{"asked for none", gfx.TextureFormatUndefined, 0},
+		{"asked for BGRA8Unorm", gfx.TextureFormatBGRA8Unorm, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
+				Formats:      []gfx.TextureFormat{gfx.TextureFormatRGBA8Unorm, gfx.TextureFormatRGBA8UnormSrgb},
+				PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
+				AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeInherit},
+			}})
+			h.mustSpawn(&gfx.Config{Surface: gfx.SurfaceRequest{Format: test.request}})
+			window := h.openWindow()
+			h.waitForCalls(recording.CallKindCreateSurface, 1)
+
+			h.advance(time.Millisecond)
+
+			want := gfx.SurfaceConfiguration{Format: gfx.TextureFormatRGBA8Unorm, PresentMode: gfx.PresentModeFifo, Width: 64, Height: 48}
+			if configured := h.waitForCalls(recording.CallKindConfigureSurface, 1)[0]; configured.Arguments != (recording.ConfigureSurfaceArguments{Window: window, Configuration: want}) {
+				t.Errorf("configured %+v, want %v with %+v", configured.Arguments, window, want)
+			}
+			if logged := h.takeLogged(); len(logged) != test.logged {
+				t.Errorf("logged %v, want %d errors", logged, test.logged)
+			}
+		})
+	}
+}
+
+func TestASurfaceOfferingNoFormatYetIsConfiguredOnceItOffersOne(t *testing.T) {
+	h := newHarness(t)
+	h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
+		PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
+		AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeOpaque},
+	}})
+	h.mustSpawn(nil)
+	window := h.openWindow()
+	h.waitForCalls(recording.CallKindCreateSurface, 1)
+
+	h.advance(time.Millisecond)
+	h.readDevice(func(device gfx.Device) {
+		if got, ok := device.SurfaceConfiguration(window); ok {
+			t.Errorf("SurfaceConfiguration = %+v, want none while the surface offers no format", got)
+		}
+	})
+	h.advance(time.Millisecond)
+
+	want := gfx.SurfaceConfiguration{Format: gfx.TextureFormatBGRA8Unorm, PresentMode: gfx.PresentModeFifo, Width: 64, Height: 48}
+	if configured := h.waitForCalls(recording.CallKindConfigureSurface, 1)[0]; configured.Arguments != (recording.ConfigureSurfaceArguments{Window: window, Configuration: want}) {
+		t.Errorf("configured %+v, want %v with %+v", configured.Arguments, window, want)
+	}
+	if logged := h.takeLogged(); len(logged) != 0 {
+		t.Errorf("logged %v, want nothing for a surface with no format yet", logged)
+	}
+}
+
 func TestAFailingConfigureIsLoggedAndItsWindowNotAcquired(t *testing.T) {
 	failure := errors.New("no configure")
 	h := newHarness(t)

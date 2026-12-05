@@ -18,12 +18,16 @@ What the application wants its windows to be: which exist, and each one's title,
 _Avoid_: Window config, window descriptor
 
 **Window state**:
-What a window currently is: open or not yet, its sizes, scale, focus, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
+What a window currently is: open or not yet, its sizes, scale, focus, safe area, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
 _Avoid_: Window info, window status
 
 **Monitor metrics**:
 What the monitor a window is on measures: its size in pixels, the area fullscreen covers, and its scale; unknown where the window implementation cannot tell.
 _Avoid_: Monitor, display, screen size
+
+**Application suspend**:
+The application going to the background, where none of its windows is seen, as when an Android user leaves it or locks the screen; it resumes when it comes back. Desktop systems report none.
+_Avoid_: Pause, which is a metronome track's and sfx's; background
 
 **Pump**:
 The pinned task that reads the platform's pending events and publishes them as kernel events; the application schedules it from the tracks it chooses.
@@ -39,6 +43,10 @@ _Avoid_: Screen space, DIP, logical pixels
 Coordinates in the pixels of a window's framebuffer: window space times the window's scale.
 _Avoid_: Physical pixels, device pixels
 
+**Safe area**:
+The part of a window the system leaves uncovered: the window less its display cutout and its visible system bars. On desktop, the whole window.
+_Avoid_: Insets, content rect, safe zone
+
 **Cursor request**:
 What the application wants a window's cursor to be: its shape, whether it is visible, its mode, and a pending cursor position; part of the window request.
 _Avoid_: Cursor state, cursor settings
@@ -50,6 +58,12 @@ _Avoid_: Current mode, actual mode
 **Cursor position**:
 A point in a window the application moves the operating system's cursor to, which the user did not do and so produces no pointer motion; once applied, the window's pointer position.
 _Avoid_: Warp, move cursor, wrap
+
+### The on-screen keyboard
+
+**On-screen keyboard**:
+The keyboard the system or the storefront shows over the game, for a player with no physical one. What is typed on it arrives as ordinary input. Its **covered area** is the part of a window it covers: empty while it is closed, and where the keyboard does not tell.
+_Avoid_: Soft keyboard, virtual keyboard
 
 ### Files
 

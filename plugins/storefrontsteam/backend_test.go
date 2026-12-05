@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/storefront"
 )
 
@@ -177,10 +178,17 @@ func TestCallsFromTwoKernelsJobsNeverOverlap(t *testing.T) {
 				_ = backend.UnlockAchievement("ACH_WIN")
 				_ = backend.SetStat("STAT_WINS", 7)
 				_ = backend.Store()
-				backend.ShowTextInput(storefront.TextFieldBounds{Width: 300, Height: 40})
-				backend.HideTextInput()
 				backend.ShowStorePage(480)
 				_ = backend.Update()
+			}
+		})
+		jobs.Go(func() {
+			keyboard := NewOnScreenKeyboard()
+			opener := urlOpener{openURL: steam.openURL}
+			for range 100 {
+				keyboard.Show(platform.Window{}, platform.Rect{Width: 300, Height: 40})
+				keyboard.Hide(platform.Window{})
+				_ = opener.Open("https://example.com")
 			}
 		})
 	}
@@ -188,8 +196,9 @@ func TestCallsFromTwoKernelsJobsNeverOverlap(t *testing.T) {
 	if steam.overlapped.Load() {
 		t.Fatal("two calls reached Steam at the same time")
 	}
-	// ShowStorePage asks whether the overlay is enabled, then opens the URL.
-	if got, want := len(steam.callList), 2*(2*100*2+100*8); got != want {
+	// ShowStorePage and Open each ask whether the overlay is enabled, then
+	// open the URL.
+	if got, want := len(steam.callList), 2*(2*100*2+100*6+100*4); got != want {
 		t.Fatalf("Steam got %d calls, want %d", got, want)
 	}
 }
@@ -273,17 +282,6 @@ func TestPlayerNameIsThePersonaName(t *testing.T) {
 	steam.wantCalls(t, "GetPersonaName 3")
 }
 
-func TestShowTextInputOpensTheSingleLineFloatingKeyboardBesideTheField(t *testing.T) {
-	for _, opens := range []bool{true, false} {
-		steam := &fakeSteam{opensTextInput: opens}
-		backend := steam.open(t, Config{AppID: 480})
-		if got := backend.ShowTextInput(storefront.TextFieldBounds{X: 10, Y: 20, Width: 300, Height: 40}); got != opens {
-			t.Errorf("ShowTextInput answered %t when Steam answered %t", got, opens)
-		}
-		steam.wantCalls(t, "ShowFloatingGamepadTextInput 4 0 10 20 300 40")
-	}
-}
-
 func TestShowStorePageOpensTheOverlayToTheStoreWhenItIsEnabled(t *testing.T) {
 	steam := &fakeSteam{overlayEnabled: true}
 	backend := steam.open(t, Config{AppID: 480})
@@ -293,17 +291,23 @@ func TestShowStorePageOpensTheOverlayToTheStoreWhenItIsEnabled(t *testing.T) {
 	steam.wantCalls(t, "IsOverlayEnabled 4", "ActivateGameOverlayToStore 3 1234 0")
 }
 
-func TestShowStorePageWithTheOverlayOffOpensTheSteamURLThenTheWebPage(t *testing.T) {
+// TestShowStorePageWithTheOverlayOffFallsBackThroughTheURLOpener shows the
+// links going through the URL opener: it opens the steam:// link through the
+// system at once, and asks again whether the overlay is enabled before the
+// web page, as it does for any web page.
+func TestShowStorePageWithTheOverlayOffFallsBackThroughTheURLOpener(t *testing.T) {
 	const steamURL, webURL = "steam://store/1234", "https://store.steampowered.com/app/1234/"
+	steamCalls := []string{"IsOverlayEnabled 4", "OpenURL " + steamURL}
+	bothCalls := append(slices.Clone(steamCalls), "IsOverlayEnabled 4", "OpenURL "+webURL)
 	for _, test := range []struct {
 		name           string
 		unopenableURLs []string
 		opens          bool
-		urls           []string
+		calls          []string
 	}{
-		{"the Steam URL opening", nil, true, []string{steamURL}},
-		{"the Steam URL failing", []string{steamURL}, true, []string{steamURL, webURL}},
-		{"both failing", []string{steamURL, webURL}, false, []string{steamURL, webURL}},
+		{"the Steam URL opening", nil, true, steamCalls},
+		{"the Steam URL failing", []string{steamURL}, true, bothCalls},
+		{"both failing", []string{steamURL, webURL}, false, bothCalls},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			steam := &fakeSteam{unopenableURLs: test.unopenableURLs}
@@ -311,11 +315,7 @@ func TestShowStorePageWithTheOverlayOffOpensTheSteamURLThenTheWebPage(t *testing
 			if got := backend.ShowStorePage(1234); got != test.opens {
 				t.Errorf("ShowStorePage answered %t, want %t", got, test.opens)
 			}
-			want := []string{"IsOverlayEnabled 4"}
-			for _, url := range test.urls {
-				want = append(want, "OpenURL "+url)
-			}
-			steam.wantCalls(t, want...)
+			steam.wantCalls(t, test.calls...)
 		})
 	}
 }
@@ -329,13 +329,6 @@ func TestABackendThatCouldNotReachSteamOpensTheStorePageByItsURL(t *testing.T) {
 		t.Fatal("ShowStorePage answered false where the Steam URL opened")
 	}
 	steam.wantCalls(t, "OpenURL steam://store/1234")
-}
-
-func TestHideTextInputDismissesTheFloatingKeyboard(t *testing.T) {
-	steam := &fakeSteam{}
-	backend := steam.open(t, Config{AppID: 480})
-	backend.HideTextInput()
-	steam.wantCalls(t, "DismissFloatingGamepadTextInput 4")
 }
 
 func TestUpdateRunsSteamsCallbacksEveryTime(t *testing.T) {
@@ -401,10 +394,6 @@ func wantAcceptsEverything(t *testing.T, backend storefront.BackendSocket) {
 	if got := backend.PlayerName(); got != "" {
 		t.Errorf("PlayerName answered %q, want none", got)
 	}
-	if backend.ShowTextInput(storefront.TextFieldBounds{Width: 300, Height: 40}) {
-		t.Error("ShowTextInput answered that a keyboard opened")
-	}
-	backend.HideTextInput()
 	backend.Close()
 }
 

@@ -411,14 +411,21 @@ device's release and the recovery among them, for a backend to pin.
   A window minimized on Windows has a zero framebuffer, as gogpu reports it,
   so no beat acquires it
   ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
+  A surface offering no format yet, as gogpu's Android window before its
+  native window comes, is skipped and stays marked in the same way, with
+  nothing logged.
 - **One surface request for the whole application:**
   `SurfaceRequest{Format, PresentMode}` in `Config.Surface`,
   replaced at runtime with `ExclusiveDevice.RequestSurface`. Zero means
-  `BGRA8Unorm`, which every backend accepts, and Fifo, which every backend
+  `BGRA8Unorm` where the surface offers it, else the first format it offers,
+  as Android's `RGBA8Unorm`, with no `LogErr`, and Fifo, which every backend
   has. sRGB encoding is the last pass's; `BGRA8UnormSrgb` and the present
   modes beyond Fifo are honoured where the backend's surface capabilities
-  offer them, and gogpu's offer `BGRA8Unorm` and Fifo alone. A part a
-  surface cannot honour falls back, with a `LogErr` at each configure. `Device.SurfaceConfiguration(window)` answers what each window
+  offer them, and gogpu's offer the one format gogpu chose for the window,
+  `BGRA8Unorm` on the desktop and `RGBA8Unorm` on Android, and Fifo alone. A
+  part a surface cannot honour falls back to zero's, with a `LogErr` at each
+  configure
+  ([gfx, canvas and the gogpu plugin: a window's framebuffer format is the one its surface offers](https://github.com/dvoyni/cog/issues/1148)). `Device.SurfaceConfiguration(window)` answers what each window
   got, for pipelines to target. Every surface is opaque. HDR is deferred: no
   backend can present it.
 - **Present modes and metronome's presets** pair without enforcement: vsync

@@ -70,6 +70,10 @@ type pumpEvent struct{}
 // lock.
 type readStateEvent struct{}
 
+// useKeyboardEvent runs the harness's useKeyboard under platform's
+// OnScreenKeyboard's write lock.
+type useKeyboardEvent struct{}
+
 // harness spawns a kernel of metronome, platform, gfx, gogpu and itself from
 // the main thread, reads its Device and input's State, edits its WindowManager
 // and pumps, draws, records the window, pointer, key and layout events
@@ -83,6 +87,8 @@ type harness struct {
 	read       func(device gfx.Device)
 	readState  func(state *input.State)
 	edit       func(manager *platform.WindowManager)
+	// useKeyboard is what useKeyboardEvent runs.
+	useKeyboard func(keyboard platform.WriteOnScreenKeyboard)
 	// inputSkipped has pump run no ProcessInput.
 	inputSkipped bool
 	readFrame    func(event gfx.DrawEvent, device gfx.Device)
@@ -164,6 +170,14 @@ func (h *harness) readInputState(read func(state *input.State)) {
 	h.t.Helper()
 	h.readState = read
 	publishAndWait(h, readStateEvent{})
+}
+
+// useOnScreenKeyboard runs use over platform's on-screen keyboard under its
+// write lock, ticking the main thread until it has run.
+func (h *harness) useOnScreenKeyboard(use func(keyboard platform.WriteOnScreenKeyboard)) {
+	h.t.Helper()
+	h.useKeyboard = use
+	publishAndWait(h, useKeyboardEvent{})
 }
 
 // label answers input's State's label of key, read under its read lock.
@@ -435,6 +449,13 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
 		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
 	})
+	useKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.useKeyboard(platform.ElevateOnScreenKeyboard(keyboard))
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
+	})
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
 	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
@@ -463,6 +484,9 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
+	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
+	subscribeRecord[platform.ApplicationResumedEvent](c, h)
+	subscribeRecord[platform.SafeAreaEvent](c, h)
 	subscribeRecord[input.PointerEnterEvent](c, h)
 	subscribeRecord[input.PointerMoveEvent](c, h)
 	subscribeRecord[input.PointerLeaveEvent](c, h)
@@ -605,6 +629,21 @@ func TestTheKernelQuitsCleanly(t *testing.T) {
 	}
 	again := newHarness(t)
 	again.mustSpawn(nil, nil)
+}
+
+func TestTheURLSocketIsBoundOnDesktop(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	for _, socket := range h.kernel.Describe().Sockets {
+		if socket.Type == reflect.TypeFor[platform.URLSocket]() {
+			if !slices.Equal(socket.Binders, []kernel.PluginName{gogpu.PluginName}) {
+				t.Errorf("platform.URLSocket is bound by %v, want gogpu", socket.Binders)
+			}
+			return
+		}
+	}
+	t.Error("no plugin declares platform.URLSocket")
 }
 
 func TestShadersArePreprocessedByGogpuShader(t *testing.T) {
@@ -841,6 +880,26 @@ func TestTheUsersCloseIsReportedAndKeepsTheWindow(t *testing.T) {
 	})
 }
 
+func TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	onMainThread(func() {
+		gogpu.ReportSuspended(h.plugin)
+		gogpu.RequestClose(h.plugin, window)
+		gogpu.ReportResumed(h.plugin)
+	})
+	h.pump(nil)
+
+	want := []any{platform.ApplicationSuspendedEvent{}, platform.CloseRequestedEvent{Window: window}, platform.ApplicationResumedEvent{}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("the pump published %v, want %v", published, want)
+	}
+}
+
 func TestThePointerIsFollowedAcrossTwoWindows(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
@@ -951,6 +1010,87 @@ func TestAButtonIsPressedAndReleasedWhereThePointerIs(t *testing.T) {
 	}
 }
 
+// makeTouch makes the event of type of a finger at x and y, primary or not.
+func makeTouch(eventType gpucontext.PointerEventType, primary bool, x, y float64) gpucontext.PointerEvent {
+	return gpucontext.PointerEvent{Type: eventType, IsPrimary: primary, PointerType: gpucontext.PointerTypeTouch, X: x, Y: y}
+}
+
+func TestTheFirstFingerDrivesThePointerAndAnotherIsIgnored(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	// The second finger goes down while the first is held, and moves on
+	// after the first lifts, but no new touch began.
+	onMainThread(func() {
+		gogpu.ReportPointer(h.plugin, window, makeTouch(gpucontext.PointerDown, true, 10, 20))
+		gogpu.ReportPointer(h.plugin, window, makeTouch(gpucontext.PointerDown, false, 100, 100))
+		gogpu.ReportPointer(h.plugin, window, makeTouch(gpucontext.PointerMove, true, 15, 25))
+		gogpu.ReportPointer(h.plugin, window, makeTouch(gpucontext.PointerMove, false, 110, 110))
+		gogpu.ReportPointer(h.plugin, window, makeTouch(gpucontext.PointerUp, true, 15, 25))
+		gogpu.ReportPointer(h.plugin, window, makeTouch(gpucontext.PointerMove, false, 120, 120))
+	})
+	h.pump(nil)
+
+	want := []any{
+		input.PointerEnterEvent{Window: window, PointerKind: input.PointerKindTouch},
+		input.KeyEvent{Window: window, Key: input.KeyMouseLeft, Pressed: true, Position: platform.Point{X: 10, Y: 20}, PointerKind: input.PointerKindTouch},
+		input.PointerMoveEvent{Window: window, Position: platform.Point{X: 15, Y: 25}, Delta: platform.Point{X: 5, Y: 5}, PointerKind: input.PointerKindTouch},
+		input.KeyEvent{Window: window, Key: input.KeyMouseLeft, Position: platform.Point{X: 15, Y: 25}, PointerKind: input.PointerKindTouch},
+		input.PointerLeaveEvent{Window: window},
+	}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("the two fingers published %v, want %v", published, want)
+	}
+	h.readInputState(func(state *input.State) {
+		if state.IsPointerInside(window) || state.PointerKind(window) != input.PointerKindTouch {
+			t.Errorf("after the lift the pointer is inside %v, driven by %v, want outside, driven by touch", state.IsPointerInside(window), state.PointerKind(window))
+		}
+	})
+}
+
+func TestACancelledStylusReleasesMadeUpAndLeavesAndAMouseIsAMouseAfter(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	stylus := makeTouch(gpucontext.PointerDown, true, 40, 50)
+	stylus.PointerType = gpucontext.PointerTypePen
+	onMainThread(func() {
+		gogpu.ReportPointer(h.plugin, window, stylus)
+		stylus.Type = gpucontext.PointerCancel
+		gogpu.ReportPointer(h.plugin, window, stylus)
+	})
+	h.pump(nil)
+
+	want := []any{
+		input.PointerEnterEvent{Window: window, PointerKind: input.PointerKindTouch},
+		input.KeyEvent{Window: window, Key: input.KeyMouseLeft, Pressed: true, Position: platform.Point{X: 40, Y: 50}, PointerKind: input.PointerKindTouch},
+		input.KeyEvent{Window: window, Key: input.KeyMouseLeft, MadeUp: true, Position: platform.Point{X: 40, Y: 50}, PointerKind: input.PointerKindTouch},
+		input.PointerLeaveEvent{Window: window},
+	}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("the cancelled stylus published %v, want %v", published, want)
+	}
+
+	onMainThread(func() {
+		gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerEnter, X: 60, Y: 70})
+	})
+	h.pump(nil)
+	if published, want := h.takePublished(), []any{input.PointerEnterEvent{Window: window}}; !slices.Equal(published, want) {
+		t.Errorf("the mouse's enter published %v, want %v", published, want)
+	}
+	h.readInputState(func(state *input.State) {
+		if state.PointerKind(window) != input.PointerKindMouse {
+			t.Errorf("after the mouse entered the pointer was driven by %v, want a mouse", state.PointerKind(window))
+		}
+	})
+}
+
 func TestEachKeyIsReportedAsCogsKeyOfTheSameName(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
@@ -1025,6 +1165,27 @@ func TestAKeyPressedAgainWhileHeldIsARepeat(t *testing.T) {
 	want = []any{repeated, released, pressed}
 	if published := h.takePublished(); !slices.Equal(published, want) {
 		t.Errorf("a repeat, a release and a press published %v, want %v", published, want)
+	}
+}
+
+func TestAndroidsBackIsKeyBrowserBack(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	onMainThread(func() {
+		gogpu.ReportKey(h.plugin, window, gpucontext.KeyBrowserBack, 0, true)
+		gogpu.ReportKey(h.plugin, window, gpucontext.KeyBrowserBack, 0, false)
+	})
+	h.pump(nil)
+
+	pressed := input.KeyEvent{Window: window, Key: input.KeyBrowserBack, Pressed: true, Label: h.label(input.KeyBrowserBack)}
+	released := pressed
+	released.Pressed = false
+	if published, want := h.takePublished(), []any{pressed, released}; !slices.Equal(published, want) {
+		t.Errorf("back down and up published %v, want %v", published, want)
 	}
 }
 

@@ -44,15 +44,15 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 	for _, event := range processor.events {
 		switch event.Kind {
 		case ChangeKey:
-			k.Publish(KeyEvent{Window: event.Window, Gamepad: event.gamepad, Key: event.Key, Pressed: event.Pressed, MadeUp: event.madeUp, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, PointerKind: event.pointerKind, Label: event.label})
+			k.Publish(KeyEvent{Window: event.Window, Gamepad: event.gamepad, Key: event.Key, Pressed: event.Pressed, MadeUp: event.madeUp, Repeat: event.repeat, Modifiers: event.Modifiers, Position: event.Position, PointerKind: event.PointerKind, Label: event.label})
 		case ChangeText:
 			k.Publish(TextEvent{Window: event.Window, Char: event.Char})
 		case ChangePointerMove:
-			k.Publish(PointerMoveEvent{Window: event.Window, Position: event.Position, Delta: event.PointerDelta, PointerKind: event.pointerKind})
+			k.Publish(PointerMoveEvent{Window: event.Window, Position: event.Position, Delta: event.PointerDelta, PointerKind: event.PointerKind})
 		case ChangeScroll:
 			k.Publish(ScrollEvent{Window: event.Window, Delta: event.ScrollDelta, Lines: event.ScrollLines, Position: event.Position, Modifiers: event.Modifiers})
 		case ChangePointerEnter:
-			k.Publish(PointerEnterEvent{Window: event.Window, PointerKind: event.pointerKind})
+			k.Publish(PointerEnterEvent{Window: event.Window, PointerKind: event.PointerKind})
 		case ChangePointerLeave:
 			k.Publish(PointerLeaveEvent{Window: event.Window})
 		case ChangeLayout:

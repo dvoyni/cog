@@ -325,7 +325,8 @@ fn vertex_main(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>) -> 
 }
 
 // encode_srgb encodes linear colour as sRGB: the window's framebuffer is
-// BGRA8Unorm, which stores what the last pass writes as it is.
+// BGRA8Unorm, or RGBA8Unorm on Android, which stores what the last pass
+// writes as it is.
 fn encode_srgb(linear: vec3<f32>) -> vec3<f32> {
 	let low = linear * 12.92;
 	let high = 1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055;
@@ -579,6 +580,15 @@ render does not hold: a made texture's at once, a loaded texture's as
 soon as its acquire returns, from its file's header, and its new file's
 after a reload. It allocates nothing, so read a render-to-texture
 target's size each frame rather than keeping a copy of it.
+
+**A window's framebuffer format.** `FramebufferFormat(window)` answers the
+format the window's surface is configured with, `BGRA8Unorm` on the desktop
+and `RGBA8Unorm` on Android unless a `SurfaceRequest` asks for another, and
+false for a window whose surface is not configured: hidden, of a zero
+framebuffer, not yet configured or not open. Surfaces are configured before
+a frame records, so a recording task reads the format it draws into. It
+allocates nothing, so read it each frame to decide whether the last pass
+encodes sRGB, or to make a texture resolved into the window.
 
 **Writes** fill a buffer or a texture region from a slice, landing before
 every command list of gfx's next submit, so a write fills the asset for the
@@ -909,7 +919,8 @@ func recordLitPass(list *render.CommandList, window platform.Window, colour, dep
 
 A **window** is drawn into, never sampled or copied from, with no implicit
 blit: what reaches it is what the last pass into it draws. Its framebuffer is
-`BGRA8Unorm` on gogpu's surfaces, so the last pass encodes sRGB in its
+`BGRA8Unorm` on gogpu's surfaces on the desktop and `RGBA8Unorm` on Android,
+as `Inventory.FramebufferFormat` answers, so the last pass encodes sRGB in its
 shader, as the quick start's does. A pass into a window with no framebuffer
 this frame, minimized or hidden, even as a resolve target, is skipped
 silently, and so are its draws.
@@ -1428,8 +1439,10 @@ func toggleVsync(k *kernel.Kernel, vsync bool, surface render.Surface) kernel.No
 
 `Surface` locks gfx's `Device` for write, so its job waits for every job
 holding `Inventory` or `Frame`: it is for a rare toggle. A part a surface
-cannot honour falls back to `BGRA8Unorm` and `Fifo`, logged; gogpu's surfaces
-offer those alone today.
+cannot honour falls back, logged, to the default format, `BGRA8Unorm` or the
+first a surface lacking it offers, and to `Fifo`; gogpu's surfaces offer the
+one format gogpu chose for the window, `BGRA8Unorm` on the desktop and
+`RGBA8Unorm` on Android, and `Fifo` alone today.
 
 ## Device recovery
 
@@ -1954,8 +1967,8 @@ func TestAWarmFrameOfTheSceneAllocatesNothing(t *testing.T) {
 - **Mirror WGSL structs exactly**, padding included, with `_` fields, and
   check those no uniform setter checks with `CheckLayout`.
 - **Leave `@group(3)` alone.**
-- **Encode sRGB in the last pass into a `BGRA8Unorm` window**, as gogpu's
-  are.
+- **Encode sRGB in the last pass into a `BGRA8Unorm` or `RGBA8Unorm`
+  window**, as gogpu's are.
 - **Clear only targets of your own.**
 - **Read captures, readbacks, inspections and pass timings in tasks joined
   into their event's out dependency**, and copy what you keep.

@@ -10,9 +10,11 @@ with [metronome](../../metronome/docs/README.md).
 - [Windows](#windows)
 - [The pump](#the-pump)
 - [The cursor](#the-cursor)
+- [The on-screen keyboard](#the-on-screen-keyboard)
 - [Files](#files)
 - [The filesystems package](#the-filesystems-package)
 - [Values](#values)
+- [Opening a URL](#opening-a-url)
 - [Implementing the window seam](#implementing-the-window-seam)
 - [Rules](#rules)
 
@@ -21,12 +23,13 @@ with [metronome](../../metronome/docs/README.md).
 ```
 window implementation ──┐  WindowsSocket       (gogpu)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
-read mounts ────────────┘  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
+read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
+URL opener ─────────────┘  URLSocket           (gogpu)
                               │
                          platform
-          ┌───────────────────┴──────────────────────┐
-   *WindowManager                               FS, *Values
-   request + state                        the overlay + the values
+          ┌───────────────────┼──────────────────────┐
+   *WindowManager         URLOpener             FS, *Values
+   request + state      opens URLs        the overlay + the values
           └─ ProcessEvents, the pump: applies the request, folds what
              changed, publishes WindowOpenedEvent, FocusEvent, ResizeEvent, …
 ```
@@ -37,14 +40,19 @@ read mounts ────────────┘  ReadMountSocket     (an emb
 | `Config` | platform's part of the kernel's config: `ValuesFile`, `config.json` when empty. |
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
+| `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
+| `URLSocket` | The seam that opens URLs, which gogpu binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
 | `Handlers` | `FlushValues`, platform's one handler, for others to order theirs around. |
 | `FS`, `WriteFS` | The files: `FS` reads the overlay, and `ElevateFileAccess` gives the `WriteFS` that writes. |
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
+| `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
+| `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
-| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
+| `filesystemsandroid` | Android's, a package beside the plugins: the APK's assets, `NewAssetFS`, and the app's private files directory for `NewDiskWriteFS`, `InternalDataPath`. |
+| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an on-screen keyboard, `NewOnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. |
 
 platform holds no platform code. The window implementation is another plugin
 (gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611)), and the
@@ -214,7 +222,7 @@ manager.Close(window)
   publishes it too. Its `Window` names nothing from then on.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
-  `Size`, `FramebufferSize`, `Scale`, `Native`, `MonitorMetrics`,
+  `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `MonitorMetrics`,
   `EffectiveCursorMode`, `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
   `FirstOpenWindow`, the first opened of those open, the zero `Window` when
   none is, allocating nothing however many are open.
@@ -248,7 +256,8 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 4. asks the `WindowsSocket` for the monitor of every window open, and keeps
    in the window state each one first known or changed;
 5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent` and `ResizeEvent`, in the order the changes happened, then a
+   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `ApplicationSuspendedEvent`
+   and `ApplicationResumedEvent`, in the order the changes happened, then a
    `MonitorMetricsEvent` for each monitor kept, in the order the windows
    opened.
 
@@ -260,6 +269,16 @@ handler.
 The framebuffer is in pixels, while sizes and positions are in window space, a
 window's logical points from its top left, whatever the screen's scale:
 `FramebufferSize` is `Size` times `Scale`, and `ResizeEvent` carries all three.
+
+## Suspend and resume
+
+On Android the application goes to the background when the user leaves it or
+locks the screen, and comes back when they return. The pump publishes
+`ApplicationSuspendedEvent` as it goes, after the window's resize to zero, and
+`ApplicationResumedEvent` as it comes back, before the window's size returns,
+each once. Pause what the user would miss, such as music and timers, on the
+first, and save what would be lost: Android may end a backgrounded
+application without telling it. Desktop systems report neither.
 
 ## The monitor
 
@@ -283,6 +302,22 @@ another monitor or the monitor's size or scale changes.
 
   Its `Scale` is the monitor's own, except on X11, where it is the
   process-wide scale every window has.
+
+## The safe area
+
+`SafeArea(window)` answers the part of a window the system leaves uncovered,
+a `Rect` in window space: the window less its display cutout and its visible
+system bars. A game keeps its controls inside it, so none sits under a notch
+or the navigation bar, while backgrounds still cover the whole window.
+
+- **Until the window implementation reports one, it is the whole window**,
+  following its size, as on desktop.
+- **`SafeAreaEvent`** is published when the window implementation reports a
+  safe area other than the one the window had, such as on a turn or when the
+  system bars show, in order with the run's other changes. A window whose safe
+  area was never reported publishes none: its whole window changes with
+  `ResizeEvent`.
+- **Gesture zones and a hidden status bar don't count**: they cover nothing.
 
 ## The cursor
 
@@ -311,6 +346,37 @@ manager.SetCursorPosition(window, platform.Point{X: 640, Y: 360})
   last one applied, and how many were. It is dropped while the requested mode is
   Locked, and one the platform cannot set is logged.
 
+## The on-screen keyboard
+
+A player with no physical keyboard types on the one the system or the
+storefront shows over the game. A job shows it as a text field starts being
+edited, beside the field's rect in window space, and hides it as editing
+ends, under the `OnScreenKeyboard` resource's write lock:
+
+```go
+showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+	field := platform.Rect{X: 40, Y: 600, Width: 300, Height: 32}
+	if !platform.ElevateOnScreenKeyboard(keyboard).Show(window, field) {
+		// No keyboard opened: offer the game's own, or rely on a physical one.
+	}
+	return kernel.NoResult{}
+})
+```
+
+- **`Show` answers whether a keyboard opened.** It answers false with none
+  bound and on a desktop, where gogpu's keyboard opens none; gogpu's
+  opens Android's.
+- **What is typed arrives as ordinary input,** input's `TextEvent`s and
+  key presses: the keyboard only shows and hides.
+- **`CoveredArea(window)`**, under the read lock, answers the `Rect` the
+  keyboard covers in the window, empty while it is closed and where the
+  keyboard does not tell, so a game keeps the field it edits clear of it.
+- **Its calls reach the binding on the spot,** not through the pump.
+
+A test binds `headless.NewOnScreenKeyboard()`, which always opens: its
+`ShownField(window)` answers the field it was last shown beside, and
+`SetCoveredArea(window, area)` sets what it covers while shown.
+
 ## Files
 
 Files are layers the application binds to platform's sockets in a plugin's
@@ -323,9 +389,12 @@ adapters, not plugins, so one application mixes them freely:
 writable, err := filesystems.NewDiskWriteFS(userDirectory) // created when missing
 // in a browser (js)
 writable, err := filesystems.NewLocalStorageWriteFS("mygame")
+// on Android, in the app's private files directory
+dataPath, err := filesystemsandroid.InternalDataPath()
+writable, err := filesystems.NewDiskWriteFS(dataPath)
 
 c.BindSocket[platform.WriteFSSocket](writable)
-c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
+c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS, or on Android filesystemsandroid.NewAssetFS()
 c.BindSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
 ```
 
@@ -375,13 +444,13 @@ need no adapter: any `fs.FS` binds as it is.
 
 | Constructor | Where the files are | Builds | Close |
 |---|---|---|---|
-| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop. | `Close`, in the binding plugin's `Destroy`. |
+| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop and on Android. | `Close`, in the binding plugin's `Destroy`. |
 | `NewLocalStorageWriteFS(key) (*LocalStorageWriteFS, error)` | The page's `localStorage`, under `key`. | `js` only. | Nothing to close. |
 
 A game picks one by build target, with a file per tag:
 
 ```go
-//go:build !js
+//go:build !js && !android
 
 func newWriteFS() (platform.WriteFSSocket, func() error, error) {
 	configDirectory, err := os.UserConfigDir()
@@ -405,6 +474,22 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
 		return nil, nil, err
 	}
 	return writable, func() error { return nil }, nil
+}
+```
+
+```go
+//go:build android
+
+func newWriteFS() (platform.WriteFSSocket, func() error, error) {
+	dataPath, err := filesystemsandroid.InternalDataPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	writable, err := filesystems.NewDiskWriteFS(dataPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	return writable, writable.Close, nil
 }
 ```
 
@@ -478,6 +563,24 @@ c.InitResource(memory)
   put.
 - **Nothing in it is persisted**, and nothing needs closing.
 
+### On Android
+
+[`filesystemsandroid`](../../filesystemsandroid/README.md), a package beside
+the plugins, holds Android's: `NewAssetFS()`, the APK's assets as a read
+mount, and `InternalDataPath()`, the app's private files directory, which the
+game gives `NewDiskWriteFS`. It reaches the activity through the gogpu fork,
+and the assets through cgo, so it builds everywhere and answers
+`ErrNotAndroid` off Android.
+
+- **The assets** are the files under the APK's `assets/`, read through
+  `AAssetManager`: a file opened reads and seeks in place, and they read on
+  while the activity is destroyed and created again.
+- **Its files and folders are the APK's alone**, from its zip directory: the
+  framework's assets, which Android's asset manager also opens, are missing,
+  and `fs.WalkDir` and `fs.Glob` reach every asset of the APK.
+- **The data path** survives the app's restarts and updates, and goes with
+  the app.
+
 ### Testing with them
 
 Bind them as a game does, from a test plugin in a kernel of platform, and
@@ -527,6 +630,34 @@ write := configurator.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, files
   implementation, reads the values in a job, destroys it, and spawns the real
   kernel with that config.
 
+## Opening a URL
+
+A job opens a URL, a link in a menu, under `kernel.Read[platform.URLOpener]`,
+and learns at once whether it could be handed on:
+
+```go
+open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener kernel.Read[platform.URLOpener]) kernel.NoResult {
+	if err := opener.Get().Open("https://example.com/news"); err != nil {
+		// tell the player the link could not be opened
+	}
+	return kernel.NoResult{}
+})
+```
+
+- **The binding opens it.** gogpu's, on Windows, macOS and Linux, asks the
+  system to open the URL with what it has registered for the scheme, the
+  default browser for `https://`, through
+  [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
+  `xdg-open`. Its error says only that the command could not start: a URL
+  the system then fails to open is not told. gogpu's on Android starts the
+  browser or the app that takes the URL, and answers an error when no app
+  takes it.
+- **Nothing bound is an error.** A kernel with no `URLSocket` bound, such as
+  a test's or a headless server's, answers `ErrNoURLOpener`.
+- **Any job, at once.** It needs no window and no pump: `Open` reaches the
+  binding on the spot, under the read lock, so several jobs may open URLs
+  at the same time.
+
 ## Implementing the window seam
 
 A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
@@ -545,10 +676,16 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
   it finds, or what it keeps, at each call, and needs to tell no change
   itself.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, the focus changes among them, as `WindowChange`s.
+  changes they make, the focus changes and safe areas among them, and the
+  application's suspends and resumes, as `WindowChange`s. An implementation
+  that knows no safe area, as on desktop, reports none, and the window's
+  whole area is its safe area; one that does reports it with a
+  `WindowChangeSafeArea` whenever the system tells it, and platform publishes
+  only what changed.
 
-A `WindowChange` is pointer-free and names a window the window implementation
-was asked to open and has not reported closed; any other panics. platform folds
+A `WindowChange` is pointer-free and, but for the application's suspend and
+resume, which name none, names a window the window implementation was asked
+to open and has not reported closed; any other panics. platform folds
 the changes into the state and the events, so an implementation reports raw
 changes and owns no logic of its own. A test binds a fake and feeds the changes
 for each run, asserting only through the `WindowManager` and the events, as
@@ -559,13 +696,15 @@ platform's own tests do. The keyboard and mouse are reported through
 
 - **The application schedules the pump**, and returns it in the out
   dependency.
-- **Nothing reaches the operating system but in the pump.** A job changes the
-  window request; the next run applies it.
+- **Nothing of the windows reaches the operating system but in the pump.** A
+  job changes the window request; the next run applies it. The on-screen
+  keyboard is shown and hidden, and a URL opened, at once.
 - **A close request closes nothing.** The application calls `Close`.
 - **Filesystems are adapters.** The application's plugin makes them, binds
   them and closes them; platform's `Config` names no path.
 - **Writes take the write lock.** Only `ElevateFileAccess` gives a `WriteFS`,
   from `kernel.Write[platform.FS]`.
+- **Opening a URL with nothing bound is an error,** `ErrNoURLOpener`.
 - **Composition errors panic** at `Spawn`: two bindings of an exclusive
   socket, a read mount without an `FS`, a config of another type than
   `Config`.

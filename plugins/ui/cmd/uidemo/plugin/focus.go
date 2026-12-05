@@ -98,7 +98,7 @@ func declareFocus(tree ui.Tree[ElementID], demo *demoState) {
 	focused := tree.Label(ui.TextParams{Text: "focus is on " + state.focusedName})
 	tree.Add(0, tree.Horizontal(
 		tree.Vertical(cells, buttons, focused).GapY(24), tree.Spacer(), state.log.declare(tree, focusNames),
-	).Fill().Padding(24).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(24))
 }
 
 // declareFocusCell declares the cell with id.

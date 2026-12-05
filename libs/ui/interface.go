@@ -421,6 +421,29 @@ func (state *Interface[I, W, M, D, T]) ApplyInput(
 	return interactions
 }
 
+// KeepEditedFieldClear shows the text field edited in window, as trees were just laid out,
+// clear of covered: the part of window, in its points, that something over the trees covers,
+// as an on-screen keyboard does. Across covered, what lies below its top is covered.
+//
+// The scroll areas around the field first scroll it above covered, as Tree.ScrollIntoView has
+// them show it, gliding there or moved at once. Where it would still reach into covered once
+// they are there, the root it is in is moved up by what is left, and everything in the root is
+// placed anew, unless the root is Element.CoverScreen, which never moves. A field clear of covered
+// already, beside it or above it, moves nothing, nor does an empty covered.
+//
+// It is called for each window with a field edited after SettleScrollPositions and before
+// SettleVisualStates, in every update, so that the root lies where it is laid out once editing
+// ends or nothing covers the field.
+func (state *Interface[I, W, M, D, T]) KeepEditedFieldClear(trees PlacedTrees[I, W, M, D, T], window W, covered m.Rect) {
+	edit := state.findEdit(window)
+	if edit == nil {
+		return
+	}
+	if placed, declared := trees.findEnabledTextField(window, edit.id); declared != nil && placed.TakesPointer {
+		declared.keepClearOf(placed.PointsToUnits.TransformRect(covered))
+	}
+}
+
 // SettleVisualStates puts the elements of trees, just laid out, in the visual states
 // their input gives them, each with what is inside it: hovered, for the target under a
 // window's pointer in these trees, unless it is disabled, and pressed, for what holds a

@@ -77,8 +77,8 @@ const (
 
 // makeCameraPlan answers how camera draws into target, and false when it has
 // no view, as of an empty viewport. Its output is encoded wherever the
-// target's format encodes nothing, as a window's BGRA8Unorm framebuffer
-// does not. A camera of one sample draws into the target, cleared by the
+// target's format encodes nothing, as a window's BGRA8Unorm or RGBA8Unorm
+// framebuffer does not. A camera of one sample draws into the target, cleared by the
 // pass's load when the camera clears a viewport covering the target, and
 // with its ClearColor drawn over the viewport when it clears a part of it.
 // A multisampled camera draws into a texture of its viewport's size in the

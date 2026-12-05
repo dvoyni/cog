@@ -49,3 +49,46 @@ func TestASurfaceRequestReachesEverySurfaceBeforeTheNextAcquire(t *testing.T) {
 		}
 	}
 }
+
+func TestFramebufferFormatAnswersTheFormatEachWindowsSurfaceTook(t *testing.T) {
+	h := rendertest.NewHarness(t)
+	h.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
+		Formats:      []gfx.TextureFormat{gfx.TextureFormatRGBA8Unorm},
+		PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
+		AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeInherit},
+	}})
+	var rgbaWindow, bgraWindow platform.Window
+	// answers are what each frame's FramebufferFormat answered of rgbaWindow,
+	// bgraWindow and the zero Window.
+	var answers [2][3]formatAnswer
+	var allocations float64
+	h.Spawn(nil, &loaderPlugin{files: makeDrawFiles(t), duringFrame: func(frameIndex int, inventory render.Inventory, _ render.Frame) {
+		for index, window := range []platform.Window{rgbaWindow, bgraWindow, {}} {
+			answer := &answers[frameIndex][index]
+			answer.format, answer.ok = inventory.FramebufferFormat(window)
+		}
+		allocations = testing.AllocsPerRun(heldCallCount, func() { inventory.FramebufferFormat(rgbaWindow) })
+	}})
+	rgbaWindow = h.OpenWindow(platform.Size{Width: 64, Height: 48})
+
+	h.Step()
+	bgraWindow = h.OpenWindow(platform.Size{Width: 32, Height: 16})
+	h.Step()
+
+	if allocations != 0 && !raceEnabled {
+		t.Errorf("FramebufferFormat allocated %v times, want none", allocations)
+	}
+	want := [2][3]formatAnswer{
+		{{render.TextureFormatRGBA8Unorm, true}, {}, {}},
+		{{render.TextureFormatRGBA8Unorm, true}, {render.TextureFormatBGRA8Unorm, true}, {}},
+	}
+	if answers != want {
+		t.Errorf("FramebufferFormat answered %+v over two frames, want %+v", answers, want)
+	}
+}
+
+// formatAnswer is what one call of FramebufferFormat answered.
+type formatAnswer struct {
+	format render.TextureFormat
+	ok     bool
+}

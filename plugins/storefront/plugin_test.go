@@ -101,34 +101,6 @@ func TestARefusedAchievementAndStatOfOneNameAreEachAnError(t *testing.T) {
 	}
 }
 
-func TestTheKeyboardReachesTheBackend(t *testing.T) {
-	h := &harness{}
-	backend := &fakeBackend{opensTextInput: true}
-	spawn(t, h, backend, nil)
-	field := storefront.TextFieldBounds{X: 10, Y: 20, Width: 300, Height: 40}
-	var opened bool
-	h.runWrite(func(writable storefront.WriteStorefront) {
-		opened = writable.ShowTextInput(field)
-		writable.HideTextInput()
-	})
-	if !opened {
-		t.Fatal("ShowTextInput answered false where the backend opened its keyboard")
-	}
-	wantCalls(t, backend, fmt.Sprintf("ShowTextInput %v", field), "HideTextInput")
-}
-
-func TestShowTextInputAnswersFalseWhenNoKeyboardOpens(t *testing.T) {
-	h := &harness{}
-	spawn(t, h, &fakeBackend{}, nil)
-	opened := true
-	h.runWrite(func(writable storefront.WriteStorefront) {
-		opened = writable.ShowTextInput(storefront.TextFieldBounds{})
-	})
-	if opened {
-		t.Fatal("ShowTextInput answered true where the backend opened no keyboard")
-	}
-}
-
 func TestTheStorePageReachesTheBackend(t *testing.T) {
 	for _, opens := range []bool{true, false} {
 		h := &harness{}

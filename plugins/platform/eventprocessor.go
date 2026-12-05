@@ -49,6 +49,9 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		manager.states[index].cursorMode = windows.EffectiveCursorMode(manager.states[index].window)
 	}
 	for _, change := range processor.changes {
+		if change.Kind == WindowChangeApplicationSuspended || change.Kind == WindowChangeApplicationResumed {
+			continue
+		}
 		if manager.findState(change.Window) < 0 {
 			panic(fmt.Sprintf("platform: a window change names %v, which the window implementation was not asked to open or reported closed", change.Window))
 		}
@@ -68,6 +71,12 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 			k.Publish(FocusEvent{Window: event.Window, Focused: event.Focused})
 		case WindowChangeResize:
 			k.Publish(ResizeEvent{Window: event.Window, Size: event.Size, FramebufferSize: event.FramebufferSize, Scale: event.Scale})
+		case WindowChangeSafeArea:
+			k.Publish(SafeAreaEvent{Window: event.Window, Area: event.SafeArea})
+		case WindowChangeApplicationSuspended:
+			k.Publish(ApplicationSuspendedEvent{})
+		case WindowChangeApplicationResumed:
+			k.Publish(ApplicationResumedEvent{})
 		}
 	}
 	for index := range manager.states {
@@ -148,7 +157,7 @@ func (processor *eventProcessor) apply(k *kernel.Kernel, windows WindowsSocket, 
 
 // fold applies one change from windows to manager, and adds it to the run's
 // events. Focus gained re-applies the requested cursor mode when another is in
-// force.
+// force. A safe area the window has already adds none.
 func (processor *eventProcessor) fold(k *kernel.Kernel, windows WindowsSocket, manager *WindowManager, change WindowChange) {
 	switch change.Kind {
 	case WindowChangeOpened:
@@ -184,6 +193,18 @@ func (processor *eventProcessor) fold(k *kernel.Kernel, windows WindowsSocket, m
 		resized.size = change.Size
 		resized.framebufferSize = change.FramebufferSize
 		resized.scale = change.Scale
+	case WindowChangeSafeArea:
+		index := manager.findState(change.Window)
+		if index < 0 {
+			return
+		}
+		reported := &manager.states[index]
+		unchanged := reported.currentSafeArea() == change.SafeArea
+		reported.safeArea = change.SafeArea
+		reported.safeAreaReported = true
+		if unchanged {
+			return
+		}
 	}
 	processor.events = append(processor.events, change)
 }

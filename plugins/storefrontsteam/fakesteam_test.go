@@ -115,6 +115,9 @@ func (f *fakeSteam) load() (*api, error) {
 		activateGameOverlayToStore: func(self uintptr, appID uint32, flag int32) {
 			f.record("ActivateGameOverlayToStore %d %d %d", self, appID, flag)
 		},
+		activateGameOverlayToWebPage: func(self uintptr, url string, mode int32) {
+			f.record("ActivateGameOverlayToWebPage %d %s %d", self, url, mode)
+		},
 	}, nil
 }
 

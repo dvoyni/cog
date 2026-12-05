@@ -172,7 +172,6 @@ func declareDrags(tree ui.Tree[ElementID], demo *demoState) {
 		declareTouch(tree, state),
 		declareCursorPanels(tree),
 	).Padding(8).GapY(16).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
-	tree.Add(0, declarePanel(tree, backgroundColor).Fill().IgnoreHitTest())
 	tree.Add(0, tree.Horizontal(controls, tree.Spacer().IgnoreHitTest(), state.log.declare(tree, dragNames)).Fill().Padding(12).IgnoreHitTest())
 	if item, ok := state.dragged.Get(); ok {
 		rect := state.draggedRect

@@ -10,8 +10,9 @@ import (
 // position on a US keyboard whatever the layout, a mouse button, or a gamepad
 // button, named by its position on the gamepad whatever is printed on it, or,
 // for KeyGamepadOK and KeyGamepadCancel, by what it means. KeyW is the key above
-// KeyS on every keyboard; the character a layout prints on it is its label. All
-// three share the one space, so a binding is a single lookup.
+// KeyS on every keyboard; the character a layout prints on it is its label.
+// KeyBrowserBack, a keyboard key too, is Android's back key. All three share the
+// one space, so a binding is a single lookup.
 //
 // A Key prints as its name and parses back, also as JSON or any text, so
 // bindings in config files and values read "KeyW", and crosses to an agent as
@@ -159,6 +160,10 @@ const (
 	KeyPrintScreen
 	KeyPause
 	KeyContextMenu
+
+	// The back key: Android's back, and a keyboard's or a mouse's back where
+	// the platform reports it as this key rather than as KeyMouse4.
+	KeyBrowserBack
 
 	// Mouse buttons. KeyMouse4 and KeyMouse5 are the side buttons, usually
 	// back and forward.
@@ -323,6 +328,7 @@ var keyNames = [keyCount]string{
 	KeyPrintScreen:    "KeyPrintScreen",
 	KeyPause:          "KeyPause",
 	KeyContextMenu:    "KeyContextMenu",
+	KeyBrowserBack:    "KeyBrowserBack",
 	KeyMouseLeft:      "KeyMouseLeft",
 	KeyMouseRight:     "KeyMouseRight",
 	KeyMouseMiddle:    "KeyMouseMiddle",

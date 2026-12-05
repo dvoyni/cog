@@ -5,6 +5,7 @@ package gogpu
 
 import (
 	"runtime"
+	"sync"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
@@ -19,9 +20,11 @@ const PluginName kernel.PluginName = "gogpu"
 // Plugin is the gogpu plugin. Its Init binds gfx.BackendSocket,
 // platform.WindowsSocket and input.KeyboardMouseSocket to an instance, a
 // window system and an input source of its own, each over the plugin, which
-// holds what they share: the instance starts the fork's HostLoop at gfx's
-// adapter request and stops it at gfx's release of the instance, which Init
-// pins to the main thread.
+// holds what they share, platform.OnScreenKeyboardSocket to the windows'
+// keyboard, which Android alone opens, and platform.URLSocket to a URL
+// opener: the instance starts the
+// fork's HostLoop at gfx's adapter request and stops it at gfx's release of
+// the instance, which Init pins to the main thread.
 type Plugin struct {
 	// loop is the fork's HostLoop, which the instance starts at the adapter
 	// request; nil before it and after the instance's Release.
@@ -35,6 +38,15 @@ type Plugin struct {
 	// windows maps each window the window system opened to gogpu's; the
 	// instance makes it with the loop, and the device reads it.
 	windows map[platform.Window]*host.Window
+	// windowsMutex is held while windows is made, changed and forgotten, and
+	// by the on-screen keyboard as it reads it, from any thread; the rest
+	// read it unlocked, on the main thread or under gfx's locks, where it does
+	// not change. coveredAreas is read and written under it alone.
+	windowsMutex sync.Mutex
+	// coveredAreas holds the area the on-screen keyboard covers in each open
+	// window, in window space, as gogpu's insets last told it: empty while
+	// the keyboard is closed. The instance makes it with windows.
+	coveredAreas map[platform.Window]platform.Rect
 	// monitors holds what the monitor each open window is on measures, as
 	// gogpu last answered it, for each window whose monitor gogpu can tell;
 	// the instance makes it with windows.
@@ -84,8 +96,11 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init binds an instance to gfx.BackendSocket, a window system to
-// platform.WindowsSocket and its input source to input.KeyboardMouseSocket,
-// and pins to the main thread gfx's tasks the HostLoop or the OS requires
+// platform.WindowsSocket, its input source to input.KeyboardMouseSocket, the
+// windows' keyboard, which Android alone opens, to
+// platform.OnScreenKeyboardSocket and a URL
+// opener to platform.URLSocket, over package desktop on Windows, macOS and
+// Linux and over JNI on Android, and pins to the main thread gfx's tasks the HostLoop or the OS requires
 // there: acquire and present, which begin and end frames through the HostLoop, the device's recovery and release, and on
 // Windows the surfaces' configure, and on Vulkan their release. It then opens
 // Config.MainWindow in platform's WindowManager, which the first
@@ -96,6 +111,8 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p, config: *gogpuConfig})
 	configurator.BindSocket[platform.WindowsSocket](windowSystem{plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](inputSource{plugin: p})
+	configurator.BindSocket[platform.OnScreenKeyboardSocket](onScreenKeyboard{plugin: p})
+	configurator.BindSocket[platform.URLSocket](urlOpener{})
 	tasks, _ := configurator.Resource[gfx.Tasks]()
 	configurator.PinToMainThread(tasks.AcquireFramebuffers)
 	configurator.PinToMainThread(tasks.PresentFramebuffers)

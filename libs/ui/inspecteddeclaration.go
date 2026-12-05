@@ -98,6 +98,7 @@ type InspectedDeclaration[I comparable, T any] struct {
 	IgnoreClip          bool
 	IgnoreHitTest       bool
 	StayOnScreen        bool
+	CoverScreen         bool
 	ScrollX             bool
 	ScrollY             bool
 	DragScroll          bool
@@ -178,6 +179,7 @@ func inspectedDeclarationFromDeclaredElement[I comparable, M, D, T any](declared
 		IgnoreClip:          declared.ignoresClip,
 		IgnoreHitTest:       declared.ignoresHitTest,
 		StayOnScreen:        declared.staysOnScreen,
+		CoverScreen:         declared.coversScreen,
 		ScrollX:             declared.scrollsAlong(axisX),
 		ScrollY:             declared.scrollsAlong(axisY),
 		DragScroll:          declared.scrollsByDrag,
@@ -302,6 +304,7 @@ func (declaration InspectedDeclaration[I, T]) String() string {
 	calls.addFlag("IgnoreClip", declaration.IgnoreClip)
 	calls.addFlag("IgnoreHitTest", declaration.IgnoreHitTest)
 	calls.addFlag("StayOnScreen", declaration.StayOnScreen)
+	calls.addFlag("CoverScreen", declaration.CoverScreen)
 	calls.addFlag("ScrollX", declaration.ScrollX)
 	calls.addFlag("ScrollY", declaration.ScrollY)
 	calls.addFlag("DragScroll", declaration.DragScroll)

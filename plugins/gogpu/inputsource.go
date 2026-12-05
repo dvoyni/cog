@@ -39,10 +39,15 @@ func (s inputSource) Label(key input.Key) rune {
 	return s.plugin.app.KeyLabel(gpucontext.Key(gogpuKey))
 }
 
-// reportPointer reports event in window from the next AppendChanges. A
-// cancel, and a button no Key names, report nothing.
+// reportPointer reports event in window from the next AppendChanges, a
+// finger's or a stylus's as reportTouch does. A mouse's cancel, and a button
+// no Key names, report nothing.
 func (s inputSource) reportPointer(window platform.Window, event gpucontext.PointerEvent) {
 	change := input.Change{Window: window, Position: platform.Point{X: float32(event.X), Y: float32(event.Y)}}
+	if event.PointerType == gpucontext.PointerTypeTouch || event.PointerType == gpucontext.PointerTypePen {
+		s.reportTouch(change, event)
+		return
+	}
 	switch event.Type {
 	case gpucontext.PointerMove:
 		change.Kind = input.ChangePointerMove
@@ -63,6 +68,40 @@ func (s inputSource) reportPointer(window platform.Window, event gpucontext.Poin
 		return
 	}
 	s.plugin.inputChanges = append(s.plugin.inputChanges, change)
+}
+
+// reportTouch reports event, a finger's or a stylus's, from the next
+// AppendChanges as touch, change naming its window and position, when it is
+// the primary pointer's, the one down
+// first while no other was: its down as the pointer's enter and
+// KeyMouseLeft's press, its moves, its up as the release and a leave, and its
+// cancel as the leave alone, from which input makes up the release. Any other
+// pointer's events report nothing, so one still down as the primary lifts
+// drives nothing until a new touch.
+func (s inputSource) reportTouch(change input.Change, event gpucontext.PointerEvent) {
+	if !event.IsPrimary {
+		return
+	}
+	change.PointerKind = input.PointerKindTouch
+	press := change
+	press.Kind = input.ChangeKey
+	press.Key = input.KeyMouseLeft
+	press.Modifiers = input.Modifiers(event.Modifiers)
+	switch event.Type {
+	case gpucontext.PointerDown:
+		change.Kind = input.ChangePointerEnter
+		press.Pressed = true
+		s.plugin.inputChanges = append(s.plugin.inputChanges, change, press)
+	case gpucontext.PointerMove:
+		change.Kind = input.ChangePointerMove
+		s.plugin.inputChanges = append(s.plugin.inputChanges, change)
+	case gpucontext.PointerUp, gpucontext.PointerCancel:
+		if event.Type == gpucontext.PointerUp {
+			s.plugin.inputChanges = append(s.plugin.inputChanges, press)
+		}
+		change.Kind = input.ChangePointerLeave
+		s.plugin.inputChanges = append(s.plugin.inputChanges, change)
+	}
 }
 
 // reportKey reports from the next AppendChanges key pressed in window, or
@@ -234,6 +273,7 @@ var keyboardKeys = [...]input.Key{
 	gpucontext.KeyPrintScreen:    input.KeyPrintScreen,
 	gpucontext.KeyPause:          input.KeyPause,
 	gpucontext.KeyContextMenu:    input.KeyContextMenu,
+	gpucontext.KeyBrowserBack:    input.KeyBrowserBack,
 }
 
 // mouseButtonKeys is the Key of each gogpu button, indexed by gogpu's button;

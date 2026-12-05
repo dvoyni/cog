@@ -1,18 +1,18 @@
 # platform: design
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
-kernel: **windows** and **filesystems**. It declares them as
+kernel: **windows**, **filesystems** and **opening URLs**. It declares them as
 interfaces, and implementing plugins fill them: the gogpu plugin implements
-windows, and the application's own plugin binds the filesystems,
+windows and opens URLs, and the application's own plugin binds the filesystems,
 through the adapters of `plugins/platform/filesystems`. platform itself holds no
 platform code. It owns the logic that is the same
 for every implementation: the window request and window state, folding window
 changes into state and events, the overlay of filesystems, and the values kept
 in it.
 
-Status: windows, the pump, the filesystems, focus, resize, the cursor, the
-filesystem adapters, the memory mount and the headless windows adapter are
-built. The decisions come from the
+Status: windows, the pump, the filesystems, focus, resize, the application's
+suspend and resume, the cursor, the filesystem adapters, the memory mount,
+the headless windows adapter, the on-screen keyboard's socket and opening URLs are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -37,7 +37,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 - **Main thread for the OS.** Every window, cursor and event call reaches the
   operating system from one pinned task, on every platform
   ([What must run on the main thread on each platform](https://github.com/dvoyni/cog/issues/645)).
-  Only file I/O is free of that.
+  Only file I/O and opening a URL are free of that, and the on-screen
+  keyboard's calls, whose binding reaches the thread its system needs itself.
 - **No ECS import, no metronome import.** platform subscribes only to its own
   `WindowClosedEvent`, to flush the values; the application wires its pump
   into whichever tracks it wants.
@@ -54,9 +55,13 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `ProcessEvents` | pinned task | The pump. |
 | `FS` | alias of `fs.FS`, resource | Read access to files: the overlay, which only reads. |
 | `WriteFS`, `ElevateFileAccess` | interface, function | Write access to files: the overlay that writes, which `ElevateFileAccess` gives from the write handle on `FS` alone. |
-| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
-| `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
+| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS`, on Android over `filesystemsandroid.InternalDataPath`, or `filesystems.NewLocalStorageWriteFS`. |
+| `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` and, on Android, `filesystemsandroid.NewAssetFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
+| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
+| `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu. |
+| `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
 reports at `Spawn`: two bindings of an exclusive seam. Every seam is
@@ -98,10 +103,10 @@ From [Several windows, and which window an event belongs to](https://github.com/
   The pump applies only what changed, so repeated writes in one frame cost
   one OS call. Titles live in the resource.
 - **The window state**, per window: open or not yet, window size, framebuffer
-  size, scale, focus, effective cursor mode, the cursor position last applied
-  with a count of those applied, and the native handle gfx creates its
-  `Surface` from. `AppendWindows` answers every window it knows, and
-  `FirstOpenWindow` the first opened of those open, allocating nothing
+  size, scale, focus, safe area, effective cursor mode, the cursor position
+  last applied with a count of those applied, and the native handle gfx
+  creates its `Surface` from. `AppendWindows` answers every window it knows,
+  and `FirstOpenWindow` the first opened of those open, allocating nothing
   however many are open, for a plugin drawing into one window unless told
   another, as canvas's camera naming no target does.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
@@ -128,7 +133,8 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 - **One run:**
   1. apply the window request's changes through the `WindowsSocket`;
   2. let it pump the OS's pending events, and collect the window changes they
-     made, the focus changes among them;
+     made, the focus changes among them, and the application's suspends and
+     resumes;
   3. fold them into the `WindowManager` under its write lock;
   4. publish the events, in the order the changes arrived.
 
@@ -145,7 +151,8 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 
 ## Events
 
-Every event names its `Window`.
+Every event names its `Window`, but the application's suspend and resume,
+which are no window's.
 
 | Event | Carries |
 |---|---|
@@ -153,6 +160,8 @@ Every event names its `Window`.
 | `CloseRequestedEvent` | the user asked to close the window |
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
+| `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
+| `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 
 ## Coordinates
@@ -162,6 +171,33 @@ Every event names its `Window`.
 - **Framebuffer space** is window space times the window's scale; the window
   state holds both sizes and the scale. Picking against a render target
   converts at that one point.
+
+## Safe area
+
+From [Safe area](https://github.com/dvoyni/cog/issues/1197#issuecomment-7439738507),
+on the [Android map](https://github.com/dvoyni/cog/issues/1158): apps
+targeting SDK 35 draw under the display cutout and the system bars, and
+Android 15 gives no way out, so a game must be told what they cover.
+
+- **The safe area** is the part of a window the system leaves uncovered: the
+  window less its display cutout and its visible system bars, a `Rect` in
+  window space. Gesture zones don't count, since they take only an edge swipe
+  and cover nothing; nor does a hidden status bar.
+- **The window state holds it**, `SafeArea(window)`. Until the window
+  implementation reports one, it is the whole window, following its size, so
+  desktop, which reports none, needs nothing.
+- **The implementation reports it** with a `WindowChangeSafeArea` among its
+  window changes, whenever the system tells it, and the pump folds it in
+  order with the rest. Once reported, it is what was reported: the
+  implementation reports it again when a turn or a resize moves it.
+- **`SafeAreaEvent{Window, Area}`** is published when a report differs from
+  the safe area the window had. It is no field of `ResizeEvent`, since it
+  changes without the size changing, as when the bars show; a window whose
+  safe area was never reported publishes none, its whole window changing
+  with `ResizeEvent`.
+- **The on-screen keyboard is no part of it**, so the whole layout does not
+  jump when typing starts.
+- **headless** reports the safe area a test gives with `SetSafeArea`.
 
 ## Monitor
 
@@ -240,6 +276,42 @@ From [Cursor control: show, hide, lock and shape](https://github.com/dvoyni/cog/
   re-applies the cursor on focus return only when the effective mode is not
   the requested one. `SetCursorPosition(window, position)` moves the cursor;
   an error is logged and counts no position applied.
+
+## The on-screen keyboard
+
+From [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635)
+and [Safe area](https://github.com/dvoyni/cog/issues/1197#issuecomment-7439738507),
+built in [platform: the on-screen keyboard as platform's socket](https://github.com/dvoyni/cog/issues/1205).
+
+- **platform owns it,** so one seam serves the system's keyboard and a
+  storefront's. `OnScreenKeyboardSocket` is optional and exclusive:
+  `Show(window, field Rect) bool` opens it beside `field`, the rect being
+  edited in window space, so a keyboard that floats opens beside it, and
+  answers whether it opened, so a game offers its own when none did.
+  `Hide(window)` closes it. `CoveredArea(window) Rect` answers the part of
+  the window it covers, empty while it is closed and for a keyboard that does
+  not tell, as Steam's does not.
+- **A resource reaches it,** since only the declaring plugin reaches a
+  binding. `OnScreenKeyboard` holds the reads, `CoveredArea`; showing and
+  hiding are writes, which `ElevateOnScreenKeyboard` gives from
+  `kernel.Write[OnScreenKeyboard]` alone, as `ElevateFileAccess` gives the
+  files'. With nothing bound, `Show` answers false and `CoveredArea` empty,
+  so a headless server or a test needs nothing.
+- **Its calls reach the binding on the spot,** from the job holding the
+  resource, not through the pump: `Show` answers at once. Which thread the
+  system's keyboard needs is the binding's to reach.
+- **The covered area is not the safe area,** so the whole layout does not
+  jump when typing starts: what moves clear of the keyboard is the field
+  being edited.
+- **Who calls it:** a game editing text calls it itself, as it writes
+  input's `EditedTextFields`; ui is to show and hide it as a text field
+  starts and ends being edited.
+- **Who binds it:** the gogpu plugin, whose keyboard is Android's, through
+  the fork, and opens none on Windows, macOS and Linux
+  ([the gogpu plugin: Android's keyboard fills platform's](https://github.com/dvoyni/cog/issues/1211)).
+  storefrontsteam's `NewOnScreenKeyboard`, Steam's floating keyboard, is
+  what a game on Steam overrides it with
+  ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
 ## Filesystems
 
@@ -381,6 +453,67 @@ is.
     ([render: hot reload of shaders and loaded assets](https://github.com/dvoyni/cog/issues/821)).
   - Nothing in it is persisted. The overlay and the `FS` API stay as they
     are.
+- **Android's are `filesystemsandroid`, a package beside the plugins**
+  ([platform: an Android game reads the APK's assets as a mount and writes under the app's data path](https://github.com/dvoyni/cog/issues/1173)).
+  `NewAssetFS()` reads the APK's assets, a read mount, and
+  `InternalDataPath()` answers the app's private files directory, which the
+  game gives `NewDiskWriteFS`, so Android needs no writable filesystem of its
+  own.
+  - **It reaches the activity through the gogpu fork itself,**
+    `gogpu.CurrentAndroidActivity`, not through the gogpu plugin. platform
+    imports no fork, and the activity is the fork's bootstrap's, no window's,
+    so none of platform's seams carries it. An adapter that brings
+    dependencies of its own, cgo and the fork, is a package beside the
+    plugins. A game on Android runs through the fork's bootstrap whatever it
+    binds, so the import costs it nothing.
+  - **The assets outlive the activity.** The activity can be destroyed and
+    created again while `main.main` runs, and the asset manager it hands out
+    is its own. So the first `NewAssetFS` keeps the activity's Java
+    `AssetManager` for the process, through a JNI global reference never
+    deleted: the assets, a file held open included, read on through every
+    recreation, and need no activity after.
+  - **The APK's zip directory says what is there.** The first `NewAssetFS`
+    reads it once, from the path `getPackageResourcePath()` gives, and keeps
+    every asset's name and size. Names, sizes, folders and listings come from
+    it, and only a file's bytes are read through `AAssetManager`. Android's own
+    listings would not do: `AAssetDir` lists files alone, never folders, and
+    Java's `AssetManager.list` adds the framework's assets, such as `images`,
+    `webkit` and `geoid_map` at the root on the moto g06, which the asset
+    manager also opens. So a name the APK lacks is missing, even one the asset
+    manager would open, and a listing, a stat or a walk opens no asset. An app
+    installed as split APKs would read its base APK's assets alone; Android
+    games here are one APK.
+  - **Off Android, or on Android without cgo,** the constructors answer
+    `ErrNotAndroid`. Every cgo file is built for Android alone, so desktop
+    builds don't change.
+
+## URLs
+
+From [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635),
+built in [platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203)
+and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/cog/issues/1204).
+
+- **A socket, offered through a resource.** `URLSocket`, exclusive and
+  optional, is `Open(url) error`. A socket's binding reaches only the plugin
+  that declares it, so platform offers it to every plugin as the `URLOpener`
+  resource, whose `Open` hands the URL on.
+- **Nothing bound is an error,** `ErrNoURLOpener`, so a game can tell the
+  player a link did not open, and a kernel with none, a test's or a headless
+  server's, still composes.
+- **Under the read lock, at once.** Opening a URL changes nothing platform
+  keeps and needs no window, so it does not wait for the pump: several jobs
+  holding the read lock may open URLs together, and a binding takes calls
+  from any goroutine.
+- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, through
+  [`libs/desktop`](../../../libs/desktop), which asks the system to open
+  the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
+  `open` or `xdg-open`. The library was storefrontsteam's own helper,
+  moved out so both share it. Its error says only that the command did not
+  start. On Android, the gogpu plugin starts an `Intent.ACTION_VIEW` of the
+  URL through JNI, answering an error when no app takes it. platform keeps
+  holding no OS code. storefrontsteam's `NewURLOpener`, Steam's overlay
+  falling back to the library, is what a game on Steam overrides it with
+  ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
 ## The headless windows adapter
 
@@ -392,7 +525,10 @@ the test's own plugin binds, an adapter, not a plugin. A window opens from the
 next pump at its requested size, at scale 1, with the zero native handle, from
 which gfx's gogpu backend makes a headless surface, on the monitor the options
 name, a zero size being 1920×1080 and a zero scale 1; closing it reports it
-gone. **`SetMonitorMetrics(window, metrics)`**, the test's call, moves an open
+gone. **`SetSafeArea(window, area)`**, the test's call, reports an open
+window's safe area from the next pump, so platform publishes `SafeAreaEvent`
+when it differs from the one the window had.
+**`SetMonitorMetrics(window, metrics)`**, the test's call, moves an open
 window to another monitor, which platform publishes from the next pump.
 **`Resize(window, size, framebufferSize, scale)`**, the test's call, reports
 the window resized from the next pump, so platform publishes `ResizeEvent`; a
@@ -404,6 +540,14 @@ the focus as it opens, from the one that had it, hidden or not, and
 it away, reported from the next pump; when the one that has it closes, none has.
 platform calls the adapter on the main thread and a test from any goroutine, so
 it holds a mutex. It has no cursor.
+
+**`NewOnScreenKeyboard()`**, beside it, answers an `OnScreenKeyboardSocket` the
+test's plugin binds. Its `Show` always opens and answers true, and
+**`ShownField(window)`**, the test's call, answers the field it was last shown
+beside there and whether it is still shown. **`SetCoveredArea(window, area)`**,
+the test's call, sets what `CoveredArea` answers while it is shown in that
+window; hidden, it covers nothing. platform calls it from any job and a test
+from any goroutine, so it holds a mutex too.
 
 ## The gogpu fork
 
@@ -428,7 +572,7 @@ gogpu's implementation of `WindowsSocket` is built on the
 
 ## Testing
 
-Two seams, both through the interfaces an implementation installs:
+Three seams, each through the interfaces an implementation installs:
 
 - **Windows.** A kernel spawned with platform and a fake that binds
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
@@ -443,6 +587,11 @@ Two seams, both through the interfaces an implementation installs:
   bound by a test plugin in a kernel of platform: the disk one against
   temporary directories, the `localStorage` one under Node
   (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`).
+- **URLs.** A kernel of platform and a game's plugin over the headless
+  windows opens a URL through `URLOpener`: a binding of the test's records
+  it and its error is answered, and with none bound the answer is
+  `ErrNoURLOpener`. `libs/desktop` is tested on the command it chooses for
+  each system, with nothing run.
 
 ## Out of scope
 
