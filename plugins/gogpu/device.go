@@ -651,21 +651,14 @@ func (d *device) ConfigureSurface(window platform.Window, configuration gfx.Surf
 // frame ends with nothing presented, since gogpu begins the surface's frame
 // only when its view is asked for, and the error is answered. A window
 // hidden, minimized, closed by gogpu or whose compositor holds its frame is
-// AcquireStatusTimeout, as are gogpu's timeout; its outdated and lost surface
-// are AcquireStatusOutdated and AcquireStatusLost, and a device lost is
-// gfx's ErrDeviceLost.
+// AcquireStatusTimeout; an error BeginFrame answers is mapped as
+// mapAcquireError maps it.
 func (d *device) AcquireFramebuffer(window platform.Window, texture gfx.Texture, view gfx.TextureView, captured bool) (gfx.AcquireStatus, error) {
 	context, ok, err := d.loop.BeginFrame(d.windows[window])
-	switch {
-	case errors.Is(err, wgpu.ErrSurfaceOutdated):
-		return gfx.AcquireStatusOutdated, nil
-	case errors.Is(err, wgpu.ErrSurfaceLost):
-		return gfx.AcquireStatusLost, nil
-	case errors.Is(err, wgpu.ErrTimeout):
-		return gfx.AcquireStatusTimeout, nil
-	case err != nil:
-		return 0, markDeviceLoss(err)
-	case !ok:
+	if err != nil {
+		return mapAcquireError(err)
+	}
+	if !ok {
 		return gfx.AcquireStatusTimeout, nil
 	}
 	var offscreen *offscreenTexture
@@ -832,21 +825,45 @@ func blendComponent(component gfx.BlendComponent) gputypes.BlendComponent {
 // unbuilt answers the error of a backend method not built yet, naming it.
 func unbuilt(method string) error { return fmt.Errorf("gogpu: %s is not built yet", method) }
 
+// mapAcquireError answers the HostLoop's BeginFrame's err as gfx's acquire
+// status: a device lost is gfx's ErrDeviceLost, as markDeviceLoss answers
+// it, before any status, since a loss gogpu escalated from a surface's also
+// wraps the surface's error; wgpu's outdated and lost surface are
+// AcquireStatusOutdated and AcquireStatusLost, and its timeout
+// AcquireStatusTimeout; any other err is answered as it is.
+func mapAcquireError(err error) (gfx.AcquireStatus, error) {
+	switch {
+	case errors.Is(err, wgpu.ErrDeviceLost):
+		return 0, markDeviceLoss(err)
+	case errors.Is(err, wgpu.ErrSurfaceOutdated):
+		return gfx.AcquireStatusOutdated, nil
+	case errors.Is(err, wgpu.ErrSurfaceLost):
+		return gfx.AcquireStatusLost, nil
+	case errors.Is(err, wgpu.ErrTimeout):
+		return gfx.AcquireStatusTimeout, nil
+	}
+	return 0, err
+}
+
 // mapPresentError answers the HostLoop's EndFrame's err as gfx's present
-// status: none is PresentStatusPresented, wgpu's outdated surface, which
-// EndFrame has reconfigured for the frame dropped, PresentStatusOutdated, and
-// its lost surface PresentStatusLost, so gfx configures each again from its
-// own configuration; any other err is answered as markDeviceLoss answers it.
+// status: none is PresentStatusPresented; a device lost is gfx's
+// ErrDeviceLost, before any status, as mapAcquireError answers it; wgpu's
+// outdated surface, which EndFrame has reconfigured for the frame dropped,
+// is PresentStatusOutdated, and its lost surface PresentStatusLost, so gfx
+// configures each again from its own configuration; any other err is
+// answered as it is.
 func mapPresentError(err error) (gfx.PresentStatus, error) {
 	switch {
 	case err == nil:
 		return gfx.PresentStatusPresented, nil
+	case errors.Is(err, wgpu.ErrDeviceLost):
+		return 0, markDeviceLoss(err)
 	case errors.Is(err, wgpu.ErrSurfaceOutdated):
 		return gfx.PresentStatusOutdated, nil
 	case errors.Is(err, wgpu.ErrSurfaceLost):
 		return gfx.PresentStatusLost, nil
 	}
-	return 0, markDeviceLoss(err)
+	return 0, err
 }
 
 // markDeviceLoss answers err as gfx's ErrDeviceLost, wrapping it, when it is
