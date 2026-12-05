@@ -1,11 +1,8 @@
 package headless
 
-import "github.com/dvoyni/cog/plugins/storefront"
-
 // Backend is a storefront.BackendSocket over no storefront: every unlock,
 // stat and upload succeeds and goes nowhere, it has no language or player
-// name to answer and no on-screen keyboard or store page to open. It records
-// nothing.
+// name to answer and no store page to open. It records nothing.
 type Backend struct{}
 
 // NewBackend answers a headless backend.
@@ -25,12 +22,6 @@ func (*Backend) Language() string { return "" }
 
 // PlayerName answers "", since no storefront has a name to give.
 func (*Backend) PlayerName() string { return "" }
-
-// ShowTextInput opens nothing and answers false.
-func (*Backend) ShowTextInput(field storefront.TextFieldBounds) bool { return false }
-
-// HideTextInput does nothing.
-func (*Backend) HideTextInput() {}
 
 // ShowStorePage opens nothing and answers false, so the game opens its own
 // link.

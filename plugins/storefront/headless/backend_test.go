@@ -41,20 +41,10 @@ func TestPlayerNameIsNone(t *testing.T) {
 	}
 }
 
-func TestShowTextInputOpensNothing(t *testing.T) {
-	if newBackend().ShowTextInput(storefront.TextFieldBounds{X: 10, Y: 20, Width: 300, Height: 40}) {
-		t.Fatal("ShowTextInput answered true, want false")
-	}
-}
-
 func TestShowStorePageOpensNothing(t *testing.T) {
 	if newBackend().ShowStorePage(480) {
 		t.Fatal("ShowStorePage answered true, want false")
 	}
-}
-
-func TestHideTextInputDoesNothing(t *testing.T) {
-	newBackend().HideTextInput()
 }
 
 func TestUpdateSucceeds(t *testing.T) {

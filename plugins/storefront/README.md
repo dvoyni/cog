@@ -2,12 +2,13 @@
 
 `github.com/dvoyni/cog/plugins/storefront` is the plugin through which a game
 tells the storefront it ships on what the player has earned, and asks it the
-player's language, name, on-screen keyboard and the game's store page,
-without knowing which storefront it is. It is an interface plugin, as
-[sfx](../sfx) is: a backend binds its socket, [storefrontsteam](../storefrontsteam) on Steam, or the
+player's language, name and the game's store page, without knowing which
+storefront it is. It is an interface plugin, as [sfx](../sfx) is: a backend
+binds its socket, [storefrontsteam](../storefrontsteam) on Steam, or the
 headless backend in `storefront/headless` for a game that ships on none and
 for tests. It imports [kernel](../../kernel) alone, and knows nothing of
-windows or input.
+windows or input. A storefront's on-screen keyboard is
+[platform's](../platform), which storefrontsteam's overrides.
 
 ## Features
 
@@ -27,8 +28,6 @@ windows or input.
   that failed before storefront's `Start`, the backend is left open.
 - **The language and the player's name,** as a BCP 47 tag and a name, both
   empty when the storefront has none, from any job scheduled from `Start` on.
-- **The on-screen keyboard,** opened beside a field and answering whether it
-  opened; what is typed on it arrives as ordinary input.
 - **The store page,** where the player wishlists or buys the game
   themselves, shown by its id on the storefront and answering whether it
   opened; a game with no storefront opens its own link.
@@ -47,17 +46,13 @@ windows or input.
 - **`Storefront`** is the resource of the reads, `Language` and `PlayerName`,
   under `kernel.Read[storefront.Storefront]`. Under its write lock,
   **`ElevateStorefront`** answers the **`WriteStorefront`** that is told
-  things: `UnlockAchievement`, `SetStat`, `ShowTextInput`, `HideTextInput`
-  and `ShowStorePage`. Every call reaches the backend on the spot.
-- **`TextFieldBounds`** is where the player is typing, in platform's
-  framebuffer space, from the top left corner of the window; a game using
-  [ui](../ui) multiplies by the window's scale.
+  things: `UnlockAchievement`, `SetStat` and `ShowStorePage`. Every call
+  reaches the backend on the spot.
 - **`BackendSocket`** is the seam, which only a backend sees.
 - **`headless.NewBackend()`**, in the `headless` subpackage, is the backend
   over no storefront: every unlock, stat and upload succeeds and goes
-  nowhere, it answers no language and no name, and opens no keyboard and no
-  store page. It has
-  no dependencies and no build tags, so a web build binds it.
+  nowhere, it answers no language and no name, and opens no store page. It
+  has no dependencies and no build tags, so a web build binds it.
 
 ## Config
 
@@ -74,8 +69,7 @@ another type than `*Config` panics.
   `Init`, for the game to schedule; and `Storefront`, read under
   `kernel.Read[storefront.Storefront]` for the language and the player's
   name, and written under `kernel.Write[storefront.Storefront]`, through
-  `ElevateStorefront`, to unlock, set a stat, show and hide the keyboard or
-  show the store page.
+  `ElevateStorefront`, to unlock, set a stat or show the store page.
 - **Resources it reads from other plugins:** none.
 - **Tasks it offers:** `Tasks.Pump`, holding the `Storefront`'s write lock,
   which storefront schedules nowhere.

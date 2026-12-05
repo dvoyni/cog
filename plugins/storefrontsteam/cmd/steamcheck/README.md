@@ -4,9 +4,11 @@
 [storefrontsteam](../..) against a real Steam, by hand, on Steam's test app 480,
 Spacewar. It opens a window through gogpu, prints the language and the player's
 name, and on a button each unlocks an achievement, sets a stat, shows and
-hides Steam's keyboard, and shows a store page. It checks what no test without
-Steam can: the overlay and its achievement popup, the keyboard, the store page,
-the relaunch, and real uploads.
+hides Steam's keyboard, shows a store page, and opens a web page. The keyboard
+and the web page go through platform, whose on-screen keyboard and URL opener
+it overrides with storefrontsteam's. It checks what no test without Steam can:
+the overlay and its achievement popup, the keyboard, the store page, the web
+page, the relaunch, and real uploads.
 
 It is a command of its own, so that storefrontsteam imports neither gogpu nor
 render. Its plugin is in [`plugin`](plugin).
@@ -18,6 +20,7 @@ render. Its plugin is in [`plugin`](plugin).
 | Right shoulder | K | shows Steam's keyboard |
 | Left shoulder | Escape | hides Steam's keyboard |
 | Right trigger | P | shows Portal 2's store page, app 620: Spacewar has none |
+| Left trigger | O | opens Steam's page on its overlay, `https://partner.steamgames.com/doc/features/overlay` |
 
 Steam's library is looked for beside the executable, and `steam_appid.txt` in
 the folder the command runs in, so the steps build it into a folder of its own
@@ -150,19 +153,25 @@ names: that is the window's text input, not more than the step says.
     `unlocking achievement ACH_WIN_ONE_GAME`.
 17. Close the window, and leave Big Picture mode.
 
-### The store page
+### The store page and a web page
 
 18. With Steam running, run `./steamcheck` and wait for the overlay's notice of
     step 5, preloading it as step 6 did if that run needed it. Press P, or the
     right trigger. It prints `store page shown`, and Steam's overlay opens over
-    the window on Portal 2's store page. Press Shift+Tab to close it.
+    the window on Portal 2's store page. Press Shift+Tab to close it. Press O,
+    or the left trigger. It prints `web page opened`, and Steam's overlay opens
+    over the window on Steam's page about its overlay. Press Shift+Tab to close
+    it.
 19. Close the window. In Steam's settings, under In Game, turn off the Steam
     overlay while in-game. Run `./steamcheck` and press P. It prints `store
     page shown`, and Steam's own window comes forward on Portal 2's store page,
-    since the game asked the system to open its `steam://` link. Close the
-    window, and turn the overlay back on.
+    since the game asked the system to open its `steam://` link. Press O. It
+    prints `web page opened`, and the system's browser opens on Steam's page
+    about its overlay. Close the window, and turn the overlay back on.
 20. Quit Steam, from its menu. Run `./steamcheck` and press P. It prints `store
-    page shown`, and Steam starts on Portal 2's store page. Close the window.
+    page shown`, and Steam starts on Portal 2's store page. Press O. It prints
+    `web page opened`, and the system's browser opens on the same page as in
+    step 19. Close the window.
 
 ### The relaunch
 

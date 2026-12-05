@@ -32,14 +32,6 @@ func (w writableStorefront) SetStat(name string, value int32) {
 	w.uploadPending = true
 }
 
-// ShowTextInput answers whether the backend opened its keyboard.
-func (w writableStorefront) ShowTextInput(field TextFieldBounds) bool {
-	return w.backend.Get().ShowTextInput(field)
-}
-
-// HideTextInput tells the backend to close its keyboard.
-func (w writableStorefront) HideTextInput() { w.backend.Get().HideTextInput() }
-
 // ShowStorePage answers whether the backend opened the store page.
 func (w writableStorefront) ShowStorePage(appID uint32) bool {
 	return w.backend.Get().ShowStorePage(appID)

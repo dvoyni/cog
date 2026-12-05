@@ -14,7 +14,7 @@
 - [Canvas](./plugins/canvas/CONTEXT.md): 2D on render, the sprites, shapes, text and meshes a frame records as entries, sorted and drawn through 2D materials
 - [Sfx](./plugins/sfx/CONTEXT.md): sound as a kernel sees it, clips played as voices on buses and heard from a listener, mixed by a backend plugin beneath it
 - [UI](./plugins/ui/CONTEXT.md): a game's interface, declared each update as trees of elements that are sized, placed, drawn and given input
-- [Storefront](./plugins/storefront/CONTEXT.md): the service a game ships on, its achievements, stats, player and on-screen keyboard, reached through a backend beneath it
+- [Storefront](./plugins/storefront/CONTEXT.md): the service a game ships on, its achievements, stats, player and store page, reached through a backend beneath it
 - [MCP](./plugins/mcp/CONTEXT.md): a running game as an agent sees it, the capabilities its plugins bind, served over the Model Context Protocol by a broker that knows none of them
 
 ## Relationships
@@ -38,4 +38,5 @@
 - **Metronome → UI**: an update beat is one round of reacting, declaring and layout, each step of it inside the beat's publication.
 - **Platform → UI**: the windows' sizes and scales are what ui lays out on.
 - **Storefront → Storefrontsteam**: storefrontsteam is a backend over Steam, which a game's plugin binds to storefront's backend seam; its words are storefront's, so it keeps no glossary of its own.
+- **Platform → Storefrontsteam**: storefrontsteam answers Steam's on-screen keyboard and a URL opener over Steam's overlay, which a game's plugin overrides platform's seams with; its words there are platform's.
 - **Platform → Filesystemsandroid**: filesystemsandroid holds Android's filesystems, the APK's assets and the app's data path, which a game's plugin binds to platform's filesystem seams; its words are platform's, so it keeps no glossary of its own.

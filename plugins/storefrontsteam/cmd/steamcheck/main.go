@@ -1,7 +1,8 @@
 // Command steamcheck checks storefrontsteam against a real Steam, by hand, on
 // Steam's test app 480: it opens a window through gogpu, prints the language
 // and the player's name, and on a button each unlocks an achievement, sets a
-// stat, and shows and hides Steam's keyboard. The steps in its README run it,
+// stat, shows and hides Steam's keyboard through platform, shows a store page,
+// and opens a web page through platform. The steps in its README run it,
 // built beside Steam's library:
 //
 //	go build -o DIRECTORY github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck

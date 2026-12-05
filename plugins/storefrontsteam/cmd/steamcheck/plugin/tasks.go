@@ -28,6 +28,7 @@ const (
 	showKeyboardButton = input.KeyGamepadRightShoulder
 	hideKeyboardButton = input.KeyGamepadLeftShoulder
 	storePageButton    = input.KeyGamepadRightTrigger
+	webPageButton      = input.KeyGamepadLeftTrigger
 )
 
 // clearOrder places the window's clear among the frame's command lists.
@@ -36,9 +37,13 @@ const clearOrder render.Order = 0
 // clearColor is what each frame clears the window to.
 var clearColor = render.Color{R: 0.1, G: 0.2, B: 0.3, A: 1}
 
-// textFieldBounds is where Steam's keyboard is told the player types, the top
-// of the window, so that it opens below.
-var textFieldBounds = storefront.TextFieldBounds{X: 0, Y: 0, Width: 640, Height: 40}
+// webPageURL is the page the web page button opens: Steam's own page on its
+// overlay.
+const webPageURL = "https://partner.steamgames.com/doc/features/overlay"
+
+// textField is where Steam's keyboard is told the player types, the top of
+// the window, so that it opens below.
+var textField = platform.Rect{X: 0, Y: 0, Width: 640, Height: 40}
 
 // buttonBindings is each button the check is driven by, with the keyboard key
 // that presses it and what it does.
@@ -48,6 +53,7 @@ var buttonBindings = [...]buttonBinding{
 	{button: showKeyboardButton, key: input.KeyK, action: "shows Steam's keyboard"},
 	{button: hideKeyboardButton, key: input.KeyEscape, action: "hides Steam's keyboard"},
 	{button: storePageButton, key: input.KeyP, action: "shows Portal 2's store page"},
+	{button: webPageButton, key: input.KeyO, action: "opens Steam's page on its overlay"},
 }
 
 // beginCheck notes window, which gogpu opened, maps each key of buttonBindings
@@ -67,14 +73,16 @@ func beginCheck(_ *kernel.Kernel, window platform.Window, checkHandle kernel.Wri
 }
 
 // act does what each button pressed in the last ProcessInput run asks, as
-// buttonBindings says, and prints it. While Steam's keyboard is shown, the
-// window is marked as editing a text field, so that the keys typed press no
-// button but Escape.
-func act(_ *kernel.Kernel, _ kernel.NoArg, stateHandle kernel.Read[*input.State], checkHandle kernel.Write[*checkState], storefrontHandle kernel.Write[storefront.Storefront], editedHandle kernel.Write[input.EditedTextFields]) kernel.NoResult {
+// buttonBindings says, and prints it: Steam's keyboard and the web page
+// through platform's on-screen keyboard and URL opener, which Steam's
+// override. While Steam's keyboard is shown, the window is marked as editing a
+// text field, so that the keys typed press no button but Escape.
+func act(_ *kernel.Kernel, _ kernel.NoArg, stateHandle kernel.Read[*input.State], checkHandle kernel.Write[*checkState], storefrontHandle kernel.Write[storefront.Storefront], editedHandle kernel.Write[input.EditedTextFields], keyboardHandle kernel.Write[platform.OnScreenKeyboard], urlOpenerHandle kernel.Read[platform.URLOpener]) kernel.NoResult {
 	state := stateHandle.Get()
 	check := checkHandle.Get()
 	steam := storefront.ElevateStorefront(storefrontHandle)
 	edited := input.ElevateEditedTextFields(editedHandle)
+	keyboard := platform.ElevateOnScreenKeyboard(keyboardHandle)
 	if state.GamepadJustPressed(input.Gamepad{}, unlockButton) {
 		fmt.Printf("unlocking achievement %s\n", achievementName)
 		steam.UnlockAchievement(achievementName)
@@ -85,7 +93,7 @@ func act(_ *kernel.Kernel, _ kernel.NoArg, stateHandle kernel.Read[*input.State]
 		steam.SetStat(statName, check.statValue)
 	}
 	if state.GamepadJustPressed(input.Gamepad{}, showKeyboardButton) {
-		if steam.ShowTextInput(textFieldBounds) {
+		if keyboard.Show(check.window, textField) {
 			edited.SetEdited(check.window, true)
 			fmt.Println("keyboard shown")
 		} else {
@@ -93,7 +101,7 @@ func act(_ *kernel.Kernel, _ kernel.NoArg, stateHandle kernel.Read[*input.State]
 		}
 	}
 	if state.GamepadJustPressed(input.Gamepad{}, hideKeyboardButton) {
-		steam.HideTextInput()
+		keyboard.Hide(check.window)
 		edited.SetEdited(check.window, false)
 		fmt.Println("keyboard hidden")
 	}
@@ -102,6 +110,13 @@ func act(_ *kernel.Kernel, _ kernel.NoArg, stateHandle kernel.Read[*input.State]
 			fmt.Println("store page shown")
 		} else {
 			fmt.Println("no store page shown")
+		}
+	}
+	if state.GamepadJustPressed(input.Gamepad{}, webPageButton) {
+		if err := urlOpenerHandle.Get().Open(webPageURL); err != nil {
+			fmt.Println("no web page opened:", err)
+		} else {
+			fmt.Println("web page opened")
 		}
 	}
 	return kernel.NoResult{}
