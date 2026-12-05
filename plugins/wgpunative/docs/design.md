@@ -9,7 +9,9 @@ our fork, `dvoyni/wgpu-native`. Its partner on the window side is
 [sdl3](../../sdl3/docs/design.md). Together they replace
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
-Status: designed, not built. The design is the map
+Status: being built: the binding loads wgpu-native and calls it
+([binding](https://github.com/dvoyni/cog/issues/1242)); no backend is bound
+yet. The design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
 
@@ -94,8 +96,16 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - It binds `gfx.BackendSocket` through a private type of its own.
 - **The binding is in `internal/wgpu`:**
   - Types, enums, structs and the function list are generated from the
-    release's `webgpu.yml`, by a `go:generate` tool in the plugin's `internal`.
-  - `wgpu.h` is written by hand.
+    release's `webgpu.yml`, by a `go:generate` tool in the plugin's `internal`,
+    `internal/generate`, which reads it with `go.yaml.in/yaml/v3`. The
+    release's `webgpu.yml`, `webgpu.h` and `wgpu.h` are kept byte for byte in
+    `internal/wgpu/headers`.
+  - `wgpu.h` is written by hand: the instance's and the surface
+    configuration's extras, the native features and statuses, submitting for
+    an index, polling, the timestamp period, the multi-draw calls, the passes'
+    timestamps, clearing a texture, the log and the version.
+  - Struct layouts and constants are tested against a table of what the
+    headers compile to, which clang checks for every target.
   - Functions wgpu-native leaves unimplemented abort when called, so they are
     left out: `SetLabel`, `WaitAny`, `GetLostFuture`, and the async pipeline
     calls.
@@ -115,8 +125,14 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   Descriptors are written into one block, allocated once and pinned once, and
   addresses into it are passed. Strings are copied in. wgpu-native keeps no
   descriptor pointer after the call.
-- **The code passes `go vet`:** C pointers are held as `unsafe.Pointer` from
-  the start, not turned back from `uintptr`.
+- **A `Caller` makes the calls:** every function is a method of it, and it
+  holds the reused argument slice and the pinned block, so one goroutine uses
+  a `Caller` at a time, and `Free` unpins its block before it is dropped.
+  Every pointer a call passes or a descriptor holds is into its block or into
+  C memory.
+- **The code passes `go vet`:** C pointers Go reads through are held as
+  `unsafe.Pointer` from the start, not turned back from `uintptr`. Object
+  handles, which Go passes and never follows, are integers.
 - **Structs passed by value:** `WGPUStringView` and the 40-byte
   `…CallbackInfo`s are lowered to integer arguments per target. That is a
   pointer to a copy for structs over 16 bytes on Windows x64, Windows arm64 and
@@ -145,6 +161,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
      cache folder.
 
   The `nolibraries` tag leaves the embedded copy out.
+- **The plugin's `Init` loads it,** once for the process, and fails the spawn
+  with an error naming the file. A later `Load` that finds another file is an
+  error naming both: a process holds one wgpu-native.
 - **`wgpuGetVersion()`** is checked for an exact match. It packs the release
   tag's first four numbers into a `uint32` (v29.0.1.1 is `0x1D000101`), so the
   fork's tags keep upstream's four numbers.

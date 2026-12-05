@@ -15,6 +15,7 @@ require (
 	github.com/gogpu/gputypes v0.9.2
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.9.0
+	go.yaml.in/yaml/v3 v3.0.4
 	golang.org/x/image v0.23.0
 	golang.org/x/sys v0.47.0
 )
