@@ -79,6 +79,15 @@ made for that frame, then onto the window, so the window shows what was
 captured. A capture is a one-off request: one a frame works, but makes and
 frees a window-sized texture each time.
 
+## Opening a URL
+
+A game opens a URL through platform's `URLOpener`, as
+[platform's guide](../../platform/docs/README.md#opening-a-url) shows. On
+Windows, macOS and Linux the plugin opens it with the system's own command,
+`rundll32`, `open` or `xdg-open`, in what the system has registered for its
+scheme, the default browser for `https://`. Its error says only that the
+command did not start.
+
 ## Building for Android
 
 A game for Android is the shared library a NativeActivity loads, arm64 for
@@ -89,7 +98,8 @@ has on the desktop: [the fork's README](https://github.com/dvoyni/gogpu#android)
 
 - Wayland supports one window; a second fails to open.
 - Android has one window, always fullscreen, and no cursor: a second window
-  fails to open, and the window's title, size and cursor change nothing.
+  fails to open, and the window's title, size and cursor change nothing. It
+  opens no URL: platform's `URLOpener` answers `ErrNoURLOpener` there.
 - Committed text from the IME, the emoji picker and dictation arrives on
   Windows only.
 - Metal never reports a device loss, so gfx never recovers there.

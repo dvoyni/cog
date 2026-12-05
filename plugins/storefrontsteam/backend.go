@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 
+	"github.com/dvoyni/cog/libs/desktop"
 	"github.com/dvoyni/cog/plugins/storefront"
 	"github.com/dvoyni/cog/plugins/storefront/headless"
 )
@@ -64,7 +65,7 @@ func NewBackend(config Config) (storefront.BackendSocket, error) {
 	if config.AppID == 0 {
 		panic("storefrontsteam: NewBackend with a zero Config.AppID")
 	}
-	return openBackend(config, loadAPI, openURL)
+	return openBackend(config, loadAPI, desktop.OpenURL)
 }
 
 // openBackend is NewBackend over the api loadSteamAPI answers, its backend

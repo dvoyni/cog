@@ -1,9 +1,9 @@
 # platform: design
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
-kernel: **windows** and **filesystems**. It declares them as
+kernel: **windows**, **filesystems** and **opening URLs**. It declares them as
 interfaces, and implementing plugins fill them: the gogpu plugin implements
-windows, and the application's own plugin binds the filesystems,
+windows and opens URLs, and the application's own plugin binds the filesystems,
 through the adapters of `plugins/platform/filesystems`. platform itself holds no
 platform code. It owns the logic that is the same
 for every implementation: the window request and window state, folding window
@@ -12,7 +12,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, the cursor, the filesystem adapters, the memory mount,
-the headless windows adapter and the on-screen keyboard's socket are built. The decisions come from the
+the headless windows adapter, the on-screen keyboard's socket and opening URLs on desktop are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -37,8 +37,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 - **Main thread for the OS.** Every window, cursor and event call reaches the
   operating system from one pinned task, on every platform
   ([What must run on the main thread on each platform](https://github.com/dvoyni/cog/issues/645)).
-  Only file I/O is free of that, and the on-screen keyboard's calls, whose
-  binding reaches the thread its system needs itself.
+  Only file I/O and opening a URL are free of that, and the on-screen
+  keyboard's calls, whose binding reaches the thread its system needs itself.
 - **No ECS import, no metronome import.** platform subscribes only to its own
   `WindowClosedEvent`, to flush the values; the application wires its pump
   into whichever tracks it wants.
@@ -60,6 +60,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu on Windows, macOS and Linux. |
+| `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
 reports at `Spawn`: two bindings of an exclusive seam. Every seam is
@@ -483,6 +485,29 @@ is.
     `ErrNotAndroid`. Every cgo file is built for Android alone, so desktop
     builds don't change.
 
+## URLs
+
+From [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635),
+built in [platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203).
+
+- **A socket, offered through a resource.** `URLSocket`, exclusive and
+  optional, is `Open(url) error`. A socket's binding reaches only the plugin
+  that declares it, so platform offers it to every plugin as the `URLOpener`
+  resource, whose `Open` hands the URL on.
+- **Nothing bound is an error,** `ErrNoURLOpener`, so a game can tell the
+  player a link did not open, and a kernel with none, a test's or a headless
+  server's, still composes.
+- **Under the read lock, at once.** Opening a URL changes nothing platform
+  keeps and needs no window, so it does not wait for the pump: several jobs
+  holding the read lock may open URLs together, and a binding takes calls
+  from any goroutine.
+- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, through
+  [`libs/desktop`](../../../libs/desktop), which asks the system to open
+  the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
+  `open` or `xdg-open`. The library was storefrontsteam's own helper,
+  moved out so both share it. Its error says only that the command did not
+  start. platform keeps holding no OS code.
+
 ## The headless windows adapter
 
 From [The headless recording adapter](https://github.com/dvoyni/cog/issues/670),
@@ -540,7 +565,7 @@ gogpu's implementation of `WindowsSocket` is built on the
 
 ## Testing
 
-Two seams, both through the interfaces an implementation installs:
+Three seams, each through the interfaces an implementation installs:
 
 - **Windows.** A kernel spawned with platform and a fake that binds
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
@@ -555,6 +580,11 @@ Two seams, both through the interfaces an implementation installs:
   bound by a test plugin in a kernel of platform: the disk one against
   temporary directories, the `localStorage` one under Node
   (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`).
+- **URLs.** A kernel of platform and a game's plugin over the headless
+  windows opens a URL through `URLOpener`: a binding of the test's records
+  it and its error is answered, and with none bound the answer is
+  `ErrNoURLOpener`. `libs/desktop` is tested on the command it chooses for
+  each system, with nothing run.
 
 ## Out of scope
 

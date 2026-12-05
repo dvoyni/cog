@@ -92,3 +92,9 @@ type WriteOnScreenKeyboard interface {
 	// Hide closes the keyboard over window, if it is open.
 	Hide(window Window)
 }
+
+// URLOpener is the resource that opens URLs, read under
+// kernel.Read[platform.URLOpener] by any job, several at once: its Open hands
+// a URL to the URLSocket bound, such as the system's browser on desktop, and
+// answers ErrNoURLOpener when none is.
+type URLOpener = urlOpener

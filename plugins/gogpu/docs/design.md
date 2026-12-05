@@ -41,11 +41,12 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   `platform.WindowsSocket` and `input.KeyboardMouseSocket`, because the
   windows it opens are the ones whose surfaces gfx draws to and whose keyboard
   and mouse input reads. It binds all three always, so a kernel that lists it
-  lists gfx, platform and input.
+  lists gfx, platform and input. On Windows, macOS and Linux it binds
+  `platform.URLSocket` too.
 - **gfx is not reworked for it.** gfx stays a mirror of wgpu with its own
   frame chain. The plugin adapts gogpu to gfx's seam, not the other way
   round ([where the seam between gfx and gogpu sits](https://github.com/dvoyni/cog/issues/712)).
-- **Imports:** kernel, gfx, platform, input, and our gogpu, wgpu and naga
+- **Imports:** kernel, gfx, platform, input, `libs/desktop`, and our gogpu, wgpu and naga
   forks at the commits cog's `go.mod` requires. Its own files import the
   fork's `gogpu` package as `host`, for what hosts the windows and the
   device.
@@ -72,6 +73,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
 | `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
 | `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens no keyboard, on every system for now: `Show` answers false, and it covers nothing. Android's waits for the fork's call that shows it. |
+| `urlOpener` | `platform.URLSocket` | Opens a URL with the system's own command, through `libs/desktop`; bound on Windows, macOS and Linux. It shares nothing with the plugin, so it holds no reference to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 
@@ -300,6 +302,22 @@ what `HostLoop` or the OS requires:
   the modifiers only to the window with the keyboard, so that over another they
   are the last that one was told. No system reports pages
   ([gogpu plugin: scroll and text](https://github.com/dvoyni/cog/issues/760)).
+
+## URLs
+
+([platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203),
+from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635))
+
+- **On Windows, macOS and Linux** the URL opener asks the system to open a
+  URL with what it has registered for the scheme, through
+  [`libs/desktop`](../../../libs/desktop): `rundll32
+  url.dll,FileProtocolHandler` on Windows, `open` on macOS and `xdg-open` on
+  Linux. The command is started and reaped on a goroutine of its own, so
+  `Open` answers only an error starting it, and it runs on any thread, as
+  platform's `URLOpener` calls it from any job. gogpu has no call of its
+  own for it, so the plugin needs no fork change.
+- **On Android** the plugin binds no URL opener yet: platform's `URLOpener`
+  answers `ErrNoURLOpener`.
 
 ## Surfaces and frames
 

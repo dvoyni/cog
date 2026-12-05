@@ -1,6 +1,6 @@
 // Package platform is what the operating system provides to a kernel,
 // declared as sockets implementing plugins bind: the window implementation,
-// the writable filesystem and the read mounts.
+// the writable filesystem, the read mounts and the URL opener.
 // platform holds no platform code; it owns what is the same for every
 // implementation.
 //
@@ -61,6 +61,10 @@
 // FS, named by Config.ValuesFile: Get takes the FS, Set, Delete and Flush
 // the WriteFS. The file is read once and kept; changes are written by Flush,
 // and by platform itself when a window closes.
+//
+// A job opens a URL under kernel.Read[platform.URLOpener], whose Open hands
+// it at once to the URLSocket bound, gogpu's on Windows, macOS and Linux, and
+// answers ErrNoURLOpener when none is.
 //
 // See docs/design.md.
 package platform

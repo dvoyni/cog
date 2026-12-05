@@ -11,10 +11,10 @@ import (
 const PluginName kernel.PluginName = "platform"
 
 // Plugin is platform: it declares the sockets the window implementation, the
-// writable filesystem, the read mounts and the on-screen keyboard are bound
-// to, installs the FS resource over the files, Values, the WindowManager, the
-// OnScreenKeyboard resource and Tasks, registers ProcessEvents, and flushes
-// the values when a window closes.
+// writable filesystem, the read mounts, the on-screen keyboard and the URL
+// opener are bound to, installs the FS resource over the files, Values, the
+// WindowManager, the OnScreenKeyboard resource, the URLOpener and Tasks,
+// registers ProcessEvents, and flushes the values when a window closes.
 type Plugin struct {
 	// fileSystem is the FS resource, kept for Start to check its read
 	// mounts.
@@ -41,9 +41,10 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init declares the optional exclusive sockets of the window implementation,
-// the writable filesystem and the on-screen keyboard, and the optional socket
-// of the read mounts, installs the FS resource, *Values, *WindowManager, the
-// OnScreenKeyboard resource and Tasks, and subscribes to WindowClosedEvent to flush the
+// the writable filesystem, the on-screen keyboard and the URL opener, and the
+// optional socket of the read mounts, installs the FS resource, *Values,
+// *WindowManager, the OnScreenKeyboard resource, URLOpener and Tasks, and
+// subscribes to WindowClosedEvent to flush the
 // values, its Sub kept in the Handlers resource. ProcessEvents is registered
 // pinned to the main thread and scheduled nowhere. A config of another type
 // than *Config is a composition error, and panics; the kernel reports a
@@ -66,6 +67,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 	})
 	configurator.InitResource(&WindowManager{})
+	configurator.InitResource(urlOpener{socket: configurator.DeclareExclusiveSocket[URLSocket](true)})
 	configurator.InitResource(&eventProcessor{
 		windows: configurator.DeclareExclusiveSocket[WindowsSocket](true),
 	})

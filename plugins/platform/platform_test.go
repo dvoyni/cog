@@ -155,6 +155,10 @@ type useKeyboardEvent struct{}
 // on-screen keyboard's read lock.
 type readKeyboardEvent struct{}
 
+// openURLEvent asks it to run the harness's openURL under the URLOpener's
+// read lock.
+type openURLEvent struct{}
+
 // harness is a kernel of the fake, platform and a test plugin, which
 // schedules ProcessEvents and request edits on demand and records every
 // window event platform publishes.
@@ -171,6 +175,7 @@ type harness struct {
 	// readKeyboardEvent run.
 	useKeyboard  func(keyboard platform.WriteOnScreenKeyboard)
 	readKeyboard func(keyboard platform.OnScreenKeyboard)
+	openURL      func(opener platform.URLOpener)
 	mutex        sync.Mutex
 	published    []any
 	errors       []error
@@ -220,6 +225,13 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readKeyboardEvent) (readKeyboardEvent, kernel.JobHandle) {
 		return event, ex.Schedule(readKeyboard, kernel.NoArg{}, in).Handle()
+	})
+	openURL := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener kernel.Read[platform.URLOpener]) kernel.NoResult {
+		h.openURL(opener.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event openURLEvent) (openURLEvent, kernel.JobHandle) {
+		return event, ex.Schedule(openURL, kernel.NoArg{}, in).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
@@ -330,6 +342,14 @@ func (h *harness) coveredArea(window platform.Window) platform.Rect {
 	_, out := h.kernel.Publish(readKeyboardEvent{})
 	h.wait(out)
 	return area
+}
+
+// openingURL runs openURL under the URLOpener's read lock, and waits for it.
+func (h *harness) openingURL(openURL func(opener platform.URLOpener)) {
+	h.t.Helper()
+	h.openURL = openURL
+	_, out := h.kernel.Publish(openURLEvent{})
+	h.wait(out)
 }
 
 // open adds entry to the request and answers its Window.

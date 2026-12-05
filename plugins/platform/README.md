@@ -1,7 +1,7 @@
 # platform
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides
-to a Cog kernel: windows and filesystems. It depends on nothing but the
+to a Cog kernel: windows, filesystems and opening URLs. It depends on nothing but the
 standard library and [kernel](../../kernel). It holds no platform code: it
 declares interfaces that implementing plugins fill, and owns the logic that is
 the same for every implementation. Its [`filesystems`](filesystems) package
@@ -88,6 +88,12 @@ and an on-screen keyboard whose covered area the test sets.
   are written by `Flush`, and by platform when a window closes, through a
   temporary file renamed over it, so a write cut off midway leaves the old
   file.
+- **`URLSocket`** is the seam that opens URLs, taking at most one binding:
+  gogpu's on Windows, macOS and Linux, which opens a URL with the system's
+  own command, through [`libs/desktop`](../../libs/desktop). **`URLOpener`**
+  is the resource every plugin opens URLs through, from any job under its
+  read lock: its `Open(url)` hands the URL to the binding and answers its
+  error, or **`ErrNoURLOpener`** when nothing is bound.
 
 ## Kernel surface
 
@@ -101,6 +107,7 @@ and an on-screen keyboard whose covered area the test sets.
   - `OnScreenKeyboard`: the on-screen keyboard, its covered area read under
     its read lock, and shown and hidden through `ElevateOnScreenKeyboard`
     under its write lock.
+  - `URLOpener`: opens URLs through the `URLSocket` bound.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
@@ -111,7 +118,8 @@ and an on-screen keyboard whose covered area the test sets.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the
   window implementation; `OnScreenKeyboardSocket`, optional and exclusive,
   for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
-  `ReadMountSocket`, optional, for the read mounts.
+  `ReadMountSocket`, optional, for the read mounts; `URLSocket`, optional
+  and exclusive, for opening URLs.
 - **Sockets it binds:** none.
 
 A plugin that reads `Tasks` or `Handlers` in its `Init` is listed after
@@ -164,6 +172,18 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 }
 
 func (p *game) Destroy() error { return p.writable.Close() }
+```
+
+A job opens a URL under `kernel.Read[platform.URLOpener]`, and tells the
+player when nothing could open it:
+
+```go
+open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener kernel.Read[platform.URLOpener]) kernel.NoResult {
+	if err := opener.Get().Open("https://example.com/news"); err != nil {
+		// ...
+	}
+	return kernel.NoResult{}
+})
 ```
 
 To open a window, a job calls `Open` under the manager's write lock and
