@@ -219,7 +219,9 @@ func loadScene(k *kernel.Kernel, _ kernel.NoArg, device kernel.Read[gfx.Device],
 		Fragment: gfx.FragmentState{
 			Module:     module,
 			EntryPoint: "fragmentMain",
-			// The format of the default surface request, which every backend has.
+			// The format of the default surface request on the desktop. On
+			// Android, whose surfaces offer RGBA8Unorm, a pipeline targets
+			// Device.SurfaceConfiguration(window)'s format once it is configured.
 			Targets: []gfx.ColorTargetState{{Format: gfx.TextureFormatBGRA8Unorm, WriteMask: gfx.ColorWriteFlagAll}},
 		},
 	})
@@ -998,8 +1000,10 @@ Every window platform opens gets a **surface**, named by its
 `LogErr` and leaves the window without a surface: it is never drawn.
 
 **One surface request** for the whole application, `SurfaceRequest{Format,
-PresentMode}`, from `Config.Surface`. Zero is `TextureFormatBGRA8Unorm`,
-which every backend accepts, and `PresentModeFifo`, which every backend has.
+PresentMode}`, from `Config.Surface`. Zero is `TextureFormatBGRA8Unorm`
+where the surface offers it, else the first format it offers, as Android's
+`TextureFormatRGBA8Unorm`, and `PresentModeFifo`, which every backend has.
+`Device.SurfaceConfiguration(window)` answers what each window got.
 Change it at runtime under the write lock:
 
 ```go
@@ -1011,12 +1015,14 @@ func useMailbox(k *kernel.Kernel, _ kernel.NoArg, device kernel.Write[gfx.Device
 
 Every surface is configured again, between frames, from the next frame on.
 
-- **A part the surface cannot honour falls back**, to `BGRA8Unorm` or to
-  Fifo, with a `LogErr` at each configure. gogpu's surfaces offer
-  `BGRA8Unorm` and Fifo alone, so on gogpu sRGB encoding is always your last
-  pass's, and every frame waits for the display. Ask only for what the
-  backend offers: under the default `StdLogger`, `LogErr` panics.
-- **sRGB** is the last pass's to encode with `BGRA8Unorm`.
+- **A part the surface cannot honour falls back**, to zero's format or to
+  Fifo, with a `LogErr` at each configure. gogpu's surfaces offer the one
+  format gogpu chose for the window, `BGRA8Unorm` on the desktop and
+  `RGBA8Unorm` on Android, and Fifo alone, so on gogpu sRGB encoding is
+  always your last pass's, and every frame waits for the display. Ask only
+  for what the backend offers: under the default `StdLogger`, `LogErr`
+  panics.
+- **sRGB** is the last pass's to encode with `BGRA8Unorm` or `RGBA8Unorm`.
   `BGRA8UnormSrgb` is honoured where the backend's surfaces offer it.
 - **Every surface is opaque.** HDR is not offered: no backend presents it.
 
@@ -1460,7 +1466,7 @@ instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Statu
 instance.AnswerNext(recording.CallKindSubmit, recording.Answer{Error: gfx.ErrDeviceLost})
 // The next map fails: MapStatus is never recorded, only answered.
 instance.AnswerNext(recording.CallKindMapStatus, recording.Answer{Error: errors.New("refused")})
-// The next surface offers what gogpu's do.
+// The next surface offers what gogpu's do on the desktop.
 instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
 	Formats:      []gfx.TextureFormat{gfx.TextureFormatBGRA8Unorm},
 	PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},

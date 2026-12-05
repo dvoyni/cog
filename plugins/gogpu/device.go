@@ -21,20 +21,22 @@ type device struct {
 	device *wgpu.Device
 	// loop is the HostLoop the device's frames begin and end through.
 	loop *host.HostLoop
-	// windows is the plugin's map of the windows open to gogpu's, read on
-	// the main thread alone.
+	// windows is the plugin's map of the windows open to gogpu's, written on
+	// the main thread under platform's WindowManager write lock, and read
+	// there and by a surface's capabilities under its read lock.
 	windows map[platform.Window]*host.Window
 	// frames holds each window's frame acquired and not yet presented, on
 	// the main thread alone.
 	frames map[platform.Window]acquiredFrame
-	// surfaceSizes holds the size each window's surface is configured with,
-	// which a captured frame's offscreen texture takes, set by its configure
-	// under gfx's write lock and read by its acquires on the main thread. A
-	// closed window's size is left in it.
-	surfaceSizes map[platform.Window]wgpu.Extent3D
+	// surfaceConfigurations holds what each window's surface is configured
+	// with, whose size and format a captured frame's offscreen texture
+	// takes, set by its configure under gfx's write lock and read by its
+	// acquires on the main thread. A closed window's is left in it.
+	surfaceConfigurations map[platform.Window]gfx.SurfaceConfiguration
 	// offscreenGroupLayout, offscreenPipelineLayout and offscreenPipeline
 	// draw an offscreen texture onto a window, made at the first captured
-	// acquire and released at Release.
+	// acquire, in its surface's format, which gogpu gives every window, and
+	// released at Release.
 	offscreenGroupLayout    *wgpu.BindGroupLayout
 	offscreenPipelineLayout *wgpu.PipelineLayout
 	offscreenPipeline       *wgpu.RenderPipeline
@@ -71,11 +73,11 @@ type device struct {
 // plugin's map of the windows open.
 func newDevice(loop *host.HostLoop, app *host.App, windows map[platform.Window]*host.Window) *device {
 	return &device{
-		device:       wgpu.DeviceFromHandle(app.GPUContextProvider().Device()),
-		loop:         loop,
-		windows:      windows,
-		frames:       map[platform.Window]acquiredFrame{},
-		surfaceSizes: map[platform.Window]wgpu.Extent3D{},
+		device:                wgpu.DeviceFromHandle(app.GPUContextProvider().Device()),
+		loop:                  loop,
+		windows:               windows,
+		frames:                map[platform.Window]acquiredFrame{},
+		surfaceConfigurations: map[platform.Window]gfx.SurfaceConfiguration{},
 	}
 }
 
@@ -619,12 +621,22 @@ func (d *device) Submit(buffers ...gfx.CommandBuffer) (uint64, error) {
 	return submission, markDeviceLoss(err)
 }
 
-// SurfaceCapabilities answers what gogpu configures every surface with:
-// BGRA8Unorm, Fifo and Opaque. gogpu's vsync picks FifoRelaxed where Vulkan
-// offers it, as Fifo that tears when a frame is late.
-func (*device) SurfaceCapabilities(platform.Window) gfx.SurfaceCapabilities {
+// SurfaceCapabilities answers what gogpu configures window's surface with:
+// the format gogpu chose for it, the first of BGRA8Unorm and RGBA8Unorm its
+// surface offered, RGBA8Unorm on Android, with Fifo and Opaque. It answers
+// no format for a window gogpu has made no surface for yet, as Android's
+// before its native window comes, which gfx leaves unconfigured until it
+// offers one. gogpu's vsync picks FifoRelaxed where
+// Vulkan offers it, as Fifo that tears when a frame is late.
+func (d *device) SurfaceCapabilities(window platform.Window) gfx.SurfaceCapabilities {
+	var formats []gfx.TextureFormat
+	if opened, ok := d.windows[window]; ok {
+		if format := opened.SurfaceFormat(); format != gputypes.TextureFormatUndefined {
+			formats = []gfx.TextureFormat{gfx.TextureFormat(format)}
+		}
+	}
 	return gfx.SurfaceCapabilities{
-		Formats:      []gfx.TextureFormat{gfx.TextureFormatBGRA8Unorm},
+		Formats:      formats,
 		PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
 		AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeOpaque},
 	}
@@ -633,13 +645,13 @@ func (*device) SurfaceCapabilities(platform.Window) gfx.SurfaceCapabilities {
 // ConfigureSurface accepts what SurfaceCapabilities answers, and answers an
 // error for any other format or present mode: gogpu configures the surface
 // itself, at the window's size, when its frame begins. A captured frame's
-// offscreen texture takes configuration's size.
+// offscreen texture takes configuration's size and format.
 func (d *device) ConfigureSurface(window platform.Window, configuration gfx.SurfaceConfiguration) error {
 	capabilities := d.SurfaceCapabilities(window)
 	if !slices.Contains(capabilities.Formats, configuration.Format) || !slices.Contains(capabilities.PresentModes, configuration.PresentMode) {
-		return fmt.Errorf("gogpu: a surface is %v with %v, not %v with %v", capabilities.Formats[0], capabilities.PresentModes[0], configuration.Format, configuration.PresentMode)
+		return fmt.Errorf("gogpu: a surface is one of %v with %v, not %v with %v", capabilities.Formats, capabilities.PresentModes[0], configuration.Format, configuration.PresentMode)
 	}
-	d.surfaceSizes[window] = wgpu.Extent3D{Width: configuration.Width, Height: configuration.Height, DepthOrArrayLayers: 1}
+	d.surfaceConfigurations[window] = configuration
 	return nil
 }
 
@@ -670,7 +682,7 @@ func (d *device) AcquireFramebuffer(window platform.Window, texture gfx.Texture,
 	}
 	var offscreen *offscreenTexture
 	if captured {
-		if offscreen, err = d.newOffscreenTexture(d.surfaceSizes[window]); err != nil {
+		if offscreen, err = d.newOffscreenTexture(d.surfaceConfigurations[window]); err != nil {
 			return 0, markDeviceLoss(errors.Join(err, d.loop.EndFrame(context)))
 		}
 	}

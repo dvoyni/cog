@@ -1,6 +1,7 @@
 package gogpu
 
 import (
+	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gputypes"
 )
@@ -8,8 +9,9 @@ import (
 // offscreenTexture is a captured frame's offscreen texture, which it is drawn
 // into, since gfx copies the capture out of it and gogpu offers no surface
 // texture, and which its present draws onto the window, sampling it through
-// its view and bind group. It is made at the frame's acquire, at the size the
-// window's surface is configured with, and destroyed at its present.
+// its view and bind group. It is made at the frame's acquire, at the size and
+// in the format the window's surface is configured with, and destroyed at its
+// present.
 type offscreenTexture struct {
 	texture   *wgpu.Texture
 	view      *wgpu.TextureView
@@ -24,22 +26,24 @@ func (offscreen *offscreenTexture) destroy() {
 	offscreen.texture.Release()
 }
 
-// newOffscreenTexture answers an offscreen texture of size, with its view
-// and bind group, making first the pipeline drawing one onto a window when
-// it is not made yet. A failure answers wgpu's error, and makes nothing.
-func (d *device) newOffscreenTexture(size wgpu.Extent3D) (*offscreenTexture, error) {
+// newOffscreenTexture answers an offscreen texture of configuration's size
+// and format, with its view and bind group, making first the pipeline
+// drawing one onto a window, in that format, when it is not made yet. A
+// failure answers wgpu's error, and makes nothing.
+func (d *device) newOffscreenTexture(configuration gfx.SurfaceConfiguration) (*offscreenTexture, error) {
+	format := gputypes.TextureFormat(configuration.Format)
 	if d.offscreenPipeline == nil {
-		if err := d.createOffscreenPipeline(); err != nil {
+		if err := d.createOffscreenPipeline(format); err != nil {
 			return nil, err
 		}
 	}
 	texture, err := d.device.CreateTexture(&wgpu.TextureDescriptor{
 		Label:         offscreenLabel,
-		Size:          size,
+		Size:          wgpu.Extent3D{Width: configuration.Width, Height: configuration.Height, DepthOrArrayLayers: 1},
 		MipLevelCount: 1,
 		SampleCount:   1,
 		Dimension:     gputypes.TextureDimension2D,
-		Format:        gputypes.TextureFormatBGRA8Unorm,
+		Format:        format,
 		Usage:         gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageTextureBinding | gputypes.TextureUsageCopySrc,
 	})
 	if err != nil {
@@ -98,12 +102,12 @@ func (d *device) drawOffscreenTexture(offscreen *offscreenTexture, surfaceView *
 }
 
 // createOffscreenPipeline creates the pipeline drawing an offscreen texture
-// onto a window's surface, and the layout of the bind groups it samples one
+// onto a window's surface of format, and the layout of the bind groups it samples one
 // through. Its pipeline layout is kept for the pipeline, which binds through
 // it, and all three go at the device's Release; its shader module is released
 // once the pipeline is made. A failure releases what it created, and answers
 // wgpu's error.
-func (d *device) createOffscreenPipeline() error {
+func (d *device) createOffscreenPipeline(format gputypes.TextureFormat) error {
 	module, err := d.device.CreateShaderModule(&wgpu.ShaderModuleDescriptor{Label: offscreenLabel, WGSL: offscreenWGSL})
 	if err != nil {
 		return err
@@ -135,7 +139,7 @@ func (d *device) createOffscreenPipeline() error {
 		Primitive:   gputypes.PrimitiveState{Topology: gputypes.PrimitiveTopologyTriangleList},
 		Multisample: gputypes.MultisampleState{Count: 1, Mask: ^uint64(0)},
 		Fragment: &wgpu.FragmentState{Module: module, EntryPoint: "load", Targets: []gputypes.ColorTargetState{{
-			Format: gputypes.TextureFormatBGRA8Unorm, WriteMask: gputypes.ColorWriteMaskAll,
+			Format: format, WriteMask: gputypes.ColorWriteMaskAll,
 		}}},
 	})
 	if err != nil {

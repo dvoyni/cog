@@ -265,12 +265,18 @@ what `HostLoop` or the OS requires:
 
 - **`CreateSurface`** attaches to the surface gogpu made for the window;
   `ReleaseSurface` lets it go with the window.
-- **`SurfaceCapabilities`** are what gogpu configures every surface with:
-  BGRA8Unorm, Fifo and Opaque, which are gfx's defaults. gogpu exposes no
-  window's surface, so it cannot be given another format or present mode;
-  gfx falls back to these, with a `LogErr`, when asked for others. gogpu's
-  vsync picks FifoRelaxed where Vulkan offers it. **`ConfigureSurface`**
-  accepts them, and gogpu applies the window's size when its frame begins.
+- **`SurfaceCapabilities`** are what gogpu configures the window's surface
+  with: the format gogpu chose for it, `Window.SurfaceFormat`, the first of
+  BGRA8Unorm and RGBA8Unorm the app's first surface offered, so BGRA8Unorm
+  on the desktop and RGBA8Unorm on Android, which gfx takes by default; Fifo;
+  and Opaque. A window gogpu has made no surface for yet, as Android's before
+  its native window comes, offers no format, and is never drawable then.
+  gogpu exposes no window's surface, so it cannot be given another format or
+  present mode; gfx falls back to these, with a `LogErr`, when asked for
+  others. gogpu's vsync picks FifoRelaxed where Vulkan offers it.
+  **`ConfigureSurface`** accepts them, and gogpu applies the window's size
+  when its frame begins
+  ([gfx, canvas and the gogpu plugin: a window's framebuffer format is the one its surface offers](https://github.com/dvoyni/cog/issues/1148)).
 - **`AcquireFramebuffer`** is `HostLoop.BeginFrame`: it applies the window's
   latest size, observes Wayland's frame gate, and stores the surface's view
   at gfx's index. The gate opens once a pump has read the compositor's frame
@@ -294,11 +300,13 @@ what `HostLoop` or the OS requires:
   even when that draw fails. The barrier between gfx's copy and that sample
   is wgpu's, from the texture's last use. The texture, its view and its bind
   group are made at each captured acquire, after `BeginFrame`, at the size
-  the surface is configured with, which gfx copies at, and released at its
+  and in the format the surface is configured with, which gfx copies at and
+  reads back by, and released at its
   present: captures are one-off requests, never every frame, so keeping a
   window-sized texture between them would hold memory for nothing. The
-  pipeline drawing them is made at the first capture and released, with its
-  layouts, at the device's `Release`. A frame not captured costs nothing extra,
+  pipeline drawing them is made at the first capture, in that format, which
+  gogpu gives every window, and released, with its layouts, at the device's
+  `Release`. A frame not captured costs nothing extra,
   and every backend can capture, DX12 and the software adapter included
   ([gfx: a capture is taken from the frame acquired after the request](https://github.com/dvoyni/cog/issues/721),
   [gogpu plugin: a captured frame is drawn offscreen, then onto the window](https://github.com/dvoyni/cog/issues/722)).

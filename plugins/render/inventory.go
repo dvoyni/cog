@@ -475,6 +475,20 @@ func (i Inventory) TextureDescriptor(texture Texture) (TextureDescriptor, bool) 
 	}, true
 }
 
+// FramebufferFormat answers the format window's framebuffer is drawn in, as
+// its surface is configured: BGRA8Unorm unless SurfaceRequest asks for
+// another, or the surface lacks it, as Android's offers RGBA8Unorm. It
+// answers false for a window whose surface is not configured: hidden, of a
+// zero framebuffer, not yet configured, or not open. Surfaces are configured
+// before a frame's recording, so a task recording reads the format of the
+// framebuffer it draws into. It allocates nothing, so a plugin reads it
+// every frame, as a 2D camera drawing into a window decides whether its
+// output is encoded.
+func (i Inventory) FramebufferFormat(window platform.Window) (TextureFormat, bool) {
+	configuration, configured := i.device.Get().SurfaceConfiguration(window)
+	return TextureFormat(configuration.Format), configured
+}
+
 // WriteBuffer writes data into buffer at offset, T as MakeBuffer's: a
 // loaded, made or other buffer render holds. The write lands before every
 // command list of gfx's next submit, so it fills the buffer for the whole

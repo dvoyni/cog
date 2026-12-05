@@ -9,7 +9,7 @@ import (
 
 // drawnTarget is one target as a camera drew into it: its window or its
 // texture, the other zero; its size in pixels; its pixels to a point, 1
-// for a texture; and its format, a window's taken as BGRA8Unorm.
+// for a texture; and its format, a window's its framebuffer's.
 type drawnTarget struct {
 	window         platform.Window
 	texture        render.Texture
@@ -20,11 +20,11 @@ type drawnTarget struct {
 
 // makeDrawnTarget answers camera's target, the texture it names or else the
 // window Camera.FindWindow finds in manager, measured from render's
-// descriptor of the texture or from manager's sizes of the window, a
-// window's format taken as BGRA8Unorm, and whether it is measured: a window
-// not open or not sized is not, and neither is a target refused, a camera
-// naming both a window and a texture, or a texture render does not hold,
-// each reported once.
+// descriptor of the texture or from manager's sizes of the window and
+// render's format of its framebuffer, and whether it is measured: a window
+// not open, not sized or whose surface is not configured is not, and
+// neither is a target refused, a camera naming both a window and a texture,
+// or a texture render does not hold, each reported once.
 func makeDrawnTarget(inventory render.Inventory, manager *platform.WindowManager, reporter *reporter, camera *Camera) (drawnTarget, bool) {
 	switch {
 	case camera.Texture != (render.Texture{}) && camera.Window != (platform.Window{}):
@@ -46,8 +46,9 @@ func makeDrawnTarget(inventory render.Inventory, manager *platform.WindowManager
 	}
 	framebufferSize := manager.FramebufferSize(window)
 	scale := manager.Scale(window)
-	if framebufferSize.Width <= 0 || framebufferSize.Height <= 0 || !(scale > 0) {
+	format, configured := inventory.FramebufferFormat(window)
+	if framebufferSize.Width <= 0 || framebufferSize.Height <= 0 || !(scale > 0) || !configured {
 		return drawnTarget{}, false
 	}
-	return drawnTarget{window: window, width: framebufferSize.Width, height: framebufferSize.Height, pixelsPerPoint: scale, format: render.TextureFormatBGRA8Unorm}, true
+	return drawnTarget{window: window, width: framebufferSize.Width, height: framebufferSize.Height, pixelsPerPoint: scale, format: format}, true
 }
