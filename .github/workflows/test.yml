@@ -28,7 +28,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test ./... 2>&1 | tee go-test.log
+      # -count=1 runs every test each time: setup-go's cache keeps the test
+      # results too, and a result taken from it never shows a flake.
+      - run: go test -count=1 ./... 2>&1 | tee go-test.log
       # A failing package's whole output is kept, so a flake can be read
       # without running it again.
       - if: failure()
@@ -47,7 +49,7 @@ jobs:
         with:
           go-version-file: go.mod
       # The window and pixel tests skip without a display.
-      - run: xvfb-run -a go test -race -timeout 30m ./... 2>&1 | tee go-test.log
+      - run: xvfb-run -a go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
