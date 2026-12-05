@@ -227,6 +227,13 @@ what `HostLoop` or the OS requires:
     `SetCursorPosition` answers an error;
   - while Android holds no native window for it, in the background or with
     the screen locked, it is 0x0, as a minimized window is on Windows;
+  - `Pump` runs on the main thread between the tasks pinned there, so it may
+    come while a gfx frame drawn on the window is between its acquire and its
+    present, its encoders still to be submitted. When Android takes the
+    native window back then, the fork keeps the surface until the frame's
+    present ends it, and only then releases it and lets Android go on, so the
+    frame's submit still finds its surface
+    ([gfx and the gogpu plugin: going to the background never crashes on a frame drawn into the surface Android takes back](https://github.com/dvoyni/cog/issues/1172));
   - `MonitorMetrics` answers its last size other than 0x0, the screen it
     fills;
   - the application's trips to the background and back are reported from the
