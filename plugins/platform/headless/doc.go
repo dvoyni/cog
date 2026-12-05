@@ -1,5 +1,6 @@
-// Package headless holds a platform.WindowsSocket without an operating
-// system, for tests: NewWindows answers windows that open and close as
+// Package headless holds a platform.WindowsSocket and a
+// platform.OnScreenKeyboardSocket without an operating system, for tests.
+// NewWindows answers windows that open and close as
 // platform asks, with zero native handles, so platform publishes
 // WindowOpenedEvent and WindowClosedEvent and a backend that sees a zero
 // handle draws without a window. A window has the focus from its opening until
@@ -9,11 +10,19 @@
 // as SafeAreaEvent, moves it to another monitor with SetMonitorMetrics, which
 // platform publishes as MonitorMetricsEvent, and reads whether the request
 // hid it with IsHidden. Every window opens on the monitor WindowsOptions
-// names, a Full HD one at scale 1 unless it names one. It is an adapter, not
-// a plugin: the test's own plugin makes it and binds it in its Init.
+// names, a Full HD one at scale 1 unless it names one.
+//
+// NewOnScreenKeyboard answers a platform.OnScreenKeyboardSocket that opens in
+// any window it is shown in: a test reads the field it was last shown beside
+// with ShownField, and sets the area it covers while shown with
+// SetCoveredArea.
+//
+// Each is an adapter, not a plugin: the test's own plugin makes it and binds
+// it in its Init.
 //
 //	func (p *test) Init(c *kernel.Configurator, _ any) error {
 //		c.BindSocket[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{}))
+//		c.BindSocket[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard())
 //		return nil
 //	}
 //

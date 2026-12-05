@@ -60,3 +60,35 @@ type WriteFS interface {
 	// AppendFile appends data to name, creating it with perm.
 	AppendFile(name string, data []byte, perm fs.FileMode) error
 }
+
+// OnScreenKeyboard is the resource of the on-screen keyboard's reads, under
+// kernel.Read[platform.OnScreenKeyboard]. Every call reaches the keyboard
+// bound to OnScreenKeyboardSocket on the spot. A job that shows or hides the
+// keyboard takes the write lock and ElevateOnScreenKeyboard.
+type OnScreenKeyboard interface {
+	// CoveredArea answers the rect the keyboard covers in window, in window
+	// space: empty while it is closed there, where the keyboard does not
+	// tell, and with no keyboard bound.
+	CoveredArea(window Window) Rect
+}
+
+// ElevateOnScreenKeyboard answers the OnScreenKeyboard a job holds the write
+// lock on as a WriteOnScreenKeyboard. Only the write handle gives it, so a job
+// holding the read lock shows and hides nothing.
+func ElevateOnScreenKeyboard(handle kernel.Write[OnScreenKeyboard]) WriteOnScreenKeyboard {
+	return writableOnScreenKeyboard{boundOnScreenKeyboard: handle.Get().(*boundOnScreenKeyboard)}
+}
+
+// WriteOnScreenKeyboard is an OnScreenKeyboard that shows and hides the
+// keyboard; it is no resource. ElevateOnScreenKeyboard gives the
+// OnScreenKeyboard resource as one.
+type WriteOnScreenKeyboard interface {
+	OnScreenKeyboard
+	// Show opens the keyboard over window, beside field, the rect being
+	// edited in window space, and answers whether it opened: false with no
+	// keyboard bound, and where the bound one has none to show, as on a
+	// desktop, so a game offers its own instead.
+	Show(window Window, field Rect) bool
+	// Hide closes the keyboard over window, if it is open.
+	Hide(window Window)
+}

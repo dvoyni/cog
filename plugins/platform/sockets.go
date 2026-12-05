@@ -39,6 +39,26 @@ type WindowsSocket interface {
 	Pump(changes []WindowChange) []WindowChange
 }
 
+// OnScreenKeyboardSocket is the on-screen keyboard: the keyboard the system
+// or the storefront shows over the game, for a player with no physical one,
+// whose typing arrives as ordinary input. At most one plugin binds it, in its
+// Init, with configurator.BindSocket[platform.OnScreenKeyboardSocket]; with
+// none, the OnScreenKeyboard resource opens nothing and covers nothing.
+// platform calls it on the spot, from the job that holds the resource, on any
+// thread: a keyboard the system shows from one thread alone takes it there
+// itself.
+type OnScreenKeyboardSocket interface {
+	// Show opens the keyboard over window, beside field, the rect being
+	// edited in window space, and answers whether it opened.
+	Show(window Window, field Rect) bool
+	// Hide closes the keyboard over window, if it is open.
+	Hide(window Window)
+	// CoveredArea answers the rect the keyboard covers in window, in window
+	// space: empty while it is closed there, and where the keyboard does not
+	// tell.
+	CoveredArea(window Window) Rect
+}
+
 // WriteFSSocket is the writable filesystem, which at most one plugin binds in
 // its Init with configurator.BindSocket[platform.WriteFSSocket], made by
 // package filesystems: NewDiskWriteFS, on Android over

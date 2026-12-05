@@ -11,8 +11,8 @@ changes into state and events, the overlay of filesystems, and the values kept
 in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
-suspend and resume, the cursor, the filesystem adapters, the memory mount and
-the headless windows adapter are built. The decisions come from the
+suspend and resume, the cursor, the filesystem adapters, the memory mount,
+the headless windows adapter and the on-screen keyboard's socket are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -37,7 +37,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 - **Main thread for the OS.** Every window, cursor and event call reaches the
   operating system from one pinned task, on every platform
   ([What must run on the main thread on each platform](https://github.com/dvoyni/cog/issues/645)).
-  Only file I/O is free of that.
+  Only file I/O is free of that, and the on-screen keyboard's calls, whose
+  binding reaches the thread its system needs itself.
 - **No ECS import, no metronome import.** platform subscribes only to its own
   `WindowClosedEvent`, to flush the values; the application wires its pump
   into whichever tracks it wants.
@@ -57,6 +58,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS`, on Android over `filesystemsandroid.InternalDataPath`, or `filesystems.NewLocalStorageWriteFS`. |
 | `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` and, on Android, `filesystemsandroid.NewAssetFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
+| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
+| `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
 reports at `Spawn`: two bindings of an exclusive seam. Every seam is
@@ -272,6 +275,40 @@ From [Cursor control: show, hide, lock and shape](https://github.com/dvoyni/cog/
   the requested one. `SetCursorPosition(window, position)` moves the cursor;
   an error is logged and counts no position applied.
 
+## The on-screen keyboard
+
+From [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635)
+and [Safe area](https://github.com/dvoyni/cog/issues/1197#issuecomment-7439738507),
+built in [platform: the on-screen keyboard as platform's socket](https://github.com/dvoyni/cog/issues/1205).
+
+- **platform owns it,** so one seam serves the system's keyboard and a
+  storefront's. `OnScreenKeyboardSocket` is optional and exclusive:
+  `Show(window, field Rect) bool` opens it beside `field`, the rect being
+  edited in window space, so a keyboard that floats opens beside it, and
+  answers whether it opened, so a game offers its own when none did.
+  `Hide(window)` closes it. `CoveredArea(window) Rect` answers the part of
+  the window it covers, empty while it is closed and for a keyboard that does
+  not tell, as Steam's does not.
+- **A resource reaches it,** since only the declaring plugin reaches a
+  binding. `OnScreenKeyboard` holds the reads, `CoveredArea`; showing and
+  hiding are writes, which `ElevateOnScreenKeyboard` gives from
+  `kernel.Write[OnScreenKeyboard]` alone, as `ElevateFileAccess` gives the
+  files'. With nothing bound, `Show` answers false and `CoveredArea` empty,
+  so a headless server or a test needs nothing.
+- **Its calls reach the binding on the spot,** from the job holding the
+  resource, not through the pump: `Show` answers at once. Which thread the
+  system's keyboard needs is the binding's to reach.
+- **The covered area is not the safe area,** so the whole layout does not
+  jump when typing starts: what moves clear of the keyboard is the field
+  being edited.
+- **Who calls it:** a game editing text calls it itself, as it writes
+  input's `EditedTextFields`; ui is to show and hide it as a text field
+  starts and ends being edited.
+- **Who binds it:** the gogpu plugin, whose keyboard opens none for now.
+  Android's keyboard, through the fork, and Steam's, overriding it, come
+  with the rest of the
+  [Android map](https://github.com/dvoyni/cog/issues/1158).
+
 ## Filesystems
 
 From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/issues/639).
@@ -471,6 +508,14 @@ the focus as it opens, from the one that had it, hidden or not, and
 it away, reported from the next pump; when the one that has it closes, none has.
 platform calls the adapter on the main thread and a test from any goroutine, so
 it holds a mutex. It has no cursor.
+
+**`NewOnScreenKeyboard()`**, beside it, answers an `OnScreenKeyboardSocket` the
+test's plugin binds. Its `Show` always opens and answers true, and
+**`ShownField(window)`**, the test's call, answers the field it was last shown
+beside there and whether it is still shown. **`SetCoveredArea(window, area)`**,
+the test's call, sets what `CoveredArea` answers while it is shown in that
+window; hidden, it covers nothing. platform calls it from any job and a test
+from any goroutine, so it holds a mutex too.
 
 ## The gogpu fork
 

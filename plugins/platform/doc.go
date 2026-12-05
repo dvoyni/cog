@@ -40,6 +40,14 @@
 // input's, which reads the window state; its ProcessInput is scheduled after
 // ProcessEvents.
 //
+// The on-screen keyboard is bound to OnScreenKeyboardSocket, and every plugin
+// reaches it through the OnScreenKeyboard resource: under its write lock,
+// ElevateOnScreenKeyboard gives the WriteOnScreenKeyboard whose Show opens it
+// beside a field, answering whether it opened, and whose Hide closes it;
+// CoveredArea answers the rect it covers in a window. Its calls reach the
+// binding on the spot, not through ProcessEvents. With none bound, Show
+// answers false and nothing is covered.
+//
 // ProcessEvents is pinned to the main thread and scheduled nowhere by
 // platform. The application schedules it, from the Tasks resource, in the
 // track handlers it chooses, and returns it in the out dependency:

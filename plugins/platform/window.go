@@ -24,7 +24,8 @@ type Point struct {
 }
 
 // Rect is an area of a window in window space: its top left corner at X and
-// Y, from the window's top left, and its Width and Height.
+// Y, from the window's top left, and its Width and Height. The zero Rect is
+// empty.
 type Rect struct {
 	X, Y, Width, Height float32
 }

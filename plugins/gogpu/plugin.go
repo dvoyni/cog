@@ -19,7 +19,8 @@ const PluginName kernel.PluginName = "gogpu"
 // Plugin is the gogpu plugin. Its Init binds gfx.BackendSocket,
 // platform.WindowsSocket and input.KeyboardMouseSocket to an instance, a
 // window system and an input source of its own, each over the plugin, which
-// holds what they share: the instance starts the fork's HostLoop at gfx's
+// holds what they share, and platform.OnScreenKeyboardSocket to a keyboard
+// that opens none: the instance starts the fork's HostLoop at gfx's
 // adapter request and stops it at gfx's release of the instance, which Init
 // pins to the main thread.
 type Plugin struct {
@@ -79,9 +80,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init binds an instance to gfx.BackendSocket, a window system to
-// platform.WindowsSocket and its input source to input.KeyboardMouseSocket,
-// and pins to the main thread gfx's tasks the HostLoop or the OS requires
-// there: acquire and present, which begin and end frames through the HostLoop, the device's recovery and release, and on
+// platform.WindowsSocket, its input source to input.KeyboardMouseSocket and
+// a keyboard that opens none to platform.OnScreenKeyboardSocket, and pins
+// to the main thread gfx's tasks the HostLoop or the OS requires there: acquire and present, which begin and end frames through the HostLoop, the device's recovery and release, and on
 // Windows the surfaces' configure, and on Vulkan their release. It then opens
 // Config.MainWindow in platform's WindowManager, which the first
 // ProcessEvents run applies. A config of another type than *Config is a
@@ -91,6 +92,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p, backend: gogpuConfig.Backend})
 	configurator.BindSocket[platform.WindowsSocket](windowSystem{plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](inputSource{plugin: p})
+	configurator.BindSocket[platform.OnScreenKeyboardSocket](onScreenKeyboard{plugin: p})
 	tasks, _ := configurator.Resource[gfx.Tasks]()
 	configurator.PinToMainThread(tasks.AcquireFramebuffers)
 	configurator.PinToMainThread(tasks.PresentFramebuffers)
