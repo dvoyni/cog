@@ -35,6 +35,10 @@ type changeProcessor struct {
 	// keyboardPresses is what each key presses on the keyboard gamepad, what it
 	// was mapped to as it went down, and the zero one for nothing.
 	keyboardPresses [keyCount]keyboardGamepadTarget
+	// toldEdited holds the windows the KeyboardMouseSocket was last told a
+	// text field is edited in, each with the area it was told, the zero one for
+	// none; its capacity is kept between runs.
+	toldEdited editedTextFields
 }
 
 // followWindows brings state in step with platform's window state in manager,
@@ -102,6 +106,31 @@ func (processor *changeProcessor) followWindows(state *State, manager *platform.
 		}
 	}
 	processor.followKeyboardGamepad(state, keyboardGamepad, editedTextFields, cmp.Or(processor.focused, focusedBefore))
+}
+
+// tellEdited tells keyboardMouse what changed in editedTextFields since it last
+// told it: each window edited no more, one that closed among them, then each
+// window newly edited, with its area where one was set, and each area that
+// changed.
+func (processor *changeProcessor) tellEdited(keyboardMouse KeyboardMouseSocket, editedTextFields *editedTextFields) {
+	for index := range processor.toldEdited.windows {
+		if told := &processor.toldEdited.windows[index]; !editedTextFields.IsEdited(told.window) {
+			keyboardMouse.SetEdited(told.window, false)
+		}
+	}
+	for index := range editedTextFields.windows {
+		edited := &editedTextFields.windows[index]
+		toldArea := editedArea{}
+		if told := processor.toldEdited.find(edited.window); told != nil {
+			toldArea = told.area
+		} else {
+			keyboardMouse.SetEdited(edited.window, true)
+		}
+		if edited.area != toldArea {
+			keyboardMouse.SetEditedArea(edited.window, edited.area.rect, edited.area.cursor)
+		}
+	}
+	processor.toldEdited.windows = append(processor.toldEdited.windows[:0], editedTextFields.windows...)
 }
 
 // fold applies one change to state, and adds the events it makes to the

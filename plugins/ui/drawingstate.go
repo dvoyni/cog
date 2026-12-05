@@ -125,19 +125,21 @@ func (s *drawingState[ID]) inspect() []InspectedTree[ID] {
 	return inspected
 }
 
-// findCaretRect answers where the caret of the edited text field with id is seen in window, in the
-// window's points, as the trees were laid out: the empty Rect where no tree seen there shows it.
-func (s *drawingState[ID]) findCaretRect(window platform.Window, id ID) platform.Rect {
+// findEditedField answers where the edited text field with id, and its caret, are seen in window,
+// in the window's points, as the trees were laid out: empty Rects where no tree seen there shows it.
+func (s *drawingState[ID]) findEditedField(window platform.Window, id ID) (field, caret platform.Rect) {
 	for index := range s.trees {
 		tree := &s.trees[index]
 		view := &s.cameras[tree.cameraIndex].view
 		if view.window != window {
 			continue
 		}
-		if caret, ok := tree.elements.CaretRect(id); ok {
-			rect, _ := view.findWindowRect(caret).Get()
-			return platform.Rect(rect)
+		if caretRect, ok := tree.elements.CaretRect(id); ok {
+			fieldRect, _ := tree.elements.Rect(id)
+			fieldInWindow, _ := view.findWindowRect(fieldRect).Get()
+			caretInWindow, _ := view.findWindowRect(caretRect).Get()
+			return platform.Rect(fieldInWindow), platform.Rect(caretInWindow)
 		}
 	}
-	return platform.Rect{}
+	return platform.Rect{}, platform.Rect{}
 }

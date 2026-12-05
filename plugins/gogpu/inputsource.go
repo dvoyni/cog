@@ -39,6 +39,14 @@ func (s inputSource) Label(key input.Key) rune {
 	return s.plugin.app.KeyLabel(gpucontext.Key(gogpuKey))
 }
 
+// SetEdited does nothing: the windows keep the system's own text input, on
+// whether a text field is edited or not.
+func (inputSource) SetEdited(platform.Window, bool) {}
+
+// SetEditedArea does nothing: the system places its input method's
+// candidates where it does without one.
+func (inputSource) SetEditedArea(platform.Window, platform.Rect, int) {}
+
 // reportPointer reports event in window from the next AppendChanges, a
 // finger's or a stylus's as reportTouch does. A mouse's cancel, and a button
 // no Key names, report nothing.
