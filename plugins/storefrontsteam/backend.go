@@ -45,8 +45,8 @@ type Config struct {
 // by its absolute path, never by name, from the first place that holds it:
 // config.LibraryDir, if set; beside the executable, symlinks resolved, or in
 // Contents/Frameworks when the executable is in a .app; and the copy embedded
-// in the build, written once to os.UserCacheDir()/cog/steam_api-1.65/. A build
-// tagged nolibraries embeds no copy. Then:
+// in the build, written once to os.UserCacheDir()/cog/steam_api-1.65-<hash>/.
+// A build tagged nolibraries embeds no copy. Then:
 //
 //   - When Steam starts the game again, it answers ErrRelaunching and opens
 //     nothing.

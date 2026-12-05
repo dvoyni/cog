@@ -49,8 +49,13 @@ func (p places) find(l Library) (string, error) {
 }
 
 // cached is where l's file is written in p's cache.
-func (p places) cached(l Library) string {
-	return filepath.Join(p.cache, "cog", l.Name+"-"+l.Version, filepath.FromSlash(l.File))
+func (p places) cached(t *testing.T, l Library) string {
+	t.Helper()
+	hash, err := embeddedHash(l.Embedded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(p.cache, "cog", l.Name+"-"+l.Version+"-"+hash, filepath.FromSlash(l.File))
 }
 
 // writeFile writes content to path, making its folder.
@@ -118,7 +123,7 @@ func TestTheLibraryDirIsLookedInFirst(t *testing.T) {
 	if path := findAt(t, p, l); path != inLibraryDir {
 		t.Errorf("find answered %s, want the library dir's %s", path, inLibraryDir)
 	}
-	if _, err := os.Stat(p.cached(l)); err == nil {
+	if _, err := os.Stat(p.cached(t, l)); err == nil {
 		t.Error("the embedded copy was written although the library dir holds the library")
 	}
 }
@@ -167,7 +172,7 @@ func TestTheEmbeddedCopyIsLookedInLastAndWrittenToTheCache(t *testing.T) {
 	l := testLibrary(t)
 
 	path := findAt(t, p, l)
-	if want := p.cached(l); path != want {
+	if want := p.cached(t, l); path != want {
 		t.Errorf("find answered %s, want %s in the cache", path, want)
 	}
 	if content := readFile(t, path); content != "embedded" {
@@ -255,5 +260,35 @@ func TestARelativeLibraryDirIsAnsweredAsAnAbsolutePath(t *testing.T) {
 
 	if path := findAt(t, p, l); !filepath.IsAbs(path) {
 		t.Errorf("find answered %s, not an absolute path", path)
+	}
+}
+
+func TestTheCacheFolderIsNamedByTheVersionAndTheEmbeddedCopysHash(t *testing.T) {
+	p := newPlaces(t, false)
+	l := testLibrary(t)
+
+	folder := filepath.Base(filepath.Dir(findAt(t, p, l)))
+	hash, found := strings.CutPrefix(folder, "test-1.2.3-")
+	if !found || len(hash) != 12 || strings.Trim(hash, "0123456789abcdef") != "" {
+		t.Errorf("the cache folder is %s, want test-1.2.3- and 12 hex digits", folder)
+	}
+}
+
+func TestAnotherCopyOfTheSameVersionIsWrittenToAFolderOfItsOwn(t *testing.T) {
+	p := newPlaces(t, false)
+	arm64 := testLibrary(t)
+	amd64 := testLibrary(t)
+	amd64.Embedded = fstest.MapFS{"libtest.so.gz": gzipped(t, "another architecture")}
+
+	first := findAt(t, p, arm64)
+	second := findAt(t, p, amd64)
+	if first == second {
+		t.Fatalf("both copies were answered at %s", first)
+	}
+	if content := readFile(t, second); content != "another architecture" {
+		t.Errorf("the second copy's file holds %q, the first copy's", content)
+	}
+	if again := findAt(t, p, arm64); again != first {
+		t.Errorf("the first copy is answered at %s, before at %s", again, first)
 	}
 }

@@ -152,7 +152,9 @@ ships beside the game, and inside every build for development.
 2. beside the executable, symlinks resolved, or `Contents/Frameworks` when the
    executable is in a `.app`;
 3. the copy embedded in the build, written once to
-   `os.UserCacheDir()/cog/<library>-<version>/` and loaded from there.
+   `os.UserCacheDir()/cog/<library>-<version>-<hash>/` and loaded from there.
+   The hash, the first 12 hex digits of the SHA-256 of the embedded files,
+   keeps apart copies for two architectures and two builds of one version.
 
 So `go run`, tests and CI need nothing. The `nolibraries` build tag leaves the
 embedded copy out of a shipped executable. A missing library is then an error

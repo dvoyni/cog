@@ -132,7 +132,8 @@ place that holds it:
 2. beside the executable, symlinks resolved, or `Contents/Frameworks` when the
    executable is in a `.app`;
 3. the copy embedded in the build, written once to
-   `os.UserCacheDir()/cog/steam_api-1.65/` and loaded from there.
+   `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash naming the
+   embedded copy, and loaded from there.
 
 So `go run` and `go test` need nothing. The `nolibraries` build tag leaves the
 embedded copy out of a shipped executable; a library then found nowhere is a

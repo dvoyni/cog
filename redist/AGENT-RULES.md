@@ -3,9 +3,9 @@
 ## Code
 
 - The module imports the standard library alone, and builds at `CGO_ENABLED=0` and `1` for windows, linux and darwin, checked with `go vet` for each.
-- `Library.Find` looks in one order, the one sdl3's design gives: the library dir, beside the executable or in a `.app`'s `Contents/Frameworks`, then the embedded copy written once to `os.UserCacheDir()/cog/<Name>-<Version>/`. A library found nowhere is `ErrNotFound`, naming the file and every folder looked in, and nothing here logs, prints or panics.
+- `Library.Find` looks in one order, the one sdl3's design gives: the library dir, beside the executable or in a `.app`'s `Contents/Frameworks`, then the embedded copy written once to `os.UserCacheDir()/cog/<Name>-<Version>-<hash>/`, the hash the first 12 hex digits of the SHA-256 of the embedded files. A library found nowhere is `ErrNotFound`, naming the file and every folder looked in, and nothing here logs, prints or panics.
 - A library's package holds its files gzipped (`gzip -9 -n`), each under its file name and `.gz`, and embeds them in one build-tagged file per OS and architecture, tagged `!nolibraries`, by the file name's suffix: `embedded_windows_amd64.go`, or `embedded_darwin.go` for a universal macOS file. One file, tagged `nolibraries` and every system with no copy, declares the same `embed.FS` empty, so the loader finds no copy there. A build carries its own system's files alone.
-- A library's files change only with its version, which names its cache folder, so a cache written by an earlier copy is never taken for a later one.
+- The embedded copy's hash names its cache folder with the version, so a copy for another architecture, or another build under the same version (the fork's wgpu-native, a rebuilt Linux SDL3), is never answered from a folder an earlier copy wrote.
 
 ## Tests
 

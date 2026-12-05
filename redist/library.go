@@ -8,6 +8,8 @@ package redist
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,7 +22,8 @@ import (
 // the copy of its files embedded in the build.
 type Library struct {
 	// Name names the library without a system's prefix or suffix,
-	// "steam_api", and with Version its folder in the user's cache.
+	// "steam_api", and with Version and the embedded copy's hash its folder
+	// in the user's cache.
 	Name string
 	// Version is the library's version, "1.65".
 	Version string
@@ -53,8 +56,11 @@ func (e ErrNotFound) Error() string {
 //  2. beside the executable, symlinks resolved, or in Contents/Frameworks
 //     when the executable is in a .app's Contents/MacOS;
 //  3. the copy embedded in the build, written to
-//     os.UserCacheDir()/cog/<Name>-<Version>/ the first time and found there
-//     after, by this process and every later one.
+//     os.UserCacheDir()/cog/<Name>-<Version>-<hash>/ the first time and found
+//     there after, by this process and every later one. The hash is the
+//     first 12 hex digits of the SHA-256 of the embedded files, so a copy for
+//     another architecture, or another build of the same version, never takes
+//     the folder of one written before.
 //
 // When none holds it, it answers ErrNotFound, naming the file and every folder
 // looked in; that happens only in a build that embeds no copy, one tagged
@@ -97,7 +103,34 @@ func (l Library) find(libraryDir, executable string, userCacheDir func() (string
 	if err != nil {
 		return "", fmt.Errorf("redist: no folder to write the embedded copy of %s to: %w", l.File, err)
 	}
-	return l.writeEmbedded(filepath.Join(cache, "cog", l.Name+"-"+l.Version))
+	hash, err := embeddedHash(l.Embedded)
+	if err != nil {
+		return "", fmt.Errorf("redist: reading the embedded copy of %s: %w", l.File, err)
+	}
+	return l.writeEmbedded(filepath.Join(cache, "cog", l.Name+"-"+l.Version+"-"+hash))
+}
+
+// embeddedHash answers the first 12 hex digits of the SHA-256 of every
+// gzipped file of fsys, its path and content, in path order.
+func embeddedHash(fsys fs.FS) (string, error) {
+	hash := sha256.New()
+	err := fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(name, ".gz") {
+			return err
+		}
+		file, err := fsys.Open(name)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		fmt.Fprintf(hash, "%s\x00", name)
+		_, err = io.Copy(hash, file)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil))[:12], nil
 }
 
 // shippedDir answers the folder a shipped game carries its libraries in: the
