@@ -86,7 +86,11 @@ A game opens a URL through platform's `URLOpener`, as
 Windows, macOS and Linux the plugin opens it with the system's own command,
 `rundll32`, `open` or `xdg-open`, in what the system has registered for its
 scheme, the default browser for `https://`. Its error says only that the
-command did not start.
+command did not start. On Android it starts the browser or the app that takes
+the URL, as a link in any other app does, and the game keeps running behind
+it. Its error says that no app takes the URL, such as one of a scheme nothing
+on the phone knows, or that no activity lives, while Android has destroyed
+the game's activity and not yet created it again.
 
 ## Building for Android
 
@@ -111,8 +115,7 @@ On the desktop, stdout and stderr are as they were.
 
 - Wayland supports one window; a second fails to open.
 - Android has one window, always fullscreen, and no cursor: a second window
-  fails to open, and the window's title, size and cursor change nothing. It
-  opens no URL: platform's `URLOpener` answers `ErrNoURLOpener` there.
+  fails to open, and the window's title, size and cursor change nothing.
 - A panic on Android reaches logcat as its first line alone, under `Go` and
   `CogLog` alike.
 - Committed text from the IME, the emoji picker and dictation arrives on
