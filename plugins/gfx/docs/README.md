@@ -719,7 +719,7 @@ module, err := device.Get().CreateShaderModule(gfx.ShaderModuleDescriptor{Label:
 
 The backend handles the directives: gfx passes the call to
 `BackendSocket.PreprocessShader`. On gogpu they are those of
-[`plugins/gogpu/shader`](../../gogpu/shader):
+[`libs/shader`](../../../libs/shader):
 
 ```wgsl
 //#include ./common.wgsl
@@ -766,7 +766,7 @@ if errors.As(err, &refused) {
 Its `Error()` reads as one line: `shader: "shaders/lit.wgsl [SKINNED]":
 … (at shaders/lit.wgsl:12)`. Preprocessing is the instance's work, so it
 goes on through a device loss. A tool with no GPU, a shader linter or an
-asset baker, calls `gogpu/shader.Preprocess` directly.
+asset baker, calls `libs/shader`'s `Preprocess` directly.
 
 **`CreateShaderModule`** compiles the WGSL, and the backend reflects the
 module once for the pipelines made from it. Invalid WGSL answers the

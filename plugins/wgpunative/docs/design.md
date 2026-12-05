@@ -271,7 +271,9 @@ after a run on each system shows it is safe.
     only what gfx and naga check in Go, and `ErrDeviceLost`". gfx's design says
     so beside "Device loss".
 - **libs:** `libs/shader` and `libs/shaderreflection`, as above. The gogpu
-  plugin, render's tests and gfx's recording adapter import them from there.
+  plugin and render's tests import them from there. gfx's recording adapter
+  imports neither: it answers a file's text unprocessed and only the
+  reflections a test queued.
 - **The redist module** carries wgpu-native's release files, as in
   [sdl3's redist module](../../sdl3/docs/design.md#the-redist-module).
 

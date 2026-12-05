@@ -1,4 +1,9 @@
-package gogpu
+// Package shaderreflection is what gfx's backends reflect of a WGSL shader
+// module, over our naga fork: its entry points, the bindings each uses and the
+// layouts WebGPU's "auto" builds of them, a vertex entry point's inputs, and
+// every binding the module declares, by name. A backend reflects a module once,
+// at its creation, and keeps the answer for the pipelines made from it.
+package shaderreflection
 
 import (
 	"fmt"
@@ -10,51 +15,50 @@ import (
 	"github.com/dvoyni/naga/wgsl"
 )
 
-// moduleReflection is what naga reflects of a shader module once, at its
-// creation.
-type moduleReflection struct {
-	// entryPoints are each entry point, the bindings it uses and, a vertex
-	// entry point's, its inputs.
-	entryPoints []entryPointReflection
+// Module is what naga reflects of a shader module.
+type Module struct {
+	// EntryPoints are each entry point, the bindings it uses and, a vertex
+	// entry point's, its inputs, in the order the module declares them.
+	EntryPoints []EntryPoint
 	// bindings are every binding the module declares, in the order it
 	// declares them, as gfx's named reflection answers them.
 	bindings []gfx.ShaderBinding
 }
 
-// reflectModule parses and validates source with naga, every capability
-// allowed, as wgpu has already checked the device's, and answers its
-// reflection.
-func reflectModule(source string) (moduleReflection, error) {
+// Reflect parses and validates source with naga, every capability allowed, as
+// the backend has already checked the device's, and answers its reflection,
+// or naga's error.
+func Reflect(source string) (Module, error) {
 	module, _, err := wgsl.Parse(source, wgsl.ParseOptions{})
 	if err != nil {
-		return moduleReflection{}, err
+		return Module{}, err
 	}
 	info, err := valid.Validate(module, valid.Options{Capabilities: valid.CapAll})
 	if err != nil {
-		return moduleReflection{}, err
+		return Module{}, err
 	}
 	var layouter ir.Layouter
 	if err := layouter.Update(module); err != nil {
-		return moduleReflection{}, err
+		return Module{}, err
 	}
-	reflection := moduleReflection{entryPoints: make([]entryPointReflection, len(module.EntryPoints))}
+	reflection := Module{EntryPoints: make([]EntryPoint, len(module.EntryPoints))}
 	for index := range module.EntryPoints {
 		entryPoint := &module.EntryPoints[index]
 		sampled := make([]bool, len(module.GlobalVariables))
 		markSampled(module, &entryPoint.Function, nil, sampled)
-		reflected := entryPointReflection{name: entryPoint.Name, stage: entryPoint.Stage}
+		reflected := EntryPoint{ShaderEntryPoint: gfx.ShaderEntryPoint{Name: entryPoint.Name, Stage: stageVisibilities[entryPoint.Stage]}}
 		if entryPoint.Stage == ir.StageVertex {
-			reflected.vertexInputs = reflectVertexInputs(module, &entryPoint.Function)
+			reflected.VertexInputs = reflectVertexInputs(module, &entryPoint.Function)
 		}
 		for global, use := range info.EntryPoints[index].GlobalUses {
 			variable := &module.GlobalVariables[global]
 			if use != 0 && variable.Binding != nil {
 				entry := layoutEntry(module, &layouter, variable, sampled[global])
-				entry.Visibility = stageVisibilities[entryPoint.Stage]
-				reflected.bindings = append(reflected.bindings, reflectedBinding{group: variable.Binding.Group, entry: entry})
+				entry.Visibility = reflected.Stage
+				reflected.Bindings = append(reflected.Bindings, Binding{Group: variable.Binding.Group, Entry: entry})
 			}
 		}
-		reflection.entryPoints[index] = reflected
+		reflection.EntryPoints[index] = reflected
 	}
 	for global := range module.GlobalVariables {
 		if module.GlobalVariables[global].Binding != nil {
@@ -64,41 +68,62 @@ func reflectModule(source string) (moduleReflection, error) {
 	return reflection, nil
 }
 
-// entryPoint answers the reflection of the entry point of stage named name,
-// or of the module's one entry point of stage when name is empty.
-func (r moduleReflection) entryPoint(stage ir.ShaderStage, name string) (*entryPointReflection, error) {
-	var found *entryPointReflection
-	for index := range r.entryPoints {
-		entryPoint := &r.entryPoints[index]
-		if entryPoint.stage != stage || (name != "" && entryPoint.name != name) {
+// Bindings answers a copy of every binding the module declares, in the order
+// it declares them, as gfx's named reflection answers them: its slices are
+// the caller's, so its changes reach no later answer.
+func (m Module) Bindings() []gfx.ShaderBinding {
+	bindings := slices.Clone(m.bindings)
+	for index := range bindings {
+		bindings[index] = bindings[index].Clone()
+	}
+	return bindings
+}
+
+// ShaderEntryPoints answers the name and stage of each entry point, in the
+// order the module declares them.
+func (m Module) ShaderEntryPoints() []gfx.ShaderEntryPoint {
+	entryPoints := make([]gfx.ShaderEntryPoint, len(m.EntryPoints))
+	for index, entryPoint := range m.EntryPoints {
+		entryPoints[index] = entryPoint.ShaderEntryPoint
+	}
+	return entryPoints
+}
+
+// EntryPoint answers the entry point of stage named name, or the module's one
+// entry point of stage when name is empty; an error when there is none, or
+// when name is empty and there are several.
+func (m Module) EntryPoint(stage gfx.ShaderStageFlags, name string) (*EntryPoint, error) {
+	var found *EntryPoint
+	for index := range m.EntryPoints {
+		entryPoint := &m.EntryPoints[index]
+		if entryPoint.Stage != stage || (name != "" && entryPoint.Name != name) {
 			continue
 		}
 		if found != nil {
-			return nil, fmt.Errorf("gogpu: the module has more than one %v entry point, and none is named", stage)
+			return nil, fmt.Errorf("shaderreflection: the module has more than one %s entry point, and none is named", stageNames[stage])
 		}
 		found = entryPoint
 	}
 	if found == nil {
-		return nil, fmt.Errorf("gogpu: the module has no %v entry point %q", stage, name)
+		return nil, fmt.Errorf("shaderreflection: the module has no %s entry point %q", stageNames[stage], name)
 	}
 	return found, nil
 }
 
-// entryPointReflection is an entry point's name and stage, the bindings it
-// uses statically, its callees' included, and, a vertex entry point's, the
-// inputs it reads at a location.
-type entryPointReflection struct {
-	name         string
-	stage        ir.ShaderStage
-	bindings     []reflectedBinding
-	vertexInputs []gfx.VertexInput
+// EntryPoint is an entry point's name and stage, the bindings it uses
+// statically, its callees' included, and, a vertex entry point's, the inputs
+// it reads at a location.
+type EntryPoint struct {
+	gfx.ShaderEntryPoint
+	Bindings     []Binding
+	VertexInputs []gfx.VertexInput
 }
 
-// reflectedBinding is a binding's group, and its entry as WebGPU's "auto"
-// layout holds it.
-type reflectedBinding struct {
-	group uint32
-	entry gfx.BindGroupLayoutEntry
+// Binding is a binding's group, and its entry as WebGPU's "auto" layout holds
+// it.
+type Binding struct {
+	Group uint32
+	Entry gfx.BindGroupLayoutEntry
 }
 
 // stageVisibilities is the visibility of each stage gfx draws or computes
@@ -109,27 +134,35 @@ var stageVisibilities = map[ir.ShaderStage]gfx.ShaderStageFlags{
 	ir.StageCompute:  gfx.ShaderStageFlagCompute,
 }
 
-// reflectedGroupLayouts answers the bind group layouts WebGPU's "auto" builds
-// of entryPoints' bindings: one for each group from 0 to the last they use,
-// a group they skip empty. A binding two of them use is visible to both, at
-// the larger minimum size, and filterable when either samples it.
-func reflectedGroupLayouts(entryPoints ...*entryPointReflection) []gfx.BindGroupLayoutDescriptor {
+// stageNames is the name of each stage gfx draws or computes with, as WGSL
+// writes its attribute.
+var stageNames = map[gfx.ShaderStageFlags]string{
+	gfx.ShaderStageFlagVertex:   "vertex",
+	gfx.ShaderStageFlagFragment: "fragment",
+	gfx.ShaderStageFlagCompute:  "compute",
+}
+
+// GroupLayouts answers the bind group layouts WebGPU's "auto" builds of
+// entryPoints' bindings: one for each group from 0 to the last they use, a
+// group they skip empty. A binding two of them use is visible to both, at the
+// larger minimum size, and filterable when either samples it.
+func GroupLayouts(entryPoints ...*EntryPoint) []gfx.BindGroupLayoutDescriptor {
 	var groups []gfx.BindGroupLayoutDescriptor
 	for _, entryPoint := range entryPoints {
-		for _, binding := range entryPoint.bindings {
-			for uint32(len(groups)) <= binding.group {
+		for _, binding := range entryPoint.Bindings {
+			for uint32(len(groups)) <= binding.Group {
 				groups = append(groups, gfx.BindGroupLayoutDescriptor{})
 			}
-			group := &groups[binding.group]
-			index := slices.IndexFunc(group.Entries, func(entry gfx.BindGroupLayoutEntry) bool { return entry.Binding == binding.entry.Binding })
+			group := &groups[binding.Group]
+			index := slices.IndexFunc(group.Entries, func(entry gfx.BindGroupLayoutEntry) bool { return entry.Binding == binding.Entry.Binding })
 			if index < 0 {
-				group.Entries = append(group.Entries, binding.entry)
+				group.Entries = append(group.Entries, binding.Entry)
 				continue
 			}
 			merged := &group.Entries[index]
-			merged.Visibility |= binding.entry.Visibility
-			merged.Buffer.MinBindingSize = max(merged.Buffer.MinBindingSize, binding.entry.Buffer.MinBindingSize)
-			if binding.entry.Texture.SampleType == gfx.TextureSampleTypeFloat && merged.Texture.SampleType == gfx.TextureSampleTypeUnfilterableFloat {
+			merged.Visibility |= binding.Entry.Visibility
+			merged.Buffer.MinBindingSize = max(merged.Buffer.MinBindingSize, binding.Entry.Buffer.MinBindingSize)
+			if binding.Entry.Texture.SampleType == gfx.TextureSampleTypeFloat && merged.Texture.SampleType == gfx.TextureSampleTypeUnfilterableFloat {
 				merged.Texture.SampleType = gfx.TextureSampleTypeFloat
 			}
 		}

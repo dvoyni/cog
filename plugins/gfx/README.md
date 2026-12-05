@@ -91,7 +91,7 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   gfx recreates every object in place, and owners refill their contents.
 - **`PreprocessShader`** has the backend handle a WGSL file's directives,
   defined with `ShaderDefine`s; a shader it refuses answers an
-  `ErrShaderSource`. The gogpu plugin's preprocessor is `plugins/gogpu/shader`.
+  `ErrShaderSource`. The gogpu plugin's preprocessor is `libs/shader`.
 
 ## Kernel surface
 

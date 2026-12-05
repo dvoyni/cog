@@ -130,7 +130,7 @@ func (instance *Instance) ReleaseSurface(window platform.Window) {
 // PreprocessShader records the call and answers the text of path in files
 // as it is, no directive handled, or the error reading it: the recording
 // adapter preprocesses nothing, and a test that needs real preprocessing
-// calls gogpu/shader itself.
+// calls libs/shader itself.
 func (instance *Instance) PreprocessShader(files fs.FS, path string, defines []gfx.ShaderDefine) (string, error) {
 	var text []byte
 	arguments := PreprocessShaderArguments{Path: path, Defines: slices.Clone(defines)}
