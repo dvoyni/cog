@@ -87,9 +87,10 @@ type ReadMountSocket struct {
 
 // URLSocket opens URLs for the URLOpener resource, which at most one plugin
 // binds in its Init with configurator.BindSocket[platform.URLSocket]: the
-// gogpu plugin on Windows, macOS and Linux, through package desktop. With none
-// bound, URLOpener answers ErrNoURLOpener. platform calls it from any job
-// reading URLOpener, several at once, so it takes calls from any goroutine.
+// gogpu plugin, through package desktop on Windows, macOS and Linux and an
+// Intent.ACTION_VIEW on Android. With none bound, URLOpener answers
+// ErrNoURLOpener. platform calls it from any job reading URLOpener, several
+// at once, so it takes calls from any goroutine.
 type URLSocket interface {
 	// Open asks the system to open url with what takes it, such as the
 	// default browser for https://, and answers why it could not.

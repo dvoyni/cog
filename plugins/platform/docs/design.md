@@ -12,7 +12,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, the cursor, the filesystem adapters, the memory mount,
-the headless windows adapter, the on-screen keyboard's socket and opening URLs on desktop are built. The decisions come from the
+the headless windows adapter, the on-screen keyboard's socket and opening URLs are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -60,7 +60,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu on Windows, macOS and Linux. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -488,7 +488,8 @@ is.
 ## URLs
 
 From [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635),
-built in [platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203).
+built in [platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203)
+and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/cog/issues/1204).
 
 - **A socket, offered through a resource.** `URLSocket`, exclusive and
   optional, is `Open(url) error`. A socket's binding reaches only the plugin
@@ -506,7 +507,9 @@ built in [platform and the gogpu plugin: a game opens a URL on desktop](https://
   the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,
   moved out so both share it. Its error says only that the command did not
-  start. platform keeps holding no OS code.
+  start. On Android, the gogpu plugin starts an `Intent.ACTION_VIEW` of the
+  URL through JNI, answering an error when no app takes it. platform keeps
+  holding no OS code.
 
 ## The headless windows adapter
 

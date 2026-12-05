@@ -41,8 +41,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
   `platform.WindowsSocket` and `input.KeyboardMouseSocket`, because the
   windows it opens are the ones whose surfaces gfx draws to and whose keyboard
   and mouse input reads. It binds all three always, so a kernel that lists it
-  lists gfx, platform and input. On Windows, macOS and Linux it binds
-  `platform.URLSocket` too.
+  lists gfx, platform and input. It binds `platform.URLSocket` too.
 - **gfx is not reworked for it.** gfx stays a mirror of wgpu with its own
   frame chain. The plugin adapts gogpu to gfx's seam, not the other way
   round ([where the seam between gfx and gogpu sits](https://github.com/dvoyni/cog/issues/712)).
@@ -73,7 +72,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
 | `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
 | `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens no keyboard, on every system for now: `Show` answers false, and it covers nothing. Android's waits for the fork's call that shows it. |
-| `urlOpener` | `platform.URLSocket` | Opens a URL with the system's own command, through `libs/desktop`; bound on Windows, macOS and Linux. It shares nothing with the plugin, so it holds no reference to it. |
+| `urlOpener` | `platform.URLSocket` | Opens a URL: with the system's own command, through `libs/desktop`, on Windows, macOS and Linux (`urlopener.go`), and with an `Intent.ACTION_VIEW` through JNI on Android built with cgo (`urlopener_android.go`). It shares nothing with the plugin, so it holds no reference to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 
@@ -306,6 +305,7 @@ what `HostLoop` or the OS requires:
 ## URLs
 
 ([platform and the gogpu plugin: a game opens a URL on desktop](https://github.com/dvoyni/cog/issues/1203),
+[the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/cog/issues/1204),
 from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635))
 
 - **On Windows, macOS and Linux** the URL opener asks the system to open a
@@ -316,8 +316,28 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecommen
   `Open` answers only an error starting it, and it runs on any thread, as
   platform's `URLOpener` calls it from any job. gogpu has no call of its
   own for it, so the plugin needs no fork change.
-- **On Android** the plugin binds no URL opener yet: platform's `URLOpener`
-  answers `ErrNoURLOpener`.
+- **On Android** the URL opener starts an activity on
+  `new Intent(Intent.ACTION_VIEW, Uri.parse(url))` from the fork's current
+  activity, `gogpu.CurrentAndroidActivity`, through JNI, as a link in any
+  other app does: the browser or the app that takes the URL opens over the
+  game, which is suspended behind it and resumed on Back. The URL reaches
+  Java as UTF-16, so no text of it is lost to JNI's modified UTF-8.
+  - **Any thread.** `Open` attaches its thread to the Java VM for the call
+    when it is not attached, and detaches it after; the references it makes
+    live in a local frame it pops, so none is left behind.
+  - **Its errors:** `ActivityNotFoundException`, no app taking the URL, is an
+    error naming the URL, as is any other exception `startActivity` throws.
+    No activity living, before the first or between a destruction and the
+    next creation, is an error of its own, as is a thread the Java VM cannot
+    attach. Nothing is thrown into the game: the exception is cleared, and
+    the game keeps running.
+  - **cgo alone.** The file is built for Android with cgo alone
+    (`urlopener_android.go`, `//go:build cgo`), so desktop builds don't
+    change. Built for Android without cgo, which runs no activity, the
+    desktop opener is bound, and `libs/desktop` answers
+    `errors.ErrUnsupported`.
+  - The fork already hands hosts the activity and the Java VM, so this
+    needs no fork change.
 
 ## Surfaces and frames
 
@@ -661,7 +681,8 @@ Three seams, no new one:
 The suites pass under `-race`. Builds are checked with `CGO_ENABLED=0` and
 `1`, as in [the WSL run](https://github.com/dvoyni/cog/issues/724). A test
 builds the plugin for android/arm64 without cgo, so it needs no NDK; the
-cgo build and an example run on a phone are checked by hand
+cgo build and an example run on a phone, a URL opened in the browser and
+one no app takes answering an error among them, are checked by hand
 ([gogpu plugin: Android on Vulkan as a target](https://github.com/dvoyni/cog/issues/1149)).
 
 ## Out of scope

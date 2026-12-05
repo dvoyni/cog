@@ -89,8 +89,9 @@ and an on-screen keyboard whose covered area the test sets.
   temporary file renamed over it, so a write cut off midway leaves the old
   file.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
-  gogpu's on Windows, macOS and Linux, which opens a URL with the system's
-  own command, through [`libs/desktop`](../../libs/desktop). **`URLOpener`**
+  gogpu's, which opens a URL with the system's own command on Windows, macOS
+  and Linux, through [`libs/desktop`](../../libs/desktop), and with an
+  `Intent.ACTION_VIEW` on Android. **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
   error, or **`ErrNoURLOpener`** when nothing is bound.

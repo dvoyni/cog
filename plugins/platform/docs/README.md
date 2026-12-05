@@ -24,7 +24,7 @@ with [metronome](../../metronome/docs/README.md).
 window implementation ──┐  WindowsSocket       (gogpu)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
 read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
-URL opener ─────────────┘  URLSocket           (gogpu, on desktop)
+URL opener ─────────────┘  URLSocket           (gogpu)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
@@ -41,7 +41,7 @@ URL opener ─────────────┘  URLSocket           (gogp
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
-| `URLSocket` | The seam that opens URLs, which gogpu binds on Windows, macOS and Linux. Optional. |
+| `URLSocket` | The seam that opens URLs, which gogpu binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -648,9 +648,11 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
   default browser for `https://`, through
   [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
   `xdg-open`. Its error says only that the command could not start: a URL
-  the system then fails to open is not told.
+  the system then fails to open is not told. gogpu's on Android starts the
+  browser or the app that takes the URL, and answers an error when no app
+  takes it.
 - **Nothing bound is an error.** A kernel with no `URLSocket` bound, such as
-  a test's or one on Android for now, answers `ErrNoURLOpener`.
+  a test's or a headless server's, answers `ErrNoURLOpener`.
 - **Any job, at once.** It needs no window and no pump: `Open` reaches the
   binding on the spot, under the read lock, so several jobs may open URLs
   at the same time.
