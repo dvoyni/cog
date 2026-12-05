@@ -1312,7 +1312,12 @@ func TestALockedCursorReadsNormalWhileItsWindowLacksTheFocusAndLockedAfter(t *te
 	checkCursorMode(platform.CursorModeNormal, "while another window has the focus")
 	h.pump(func(manager *platform.WindowManager) { manager.SetHidden(locked, true) })
 	h.pump(func(manager *platform.WindowManager) { manager.SetHidden(locked, false) })
-	checkCursorMode(platform.CursorModeLocked, "once shown again, which gives it the focus")
+	// Showing a window gives it the focus where the system lets it: Windows
+	// refuses while another process's window holds the foreground.
+	if !h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.IsFocused(locked) }) {
+		t.Skip("the window shown again never took the focus back")
+	}
+	checkCursorMode(platform.CursorModeLocked, "once shown again with the focus")
 }
 
 func TestTheCursorsShapeAndHidingReachAWindowWithoutAnError(t *testing.T) {
