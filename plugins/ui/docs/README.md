@@ -15,6 +15,7 @@ for the words it uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 - [Declaring](#declaring)
 - [Layers](#layers)
 - [Cameras](#cameras)
+- [The safe area](#the-safe-area)
 - [Labels](#labels)
 - [Pictures](#pictures)
 - [Visuals](#visuals)
@@ -318,6 +319,30 @@ func declarePlayerHUD(tree ui.Tree[GameID], player int32, health float32) {
 
 A game that draws its own things over the interface, in units of its own, gives ui a
 camera of the game's and orders the two.
+
+## The safe area
+
+On a phone the window reaches under the cutout and the system bars. platform tells each
+window's safe area, the part they leave uncovered, and ui lays every root out inside it,
+mapped through the tree's camera into what that shows and kept inside its viewport, so each
+half of a split screen keeps clear of what covers it. A turn that moves the cutout moves the
+roots in the same update. On desktop the safe area is the whole window, and nothing changes.
+
+A root marked `CoverScreen()` is laid out against the whole screen instead, for a
+background or full-bleed art:
+
+```go
+func declareTitle(tree ui.Tree[GameID]) {
+	// The backdrop reaches under the notch and the bars.
+	tree.Add(0, tree.ColorPanel(ui.ColorParams{Color: m.Color{B: 0.2, A: 1}}).Fill().CoverScreen())
+	// The button stays clear of them, at the safe area's lower right.
+	tree.Add(0, tree.Button(playID, tree.Label(ui.TextParams{Text: "Play"})).Right(16).Bottom(16))
+}
+```
+
+A background that stops short of the edge was not marked. `StayOnScreen` keeps an element
+inside the room its root was laid out in, so a tooltip near the notch stays clear of it too.
+An inspection writes a tree's safe area beside its screen where it is less than the screen.
 
 ## Labels
 

@@ -43,9 +43,12 @@ It depends on nothing but the standard library and [libs/m](../m).
 - **Wrapping.** `Wrap` breaks a horizontal into lines at the width it gets, and
   a vertical of a set height into columns, each line stretching and aligning its
   own children.
+- **Safe area.** `SetSafeArea` gives a tree the part of its screen nothing
+  covers, and the roots are laid out inside it, but those that are
+  `CoverScreen`, as a background is, which take the whole screen.
 - **Floating elements.** `WithFloating` hangs a tooltip or a badge on an anchor
   without resizing it, and `StayOnScreen` slides an element back onto the
-  screen.
+  screen, inside the safe area unless its root covers the screen.
 - **Layers and clips.** `Layer` counts from the root's layer, later in the tree
   is on top, and an element is clipped only where it sticks out, unless
   `IgnoreClip` frees it. One wholly cut away, as a row scrolled out of sight,
@@ -126,7 +129,7 @@ Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
   `GapX`, `GapY`, the `Rel` form of each size, padding and gap, `Columns`,
   `Rows`, the edges
   `Left`, `Right`, `Top` and `Bottom` and their `Pivot` calls, each with its
-  `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
+  `Rel` form, `Fill`, `IgnoreLayout`, `StayOnScreen`, `CoverScreen`, `Layer`, `IgnoreClip`, `IgnoreHitTest`,
   `Draggable`, `Cursor`, `AlignX`, `AlignY`, `ChildrenAlignmentX`, `ChildrenAlignmentY`, `ID`,
   `Children`, `Visual`, `State`, `StateParams`, `TextStateParams`, `Multiline`, `SubmitOnEnter`,
   `Mask`, `MaxLength`, `AllowRunes`,
@@ -149,8 +152,8 @@ Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
   a `DrawnElement` tells: `VisualStateFlagDisabled` and the five above it, and from
   `VisualStateFlagUserDefinedBase` up the game's own.
 - The tree's constructors are `Horizontal`, `Vertical`, `Overlay`, `Grid`,
-  `Spacer`, `Button`, `TextField`, `Visual` and `NewElement`; `Add` names the roots, `LayOut` places
-  them, `Measure` answers an element's size on its own, `Rect` answers where an
+  `Spacer`, `Button`, `TextField`, `Visual` and `NewElement`; `Add` names the roots, `SetSafeArea`
+  the part of the screen they lie inside, `LayOut` places them, `Measure` answers an element's size on its own, `Rect` answers where an
   element landed, `Draw` draws them, on the layers `AppendVisualLayers` answers,
   `EndDeclaration` keeps a tree as it was laid out and `Reset` takes the elements
   back. `StartEditing`, `StopEditing`, `SetSelection`, `InsertText` and `DeleteBackward` ask of a
@@ -186,7 +189,7 @@ Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
   go.
 - **`ErrScrollAreaWithoutID`** and **`ErrFocusKeeperWithoutID`** are what `Tree.AppendReports`
   answers of an element that scrolls, and of one that is to keep focus inside it, and has no ID.
-- **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen and an
+- **`InspectedTree[I, T]`** is what `Tree.Inspect` answers: the screen, its safe area and an
   **`InspectedElement`** for each element, with its **`InspectedDeclaration`** and its
   **`InspectedSizes`**, a scroll area's **`InspectedScrollArea`**, and the **`InspectedEdit`** of
   a text field being edited.

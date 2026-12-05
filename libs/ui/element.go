@@ -1057,15 +1057,24 @@ func WithFloating[I comparable, M, D, T any](
 }
 
 // StayOnScreen slides the element back onto the screen once it is placed,
-// without resizing it, and what it holds with it. One longer than the screen on
-// an axis lies at the screen's start there and runs past its end. It is
-// IgnoreLayout too, so that no sibling is placed by where the element was before
-// it was slid: nothing stretches or shrinks it. It is no IgnoreClip: what is
-// slid is still cut by what holds it.
+// without resizing it, and what it holds with it: inside the safe area, unless its
+// root is CoverScreen. One longer than that room on an axis lies at the room's
+// start there and runs past its end. It is IgnoreLayout too, so that no sibling is
+// placed by where the element was before it was slid: nothing stretches or
+// shrinks it. It is no IgnoreClip: what is slid is still cut by what holds it.
 func (element Element[I, M, D, T]) StayOnScreen() Element[I, M, D, T] {
 	declared := element.requireCurrent()
 	declared.ignoresLayout = true
 	declared.staysOnScreen = true
+	return element
+}
+
+// CoverScreen has the element, as a root, laid out against the whole screen, in
+// place of the safe area Tree.SetSafeArea gives, as a background or a picture that
+// reaches the screen's edges is. A child is placed by its parent, so on one it does
+// nothing.
+func (element Element[I, M, D, T]) CoverScreen() Element[I, M, D, T] {
+	element.requireCurrent().coversScreen = true
 	return element
 }
 

@@ -15,9 +15,11 @@ const evenScaleTolerance = 1e-4
 
 // screenView is the screen a tree is laid out on, as its camera shows it.
 type screenView struct {
-	// screen is what the camera shows, in its units, and pixelsPerUnit its target's
-	// pixels to one of them along X. Where it shows nothing they are zero and 1.
+	// screen is what the camera shows, in its units, safeArea what of it the window's
+	// safe area shows, all of it for a texture's, and pixelsPerUnit its target's pixels
+	// to one of them along X. Where it shows nothing they are zero, zero and 1.
 	screen        m.Rect
+	safeArea      m.Rect
 	pixelsPerUnit float32
 	// isUneven is whether whole pixels cannot be kept: the camera is turned,
 	// mirrored, or shows different pixels to a unit on X and Y.
@@ -56,7 +58,7 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 		return screenView{pixelsPerUnit: 1, window: window}
 	}
 	isEven := math.Abs(float64(scale.X-scale.Y)) <= evenScaleTolerance*float64(pixelsPerUnit)
-	return screenView{
+	shownScreen := screenView{
 		screen:        view.VisibleRect(),
 		pixelsPerUnit: pixelsPerUnit,
 		isUneven:      !isEven || scale.X < 0 || camera.Rotation != 0,
@@ -65,6 +67,11 @@ func findScreenView(camera canvas.Camera, manager *platform.WindowManager, inven
 		area:          view.DrawnRect(),
 		pointsToUnits: view.ScreenToWorldTransform(),
 	}
+	shownScreen.safeArea = shownScreen.screen
+	if window != (platform.Window{}) {
+		shownScreen.safeArea = shownScreen.findSafeArea(manager.SafeArea(window))
+	}
+	return shownScreen
 }
 
 // findWindowRect answers where rect, of the screen, is seen in its window, in the window's
@@ -76,6 +83,17 @@ func (v *screenView) findWindowRect(rect m.Rect) m.Maybe[m.Rect] {
 	// A camera that shows anything has a transform to invert.
 	unitsToPoints, _ := v.pointsToUnits.Inverse()
 	return m.Some(unitsToPoints.TransformRect(rect))
+}
+
+// findSafeArea answers what of the screen windowSafeArea, the window's, shows, in the
+// screen's units, as the rectangle around it: the whole screen where it holds all the area
+// that shows the screen, and a place of no size where it holds none of it.
+func (v *screenView) findSafeArea(windowSafeArea platform.Rect) m.Rect {
+	shown, _ := m.Rect(windowSafeArea).Intersection(v.area)
+	if shown == v.area {
+		return v.screen
+	}
+	return v.pointsToUnits.TransformRect(shown)
 }
 
 // takesPointer is whether the pointer reaches what the view shows, as it does not reach a

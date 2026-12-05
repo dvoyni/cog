@@ -24,9 +24,10 @@ const gateMeasuredRunCount = 10
 // for, a footer whose children stretch and shrink into thirds and parts of
 // units, an overlay on another layer, a bar of relative sizes aligned every
 // way, the zero Element as a child and a root, elements placed by edges and
-// pivots, in an overlay and out of the layout of a row, what floats, stays on
-// screen, takes layers of its own and is clipped or not, a line of thirds that
-// are minimums, a grid changed to a horizontal, a button, with a cursor, and
+// pivots, in an overlay and out of the layout of a row, a root that covers the
+// screen, what floats, stays on screen, takes layers of its own and is clipped or
+// not, a line of thirds that are minimums, a grid changed to a horizontal, a
+// button, with a cursor, and
 // what is dragged, as content and by scrollbars too, and adjusted in an overlay that keeps focus
 // inside and lets the pointer through, and what declareGateVisuals,
 // declareGateStates, declareGateGrids, declareGateWrapping, declareGateScrolling
@@ -79,7 +80,7 @@ func declareGateScreen(tree *tree) {
 			tree.NewElement().ID(16).Width(10).Height(10),
 			tree.NewElement().ID(17).Fill().IgnoreLayout(),
 		).Left(1),
-	).Width(100).Height(60))
+	).Width(100).Height(60).CoverScreen())
 	tree.Add(1004, tree.Overlay(
 		ui.WithFloating(
 			tree.NewElement().ID(22).Width(20).Height(20),
@@ -670,6 +671,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				tree.Reset()
 				tree.SetPixelsPerUnit(test.pixelsPerUnit)
 				tree.SetFloatingPointPosition(test.floating)
+				tree.SetSafeArea(screen)
 				declareGateScreen(tree)
 				measured := tree.Visual(textVisual{}, textParams{text: "measured on its own", wraps: true}).Padding(4)
 				if size := tree.Measure(measured, m.Vec2{X: 100, Y: 100}, measurer{}); size.Y == 0 {

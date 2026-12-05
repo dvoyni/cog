@@ -179,8 +179,10 @@ func (t Tree[ID]) TextField(id ID, params TextParams) Element[ID] {
 }
 
 // Add adds roots on layer, a canvas layer, from which Element.Layer counts. Each is
-// placed on the screen of the tree's camera, as an overlay places a child. A root
-// takes its one place, as a child does, and the zero Element is an empty one.
+// placed inside the safe area of the screen of the tree's camera, what of it the
+// window's platform.WindowManager.SafeArea shows, or on the whole screen where it is
+// Element.CoverScreen, as an overlay places a child. A root takes its one place, as a
+// child does, and the zero Element is an empty one.
 //
 // What the trees without a camera of their own draw is seen through ui's default
 // camera, which takes every layer from the lowest of theirs on upward, so a game

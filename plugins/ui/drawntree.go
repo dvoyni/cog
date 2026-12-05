@@ -65,6 +65,7 @@ func (t *drawnTree[ID]) inspect(drawn *drawnCamera, update metronome.Beat) Inspe
 		Window:                drawn.view.window,
 		Update:                update,
 		Screen:                laidOut.Screen,
+		SafeArea:              laidOut.SafeArea,
 		PixelsPerUnit:         laidOut.PixelsPerUnit,
 		FloatingPointPosition: laidOut.FloatingPointPosition,
 		Elements:              make([]InspectedElement[ID], len(laidOut.Elements)),

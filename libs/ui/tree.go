@@ -52,6 +52,11 @@ type Tree[I comparable, M, D, T any] struct {
 	scale        pixelScale
 	screenOrigin [2]float32
 	screenSize   [2]float32
+	// nextSafeArea is the safe area SetSafeArea last gave, in units, absent for the
+	// whole screen, and safeArea what of it the last LayOut laid the roots out
+	// inside, in pixels from its screen's top left.
+	nextSafeArea m.Maybe[m.Rect]
+	safeArea     m.Rect
 	// line is what layout shares a main axis in, one line at a time, fits a
 	// grid's columns or rows in and keeps the lengths of lines across in.
 	line line
@@ -251,8 +256,10 @@ func (tree *Tree[I, M, D, T]) Visual[P any](visual Visual[M, D, T, P], params P)
 	return tree.NewElement().Visual(visual, params)
 }
 
-// Add adds roots, after those the tree has. Each is placed on the screen LayOut
-// is given, as an overlay places a child. layer is the canvas layer they go on,
+// Add adds roots, after those the tree has. Each is placed inside the safe area
+// SetSafeArea gives, the whole screen LayOut is given unless set, or on that whole
+// screen where it is CoverScreen, as an overlay places a child: what a setter says
+// of the screen for a root is of that room. layer is the canvas layer they go on,
 // from which Layer counts, and which orders what is drawn and nothing of layout.
 //
 // Each root takes its one place: one that has a parent or is a root already
@@ -328,11 +335,26 @@ func (tree *Tree[I, M, D, T]) SetFloatingPointPosition(floatingPointPosition boo
 	tree.nextScale.floatingPoint = floatingPointPosition
 }
 
+// SetSafeArea sets the safe area, the part of the screen nothing covers, in the
+// screen's units as LayOut's screen is given: every root but a CoverScreen one is
+// laid out inside what of it lies on the screen, cut inward to whole pixels, or in
+// none at the screen's nearest edge where none of it does. It is the whole screen
+// unless set, and holds from the next LayOut, after a Reset too. A number that is
+// infinite or NaN panics.
+func (tree *Tree[I, M, D, T]) SetSafeArea(area m.Rect) {
+	requireFinite("SetSafeArea", area.X)
+	requireFinite("SetSafeArea", area.Y)
+	requireFinite("SetSafeArea", area.Width)
+	requireFinite("SetSafeArea", area.Height)
+	tree.nextSafeArea = m.Some(area.Normalize())
+}
+
 // LayOut gives every root, and every element inside one, its rectangle on
-// screen, in the screen's units: the screen holds a root as an overlay's content
-// box holds a child, so a root lies at its top left unless placed by its edges
-// and pivots or aligned otherwise, is shrunk to fit it, fills it where it
-// stretches, and takes its shares of it.
+// screen, in the screen's units: the safe area SetSafeArea gave, or the whole
+// screen for a CoverScreen root, holds a root as an overlay's content box holds a
+// child, so a root lies at its top left unless placed by its edges and pivots or
+// aligned otherwise, is shrunk to fit it, fills it where it stretches, and takes
+// its shares of it.
 //
 // measurer is what the visuals measure with: each is asked for each of its sizes
 // once, and the tree does not keep measurer past the call.
@@ -367,10 +389,12 @@ func (tree *Tree[I, M, D, T]) LayOut(screen m.Rect, measurer M) {
 	width := tree.scale.roundDownToPixels(screen.Width)
 	height := tree.scale.roundDownToPixels(screen.Height)
 	tree.screenSize = [2]float32{width, height}
+	tree.safeArea = tree.findSafeArea(screen)
 	tree.clearDrawn()
 	for _, root := range tree.roots {
-		root.sizeAsRoot(width, height)
-		root.position = [2]float32{root.offsetAcross(axisX, width), root.offsetAcross(axisY, height)}
+		room := tree.findRootRoom(root)
+		root.sizeAsRoot(room.Width, room.Height)
+		root.position = [2]float32{room.X + root.offsetAcross(axisX, room.Width), room.Y + root.offsetAcross(axisY, room.Height)}
 		root.layOutHeights(m.Maybe[m.Rect]{})
 	}
 	// Most screens come out of the walk in order, which is cheaper to see than
@@ -577,6 +601,7 @@ func (tree *Tree[I, M, D, T]) Inspect(reports []error) InspectedTree[I, T] {
 	}
 	if tree.scale.pixelsPerUnit != 0 {
 		inspected.Screen = tree.scaleToUnits(m.Rect{Width: tree.screenSize[axisX], Height: tree.screenSize[axisY]})
+		inspected.SafeArea = tree.scaleToUnits(tree.safeArea)
 	}
 	drawOrders := make(map[*declaredElement[I, M, D, T]]int, len(tree.drawnElements))
 	for drawOrder, declared := range tree.drawnElements {
@@ -789,6 +814,34 @@ func (tree *Tree[I, M, D, T]) addInteractionStates(id I, part Part, states Visua
 			target.settleVisualStatesAnew()
 		}
 	}
+}
+
+// findSafeArea answers the part of screen, in units, the roots but CoverScreen ones are
+// laid out inside, in pixels from its top left: what of the safe area lies on the screen
+// LayOut cut to whole pixels, its sides rounded inward, and the whole of it with none set.
+func (tree *Tree[I, M, D, T]) findSafeArea(screen m.Rect) m.Rect {
+	size := tree.screenSize
+	area, ok := tree.nextSafeArea.Get()
+	if !ok {
+		return m.Rect{Width: size[axisX], Height: size[axisY]}
+	}
+	scale := tree.scale
+	start := [2]float32{area.X - screen.X, area.Y - screen.Y}
+	end := [2]float32{start[axisX] + area.Width, start[axisY] + area.Height}
+	for _, axis := range [2]axis{axisX, axisY} {
+		start[axis] = m.Clamp(scale.roundUp(start[axis]*scale.pixelsPerUnit), 0, size[axis])
+		end[axis] = m.Clamp(scale.roundDown(end[axis]*scale.pixelsPerUnit), start[axis], size[axis])
+	}
+	return m.Rect{X: start[axisX], Y: start[axisY], Width: end[axisX] - start[axisX], Height: end[axisY] - start[axisY]}
+}
+
+// findRootRoom answers what root is laid out in, in pixels from the screen's top left:
+// the whole screen where it covers it, and otherwise the safe area.
+func (tree *Tree[I, M, D, T]) findRootRoom(root *declaredElement[I, M, D, T]) m.Rect {
+	if root.coversScreen {
+		return m.Rect{Width: tree.screenSize[axisX], Height: tree.screenSize[axisY]}
+	}
+	return tree.safeArea
 }
 
 // scaleToUnits answers a rectangle of layout's, in pixels from the screen's

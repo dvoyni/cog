@@ -82,6 +82,7 @@ func (s *declaringState[ID]) layOut(update metronome.Beat, state *interfaceState
 		tree.cameraIndex = s.findCamera(declarer, manager, inventory)
 		view := s.laidOut.cameras[tree.cameraIndex].view
 		declarer.setPixels(view)
+		tree.elements.SetSafeArea(view.safeArea)
 		tree.elements.LayOut(view.screen, measurer)
 		tree.layers = tree.elements.AppendVisualLayers(tree.layers[:0])
 		s.foundReports = tree.elements.AppendReports(s.foundReports[:0])
