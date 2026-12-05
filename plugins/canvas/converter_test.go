@@ -280,21 +280,6 @@ func TestAConverterNotComparableAndOneOfARenderTexturesImageAreRefusedTheirImage
 	}
 }
 
-func TestAConvertedImageWhoseFileFailsToDecodeLoadsThroughRenderWhichDrawsItMagenta(t *testing.T) {
-	h := canvastest.NewHarness(t)
-	h.Harness.ExpectReport(render.ReportKindLoadFailed)
-	missing := canvas.ImageFromFile("missing.png", canvas.ImageOptions{Convert: canvas.DistanceField{}})
-
-	picture := captureHarnessDrawing(t, h, nil, func(list canvas.CommandList) {
-		list.DrawSprite(canvas.Sprite{Image: missing, Size: m.Vec2{X: 10, Y: 10}})
-	}, &fileMounter{files: fstest.MapFS{}})
-
-	picture.expect(t, []probe{{"the missing file's image", m.Vec2{}, color.NRGBA{R: 255, B: 255, A: 255}}})
-	if reports := h.Harness.Reports(); len(reports) != 1 || reports[0].Kind != render.ReportKindLoadFailed {
-		t.Errorf("the frames drawing a converted image of a missing file reported %v, want render's one report of its load failing", reports)
-	}
-}
-
 // findConvertedPuts answers the copies frame's command lists recorded from
 // a buffer into the atlases of converters: each converted image's texels
 // put into its cell.

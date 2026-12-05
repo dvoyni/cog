@@ -191,17 +191,23 @@ func TestAFillShowsItsTintPremultipliedAndEncodedAsSRGBInTheWindowThroughTheDefa
 	// translucent one, recorded before it but drawn after it, a layer up,
 	// most of the top-left quarter and the opaque fill's top-left corner,
 	// and nothing the bottom half.
-	picture := captureDrawing(t, func(list canvas.CommandList) {
-		list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -150, Y: -110, Width: 145, Height: 105}, Tint: translucentOrange, Layer: 1})
-		list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -20, Y: -20, Width: 40, Height: 40}, Tint: green})
-	})
-
-	picture.expect(t, []probe{
+	probes := []probe{
 		{"the opaque fill's middle", m.Vec2{}, greenShown},
 		{"the translucent fill's middle", m.Vec2{X: -80, Y: -60}, translucentOverBlack},
 		// 0.6 of the encoded (255, 85, 0) over 0.4 of the opaque fill.
 		{"the overlap", m.Vec2{X: -12, Y: -12}, translucentOverGreen},
 		{"the bottom left", m.Vec2{X: -80, Y: 60}, opaqueBlack},
 		{"the bottom right", m.Vec2{X: 80, Y: 60}, opaqueBlack},
+	}
+
+	// Each fill is drawn clipped to each region a probe lies in.
+	regions := findProbeRegions(probes)
+	picture := captureDrawing(t, func(list canvas.CommandList) {
+		for _, region := range regions {
+			list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -150, Y: -110, Width: 145, Height: 105}, Tint: translucentOrange, Layer: 1, Clip: region})
+			list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -20, Y: -20, Width: 40, Height: 40}, Tint: green, Clip: region})
+		}
 	})
+
+	picture.expect(t, probes)
 }

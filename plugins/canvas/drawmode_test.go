@@ -124,20 +124,24 @@ func TestASlicedPanelKeepsItsCornersAtAnySizeTurnedAndSqueezedAndAHollowOneLeave
 			{"top right corner", m.Vec2{X: -11, Y: -11}, opaqueYellow},
 		}},
 	}
+	var probes []probe
+	for _, drawnPanel := range panels {
+		for _, ownProbe := range drawnPanel.probes {
+			probes = append(probes, probe{drawnPanel.name + "'s " + ownProbe.name, drawnPanel.transform.TransformPoint(ownProbe.point), ownProbe.want})
+		}
+	}
+
+	// Each panel is drawn clipped to each region a probe lies in.
+	regions := findProbeRegions(probes)
 	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
-		for _, drawnPanel := range panels {
-			list.DrawSprite(canvas.Sprite{Image: drawnPanel.image, Transform: drawnPanel.transform, Size: drawnPanel.size, DrawMode: canvas.Sliced, TexelScale: drawnPanel.texelScale, Filter: canvas.FilterNearest})
+		for _, region := range regions {
+			for _, drawnPanel := range panels {
+				list.DrawSprite(canvas.Sprite{Image: drawnPanel.image, Transform: drawnPanel.transform, Size: drawnPanel.size, DrawMode: canvas.Sliced, TexelScale: drawnPanel.texelScale, Filter: canvas.FilterNearest, Clip: region})
+			}
 		}
 	}, &fileMounter{files: files})
 
-	for _, drawnPanel := range panels {
-		for _, ownProbe := range drawnPanel.probes {
-			world := drawnPanel.transform.TransformPoint(ownProbe.point)
-			if shown := picture.at(world); shown != ownProbe.want {
-				t.Errorf("%s's %s, at %v, is %v, want %v", drawnPanel.name, ownProbe.name, world, shown, ownProbe.want)
-			}
-		}
-	}
+	picture.expect(t, probes)
 }
 
 // makeTileTexture answers tilePath's tile as a texture a textureRecorder
@@ -269,7 +273,10 @@ func TestASpriteTiledAlongOneAxisNeverWrapsAcrossTheOtherAtItsEdges(t *testing.T
 	// pixel's centre, which may lie past the edge. The tile, its blue the
 	// bottom half's alone, is drawn tiled along x and turned, so its top
 	// and bottom edges cross pixels at every offset: no pixel of its upper
-	// part may read the bottom half, nor of its lower part the top.
+	// part may read the bottom half, nor of its lower part the top. The
+	// camera of 4 samples is of the middle half of the window, which holds
+	// the sprite, a camera of one sample drawing no layer clearing the
+	// window to black under it.
 	files := fstest.MapFS{}
 	addSheetsFiles(t, files)
 	tile := canvas.ImageFromFile(tilePath, canvas.ImageOptions{Wrap: canvas.WrapX})
@@ -278,7 +285,8 @@ func TestASpriteTiledAlongOneAxisNeverWrapsAcrossTheOtherAtItsEdges(t *testing.T
 	transform := m.Rotation2x3(0.3)
 
 	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
-		list.SetCamera(canvas.Camera{Clear: true, ClearColor: m.Black, SampleCount: 4})
+		list.SetCamera(canvas.Camera{Layers: canvas.MakeLayer(-1), Clear: true, ClearColor: m.Black})
+		list.SetCamera(canvas.Camera{Viewport: m.Rect{X: 0.25, Y: 0.25, Width: 0.5, Height: 0.5}, Layers: canvas.MakeLayer(0), Clear: true, ClearColor: m.Black, SampleCount: 4})
 		list.DrawSprite(canvas.Sprite{Image: tile, Transform: transform, Size: m.Vec2{X: 2 * halfWidth, Y: 2 * halfHeight}, DrawMode: canvas.TiledX, TexelScale: 2, Filter: canvas.FilterNearest})
 	}, &fileMounter{files: files})
 

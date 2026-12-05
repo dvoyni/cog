@@ -91,16 +91,21 @@ func TestALabelDrawsItsGlyphsAtTwoSizesAndTurned(t *testing.T) {
 		{"a block at 60 turned a quarter", m.Vec2{X: 90, Y: 50}, math.Pi / 2, 60},
 	}
 
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), exactFieldConfig, func(list canvas.CommandList) {
-		for _, label := range labels {
-			list.DrawText(canvas.Text{String: fullBlock, Size: label.size, Transform: m.TRS2x3(label.centre, label.angle, m.Vec2{X: 1, Y: 1})})
-		}
-	})
-
 	var probes []profileProbe
 	for _, label := range labels {
 		probes = append(probes, blockProbes(label.name, label.centre, label.angle, label.size, whiteFill, []float32{-3, -1.5, -0.7, -0.2, 0.3, 0.8, 1.5, 3})...)
 	}
+
+	// Each block is drawn clipped to each region its probes lie in.
+	regions := findProfileRegions(probes)
+	picture := captureSharedDrawing(t, exactFieldConfig, func(list canvas.CommandList) {
+		for _, region := range regions {
+			for _, label := range labels {
+				list.DrawText(canvas.Text{String: fullBlock, Size: label.size, Transform: m.TRS2x3(label.centre, label.angle, m.Vec2{X: 1, Y: 1}), Clip: region})
+			}
+		}
+	})
+
 	picture.expectProfiles(t, probes)
 }
 
@@ -117,20 +122,28 @@ func TestAnOutlinedLabelShowsItsBandOutsideItsFillFadedByItsTintsAlpha(t *testin
 	opaqueCentre := m.Vec2{X: -60}
 	translucentCentre := m.Vec2{X: 60}
 
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), exactFieldConfig, func(list canvas.CommandList) {
-		list.DrawTextWith(canvas.Text{String: fullBlock, Size: size, Transform: m.Translation2x3(opaqueCentre.X, opaqueCentre.Y)}, outline)
-		list.DrawTextWith(canvas.Text{String: fullBlock, Size: size, Tint: m.Color{R: 1, G: 1, B: 1, A: 0.5}, Transform: m.Translation2x3(translucentCentre.X, translucentCentre.Y)}, outline)
-	})
-
 	bandDistances := []float32{1.5, 2.5, 3.3, 3.8, 4.3, 5.5, 7}
-	picture.expectProfiles(t, blockProbes("the opaque block's band", opaqueCentre, 0, size, outline, bandDistances))
-	picture.expectProfiles(t, blockProbes("the translucent block's band", translucentCentre, 0, size, faded, bandDistances))
-	picture.expectProfiles(t, blockProbes("the opaque block's fill", opaqueCentre, 0, size, whiteFill, []float32{-6, -3, -1.5}))
 	// Inside the translucent block, its half-white fill lies over the band,
 	// which shows through the half the fill leaves.
 	translucentFill := m.Color{R: 0.5, G: 0.5, B: 0.5, A: 0.5}
 	underFill := canvas.Profile{Inner: math.MaxFloat32, Color: translucentFill.Add(faded.Color.MulS(0.5))}
-	picture.expectProfiles(t, blockProbes("the translucent block's fill over its band", translucentCentre, 0, size, underFill, []float32{-6, -3, -1.5}))
+	probes := slices.Concat(
+		blockProbes("the opaque block's band", opaqueCentre, 0, size, outline, bandDistances),
+		blockProbes("the translucent block's band", translucentCentre, 0, size, faded, bandDistances),
+		blockProbes("the opaque block's fill", opaqueCentre, 0, size, whiteFill, []float32{-6, -3, -1.5}),
+		blockProbes("the translucent block's fill over its band", translucentCentre, 0, size, underFill, []float32{-6, -3, -1.5}),
+	)
+
+	// Each block is drawn clipped to each region its probes lie in.
+	regions := findProfileRegions(probes)
+	picture := captureSharedDrawing(t, exactFieldConfig, func(list canvas.CommandList) {
+		for _, region := range regions {
+			list.DrawTextWith(canvas.Text{String: fullBlock, Size: size, Transform: m.Translation2x3(opaqueCentre.X, opaqueCentre.Y), Clip: region}, outline)
+			list.DrawTextWith(canvas.Text{String: fullBlock, Size: size, Tint: m.Color{R: 1, G: 1, B: 1, A: 0.5}, Transform: m.Translation2x3(translucentCentre.X, translucentCentre.Y), Clip: region}, outline)
+		}
+	})
+
+	picture.expectProfiles(t, probes)
 }
 
 func TestALabelsDropShadowFallsByItsOffsetWithinItsGlyphsQuads(t *testing.T) {
@@ -139,10 +152,6 @@ func TestALabelsDropShadowFallsByItsOffsetWithinItsGlyphsQuads(t *testing.T) {
 	// edge, and past its left side nothing does.
 	const size = 100
 	shadow := canvas.DropShadow(m.Vec2{X: 3}, 1, orange)
-
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), exactFieldConfig, func(list canvas.CommandList) {
-		list.DrawTextWith(canvas.Text{String: fullBlock, Size: size}, shadow)
-	})
 
 	halfSize := blockHalfSize(size)
 	rect := m.Rect{X: -halfSize.X, Y: -halfSize.Y, Width: 2 * halfSize.X, Height: 2 * halfSize.Y}
@@ -154,6 +163,15 @@ func TestALabelsDropShadowFallsByItsOffsetWithinItsGlyphsQuads(t *testing.T) {
 	for _, distance := range []float32{1.5, 3, 6} {
 		probes = append(probes, profileProbe{name: "the shadow past the left side", point: m.Vec2{X: -halfSize.X - distance}, profile: shadow, distanceAt: distanceAt})
 	}
+
+	// The block is drawn clipped to each region its probes lie in.
+	regions := findProfileRegions(probes)
+	picture := captureSharedDrawing(t, exactFieldConfig, func(list canvas.CommandList) {
+		for _, region := range regions {
+			list.DrawTextWith(canvas.Text{String: fullBlock, Size: size, Clip: region}, shadow)
+		}
+	})
+
 	picture.expectProfiles(t, probes)
 }
 
@@ -424,14 +442,11 @@ func TestATwelvePixelLabelIsCapturedForTheOwnerToJudge(t *testing.T) {
 	// default font at its default field, white on black and black on white,
 	// are written to the test's artifact directory, kept by go test
 	// -artifacts, for eyes to judge whether small text on distance fields
-	// reads well. A first capture of nothing, in a subtest, finds the
-	// window's pixels to a point.
-	pixelsPerPoint := captureInSubtest(t, "pixels per point", func(t *testing.T) windowPicture {
-		return captureDrawing(t, func(canvas.CommandList) {})
-	}).pixelsPerPoint
-	size := 12 / pixelsPerPoint
+	// reads well. The white band behind the black label holds its two lines
+	// at any scale from 1.
+	size := 12 / findPixelsPerPoint(t)
 	picture := captureDrawing(t, func(list canvas.CommandList) {
-		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -160, Width: 320, Height: 120}, Tint: m.White})
+		list.DrawShape(canvas.Shape{Rect: m.Rect{X: -160, Y: 30, Width: 320, Height: 60}, Tint: m.White})
 		for index, tint := range []m.Color{m.White, m.Black} {
 			list.DrawText(canvas.Text{
 				String:    "The quick brown fox jumps over the lazy dog.\n0123456789 Sphinx of black quartz, judge my vow.",

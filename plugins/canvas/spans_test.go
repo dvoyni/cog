@@ -112,32 +112,40 @@ func (p windowPicture) countSpanPixels(rect m.Rect) (white, red int) {
 	return white, red
 }
 
-func TestAColouredWordWrapsWithItsParagraphInItsOwnTint(t *testing.T) {
-	// "ab " in the run's white and "cd" in red: the red word goes to the
-	// second line alone in red.
-	expectRedWordOnSecondLine(t, canvas.Text{Spans: []canvas.Span{{Text: "ab "}, {Text: "cd", Tint: m.Color{R: 1, A: 1}}}})
-}
-
-// expectRedWordOnSecondLine draws text, "ab " in the run's white and "cd"
-// in red, at an em of 40 units, wrapped at 100, its box's top left at
-// (-100, -60), and fails t unless the first line lights white alone and the
-// second, 52.8 units below it, red alone.
-func expectRedWordOnSecondLine(t *testing.T, text canvas.Text) {
-	t.Helper()
-	text.Size = 40
-	text.WrapWidth = 100
-	text.Pivot = canvas.PivotTopLeft
-	text.Transform = m.Translation2x3(-100, -60)
-	picture := captureDrawing(t, func(list canvas.CommandList) { list.DrawText(text) })
+func TestAColouredWordOfSpansOrOfMarkupWrapsWithItsParagraphInItsOwnTint(t *testing.T) {
+	// "ab " in the run's white and "cd" in red, of spans and of markup, each
+	// at an em of 40 units, wrapped at 100, its box's top left at y -60:
+	// the red word goes to the second line, 52.8 units below the first,
+	// alone in red.
+	runs := []struct {
+		name string
+		text canvas.Text
+		left float32
+	}{
+		{"of spans", canvas.Text{Spans: []canvas.Span{{Text: "ab "}, {Text: "cd", Tint: m.Color{R: 1, A: 1}}}}, -120},
+		{"of markup", canvas.Text{String: `ab \c:#f00{cd}`, Markup: true}, 20},
+	}
+	picture := captureDrawing(t, func(list canvas.CommandList) {
+		for _, run := range runs {
+			text := run.text
+			text.Size = 40
+			text.WrapWidth = 100
+			text.Pivot = canvas.PivotTopLeft
+			text.Transform = m.Translation2x3(run.left, -60)
+			list.DrawText(text)
+		}
+	})
 
 	lineHeight := builtInFontUnits.atSize(40).LineHeight
-	firstWhite, firstRed := picture.countSpanPixels(m.Rect{X: -100, Y: -60, Width: 100, Height: lineHeight})
-	secondWhite, secondRed := picture.countSpanPixels(m.Rect{X: -100, Y: -60 + lineHeight, Width: 100, Height: lineHeight})
-	if firstWhite == 0 || firstRed != 0 {
-		t.Errorf("the first line lights %d white pixels and %d red, want ab in white alone", firstWhite, firstRed)
-	}
-	if secondRed == 0 || secondWhite != 0 {
-		t.Errorf("the second line lights %d red pixels and %d white, want cd in red alone", secondRed, secondWhite)
+	for _, run := range runs {
+		firstWhite, firstRed := picture.countSpanPixels(m.Rect{X: run.left, Y: -60, Width: 100, Height: lineHeight})
+		secondWhite, secondRed := picture.countSpanPixels(m.Rect{X: run.left, Y: -60 + lineHeight, Width: 100, Height: lineHeight})
+		if firstWhite == 0 || firstRed != 0 {
+			t.Errorf("the run %s lights %d white pixels and %d red on its first line, want ab in white alone", run.name, firstWhite, firstRed)
+		}
+		if secondRed == 0 || secondWhite != 0 {
+			t.Errorf("the run %s lights %d red pixels and %d white on its second line, want cd in red alone", run.name, secondRed, secondWhite)
+		}
 	}
 }
 

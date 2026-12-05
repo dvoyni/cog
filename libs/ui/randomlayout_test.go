@@ -19,7 +19,9 @@ const (
 )
 
 // forEachRandomTree runs check on every random tree, each a subtest named by its
-// number, laid out, with where its elements landed.
+// number, laid out, with where its elements landed. The subtests run in parallel,
+// each tree its own, and forEachRandomTree returns once every one has finished, so
+// check keeps what it counts across trees in an atomic.
 func forEachRandomTree(
 	t *testing.T, isLoose bool, check func(t *testing.T, random *randomTree, landings []landing),
 ) {
@@ -27,13 +29,16 @@ func forEachRandomTree(
 	if testing.Short() {
 		count = shortRandomTreeCount
 	}
-	for number := range count {
-		t.Run(fmt.Sprint(number), func(t *testing.T) {
-			random := newRandomTree(uint64(number), isLoose)
-			random.layOut()
-			check(t, random, random.findLandings())
-		})
-	}
+	t.Run("trees", func(t *testing.T) {
+		for number := range count {
+			t.Run(fmt.Sprint(number), func(t *testing.T) {
+				t.Parallel()
+				random := newRandomTree(uint64(number), isLoose)
+				random.layOut()
+				check(t, random, random.findLandings())
+			})
+		}
+	})
 }
 
 func TestARandomTreeLaidOutTwiceLandsTheSame(t *testing.T) {

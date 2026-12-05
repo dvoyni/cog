@@ -20,6 +20,7 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/render/internal/capturedeadline"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 )
 
@@ -414,6 +415,11 @@ func TestAFailedCaptureIsAToolError(t *testing.T) {
 // A capture no frame serves answers Unavailable at its deadline, naming the
 // likely causes.
 func TestACaptureNoFrameServesAnswersUnavailableAtItsDeadline(t *testing.T) {
+	// The deadline is 20ms and a beat at 1/60 s in place of 2 s and the beat.
+	if floor := capturedeadline.Floor(); floor != 2*time.Second {
+		t.Errorf("render_capture's deadline is %v and the burst's beats, want 2s and them", floor)
+	}
+	t.Cleanup(capturedeadline.Set(20 * time.Millisecond))
 	h := rendertest.NewHarness(t)
 	agent := &captureAgentPlugin{}
 	h.Spawn(nil, agent)
@@ -423,8 +429,8 @@ func TestACaptureNoFrameServesAnswersUnavailableAtItsDeadline(t *testing.T) {
 
 	_, err := agent.callCapture(t, h, render.CaptureRequest{Path: filepath.Join(t.TempDir(), "still.png")}, false)
 
-	requireUnavailable(t, err, "no frame was rendered within 2.017s: the window may be minimised, or the game not rendering")
-	if waited := time.Since(called); waited < 2*time.Second {
+	requireUnavailable(t, err, "no frame was rendered within 37ms: the window may be minimised, or the game not rendering")
+	if waited := time.Since(called); waited < 20*time.Millisecond+time.Second/60 {
 		t.Errorf("render_capture gave up after %v, before its deadline", waited)
 	}
 }
@@ -433,6 +439,7 @@ func TestACaptureNoFrameServesAnswersUnavailableAtItsDeadline(t *testing.T) {
 // so the frame after takes nothing for it, and the window may be captured
 // again at once.
 func TestACaptureThatGaveUpLeavesNoRequestInFlight(t *testing.T) {
+	t.Cleanup(capturedeadline.Set(20 * time.Millisecond))
 	h := rendertest.NewHarness(t)
 	frames := newCapturePlugin()
 	var window platform.Window
@@ -617,6 +624,7 @@ func TestABurstOutOfBoundsIsRefusedBeforeAFrameIsSpent(t *testing.T) {
 // the stills it wrote.
 func TestABurstCutShortAnswersTheStillsItWrote(t *testing.T) {
 	t.Run("by its deadline", func(t *testing.T) {
+		t.Cleanup(capturedeadline.Set(200 * time.Millisecond))
 		h := rendertest.NewHarness(t)
 		frames := newCapturePlugin()
 		agent := &captureAgentPlugin{}
@@ -638,8 +646,9 @@ func TestABurstCutShortAnswersTheStillsItWrote(t *testing.T) {
 		if len(response.Stills) != 1 || response.Stills[0].Path != fmt.Sprintf(path, 0) {
 			t.Errorf("render_capture answered %+v, want the first still alone", response.Stills)
 		}
-		// The deadline is 2 s and the burst's 20 beats at 1/60 s each.
-		if waited := time.Since(called); waited < 2*time.Second+20*time.Second/60 {
+		// The deadline is 200ms, in place of 2 s, and the burst's 20 beats
+		// at 1/60 s each.
+		if waited := time.Since(called); waited < 200*time.Millisecond+20*time.Second/60 {
 			t.Errorf("render_capture cut the burst short after %v, before its deadline", waited)
 		}
 	})

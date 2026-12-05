@@ -364,7 +364,7 @@ func TestATinyShapeDrawsTheWhiteTexelWrittenAtEveryMipLevel(t *testing.T) {
 	// half of one at 1 to 2 pixels a point, read the white texel's cell at
 	// a level below the first, which is white as the first is; laid a
 	// fifth of a unit apart, they cover every pixel of their square.
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+	picture := captureDrawing(t, func(list canvas.CommandList) {
 		for row := range 10 {
 			for column := range 10 {
 				list.DrawShape(canvas.Shape{Rect: m.Rect{X: -1 + 0.2*float32(column), Y: -1 + 0.2*float32(row), Width: 0.25, Height: 0.25}, Tint: m.White})
