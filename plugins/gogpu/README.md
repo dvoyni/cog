@@ -25,7 +25,8 @@ name, buffers and textures are copied into
 buffers, a captured frame is drawn offscreen, then onto the window, a device
 lost at acquire, present or submit answers gfx's `ErrDeviceLost` and is
 replaced, its windows kept, with every
-other device call or command answering an error naming it, and
+other device call or command answering an error naming it, an Android
+game's stdout and stderr reach logcat under `CogLog`, and
 `plugins/gogpu/shader` preprocesses shaders. The design is in
 [`docs/design.md`](docs/design.md), the guide in
 [`docs/README.md`](docs/README.md), and the build on the

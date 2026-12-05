@@ -85,11 +85,26 @@ A game for Android is the shared library a NativeActivity loads, arm64 for
 API 29 and later, built with cgo and the NDK's clang, its `main` the one it
 has on the desktop: [the fork's README](https://github.com/dvoyni/gogpu#android) gives the command.
 
+Its log is in logcat, with no code in the game: everything it writes to
+stdout and stderr shows under the tag `CogLog`, stdout at INFO and stderr at
+WARN, each line an entry and a line over 4000 bytes in pieces. That is Go's
+`fmt`, `log` and `slog`, the kernel's warnings and debug lines, and what C
+libraries write. A panic also shows under the runtime's own tag, `Go`.
+Read both with:
+
+```bash
+adb logcat -s CogLog Go
+```
+
+On the desktop, stdout and stderr are as they were.
+
 ## Limits
 
 - Wayland supports one window; a second fails to open.
 - Android has one window, always fullscreen, and no cursor: a second window
   fails to open, and the window's title, size and cursor change nothing.
+- A panic on Android reaches logcat as its first line alone, under `Go` and
+  `CogLog` alike.
 - Committed text from the IME, the emoji picker and dictation arrives on
   Windows only.
 - Metal never reports a device loss, so gfx never recovers there.
