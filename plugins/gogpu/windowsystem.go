@@ -12,7 +12,7 @@ import (
 
 // windowSystem is the plugin's platform.WindowsSocket: it opens, changes and
 // closes the HostLoop's windows, sets their cursors, pumps their events,
-// reports their sizes and focus, and their focus and input through the input
+// reports their sizes, safe areas and focus, and their focus and input through the input
 // source. platform calls it on the main thread alone.
 type windowSystem struct {
 	// plugin holds the HostLoop, the windows open and what the next Pump
@@ -30,7 +30,13 @@ type windowSystem struct {
 // holds no native window for it. The user's close of the window is reported,
 // and keeps it open.
 // The monitor it is on is read as it opens and again each time gogpu reports
-// it changed, for MonitorMetrics to answer. Its gains and losses of the focus are reported from the next Pump too, and,
+// it changed, for MonitorMetrics to answer. Its safe area is reported as it
+// opens, and again at each resize and each change of gogpu's insets: the
+// window less the display cutout and the system bars shown, which on Android
+// leaves out the notch and the navigation bar but not a hidden status bar or
+// the gesture zones, and the whole window where nothing covers it, as on
+// Windows, macOS and Linux. The on-screen keyboard's insets are kept as its
+// covered area. Its gains and losses of the focus are reported from the next Pump too, and,
 // with its keys, text, pointer and scroll, from the input source's next
 // AppendChanges. It answers an error before gfx's adapter request, which starts
 // the HostLoop.
@@ -50,7 +56,11 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 		return err
 	}
 	opened.SetOnClose(func() bool { return w.requestClose(window) })
-	opened.SetOnResize(func(int, int) { w.reportSizes(platform.WindowChangeResize, window, opened) })
+	opened.SetOnResize(func(int, int) {
+		w.reportSizes(platform.WindowChangeResize, window, opened)
+		w.reportInsets(window, opened, opened.Insets())
+	})
+	opened.SetOnInsetsChange(func() { w.reportInsets(window, opened, opened.Insets()) })
 	opened.SetOnFocus(func(focused bool) { inputSource(w).reportFocus(window, focused) })
 	opened.SetOnKeyPress(func(key gpucontext.Key, modifiers gpucontext.Modifiers) {
 		inputSource(w).reportKey(window, key, modifiers, true)
@@ -70,6 +80,7 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 	w.plugin.windowsMutex.Unlock()
 	w.readMonitor(window, opened)
 	w.reportSizes(platform.WindowChangeOpened, window, opened)
+	w.reportInsets(window, opened, opened.Insets())
 	return nil
 }
 
@@ -172,6 +183,7 @@ func (w windowSystem) Close(window platform.Window) error {
 	}
 	w.plugin.windowsMutex.Lock()
 	delete(w.plugin.windows, window)
+	delete(w.plugin.coveredAreas, window)
 	w.plugin.windowsMutex.Unlock()
 	delete(w.plugin.monitors, window)
 	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.WindowChange) bool { return change.Window == window })
@@ -219,6 +231,35 @@ func (w windowSystem) reportSizes(kind platform.WindowChangeKind, window platfor
 	})
 }
 
+// reportInsets reports from the next Pump window's safe area, opened's size
+// less insets' display cutout and system bars, the larger of the two at each
+// edge, and keeps insets' on-screen keyboard as the keyboard's covered area
+// in window: the window's width, up from its bottom edge.
+func (w windowSystem) reportInsets(window platform.Window, opened *host.Window, insets host.WindowInsets) {
+	width, height := opened.Size()
+	left := max(insets.DisplayCutout.Left, insets.SystemBars.Left)
+	top := max(insets.DisplayCutout.Top, insets.SystemBars.Top)
+	right := max(insets.DisplayCutout.Right, insets.SystemBars.Right)
+	bottom := max(insets.DisplayCutout.Bottom, insets.SystemBars.Bottom)
+	w.plugin.changes = append(w.plugin.changes, platform.WindowChange{
+		Kind:   platform.WindowChangeSafeArea,
+		Window: window,
+		SafeArea: platform.Rect{
+			X:      float32(left),
+			Y:      float32(top),
+			Width:  float32(max(0, float64(width)-left-right)),
+			Height: float32(max(0, float64(height)-top-bottom)),
+		},
+	})
+	var covered platform.Rect
+	if keyboard := min(insets.OnScreenKeyboard.Bottom, float64(height)); keyboard > 0 {
+		covered = platform.Rect{Y: float32(float64(height) - keyboard), Width: float32(width), Height: float32(keyboard)}
+	}
+	w.plugin.windowsMutex.Lock()
+	w.plugin.coveredAreas[window] = covered
+	w.plugin.windowsMutex.Unlock()
+}
+
 // readMonitor keeps what the monitor opened is on measures, as gogpu answers
 // it, for MonitorMetrics to answer for window, and forgets it while gogpu
 // cannot tell.
@@ -242,6 +283,7 @@ func (w windowSystem) reportClosed(closed host.WindowID) {
 		if opened.ID() == closed {
 			w.plugin.windowsMutex.Lock()
 			delete(w.plugin.windows, window)
+			delete(w.plugin.coveredAreas, window)
 			w.plugin.windowsMutex.Unlock()
 			delete(w.plugin.monitors, window)
 			w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeClosed, Window: window})

@@ -26,7 +26,7 @@ func declareLabels(tree ui.Tree[ElementID], _ *demoState) {
 			declareLabelsAlignments(tree),
 			declareLabelsBaselines(tree),
 		).GapY(12).StretchX(1).ChildrenAlignmentX(ui.AlignStretch),
-	).Fill().Padding(12).GapX(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12).GapX(12))
 }
 
 // declareLabelsList declares a list as wide as its longest item, up to 300, where that one

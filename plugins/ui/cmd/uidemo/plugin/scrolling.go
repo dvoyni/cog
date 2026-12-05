@@ -122,7 +122,7 @@ func declareScrolling(tree ui.Tree[ElementID], demo *demoState) {
 			tree.Image(ui.SpriteParams{Image: arrowImage, Scale: 8}).ID(pictureAreaID).ScrollX().ScrollY().Width(200).Height(120),
 		).Width(280).GapY(12).ChildrenAlignmentX(ui.AlignStretch),
 		declarePage(tree),
-	).Fill().Padding(12).GapX(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12).GapX(12))
 }
 
 // declareScrollingList declares a column of a set height: a header, the list and a footer.

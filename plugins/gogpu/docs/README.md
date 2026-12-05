@@ -101,16 +101,30 @@ its text fields. On Android, under the fork's `org.gogpu.GoGPUActivity`,
 `Show` opens Android's keyboard at the bottom of the screen and answers true;
 what is typed on it arrives as the window's text, a rune at a time, and its
 deletions as `KeyBackspace` presses, so a field that takes a physical
-keyboard's typing takes it too. Under a plain `NativeActivity`, and on
+keyboard's typing takes it too. While it shows, `CoveredArea` answers the
+window's width up from the bottom to the keyboard's top, and ui keeps the
+field being edited above it. The area arrives once the keyboard has opened,
+a few frames after `Show`. Under a plain `NativeActivity`, and on
 Windows, macOS and Linux, which have none, `Show` answers false, as it always
-has on the desktop. The area the keyboard covers is empty for now.
+has on the desktop, and `CoveredArea` is empty.
+
+## The safe area
+
+On Android, platform's `WindowManager.SafeArea` is the window less the
+display cutout and the system bars shown over it, and `SafeAreaEvent` follows
+it as the phone turns and the bars show or hide, so ui's roots stay clear of
+the notch and the navigation bar, as
+[ui's guide](../../ui/docs/README.md#the-safe-area) shows. A hidden status
+bar and the edges that take the system's swipes leave it as it is. It needs
+the fork's `org.gogpu.GoGPUActivity`, as the keyboard does: under a plain
+`NativeActivity` it is the whole window, as on Windows, macOS and Linux.
 
 ## Building for Android
 
 A game for Android is the shared library a NativeActivity loads, arm64 for
 API 29 and later, built with cgo and the NDK's clang, its `main` the one it
 has on the desktop: [the fork's README](https://github.com/dvoyni/gogpu#android) gives the command.
-For the on-screen keyboard, the APK holds the fork's
+For the on-screen keyboard and the safe area, the APK holds the fork's
 `org.gogpu.GoGPUActivity`, compiled to its `classes.dex`, and its manifest
 names that class, without `android:hasCode="false"`, as the same README
 says.

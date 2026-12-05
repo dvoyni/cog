@@ -147,7 +147,7 @@ func declareTextFields(tree ui.Tree[ElementID], demo *demoState) {
 		list.Children(declareTextField(tree, state, firstListedFieldID+index, ui.TextParams{}))
 	}
 	tree.Add(0, tree.Horizontal(fields, list, tree.Spacer(), state.log.declare(tree, textFieldNames)).
-		Fill().Padding(24).GapX(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+		Fill().Padding(24).GapX(12))
 }
 
 // declareTextField declares the field with id, its text looking as params have it.

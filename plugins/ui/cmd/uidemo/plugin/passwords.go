@@ -124,7 +124,7 @@ func declarePasswords(tree ui.Tree[ElementID], demo *demoState) {
 		tree.Label(ui.TextParams{Text: "edited is " + state.editedName}),
 	).Width(360).GapY(8).ChildrenAlignmentX(ui.AlignStretch)
 	tree.Add(0, tree.Horizontal(fields, tree.Spacer(), state.log.declare(tree, passwordNames)).
-		Fill().Padding(24).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+		Fill().Padding(24))
 }
 
 // driveTextFields does in the PIN what was clicked, and ends its editing as it is entered.

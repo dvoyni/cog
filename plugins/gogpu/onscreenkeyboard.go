@@ -36,6 +36,14 @@ func (k onScreenKeyboard) Hide(window platform.Window) {
 	}
 }
 
-// CoveredArea answers the empty Rect: the fork does not tell yet where
-// Android's keyboard is.
-func (onScreenKeyboard) CoveredArea(window platform.Window) platform.Rect { return platform.Rect{} }
+// CoveredArea answers the area the keyboard covers in window, from the
+// bottom of the fork's Window.Insets: on Android, the window's width up to
+// the keyboard's top while it shows, and empty while it is closed, on
+// Windows, macOS and Linux and for a window not open. Android tells the
+// keyboard's insets once it has opened, so it is still empty just after Show.
+// It runs on any thread, as Show does.
+func (k onScreenKeyboard) CoveredArea(window platform.Window) platform.Rect {
+	k.plugin.windowsMutex.Lock()
+	defer k.plugin.windowsMutex.Unlock()
+	return k.plugin.coveredAreas[window]
+}

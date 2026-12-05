@@ -109,7 +109,7 @@ func declareScrollbars(tree ui.Tree[ElementID], demo *demoState) {
 		).GapY(12).ChildrenAlignmentX(ui.AlignStretch),
 		tree.Spacer(),
 		state.log.declare(tree, barredNames),
-	).Fill().Padding(12).GapX(12).ChildrenAlignmentY(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12).GapX(12).ChildrenAlignmentY(ui.AlignStretch))
 }
 
 // declareThumb declares a scrollbar's thumb, lighter under the pointer and while it is held.

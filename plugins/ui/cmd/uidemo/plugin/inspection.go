@@ -19,7 +19,7 @@ func declareInspected(tree ui.Tree[ElementID], _ *demoState) {
 				declarePanel(tree, greenColor).Width(60).Height(24),
 			),
 		).ID(1).WidthRel(0.33).Padding(8).GapY(8).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: frameColor})),
-	).Fill().Padding(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12))
 }
 
 // declareInspectedText declares text at the right of the inspection screen.

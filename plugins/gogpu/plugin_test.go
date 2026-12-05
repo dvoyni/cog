@@ -485,6 +485,7 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
+	subscribeRecord[platform.SafeAreaEvent](c, h)
 	subscribeRecord[input.PointerEnterEvent](c, h)
 	subscribeRecord[input.PointerMoveEvent](c, h)
 	subscribeRecord[input.PointerLeaveEvent](c, h)

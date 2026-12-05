@@ -458,6 +458,46 @@ func TestTheTextFieldsScreensFieldIsScrolledAboveTheOnScreenKeyboard(t *testing.
 	}
 }
 
+// The panels screen lies inside the safe area of a phone turned either way, its cutout of 40
+// on the left and then on the right and its navigation bar of 24 at the bottom, while the
+// background still covers the whole screen.
+func TestThePanelsScreenLiesInsideTheSafeAreaOverABackgroundCoveringTheScreen(t *testing.T) {
+	var windows *headless.Windows
+	h := uitest.NewHarness[plugin.ElementID](t)
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "panels"}}, windowsPlugin{windows: &windows})
+	window := h.OpenWindow(platform.Size{Width: 960, Height: 640})
+	for _, safeArea := range []m.Rect{{X: 40, Width: 920, Height: 616}, {Width: 920, Height: 616}} {
+		windows.SetSafeArea(window, platform.Rect(safeArea))
+		h.Step()
+
+		inspections := h.Inspections()
+		var elements []ui.InspectedElement[plugin.ElementID]
+		for _, tree := range inspections[len(inspections)-1].Trees {
+			elements = append(elements, tree.Elements...)
+		}
+		coveringRootCount := 0
+		insideRootCount := 0
+		for _, element := range elements {
+			switch {
+			case element.ParentIndex >= 0:
+			case element.Declaration.CoverScreen:
+				coveringRootCount++
+				if element.Box != (m.Rect{Width: 960, Height: 640}) {
+					t.Errorf("with the safe area at %+v, the background lies at %+v, want the whole screen", safeArea, element.Box)
+				}
+			default:
+				insideRootCount++
+				if element.Box != safeArea {
+					t.Errorf("with the safe area at %+v, the screen lies at %+v, want it filled", safeArea, element.Box)
+				}
+			}
+		}
+		if coveringRootCount != 1 || insideRootCount != 1 {
+			t.Errorf("the screen has %d roots covering the screen and %d inside the safe area, want 1 and 1", coveringRootCount, insideRootCount)
+		}
+	}
+}
+
 // The IDs are the demo's own: 1 is the password, 2 the button that shows it, 3 the PIN, 4 the field
 // answered late, 6 the button that selects the PIN, 7 the one that deletes, and 8 and up the digits.
 func TestThePasswordsScreenIsTypedIntoAndDriven(t *testing.T) {

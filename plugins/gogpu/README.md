@@ -29,8 +29,10 @@ other device call or command answering an error naming it, an Android
 game's stdout and stderr reach logcat under `CogLog`,
 `plugins/gogpu/shader` preprocesses shaders, a URL opens with the
 system's own command on Windows, macOS and Linux and with an
-`Intent.ACTION_VIEW` on Android, and Android's on-screen keyboard opens and
-closes through platform, its typing reported as text and backspaces. The
+`Intent.ACTION_VIEW` on Android, Android's on-screen keyboard opens and
+closes through platform, its typing reported as text and backspaces and the
+area it covers as its covered area, and an Android window's safe area leaves
+out the display cutout and the visible system bars. The
 design is in
 [`docs/design.md`](docs/design.md), the guide in
 [`docs/README.md`](docs/README.md), and the build on the
@@ -67,8 +69,13 @@ design is in
   `platform.WindowsSocket`, with its window system: its `Open` opens a gogpu
   window with its surface, its `Close` destroys it, and its `Pump` pumps the
   `HostLoop` and reports a window opened, resized, focused or not, closed by
-  gogpu, or asked to close by the user, which keeps it open, and the
-  application's suspend and resume, which gogpu tells on Android alone. Its
+  gogpu, or asked to close by the user, which keeps it open, its safe area,
+  and the application's suspend and resume, which gogpu tells on Android
+  alone. The safe area is the window less the fork's `Window.Insets`' display
+  cutout and system bars shown, reported as the window opens, at each resize
+  and at each change of the insets: on Android, the notch's side and the
+  navigation bar stay out of it, while a hidden status bar and the gesture
+  zones don't shrink it. On Windows, macOS and Linux it is the whole window. Its
   `Change` applies a window's new title, size, fullscreen and visibility. Its cursor
   calls set a window's cursor shape, visibility and mode, answer the mode in
   force, and move the cursor, answering why not where the system refuses.
@@ -84,9 +91,11 @@ design is in
   from any thread. On Android, under the fork's `org.gogpu.GoGPUActivity`,
   its `Show` opens the system's keyboard at the bottom of the screen and
   answers true, and its `Hide` closes it; what is typed on it arrives as the
-  window's text, and its deletions as `KeyBackspace` presses. Windows, macOS
-  and Linux have none, so there `Show` answers false, as it always has. It
-  covers nothing yet: the fork does not tell where Android's keyboard is.
+  window's text, and its deletions as `KeyBackspace` presses. Its
+  `CoveredArea` is the window's width up from the bottom to the keyboard's
+  top, from the keyboard's insets, while it shows. Windows, macOS
+  and Linux have none, so there `Show` answers false, as it always has, and
+  `CoveredArea` is empty.
   `platform.URLSocket`, with its URL opener, which opens a URL with the
   system's own command on Windows, macOS and Linux, through
   [`libs/desktop`](../../libs/desktop): `rundll32`, `open` or `xdg-open`.
