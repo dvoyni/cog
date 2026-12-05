@@ -494,6 +494,18 @@ func (h *harness) waitForCalls(kind recording.CallKind, count int) []recording.C
 	}
 }
 
+// waitForSurfaces ticks the main thread until the recording holds count
+// surfaces created and the jobs that created them have finished, and answers
+// their calls. A surface's CreateSurface is recorded before its job marks it
+// for configuring, so a beat let out between the two would draw it no frame;
+// a read of the Device waits out the job's write lock.
+func (h *harness) waitForSurfaces(count int) []recording.Call {
+	h.t.Helper()
+	calls := h.waitForCalls(recording.CallKindCreateSurface, count)
+	h.readDevice(func(gfx.Device) {})
+	return calls
+}
+
 // advance advances the clock by d, ticking the main thread for the pinned
 // jobs of the beats it lets out, until every beat has finished.
 func (h *harness) advance(d time.Duration) {

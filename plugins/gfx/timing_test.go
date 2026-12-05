@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gfx/recording"
 )
 
 // heldCompletionDevice is a recording device whose Poll answers no
@@ -43,7 +42,7 @@ func TestAcquireWaitIsHowLongThePreviousFramesAcquireBlockedByMetronomesClock(t 
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	for _, wait := range []time.Duration{3 * time.Millisecond, 5 * time.Millisecond, 7 * time.Millisecond} {
 		h.clock.LengthenNext(gfx.AcquireStopwatchName, wait)
 	}
