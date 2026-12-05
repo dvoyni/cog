@@ -3,6 +3,7 @@ package kernel
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/dvoyni/cog/kernel/container"
 )
@@ -32,8 +33,8 @@ type Kernel struct {
 	// is never changed once the kernel starts.
 	resources map[reflect.Type]*resource
 	// sockets holds every declared socket by its type, socketBindings
-	// every value bound, and socketWraps every wrap, its func(T) T as its
-	// value, each in plugin order.
+	// every value bound or overriding, and socketWraps every wrap, its
+	// func(T) T as its value, each in plugin order.
 	// Only Init adds to them; the bindings resolve, wrapped, once every
 	// plugin has initialized.
 	sockets        map[reflect.Type]resolvableSocket
@@ -218,24 +219,19 @@ func (k *Kernel) init() error {
 
 // resolveSockets hands every declared socket its bindings, wrapped, once
 // every plugin has initialized, and records in k's description the plugins
-// binding and wrapping each. A binding or a wrap of a socket no plugin
+// binding, overriding and wrapping each. A binding or a wrap of a socket no plugin
 // declares is a composition error, and panics, unless BindSocketIfDeclared
-// made the binding, which is dropped; so is a binding a socket refuses, and a
-// wrap answering nil.
+// made the binding, which is dropped; so is a binding or an override a socket
+// refuses, and a wrap answering nil.
 func (k *Kernel) resolveSockets() {
-	for _, entries := range []struct {
-		verb     string
-		bindings []socketBinding
-	}{{"binds", k.socketBindings}, {"wraps", k.socketWraps}} {
-		for _, binding := range entries.bindings {
-			if _, declared := k.sockets[binding.socket]; !declared && !binding.ifDeclared {
-				panic(fmt.Sprintf("kernel: plugin %q %s socket %v, which no plugin declares", binding.plugin, entries.verb, binding.socket))
-			}
+	for _, binding := range slices.Concat(k.socketBindings, k.socketWraps) {
+		if _, declared := k.sockets[binding.socket]; !declared && binding.kind != bindingKindBindIfDeclared {
+			panic(fmt.Sprintf("kernel: plugin %q %s socket %v, which no plugin declares", binding.plugin, binding.kind.verb(), binding.socket))
 		}
 	}
 	for i := range k.description.Sockets {
 		socket := &k.description.Sockets[i]
-		socket.Binders, socket.Wrappers = k.sockets[socket.Type].resolve(k.socketBindings, k.socketWraps)
+		k.sockets[socket.Type].resolve(k.socketBindings, k.socketWraps, socket)
 	}
 }
 

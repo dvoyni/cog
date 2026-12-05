@@ -77,15 +77,31 @@ func (s *socket[T]) Entries() []SocketEntry[T] {
 // declaredBy answers the plugin that declared s.
 func (s *socket[T]) declaredBy() PluginName { return s.plugin }
 
-// resolve takes the bindings of T, each wrapped by the wraps of T in plugin
-// order, panicking on two bindings of an exclusive socket, none of one that
-// is not optional, or a wrap answering nil. It answers the plugins binding and
-// wrapping it.
-func (s *socket[T]) resolve(bindings, wraps []socketBinding) (binders, wrappers []PluginName) {
+// resolve takes the bindings of T, or the override of T in their place, each
+// wrapped by the wraps of T in plugin order, panicking on an override s
+// refuses, two bindings of an exclusive socket, none of one that is not
+// optional, or a wrap answering nil. It records in described the plugins
+// binding, overriding and wrapping it.
+func (s *socket[T]) resolve(bindings, wraps []socketBinding, described *SocketDescription) {
 	t := reflect.TypeFor[T]()
 	entries := []SocketEntry[T]{}
 	for _, binding := range bindings {
-		if binding.socket == t {
+		if binding.socket != t {
+			continue
+		}
+		overrides := binding.kind == bindingKindOverride
+		switch {
+		case described.Overrider != "" && overrides:
+			panic(fmt.Sprintf("kernel: socket %v, declared by plugin %q, is overridden twice, by plugins %q and %q", t, s.plugin, described.Overrider, binding.plugin))
+		case described.Overrider != "":
+			panic(fmt.Sprintf("kernel: plugin %q binds socket %v, declared by plugin %q, after plugin %q overrides it", binding.plugin, t, s.plugin, described.Overrider))
+		case overrides && !s.exclusive:
+			panic(fmt.Sprintf("kernel: plugin %q overrides socket %v, declared by plugin %q, which takes any number of bindings; only an exclusive socket is overridden", binding.plugin, t, s.plugin))
+		case overrides:
+			described.Overrider = binding.plugin
+			entries = []SocketEntry[T]{{Value: binding.value.(T), Plugin: binding.plugin}}
+		default:
+			described.Binders = append(described.Binders, binding.plugin)
 			entries = append(entries, SocketEntry[T]{Value: binding.value.(T), Plugin: binding.plugin})
 		}
 	}
@@ -104,7 +120,7 @@ func (s *socket[T]) resolve(bindings, wraps []socketBinding) (binders, wrappers 
 		if wrap.socket != t {
 			continue
 		}
-		wrappers = append(wrappers, wrap.plugin)
+		described.Wrappers = append(described.Wrappers, wrap.plugin)
 		wrapValue := wrap.value.(func(T) T)
 		for index := range entries {
 			entry := &entries[index]
@@ -117,11 +133,9 @@ func (s *socket[T]) resolve(bindings, wraps []socketBinding) (binders, wrappers 
 	values := make([]T, len(entries))
 	for index, entry := range entries {
 		values[index] = entry.Value
-		binders = append(binders, entry.Plugin)
 	}
 	s.values = values
 	s.entries = entries
-	return binders, wrappers
 }
 
 // resolvableSocket is a socket of any T, as the kernel holds it until its
@@ -129,11 +143,13 @@ func (s *socket[T]) resolve(bindings, wraps []socketBinding) (binders, wrappers 
 type resolvableSocket interface {
 	// declaredBy answers the plugin that declared the socket.
 	declaredBy() PluginName
-	// resolve takes the socket's own from bindings, every binding in plugin
-	// order, each wrapped by its own of wraps, every wrap in plugin order,
-	// panicking if they break its exclusive or optional or a wrap answers
-	// nil. It answers the plugins binding and wrapping it.
-	resolve(bindings, wraps []socketBinding) (binders, wrappers []PluginName)
+	// resolve takes the socket's own from bindings, every binding and
+	// override in plugin order, an override in place of the bindings, each
+	// wrapped by its own of wraps, every wrap in plugin order, panicking if
+	// they break its exclusive or optional, an override is refused, or a
+	// wrap answers nil. It records in described the plugins binding,
+	// overriding and wrapping it.
+	resolve(bindings, wraps []socketBinding, described *SocketDescription)
 }
 
 // socketBinding is one value a plugin binds to the socket of a type, or one
@@ -143,8 +159,33 @@ type socketBinding struct {
 	socket reflect.Type
 	plugin PluginName
 	value  any
-	// ifDeclared drops the binding, instead of panicking, when no plugin
-	// declares its socket, as BindSocketIfDeclared binds. A wrap never sets
-	// it.
-	ifDeclared bool
+	kind   bindingKind
+}
+
+// bindingKind is how a socketBinding binds its value.
+type bindingKind uint8
+
+const (
+	// bindingKindBind binds as BindSocket does.
+	bindingKindBind bindingKind = iota
+	// bindingKindBindIfDeclared binds as BindSocketIfDeclared does, dropped
+	// instead of panicking when no plugin declares its socket.
+	bindingKindBindIfDeclared
+	// bindingKindOverride binds as OverrideSocket does, in place of the
+	// bindings before it.
+	bindingKindOverride
+	// bindingKindWrap is a wrap, as WrapSocket puts it.
+	bindingKindWrap
+)
+
+// verb answers what a plugin does to a socket by k, for composition errors.
+func (k bindingKind) verb() string {
+	switch k {
+	case bindingKindOverride:
+		return "overrides"
+	case bindingKindWrap:
+		return "wraps"
+	default:
+		return "binds"
+	}
 }
