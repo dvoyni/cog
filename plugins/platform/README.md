@@ -7,7 +7,8 @@ declares interfaces that implementing plugins fill, and owns the logic that is
 the same for every implementation. Its [`filesystems`](filesystems) package
 holds the writable filesystems an application binds and the memory mount, and
 its [`headless`](headless) package the windows a test binds, without an
-operating system, which take the focus as they open and as the test says.
+operating system, which take the focus as they open and as the test says,
+and an on-screen keyboard whose covered area the test sets.
 
 ## Shape
 
@@ -46,6 +47,15 @@ operating system, which take the focus as they open and as the test says.
   reports them as the application goes to the background and comes back, and
   desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
+- **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
+  one binding: gogpu's, which opens none for now. Every plugin reaches it
+  through the **`OnScreenKeyboard`** resource, whose `CoveredArea(window)`
+  answers the **`Rect`** it covers in window space, empty while it is
+  closed. Under its write lock, **`ElevateOnScreenKeyboard`** gives the
+  **`WriteOnScreenKeyboard`**: `Show(window, field)` opens it beside the
+  field being edited and answers whether it opened, and `Hide(window)`
+  closes it. Its calls reach the binding on the spot. With none bound,
+  `Show` answers false and nothing is covered.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
   `NewDiskWriteFS(directory)` on desktop and on Android, there over
@@ -80,6 +90,9 @@ operating system, which take the focus as they open and as the test says.
     `ElevateFileAccess` under its write lock.
   - `*Values`: the key-value store kept in a file in `FS`.
   - `*WindowManager`: the window request and the window state.
+  - `OnScreenKeyboard`: the on-screen keyboard, its covered area read under
+    its read lock, and shown and hidden through `ElevateOnScreenKeyboard`
+    under its write lock.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
@@ -88,7 +101,8 @@ operating system, which take the focus as they open and as the test says.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
   which flushes the values after the handlers before it.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the
-  window implementation; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
+  window implementation; `OnScreenKeyboardSocket`, optional and exclusive,
+  for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
   `ReadMountSocket`, optional, for the read mounts.
 - **Sockets it binds:** none.
 

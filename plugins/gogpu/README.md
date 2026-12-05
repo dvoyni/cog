@@ -34,8 +34,8 @@ other device call or command answering an error naming it, and
 ## Shape
 
 - **`gogpu.NewPlugin()`**, listed after gfx and platform. It binds
-  `gfx.BackendSocket`, `platform.WindowsSocket` and
-  `input.KeyboardMouseSocket`, and pins the gfx tasks its OS needs on the
+  `gfx.BackendSocket`, `platform.WindowsSocket`,
+  `input.KeyboardMouseSocket` and `platform.OnScreenKeyboardSocket`, and pins the gfx tasks its OS needs on the
   main thread.
 - **`gogpu.Config`:** `Backend`, overriding gogpu's choice on each OS, and
   `MainWindow`, the window platform opens at start.
@@ -74,6 +74,8 @@ other device call or command answering an error naming it, and
   focus, keys, text, pointer and scroll of each window, the focus changes a
   second time beside `Pump`'s, in order with the keys, and the primary finger
   or stylus as touch, the others not at all.
+  `platform.OnScreenKeyboardSocket`, with a keyboard that opens none on
+  every system for now: its `Show` answers false and it covers nothing.
 
 The plugin is listed after gfx and platform, and checks them with
 `Dependencies`: it reads their resources in its `Init`. input is listed too,

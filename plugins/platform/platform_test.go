@@ -38,6 +38,8 @@ type fake struct {
 	// monitors is what MonitorMetrics answers for each window, and unknown
 	// for a window missing.
 	monitors map[platform.Window]platform.MonitorMetrics
+	// keyboard is bound as the on-screen keyboard, unless nil.
+	keyboard platform.OnScreenKeyboardSocket
 }
 
 func newFake() *fake {
@@ -63,6 +65,9 @@ func (f *fake) Init(c *kernel.Configurator, config any) error {
 	}
 	for _, mount := range f.mounts {
 		c.BindSocket(mount)
+	}
+	if f.keyboard != nil {
+		c.BindSocket[platform.OnScreenKeyboardSocket](f.keyboard)
 	}
 	return nil
 }
@@ -142,6 +147,14 @@ type readEvent struct{}
 // writeEvent asks it to run the harness's write under their write locks.
 type writeEvent struct{}
 
+// useKeyboardEvent asks it to run the harness's useKeyboard under the
+// on-screen keyboard's write lock.
+type useKeyboardEvent struct{}
+
+// readKeyboardEvent asks it to run the harness's readKeyboard under the
+// on-screen keyboard's read lock.
+type readKeyboardEvent struct{}
+
 // harness is a kernel of the fake, platform and a test plugin, which
 // schedules ProcessEvents and request edits on demand and records every
 // window event platform publishes.
@@ -154,9 +167,13 @@ type harness struct {
 	edit       func(manager *platform.WindowManager)
 	read       func(filesystem platform.FS, values *platform.Values)
 	write      func(filesystem platform.WriteFS, values *platform.Values)
-	mutex      sync.Mutex
-	published  []any
-	errors     []error
+	// useKeyboard and readKeyboard are what useKeyboardEvent and
+	// readKeyboardEvent run.
+	useKeyboard  func(keyboard platform.WriteOnScreenKeyboard)
+	readKeyboard func(keyboard platform.OnScreenKeyboard)
+	mutex        sync.Mutex
+	published    []any
+	errors       []error
 }
 
 func (h *harness) Name() kernel.PluginName { return "test" }
@@ -189,6 +206,20 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event writeEvent) (writeEvent, kernel.JobHandle) {
 		return event, ex.Schedule(write, kernel.NoArg{}, in).Handle()
+	})
+	useKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.useKeyboard(platform.ElevateOnScreenKeyboard(keyboard))
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
+	})
+	readKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Read[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.readKeyboard(keyboard.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readKeyboardEvent) (readKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readKeyboard, kernel.NoArg{}, in).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
@@ -278,6 +309,26 @@ func (h *harness) writing(write func(filesystem platform.WriteFS, values *platfo
 	h.write = write
 	_, out := h.kernel.Publish(writeEvent{})
 	h.wait(out)
+}
+
+// usingKeyboard runs use under the on-screen keyboard's write lock, and
+// waits for it.
+func (h *harness) usingKeyboard(use func(keyboard platform.WriteOnScreenKeyboard)) {
+	h.t.Helper()
+	h.useKeyboard = use
+	_, out := h.kernel.Publish(useKeyboardEvent{})
+	h.wait(out)
+}
+
+// coveredArea answers the on-screen keyboard's covered area in window, read
+// under its read lock.
+func (h *harness) coveredArea(window platform.Window) platform.Rect {
+	h.t.Helper()
+	var area platform.Rect
+	h.readKeyboard = func(keyboard platform.OnScreenKeyboard) { area = keyboard.CoveredArea(window) }
+	_, out := h.kernel.Publish(readKeyboardEvent{})
+	h.wait(out)
+	return area
 }
 
 // open adds entry to the request and answers its Window.

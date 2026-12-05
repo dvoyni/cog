@@ -67,10 +67,11 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `Plugin` | plugin, `gogpu.NewPlugin()` | Listed after gfx and platform. Implements `kernel.Plugin` alone, and holds what its sockets share: the `HostLoop`, the windows open, and what the next `Pump` and `AppendChanges` report. Its `Init` binds the three sockets to the types below, each over the plugin, and pins gfx's surface tasks. |
+| `Plugin` | plugin, `gogpu.NewPlugin()` | Listed after gfx and platform. Implements `kernel.Plugin` alone, and holds what its sockets share: the `HostLoop`, the windows open, and what the next `Pump` and `AppendChanges` report. Its `Init` binds the four sockets to the types below, each over the plugin, and pins gfx's surface tasks. |
 | `instance` | `gfx.BackendSocket` | Starts the `HostLoop` at gfx's adapter request and stops it at its release. |
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
 | `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
+| `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens no keyboard, on every system for now: `Show` answers false, and it covers nothing. Android's waits for the fork's call that shows it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
 

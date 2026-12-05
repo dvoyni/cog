@@ -55,6 +55,12 @@ _Avoid_: Current mode, actual mode
 A point in a window the application moves the operating system's cursor to, which the user did not do and so produces no pointer motion; once applied, the window's pointer position.
 _Avoid_: Warp, move cursor, wrap
 
+### The on-screen keyboard
+
+**On-screen keyboard**:
+The keyboard the system or the storefront shows over the game, for a player with no physical one. What is typed on it arrives as ordinary input. Its **covered area** is the part of a window it covers: empty while it is closed, and where the keyboard does not tell.
+_Avoid_: Soft keyboard, virtual keyboard
+
 ### Files
 
 **FileSystem**:

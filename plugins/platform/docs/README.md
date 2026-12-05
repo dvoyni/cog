@@ -10,6 +10,7 @@ with [metronome](../../metronome/docs/README.md).
 - [Windows](#windows)
 - [The pump](#the-pump)
 - [The cursor](#the-cursor)
+- [The on-screen keyboard](#the-on-screen-keyboard)
 - [Files](#files)
 - [The filesystems package](#the-filesystems-package)
 - [Values](#values)
@@ -37,15 +38,17 @@ read mounts ────────────┘  ReadMountSocket     (an emb
 | `Config` | platform's part of the kernel's config: `ValuesFile`, `config.json` when empty. |
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
+| `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
 | `Handlers` | `FlushValues`, platform's one handler, for others to order theirs around. |
 | `FS`, `WriteFS` | The files: `FS` reads the overlay, and `ElevateFileAccess` gives the `WriteFS` that writes. |
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
+| `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
 | `filesystemsandroid` | Android's, a package beside the plugins: the APK's assets, `NewAssetFS`, and the app's private files directory for `NewDiskWriteFS`, `InternalDataPath`. |
-| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
+| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an on-screen keyboard, `NewOnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. |
 
 platform holds no platform code. The window implementation is another plugin
 (gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611)), and the
@@ -322,6 +325,36 @@ manager.SetCursorPosition(window, platform.Point{X: 640, Y: 360})
   move in input: the user did not move it. `AppliedCursorPosition` answers the
   last one applied, and how many were. It is dropped while the requested mode is
   Locked, and one the platform cannot set is logged.
+
+## The on-screen keyboard
+
+A player with no physical keyboard types on the one the system or the
+storefront shows over the game. A job shows it as a text field starts being
+edited, beside the field's rect in window space, and hides it as editing
+ends, under the `OnScreenKeyboard` resource's write lock:
+
+```go
+showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+	field := platform.Rect{X: 40, Y: 600, Width: 300, Height: 32}
+	if !platform.ElevateOnScreenKeyboard(keyboard).Show(window, field) {
+		// No keyboard opened: offer the game's own, or rely on a physical one.
+	}
+	return kernel.NoResult{}
+})
+```
+
+- **`Show` answers whether a keyboard opened.** It answers false with none
+  bound and on a desktop, where gogpu's keyboard opens none.
+- **What is typed arrives as ordinary input,** input's `TextEvent`s and
+  key presses: the keyboard only shows and hides.
+- **`CoveredArea(window)`**, under the read lock, answers the `Rect` the
+  keyboard covers in the window, empty while it is closed and where the
+  keyboard does not tell, so a game keeps the field it edits clear of it.
+- **Its calls reach the binding on the spot,** not through the pump.
+
+A test binds `headless.NewOnScreenKeyboard()`, which always opens: its
+`ShownField(window)` answers the field it was last shown beside, and
+`SetCoveredArea(window, area)` sets what it covers while shown.
 
 ## Files
 
@@ -611,7 +644,8 @@ platform's own tests do. The keyboard and mouse are reported through
 - **The application schedules the pump**, and returns it in the out
   dependency.
 - **Nothing reaches the operating system but in the pump.** A job changes the
-  window request; the next run applies it.
+  window request; the next run applies it. The on-screen keyboard alone is
+  shown and hidden on the spot.
 - **A close request closes nothing.** The application calls `Close`.
 - **Filesystems are adapters.** The application's plugin makes them, binds
   them and closes them; platform's `Config` names no path.

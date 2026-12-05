@@ -69,6 +69,10 @@ type pumpEvent struct{}
 // lock.
 type readStateEvent struct{}
 
+// useKeyboardEvent runs the harness's useKeyboard under platform's
+// OnScreenKeyboard's write lock.
+type useKeyboardEvent struct{}
+
 // harness spawns a kernel of metronome, platform, gfx, gogpu and itself from
 // the main thread, reads its Device and input's State, edits its WindowManager
 // and pumps, draws, records the window, pointer, key and layout events
@@ -82,6 +86,8 @@ type harness struct {
 	read       func(device gfx.Device)
 	readState  func(state *input.State)
 	edit       func(manager *platform.WindowManager)
+	// useKeyboard is what useKeyboardEvent runs.
+	useKeyboard func(keyboard platform.WriteOnScreenKeyboard)
 	// inputSkipped has pump run no ProcessInput.
 	inputSkipped bool
 	readFrame    func(event gfx.DrawEvent, device gfx.Device)
@@ -163,6 +169,14 @@ func (h *harness) readInputState(read func(state *input.State)) {
 	h.t.Helper()
 	h.readState = read
 	publishAndWait(h, readStateEvent{})
+}
+
+// useOnScreenKeyboard runs use over platform's on-screen keyboard under its
+// write lock, ticking the main thread until it has run.
+func (h *harness) useOnScreenKeyboard(use func(keyboard platform.WriteOnScreenKeyboard)) {
+	h.t.Helper()
+	h.useKeyboard = use
+	publishAndWait(h, useKeyboardEvent{})
 }
 
 // label answers input's State's label of key, read under its read lock.
@@ -433,6 +447,13 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
 		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
+	})
+	useKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.useKeyboard(platform.ElevateOnScreenKeyboard(keyboard))
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
 	})
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
