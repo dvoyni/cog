@@ -242,6 +242,25 @@ func TestAPressOnAFieldStartsEditingItAndWhatIsTypedIsToldOfInTheSameUpdate(t *t
 	typist.expectCaret(5, 40)
 }
 
+// The other field and the button are edited by none.
+func TestTheTreeAnswersTheCaretOfTheFieldEditedAlone(t *testing.T) {
+	typist := newFieldTypist(t, "ab")
+	if caret, ok := typist.trees[0].Tree.CaretRect(1); ok {
+		t.Errorf("the field not edited has a caret at %v", caret)
+	}
+	typist.pressAndGoToTextEnd(5, 5)
+	typist.expectStep("start 1")
+	edit, _ := typist.findEdit(1)
+	if caret, ok := typist.trees[0].Tree.CaretRect(1); !ok || caret != edit.CaretBox {
+		t.Errorf("the edited field's caret is at %v (found: %v), want %v", caret, ok, edit.CaretBox)
+	}
+	for _, id := range []gameID{2, 3} {
+		if caret, ok := typist.trees[0].Tree.CaretRect(id); ok {
+			t.Errorf("%d has a caret at %v", id, caret)
+		}
+	}
+}
+
 // Only the first change of an update starts from the text declared.
 func TestWhatIsTypedInOneUpdateIsKeptInItsOrder(t *testing.T) {
 	typist := newFieldTypist(t, "")

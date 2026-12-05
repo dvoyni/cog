@@ -548,6 +548,19 @@ func (tree *Tree[I, M, D, T]) DrawOrder(id I) (int, bool) {
 	return 0, false
 }
 
+// CaretRect answers where the caret of the text field with id lies, as the Interface's
+// SettleTextFields found it after LayOut, in the screen's units, and whether that field is
+// edited: the box the caret is drawn in, kept inside the field, whether it shows or blinks.
+// Which element an ID names is as for Rect.
+func (tree *Tree[I, M, D, T]) CaretRect(id I) (m.Rect, bool) {
+	if found, ok := tree.elementsByID[id]; ok && found.textField != nil {
+		if edit, ok := found.textField.edit.Get(); ok {
+			return edit.CaretBox, true
+		}
+	}
+	return m.Rect{}, false
+}
+
 // Inspect writes the tree down as it is: what each of its elements was declared as
 // and what the last LayOut made of it. reports are those its caller was handed, or
 // found itself, about the tree, which are written down with it as given.

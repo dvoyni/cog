@@ -171,9 +171,10 @@ func showCursors[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHa
 }
 
 // tellEditedTextFields tells input in which windows a text field is edited, so that typing holds
-// the keyboard gamepad off there, but for the buttons bound to what acts while typing.
-func tellEditedTextFields[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHandle kernel.Read[Interactions[ID]], tellerHandle kernel.Write[*editedTextFieldTeller], editedTextFieldsHandle kernel.Write[input.EditedTextFields], focusKeysHandle kernel.Read[FocusKeys], inputHandle kernel.Read[*input.State]) kernel.NoResult {
-	tellerHandle.Get().tell(&interactionsHandle.Get().(*interactions[ID]).state, focusKeysHandle.Get().(*focusKeys), inputHandle.Get(), input.ElevateEditedTextFields(editedTextFieldsHandle))
+// the keyboard gamepad off there, but for the buttons bound to what acts while typing, and shows
+// platform's on-screen keyboard while one is.
+func tellEditedTextFields[ID comparable](_ *kernel.Kernel, _ kernel.NoArg, interactionsHandle kernel.Read[Interactions[ID]], tellerHandle kernel.Write[*editedTextFieldTeller], editedTextFieldsHandle kernel.Write[input.EditedTextFields], focusKeysHandle kernel.Read[FocusKeys], inputHandle kernel.Read[*input.State], keyboardHandle kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+	tellerHandle.Get().tell(interactionsHandle.Get().(*interactions[ID]), focusKeysHandle.Get().(*focusKeys), inputHandle.Get(), input.ElevateEditedTextFields(editedTextFieldsHandle), platform.ElevateOnScreenKeyboard(keyboardHandle))
 	return kernel.NoResult{}
 }
 

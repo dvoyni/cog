@@ -172,7 +172,8 @@
 // Tree.TextField declares an element that shows a text of the caller's with a TextFieldVisual,
 // and lets the player edit it, whom ApplyInput tells of by InteractionEdit, an EditingAction saying
 // what a key does in it, and the left button selecting in it. SettleTextFields finds where its caret
-// and its selection are in the trees laid out with the new text. One that is Multiline wraps its text,
+// and its selection are in the trees laid out with the new text, and Tree.CaretRect answers where the
+// caret is. One that is Multiline wraps its text,
 // has its lines broken and is a scroll area. Mask hides the text, and MaxLength and AllowRunes limit
 // what is typed. What Tree.StartEditing, StopEditing, SetSelection, InsertText and DeleteBackward ask
 // of a field is done by the next ApplyInput.

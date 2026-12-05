@@ -141,7 +141,8 @@ type Interactions[ID comparable] interface {
 	// update's input left it. While one is, what the player types in the window is the
 	// interface's, so a game that reads keys leaves them alone there. ui tells input, whose
 	// EditedTextFields then holds the keyboard gamepad off, but for the buttons that end the
-	// editing. The zero Window is the main one, as
+	// editing, and shows platform's OnScreenKeyboard in the window, beside the field's caret,
+	// from the update editing starts in to the one it ends in. The zero Window is the main one, as
 	// for IsPointerTaken.
 	Editing(window platform.Window) (ID, bool)
 	// Selection answers where what is selected in the text field with id reaches from and to, in

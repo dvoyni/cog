@@ -2,12 +2,14 @@ package ui_test
 
 import (
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
 )
@@ -158,6 +160,58 @@ func (p *keyboardPlayer) startEditingAndExpectNoModifierKeyToEndIt() {
 	p.stepAndExpectPressed("a capital typed", []string{"edit"})
 	if p.params.Text != "Q" {
 		p.t.Errorf("the text is %q, want Q", p.params.Text)
+	}
+}
+
+// recordingKeyboard is platform's headless on-screen keyboard, which also writes down each Show
+// and Hide it is called with.
+type recordingKeyboard struct {
+	*headless.OnScreenKeyboard
+	// mutex guards calls, "show" or "hide" for each call, in their order.
+	mutex sync.Mutex
+	calls []string
+}
+
+// Show writes the call down and shows the headless keyboard.
+func (k *recordingKeyboard) Show(window platform.Window, field platform.Rect) bool {
+	k.mutex.Lock()
+	k.calls = append(k.calls, "show")
+	k.mutex.Unlock()
+	return k.OnScreenKeyboard.Show(window, field)
+}
+
+// Hide writes the call down and hides the headless keyboard.
+func (k *recordingKeyboard) Hide(window platform.Window) {
+	k.mutex.Lock()
+	k.calls = append(k.calls, "hide")
+	k.mutex.Unlock()
+	k.OnScreenKeyboard.Hide(window)
+}
+
+// takeCalls answers the calls written down since it last answered.
+func (k *recordingKeyboard) takeCalls() []string {
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	calls := k.calls
+	k.calls = nil
+	return calls
+}
+
+// makeKeyboardPlugin answers a plugin that binds a recording keyboard as platform's on-screen
+// keyboard, and the keyboard.
+func makeKeyboardPlugin() (kernel.Plugin, *recordingKeyboard) {
+	keyboard := &recordingKeyboard{OnScreenKeyboard: headless.NewOnScreenKeyboard()}
+	return testPlugin{name: "on-screen keyboard", init: func(configurator *kernel.Configurator) {
+		configurator.BindSocket[platform.OnScreenKeyboardSocket](keyboard)
+	}}, keyboard
+}
+
+// expectKeyboardCalls fails the test unless the keyboard was called with want since the last
+// check.
+func expectKeyboardCalls(t *testing.T, doing string, keyboard *recordingKeyboard, want ...string) {
+	t.Helper()
+	if calls := keyboard.takeCalls(); !slices.Equal(calls, want) {
+		t.Errorf("%s: the on-screen keyboard was called with %q, want %q", doing, calls, want)
 	}
 }
 
@@ -451,4 +505,52 @@ func TestInputIsToldNothingMoreOfAWindowThatClosed(t *testing.T) {
 	isClosing = false
 	p.Step()
 	p.expectEditedWindows("the window closed")
+}
+
+func TestTheOnScreenKeyboardShowsBesideTheCaretWhileAFieldIsEdited(t *testing.T) {
+	plugin, keyboard := makeKeyboardPlugin()
+	p := newKeyboardPlayer(t, nil, plugin)
+	expectKeyboardCalls(t, "nothing edited", keyboard)
+	p.startEditing()
+	expectKeyboardCalls(t, "editing started", keyboard, "show")
+	carets := p.findCarets()
+	field, isShown := keyboard.ShownField(p.window)
+	if len(carets) != 1 || !isShown || field != platform.Rect(carets[0].Rect) {
+		t.Errorf("the keyboard is shown beside %v (shown: %v), want beside the caret drawn, of %+v", field, isShown, carets)
+	}
+	p.KeyboardMouse().Type(p.window, "Q")
+	p.Step()
+	p.Step()
+	expectKeyboardCalls(t, "typing", keyboard)
+	p.Click(2)
+	p.Step()
+	expectKeyboardCalls(t, "editing ended", keyboard, "hide")
+	if _, isShown := keyboard.ShownField(p.window); isShown {
+		t.Error("the keyboard is shown once editing has ended")
+	}
+	p.Step()
+	expectKeyboardCalls(t, "after it", keyboard)
+}
+
+// The second field lies under the first.
+func TestTheOnScreenKeyboardStaysShownAsTheEditMovesToAnotherFieldOfTheWindow(t *testing.T) {
+	plugin, keyboard := makeKeyboardPlugin()
+	h, window := newWindowHarness(t, plugin)
+	h.Declare(func(tree tree) {
+		tree.Add(0, tree.Vertical(tree.TextField(1, ui.TextParams{}).Width(100), tree.TextField(3, ui.TextParams{}).Width(100)))
+	})
+	h.Step()
+	h.Click(1)
+	h.Step()
+	expectKeyboardCalls(t, "the first field edited", keyboard, "show")
+	h.Click(3)
+	h.Step()
+	if id, _ := h.Editing(window); id != 3 {
+		t.Fatalf("%d is edited, want the second field", id)
+	}
+	expectKeyboardCalls(t, "the second field edited", keyboard)
+	h.KeyboardMouse().PressKey(window, input.KeyEscape)
+	h.KeyboardMouse().ReleaseKey(window, input.KeyEscape)
+	h.Step()
+	expectKeyboardCalls(t, "editing ended", keyboard, "hide")
 }
