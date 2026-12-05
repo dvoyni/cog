@@ -1,5 +1,5 @@
-github.com/dvoyni/goffi v0.6.9-0.20261201200456-9f59e13f8668 h1:SQIY8vkgimnmUYeue+4YaBKIq2AIPyn1QQ/NyFDdFm4=
-github.com/dvoyni/goffi v0.6.9-0.20261201200456-9f59e13f8668/go.mod h1:GAk/CSUlquBsEz3Gs9AX8vPf+YS+M/mILQeHtBLyW/4=
+github.com/dvoyni/goffi v0.6.9-0.20261205072627-ea39576a6ef6 h1:awS7XeM7jbpuqNOeu2yNXurP40Ykp5GS9NXTlzIkDxA=
+github.com/dvoyni/goffi v0.6.9-0.20261205072627-ea39576a6ef6/go.mod h1:GAk/CSUlquBsEz3Gs9AX8vPf+YS+M/mILQeHtBLyW/4=
 github.com/dvoyni/gogpu v0.54.1-0.20261204183403-52b4f8ca4733 h1:Vgs5yYGr+2MsREL9BB9L8LuWtkqWt09x7EU5i3cXU+w=
 github.com/dvoyni/gogpu v0.54.1-0.20261204183403-52b4f8ca4733/go.mod h1:kbqojA0e+Bjode2ohGPtc6bSFlD68/a0e5NwmlHcYSk=
 github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf h1:jqvlLANznfgh9dA7DHXi+nIsq/KyN0W5bLXi4CvHn9k=

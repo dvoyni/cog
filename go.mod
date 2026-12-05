@@ -19,7 +19,7 @@ require (
 )
 
 require (
-	github.com/dvoyni/goffi v0.6.9-0.20261201200456-9f59e13f8668 // indirect
+	github.com/dvoyni/goffi v0.6.9-0.20261205072627-ea39576a6ef6 // indirect
 	github.com/dvoyni/vorbis v1.0.3-0.20261201170708-7a8d05aca004 // indirect
 	github.com/go-webgpu/goffi v0.6.3 // indirect
 	github.com/go-webgpu/webgpu v0.5.5 // indirect
