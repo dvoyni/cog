@@ -905,7 +905,8 @@ a game's own plugin among the test's.
 | `ExpectError(match)` | Names errors the test expects: an error logged that no match answers true of fails the test, at the step that logged it. |
 
 The harness is strict: an error the test did not expect fails it. It waits
-`sfxtest.Timeout` for the kernel before failing. Each step's delta is the
+`sfxtest.Timeout` for the kernel before failing: 5 s, ten times longer
+under `-race`. Each step's delta is the
 same, so everything above the seam is deterministic: which voices exist,
 their playheads, the order stealing takes and the step each ending fires at.
 

@@ -90,6 +90,18 @@ The package is `plugins/gogpu`. Cog's `go.mod` requires our forks,
 - **The adapter's options reach gogpu's `Config`** at `Start`:
   `PowerPreference` by cast, and `ForceFallbackAdapter`, for wgpu's software
   adapter.
+- **A machine with no GPU falls back to the software adapter.** Where the
+  fork's `Start` answers wgpu's `ErrNoHardwareAdapter` and the fallback was
+  not forced, the plugin starts a fresh `App` and `HostLoop` with
+  `ForceFallbackAdapter`, unless `Config.HardwareAdapterOnly` is set. Since
+  wgpu v0.35 the software backend is offered only to an instance that asks
+  for it, where before wgpu fell back to it by itself
+  ([CI: no adapter on GPU-less runners](https://github.com/dvoyni/cog/issues/1169)).
+  The plugin falls back rather than the tests asking for it or CI installing
+  a driver, because a game on a machine with no GPU needs the same: it runs,
+  slowly, and can read `DeviceType` `gfx.DeviceTypeCPU` from `AdapterInfo`,
+  as it did before wgpu v0.35. The plugin's tests then cover the default
+  path on CI's GPU-less runners as they did before.
 - **The device's reach `HostLoop.RequestDevice`:**
   - `RequiredFeatures` by cast; gogpu's feature bits are gfx's
     `FeatureFlags`.

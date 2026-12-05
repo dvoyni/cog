@@ -181,9 +181,18 @@ func (r *runner) run(slot uint32) {
 // publication still outstanding has finished, then ends the workers. While
 // the runner holds its pinned jobs, drain runs on Spawn's goroutine, and runs
 // them there as they are made ready.
+//
+// A token in drained only says the count was 0 at some moment, not that it
+// still is: a settle that brings it to 0 before closed is set may read
+// closed only after a publication add let through has counted itself, and
+// put its token in while that publication runs. So drain looks at the count
+// again after each token, and waits on while anything is outstanding. A count
+// of 0 seen after closed was set is final for what add let through, since
+// each settle follows its own add, and every add let through counted itself
+// before closed was set.
 func (r *runner) drain() {
 	r.closed.Store(true)
-	if r.outstanding.Load() != 0 {
+	for r.outstanding.Load() != 0 {
 		r.awaitDrained()
 	}
 	close(r.stop)

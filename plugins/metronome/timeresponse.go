@@ -12,7 +12,7 @@ const timeDescription = "Pause, resume or step once the game's tracks, each by i
 	"every track is. A track is a source of beats the game declares, such as `update`, which moves the " +
 	"game, and `render`, which draws it. Every answer, `status`'s included, lists each track's name, " +
 	"kind, step, whether it is paused and its last `tick`, the number a snapshot of that beat reports.\n\n" +
-	"`pause` stops only the tracks named: pause `update` and leave `render` beating, and the window " +
+	"`pause` stops only the tracks named, and answers once their last beats have finished: pause `update` and leave `render` beating, and the window " +
 	"keeps drawing the paused game, can still be captured and inspected, and does not look hung. " +
 	"`resume` lets them run again from exactly where they stopped: the time spent paused does not exist " +
 	"for them, so nothing catches up. Pausing a paused track or resuming a running one changes nothing.\n\n" +

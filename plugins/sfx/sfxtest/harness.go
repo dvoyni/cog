@@ -21,8 +21,8 @@ import (
 const StepInterval = time.Second / 64
 
 // Timeout is how long the harness waits for the kernel before failing the
-// test.
-const Timeout = 5 * time.Second
+// test: 5s, ten times longer when the test binary is built with -race.
+const Timeout = 5 * time.Second * raceSlowdown
 
 // workerCount is how many workers the harness's kernel runs.
 const workerCount = 2

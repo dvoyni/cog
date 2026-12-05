@@ -107,6 +107,22 @@ func (s *pauseState) waitSteppedOnce(ctx context.Context) error {
 	return waitUntil(ctx, s.mutex, s.settleChanged, s.isSteppedOnce)
 }
 
+// waitPaused returns once each track named has stopped, or is not running:
+// its goroutine has followed the pause, so it publishes no beat the pause
+// found due, and no beat of it is in flight. It returns with ctx's error if
+// ctx ends first. Without it an answer could precede the last beat of a
+// track paused, which then moves what the agent observes.
+func (s *pauseState) waitPaused(ctx context.Context, names []string) error {
+	return waitUntil(ctx, s.mutex, s.settleChanged, func() bool {
+		for _, name := range names {
+			if t := s.findTrack(name); t.running && (!t.paused || t.inFlightCount > 0) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
 // isSteppedOnce answers whether every step once asked has settled: the walk
 // has ended, and no track owes a beat stepped with a variable track first or
 // has one in flight while paused. The caller holds the mutex.
@@ -123,15 +139,18 @@ func (s *pauseState) isSteppedOnce() bool {
 }
 
 // answerTime is metronome_time's body. It pauses, resumes or steps once the
-// tracks request names, a step waiting until every step once asked has
+// tracks request names, a pause waiting until the tracks named have stopped,
+// their last beats finished, and a step until every step once asked has
 // settled, and answers every track as the call left it, with the beats the
 // first track named published meanwhile; status changes nothing. Misuse
 // answers Unavailable before any track is changed: an action of none of
 // these, or what PauseControl panics on, for the same reason. A step
-// outliving ctx goes on publishing, and the call answers ctx's cause.
+// outliving ctx goes on publishing, and a pause or a step outliving it
+// answers ctx's cause.
 func (s *pauseState) answerTime(ctx context.Context, _ *kernel.Kernel, request TimeRequest) (TimeResponse, error) {
 	var err error
 	var act func()
+	var wait func() error
 	switch request.Action {
 	case "status":
 		return s.makeTimeResponse(nil, 0), nil
@@ -139,6 +158,9 @@ func (s *pauseState) answerTime(ctx context.Context, _ *kernel.Kernel, request T
 		paused := request.Action == "pause"
 		err = s.checkNames(request.Tracks)
 		act = func() { s.setPaused(request.Tracks, paused) }
+		if paused {
+			wait = func() error { return s.waitPaused(ctx, request.Tracks) }
+		}
 	case "stepOnce":
 		times := request.Times
 		if times == 0 {
@@ -146,6 +168,7 @@ func (s *pauseState) answerTime(ctx context.Context, _ *kernel.Kernel, request T
 		}
 		err = s.checkStepOnce(times, request.Tracks)
 		act = func() { s.stepOnce(times, request.Tracks) }
+		wait = func() error { return s.waitSteppedOnce(ctx) }
 	default:
 		err = fmt.Errorf("%q is no action: use pause, resume, stepOnce or status", request.Action)
 	}
@@ -157,7 +180,7 @@ func (s *pauseState) answerTime(ctx context.Context, _ *kernel.Kernel, request T
 	tickBefore := first.tick
 	s.mutex.Unlock()
 	act()
-	if request.Action == "stepOnce" && s.waitSteppedOnce(ctx) != nil {
+	if wait != nil && wait() != nil {
 		return TimeResponse{}, context.Cause(ctx)
 	}
 	return s.makeTimeResponse(first, tickBefore), nil
