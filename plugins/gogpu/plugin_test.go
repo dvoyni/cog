@@ -735,6 +735,31 @@ func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	}
 }
 
+// TestAnOpenedWindowNamesItsWindowSystemAlone checks the native handle of a
+// window gogpu opened: its window system, chosen on Linux as gogpu chooses
+// it, and none on Android, with no display or window, since gfx's surface is
+// gogpu's own.
+func TestAnOpenedWindowNamesItsWindowSystemAlone(t *testing.T) {
+	want := map[string]platform.WindowSystem{
+		"windows": platform.WindowSystemWindows,
+		"darwin":  platform.WindowSystemMacOS,
+		"linux":   platform.WindowSystemX11,
+	}[runtime.GOOS]
+	if runtime.GOOS == "linux" && (os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") == "") {
+		want = platform.WindowSystemWayland
+	}
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.pump(func(manager *platform.WindowManager) {
+		if got := manager.Native(window); got != (platform.NativeHandle{System: want}) {
+			t.Errorf("the opened window's native handle is %+v, want its window system alone, %v", got, want)
+		}
+	})
+}
+
 // TestAShownWindowsMonitorBecomesKnown checks the monitor a shown window is
 // on, which Wayland tells once the window entered an output, after its first
 // present. On a desktop of one monitor its scale is the window's.

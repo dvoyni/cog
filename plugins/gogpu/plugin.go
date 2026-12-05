@@ -32,6 +32,9 @@ type Plugin struct {
 	// app is the fork's App the loop drives, which labels the keys; nil while
 	// loop is.
 	app *host.App
+	// nativeSystem is the window system the loop opens its windows in, as
+	// the instance works it out when it starts the loop.
+	nativeSystem platform.WindowSystem
 	// adapter is the adapter the instance answered when it started the loop,
 	// which it answers again to a recovery's request; nil while loop is.
 	adapter *adapter

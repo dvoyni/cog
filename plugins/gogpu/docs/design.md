@@ -184,8 +184,13 @@ what `HostLoop` or the OS requires:
 - **`Open`** creates the window and its surface through the fork's one method
   that opens any window, the first included: hidden until shown, its
   fullscreen applied by the fork itself on macOS and Windows, which ignore it
-  at creation. It reports the window open from the next `Pump`. The
-  window's `NativeHandle` is not needed: gfx's surface is gogpu's own.
+  at creation. It reports the window open from the next `Pump`. Its
+  `NativeHandle` names the window system alone: Windows, macOS, or on Linux
+  X11 where `DISPLAY` is set and `WAYLAND_DISPLAY` is not and Wayland
+  otherwise, as the fork chooses, which tells no choice of its own.
+  `Display` and `Window` stay 0, since gfx's surface is gogpu's own. On
+  Android the system is none until platform names Android's
+  ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)).
 - **`Change`** applies what differs between two entries through the fork's
   per-window setters: title, size, fullscreen and visibility. It shows the
   window first and hides it last, and leaves fullscreen before resizing and

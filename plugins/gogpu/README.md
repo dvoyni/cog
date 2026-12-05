@@ -79,7 +79,9 @@ design is in
   `HostLoop` and reports a window opened, resized, focused or not, closed by
   gogpu, or asked to close by the user, which keeps it open, its safe area,
   and the application's suspend and resume, which gogpu tells on Android
-  alone. The safe area is the window less the fork's `Window.Insets`' display
+  alone. An opened window's native handle names its window system alone,
+  since gfx's surface is gogpu's own.
+  The safe area is the window less the fork's `Window.Insets`' display
   cutout and system bars shown, reported as the window opens, at each resize
   and at each change of the insets: on Android, the notch's side and the
   navigation bar stay out of it, while a hidden status bar and the gesture

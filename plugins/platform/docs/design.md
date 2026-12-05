@@ -109,6 +109,15 @@ From [Several windows, and which window an event belongs to](https://github.com/
   and `FirstOpenWindow` the first opened of those open, allocating nothing
   however many are open, for a plugin drawing into one window unless told
   another, as canvas's camera naming no target does.
+- **The native handle names its window system**
+  ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)):
+  `NativeHandle{System, Display, Window}`, `System` a plain `WindowSystem`
+  enum, since SDL picks X11 or Wayland at run time and gfx cannot tell from
+  the build which surface to make. What each system puts in `Display` and
+  `Window` is written on those fields, and an implementation that makes
+  gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
+  for tests and the headless adapter. The Android, iOS and browser maps add
+  theirs without changing the design.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
   native handle is valid, `WindowClosedEvent` once it is gone, including a
   window the OS closed by itself. gfx creates and releases surfaces on them.

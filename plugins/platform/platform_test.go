@@ -90,7 +90,7 @@ func (f *fake) Open(window platform.Window, entry platform.WindowEntry) error {
 		Size:            entry.Size,
 		FramebufferSize: platform.Size{Width: entry.Size.Width * 2, Height: entry.Size.Height * 2},
 		Scale:           2,
-		Native:          platform.NativeHandle{Window: f.nextNative},
+		Native:          platform.NativeHandle{System: platform.WindowSystemX11, Display: 1, Window: f.nextNative},
 	})
 	return nil
 }
@@ -439,8 +439,8 @@ func TestWindowOpensOnTheNextPumpAndClosesWhenRemoved(t *testing.T) {
 	if got := h.manager.Scale(window); got != 2 {
 		t.Errorf("scale is %v, want 2", got)
 	}
-	if got := h.manager.Native(window); got == (platform.NativeHandle{}) {
-		t.Error("the native handle is zero")
+	if got, want := h.manager.Native(window), (platform.NativeHandle{System: platform.WindowSystemX11, Display: 1, Window: h.fake.nextNative}); got != want {
+		t.Errorf("the native handle is %v, want the one the window opened with, %v", got, want)
 	}
 	if got, want := h.takePublished(), []any{platform.WindowOpenedEvent{Window: window}}; !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)

@@ -51,8 +51,34 @@ type MonitorMetrics struct {
 	Scale float32
 }
 
+// WindowSystem names the window system a NativeHandle belongs to, which says
+// what its Display and Window hold. The zero WindowSystem names none: a
+// window of no operating system, as the headless adapter's.
+type WindowSystem uint8
+
+const (
+	// WindowSystemWindows is Win32.
+	WindowSystemWindows WindowSystem = iota + 1
+	// WindowSystemX11 is X11, XWayland included.
+	WindowSystemX11
+	// WindowSystemWayland is Wayland.
+	WindowSystemWayland
+	// WindowSystemMacOS is macOS's Cocoa, drawn through Metal.
+	WindowSystemMacOS
+)
+
 // NativeHandle is what the operating system names a window by, which gfx
-// creates its surface from: the display or instance, and the window.
+// creates its surface from: the window system, the display or instance, and
+// the window. A window implementation that makes gfx's surface itself names
+// the system alone and leaves Display and Window 0.
 type NativeHandle struct {
-	Display, Window uintptr
+	// System is the window system the window belongs to.
+	System WindowSystem
+	// Display is the HINSTANCE on Windows, the Display* on X11, the
+	// wl_display* on Wayland, and 0 on macOS.
+	Display uintptr
+	// Window is the HWND on Windows, the window's XID on X11, the
+	// wl_surface* on Wayland, and on macOS the CAMetalLayer of the window's
+	// Metal view.
+	Window uintptr
 }
