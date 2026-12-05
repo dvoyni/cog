@@ -1161,6 +1161,13 @@ func canReadKeys(interactions ui.Interactions[GameID]) bool {
   nothing more. Shift, Ctrl, Alt and the other modifier keys count among the keys that edit, so a
   Shift bound to one of the three ends no editing as a capital is typed. A game that reads the
   keyboard's keys itself asks `Editing`.
+- **The on-screen keyboard opens while a field is edited.** As editing starts in a window, ui
+  shows platform's on-screen keyboard there, beside the field's caret, and as editing ends there it
+  hides it, so a player with no physical keyboard, as on a phone, types with the system's own. A
+  click from one field onto another of the window leaves it open. ui shows and hides it only in the
+  windows its own fields are edited in. A game that edits text without ui shows and hides it
+  itself, through `platform.ElevateOnScreenKeyboard` on a write handle of
+  `platform.OnScreenKeyboard`, as it tells input's `EditedTextFields` itself.
 
 Characters arrive as the keyboard's layout and input method commit them, with no control
 characters and no line breaks but those Enter makes in a multi-line field. A text of the game's with

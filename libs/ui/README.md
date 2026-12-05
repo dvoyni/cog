@@ -192,7 +192,7 @@ Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
   a text field being edited.
 - `SetPixelsPerUnit` and `SetFloatingPointPosition` say what pixels `LayOut`
   and `Measure` put things on; `Layer`, `Clip` and `DrawOrder` answer how an
-  element is drawn.
+  element is drawn, and `CaretRect` where an edited field's caret is.
 
 The package documentation has the example. The vocabulary is in
 [`CONTEXT.md`](../../plugins/ui/CONTEXT.md).
