@@ -75,7 +75,6 @@ func declareHovers(tree ui.Tree[ElementID], demo *demoState) {
 		shy,
 		tree.Overlay(declareHoverCard(tree, slidingCardID).Width(104).Left(float32(min(slide, 2*slideLength-slide)))).Width(324),
 	).Width(340).Padding(8).GapY(16).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
-	tree.Add(0, declarePanel(tree, backgroundColor).Fill().IgnoreHitTest())
 	tree.Add(0, tree.Horizontal(cards, tree.Spacer().IgnoreHitTest(), state.log.declare(tree, hoverNames)).Fill().Padding(12).IgnoreHitTest())
 }
 

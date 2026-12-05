@@ -93,7 +93,7 @@ func declareStates(tree ui.Tree[ElementID], _ *demoState) {
 		ui.WithFloating(declareCard(tree), declareCard(tree).TopRel(1).LeftRel(0.5).Layer(1)),
 	)
 	tree.Add(0, tree.Vertical(single, rising, inheriting).Fill().Padding(12).GapY(12).
-		ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+		ChildrenAlignmentX(ui.AlignStretch))
 }
 
 // declareStatesRow declares a row of cards.

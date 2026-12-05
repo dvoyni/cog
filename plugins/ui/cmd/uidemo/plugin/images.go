@@ -44,7 +44,7 @@ func declareImages(tree ui.Tree[ElementID], state *demoState) {
 		declareNineSlicesRow(tree),
 		declareTiledNineSlicesRow(tree),
 		declareGreyRow(tree, &state.materials),
-	).Fill().Padding(12).GapY(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12).GapY(12))
 }
 
 // declareFramed declares image padded, over a panel of the size of its whole box.

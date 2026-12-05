@@ -95,8 +95,7 @@ func declareTooltips(tree ui.Tree[ElementID], demo *demoState) {
 		scene.Children(declarePanel(tree, sprite.color).IgnoreHitTest().
 			Left(sprite.rect.X).Top(sprite.rect.Y).Width(sprite.rect.Width).Height(sprite.rect.Height))
 	}
-	tree.Add(0, tree.Vertical(row, scene).Fill().Padding(12).GapY(12).ChildrenAlignmentX(ui.AlignStretch).
-		Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	tree.Add(0, tree.Vertical(row, scene).Fill().Padding(12).GapY(12).ChildrenAlignmentX(ui.AlignStretch))
 	if text, position := tracker.FallbackTooltip(); text != "" {
 		tree.Add(0, declareTooltip(tree, text).Left(position.X+16).Top(position.Y+16))
 	}

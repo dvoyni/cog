@@ -80,5 +80,5 @@ func declareCoasting(tree ui.Tree[ElementID], demo *demoState) {
 			Width(260).Height(260),
 		tree.Spacer(),
 		state.log.declare(tree, coastingNames),
-	).Fill().Padding(12).GapX(12).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12).GapX(12))
 }

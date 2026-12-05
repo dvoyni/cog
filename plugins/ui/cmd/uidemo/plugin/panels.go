@@ -27,7 +27,7 @@ func declarePanels(tree ui.Tree[ElementID], _ *demoState) {
 			declarePanelsGrid(tree),
 			declarePanelsBox(tree),
 		).GapX(12).StretchY(1).ChildrenAlignmentY(ui.AlignStretch),
-	).Fill().Padding(12).GapY(12).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(12).GapY(12).ChildrenAlignmentX(ui.AlignStretch))
 }
 
 // declarePanel declares a panel of color.

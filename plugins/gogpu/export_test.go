@@ -3,6 +3,7 @@ package gogpu
 import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
+	host "github.com/dvoyni/gogpu"
 	"github.com/gogpu/gpucontext"
 )
 
@@ -71,6 +72,12 @@ func ReportClosed(p *Plugin, window platform.Window) {
 // the operating system calls it.
 func ReportFocus(p *Plugin, window platform.Window, focused bool) {
 	inputSource{plugin: p}.reportFocus(window, focused)
+}
+
+// ReportInsets reports insets for window, as the plugin's insets callback on
+// window's gogpu window does when the fork tells them, on Android.
+func ReportInsets(p *Plugin, window platform.Window, insets host.WindowInsets) {
+	windowSystem{plugin: p}.reportInsets(window, p.windows[window], insets)
 }
 
 // MakeOnScreenKeyboard answers p's on-screen keyboard, as Init binds it, for

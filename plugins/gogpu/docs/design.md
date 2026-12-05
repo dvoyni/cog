@@ -71,7 +71,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `instance` | `gfx.BackendSocket` | Starts the `HostLoop` at gfx's adapter request and stops it at its release. |
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
 | `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
-| `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens and closes the fork's keyboard of each window, which Android alone has, under the fork's `GoGPUActivity`: on Windows, macOS and Linux `Show` answers false, as it always has. It covers nothing yet. |
+| `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens and closes the fork's keyboard of each window, which Android alone has, under the fork's `GoGPUActivity`, and answers the area it covers, from its insets: on Windows, macOS and Linux `Show` answers false, as it always has, and the area is empty. |
 | `urlOpener` | `platform.URLSocket` | Opens a URL: with the system's own command, through `libs/desktop`, on Windows, macOS and Linux (`urlopener.go`), and with an `Intent.ACTION_VIEW` through JNI on Android built with cgo (`urlopener_android.go`). It shares nothing with the plugin, so it holds no reference to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
@@ -216,6 +216,18 @@ what `HostLoop` or the OS requires:
   render beat's `BeginFrame` reconfigured its zero-extent Vulkan surface
   twice and failed, which kept a core busy
   ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
+- **The safe area** is reported as the window opens, after each resize and
+  each time the fork's `Window.SetOnInsetsChange` calls: the window's size
+  less the fork's `Window.Insets`, the larger of the display cutout and the
+  system bars shown at each edge. The fork tells no gesture zones and no
+  hidden bar, so neither shrinks it, and the keyboard's insets stay out of it,
+  so the layout doesn't jump when typing starts. Where the fork tells no
+  insets, on Windows, macOS and Linux and under a plain `NativeActivity`, it
+  is the whole window, which platform answers anyway, so it publishes no
+  `SafeAreaEvent` there. It is reported at every resize, not only when the
+  insets change, since platform holds a reported area until the next report
+  ([gogpu fork and plugin: Android's insets become the safe area and the keyboard's covered area](https://github.com/dvoyni/cog/issues/1214),
+  from [Safe area](https://github.com/dvoyni/cog/issues/1197)).
 - **The user's close** is reported and the window kept: closing is the
   application's, and gogpu's quit on the last window closed is off.
 - **The main window** is `Config.MainWindow`, opened at start through
@@ -361,9 +373,13 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 - **On Windows, macOS and Linux** the fork's windows have no keyboard, so
   `Show` answers false and `Hide` does nothing, as before the fork had its
   call.
-- **It covers nothing yet:** `CoveredArea` is empty, since the fork does not
-  tell where Android's keyboard is, until it hands the plugin the keyboard's
-  insets.
+- **The area it covers** is the window's width, up from the bottom by the
+  keyboard's bottom inset in the fork's `Window.Insets`, kept per window as
+  the safe area is reported and read under the same mutex as the windows. It
+  is empty while the keyboard is closed and wherever the fork tells no
+  insets. Android tells the keyboard's insets once it has opened, so the area
+  is still empty just after `Show`, and ui's edited field moves a few frames
+  later ([#1214](https://github.com/dvoyni/cog/issues/1214)).
 - **Any thread.** platform calls the keyboard from the job that holds its
   resource. The fork hands the call to Android's UI thread itself, and the
   plugin's map of the open windows is read under a mutex that the window
@@ -695,6 +711,11 @@ entry follows gogpu's `CONTRIBUTING.md`, as cog's `AGENT-RULES.md` says.
 - **Dead keys and Compose** on X11 and Wayland, through libxkbcommon's compose
   functions.
 - **Wayland scrolls in lines.**
+- **Android's insets:** `org.gogpu.GoGPUActivity` sets an
+  `OnApplyWindowInsetsListener` and hands Go the display cutout, the visible
+  system bars and the keyboard whenever they change; `Window.Insets` answers
+  them in DIP and `Window.SetOnInsetsChange` tells their change
+  ([#1214](https://github.com/dvoyni/cog/issues/1214)).
 
 Beside the gogpu fork:
 

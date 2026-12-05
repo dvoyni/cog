@@ -41,8 +41,12 @@ type Plugin struct {
 	// windowsMutex is held while windows is made, changed and forgotten, and
 	// by the on-screen keyboard as it reads it, from any thread; the rest
 	// read it unlocked, on the main thread or under gfx's locks, where it does
-	// not change.
+	// not change. coveredAreas is read and written under it alone.
 	windowsMutex sync.Mutex
+	// coveredAreas holds the area the on-screen keyboard covers in each open
+	// window, in window space, as gogpu's insets last told it: empty while
+	// the keyboard is closed. The instance makes it with windows.
+	coveredAreas map[platform.Window]platform.Rect
 	// monitors holds what the monitor each open window is on measures, as
 	// gogpu last answered it, for each window whose monitor gogpu can tell;
 	// the instance makes it with windows.

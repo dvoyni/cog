@@ -100,7 +100,7 @@ func declareSettings(tree ui.Tree[ElementID], demo *demoState) {
 		).GapY(24),
 		tree.Spacer(),
 		state.log.declare(tree, settingNames),
-	).Fill().Padding(24).Visual(ui.Color(ui.ColorParams{Color: backgroundColor})))
+	).Fill().Padding(24))
 }
 
 // settingNames are the names of the settings screen's elements.
