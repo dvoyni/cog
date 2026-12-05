@@ -111,16 +111,13 @@ func (instance *Instance) CreateSurface(window platform.Window, native platform.
 	}).Error
 }
 
-// ReleaseSurface records the release and drops window's surface; the error
-// recorded when window has none, or holds a framebuffer not yet presented.
+// ReleaseSurface records the release and drops window's surface, with any
+// framebuffer acquired and not presented; the error recorded when window
+// has none.
 func (instance *Instance) ReleaseSurface(window platform.Window) {
 	instance.record(CallKindReleaseSurface, window, func() error {
-		windowSurface, exists := instance.surfaces[window]
-		if !exists {
+		if _, exists := instance.surfaces[window]; !exists {
 			return fmt.Errorf("recording: %v has no surface", window)
-		}
-		if windowSurface.framebuffer != (gfx.TextureView{}) {
-			return fmt.Errorf("recording: releasing the surface of %v, its framebuffer not presented", window)
 		}
 		delete(instance.surfaces, window)
 		return nil

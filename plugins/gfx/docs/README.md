@@ -1564,7 +1564,9 @@ What a backend owes gfx:
 - **Errors map onto gfx's.** A device loss answers `ErrDeviceLost`, as
   `errors.Is` sees it, from any call that answers an error: Vulkan's
   device-lost result, DX12's removed or reset device. An acquire answers an
-  `AcquireStatus`.
+  `AcquireStatus`. The backend's own validation errors are logged through
+  `LogErr`, not answered: a call answers only what gfx and naga check in Go,
+  and `ErrDeviceLost`.
 - **Reflection at module creation.** `CreateShaderModule` parses and
   reflects the WGSL once, keeping the result at the module's index for
   `ReflectRenderPipelineLayout`, `ReflectComputePipelineLayout`,
@@ -1580,7 +1582,9 @@ What a backend owes gfx:
 - **Surfaces** answer their `SurfaceCapabilities`, are configured opaque by
   `ConfigureSurface` under the write lock, between a present and the next
   acquire, and `AcquireFramebuffer` stores the framebuffer's texture and
-  view at the indices gfx hands it, until `Present`. A captured acquire's
+  view at the indices gfx hands it, until `Present`. gfx presents no window
+  platform has closed, so `ReleaseSurface` drops a framebuffer acquired and
+  not presented. A captured acquire's
   texture is a copy source: a backend whose surface textures cannot be copied
   stores an offscreen texture of the surface's format and draws it onto the
   surface at the present.

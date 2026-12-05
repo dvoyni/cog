@@ -76,7 +76,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 		ReleaseSurface:      configurator.RegisterTask1(releaseSurface),
 		ConfigureSurfaces:   configurator.RegisterTask2(configureSurfaces),
 		AcquireFramebuffers: configurator.RegisterTask2(acquireFramebuffers),
-		PresentFramebuffers: configurator.RegisterTask1(presentFramebuffers),
+		PresentFramebuffers: configurator.RegisterTask2(presentFramebuffers),
 		ReleaseOpenSurfaces: configurator.RegisterTask1(releaseOpenSurfaces),
 		ReleaseDevice:       configurator.RegisterTask1(releaseDevice),
 		RecoverDevice:       configurator.RegisterTask1(recoverDevice),

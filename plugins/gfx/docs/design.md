@@ -375,6 +375,18 @@ device's release and the recovery among them, for a backend to pin.
 - **Windows and frames:** `ReleaseSurface` is scheduled after the last
   present, and the window is marked closing at once, so no acquire still to
   run takes its framebuffer; a window opened mid-frame joins the next frame.
+- **A present never presents a window platform has closed**
+  ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)). Platform
+  destroys a window inside `ProcessEvents`, under the write lock on
+  `*platform.WindowManager`, so a frame acquired before the close could
+  present after it, and presenting after a window's destruction hangs
+  Wayland forever and stalls DX12 for a second a frame. The present also
+  takes `kernel.Read[*platform.WindowManager]` and skips any window no
+  longer open: its framebuffer is released unpresented, and the backend's
+  `ReleaseSurface`, after that present, drops it. The frame's other windows
+  present as before. The cost is that a present may wait for the pump's
+  write lock at the start of a beat, and the pump for a present. `WindowClosedEvent` means what it
+  meant, and platform and gfx share no new contract.
 
 ## Writes and transient memory
 
@@ -512,6 +524,22 @@ device's release and the recovery among them, for a backend to pin.
 - **gfx collects no timings.** The per-pass profiler is render's: its pass
   timings put a query set's timestamps on every pass
   ([render: a frame inspection for agents, and per-pass GPU timings](https://github.com/dvoyni/cog/issues/820)).
+
+## Validation errors
+
+([validation errors](https://github.com/dvoyni/cog/issues/1190))
+
+- **A backend's own validation errors are logged through `LogErr`, not
+  answered**, as `BackendDevice`'s doc and its `Create…` calls say. No error
+  scopes are used, so nothing is added to any call's path.
+- **A call answers** only what gfx and naga check in Go, and `ErrDeviceLost`:
+  handles, and descriptors against what gfx keeps; invalid WGSL at
+  `CreateShaderModule`, and pipelines against reflection. gfx adds no checks
+  of its own for them: writes keep the handle check alone, and a bad write is
+  logged by the backend.
+- **A late error only logs.** It marks no handle failed and publishes no
+  event: these errors are bugs in gfx or the game, not conditions to recover
+  from.
 
 ## Device loss
 

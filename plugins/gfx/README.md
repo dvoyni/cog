@@ -109,7 +109,8 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   - `Handlers`: `Draw`, `CreateSurface`, `ResizeSurface` and
     `ReleaseSurface`, to order handlers around.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
-  windows' native handles, framebuffer sizes and whether they are hidden;
+  windows' native handles, framebuffer sizes, whether they are hidden, and
+  whether they are still open at the present;
   `metronome.Clock`, in its `Init`, to make the stopwatches `DrawEvent`'s
   timing signals are measured by.
 - **Events it publishes:** `DrawEvent`, inside its `RenderEvent` handler;
