@@ -8,7 +8,10 @@ calls SDL through a purego binding of its own, with no cgo. Its partner on the
 GPU side is [wgpunative](../../wgpunative/docs/design.md). Together they replace
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
-Status: designed, not built. The design is the map
+Status: being built: the binding loads SDL3, and windows open and close
+with their native handles, the user's close reported
+([binding and windows](https://github.com/dvoyni/cog/issues/1237)). The
+design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
 
@@ -127,19 +130,32 @@ ships beside the game, and inside every build for development.
   text, motion, button and wheel views, `SDL_DisplayMode`, and the constants:
   event types, window flags, key modifiers, system cursors, property names and
   hints. It is written against SDL 3.4's headers and checked against
-  Zyko0/go-sdl3's generated layouts.
+  Zyko0/go-sdl3's generated layouts. The headers at release-3.4.22 that it
+  includes are kept byte for byte in `internal/sdl/headers`, and its structs
+  and constants are tested against a table of what they compile to, which
+  clang checks for every target.
 - **Calls go through `purego.SyscallN`** with argument slices reused, so a
-  pump allocates nothing per event. Go pointers are converted inline in the
-  `SyscallN` call, never passed as a `uintptr` through a helper, since escape
-  analysis keeps them on a stack that may move
-  ([wgpu-native spike](https://github.com/dvoyni/cog/issues/1180)). The code
-  passes `go vet`.
+  pump allocates nothing per event. No caller's Go address is passed: escape
+  analysis keeps such an address on a stack that may move
+  ([wgpu-native spike](https://github.com/dvoyni/cog/issues/1180)). Every
+  pointer a call passes is into the binding's own memory, converted where the
+  call writes its words: a variable of the package, which never moves, such
+  as the `SDL_Event` `SDL_PollEvent` fills and the binding copies out, or its
+  buffer of C strings, pinned, which SDL copies what it keeps from. SDL is
+  called on the main thread alone, so that memory needs no lock. A C `bool`
+  is read from its low byte. The code passes `go vet`.
 - **`RegisterFunc`** serves the four calls with float arguments or results:
   `SDL_GetWindowDisplayScale`, `SDL_GetWindowPixelDensity`,
-  `SDL_GetDisplayContentScale` and `SDL_WarpMouseInWindow`. They run rarely.
+  `SDL_GetDisplayContentScale` and `SDL_WarpMouseInWindow`, and the two
+  answering a C string, `SDL_GetError` and `SDL_GetCurrentVideoDriver`, which
+  purego copies, so Go never turns a `uintptr` back into a pointer. They run
+  rarely.
 - **`Load(path) error`** opens the library and resolves every symbol once. A
   missing symbol, or a version below the binding's, is an error naming it.
-  There is no panic, and nothing happens in `init`.
+  There is no panic, and nothing happens in `init`. The plugin's `Init` finds
+  the path and loads it, once for the process, failing the spawn with the
+  error. A later `Load` of another path is an error naming both: a process
+  holds one SDL.
 
 ## Loading SDL3
 
@@ -169,7 +185,12 @@ The embedded copies live in a nested module; see
 ([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
 
 - `Start` runs on `Spawn`'s goroutine, so it schedules SDL's init as a pinned
-  job. `Stop` schedules `SDL_Quit` the same way.
+  job, with SDL's signal handlers off, which would take Go's, and its quit at
+  the last window's close off. A `ProcessEvents` run a beat scheduled before
+  that job may open a window first, so `Open` starts SDL's video too, unless
+  it is started.
+- `Stop` schedules `SDL_Quit` the same way. That job first closes every
+  window platform left open, each Metal view before its window.
 - Every other SDL call is in platform's `ProcessEvents` and input's
   `ProcessInput`, which their plugins already pin. The plugin pins nothing
   else.
