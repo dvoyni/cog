@@ -252,7 +252,11 @@ what `HostLoop` or the OS requires:
   with the keys, so input releases at a loss the keys that went down before it
   ([platform: a key that goes down in the run that loses the focus stays held](https://github.com/dvoyni/cog/issues/993)).
 - **Keys** map from gogpu's physical keys by a table, dense on cog's side.
-  Modifiers convert by cast, Caps and Num Lock included.
+  Modifiers convert by cast, Caps and Num Lock included. Android's back, which
+  the fork reports as `KeyBrowserBack` and finishes as handled, is input's
+  `KeyBrowserBack`, so the activity keeps running whatever the game does with
+  it
+  ([input and the gogpu plugin: the Android back key is a Key](https://github.com/dvoyni/cog/issues/1151)).
 - **Repeats** arrive as further key-downs on every OS, and are reported as the
   presses they are: input tells a press of a key it holds for a repeat
   ([gogpu plugin: keys, modifiers and repeats](https://github.com/dvoyni/cog/issues/758)).

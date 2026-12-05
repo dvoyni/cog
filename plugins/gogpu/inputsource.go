@@ -273,6 +273,7 @@ var keyboardKeys = [...]input.Key{
 	gpucontext.KeyPrintScreen:    input.KeyPrintScreen,
 	gpucontext.KeyPause:          input.KeyPause,
 	gpucontext.KeyContextMenu:    input.KeyContextMenu,
+	gpucontext.KeyBrowserBack:    input.KeyBrowserBack,
 }
 
 // mouseButtonKeys is the Key of each gogpu button, indexed by gogpu's button;

@@ -1066,6 +1066,27 @@ func TestAKeyPressedAgainWhileHeldIsARepeat(t *testing.T) {
 	}
 }
 
+func TestAndroidsBackIsKeyBrowserBack(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	onMainThread(func() {
+		gogpu.ReportKey(h.plugin, window, gpucontext.KeyBrowserBack, 0, true)
+		gogpu.ReportKey(h.plugin, window, gpucontext.KeyBrowserBack, 0, false)
+	})
+	h.pump(nil)
+
+	pressed := input.KeyEvent{Window: window, Key: input.KeyBrowserBack, Pressed: true, Label: h.label(input.KeyBrowserBack)}
+	released := pressed
+	released.Pressed = false
+	if published, want := h.takePublished(), []any{pressed, released}; !slices.Equal(published, want) {
+		t.Errorf("back down and up published %v, want %v", published, want)
+	}
+}
+
 func TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)

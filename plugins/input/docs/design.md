@@ -168,6 +168,10 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   and SDL scancodes do: `KeyW` is above `KeyS` on every keyboard. Keyboard
   keys and mouse buttons share the one `Key` space, so a binding is a single
   lookup. A `Key` prints as its name and parses back (`"KeyW"`).
+- **Back is a key,** `KeyBrowserBack`, web `code`'s `BrowserBack`: Android's
+  back, and a keyboard's or a mouse's back where the platform reports it as
+  that key. input gives it no meaning; the game does
+  ([input and the gogpu plugin: the Android back key is a Key](https://github.com/dvoyni/cog/issues/1151)).
 - **Key labels.** `State.Label(key) rune` gives the character the current layout
   prints on a key, unshifted, or 0, and `KeyEvent.Label` the same value, so a
   handler needs no lock. `ProcessInput` asks the socket for every keyboard key's

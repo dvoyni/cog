@@ -8,7 +8,7 @@ the kernel's main-thread tick. Its `shader` package is the WGSL preprocessor.
 Status: being built: gfx gets gogpu's adapter and device, windows open and
 close through platform, their title, size, fullscreen and visibility
 change, their resizes, scale, focus and monitor, keys with their modifiers, repeats
-and labels in the current layout, the layout's changes, typed text, the
+and labels in the current layout, Android's back as `KeyBrowserBack`, the layout's changes, typed text, the
 pointer's moves, enter and leave and buttons, and scroll are reported,
 a locked cursor's motion as its delta, the first finger's touch as the
 pointer's, each window's cursor shape, mode and

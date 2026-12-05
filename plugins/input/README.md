@@ -46,10 +46,10 @@ gamepads a test plays.
   `SetPressableButtons` and `SetEditingKeys`. While it holds the focused window,
   the keyboard's keys press nothing on the keyboard gamepad but its pressable
   buttons, and those that print or edit not even them.
-- **`Key`** names a position on a US keyboard whatever the layout, a mouse
-  button, or a gamepad button by its position, in one space; `KeyGamepadOK` and
-  `KeyGamepadCancel` are held along with the button that means yes or no on that
-  gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back;
+- **`Key`** names a position on a US keyboard whatever the layout, Android's
+  back key, a mouse button, or a gamepad button by its position, in one space;
+  `KeyGamepadOK` and `KeyGamepadCancel` are held along with the button that
+  means yes or no on that gamepad. A `Key` prints as its name (`"KeyW"`) and `ParseKey` reads it back;
   `PrintsCharacter` answers whether a keyboard key's position prints a character,
   the same on every system. **`Modifiers`** is the bitmask a
   key event carries.

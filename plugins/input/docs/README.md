@@ -97,6 +97,10 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   (`KeyGamepadSouth`), in one space. It prints as its name, which
   `ParseKey` reads back, for saved bindings. `KeyEvent` carries the
   `Modifiers` and the key's `Label`.
+- **Back is a key.** Android's back is `KeyBrowserBack`, as is a keyboard's
+  or a mouse's back where the platform reports it so; elsewhere a mouse's
+  back is `KeyMouse4`. It does nothing on its own: the game reads it as any
+  key, and decides what backing out means.
 - **Text is not keys.** A text field reads `TextEvent`, one per character
   typed, after the layout, dead keys and the input method. Gameplay and
   shortcuts read keys.

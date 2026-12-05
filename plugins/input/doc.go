@@ -15,8 +15,9 @@
 // While platform's cursor is locked in a window its pointer position stays and
 // PointerMoveEvent's Delta carries the motion.
 //
-// A Key names a position on a US keyboard whatever the layout, a mouse button,
-// or a gamepad button by its position, and prints as its name ("KeyW"), which
+// A Key names a position on a US keyboard whatever the layout, Android's back
+// key, a mouse button, or a gamepad button by its position, and prints as its
+// name ("KeyW"), which
 // ParseKey reads back. Text is not keys: TextEvent carries each character
 // typed. Losing the focus, or the focused window going away, releases every held
 // key of the keyboard and mouse and publishes the releases, after platform's
