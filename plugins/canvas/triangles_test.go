@@ -185,14 +185,7 @@ func TestATerrainPolygonFillsWithATilingImageAndOneThatDoesNotTileContinuesItsEd
 	for _, corner := range []m.Vec2{{}, {X: 1}, {Y: 1}, {X: 1, Y: 1}} {
 		plain = append(plain, canvas.Vertex{Position: m.Vec2{X: 40, Y: -40}.Add(corner.MulS(96)), UV: corner.MulS(3)})
 	}
-	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
-		list.DrawTriangles(canvas.DrawTrianglesOptions{Image: canvas.ImageFromFile(tilePath, canvas.ImageOptions{Wrap: canvas.WrapBoth}), Filter: canvas.FilterNearest},
-			canvas.Triangles[canvas.Vertex]{Vertices: terrain, Indices: []uint32{0, 1, 2, 0, 2, 3, 0, 3, 4}, Bounds: meshfile.CalculateBounds(terrain, canvas.Vertex.Position3)})
-		list.DrawTriangles(canvas.DrawTrianglesOptions{Image: canvas.ImageFromFile(tilePath), Filter: canvas.FilterNearest},
-			canvas.Triangles[canvas.Vertex]{Vertices: plain, Topology: meshfile.TopologyTriangleStrip, Bounds: meshfile.CalculateBounds(plain, canvas.Vertex.Position3)})
-	}, &fileMounter{files: files})
-
-	picture.expect(t, []probe{
+	probes := []probe{
 		{"a tile's red near the origin", m.Vec2{X: -60, Y: 4}, opaqueRed},
 		{"a tile's green near the origin", m.Vec2{X: -52, Y: 4}, opaqueGreen},
 		{"a tile's blue near the origin", m.Vec2{X: -60, Y: 12}, opaqueBlue},
@@ -205,7 +198,20 @@ func TestATerrainPolygonFillsWithATilingImageAndOneThatDoesNotTileContinuesItsEd
 		{"the plain quad's right edge continued", m.Vec2{X: 108, Y: -32}, opaqueGreen},
 		{"the plain quad's corner continued", m.Vec2{X: 108, Y: 44}, opaqueWhite},
 		{"the plain quad's bottom edge continued", m.Vec2{X: 48, Y: 44}, opaqueBlue},
-	})
+	}
+
+	// Each mesh is drawn clipped to each region a probe lies in.
+	regions := findProbeRegions(probes)
+	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(list canvas.CommandList) {
+		for _, region := range regions {
+			list.DrawTriangles(canvas.DrawTrianglesOptions{Image: canvas.ImageFromFile(tilePath, canvas.ImageOptions{Wrap: canvas.WrapBoth}), Filter: canvas.FilterNearest, Clip: region},
+				canvas.Triangles[canvas.Vertex]{Vertices: terrain, Indices: []uint32{0, 1, 2, 0, 2, 3, 0, 3, 4}, Bounds: meshfile.CalculateBounds(terrain, canvas.Vertex.Position3)})
+			list.DrawTriangles(canvas.DrawTrianglesOptions{Image: canvas.ImageFromFile(tilePath), Filter: canvas.FilterNearest, Clip: region},
+				canvas.Triangles[canvas.Vertex]{Vertices: plain, Topology: meshfile.TopologyTriangleStrip, Bounds: meshfile.CalculateBounds(plain, canvas.Vertex.Position3)})
+		}
+	}, &fileMounter{files: files})
+
+	picture.expect(t, probes)
 }
 
 // isNearColour answers whether got is within tolerance of want in each

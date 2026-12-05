@@ -1,6 +1,8 @@
 package canvas_test
 
 import (
+	"image/color"
+	"slices"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
@@ -33,8 +35,8 @@ func TestAHairlineIsOneTargetPixelWideAtAnyScale(t *testing.T) {
 	// Each region draws a hairline stroke of a rectangle 120×90 world units
 	// from its origin, a horizontal hairline 100.5 units below the origin,
 	// and a vertical one 130.5 units right of it, scaled by the shape's
-	// transform: the lines centred on a pixel's middle, each side of the
-	// stroke inside a pixel's edge.
+	// transform: at scale 1 the lines centred on a pixel's middle, each side
+	// of the stroke inside a pixel's edge.
 	regions := []struct {
 		name   string
 		origin m.Vec2
@@ -70,8 +72,10 @@ func TestAHairlineIsOneTargetPixelWideAtAnyScale(t *testing.T) {
 				t.Errorf("%s, %s, is %d pixels wide from %v to %v, want 1", region.name, crossing.name, lit, crossing.from, crossing.to)
 			}
 		}
-		if got, want := picture.at(at(60, 100.5)), opaqueWhite; got != want {
-			t.Errorf("%s, the horizontal line's pixel is %v, want its tint, %v", region.name, got, want)
+		// The line's middle lies on a pixel's middle at scale 1 and on an
+		// edge between two at scale 2, where either may be the one lit.
+		if lit := picture.collectOtherColours(at(60, 96), at(60, 105), opaqueBlack); !slices.Equal(lit, []color.NRGBA{opaqueWhite}) {
+			t.Errorf("%s, the horizontal line's pixels are %v, want one of its tint, %v", region.name, lit, opaqueWhite)
 		}
 	}
 }
@@ -80,12 +84,7 @@ func TestARoundedFillAndStrokeLeaveTheirCornersEmpty(t *testing.T) {
 	// Both are 100 units square, their corners' curves of radius 25 about
 	// points 25 in from each side, the stroke 6 wide and translucent, so
 	// its sides overlapping would show darker.
-	picture := captureDrawing(t, func(list canvas.CommandList) {
-		list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -140, Y: -60, Width: 100, Height: 100}, Radius: 25, Tint: green})
-		list.DrawShape(canvas.Shape{Kind: canvas.Stroke, Rect: m.Rect{X: 20, Y: -60, Width: 100, Height: 100}, Width: 6, Radius: 25, Tint: translucentOrange})
-	})
-
-	picture.expect(t, []probe{
+	probes := []probe{
 		{"the fill's top-left corner", m.Vec2{X: -138, Y: -58}, opaqueBlack},
 		{"the fill's top-right corner", m.Vec2{X: -42, Y: -58}, opaqueBlack},
 		{"the fill's bottom-left corner", m.Vec2{X: -138, Y: 38}, opaqueBlack},
@@ -103,7 +102,18 @@ func TestARoundedFillAndStrokeLeaveTheirCornersEmpty(t *testing.T) {
 		{"the stroke's left side", m.Vec2{X: 22, Y: -10}, translucentOverBlack},
 		{"the stroke's inside, by its top side", m.Vec2{X: 70, Y: -50}, opaqueBlack},
 		{"the stroke's inside, by its left side", m.Vec2{X: 28, Y: -10}, opaqueBlack},
+	}
+
+	// Each shape is drawn clipped to each region a probe lies in.
+	regions := findProbeRegions(probes)
+	picture := captureDrawing(t, func(list canvas.CommandList) {
+		for _, region := range regions {
+			list.DrawShape(canvas.Shape{Kind: canvas.Fill, Rect: m.Rect{X: -140, Y: -60, Width: 100, Height: 100}, Radius: 25, Tint: green, Clip: region})
+			list.DrawShape(canvas.Shape{Kind: canvas.Stroke, Rect: m.Rect{X: 20, Y: -60, Width: 100, Height: 100}, Width: 6, Radius: 25, Tint: translucentOrange, Clip: region})
+		}
 	})
+
+	picture.expect(t, probes)
 }
 
 func TestAFillAStrokeAndALineOfOneMaterialAreOneBatchOfEachOfTheirInstances(t *testing.T) {

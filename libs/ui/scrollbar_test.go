@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1146,7 +1147,7 @@ func TestAScrollbarIsInspected(t *testing.T) {
 // A shown bar of a random tree lies along its area's edge, its thumb inside its track where the
 // area is long enough, as far along it as the area has scrolled.
 func TestTheScrollbarsOfARandomTreeLieInTheirAreas(t *testing.T) {
-	shownCount := 0
+	var shownCount atomic.Int32
 	forEachRandomTree(t, false, func(t *testing.T, random *randomTree, _ []landing) {
 		inspected := random.tree.Inspect(nil)
 		for _, thumb := range inspected.Elements {
@@ -1154,7 +1155,7 @@ func TestTheScrollbarsOfARandomTreeLieInTheirAreas(t *testing.T) {
 			if !isX && thumb.Part != ui.PartScrollbarYThumb || !thumb.Active {
 				continue
 			}
-			shownCount++
+			shownCount.Add(1)
 			track := inspected.Elements[thumb.ParentIndex]
 			area := inspected.Elements[track.ParentIndex]
 			axis := alongY
@@ -1190,7 +1191,7 @@ func TestTheScrollbarsOfARandomTreeLieInTheirAreas(t *testing.T) {
 			}
 		}
 	})
-	if shownCount < 10 {
-		t.Errorf("%d scrollbars were compared", shownCount)
+	if count := shownCount.Load(); count < 10 {
+		t.Errorf("%d scrollbars were compared", count)
 	}
 }

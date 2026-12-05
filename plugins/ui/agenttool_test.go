@@ -173,6 +173,10 @@ func TestInspectionRefusesARelativePathBeforeArming(t *testing.T) {
 }
 
 func TestInspectionWithNoFrameWithinTwoSecondsAnswersUnavailableNamingTheLikelyCauses(t *testing.T) {
+	// The test waits 20ms in place of the default 2s.
+	if limit := ui.SetInspectionWaitLimit(t, 20*time.Millisecond); limit != 2*time.Second {
+		t.Errorf("ui_inspection waits %v for a frame by default, want 2s", limit)
+	}
 	agent := newInspectionAgent()
 	h := newHarness(t, agent)
 
@@ -180,11 +184,11 @@ func TestInspectionWithNoFrameWithinTwoSecondsAnswersUnavailableNamingTheLikelyC
 	answer := receiveAnswer(t, agent.armCall(t, ui.InspectionRequest{}))
 
 	var unavailable capability.Unavailable
-	if !errors.As(answer.err, &unavailable) || !strings.Contains(unavailable.Reason, "within 2s") || !strings.Contains(unavailable.Reason, "minimised") {
+	if !errors.As(answer.err, &unavailable) || !strings.Contains(unavailable.Reason, "within 20ms") || !strings.Contains(unavailable.Reason, "minimised") {
 		t.Errorf("ui_inspection with no frame drawn answered %v, want Unavailable naming the likely causes", answer.err)
 	}
-	if waited := time.Since(called); waited < 2*time.Second {
-		t.Errorf("ui_inspection gave up after %v, want 2s", waited)
+	if waited := time.Since(called); waited < 20*time.Millisecond {
+		t.Errorf("ui_inspection gave up after %v, want 20ms", waited)
 	}
 
 	// The call that gave up holds back no other.

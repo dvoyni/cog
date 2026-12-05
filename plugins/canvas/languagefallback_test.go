@@ -21,32 +21,20 @@ const (
 	chineseFontPath = "notosanssc.ttf"
 )
 
-// captureFontDrawing draws record's entries under canvas whose default set
-// is set and whose current language is language, testdata/fonts mounted,
-// in a subtest of t named name, whose kernel quits before another starts,
-// and answers the picture.
-func captureFontDrawing(t *testing.T, name string, set font.SetDescriptor, language string, record func(list canvas.CommandList)) windowPicture {
-	t.Helper()
-	return captureInSubtest(t, name, func(t *testing.T) windowPicture {
-		config := &canvas.Config{DefaultFontSet: set, Language: language}
-		return captureHarnessDrawing(t, canvastest.NewHarness(t), config, record, &fileMounter{files: os.DirFS("testdata/fonts")})
-	})
-}
-
-// countDifferingPixels answers how many pixels of a within bounds differ
-// from b's moved right by shift by more than tolerance in a channel, and
-// the largest difference in a channel.
-func countDifferingPixels(a, b windowPicture, bounds image.Rectangle, shift int, tolerance int) (count, largest int) {
+// countDifferingPixels answers how many pixels of the picture within bounds
+// differ from those moved by shift by more than 1 in a channel, and the
+// largest difference in a channel.
+func (p windowPicture) countDifferingPixels(bounds image.Rectangle, shift image.Point) (count, largest int) {
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			pixelA := a.picture.NRGBAAt(x, y)
-			pixelB := b.picture.NRGBAAt(x+shift, y)
+			pixelA := p.picture.NRGBAAt(x, y)
+			pixelB := p.picture.NRGBAAt(x+shift.X, y+shift.Y)
 			difference := 0
 			for _, channels := range [][2]uint8{{pixelA.R, pixelB.R}, {pixelA.G, pixelB.G}, {pixelA.B, pixelB.B}, {pixelA.A, pixelB.A}} {
 				difference = max(difference, int(channels[0])-int(channels[1]), int(channels[1])-int(channels[0]))
 			}
 			largest = max(largest, difference)
-			if difference > tolerance {
+			if difference > 1 {
 				count++
 			}
 		}
@@ -55,41 +43,52 @@ func countDifferingPixels(a, b windowPicture, bounds image.Rectangle, shift int,
 }
 
 func TestARunInJapaneseAndOneInChineseDrawThroughEachLanguagesFontFromOneSet(t *testing.T) {
-	// 今 is drawn twice by a set serving ja with Noto Sans JP and zh-Hans
-	// with Noto Sans SC: on the left in the current language, ja, and on
-	// the right in its own, zh-Hans. Each half is as the language's font
-	// alone draws it, and the two fonts draw it apart.
-	left := canvas.Text{String: "今", Size: 80, Transform: m.Translation2x3(-pictureWidth/4, 0)}
-	right := left
-	right.Transform = m.Translation2x3(pictureWidth/4, 0)
-	right.Language = "zh-Hans"
-	both := captureFontDrawing(t, "both languages", font.SetDescriptor{Languages: []font.LanguageFonts{
+	// 今 is drawn at 40 units by the default set, serving ja with Noto Sans JP and
+	// zh-Hans with Noto Sans SC, in the top half: on the left in the
+	// current language, ja, and on the right in its own, zh-Hans. Below
+	// each, 120 points down, it is drawn by a set of the language's font
+	// alone. Each of the top half's is as the font alone draws it, and the
+	// two fonts draw it apart.
+	var mutex sync.Mutex
+	var japaneseSet, chineseSet canvas.FontSet
+	config := &canvas.Config{DefaultFontSet: font.SetDescriptor{Languages: []font.LanguageFonts{
 		{Languages: []string{"ja"}, Fonts: []font.Font{{Path: japaneseFontPath}}},
 		{Languages: []string{"zh-Hans"}, Fonts: []font.Font{{Path: chineseFontPath}}},
-	}}, "ja", func(list canvas.CommandList) {
-		list.DrawText(left)
-		list.DrawText(right)
+	}}, Language: "ja"}
+	h := spawnPictureHarness(t, canvastest.NewHarness(t), config, &fileMounter{files: os.DirFS("testdata/fonts")}, &fontLibraryUser{
+		write: func(fonts canvas.WriteFontLibrary, frame int) {
+			if frame == 0 {
+				mutex.Lock()
+				defer mutex.Unlock()
+				japaneseSet = fonts.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: japaneseFontPath}})
+				chineseSet = fonts.MakeFontSet(font.SetDescriptor{Default: font.Font{Path: chineseFontPath}})
+			}
+		},
 	})
-	japanese := captureFontDrawing(t, "Noto Sans JP alone", font.SetDescriptor{Default: font.Font{Path: japaneseFontPath}}, "", func(list canvas.CommandList) {
-		list.DrawText(left)
-	})
-	right.Language = ""
-	chinese := captureFontDrawing(t, "Noto Sans SC alone", font.SetDescriptor{Default: font.Font{Path: chineseFontPath}}, "", func(list canvas.CommandList) {
-		list.DrawText(right)
+	h.Step()
+	picture := h.capture(t, func(list canvas.CommandList) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		list.DrawText(canvas.Text{String: "今", Size: 40, Transform: m.Translation2x3(-pictureWidth/4, -pictureHeight/4)})
+		list.DrawText(canvas.Text{String: "今", Size: 40, Language: "zh-Hans", Transform: m.Translation2x3(pictureWidth/4, -pictureHeight/4)})
+		list.DrawText(canvas.Text{String: "今", Size: 40, Font: japaneseSet, Transform: m.Translation2x3(-pictureWidth/4, pictureHeight/4)})
+		list.DrawText(canvas.Text{String: "今", Size: 40, Font: chineseSet, Transform: m.Translation2x3(pictureWidth/4, pictureHeight/4)})
 	})
 
-	bounds := both.picture.Bounds()
-	leftHalf := image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Dx()/2, bounds.Max.Y)
-	rightHalf := image.Rect(bounds.Dx()/2, bounds.Min.Y, bounds.Max.X, bounds.Max.Y)
-	// A glyph packed elsewhere in the glyph atlas than alone reads its field
-	// through texture coordinates rounded otherwise, a level apart at most.
-	if count, largest := countDifferingPixels(both, japanese, leftHalf, 0, 1); count != 0 {
+	bounds := picture.picture.Bounds()
+	topLeft := image.Rect(0, 0, bounds.Dx()/2, bounds.Dy()/2)
+	topRight := image.Rect(bounds.Dx()/2, 0, bounds.Dx(), bounds.Dy()/2)
+	below := image.Point{Y: bounds.Dy() / 2}
+	// A glyph packed elsewhere in the glyph atlas than another reads its
+	// field through texture coordinates rounded otherwise, a level apart at
+	// most.
+	if count, largest := picture.countDifferingPixels(topLeft, below); count != 0 {
 		t.Errorf("the run in ja draws %d pixels otherwise than Noto Sans JP alone draws them, by up to %d, want none by more than 1", count, largest)
 	}
-	if count, largest := countDifferingPixels(both, chinese, rightHalf, 0, 1); count != 0 {
+	if count, largest := picture.countDifferingPixels(topRight, below); count != 0 {
 		t.Errorf("the run in zh-Hans draws %d pixels otherwise than Noto Sans SC alone draws them, by up to %d, want none by more than 1", count, largest)
 	}
-	if count, _ := countDifferingPixels(both, both, leftHalf, bounds.Dx()/2, 1); count < 100 {
+	if count, _ := picture.countDifferingPixels(topLeft, image.Point{X: bounds.Dx() / 2}); count < 100 {
 		t.Errorf("the runs in ja and zh-Hans draw %d pixels apart, want each language's font drawing its own 今, hundreds apart", count)
 	}
 }

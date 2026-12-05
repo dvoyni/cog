@@ -1,6 +1,11 @@
 package canvas
 
-import "github.com/dvoyni/cog/libs/m"
+import (
+	"testing"
+	"time"
+
+	"github.com/dvoyni/cog/libs/m"
+)
 
 // ReadMarkup answers the spans markup, a run's String whose Markup is set,
 // reads as, its colours' names those of colors, and, when it does not
@@ -23,3 +28,13 @@ func CountGlyphs(fonts FontLibrary) int {
 // InspectionCallEvent is the private event arming a call of
 // canvas_inspection, for canvas's tests to see each call armed.
 type InspectionCallEvent = inspectionCallEvent
+
+// SetInspectionWaitLimit has canvas_inspection wait at most limit for a frame until t
+// ends, and answers the limit it waits by default, so a test of the limit
+// takes milliseconds.
+func SetInspectionWaitLimit(t testing.TB, limit time.Duration) time.Duration {
+	defaultLimit := inspectionWaitLimit
+	inspectionWaitLimit = limit
+	t.Cleanup(func() { inspectionWaitLimit = defaultLimit })
+	return defaultLimit
+}

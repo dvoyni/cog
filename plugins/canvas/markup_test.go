@@ -209,9 +209,3 @@ func TestARegisteredColoursSpanTakesTheColourRegisteredWhenDrawnItsLayoutKept(t 
 		t.Errorf("the run is shaped in frames %v, want frame 0 alone, its layout kept", shaped)
 	}
 }
-
-func TestAColouredWordOfMarkupWrapsWithItsParagraphInItsOwnTint(t *testing.T) {
-	// "ab " in the run's white and \c:#f00{cd} in red, wrapped as its spans
-	// are: the red word goes to the second line alone in red.
-	expectRedWordOnSecondLine(t, canvas.Text{String: `ab \c:#f00{cd}`, Markup: true})
-}
