@@ -16,6 +16,10 @@ _Avoid_: Frame, builder, hierarchy
 The view of the camera a tree is seen through, on which its roots are placed.
 _Avoid_: Viewport, canvas
 
+**Safe area**:
+The part of a screen its window's safe area shows, platform's mapped through the tree's camera: what the system leaves uncovered. Roots lie inside it, but one that covers the screen, which lies on the whole of it. For a texture, and on desktop, it is the whole screen.
+_Avoid_: Insets, content rect, safe zone
+
 **Visual**:
 What gives an element its own look and the size that look asks for, such as an image, a label, a colour panel or one a game writes. One visual serves many elements, each with its own params.
 _Avoid_: Widget, skin, drawable, renderer

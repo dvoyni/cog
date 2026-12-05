@@ -129,6 +129,7 @@ func TestASetterOnTheZeroElementPanics(t *testing.T) {
 		"Draggable":           func(given element) { given.Draggable() },
 		"Cursor":              func(given element) { given.Cursor(ui.CursorShapeText) },
 		"StayOnScreen":        func(given element) { given.StayOnScreen() },
+		"CoverScreen":         func(given element) { given.CoverScreen() },
 		"Layer":               func(given element) { given.Layer(1) },
 		"Material":            func(given element) { given.Material(material{}) },
 		"TextMaterial":        func(given element) { given.TextMaterial(material{}) },

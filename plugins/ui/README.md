@@ -21,6 +21,9 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 - **No camera to set up.** ui's default camera shows the main window, keeps canvas's
   default camera for the game's own layers, and is drawn after every other. A tree
   can be given another camera, into part of a window or a texture.
+- **Clear of the notch.** Roots lie inside the window's safe area, through each camera
+  and inside each viewport, while one marked `CoverScreen()`, as a background, reaches the
+  screen's edges. On desktop nothing changes.
 - **Pictures.** Images fitted into their box, turned, mirrored and tinted, and
   nine-slices of one picture or of nine, sized by their art.
 - **Materials over a subtree.** One set on a root paints everything inside it.

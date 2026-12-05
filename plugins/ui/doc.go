@@ -35,6 +35,13 @@
 // takes the canvas layers from the lowest the interface draws on upward.
 // Tree.SetCamera gives a tree another.
 //
+// Roots lie inside the window's safe area, what a phone's cutout and system bars leave
+// uncovered, as platform.WindowManager.SafeArea answers it, mapped through the tree's camera
+// into what that shows. On desktop it is the whole window. Element.CoverScreen lays a root out
+// against the whole screen, as a background is:
+//
+//	tree.Add(0, tree.ColorPanel(ui.ColorParams{Color: backdrop}).Fill().CoverScreen())
+//
 // The layer a root is added on is a canvas layer, as the game's own entries' are.
 // ui's layers must not be in canvas.Config.RegroupedLayers, which would draw elements
 // out of their order.

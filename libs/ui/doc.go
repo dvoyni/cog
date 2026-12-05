@@ -74,8 +74,17 @@
 // layout and places it so in the parent's whole box, whatever the parent, where
 // it is centred or put at the end even when it is the larger of the two.
 //
+// SetSafeArea gives a tree the safe area, the part of its screen nothing covers,
+// such as a phone's notch and system bars: every root is laid out inside it, as
+// it is on the screen without one, but one that is CoverScreen, as a background
+// is, which is laid out against the whole screen.
+//
+//	tree.SetSafeArea(m.Rect{X: 30, Width: 770, Height: 600})
+//	tree.Add(0, tree.NewElement().Fill().CoverScreen())
+//
 // WithFloating hangs a tooltip, a dropdown or a badge on an anchor without
-// resizing it, and StayOnScreen slides an element back onto the screen. Layer
+// resizing it, and StayOnScreen slides an element back onto the screen, inside the
+// safe area unless its root covers the screen. Layer
 // puts an element, with what is inside it, a number of layers from its root's,
 // and within a layer what is later in the tree lies on top. An element cuts its
 // children to its rectangle, but only one that sticks out is cut, so what draws

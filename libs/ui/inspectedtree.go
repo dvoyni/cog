@@ -16,9 +16,12 @@ import (
 // I is the game's own ID type, and T the material elements are painted by.
 type InspectedTree[I comparable, T any] struct {
 	// Screen is the screen the tree was laid out on, cut to whole pixels where it is
-	// on them, and PixelsPerUnit its pixels to a unit. They are zero where the tree
-	// has never been laid out. FloatingPointPosition is whether nothing was rounded.
+	// on them, SafeArea the part of it the roots but CoverScreen ones were laid out
+	// inside, cut inward to them, and PixelsPerUnit its pixels to a unit. They are
+	// zero where the tree has never been laid out. FloatingPointPosition is whether
+	// nothing was rounded.
 	Screen                m.Rect
+	SafeArea              m.Rect
 	PixelsPerUnit         float32
 	FloatingPointPosition bool
 	// Elements are the roots and everything inside them, in the tree's order: roots
@@ -30,12 +33,16 @@ type InspectedTree[I comparable, T any] struct {
 	Reports []error
 }
 
-// String writes the tree as text: its screen, its reports, one a line after a !, and
-// its elements, each on a line of its own, indented under its parent's, with what
-// InspectedElement.String says of it on lines after a · below.
+// String writes the tree as text: its screen, its safe area where that is less than
+// the screen, its reports, one a line after a !, and its elements, each on a line of
+// its own, indented under its parent's, with what InspectedElement.String says of it
+// on lines after a · below.
 func (inspected InspectedTree[I, T]) String() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "screen %s, %g px/unit", describeRect(inspected.Screen), inspected.PixelsPerUnit)
+	if inspected.SafeArea != inspected.Screen {
+		fmt.Fprintf(&text, ", safe area %s", describeRect(inspected.SafeArea))
+	}
 	if inspected.FloatingPointPosition {
 		text.WriteString(", floating point positions")
 	}
