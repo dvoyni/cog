@@ -29,6 +29,10 @@ _Avoid_: Port, slot, dependency
 An implementation a plugin gives a socket.
 _Avoid_: Adapter, provider
 
+**Override**:
+A binding a plugin gives an exclusive socket in place of the bindings of the plugins listed before it, or alone when there are none: an adapter replacing what the system binds. It is not handed what it replaces.
+_Avoid_: Replacement, shadow, last binding wins
+
 **Wrap**:
 What a plugin puts in front of each binding of a socket, holding the binding and handed to the declarer in its place; for tests and tools that must see what a plugin is handed.
 _Avoid_: Decorator, interceptor, middleware

@@ -49,7 +49,7 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 | `Logger`     | A kernel's way to the `LogHandler`, from `Kernel.Logger()`, or `Configurator.Logger()` for a value a plugin makes in `Init`: `LogErr`, `LogWarn`, `LogDebug`, their `Once` forms and `ForgetLogOnce`. |
 | `Signal`     | Reusable completion signal for code outside the kernel; armed by `Kernel.Notify`, read through `C()`. |
 | `Executor`   | One publication's work batch, handed to its handlers: `Schedule`, `ScheduleAfter`, `Join`, `Publish`. |
-| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
+| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `OverrideSocket`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
 | `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers its binding, `Socket.GetAll()` its bindings in plugin order, and `Socket.Entries()` the same bindings in the same order as `SocketEntry[T]`s, each with the `Plugin` that bound its `Value`, from `Start` on. One private socket type implements both. |
 | `Access`     | Handed to a task's constructor: `Read[T]`, `Write[T]` and `Use(task)` declare its locks and return what the body uses. |
 | `*Task[A, B]`| Registered code with pointer-free arg `A` and pointer-free result `B`; returned by `RegisterTask`. |
@@ -171,15 +171,16 @@ silently.
   socket of `T` in `Init`, `DeclareExclusiveSocket[T](optional)` for one
   binding or `DeclareSocket[T](optional)` for any number, and the plugins
   that implement it call `BindSocket[T](impl)`, or
-  `BindSocketIfDeclared[T](impl)` (below).
+  `BindSocketIfDeclared[T](impl)` or `OverrideSocket[T](impl)` (below).
   - The handle the declaration answers is the only way to the bindings: a
     socket takes no lock and has no lookup, so no task reaches an
     implementation but through what the declaring plugin offers, in the
     resources it installs.
   - Bindings resolve after every plugin's `Init` and before any `Start`, so
-    the order of plugins in `Spawn` does not matter to them. `Get` in `Init`
-    panics; a plugin keeps the handle and reads it from `Start` on, or when
-    its resource is used.
+    the order of plugins in `Spawn` does not matter to them, but for an
+    override, which replaces only the bindings listed before it. `Get` in
+    `Init` panics; a plugin keeps the handle and reads it from `Start` on, or
+    when its resource is used.
   - A socket is identified by `T`, named with the suffix `Socket`:
     `platform.WriteFSSocket`, `platform.ReadMountSocket`. Two
     sockets of one interface need two named types. Declaring one twice, two bindings of an exclusive socket,
@@ -205,6 +206,23 @@ silently.
     provider chooses or forges its prefix, and the kernel's unique plugin
     names keep tools apart across plugins
     ([mcp's socket](https://github.com/dvoyni/cog/issues/1083)).
+  - An adapter that replaces what another plugin binds overrides the
+    socket, `OverrideSocket[T](impl)`, an exclusive socket only: the
+    declarer gets `impl` in place of the bindings of the plugins listed
+    before it, or alone when nothing else binds it, so one call both fills
+    and overrides. It is how a storefront's on-screen keyboard is to
+    replace the system's one the gogpu plugin binds.
+    - It is not handed what it replaces, so an adapter that falls back to
+      the system's behaviour carries that fallback itself.
+    - Two overrides of one socket, a binding listed after an override, an
+      override of a socket taking any number of bindings or of one nobody
+      declares, and a nil override are composition errors, and `Spawn`
+      panics naming the socket and the plugins. A conflict being an error,
+      not the last listed winning, keeps a game from silently running on
+      another binding when two plugins swap places in its list.
+    - The description records the override beside the bindings it
+      replaced, and wraps apply to it as to any binding
+      ([text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635)).
   - A plugin may put a wrap in front of a socket's bindings,
     `WrapSocket[T](func(T) T)`: the declarer gets each binding as the wraps
     answer it, in plugin order, the first listed innermost. A wrap reaches
@@ -525,7 +543,8 @@ answers that text, and tests and a debug print may call it as mcp does
   - **plugins**, as given to `Spawn`;
   - **resources**: each type, and the plugin that initialized it;
   - **sockets**: each type, its declaring plugin, whether it is exclusive,
-    whether it is optional, the plugins binding it and those wrapping it;
+    whether it is optional, the plugins binding it, the one overriding
+    them and those wrapping it;
   - **tasks**: each name, its registering plugin, the resources it reads and
     writes, and whether it is pinned to the main thread. The locks of the
     tasks it `Use`s and of its `Parameter`s, such as ecs's queries, are
