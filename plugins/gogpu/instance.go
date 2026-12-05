@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"runtime"
 
 	"github.com/dvoyni/cog/plugins/gfx"
@@ -71,6 +72,7 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 	}
 	i.plugin.loop = loop
 	i.plugin.app = app
+	i.plugin.nativeSystem = loopWindowSystem()
 	i.plugin.windowsMutex.Lock()
 	i.plugin.windows = map[platform.Window]*host.Window{}
 	i.plugin.coveredAreas = map[platform.Window]platform.Rect{}
@@ -102,6 +104,27 @@ func (i instance) start(config host.Config) (*host.App, *host.HostLoop, error) {
 var startHostLoop = func(app *host.App) (*host.HostLoop, error) {
 	loop := host.NewHostLoop(app)
 	return loop, loop.Start()
+}
+
+// loopWindowSystem answers the window system a HostLoop opens its windows
+// in, which the fork tells no choice of: Windows and macOS on theirs, and on
+// Linux X11 where DISPLAY is set and WAYLAND_DISPLAY is not, and Wayland
+// otherwise, as the fork's internal/platform/platform_linux.go
+// newPlatformManager chooses. On Android, which platform names no system of
+// yet, it answers none.
+func loopWindowSystem() platform.WindowSystem {
+	switch runtime.GOOS {
+	case "windows":
+		return platform.WindowSystemWindows
+	case "darwin":
+		return platform.WindowSystemMacOS
+	case "linux":
+		if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("DISPLAY") != "" {
+			return platform.WindowSystemX11
+		}
+		return platform.WindowSystemWayland
+	}
+	return 0
 }
 
 // CreateSurface does nothing: gogpu made the window's surface when it opened
