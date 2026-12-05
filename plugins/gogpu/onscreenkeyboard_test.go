@@ -34,3 +34,34 @@ func TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop(t *testing.T) {
 		t.Errorf("CoveredArea = %v, want it empty", covered)
 	}
 }
+
+// platform calls the keyboard from the job holding its resource, on any
+// thread, while the window system opens and closes windows on the main
+// thread: under -race, the two never touch the windows at once.
+func TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	window := h.openShownWindow()
+	keyboard := gogpu.MakeOnScreenKeyboard(h.plugin)
+	windowsCycled := make(chan struct{})
+	callsEnded := make(chan struct{})
+	go func() {
+		defer close(callsEnded)
+		for {
+			select {
+			case <-windowsCycled:
+				return
+			default:
+				keyboard.Show(window, platform.Rect{X: 10, Y: 200, Width: 120, Height: 24})
+				keyboard.Hide(window)
+			}
+		}
+	}()
+	for range 5 {
+		var opened platform.Window
+		h.pump(func(manager *platform.WindowManager) { opened = manager.Open(testWindow) })
+		h.pump(func(manager *platform.WindowManager) { manager.Close(opened) })
+	}
+	close(windowsCycled)
+	<-callsEnded
+}

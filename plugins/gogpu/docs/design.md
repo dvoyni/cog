@@ -71,7 +71,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `instance` | `gfx.BackendSocket` | Starts the `HostLoop` at gfx's adapter request and stops it at its release. |
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
 | `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
-| `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens no keyboard, on every system for now: `Show` answers false, and it covers nothing. Android's waits for the fork's call that shows it. |
+| `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens and closes the fork's keyboard of each window, which Android alone has, under the fork's `GoGPUActivity`: on Windows, macOS and Linux `Show` answers false, as it always has. It covers nothing yet. |
 | `urlOpener` | `platform.URLSocket` | Opens a URL: with the system's own command, through `libs/desktop`, on Windows, macOS and Linux (`urlopener.go`), and with an `Intent.ACTION_VIEW` through JNI on Android built with cgo (`urlopener_android.go`). It shares nothing with the plugin, so it holds no reference to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
 | `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
@@ -338,6 +338,37 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecommen
     `errors.ErrUnsupported`.
   - The fork already hands hosts the activity and the Java VM, so this
     needs no fork change.
+
+## The on-screen keyboard
+
+([the gogpu plugin: Android's keyboard fills platform's](https://github.com/dvoyni/cog/issues/1211),
+from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
+
+- **The fork's keyboard of each window:** `Show` finds the window's gogpu
+  window and calls the fork's `Window.ShowOnScreenKeyboard`, answering what it
+  answers, and `Hide` its `Window.HideOnScreenKeyboard`. A window not open
+  answers false and hides nothing.
+- **On Android,** under the fork's `org.gogpu.GoGPUActivity`, the call empties
+  and focuses the activity's hidden text field, and Android's keyboard opens
+  at the bottom of the screen, whatever the field's rect; `Show` answers true.
+  What is typed on it arrives through the window's text and key callbacks, so
+  the input source reports it as it reports a physical keyboard's: each rune
+  as text and each deletion as a `KeyBackspace` press, a word being composed
+  as it is typed, and a correction as backspaces and the new text. Its action
+  key is a `KeyEnter` press. Back while it shows closes it, and the game gets
+  no back. Under a plain `NativeActivity` `Show` answers false, as the fork's
+  call does.
+- **On Windows, macOS and Linux** the fork's windows have no keyboard, so
+  `Show` answers false and `Hide` does nothing, as before the fork had its
+  call.
+- **It covers nothing yet:** `CoveredArea` is empty, since the fork does not
+  tell where Android's keyboard is, until it hands the plugin the keyboard's
+  insets.
+- **Any thread.** platform calls the keyboard from the job that holds its
+  resource. The fork hands the call to Android's UI thread itself, and the
+  plugin's map of the open windows is read under a mutex that the window
+  system and the instance hold as they change it, so a window opening or
+  closing on the main thread never meets the keyboard's read.
 
 ## Surfaces and frames
 

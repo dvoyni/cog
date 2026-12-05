@@ -306,9 +306,9 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
 - **Who calls it:** a game editing text calls it itself, as it writes
   input's `EditedTextFields`; ui is to show and hide it as a text field
   starts and ends being edited.
-- **Who binds it:** the gogpu plugin, whose keyboard opens none for now.
-  Android's keyboard, through the fork, comes with the rest of the
-  [Android map](https://github.com/dvoyni/cog/issues/1158).
+- **Who binds it:** the gogpu plugin, whose keyboard is Android's, through
+  the fork, and opens none on Windows, macOS and Linux
+  ([the gogpu plugin: Android's keyboard fills platform's](https://github.com/dvoyni/cog/issues/1211)).
   storefrontsteam's `NewOnScreenKeyboard`, Steam's floating keyboard, is
   what a game on Steam overrides it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206)).

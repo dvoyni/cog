@@ -27,9 +27,11 @@ lost at acquire, present or submit answers gfx's `ErrDeviceLost` and is
 replaced, its windows kept, with every
 other device call or command answering an error naming it, an Android
 game's stdout and stderr reach logcat under `CogLog`,
-`plugins/gogpu/shader` preprocesses shaders, and a URL opens with the
+`plugins/gogpu/shader` preprocesses shaders, a URL opens with the
 system's own command on Windows, macOS and Linux and with an
-`Intent.ACTION_VIEW` on Android. The design is in
+`Intent.ACTION_VIEW` on Android, and Android's on-screen keyboard opens and
+closes through platform, its typing reported as text and backspaces. The
+design is in
 [`docs/design.md`](docs/design.md), the guide in
 [`docs/README.md`](docs/README.md), and the build on the
 [gogpu map](https://github.com/dvoyni/cog/issues/611).
@@ -78,8 +80,13 @@ system's own command on Windows, macOS and Linux and with an
   focus, keys, text, pointer and scroll of each window, the focus changes a
   second time beside `Pump`'s, in order with the keys, and the primary finger
   or stylus as touch, the others not at all.
-  `platform.OnScreenKeyboardSocket`, with a keyboard that opens none on
-  every system for now: its `Show` answers false and it covers nothing.
+  `platform.OnScreenKeyboardSocket`, with the fork's keyboard of each window,
+  from any thread. On Android, under the fork's `org.gogpu.GoGPUActivity`,
+  its `Show` opens the system's keyboard at the bottom of the screen and
+  answers true, and its `Hide` closes it; what is typed on it arrives as the
+  window's text, and its deletions as `KeyBackspace` presses. Windows, macOS
+  and Linux have none, so there `Show` answers false, as it always has. It
+  covers nothing yet: the fork does not tell where Android's keyboard is.
   `platform.URLSocket`, with its URL opener, which opens a URL with the
   system's own command on Windows, macOS and Linux, through
   [`libs/desktop`](../../libs/desktop): `rundll32`, `open` or `xdg-open`.

@@ -56,7 +56,8 @@ and an on-screen keyboard whose covered area the test sets.
   desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
 - **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
-  one binding: gogpu's, which opens none for now. Every plugin reaches it
+  one binding: gogpu's, which opens Android's keyboard and none on the
+  desktop. Every plugin reaches it
   through the **`OnScreenKeyboard`** resource, whose `CoveredArea(window)`
   answers the **`Rect`** it covers in window space, empty while it is
   closed. Under its write lock, **`ElevateOnScreenKeyboard`** gives the

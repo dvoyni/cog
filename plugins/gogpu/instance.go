@@ -65,7 +65,9 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 	}
 	i.plugin.loop = loop
 	i.plugin.app = app
+	i.plugin.windowsMutex.Lock()
 	i.plugin.windows = map[platform.Window]*host.Window{}
+	i.plugin.windowsMutex.Unlock()
 	i.plugin.monitors = map[platform.Window]platform.MonitorMetrics{}
 	i.plugin.adapter = &adapter{loop: loop, app: app, windows: i.plugin.windows, adapter: wgpu.AdapterFromHandle(app.GPUContextProvider().Adapter())}
 	return i.plugin.adapter, nil
@@ -96,7 +98,9 @@ func (i instance) Release() {
 		i.plugin.app = nil
 		i.plugin.adapter = nil
 	}
+	i.plugin.windowsMutex.Lock()
 	i.plugin.windows = nil
+	i.plugin.windowsMutex.Unlock()
 	i.plugin.monitors = nil
 	i.plugin.changes = nil
 	i.plugin.inputChanges = nil

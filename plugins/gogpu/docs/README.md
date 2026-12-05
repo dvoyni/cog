@@ -92,11 +92,28 @@ it. Its error says that no app takes the URL, such as one of a scheme nothing
 on the phone knows, or that no activity lives, while Android has destroyed
 the game's activity and not yet created it again.
 
+## The on-screen keyboard
+
+A game shows and hides the on-screen keyboard through platform's
+`OnScreenKeyboard`, as
+[platform's guide](../../platform/docs/README.md#the-on-screen-keyboard) shows, and ui does it for
+its text fields. On Android, under the fork's `org.gogpu.GoGPUActivity`,
+`Show` opens Android's keyboard at the bottom of the screen and answers true;
+what is typed on it arrives as the window's text, a rune at a time, and its
+deletions as `KeyBackspace` presses, so a field that takes a physical
+keyboard's typing takes it too. Under a plain `NativeActivity`, and on
+Windows, macOS and Linux, which have none, `Show` answers false, as it always
+has on the desktop. The area the keyboard covers is empty for now.
+
 ## Building for Android
 
 A game for Android is the shared library a NativeActivity loads, arm64 for
 API 29 and later, built with cgo and the NDK's clang, its `main` the one it
 has on the desktop: [the fork's README](https://github.com/dvoyni/gogpu#android) gives the command.
+For the on-screen keyboard, the APK holds the fork's
+`org.gogpu.GoGPUActivity`, compiled to its `classes.dex`, and its manifest
+names that class, without `android:hasCode="false"`, as the same README
+says.
 
 Its log is in logcat, with no code in the game: everything it writes to
 stdout and stderr shows under the tag `CogLog`, stdout at INFO and stderr at

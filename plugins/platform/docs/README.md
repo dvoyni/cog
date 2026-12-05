@@ -364,7 +364,8 @@ showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg
 ```
 
 - **`Show` answers whether a keyboard opened.** It answers false with none
-  bound and on a desktop, where gogpu's keyboard opens none.
+  bound and on a desktop, where gogpu's keyboard opens none; gogpu's
+  opens Android's.
 - **What is typed arrives as ordinary input,** input's `TextEvent`s and
   key presses: the keyboard only shows and hides.
 - **`CoveredArea(window)`**, under the read lock, answers the `Rect` the
