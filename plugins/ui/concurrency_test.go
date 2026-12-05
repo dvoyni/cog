@@ -312,14 +312,22 @@ func TestInspectionCallsArmedWhileFramesDrawAreEachAnsweredByAFrameDrawnSince(t 
 	for range callCount + 2 {
 		h.Step()
 	}
-
-	for range callCount {
-		var started startedInspectionAnswer
+	// A call's goroutine may arm it only after the last frame stepped, so
+	// frames are stepped until every call has answered.
+	var answers []startedInspectionAnswer
+	deadline := time.After(rendertest.Timeout)
+	for len(answers) < callCount {
 		select {
-		case started = <-startedAnswers:
-		case <-time.After(rendertest.Timeout):
-			t.Fatal("ui_inspection never answered")
+		case started := <-startedAnswers:
+			answers = append(answers, started)
+		case <-deadline:
+			t.Fatalf("ui_inspection answered %d of %d calls", len(answers), callCount)
+		default:
+			h.Step()
 		}
+	}
+
+	for _, started := range answers {
 		answer := started.answer
 		if answer.err != nil || answer.response.Tick < started.tick || !strings.HasPrefix(answer.response.Text, "# ui inspection\n") {
 			t.Errorf("a call armed while frame %d drew answered beat %d, %v, and the text\n%s\nwant that frame's beat or a later one, and its text", started.tick, answer.response.Tick, answer.err, answer.response.Text)
