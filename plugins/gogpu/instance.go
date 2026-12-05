@@ -6,8 +6,8 @@ import (
 	"io/fs"
 	"runtime"
 
+	"github.com/dvoyni/cog/libs/shader"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu/shader"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/dvoyni/gogpu"
 	"github.com/dvoyni/wgpu"
@@ -111,7 +111,7 @@ func (instance) CreateSurface(platform.Window, platform.NativeHandle) error { re
 // ReleaseSurface does nothing: the window's surface goes with it.
 func (instance) ReleaseSurface(platform.Window) {}
 
-// PreprocessShader answers gogpu/shader's Preprocess of the shader at path in
+// PreprocessShader answers libs/shader's Preprocess of the shader at path in
 // files.
 func (instance) PreprocessShader(files fs.FS, path string, defines []gfx.ShaderDefine) (string, error) {
 	return shader.Preprocess(files, path, defines)

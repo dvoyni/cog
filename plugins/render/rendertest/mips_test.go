@@ -6,9 +6,9 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/dvoyni/cog/libs/shader"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gfx/recording"
-	"github.com/dvoyni/cog/plugins/gogpu/shader"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/internal/handle"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
