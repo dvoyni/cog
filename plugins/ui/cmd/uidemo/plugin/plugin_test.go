@@ -598,6 +598,34 @@ func TestTheDragsScreensFuseIsDisabledWhileItIsHeld(t *testing.T) {
 	}
 }
 
+// 12 is the switch's ID, and 3 the red item's.
+func TestTheDragsScreenPlayedByTouchHasLongPressesAndAWiderDragThreshold(t *testing.T) {
+	h, _ := newScreenHarness(t, "drags")
+	h.Step()
+	h.Click(12)
+	h.Step()
+	h.Drag(3, platform.Point{X: 8})
+	for range 30 {
+		h.Step()
+	}
+	h.Drop()
+	h.Step()
+	told := findToldOf(h, 3)
+	if !slices.Contains(told, ui.InteractionLongPress) || slices.Contains(told, ui.InteractionDragStart) || slices.Contains(told, ui.InteractionClick) {
+		t.Errorf("held still by touch the item tells of %v, want a long press and no drag or click", told)
+	}
+
+	h.Click(12)
+	h.Step()
+	h.Drag(3, platform.Point{X: 8})
+	h.Step()
+	h.Drop()
+	h.Step()
+	if told := findToldOf(h, 3); !slices.Contains(told, ui.InteractionDragStart) {
+		t.Errorf("moved as far by the mouse the item tells of %v, want a drag", told)
+	}
+}
+
 // findToldOf answers the kinds of everything told of the element with id so far, in their
 // order.
 func findToldOf(h *uitest.Harness[plugin.ElementID], id plugin.ElementID) []ui.InteractionKind {

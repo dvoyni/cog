@@ -3,6 +3,7 @@ package plugin
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/ui"
@@ -15,6 +16,7 @@ const (
 	fuseID
 	firstItemID
 	firstSlotID = firstItemID + dragItemCount
+	touchID     = firstSlotID + dragSlotCount
 )
 
 // dragItemCount and dragSlotCount are how many items and slots the drags screen has. The
@@ -31,12 +33,20 @@ var dragItemColors = [dragItemCount]m.Color{redColor, greenColor, yellowColor}
 // many it is then.
 const fuseUpdateCount = 60
 
+// touchLongPressTime and touchDragThreshold are what a long press takes and how far a drag
+// starts from its press while the drags screen is played as by touch: a finger is held still
+// to ask what something is, and moves more than a mouse does as it taps.
+const (
+	touchLongPressTime         = 400 * time.Millisecond
+	touchDragThreshold float32 = 12
+)
+
 // dragNames are the names of the drags screen's elements.
 var dragNames = makeDragNames()
 
 // makeDragNames makes dragNames.
 func makeDragNames() map[ElementID]string {
-	names := map[ElementID]string{sliderID: "slider", fuseID: "fuse"}
+	names := map[ElementID]string{sliderID: "slider", fuseID: "fuse", touchID: "touch"}
 	for item, name := range [dragItemCount]string{"red", "green", "yellow"} {
 		names[firstItemID+ElementID(item)] = name
 	}
@@ -61,6 +71,9 @@ type dragsState struct {
 	isFuseHeld          bool
 	heldUpdateCount     int
 	disabledUpdateCount int
+	// isTouch is whether the screen is played as by touch, which react has ui read the
+	// pointer's presses as.
+	isTouch bool
 }
 
 // makeDragsState answers the screen as it is at first, each item in a slot of its own.
@@ -77,7 +90,7 @@ func (s *dragsState) moveItem(item, slot int) {
 }
 
 // react does what the player did: it drags items onto slots, puts an item clicked twice
-// back, sets the slider and burns the fuse.
+// back, sets the slider, burns the fuse and switches touch on and off.
 func (s *dragsState) react(interactions ui.Interactions[ElementID]) {
 	s.log.note(interactions, false)
 	s.disabledUpdateCount = max(s.disabledUpdateCount-1, 0)
@@ -96,6 +109,8 @@ func (s *dragsState) react(interactions ui.Interactions[ElementID]) {
 			s.reactToSlider(interaction)
 		case interaction.ID == fuseID:
 			s.isFuseHeld = interaction.Kind == ui.InteractionDown
+		case interaction.ID == touchID && interaction.Kind == ui.InteractionClick:
+			s.isTouch = !s.isTouch
 		case interaction.ID >= firstItemID && interaction.ID < firstSlotID:
 			s.reactToItem(int(interaction.ID-firstItemID), interaction)
 		}
@@ -130,8 +145,8 @@ func (s *dragsState) reactToItem(item int, interaction ui.Interaction[ElementID]
 }
 
 // declareDrags declares a screen of items dragged between slots, a slider, a fuse that is
-// disabled while it is held and panels that give the pointer a shape, at the left, and what
-// the game was told last at the right.
+// disabled while it is held, a switch that has the screen played as by touch and panels that
+// give the pointer a shape, at the left, and what the game was told last at the right.
 func declareDrags(tree ui.Tree[ElementID], demo *demoState) {
 	state := &demo.drags
 	slots := tree.Grid().Columns(3).GapX(8).GapY(8)
@@ -154,6 +169,7 @@ func declareDrags(tree ui.Tree[ElementID], demo *demoState) {
 		slots,
 		declareSlider(tree, state),
 		declareFuse(tree, state),
+		declareTouch(tree, state),
 		declareCursorPanels(tree),
 	).Padding(8).GapY(16).ChildrenAlignmentX(ui.AlignStretch).Visual(ui.Color(ui.ColorParams{Color: frameColor}))
 	tree.Add(0, declarePanel(tree, backgroundColor).Fill().IgnoreHitTest())
@@ -189,6 +205,18 @@ func declareFuse(tree ui.Tree[ElementID], state *dragsState) ui.Element[ElementI
 		fuse.State(ui.VisualStateFlagDisabled, 0)
 	}
 	return fuse
+}
+
+// declareTouch declares the switch that has the screen played as by touch, saying whether it
+// is.
+func declareTouch(tree ui.Tree[ElementID], state *dragsState) ui.Element[ElementID] {
+	text := "touch: off"
+	if state.isTouch {
+		text = "touch: on, hold still for a long press"
+	}
+	return tree.Button(touchID, tree.Label(ui.TextParams{Text: text})).Height(32).
+		Visual(ui.Color(ui.ColorParams{Color: blueColor})).
+		StateParams(ui.VisualStateFlagPressed, ui.ColorParams{Color: pressedColor})
 }
 
 // declareCursorPanels declares panels of which one gives the pointer a shape, one inside it

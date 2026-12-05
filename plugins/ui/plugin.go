@@ -36,12 +36,18 @@ type Config struct {
 	// pixels.
 	FloatingPointPosition bool
 	// DragThreshold is how far the pointer moves from where a button was pressed, in
-	// the window's points, before it drags a draggable element or content, and how far apart the
-	// presses of a double click may be, zero meaning 4. Below zero it panics.
+	// the window's points, before it drags a draggable element or content, how far apart the
+	// presses of a double click may be and how far a long press may move, zero meaning 4.
+	// WriteInteractions.SetDragThreshold changes it while the game runs. Below zero it panics.
 	DragThreshold float32
 	// DoubleClickTime is how long after the press of a click the press of another makes
 	// that one a double click, zero meaning 500 ms. Below zero it panics.
 	DoubleClickTime time.Duration
+	// LongPressTime is how long a button is held, the pointer kept within DragThreshold of
+	// where it was pressed, until it is a long press, whose release is no click, zero meaning
+	// there are none. WriteInteractions.SetLongPressTime changes it while the game runs. Below
+	// zero it panics.
+	LongPressTime time.Duration
 	// ScrollStep is how far a notch of a wheel scrolls, in the window's points, zero meaning
 	// 60. Below zero, infinite and NaN it panics.
 	ScrollStep float32
@@ -118,6 +124,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	installed := &interactions[ID]{}
 	installed.state.SetDragThreshold(uiConfig.DragThreshold)
 	installed.state.SetDoubleClickTime(uiConfig.DoubleClickTime)
+	installed.state.SetLongPressTime(uiConfig.LongPressTime)
 	installed.state.SetScrollStep(uiConfig.ScrollStep)
 	installed.state.SetScrollGlide(uiConfig.ScrollGlide)
 	installed.state.SetScrollCoast(uiConfig.ScrollCoast)

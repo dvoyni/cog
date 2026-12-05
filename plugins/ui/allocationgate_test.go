@@ -331,11 +331,12 @@ func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) 
 	var tracker ui.HoverTracker[gameID]
 	var tooltipCount, fallbackCount, focusTooltipCount int
 	var clickCount, dragCount, arrivalCount, interactionCount, focusCount, dismissCount, adjustCount int
+	var longPressCount int
 	var isTaken bool
 	var scrollPosition, glidedPosition, draggedPosition, focusListPosition, barredPosition m.Vec2
 	var coastCount int
 	bind := func(keys ui.WriteFocusKeys) { keys.SetKeys(ui.NavigationPageDown, input.KeyGamepadRightShoulder) }
-	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute, ScrollCoast: time.Minute}, append([]kernel.Plugin{
+	h.Spawn(nil, nil, &ui.Config{AlwaysShowFocus: true, ScrollGlide: time.Minute, ScrollCoast: time.Minute, LongPressTime: time.Millisecond}, append([]kernel.Plugin{
 		makePicturePlugin(t),
 		makeFocusKeysPlugin(&bind),
 		makeDeclaringPlugin(
@@ -371,6 +372,9 @@ func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) 
 			rect, _ = interactions.Rect(139)
 			for _, interaction := range interactions.All() {
 				interactionCount += int(interaction.Kind)
+				if interaction.Kind == ui.InteractionLongPress && interaction.Button == ui.ButtonMiddle {
+					longPressCount++
+				}
 			}
 			if interactions.Clicked(gateButtonID) {
 				clickCount++
@@ -430,7 +434,10 @@ func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) 
 		// dragged is dragged, every other time onto the button. The other times it is over the
 		// list that glides, which is scrolled by a notch and by points. Before the click, the
 		// press of a drag of content stops its coast, and its release sets off another, and a
-		// track is pressed and its thumb dragged.
+		// track is pressed and its thumb dragged. The middle button is pressed a point from where
+		// the pointer is left, and released there in the next update, before anything else, a long
+		// press.
+		h.KeyboardMouse().ReleaseKey(window, input.KeyMouseMiddle)
 		h.Gamepads().PressButton(slot, input.KeyGamepadDpadUp)
 		h.Gamepads().ReleaseButton(slot, input.KeyGamepadDpadUp)
 		for _, key := range [...]input.Key{input.KeyGamepadDpadRight, input.KeyGamepadSouth, input.KeyGamepadRightShoulder, input.KeyGamepadEast} {
@@ -453,6 +460,8 @@ func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) 
 		h.KeyboardMouse().PressKey(window, input.KeyMouseLeft)
 		h.KeyboardMouse().MovePointer(window, platform.Point(dragged.Center()))
 		h.KeyboardMouse().PressKey(window, input.KeyMouseRight)
+		h.KeyboardMouse().MovePointer(window, platform.Point{X: end.X + 1, Y: end.Y})
+		h.KeyboardMouse().PressKey(window, input.KeyMouseMiddle)
 		h.KeyboardMouse().MovePointer(window, end)
 		h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.1}, true)
 		h.KeyboardMouse().Scroll(window, platform.Point{Y: 0.1}, false)
@@ -472,6 +481,7 @@ func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) 
 	fallbackCount = 0
 	focusTooltipCount = 0
 	coastCount = 0
+	longPressCount = 0
 
 	allocations := testing.AllocsPerRun(gateMeasuredStepCount, update)
 
@@ -499,6 +509,9 @@ func expectASteadyScreenAllocatesNothing(t *testing.T, listed ...kernel.Plugin) 
 	}
 	if scrollPosition != (m.Vec2{Y: 10}) {
 		t.Errorf("the scrolled list is at %v, want where it was asked to be", scrollPosition)
+	}
+	if longPressCount != gateMeasuredStepCount+1 {
+		t.Errorf("%d updates told of a long press, want each of %d", longPressCount, gateMeasuredStepCount+1)
 	}
 	if coastCount != gateMeasuredStepCount+1 {
 		t.Errorf("%d updates dragged the list's content and had it coast, want each of %d", coastCount, gateMeasuredStepCount+1)

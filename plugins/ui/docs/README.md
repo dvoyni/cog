@@ -162,6 +162,9 @@ var uiConfig = map[kernel.PluginName]any{
 		DragThreshold: 8,
 		// Two clicks within 300 ms are a double click; zero means 500 ms.
 		DoubleClickTime: 300 * time.Millisecond,
+		// A hold kept within the drag threshold for 400 ms is a long press, whose release is
+		// no click; zero means there are none.
+		LongPressTime: 400 * time.Millisecond,
 		// A wheel's notch scrolls 90 window points, zero meaning 60, gliding there over
 		// 150 ms, zero meaning 100, and content released as it is dragged coasts for 300 ms,
 		// zero meaning 500. InstantScroll turns gliding and coasting off.
@@ -760,6 +763,37 @@ func declareMap(tree ui.Tree[GameID], state *Map, picture canvas.Image) {
   something on `InteractionDown` or `InteractionDragStart` ends it there too.
 - `InteractionDoubleClick` comes after the second `InteractionClick` of two, pressed within
   `Config.DoubleClickTime`, half a second unless it is set.
+
+## Long presses
+
+On touch a player holds a finger still to ask what something is, and its lift must click
+nothing. `Config.LongPressTime` has a hold kept within the drag threshold of its press for that
+long be a **long press**: its target is told `InteractionLongPress` once, with where the pointer
+is, and its release is `InteractionUp` alone, never a click. Zero, the default, has none.
+
+ui does not know whether a mouse or a finger drives the pointer, so a game that switches
+between them sets the time, and the wider drag threshold a finger wants, as it switches, through
+the writing side of `ui.Interactions`. What it sets holds from the next update on:
+
+```go
+func playByTouch(_ *kernel.Kernel, isTouch bool, handle kernel.Write[ui.Interactions[GameID]]) kernel.NoResult {
+	interactions := ui.ElevateInteractions(handle)
+	if isTouch {
+		interactions.SetLongPressTime(400 * time.Millisecond)
+		interactions.SetDragThreshold(12)
+	} else {
+		interactions.SetLongPressTime(0)
+		interactions.SetDragThreshold(0)
+	}
+	return kernel.NoResult{}
+}
+```
+
+- A hold by any button of the pointer's may become one, and `ui.NavigationPress`'s never does.
+- One moved past the threshold before the time is none. After it, a long press still drags a
+  `Draggable` target.
+- One lost before the time ends with `InteractionCancel`, as any hold does.
+- The time counts as updates do, so a release in the update that reaches it is a long press too.
 
 ## The cursor
 

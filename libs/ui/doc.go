@@ -151,7 +151,9 @@
 // goes, and looks hovered.
 //
 // A Draggable element held is dragged once the pointer has moved far enough, and told of in
-// every update until it is released. A hold that ends with no release, or with one that
+// every update until it is released. Where SetLongPressTime gives a time, a hold kept within the
+// drag threshold for it is a long press, told of once, whose release is no click. A hold that
+// ends with no release, or with one that
 // InputEvent.IsMadeUp says the player did not make, ends with InteractionCancel. Cursor gives
 // the pointer a shape over an element and what is inside it, which SettleVisualStates answers.
 //

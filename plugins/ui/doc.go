@@ -55,7 +55,9 @@
 // InteractionOut, and looks hovered. A HoverTracker tells once the pointer has rested on one
 // for a while, or focus, for a tooltip that WithFloating hangs on it. Element.Draggable has one
 // dragged, told of from InteractionDragStart to InteractionDragEnd, or to InteractionCancel where
-// the hold is lost. Element.Cursor gives the cursor a shape over one. Element.DragScroll has what
+// the hold is lost. Config.LongPressTime, or WriteInteractions.SetLongPressTime while the game
+// runs, has a hold kept still a long press, told of by InteractionLongPress, whose release is no
+// click. Element.Cursor gives the cursor a shape over one. Element.DragScroll has what
 // one scrolls dragged, which cancels the press of what it began on, and coast on as it is
 // released, and Element.ScrollbarY gives it a scrollbar, whose Part an Interaction tells of.
 // Element.AdjustableX has one take the directions that would move focus, as a slider

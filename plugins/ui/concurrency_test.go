@@ -19,8 +19,8 @@ import (
 
 // makeOverlappingPlugin answers a plugin that, off each frame and joined to nothing,
 // measures in a tree of its own, reads where the elements are and changes canvas's
-// language and what navigates, so all of them run while the next update declares and lays
-// out.
+// language, what navigates and how the pointer's presses are read, so all of them run while
+// the next update declares and lays out.
 func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 	return testPlugin{name: "overlapping", init: func(configurator *kernel.Configurator) {
 		measure := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, tree tree) kernel.NoResult {
@@ -42,6 +42,12 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 			ui.ElevateFocusKeys(handle).SetScrollStick(ui.StickLeft)
 			return kernel.NoResult{}
 		})
+		retune := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Write[interactions]) kernel.NoResult {
+			interactions := ui.ElevateInteractions(handle)
+			interactions.SetDragThreshold(6)
+			interactions.SetLongPressTime(time.Second)
+			return kernel.NoResult{}
+		})
 		readTask := configurator.RegisterTask1(func(_ *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[interactions]) kernel.NoResult {
 			read(handle.Get())
 			return kernel.NoResult{}
@@ -51,6 +57,7 @@ func makeOverlappingPlugin(read func(interactions interactions)) kernel.Plugin {
 			ex.Schedule(readTask, kernel.NoArg{}, event.Ready)
 			ex.Schedule(changeLanguage, kernel.NoArg{}, event.Ready)
 			ex.Schedule(bind, kernel.NoArg{}, event.Ready)
+			ex.Schedule(retune, kernel.NoArg{}, event.Ready)
 			return event, in
 		})
 	}}

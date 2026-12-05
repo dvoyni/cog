@@ -1,7 +1,8 @@
 # uidemo plugin
 
 `cmd/uidemo`'s own plugin, listed after ui. On each update it runs platform's pump and
-input's `ProcessInput` before ui, notes what the player did, and declares the screen its
+input's `ProcessInput` before ui, notes what the player did, has ui read the pointer's presses
+as by touch while the drags screen asks it to, and declares the screen its
 `Config.Screen` names, the first where it names none. It binds the keys that navigate as a
 window opens, closes a window when asked to, and quits `Config.Supervisor` once one has
 closed. On the inspection screen it asks for an inspection of each frame, and shows what the
@@ -27,7 +28,7 @@ beside it made with `go generate`.
   `ui.Handlers`, in its `Init`; `platform.WindowManager`, for write, to close a window;
   `input.KeyboardGamepad` and `ui.FocusKeys`, for write, to bind keys;
   ui's, through `ui.Tree`, and through `ui.Inspector`, to ask for inspections and read them;
-  `ui.Interactions`, for read; and canvas's, through `canvas.Assets`, to make its
+  `ui.Interactions`, for read, and for write to have the pointer's presses read as by touch; and canvas's, through `canvas.Assets`, to make its
   materials.
 - **Events it publishes:** none.
 - **Events it subscribes to:** `metronome.UpdateEvent` (`Handlers.Update`),

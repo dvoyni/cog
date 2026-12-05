@@ -11,7 +11,7 @@ const (
 	// the pointer is.
 	InteractionDown InteractionKind = iota + 1
 	// InteractionUp is the release of a button the target holds, wherever the
-	// pointer is by then.
+	// pointer is by then, a long press's too.
 	InteractionUp
 	// InteractionClick is a button the target holds released over it, or over
 	// another element with its ID, or NavigationPress released while it has focus. It
@@ -22,6 +22,11 @@ const (
 	// where it was pressed first than Interface.SetDragThreshold says, with no press
 	// between. It comes after its InteractionClick, and the next click is a first again.
 	InteractionDoubleClick
+	// InteractionLongPress is a button the target holds kept within the drag threshold of
+	// where it was pressed for as long as Interface.SetLongPressTime says, told once, as an
+	// update ends or as the button is released. Its release is told by InteractionUp and is no
+	// click; moved past the threshold, it may still drag a Draggable target.
+	InteractionLongPress
 	// InteractionDragStart is the beginning of a drag of a Draggable element. It tells
 	// of no movement: the InteractionDrag or InteractionDragEnd after it has all since
 	// the press.

@@ -82,7 +82,7 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 
 - **`Plugin[ID]`**, from `NewPlugin[ID]()`, is ui for elements with IDs of type `ID`.
   **`Config`** is its part of the kernel's config: `TreeElements`,
-  `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `ScrollStep`, `ScrollGlide`,
+  `FloatingPointPosition`, `DragThreshold`, `DoubleClickTime`, `LongPressTime`, `ScrollStep`, `ScrollGlide`,
   `ScrollCoast`, `InstantScroll`, `AlwaysShowFocus`, `FocusRepeatDelay`, `FocusRepeatInterval`,
   `StickThreshold`, `StickScrollSpeed`, `CaretBlinkTime`, `SteadyCaret` and
   `TextDragScrollTime`.
@@ -111,7 +111,9 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
 - **`Interactions[ID]`** is the resource of what the player did to the interface, `All`,
   `Has`, `Clicked` and `IsPointerTaken`, of what has focus, `Focused` and `FocusInUse`, of which
   text field is edited, `Editing`, and what is selected in it, `Selection`, of where an element is, `Rect`, and of where a scroll area is,
-  `ScrollPosition`. An
+  `ScrollPosition`. **`ElevateInteractions`** answers its **`WriteInteractions[ID]`**, with
+  `SetDragThreshold` and `SetLongPressTime`, by which a game that switches to touch has a hold kept
+  still be a long press. An
   **`Interaction[ID]`** tells of its **`InteractionKind`** and **`PointerButton`**, and of the
   **`Part`** of the element it happened to, as a scrollbar's.
 - **`HoverTracker[ID]`** is the game's own, fed `Interactions` and the time passed by

@@ -14,6 +14,7 @@ var interactionNames = map[ui.InteractionKind]string{
 	ui.InteractionUp:          "up",
 	ui.InteractionClick:       "click",
 	ui.InteractionDoubleClick: "double click",
+	ui.InteractionLongPress:   "long press",
 	ui.InteractionDragStart:   "drag start",
 	ui.InteractionDrag:        "drag",
 	ui.InteractionDragEnd:     "drag end",

@@ -22,6 +22,11 @@ type hold[I, W comparable] struct {
 	// isByNavigation is whether the press is NavigationPress's, of what had focus, which has
 	// no pressPoint and cannot drag, and not the pointer's.
 	isByNavigation bool
+	// isPastThreshold is whether the pointer has been further from pressPoint than the drag
+	// threshold, as an update ended or the button was released, which starts a drag and rules a
+	// long press out, and isLongPress whether the hold was told to be a long press.
+	isPastThreshold bool
+	isLongPress     bool
 	// isDraggable is whether the target was draggable as it was pressed, isDragging
 	// whether the drag is on, and toldPoint where the pointer was, in the window's
 	// points, as the drag's movement was last told.
@@ -60,13 +65,26 @@ func (held *hold[I, W]) makeInteraction(kind InteractionKind, point m.Vec2) Inte
 	return held.followedElement.makeInteraction(kind, held.down.Button, point)
 }
 
-// startDrag begins the drag of a draggable target, the pointer at point of the window, once
-// that is more than threshold points from where it was pressed, and appends the
-// interaction. dropTarget is the ID under the pointer.
-func (held *hold[I, W]) startDrag(
-	point m.Vec2, threshold float32, dropTarget m.Maybe[I], interactions []Interaction[I],
+// pressLong appends the interaction of a long press, the pointer at point of the window, now,
+// as the Interface counts time, once the button has been held for longPressTime and the pointer
+// has not been past the drag threshold. It tells none where longPressTime is zero, the hold is
+// navigation's or it has told one already.
+func (held *hold[I, W]) pressLong(
+	point m.Vec2, now, longPressTime time.Duration, interactions []Interaction[I],
 ) []Interaction[I] {
-	if !held.isDraggable || held.isDragging || point.Distance(held.pressPoint) <= threshold {
+	if longPressTime == 0 || held.isByNavigation || held.isLongPress || held.isPastThreshold ||
+		now-held.pressTime < longPressTime {
+		return interactions
+	}
+	held.isLongPress = true
+	return append(interactions, held.makeInteraction(InteractionLongPress, point))
+}
+
+// startDrag begins the drag of a draggable target, the pointer at point of the window, once
+// it has been past the drag threshold, and appends the interaction. dropTarget is the ID under
+// the pointer.
+func (held *hold[I, W]) startDrag(point m.Vec2, dropTarget m.Maybe[I], interactions []Interaction[I]) []Interaction[I] {
+	if !held.isDraggable || held.isDragging || !held.isPastThreshold {
 		return interactions
 	}
 	held.isDragging = true

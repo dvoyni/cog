@@ -29,12 +29,23 @@ func reactOnEvent(ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent,
 	return event, ex.Join(in, ex.Schedule(reactTask, event.Beat, event.Ready).Handle())
 }
 
-// react notes the time passed, which beat tells, and what the player did on the screen shown.
-func react(_ *kernel.Kernel, beat metronome.Beat, shown kernel.Read[*screen], interactions kernel.Read[ui.Interactions[ElementID]], stateHandle kernel.Write[*demoState]) kernel.NoResult {
+// react notes the time passed, which beat tells, and what the player did on the screen shown,
+// and has ui read the pointer's presses as a finger's, with long presses and a wider drag
+// threshold, from the next update on while the drags screen is played as by touch, and as a
+// mouse's otherwise.
+func react(_ *kernel.Kernel, beat metronome.Beat, shown kernel.Read[*screen], interactions kernel.Write[ui.Interactions[ElementID]], stateHandle kernel.Write[*demoState]) kernel.NoResult {
 	state := stateHandle.Get()
 	state.timePassed = beat.Delta + beat.Lost
 	if react := shown.Get().react; react != nil {
 		react(state, interactions.Get())
+	}
+	tuned := ui.ElevateInteractions(interactions)
+	if state.drags.isTouch {
+		tuned.SetDragThreshold(touchDragThreshold)
+		tuned.SetLongPressTime(touchLongPressTime)
+	} else {
+		tuned.SetDragThreshold(0)
+		tuned.SetLongPressTime(0)
 	}
 	return kernel.NoResult{}
 }

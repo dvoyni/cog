@@ -49,9 +49,10 @@ type Interface[I, W comparable, M, D, T any] struct {
 	time      time.Duration
 	lastClick m.Maybe[hold[I, W]]
 	// dragThreshold and doubleClickTime are what the setters were given, zero for the
-	// defaults.
+	// defaults, and longPressTime what SetLongPressTime was, zero for none.
 	dragThreshold   float32
 	doubleClickTime time.Duration
+	longPressTime   time.Duration
 	// focuses are the windows' that have had one, and navigationHolds the navigation
 	// actions held.
 	focuses         []windowFocus[I, W]
@@ -109,6 +110,18 @@ func (state *Interface[I, W, M, D, T]) SetDoubleClickTime(duration time.Duration
 		panic(fmt.Sprintf("ui: a double click cannot take %v", duration))
 	}
 	state.doubleClickTime = duration
+}
+
+// SetLongPressTime sets how long a button is held on a target, the pointer kept within the drag
+// threshold of where it was pressed, until it is a long press: InteractionLongPress is told, and
+// its release is no click. Every button's hold of the pointer's may become one, whatever
+// device drives the pointer, so a game sets it while the player plays by touch. Zero, the
+// default, turns long presses off. A time below zero panics.
+func (state *Interface[I, W, M, D, T]) SetLongPressTime(duration time.Duration) {
+	if duration < 0 {
+		panic(fmt.Sprintf("ui: a long press cannot take %v", duration))
+	}
+	state.longPressTime = duration
 }
 
 // SetAlwaysShowFocus keeps the focused look showing, with true, which otherwise hides while
@@ -212,8 +225,10 @@ func (state *Interface[I, W, M, D, T]) SetLineMoveToTextEnd(movesToTextEnd bool)
 // A press and a release are each tested where they happened. One whose pointer is in no
 // window, or in one that locks it, is over nothing, and so is one on a target that is
 // disabled, which takes the pointer from what lies beneath all the same. Movement is handled
-// once, where the pointer is after it all: what is hovered then, and what is dragged. A hold
-// lost without a release, or by a made-up one, ends with InteractionCancel.
+// once, where the pointer is after it all: what is hovered then, what is dragged, and whether a
+// hold is still near enough to where it was pressed to become a long press, as SetLongPressTime
+// says, which is told of as the update ends, or as the button is released, whose release is
+// then no click. A hold lost without a release, or by a made-up one, ends with InteractionCancel.
 //
 // Nothing tells of a window's loss of the keys: the caller then releases all that is held, the
 // buttons and the actions by made-up releases.
@@ -661,8 +676,9 @@ func (state *Interface[I, W, M, D, T]) addHold(
 }
 
 // release ends the hold of the button event releases, if there is one, and appends the
-// interactions: the end of its drag, or a click, where the target of hit is what holds it,
-// and the second of two is a double one. A click moves focus onto the target, where
+// interactions: a long press, where it has become one by now, the end of its drag, or a
+// click, where the target of hit is what holds it and it is no long press, and the second of
+// two is a double one. A click moves focus onto the target, where
 // something has the window's, or the target is a text field, and navigation could.
 func (state *Interface[I, W, M, D, T]) release(
 	trees PlacedTrees[I, W, M, D, T], event InputEvent[W], hit pointerHit[I, W, M, D, T], timePassed time.Duration, measurer M,
@@ -677,13 +693,10 @@ func (state *Interface[I, W, M, D, T]) release(
 	target := hit.describeTarget()
 	// A release names whichever window the system says it is in.
 	point := state.findPointer(held.window).position
-	state.moveThumb(trees, &held, point)
-	state.selectByDrag(trees, &held, point, timePassed, measurer)
-	interactions = held.startDrag(point, state.findDragThreshold(), target.ID, interactions)
-	interactions = held.tellDrag(InteractionDragEnd, point, target.ID, interactions)
+	interactions = state.followPointer(trees, &held, point, target.ID, InteractionDragEnd, timePassed, measurer, interactions)
 	interaction := held.makeInteraction(InteractionUp, point)
 	id, ok := target.findEnabledID()
-	isClick := !held.isDragging && ok && held.isOn(id, target.Part)
+	isClick := !held.isDragging && !held.isLongPress && ok && held.isOn(id, target.Part)
 	if !isClick {
 		return append(interactions, interaction)
 	}
@@ -721,8 +734,8 @@ func (state *Interface[I, W, M, D, T]) tellClick(
 	return interactions
 }
 
-// dragHolds drags what is held in window, whose pointer is at point, over dropTarget, as
-// the update ends, timePassed later, and appends the interactions.
+// dragHolds has what is held in window follow its pointer, at point, over dropTarget, as the
+// update ends, timePassed later, and appends the interactions.
 func (state *Interface[I, W, M, D, T]) dragHolds(
 	trees PlacedTrees[I, W, M, D, T], window W, point m.Vec2, dropTarget m.Maybe[I], timePassed time.Duration, measurer M,
 	interactions []Interaction[I],
@@ -732,12 +745,25 @@ func (state *Interface[I, W, M, D, T]) dragHolds(
 		if held.window != window {
 			continue
 		}
-		state.moveThumb(trees, held, point)
-		state.selectByDrag(trees, held, point, timePassed, measurer)
-		interactions = held.startDrag(point, state.findDragThreshold(), dropTarget, interactions)
-		interactions = held.tellDrag(InteractionDrag, point, dropTarget, interactions)
+		interactions = state.followPointer(trees, held, point, dropTarget, InteractionDrag, timePassed, measurer, interactions)
 	}
 	return interactions
+}
+
+// followPointer has held follow the pointer of its window to point, over dropTarget,
+// timePassed after the last update, and appends the interactions: a thumb held moves, text is
+// selected by a drag, a hold kept near its press long enough is a long press, one past the drag
+// threshold begins a drag, and a drag that is on is told of by kind.
+func (state *Interface[I, W, M, D, T]) followPointer(
+	trees PlacedTrees[I, W, M, D, T], held *hold[I, W], point m.Vec2, dropTarget m.Maybe[I], kind InteractionKind,
+	timePassed time.Duration, measurer M, interactions []Interaction[I],
+) []Interaction[I] {
+	state.moveThumb(trees, held, point)
+	state.selectByDrag(trees, held, point, timePassed, measurer)
+	held.isPastThreshold = held.isPastThreshold || point.Distance(held.pressPoint) > state.findDragThreshold()
+	interactions = held.pressLong(point, state.time, state.longPressTime, interactions)
+	interactions = held.startDrag(point, dropTarget, interactions)
+	return held.tellDrag(kind, point, dropTarget, interactions)
 }
 
 // grabThumb has held, the left button pressed on a part of a scrollbar, the target of hit, hold its

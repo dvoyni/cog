@@ -596,6 +596,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			state.SetAlwaysShowFocus(true)
 			state.SetScrollGlide(10 * time.Second)
 			state.SetScrollCoast(time.Minute)
+			state.SetLongPressTime(time.Second)
 			// Focus moves to what is below and back, which is pressed and dismissed, and there
 			// again, where it is brought into view, adjusted, and scrolled around by a stick and
 			// by a page. The button is clicked twice, and then pressed again and held until its release is made up, and what is below
@@ -603,12 +604,14 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			// that each update the pointer leaves one for the other. One scroll area is scrolled
 			// by the wheel and a touchpad and glides on as each update ends, as one does whose content
 			// is asked to be shown, one is dragged, its coast stopped by the press, and one is scrolled
-			// by its thumb and its track.
+			// by its thumb and its track. The middle button is pressed where the pointer is left and held
+			// there into the next update, a long press.
 			const buttonX, buttonY = 790, 5
 			const draggedY = 30
 			events := []ui.InputEvent[windowID]{
 				{Kind: ui.InputEventPointerEnter, Window: mainWindow},
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
+				{Kind: ui.InputEventRelease, Window: mainWindow, Button: ui.ButtonMiddle, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
 				{Kind: ui.InputEventRelease, Window: mainWindow, IsMadeUp: true},
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: 749, Y: 1}},
@@ -624,6 +627,7 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 				{Kind: ui.InputEventPress, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: buttonY}},
 				{Kind: ui.InputEventPress, Window: mainWindow, Button: ui.ButtonRight, Position: m.Vec2{X: buttonX, Y: draggedY}},
 				{Kind: ui.InputEventPointerMove, Window: mainWindow, Position: m.Vec2{X: buttonX, Y: draggedY - 10}},
+				{Kind: ui.InputEventPress, Window: mainWindow, Button: ui.ButtonMiddle, Position: m.Vec2{X: buttonX, Y: draggedY - 10}},
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationDown},
 				{Kind: ui.InputEventNavigationRelease, Window: mainWindow, Action: ui.NavigationDown},
 				{Kind: ui.InputEventNavigationPress, Window: mainWindow, Action: ui.NavigationNext},
@@ -643,17 +647,22 @@ func TestAnUpdateOfAnUnchangedScreenAllocatesNothing(t *testing.T) {
 			var earlierDragged m.Vec2
 			var earlierGlided m.Vec2
 			var earlierWheeled m.Vec2
-			lastMove := &events[16].Position
+			middleRelease := &events[2].Position
+			lastMove := &events[17].Position
+			middlePress := &events[18].Position
 			update := func() {
+				middleRelease.Y = middlePress.Y
 				lastMove.Y = buttonY + draggedY - 10 - lastMove.Y
+				middlePress.Y = lastMove.Y
 				interactions = state.ApplyInput(trees, ui.Input[windowID]{Events: events, TimePassed: time.Second}, measurer{}, interactions[:0])
 				focused, _ := state.Focused(mainWindow)
-				// The drag and the press before end, the parts of scrollbars are pressed and
-				// released, two clicks come and another press, one is
+				// The long press and its release, the drag and the press before end, the parts of
+				// scrollbars are pressed and released, two clicks come and two presses more, one is
 				// left for the other, and a drag begins. Focus moves back to the button as it is
 				// laid out, and then three times, and another click, a dismissal and an adjustment
 				// come.
-				isLeft := len(interactions) == 21+9+4 && interactions[29].Kind == ui.InteractionOut
+				isLeft := len(interactions) == 24+9+4 && interactions[32].Kind == ui.InteractionOut &&
+					interactions[2].Kind == ui.InteractionLongPress
 				inUse, _ := state.FocusInUse()
 				if isWarm && (!isLeft || focused != gateFocusedID || inUse != focused || !state.IsPointerTaken(mainWindow)) {
 					t.Fatalf("the interactions are %+v, the pointer taken: %v", interactions, state.IsPointerTaken(mainWindow))

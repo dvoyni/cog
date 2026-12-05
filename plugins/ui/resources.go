@@ -2,6 +2,7 @@ package ui
 
 import (
 	"iter"
+	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/m"
@@ -164,4 +165,25 @@ type Interactions[ID comparable] interface {
 	// whether there is one. Where several share the ID it is the first declared, as for
 	// Rect, that scrolls.
 	ScrollPosition(id ID) (position, furthest m.Vec2, isDeclared bool)
+}
+
+// ElevateInteractions answers the Interactions a job holds the write lock on as a
+// WriteInteractions. Only the write handle gives it, so a job holding the read lock cannot
+// change how the pointer's presses are read.
+func ElevateInteractions[ID comparable](handle kernel.Write[Interactions[ID]]) WriteInteractions[ID] {
+	return interactionsWriter[ID]{interactions: handle.Get().(*interactions[ID])}
+}
+
+// WriteInteractions is Interactions's writing side, which ElevateInteractions answers; it is no
+// resource. It is valid only while the job that elevated it runs. What it sets holds from the
+// next update on, in place of what Config gave, for the holds already held too, as a game that
+// switches between the mouse and touch wants.
+type WriteInteractions[ID comparable] interface {
+	Interactions[ID]
+	// SetDragThreshold sets Config.DragThreshold, zero meaning 4. Below zero, infinite and NaN it
+	// panics.
+	SetDragThreshold(points float32)
+	// SetLongPressTime sets Config.LongPressTime, zero turning long presses off. Below zero it
+	// panics.
+	SetLongPressTime(duration time.Duration)
 }

@@ -26,6 +26,7 @@ const (
 	InteractionUp          = engine.InteractionUp
 	InteractionClick       = engine.InteractionClick
 	InteractionDoubleClick = engine.InteractionDoubleClick
+	InteractionLongPress   = engine.InteractionLongPress
 	InteractionDragStart   = engine.InteractionDragStart
 	InteractionDrag        = engine.InteractionDrag
 	InteractionDragEnd     = engine.InteractionDragEnd

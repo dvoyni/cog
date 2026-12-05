@@ -408,12 +408,12 @@ focus on and back.
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen drags`. At the left a
    lighter box holds six blue slots in two rows, the last grey, with a red, a green and a
    yellow item in the first three; a dark bar that says `slider: 0%`; a blue button that says
-   `fuse: hold for a second`; and two dark panels, `text`, with a red part that says `cross`,
+   `fuse: hold for a second`; another that says `touch: off`; and two dark panels, `text`, with a red part that says `cross`,
    and `none`. At the right a box lists what happens.
 2. Move the pointer over the items, the slider, the grey slot, `text`, `cross` and `none`,
    pressing nothing. The cursor is four arrows over an item, two arrows sideways over the
    slider, a forbidding sign over the grey slot, an I-beam over `text`, a cross over `cross`,
-   and the arrow over `none`, the fuse, the blue slots and the dark middle.
+   and the arrow over `none`, the fuse, `touch: off`, the blue slots and the dark middle.
 3. Press the left button on the red item and move a little, about the width of a letter. The
    item stays, and a line says `red: down`.
 4. Move on, over the slots. The item follows the pointer, under which it was pressed, the
@@ -436,6 +436,17 @@ focus on and back.
 12. Press the fuse and hold it. It darkens, after a second it is grey, and a line says
     `fuse: cancel`. Release it. No line comes. After another second it is blue again.
 13. Click the fuse faster than that. Lines say `down`, `up` and `click`.
+14. Click `touch: off`. It says `touch: on, hold still for a long press`.
+15. Press the left button on the red item and hold it still. Within half a second a line says
+    `red: long press`. Release it. A line says `red: up`, with no `click`.
+16. Press the red item, move about twice as far as in step 3 and hold there. The item stays,
+    and `red: long press` comes. Move on over the slots. The item follows, and lines say
+    `red: drag start` and `red: drag`. Release it over a blue slot. It lies there, and lines say
+    `red: drag end` and `red: up`.
+17. Click the item twice fast, keeping each click short. Lines end in `click` and
+    `double click`, with no `long press`.
+18. Click `touch: on`. It says `touch: off`. Hold the red item still for a second and release
+    it. No `long press` comes, and a line says `red: click`.
 
 ## Hovers
 

@@ -161,8 +161,9 @@ Why it works as it does is in [the design](../../plugins/ui/docs/design.md).
   **`InputEvent`**s, and answers **`Interaction`**s, each of an **`InteractionKind`**, a
   **`PointerButton`** and the **`Part`** of the element it is on. `SettleVisualStates` puts trees just laid out in the states of their
   input, and answers the **`WindowCursorShape`** they give each window's pointer, of a
-  **`CursorShape`**. `IsPointerTaken` answers whether the interface has a pointer. `SetDragThreshold` and
-  `SetDoubleClickTime` say what makes a drag and a double click.
+  **`CursorShape`**. `IsPointerTaken` answers whether the interface has a pointer. `SetDragThreshold`,
+  `SetDoubleClickTime` and `SetLongPressTime` say what makes a drag, a double click and a long
+  press.
   `SettleFocus` finds where focus is in trees just laid out, given **`FocusRequest`**s, and
   leaves it in a **`SettledFocus`** for `TakeFocus`; `Focused` answers what has it, `FocusInUse`
   what has it where navigation was used after the pointer, and **`NavigationAction`** is what
