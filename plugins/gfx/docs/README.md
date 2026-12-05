@@ -694,7 +694,9 @@ object, and hands its slot out again once the last such object is released.
 group, since gogpu's wgpu does not keep it for the group.
 
 **The device itself** answers `Features()`, `Limits()` and `AdapterInfo()`:
-the features and limits it was created with, and the GPU it runs on.
+the features and limits it was created with, and the GPU it runs on. On
+wgpu's software adapter its `Backend` is `BackendSoftware` and its
+`DeviceType` `DeviceTypeCPU`.
 
 ## Shaders
 

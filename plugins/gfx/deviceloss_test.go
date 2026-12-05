@@ -68,7 +68,7 @@ func TestADeviceLossFromABackendCallIsLoggedThenPublishedOnce(t *testing.T) {
 			}
 			h.mustSpawn(nil)
 			h.openWindow()
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.readDevice(func(device gfx.Device) { buffer = createReadbackBuffer(t, device, 256) })
 			backendLoss := fmt.Errorf("vulkan: %w", gfx.ErrDeviceLost)
 			h.instance.AnswerNext(test.kind, recording.Answer{Error: backendLoss})
@@ -267,7 +267,7 @@ func TestTheFrameInFlightAtALossSkipsItsSubmitAndPresent(t *testing.T) {
 			}
 			h.mustSpawn(nil)
 			h.openWindow()
-			h.waitForCalls(recording.CallKindCreateSurface, 1)
+			h.waitForSurfaces(1)
 			h.readDevice(func(device gfx.Device) { buffer = createReadbackBuffer(t, device, 256) })
 			test.lose(h)
 
@@ -314,7 +314,7 @@ func TestTheBeatAfterALossRecreatesEveryObjectUnderItsOldHandleInsteadOfDrawing(
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	h.readDevice(func(device gfx.Device) {
 		sampler, err := device.CreateSampler(gfx.SamplerDescriptor{})
@@ -437,7 +437,7 @@ func TestAFrameLostMidwayIsDrawnAgainAfterTheRecovery(t *testing.T) {
 	}
 	h.mustSpawn(nil)
 	h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.readDevice(func(device gfx.Device) { buffer = createReadbackBuffer(t, device, 256) })
 	h.instance.AnswerNext(recording.CallKindFinish, recording.Answer{Error: gfx.ErrDeviceLost})
 	h.advance(time.Millisecond)
@@ -848,7 +848,7 @@ func TestMapsAndCapturesPendingWhenAPollFindsALossHearAsFailures(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
-	h.waitForCalls(recording.CallKindCreateSurface, 1)
+	h.waitForSurfaces(1)
 	h.advance(time.Millisecond)
 	var buffer gfx.Buffer
 	h.readDevice(func(device gfx.Device) {
