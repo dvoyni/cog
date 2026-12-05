@@ -55,6 +55,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.FocusEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
+	subscribeRecord[platform.SafeAreaEvent](c, h)
 	return nil
 }
 

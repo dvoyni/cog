@@ -215,6 +215,49 @@ func TestAResizeOfAWindowClosedBeforeThePumpIsDropped(t *testing.T) {
 	}
 }
 
+func TestASafeAreaFromTheTestIsPublishedOnceFromTheNextPump(t *testing.T) {
+	h := spawn(t)
+	var window platform.Window
+	h.change(func(manager *platform.WindowManager) {
+		window = manager.Open(platform.WindowEntry{Size: platform.Size{Width: 800, Height: 400}})
+	})
+	h.pump()
+	h.takePublished()
+	area := platform.Rect{X: 32, Y: 0, Width: 720, Height: 376}
+	h.windows.SetSafeArea(window, area)
+	h.pump()
+	h.pump()
+	want := []any{platform.SafeAreaEvent{Window: window, Area: area}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Fatalf("the pumps published %v, want %v", published, want)
+	}
+	h.change(func(manager *platform.WindowManager) {
+		if got := manager.SafeArea(window); got != area {
+			t.Errorf("SafeArea = %v, want %v", got, area)
+		}
+	})
+}
+
+func TestASafeAreaOfAWindowClosedBeforeThePumpIsDropped(t *testing.T) {
+	h := spawn(t)
+	var window platform.Window
+	h.change(func(manager *platform.WindowManager) { window = manager.Open(platform.WindowEntry{}) })
+	h.pump()
+	h.takePublished()
+	area := platform.Rect{Width: 10, Height: 10}
+	h.windows.SetSafeArea(window, area)
+	h.change(func(manager *platform.WindowManager) { manager.Close(window) })
+	h.pump()
+	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowClosedEvent{Window: window}}) {
+		t.Fatalf("the pump published %v, want the window closed alone", published)
+	}
+	h.windows.SetSafeArea(window, area)
+	h.pump()
+	if published := h.takePublished(); len(published) != 0 {
+		t.Errorf("a safe area of the closed window published %v, want nothing", published)
+	}
+}
+
 func TestHidingThroughTheRequestIsAppliedByThePump(t *testing.T) {
 	h := spawn(t)
 	var window platform.Window

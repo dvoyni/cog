@@ -23,6 +23,12 @@ type Point struct {
 	X, Y float32
 }
 
+// Rect is an area of a window in window space: its top left corner at X and
+// Y, from the window's top left, and its Width and Height.
+type Rect struct {
+	X, Y, Width, Height float32
+}
+
 // WindowEntry is what the application wants one window to be: its entry in
 // the WindowRequest.
 type WindowEntry struct {

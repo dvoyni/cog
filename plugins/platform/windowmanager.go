@@ -51,12 +51,25 @@ type windowStateEntry struct {
 	// monitor is what the window's monitor measures, once monitorKnown.
 	monitor      MonitorMetrics
 	monitorKnown bool
+	// safeArea is the safe area the window system last reported, once
+	// safeAreaReported; until then the safe area is the whole window.
+	safeArea         Rect
+	safeAreaReported bool
 	// cursorMode is the effective cursor mode.
 	cursorMode CursorMode
 	// cursorPosition is where the cursor was last moved, and cursorMoveCount
 	// how many times it was.
 	cursorPosition  Point
 	cursorMoveCount uint64
+}
+
+// currentSafeArea answers the safe area the window system last reported, or
+// the whole window until it reports one.
+func (state *windowStateEntry) currentSafeArea() Rect {
+	if state.safeAreaReported {
+		return state.safeArea
+	}
+	return Rect{Width: float32(state.size.Width), Height: float32(state.size.Height)}
 }
 
 // Open adds entry to the request and answers its Window at once. The window
@@ -198,6 +211,16 @@ func (m *WindowManager) Scale(window Window) float32 { return m.state(window).sc
 func (m *WindowManager) MonitorMetrics(window Window) (MonitorMetrics, bool) {
 	state := m.state(window)
 	return state.monitor, state.monitorKnown
+}
+
+// SafeArea answers the part of window the system leaves uncovered, in window
+// space: the window less its display cutout and its visible system bars, as
+// the window system last reported it, or the whole window, following its
+// size, until it reports one, as on desktop. A window not open answers the
+// zero Rect.
+func (m *WindowManager) SafeArea(window Window) Rect {
+	state := m.state(window)
+	return state.currentSafeArea()
 }
 
 // Native answers the native handle of window, valid while it is open.

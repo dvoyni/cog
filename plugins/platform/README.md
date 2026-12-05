@@ -20,8 +20,9 @@ operating system, which take the focus as they open and as the test says.
   be, set whole with `Change` or a field at a time with `SetTitle`,
   `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
-  currently is, the effective cursor mode, `EffectiveCursorMode`, and the
-  monitor it is on, `MonitorMetrics`, among it.
+  currently is, the effective cursor mode, `EffectiveCursorMode`, the
+  monitor it is on, `MonitorMetrics`, and its safe area, `SafeArea`, among
+  it.
   `RequestedCursorShape` answers the shape last set, the default shape before
   any. `SetCursorPosition` moves the cursor on the next pump run, and
   `AppliedCursorPosition` answers where it was last moved, with a count of the
@@ -30,6 +31,11 @@ operating system, which take the focus as they open and as the test says.
 - **`MonitorMetrics`** is what the monitor a window is on measures: its
   size in pixels, the area fullscreen covers, and its scale. It is unknown
   where the window implementation cannot tell, as gogpu cannot on Wayland.
+- **The safe area** is the part of a window the system leaves uncovered, a
+  **`Rect`** in window space: the window less its display cutout and its
+  visible system bars, as the window implementation reports it with a
+  `WindowChangeSafeArea`, and the whole window, following its size, until it
+  reports one, as on desktop.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main
@@ -39,6 +45,8 @@ operating system, which take the focus as they open and as the test says.
   own around it.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
   **`CloseRequestedEvent`**, **`FocusEvent`**, **`ResizeEvent`**,
+  **`SafeAreaEvent`**, when the implementation reports a safe area other than
+  the one the window had,
   **`ApplicationSuspendedEvent`** and **`ApplicationResumedEvent`** are what
   the pump publishes, in the order the changes happened, and
   **`MonitorMetricsEvent`** after them, when a window's monitor is first known
@@ -83,8 +91,8 @@ operating system, which take the focus as they open and as the test says.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
-  `ApplicationSuspendedEvent`, `ApplicationResumedEvent` and
-  `MonitorMetricsEvent`.
+  `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
+  and `MonitorMetricsEvent`.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
   which flushes the values after the handlers before it.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the

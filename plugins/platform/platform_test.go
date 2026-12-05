@@ -196,6 +196,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.FocusEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
+	subscribeRecord[platform.SafeAreaEvent](c, h)
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	return nil
@@ -669,6 +670,74 @@ func TestAResizeReachesTheWindowStateInWindowSpace(t *testing.T) {
 	}
 	if got := h.manager.Scale(window); got != 3 {
 		t.Errorf("the window state's scale is %v", got)
+	}
+}
+
+func TestASafeAreaReportedIsPublishedWhenItChangesAndAnswered(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main", Size: platform.Size{Width: 800, Height: 400}})
+	h.pump()
+	h.takePublished()
+
+	notched := platform.Rect{X: 32, Y: 0, Width: 720, Height: 400}
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true},
+		platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: notched},
+	)
+	h.pump()
+	want := []any{platform.FocusEvent{Window: window, Focused: true}, platform.SafeAreaEvent{Window: window, Area: notched}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+	if got := h.manager.SafeArea(window); got != notched {
+		t.Fatalf("SafeArea = %v, want %v", got, notched)
+	}
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: notched})
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Fatalf("the same safe area reported again published %v", got)
+	}
+
+	turned := platform.Rect{X: 48, Y: 0, Width: 720, Height: 400}
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: turned})
+	h.pump()
+	want = []any{platform.SafeAreaEvent{Window: window, Area: turned}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("a changed safe area published %v, want %v", got, want)
+	}
+	if got := h.manager.SafeArea(window); got != turned {
+		t.Errorf("SafeArea = %v, want %v", got, turned)
+	}
+}
+
+func TestASafeAreaNeverReportedIsTheWholeWindowAndFollowsItsSize(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main", Size: platform.Size{Width: 800, Height: 400}})
+	if got := h.manager.SafeArea(window); got != (platform.Rect{}) {
+		t.Fatalf("SafeArea of a window not open yet = %v, want the zero Rect", got)
+	}
+	h.pump()
+	h.takePublished()
+	if got, want := h.manager.SafeArea(window), (platform.Rect{Width: 800, Height: 400}); got != want {
+		t.Fatalf("SafeArea = %v, want the whole window, %v", got, want)
+	}
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 300, Height: 200}, FramebufferSize: platform.Size{Width: 600, Height: 400}, Scale: 2})
+	h.pump()
+	want := []any{platform.ResizeEvent{Window: window, Size: platform.Size{Width: 300, Height: 200}, FramebufferSize: platform.Size{Width: 600, Height: 400}, Scale: 2}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the resize published %v, want %v", got, want)
+	}
+	if got, want := h.manager.SafeArea(window), (platform.Rect{Width: 300, Height: 200}); got != want {
+		t.Errorf("SafeArea after the resize = %v, want the whole window, %v", got, want)
+	}
+
+	whole := platform.Rect{Width: 300, Height: 200}
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: whole})
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Errorf("a safe area reported as the whole window it was published %v", got)
 	}
 }
 

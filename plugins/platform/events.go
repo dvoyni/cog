@@ -43,6 +43,17 @@ type MonitorMetricsEvent struct {
 	Metrics MonitorMetrics
 }
 
+// SafeAreaEvent is published when the window system reports a safe area for
+// Window other than the one it had, such as on a turn or when the system bars
+// show, with the area as the window state now holds it. A window whose safe
+// area no window system reported has the whole window, which follows its size
+// with no SafeAreaEvent: ResizeEvent tells that change.
+type SafeAreaEvent struct {
+	Window Window
+	// Area is in window space.
+	Area Rect
+}
+
 // ApplicationSuspendedEvent is published when the application goes to the
 // background, where none of its windows is seen, as on Android when the user
 // leaves it or locks the screen: what the user would miss, such as music and
