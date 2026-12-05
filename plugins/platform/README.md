@@ -48,10 +48,12 @@ operating system, which take the focus as they open and as the test says.
   and scroll are [input](../input)'s.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
-  `NewDiskWriteFS(directory)` on desktop or `NewLocalStorageWriteFS(key)` in
-  a browser. Without one, every write fails with **`ErrNoWriteFS`**. Any
+  `NewDiskWriteFS(directory)` on desktop and on Android, there over
+  [`filesystemsandroid`](../filesystemsandroid)'s `InternalDataPath()`, or
+  `NewLocalStorageWriteFS(key)` in a browser. Without one, every write fails with **`ErrNoWriteFS`**. Any
   plugin binds read-only **`ReadMountSocket`**s, each any `fs.FS` at a
-  priority, such as an `embed.FS` or an `os.Root`'s `FS`, and optionally
+  priority, such as an `embed.FS`, an `os.Root`'s `FS` or, on Android, the
+  APK's assets, `filesystemsandroid.NewAssetFS()`, and optionally
   under a prefix, a folder its files appear in alone: render's built-in
   assets are bound under `cog.render`. A memory mount,
   `filesystems.NewMemoryFS()`, is one held in memory, for bytes that are not

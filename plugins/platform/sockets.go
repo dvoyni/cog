@@ -41,7 +41,8 @@ type WindowsSocket interface {
 
 // WriteFSSocket is the writable filesystem, which at most one plugin binds in
 // its Init with configurator.BindSocket[platform.WriteFSSocket], made by
-// package filesystems: NewDiskWriteFS or NewLocalStorageWriteFS. It is
+// package filesystems: NewDiskWriteFS, on Android over
+// filesystemsandroid.InternalDataPath, or NewLocalStorageWriteFS. It is
 // searched before every read mount, and writes land in it; with none bound,
 // every write fails with ErrNoWriteFS. It is no
 // resource: jobs write through ElevateFileAccess, so the lock on the FS
@@ -53,7 +54,7 @@ type WriteFSSocket interface {
 // ReadMountSocket is one read-only layer of the FS resource, which any
 // plugin binds in its Init with
 // configurator.BindSocket(platform.ReadMountSocket{...}): an embed.FS, an
-// os.DirFS, any fs.FS. Higher priorities are searched first, equal ones in
+// os.DirFS, filesystemsandroid's AssetFS on Android, any fs.FS. Higher priorities are searched first, equal ones in
 // plugin order, all after the writable filesystem. With a Prefix, a valid
 // path such as "cog.render", the mount's files appear under that folder
 // alone: its "mip.wgsl" is read as "cog.render/mip.wgsl", and a higher layer

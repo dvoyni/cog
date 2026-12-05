@@ -38,3 +38,4 @@
 - **Metronome → UI**: an update beat is one round of reacting, declaring and layout, each step of it inside the beat's publication.
 - **Platform → UI**: the windows' sizes and scales are what ui lays out on.
 - **Storefront → Storefrontsteam**: storefrontsteam is a backend over Steam, which a game's plugin binds to storefront's backend seam; its words are storefront's, so it keeps no glossary of its own.
+- **Platform → Filesystemsandroid**: filesystemsandroid holds Android's filesystems, the APK's assets and the app's data path, which a game's plugin binds to platform's filesystem seams; its words are platform's, so it keeps no glossary of its own.

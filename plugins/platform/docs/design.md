@@ -54,8 +54,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `ProcessEvents` | pinned task | The pump. |
 | `FS` | alias of `fs.FS`, resource | Read access to files: the overlay, which only reads. |
 | `WriteFS`, `ElevateFileAccess` | interface, function | Write access to files: the overlay that writes, which `ElevateFileAccess` gives from the write handle on `FS` alone. |
-| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
-| `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
+| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS`, on Android over `filesystemsandroid.InternalDataPath`, or `filesystems.NewLocalStorageWriteFS`. |
+| `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` and, on Android, `filesystemsandroid.NewAssetFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -384,6 +384,39 @@ is.
     ([render: hot reload of shaders and loaded assets](https://github.com/dvoyni/cog/issues/821)).
   - Nothing in it is persisted. The overlay and the `FS` API stay as they
     are.
+- **Android's are `filesystemsandroid`, a package beside the plugins**
+  ([platform: an Android game reads the APK's assets as a mount and writes under the app's data path](https://github.com/dvoyni/cog/issues/1173)).
+  `NewAssetFS()` reads the APK's assets, a read mount, and
+  `InternalDataPath()` answers the app's private files directory, which the
+  game gives `NewDiskWriteFS`, so Android needs no writable filesystem of its
+  own.
+  - **It reaches the activity through the gogpu fork itself,**
+    `gogpu.CurrentAndroidActivity`, not through the gogpu plugin. platform
+    imports no fork, and the activity is the fork's bootstrap's, no window's,
+    so none of platform's seams carries it. An adapter that brings
+    dependencies of its own, cgo and the fork, is a package beside the
+    plugins. A game on Android runs through the fork's bootstrap whatever it
+    binds, so the import costs it nothing.
+  - **The assets outlive the activity.** The activity can be destroyed and
+    created again while `main.main` runs, and the asset manager it hands out
+    is its own. So the first `NewAssetFS` keeps the activity's Java
+    `AssetManager` for the process, through a JNI global reference never
+    deleted: the assets, a file held open included, read on through every
+    recreation, and need no activity after.
+  - **The APK's zip directory says what is there.** The first `NewAssetFS`
+    reads it once, from the path `getPackageResourcePath()` gives, and keeps
+    every asset's name and size. Names, sizes, folders and listings come from
+    it, and only a file's bytes are read through `AAssetManager`. Android's own
+    listings would not do: `AAssetDir` lists files alone, never folders, and
+    Java's `AssetManager.list` adds the framework's assets, such as `images`,
+    `webkit` and `geoid_map` at the root on the moto g06, which the asset
+    manager also opens. So a name the APK lacks is missing, even one the asset
+    manager would open, and a listing, a stat or a walk opens no asset. An app
+    installed as split APKs would read its base APK's assets alone; Android
+    games here are one APK.
+  - **Off Android, or on Android without cgo,** the constructors answer
+    `ErrNotAndroid`. Every cgo file is built for Android alone, so desktop
+    builds don't change.
 
 ## The headless windows adapter
 

@@ -44,6 +44,7 @@ read mounts ────────────┘  ReadMountSocket     (an emb
 | `FS`, `WriteFS` | The files: `FS` reads the overlay, and `ElevateFileAccess` gives the `WriteFS` that writes. |
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
+| `filesystemsandroid` | Android's, a package beside the plugins: the APK's assets, `NewAssetFS`, and the app's private files directory for `NewDiskWriteFS`, `InternalDataPath`. |
 | `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`. |
 
 platform holds no platform code. The window implementation is another plugin
@@ -334,9 +335,12 @@ adapters, not plugins, so one application mixes them freely:
 writable, err := filesystems.NewDiskWriteFS(userDirectory) // created when missing
 // in a browser (js)
 writable, err := filesystems.NewLocalStorageWriteFS("mygame")
+// on Android, in the app's private files directory
+dataPath, err := filesystemsandroid.InternalDataPath()
+writable, err := filesystems.NewDiskWriteFS(dataPath)
 
 c.BindSocket[platform.WriteFSSocket](writable)
-c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
+c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS, or on Android filesystemsandroid.NewAssetFS()
 c.BindSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
 ```
 
@@ -386,13 +390,13 @@ need no adapter: any `fs.FS` binds as it is.
 
 | Constructor | Where the files are | Builds | Close |
 |---|---|---|---|
-| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop. | `Close`, in the binding plugin's `Destroy`. |
+| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop and on Android. | `Close`, in the binding plugin's `Destroy`. |
 | `NewLocalStorageWriteFS(key) (*LocalStorageWriteFS, error)` | The page's `localStorage`, under `key`. | `js` only. | Nothing to close. |
 
 A game picks one by build target, with a file per tag:
 
 ```go
-//go:build !js
+//go:build !js && !android
 
 func newWriteFS() (platform.WriteFSSocket, func() error, error) {
 	configDirectory, err := os.UserConfigDir()
@@ -416,6 +420,22 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
 		return nil, nil, err
 	}
 	return writable, func() error { return nil }, nil
+}
+```
+
+```go
+//go:build android
+
+func newWriteFS() (platform.WriteFSSocket, func() error, error) {
+	dataPath, err := filesystemsandroid.InternalDataPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	writable, err := filesystems.NewDiskWriteFS(dataPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	return writable, writable.Close, nil
 }
 ```
 
@@ -488,6 +508,24 @@ c.InitResource(memory)
   directory or beneath a file; a remove fails for a name that is no file
   put.
 - **Nothing in it is persisted**, and nothing needs closing.
+
+### On Android
+
+[`filesystemsandroid`](../../filesystemsandroid/README.md), a package beside
+the plugins, holds Android's: `NewAssetFS()`, the APK's assets as a read
+mount, and `InternalDataPath()`, the app's private files directory, which the
+game gives `NewDiskWriteFS`. It reaches the activity through the gogpu fork,
+and the assets through cgo, so it builds everywhere and answers
+`ErrNotAndroid` off Android.
+
+- **The assets** are the files under the APK's `assets/`, read through
+  `AAssetManager`: a file opened reads and seeks in place, and they read on
+  while the activity is destroyed and created again.
+- **Its files and folders are the APK's alone**, from its zip directory: the
+  framework's assets, which Android's asset manager also opens, are missing,
+  and `fs.WalkDir` and `fs.Glob` reach every asset of the APK.
+- **The data path** survives the app's restarts and updates, and goes with
+  the app.
 
 ### Testing with them
 
