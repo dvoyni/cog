@@ -850,10 +850,10 @@ func mapPresentError(err error) (gfx.PresentStatus, error) {
 }
 
 // markDeviceLoss answers err as gfx's ErrDeviceLost, wrapping it, when it is
-// a device loss: wgpu's typed one, which Vulkan answers, or DX12's removed
-// device. Any other err is answered as it is.
+// wgpu's typed device loss, which Vulkan answers and DX12 answers for a
+// removed, hung or reset device. Any other err is answered as it is.
 func markDeviceLoss(err error) error {
-	if err != nil && (errors.Is(err, wgpu.ErrDeviceLost) || isDeviceRemoved(err)) {
+	if errors.Is(err, wgpu.ErrDeviceLost) {
 		return fmt.Errorf("%w: %w", gfx.ErrDeviceLost, err)
 	}
 	return err

@@ -627,8 +627,9 @@ the [gogpu map](https://github.com/dvoyni/cog/issues/611):
   buffers cannot be copied out, so the backend draws a captured frame
   offscreen;
 - no backend presents HDR;
-- DX12 reports a removed device only as an untyped error, and Metal never
-  detects loss;
+- DX12 types a removed device as `ErrDeviceLost` only at submit, present and
+  the creations that check the device's health, not at a fence wait or a
+  failed resource creation, and Metal never detects loss;
 - DX12's `ClearBuffer` records nothing, so a clear zeroes nothing there;
 - no public query sets or timestamps;
 - whether a minimized or occluded window on macOS holds `nextDrawable`, which

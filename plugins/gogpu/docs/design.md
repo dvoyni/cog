@@ -484,12 +484,12 @@ what `HostLoop` or the OS requires:
 ([what gogpu's HostLoop needs](https://github.com/dvoyni/cog/issues/713),
 [the plugin's device recovery](https://github.com/dvoyni/cog/issues/715))
 
-- **Detection:** on Vulkan, wgpu's typed `ErrDeviceLost` at acquire, present
-  and fence waits; on DX12, a removed, hung or reset device found in the
-  wrapped HRESULT, as wgpu's `dxgi.IsDeviceRemovedError` judges it, a driver
-  error that removed the device included, until wgpu types it as it does
-  Vulkan's. At acquire, present and submit, both answer gfx's
-  `ErrDeviceLost`, wrapping wgpu's error. A loss `vkQueueSubmit` itself
+- **Detection:** wgpu's typed `ErrDeviceLost`: on Vulkan at acquire, present
+  and fence waits; on DX12 at submit and present, for a removed, hung or reset
+  device, a driver error that removed the device included
+  ([gogpu/wgpu#462](https://github.com/gogpu/wgpu/pull/462)). At acquire,
+  present and submit, both answer gfx's `ErrDeviceLost`, wrapping wgpu's
+  error. A loss `vkQueueSubmit` itself
   reports wgpu leaves untyped, and the plugin does not read its text
   ([gogpu plugin: device loss detected on Vulkan and DX12](https://github.com/dvoyni/cog/issues/762)).
 - **Replacement keeps the windows.** The fork releases gogpu's device-level
