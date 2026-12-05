@@ -196,6 +196,8 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.FocusEvent](c, h)
 	subscribeRecord[platform.ResizeEvent](c, h)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
+	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
+	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	return nil
 }
 
@@ -554,6 +556,31 @@ func TestAFocusChangeReachesTheWindowState(t *testing.T) {
 	}
 	if h.manager.IsFocused(window) {
 		t.Error("the window is focused after focus loss")
+	}
+}
+
+func TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.takePublished()
+
+	restored := platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 820, Height: 360}, FramebufferSize: platform.Size{Width: 1640, Height: 720}, Scale: 2}
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeResize, Window: window},
+		platform.WindowChange{Kind: platform.WindowChangeApplicationSuspended},
+		platform.WindowChange{Kind: platform.WindowChangeApplicationResumed},
+		restored,
+	)
+	h.pump()
+	want := []any{
+		platform.ResizeEvent{Window: window},
+		platform.ApplicationSuspendedEvent{},
+		platform.ApplicationResumedEvent{},
+		platform.ResizeEvent{Window: window, Size: restored.Size, FramebufferSize: restored.FramebufferSize, Scale: restored.Scale},
+	}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published %v, want %v", got, want)
 	}
 }
 

@@ -13,6 +13,20 @@ func RequestClose(p *Plugin, window platform.Window) bool {
 	return windowSystem{plugin: p}.requestClose(window)
 }
 
+// ReportSuspended reports the application's trip to the background, as the
+// plugin's suspend callback on gogpu's App does when the operating system
+// calls it.
+func ReportSuspended(p *Plugin) {
+	windowSystem{plugin: p}.reportSuspended()
+}
+
+// ReportResumed reports the application's return from the background, as the
+// plugin's resume callback on gogpu's App does when the operating system
+// calls it.
+func ReportResumed(p *Plugin) {
+	windowSystem{plugin: p}.reportResumed()
+}
+
 // ReportPointer reports event in window, as the plugin's pointer callback on
 // window's gogpu window does when the operating system calls it.
 func ReportPointer(p *Plugin, window platform.Window, event gpucontext.PointerEvent) {

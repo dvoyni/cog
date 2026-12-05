@@ -38,10 +38,13 @@ operating system, which take the focus as they open and as the test says.
   subscribes, `FlushValues`, so a plugin listed after platform orders its
   own around it.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
-  **`CloseRequestedEvent`**, **`FocusEvent`** and **`ResizeEvent`** are what
+  **`CloseRequestedEvent`**, **`FocusEvent`**, **`ResizeEvent`**,
+  **`ApplicationSuspendedEvent`** and **`ApplicationResumedEvent`** are what
   the pump publishes, in the order the changes happened, and
   **`MonitorMetricsEvent`** after them, when a window's monitor is first known
-  or changes. Keys, text, the pointer
+  or changes. The application's suspend and resume name no window: Android
+  reports them as the application goes to the background and comes back, and
+  desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
@@ -77,8 +80,9 @@ operating system, which take the focus as they open and as the test says.
   - `*WindowManager`: the window request and the window state.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
-  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`
-  and `MonitorMetricsEvent`.
+  `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
+  `ApplicationSuspendedEvent`, `ApplicationResumedEvent` and
+  `MonitorMetricsEvent`.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
   which flushes the values after the handlers before it.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the

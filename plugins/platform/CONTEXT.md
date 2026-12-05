@@ -25,6 +25,10 @@ _Avoid_: Window info, window status
 What the monitor a window is on measures: its size in pixels, the area fullscreen covers, and its scale; unknown where the window implementation cannot tell.
 _Avoid_: Monitor, display, screen size
 
+**Application suspend**:
+The application going to the background, where none of its windows is seen, as when an Android user leaves it or locks the screen; it resumes when it comes back. Desktop systems report none.
+_Avoid_: Pause, which is a metronome track's and sfx's; background
+
 **Pump**:
 The pinned task that reads the platform's pending events and publishes them as kernel events; the application schedules it from the tracks it chooses.
 _Avoid_: Event loop, message loop, poll

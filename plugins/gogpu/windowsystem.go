@@ -176,8 +176,8 @@ func (w windowSystem) Close(window platform.Window) error {
 }
 
 // Pump has the HostLoop pump the operating system's events, once it is
-// started, then appends to changes what happened to the windows since the
-// last Pump, and answers it. Until the input source's first AppendChanges it
+// started, then appends to changes what happened to the windows and the
+// application since the last Pump, and answers it. Until the input source's first AppendChanges it
 // drops what the Pump before it left uncollected there, so a kernel that never
 // runs input's ProcessInput keeps nothing of it.
 func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowChange {
@@ -242,6 +242,18 @@ func (w windowSystem) reportClosed(closed host.WindowID) {
 			return
 		}
 	}
+}
+
+// reportSuspended reports from the next Pump that the application went to the
+// background, which gogpu tells on Android alone.
+func (w windowSystem) reportSuspended() {
+	w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeApplicationSuspended})
+}
+
+// reportResumed reports from the next Pump that the application came back
+// from the background.
+func (w windowSystem) reportResumed() {
+	w.plugin.changes = append(w.plugin.changes, platform.WindowChange{Kind: platform.WindowChangeApplicationResumed})
 }
 
 // cursorModes is gogpu's cursor mode for each of cog's, which orders

@@ -60,8 +60,9 @@ other device call or command answering an error naming it, and
   `platform.WindowsSocket`, with its window system: its `Open` opens a gogpu
   window with its surface, its `Close` destroys it, and its `Pump` pumps the
   `HostLoop` and reports a window opened, resized, focused or not, closed by
-  gogpu, or asked to close by the user, which keeps it open. Its `Change`
-  applies a window's new title, size, fullscreen and visibility. Its cursor
+  gogpu, or asked to close by the user, which keeps it open, and the
+  application's suspend and resume, which gogpu tells on Android alone. Its
+  `Change` applies a window's new title, size, fullscreen and visibility. Its cursor
   calls set a window's cursor shape, visibility and mode, answer the mode in
   force, and move the cursor, answering why not where the system refuses.
   Its `MonitorMetrics` answers the size and own scale of the monitor a

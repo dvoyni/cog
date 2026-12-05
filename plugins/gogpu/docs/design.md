@@ -229,6 +229,11 @@ what `HostLoop` or the OS requires:
     the screen locked, it is 0x0, as a minimized window is on Windows;
   - `MonitorMetrics` answers its last size other than 0x0, the screen it
     fills;
+  - the application's trips to the background and back are reported from the
+    fork's `App.OnSuspended` and `OnResumed`, in order with the window's
+    changes: on the device the suspend follows the 0x0 resize, and the resume
+    comes before the size returns
+    ([platform and the gogpu plugin: the application's suspend and resume are published](https://github.com/dvoyni/cog/issues/1152));
   - the user's close is the activity finishing, reported as on the desktop;
     `Close` forgets the window, and the activity finishes once `main`
     returns.

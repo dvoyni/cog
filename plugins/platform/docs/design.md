@@ -10,9 +10,9 @@ for every implementation: the window request and window state, folding window
 changes into state and events, the overlay of filesystems, and the values kept
 in it.
 
-Status: windows, the pump, the filesystems, focus, resize, the cursor, the
-filesystem adapters, the memory mount and the headless windows adapter are
-built. The decisions come from the
+Status: windows, the pump, the filesystems, focus, resize, the application's
+suspend and resume, the cursor, the filesystem adapters, the memory mount and
+the headless windows adapter are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -128,7 +128,8 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 - **One run:**
   1. apply the window request's changes through the `WindowsSocket`;
   2. let it pump the OS's pending events, and collect the window changes they
-     made, the focus changes among them;
+     made, the focus changes among them, and the application's suspends and
+     resumes;
   3. fold them into the `WindowManager` under its write lock;
   4. publish the events, in the order the changes arrived.
 
@@ -145,7 +146,8 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 
 ## Events
 
-Every event names its `Window`.
+Every event names its `Window`, but the application's suspend and resume,
+which are no window's.
 
 | Event | Carries |
 |---|---|
@@ -153,6 +155,7 @@ Every event names its `Window`.
 | `CloseRequestedEvent` | the user asked to close the window |
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
+| `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 
 ## Coordinates

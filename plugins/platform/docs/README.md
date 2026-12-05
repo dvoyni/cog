@@ -248,7 +248,8 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 4. asks the `WindowsSocket` for the monitor of every window open, and keeps
    in the window state each one first known or changed;
 5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent` and `ResizeEvent`, in the order the changes happened, then a
+   `FocusEvent`, `ResizeEvent`, `ApplicationSuspendedEvent` and
+   `ApplicationResumedEvent`, in the order the changes happened, then a
    `MonitorMetricsEvent` for each monitor kept, in the order the windows
    opened.
 
@@ -260,6 +261,16 @@ handler.
 The framebuffer is in pixels, while sizes and positions are in window space, a
 window's logical points from its top left, whatever the screen's scale:
 `FramebufferSize` is `Size` times `Scale`, and `ResizeEvent` carries all three.
+
+## Suspend and resume
+
+On Android the application goes to the background when the user leaves it or
+locks the screen, and comes back when they return. The pump publishes
+`ApplicationSuspendedEvent` as it goes, after the window's resize to zero, and
+`ApplicationResumedEvent` as it comes back, before the window's size returns,
+each once. Pause what the user would miss, such as music and timers, on the
+first, and save what would be lost: Android may end a backgrounded
+application without telling it. Desktop systems report neither.
 
 ## The monitor
 
@@ -545,10 +556,12 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
   it finds, or what it keeps, at each call, and needs to tell no change
   itself.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, the focus changes among them, as `WindowChange`s.
+  changes they make, the focus changes among them, and the application's
+  suspends and resumes, as `WindowChange`s.
 
-A `WindowChange` is pointer-free and names a window the window implementation
-was asked to open and has not reported closed; any other panics. platform folds
+A `WindowChange` is pointer-free and, but for the application's suspend and
+resume, which name none, names a window the window implementation was asked
+to open and has not reported closed; any other panics. platform folds
 the changes into the state and the events, so an implementation reports raw
 changes and owns no logic of its own. A test binds a fake and feeds the changes
 for each run, asserting only through the `WindowManager` and the events, as

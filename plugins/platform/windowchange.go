@@ -20,12 +20,19 @@ const (
 	// WindowChangeResize reports a window's new size, framebuffer size and
 	// scale: Size, FramebufferSize and Scale.
 	WindowChangeResize
+	// WindowChangeApplicationSuspended reports that the application went to
+	// the background, where none of its windows is seen. It names no window.
+	WindowChangeApplicationSuspended
+	// WindowChangeApplicationResumed reports that the application came back
+	// from the background. It names no window.
+	WindowChangeApplicationResumed
 )
 
 // WindowChange is one raw change the WindowsSocket reports from its Pump,
 // which ProcessEvents folds into the window state and publishes as an event.
-// It is pointer-free. It names a Window the WindowsSocket was asked to open
-// and has not reported closed; any other panics.
+// It is pointer-free. Except the application's suspend and resume, which name
+// none, it names a Window the WindowsSocket was asked to open and has not
+// reported closed; any other panics.
 type WindowChange struct {
 	Kind   WindowChangeKind
 	Window Window

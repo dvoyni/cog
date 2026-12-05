@@ -462,6 +462,8 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
 	subscribeRecord[platform.CloseRequestedEvent](c, h)
+	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
+	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	subscribeRecord[input.PointerEnterEvent](c, h)
 	subscribeRecord[input.PointerMoveEvent](c, h)
 	subscribeRecord[input.PointerLeaveEvent](c, h)
@@ -788,6 +790,26 @@ func TestTheUsersCloseIsReportedAndKeepsTheWindow(t *testing.T) {
 			t.Error("the window closed at the user's close")
 		}
 	})
+}
+
+func TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+	var window platform.Window
+	h.pump(func(manager *platform.WindowManager) { window = manager.Open(testWindow) })
+	h.takePublished()
+
+	onMainThread(func() {
+		gogpu.ReportSuspended(h.plugin)
+		gogpu.RequestClose(h.plugin, window)
+		gogpu.ReportResumed(h.plugin)
+	})
+	h.pump(nil)
+
+	want := []any{platform.ApplicationSuspendedEvent{}, platform.CloseRequestedEvent{Window: window}, platform.ApplicationResumedEvent{}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("the pump published %v, want %v", published, want)
+	}
 }
 
 func TestThePointerIsFollowedAcrossTwoWindows(t *testing.T) {

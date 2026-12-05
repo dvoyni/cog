@@ -43,6 +43,17 @@ type MonitorMetricsEvent struct {
 	Metrics MonitorMetrics
 }
 
+// ApplicationSuspendedEvent is published when the application goes to the
+// background, where none of its windows is seen, as on Android when the user
+// leaves it or locks the screen: what the user would miss, such as music and
+// timers, is the application's to pause, and what it would lose, to save.
+// Desktop systems report none.
+type ApplicationSuspendedEvent struct{}
+
+// ApplicationResumedEvent is published when the application comes back from
+// the background, after an ApplicationSuspendedEvent.
+type ApplicationResumedEvent struct{}
+
 // FocusEvent is published when Window gains or loses the keyboard focus.
 type FocusEvent struct {
 	Window Window

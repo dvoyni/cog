@@ -30,7 +30,8 @@ type instance struct {
 // adapter's RequestDevice failed, answers the same adapter, whose next
 // RequestDevice tries the replacement again. gogpu keeps running with no
 // window open, and reports to the window system a window it closes by
-// itself, and to the input source each change of the keyboard layout.
+// itself and the application's trips to the background and back, and to the
+// input source each change of the keyboard layout.
 func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.BackendAdapter, error) {
 	if i.plugin.adapter != nil {
 		return i.plugin.adapter, nil
@@ -55,6 +56,8 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 		ForceFallbackAdapter: options.ForceFallbackAdapter,
 	}).SetQuitOnLastWindowClosed(false).
 		OnAnyWindowClosed(windowSystem{plugin: i.plugin}.reportClosed).
+		OnSuspended(windowSystem{plugin: i.plugin}.reportSuspended).
+		OnResumed(windowSystem{plugin: i.plugin}.reportResumed).
 		OnKeyboardLayoutChanged(inputSource{plugin: i.plugin}.reportLayoutChanged)
 	loop := host.NewHostLoop(app)
 	if err := loop.Start(); err != nil {
