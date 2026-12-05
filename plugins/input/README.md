@@ -43,9 +43,12 @@ gamepads a test plays.
 - **`EditedTextFields`** is the windows in which a text field is being edited,
   read with `IsEdited`. **`ElevateEditedTextFields`** answers a
   **`WriteEditedTextFields`** from a write handle, with `SetEdited`,
-  `SetPressableButtons` and `SetEditingKeys`. While it holds the focused window,
+  `SetPressableButtons`, `SetEditingKeys` and `SetArea`, where the field lies
+  and its cursor. While it holds the focused window,
   the keyboard's keys press nothing on the keyboard gamepad but its pressable
-  buttons, and those that print or edit not even them.
+  buttons, and those that print or edit not even them. `ProcessInput` tells the
+  keyboard and mouse source of each window entering and leaving it, and of each
+  area set or changed.
 - **`Key`** names a position on a US keyboard whatever the layout, Android's
   back key, a mouse button, or a gamepad button by its position, in one space;
   `KeyGamepadOK` and `KeyGamepadCancel` are held along with the button that
@@ -88,7 +91,8 @@ gamepads a test plays.
   **`Change`** and **`ChangeKind`**, what they report.
 - **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the
   keyboard and mouse without a device: the test moves the pointer, presses
-  keys, sets modifiers, types, scrolls and changes the focus.
+  keys, sets modifiers, types, scrolls and changes the focus, and reads with
+  `IsEdited` and `EditedArea` what input told it of the text fields edited.
   **`headless.NewGamepads()`** is gamepads the same way: the test connects them, presses their buttons and moves
   their axes.
 
@@ -104,9 +108,10 @@ gamepads a test plays.
     game under its write lock; `ProcessInput` takes out those that closed.
   - `KeyboardGamepad`: the keys mapped to the keyboard gamepad's buttons and
     stick directions, written by the game under its write lock.
-  - `EditedTextFields`: the windows in which a text field is being edited, and
-    what keys still press on the keyboard gamepad there, written under its write
-    lock by whoever edits text; `ProcessInput` takes out those that closed.
+  - `EditedTextFields`: the windows in which a text field is being edited, what
+    keys still press on the keyboard gamepad there and where the field lies,
+    written under its write lock by whoever edits text; `ProcessInput` takes out
+    those that closed, and tells the keyboard and mouse source what changed.
   - a private resource of what `ProcessInput` keeps between runs.
   - a private resource of the `input_send` calls queued, which `ProcessInput`
     folds and answers.
@@ -126,8 +131,9 @@ gamepads a test plays.
   schedules its task, and input its own private event, which `input_send`
   publishes and whose handler schedules the task queueing the call.
 - **Sockets it declares:**
-  - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse:
-    bound by gogpu, or by a test's plugin with `headless.NewKeyboardMouse`.
+  - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse,
+    which is also told where text fields are edited: bound by gogpu, or by a
+    test's plugin with `headless.NewKeyboardMouse`.
   - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
     or by a test's plugin with `headless.NewGamepads`.
 - **Sockets it binds:** mcp's `capability.Socket`, with `input_state` and

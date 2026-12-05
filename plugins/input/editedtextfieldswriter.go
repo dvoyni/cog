@@ -27,7 +27,7 @@ func (w editedTextFieldsWriter) SetEdited(window platform.Window, edited bool) {
 // SetPressableButtons sets the buttons keys press while a text field of window is
 // edited.
 func (w editedTextFieldsWriter) SetPressableButtons(window platform.Window, buttons ...Key) {
-	edited := w.requireEdited(window)
+	edited := w.requireEdited(window, "what keys do while typing")
 	edited.pressableButtons = keySet{}
 	for _, button := range buttons {
 		if !button.IsGamepadButton() {
@@ -39,7 +39,7 @@ func (w editedTextFieldsWriter) SetPressableButtons(window platform.Window, butt
 
 // SetEditingKeys sets the keys that edit in window's text field.
 func (w editedTextFieldsWriter) SetEditingKeys(window platform.Window, keys ...Key) {
-	edited := w.requireEdited(window)
+	edited := w.requireEdited(window, "what keys do while typing")
 	edited.editingKeys = keySet{}
 	for _, key := range keys {
 		if !key.isKeyboardKey() {
@@ -49,11 +49,17 @@ func (w editedTextFieldsWriter) SetEditingKeys(window platform.Window, keys ...K
 	}
 }
 
-// requireEdited answers window's, which panics where no text field is edited in it.
-func (w editedTextFieldsWriter) requireEdited(window platform.Window) *editedWindow {
+// SetArea sets where window's edited text field lies, and its cursor.
+func (w editedTextFieldsWriter) SetArea(window platform.Window, area platform.Rect, cursor int) {
+	w.requireEdited(window, "where the text field edited lies").area = editedArea{rect: area, cursor: cursor}
+}
+
+// requireEdited answers window's, which panics where no text field is edited in
+// it, saying what was set there.
+func (w editedTextFieldsWriter) requireEdited(window platform.Window, set string) *editedWindow {
 	edited := w.find(window)
 	if edited == nil {
-		panic("input: what keys do while typing in a window where no text field is edited")
+		panic("input: " + set + " in a window where no text field is edited")
 	}
 	return edited
 }

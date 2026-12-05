@@ -1,5 +1,7 @@
 package input
 
+import "github.com/dvoyni/cog/plugins/platform"
+
 // KeyboardMouseSocket is the seam of the keyboard and the mouse: it reports
 // what they did, and the focus changes, since the last ProcessInput run, and
 // the key labels of the current layout. At most one plugin binds it, in its
@@ -17,6 +19,20 @@ type KeyboardMouseSocket interface {
 	// keyboard key, unshifted, or 0. ProcessInput asks it for every keyboard
 	// key on its first run and at each ChangeLayout.
 	Label(key Key) rune
+	// SetEdited says whether a text field is edited in window, as
+	// EditedTextFields holds it: true as one starts being edited there, and
+	// false as editing stops or the window closes while edited, when the source
+	// may know the window no more. ProcessInput calls it once for each change,
+	// at its first run after it, so a source may follow it with the system's
+	// text input in window.
+	SetEdited(window platform.Window, edited bool)
+	// SetEditedArea says where the text field edited in window lies, area in
+	// window space, and cursor, the distance of its cursor from area's left
+	// edge in window-space points, as EditedTextFields' SetArea set it, so a
+	// source may place an input method's candidates beside the field.
+	// ProcessInput calls it after SetEdited's true where an area was set, and
+	// again each time it changes while the field is edited.
+	SetEditedArea(window platform.Window, area platform.Rect, cursor int)
 }
 
 // GamepadSocket is the seam of the gamepads: it reports what they did since the

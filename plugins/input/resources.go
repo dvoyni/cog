@@ -144,6 +144,11 @@ type WriteKeyboardGamepad interface {
 // down while it is held off presses nothing until it is released and pressed again,
 // so the Enter that submits a field does not go on to press a button. The keys' own
 // events and levels are as ever.
+//
+// ProcessInput also tells the KeyboardMouseSocket of each window that enters it or
+// leaves it, a window that closes among them, and where the text field edited there
+// lies, as SetArea sets it, so the source can follow the editing with the system's
+// text input.
 type EditedTextFields interface {
 	// IsEdited answers whether a text field is being edited in window.
 	IsEdited(window platform.Window) bool
@@ -163,8 +168,15 @@ type WriteEditedTextFields interface {
 	EditedTextFields
 	// SetEdited sets whether a text field is being edited in window, from the
 	// next ProcessInput run. The zero Window, which names none here, panics. One
-	// that was not edited has no pressable buttons and no editing keys.
+	// that was not edited has no pressable buttons, no editing keys and no area.
 	SetEdited(window platform.Window, edited bool)
+	// SetArea sets where the text field edited in window lies, area in window
+	// space, and cursor, the distance of its cursor from area's left edge in
+	// window-space points, in place of what was set before. The next ProcessInput
+	// run passes it to the KeyboardMouseSocket where it changed, for the system to
+	// place an input method's candidates beside the field. A window where none is
+	// edited panics, as for SetPressableButtons.
+	SetArea(window platform.Window, area platform.Rect, cursor int)
 	// SetPressableButtons sets the keyboard gamepad's buttons that keys press all
 	// the same while a text field of window is edited, in place of those set
 	// before, KeyGamepadOK and KeyGamepadCancel standing for the buttons that mean

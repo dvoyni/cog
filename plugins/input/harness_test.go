@@ -32,6 +32,22 @@ type fake struct {
 	// cursorModes is every window's effective cursor mode, which SetCursor
 	// sets to the requested one.
 	cursorModes map[platform.Window]platform.CursorMode
+	// told are the calls of SetEdited and SetEditedArea, as editedCall and
+	// areaCall, since the test last took them.
+	told []any
+}
+
+// editedCall is a call of the fake's SetEdited.
+type editedCall struct {
+	window platform.Window
+	edited bool
+}
+
+// areaCall is a call of the fake's SetEditedArea.
+type areaCall struct {
+	window platform.Window
+	area   platform.Rect
+	cursor int
 }
 
 func newFake() *fake {
@@ -86,6 +102,14 @@ func (f *fake) AppendChanges(changes []input.Change) []input.Change {
 func (f *fake) Label(key input.Key) rune {
 	f.labelled = append(f.labelled, key)
 	return f.layout[key]
+}
+
+func (f *fake) SetEdited(window platform.Window, edited bool) {
+	f.told = append(f.told, editedCall{window: window, edited: edited})
+}
+
+func (f *fake) SetEditedArea(window platform.Window, area platform.Rect, cursor int) {
+	f.told = append(f.told, areaCall{window: window, area: area, cursor: cursor})
 }
 
 // report queues changes for the next AppendChanges.
