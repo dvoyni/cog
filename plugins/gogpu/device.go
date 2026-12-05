@@ -711,9 +711,10 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 func (*device) WaitIdle() error { return unbuilt("WaitIdle") }
 
 // Release presents each frame still acquired, which a lost device's skipped
-// present leaves begun, its error dropped, so the HostLoop is outside a
-// frame. It then releases every object the device holds, since gfx releases
-// none on a lost device, those using others first, and the pipeline drawing
+// present, or gfx's skipped present of a window closed after its acquire,
+// leaves begun, its error dropped, so the HostLoop is outside a frame. It
+// then releases every object the device holds, since gfx releases none on a
+// lost device, those using others first, and the pipeline drawing
 // captured frames onto windows, and its layouts, when a capture made them.
 // gogpu's device itself goes with the HostLoop, or with the replacement the
 // adapter's next RequestDevice makes.

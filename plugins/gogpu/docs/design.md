@@ -407,7 +407,9 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 [gfx: automatic visual checks from frame captures](https://github.com/dvoyni/cog/issues/717))
 
 - **`CreateSurface`** attaches to the surface gogpu made for the window;
-  `ReleaseSurface` lets it go with the window.
+  `ReleaseSurface` lets it go with the window. A frame begun for a window
+  that closes after its acquire, which gfx does not present, stays begun
+  until the device's `Release` ends it.
 - **`SurfaceCapabilities`** are what gogpu configures the window's surface
   with: the format gogpu chose for it, `Window.SurfaceFormat`, the first of
   BGRA8Unorm and RGBA8Unorm the app's first surface offered, so BGRA8Unorm
