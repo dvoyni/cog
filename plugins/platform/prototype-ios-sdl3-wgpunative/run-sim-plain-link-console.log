@@ -1,0 +1,28 @@
+[spike   0.149s] SpikeMain: ios/arm64, go1.27.4, thread 57557034, pthread_main_np 1, argc 1, keep drawing in background false
+[spike   0.149s] SDL3: Dlsym(RTLD_DEFAULT) found all 12 symbols
+[spike   0.292s] FAIL: wgpu-native: Dlsym(RTLD_DEFAULT) found 0 of 24 symbols; missing:
+  wgpuAdapterGetInfo: dlsym(RTLD_DEFAULT, wgpuAdapterGetInfo): symbol not found
+  wgpuAdapterInfoFreeMembers: dlsym(RTLD_DEFAULT, wgpuAdapterInfoFreeMembers): symbol not found
+  wgpuAdapterRequestDevice: dlsym(RTLD_DEFAULT, wgpuAdapterRequestDevice): symbol not found
+  wgpuCommandBufferRelease: dlsym(RTLD_DEFAULT, wgpuCommandBufferRelease): symbol not found
+  wgpuCommandEncoderBeginRenderPass: dlsym(RTLD_DEFAULT, wgpuCommandEncoderBeginRenderPass): symbol not found
+  wgpuCommandEncoderFinish: dlsym(RTLD_DEFAULT, wgpuCommandEncoderFinish): symbol not found
+  wgpuCommandEncoderRelease: dlsym(RTLD_DEFAULT, wgpuCommandEncoderRelease): symbol not found
+  wgpuCreateInstance: dlsym(RTLD_DEFAULT, wgpuCreateInstance): symbol not found
+  wgpuDeviceCreateCommandEncoder: dlsym(RTLD_DEFAULT, wgpuDeviceCreateCommandEncoder): symbol not found
+  wgpuDeviceGetQueue: dlsym(RTLD_DEFAULT, wgpuDeviceGetQueue): symbol not found
+  wgpuGetVersion: dlsym(RTLD_DEFAULT, wgpuGetVersion): symbol not found
+  wgpuInstanceCreateSurface: dlsym(RTLD_DEFAULT, wgpuInstanceCreateSurface): symbol not found
+  wgpuInstanceRequestAdapter: dlsym(RTLD_DEFAULT, wgpuInstanceRequestAdapter): symbol not found
+  wgpuQueueSubmit: dlsym(RTLD_DEFAULT, wgpuQueueSubmit): symbol not found
+  wgpuRenderPassEncoderEnd: dlsym(RTLD_DEFAULT, wgpuRenderPassEncoderEnd): symbol not found
+  wgpuRenderPassEncoderRelease: dlsym(RTLD_DEFAULT, wgpuRenderPassEncoderRelease): symbol not found
+  wgpuSurfaceCapabilitiesFreeMembers: dlsym(RTLD_DEFAULT, wgpuSurfaceCapabilitiesFreeMembers): symbol not found
+  wgpuSurfaceConfigure: dlsym(RTLD_DEFAULT, wgpuSurfaceConfigure): symbol not found
+  wgpuSurfaceGetCapabilities: dlsym(RTLD_DEFAULT, wgpuSurfaceGetCapabilities): symbol not found
+  wgpuSurfaceGetCurrentTexture: dlsym(RTLD_DEFAULT, wgpuSurfaceGetCurrentTexture): symbol not found
+  wgpuSurfacePresent: dlsym(RTLD_DEFAULT, wgpuSurfacePresent): symbol not found
+  wgpuTextureCreateView: dlsym(RTLD_DEFAULT, wgpuTextureCreateView): symbol not found
+  wgpuTextureRelease: dlsym(RTLD_DEFAULT, wgpuTextureRelease): symbol not found
+  wgpuTextureViewRelease: dlsym(RTLD_DEFAULT, wgpuTextureViewRelease): symbol not found
+com.dvoyni.cog.iosspike: 45660

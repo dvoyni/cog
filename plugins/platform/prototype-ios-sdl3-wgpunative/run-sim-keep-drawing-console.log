@@ -1,0 +1,100 @@
+[spike   0.124s] SpikeMain: ios/arm64, go1.27.4, thread 57592760, pthread_main_np 1, argc 1, keep drawing in background true
+[spike   0.124s] SDL3: Dlsym(RTLD_DEFAULT) found all 12 symbols
+[spike   0.125s] wgpu-native: Dlsym(RTLD_DEFAULT) found all 24 symbols
+[spike   0.125s] SDL 3.4.22, wgpu-native 29.0.1.1
+2026-12-05 14:54:33.648 Spike[66934:57592760] You need UIApplicationSupportsIndirectInputEvents in your Info.plist for mouse support
+[spike   0.196s] SDL video driver "uikit"
+[spike   0.286s] WATCH WINDOW_SAFE_AREA_CHANGED on thread 57592760
+[spike   0.290s] WATCH WINDOW_FOCUS_GAINED on thread 57592760
+[spike   0.291s] WATCH WINDOW_MOUSE_ENTER on thread 57592760
+[spike   0.291s] WATCH WINDOW_SHOWN on thread 57592760
+[spike   0.291s] WATCH WINDOW_PIXEL_SIZE_CHANGED 1206x2622 on thread 57592760
+[spike   0.291s] WATCH WINDOW_DISPLAY_SCALE_CHANGED on thread 57592760
+[spike   0.335s] WATCH WINDOW_SAFE_AREA_CHANGED on thread 57592760
+[spike   0.336s] WATCH WINDOW_SAFE_AREA_CHANGED on thread 57592760
+[spike   0.338s] window 0x103137000: 402x874 points, 1206x2622 px; SDL_MetalView 0x1033f4c00, CAMetalLayer 0x103085b00
+[spike   0.346s] adapter callback: status 1, message "", userdata 0xc0ffee01 0xc0ffee02 (want 0xc0ffee01 0xc0ffee02), thread 57592760
+[spike   0.346s] adapter "Apple iOS simulator GPU", vendor "", architecture "", description "", backend 5 (5 = Metal), type 1 (1 discrete, 2 integrated, 3 CPU)
+[spike   0.348s] device callback: status 1, message "", userdata 0xc0ffee01 0xc0ffee02
+[spike   0.349s] surface formats [0x1c 0x1b 0x28], present modes [1] (1 Fifo, 2 FifoRelaxed, 3 Immediate, 4 Mailbox), alpha modes [1 3] (1 Opaque, 2 Premultiplied, 3 Unpremultiplied, 4 Inherit), usages 0x11 -> format 0x1b
+[spike   0.349s] surface configured 1206x2622 px, format 0x1b, Fifo (configure #1)
+2026-12-05 14:54:33.865 Spike[66934:57592760] Unbalanced calls to begin/end appearance transitions for <SDL_uikitviewcontroller: 0x1031a8000>.
+2026-12-05 14:54:33.865 Spike[66934:57592760] Unbalanced calls to begin/end appearance transitions for <SDL_uikitviewcontroller: 0x1031a8000>.
+[spike   0.415s] POLL WINDOW_FOCUS_GAINED
+[spike   0.415s] POLL WINDOW_MOUSE_ENTER
+[spike   0.415s] POLL WINDOW_SHOWN
+[spike   0.415s] POLL WINDOW_PIXEL_SIZE_CHANGED
+[spike   0.415s] POLL WINDOW_DISPLAY_SCALE_CHANGED
+[spike   0.415s] POLL WINDOW_SAFE_AREA_CHANGED
+[spike   1.361s] second: 75 beats, 75 frames, colour green, paused false, acquire map[1:75], present map[1:75] | totals: 75 beats, 75 frames, acquire map[1:75], present map[1:75], watch threads map[57592760:9], errors []
+[spike   2.368s] second: 78 beats, 78 frames, colour blue, paused false, acquire map[1:78], present map[1:78] | totals: 153 beats, 153 frames, acquire map[1:153], present map[1:153], watch threads map[57592760:9], errors []
+[spike   3.385s] second: 65 beats, 65 frames, colour yellow, paused false, acquire map[1:65], present map[1:65] | totals: 218 beats, 218 frames, acquire map[1:218], present map[1:218], watch threads map[57592760:9], errors []
+[spike   4.388s] second: 70 beats, 70 frames, colour magenta, paused false, acquire map[1:70], present map[1:70] | totals: 288 beats, 288 frames, acquire map[1:288], present map[1:288], watch threads map[57592760:9], errors []
+[spike   5.401s] second: 64 beats, 64 frames, colour cyan, paused false, acquire map[1:64], present map[1:64] | totals: 352 beats, 352 frames, acquire map[1:352], present map[1:352], watch threads map[57592760:9], errors []
+[spike   6.420s] second: 58 beats, 58 frames, colour red, paused false, acquire map[1:58], present map[1:58] | totals: 410 beats, 410 frames, acquire map[1:410], present map[1:410], watch threads map[57592760:9], errors []
+[spike   7.424s] second: 58 beats, 58 frames, colour green, paused false, acquire map[1:58], present map[1:58] | totals: 468 beats, 468 frames, acquire map[1:468], present map[1:468], watch threads map[57592760:9], errors []
+[spike   8.434s] second: 61 beats, 61 frames, colour blue, paused false, acquire map[1:61], present map[1:61] | totals: 529 beats, 529 frames, acquire map[1:529], present map[1:529], watch threads map[57592760:9], errors []
+[spike   9.451s] second: 69 beats, 69 frames, colour yellow, paused false, acquire map[1:69], present map[1:69] | totals: 598 beats, 598 frames, acquire map[1:598], present map[1:598], watch threads map[57592760:9], errors []
+[spike  10.452s] second: 132 beats, 132 frames, colour magenta, paused false, acquire map[1:132], present map[1:132] | totals: 730 beats, 730 frames, acquire map[1:730], present map[1:730], watch threads map[57592760:9], errors []
+[spike  11.453s] second: 88 beats, 88 frames, colour cyan, paused false, acquire map[1:88], present map[1:88] | totals: 818 beats, 818 frames, acquire map[1:818], present map[1:818], watch threads map[57592760:9], errors []
+[spike  12.466s] second: 170 beats, 170 frames, colour red, paused false, acquire map[1:170], present map[1:170] | totals: 988 beats, 988 frames, acquire map[1:988], present map[1:988], watch threads map[57592760:9], errors []
+[spike  13.469s] second: 160 beats, 160 frames, colour green, paused false, acquire map[1:160], present map[1:160] | totals: 1148 beats, 1148 frames, acquire map[1:1148], present map[1:1148], watch threads map[57592760:9], errors []
+[spike  14.486s] second: 173 beats, 173 frames, colour blue, paused false, acquire map[1:173], present map[1:173] | totals: 1321 beats, 1321 frames, acquire map[1:1321], present map[1:1321], watch threads map[57592760:9], errors []
+[spike  15.503s] second: 144 beats, 144 frames, colour yellow, paused false, acquire map[1:144], present map[1:144] | totals: 1465 beats, 1465 frames, acquire map[1:1465], present map[1:1465], watch threads map[57592760:9], errors []
+[spike  15.917s] WATCH WINDOW_MINIMIZED on thread 57592760
+[spike  15.917s] WATCH WINDOW_FOCUS_LOST on thread 57592760
+[spike  15.917s] WATCH lifecycle WILL_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  15.920s] WATCH lifecycle WILL_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  15.928s] POLL WINDOW_MINIMIZED
+[spike  15.928s] POLL WINDOW_FOCUS_LOST
+[spike  16.508s] second: 127 beats, 127 frames, colour magenta, paused false, acquire map[1:127], present map[1:127] | totals: 1592 beats, 1592 frames, acquire map[1:1592], present map[1:1592], watch threads map[57592760:13], errors []
+[spike  17.508s] second: 120 beats, 120 frames, colour cyan, paused false, acquire map[1:120], present map[1:120] | totals: 1712 beats, 1712 frames, acquire map[1:1712], present map[1:1712], watch threads map[57592760:13], errors []
+[spike  18.509s] second: 120 beats, 120 frames, colour red, paused false, acquire map[1:120], present map[1:120] | totals: 1832 beats, 1832 frames, acquire map[1:1832], present map[1:1832], watch threads map[57592760:13], errors []
+[spike  19.516s] second: 121 beats, 121 frames, colour green, paused false, acquire map[1:121], present map[1:121] | totals: 1953 beats, 1953 frames, acquire map[1:1953], present map[1:1953], watch threads map[57592760:13], errors []
+[spike  20.522s] WATCH lifecycle DID_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  20.526s] WATCH lifecycle DID_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  20.610s] second: 121 beats, 121 frames, colour blue, paused false, acquire map[1:121], present map[1:121] | totals: 2074 beats, 2074 frames, acquire map[1:2074], present map[1:2074], watch threads map[57592760:15], errors []
+[spike  24.624s] second: 28 beats, 28 frames, colour blue, paused false, acquire map[1:28], present map[1:28] | totals: 2102 beats, 2102 frames, acquire map[1:2102], present map[1:2102], watch threads map[57592760:15], errors []
+[spike  24.651s] WATCH lifecycle WILL_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  24.651s] WATCH lifecycle WILL_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  25.059s] WATCH lifecycle DID_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  25.059s] WATCH WINDOW_RESTORED on thread 57592760
+[spike  25.059s] WATCH WINDOW_FOCUS_GAINED on thread 57592760
+[spike  25.061s] WATCH lifecycle DID_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  25.063s] POLL WINDOW_RESTORED
+[spike  25.063s] POLL WINDOW_FOCUS_GAINED
+[spike  25.633s] second: 190 beats, 190 frames, colour green, paused false, acquire map[1:190], present map[1:190] | totals: 2292 beats, 2292 frames, acquire map[1:2292], present map[1:2292], watch threads map[57592760:21], errors []
+[spike  26.648s] second: 93 beats, 93 frames, colour blue, paused false, acquire map[1:93], present map[1:93] | totals: 2385 beats, 2385 frames, acquire map[1:2385], present map[1:2385], watch threads map[57592760:21], errors []
+[spike  27.658s] second: 186 beats, 186 frames, colour yellow, paused false, acquire map[1:186], present map[1:186] | totals: 2571 beats, 2571 frames, acquire map[1:2571], present map[1:2571], watch threads map[57592760:21], errors []
+[spike  28.659s] second: 176 beats, 176 frames, colour magenta, paused false, acquire map[1:176], present map[1:176] | totals: 2747 beats, 2747 frames, acquire map[1:2747], present map[1:2747], watch threads map[57592760:21], errors []
+[spike  29.660s] second: 174 beats, 174 frames, colour cyan, paused false, acquire map[1:174], present map[1:174] | totals: 2921 beats, 2921 frames, acquire map[1:2921], present map[1:2921], watch threads map[57592760:21], errors []
+[spike  30.661s] second: 171 beats, 171 frames, colour red, paused false, acquire map[1:171], present map[1:171] | totals: 3092 beats, 3092 frames, acquire map[1:3092], present map[1:3092], watch threads map[57592760:21], errors []
+[spike  31.666s] second: 105 beats, 105 frames, colour green, paused false, acquire map[1:105], present map[1:105] | totals: 3197 beats, 3197 frames, acquire map[1:3197], present map[1:3197], watch threads map[57592760:21], errors []
+[spike  32.669s] second: 139 beats, 139 frames, colour blue, paused false, acquire map[1:139], present map[1:139] | totals: 3336 beats, 3336 frames, acquire map[1:3336], present map[1:3336], watch threads map[57592760:21], errors []
+[spike  33.279s] WATCH WINDOW_MINIMIZED on thread 57592760
+[spike  33.279s] WATCH WINDOW_FOCUS_LOST on thread 57592760
+[spike  33.279s] WATCH lifecycle WILL_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  33.279s] WATCH lifecycle WILL_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  33.298s] POLL WINDOW_MINIMIZED
+[spike  33.298s] POLL WINDOW_FOCUS_LOST
+[spike  34.358s] second: 95 beats, 95 frames, colour yellow, paused false, acquire map[1:95], present map[1:95] | totals: 3431 beats, 3431 frames, acquire map[1:3431], present map[1:3431], watch threads map[57592760:25], errors []
+[spike  34.360s] WATCH lifecycle DID_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  34.361s] WATCH lifecycle DID_ENTER_BACKGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  41.980s] second: 29 beats, 29 frames, colour magenta, paused false, acquire map[1:29], present map[1:29] | totals: 3460 beats, 3460 frames, acquire map[1:3460], present map[1:3460], watch threads map[57592760:27], errors []
+[spike  42.007s] WATCH lifecycle WILL_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  42.007s] WATCH lifecycle WILL_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  42.428s] WATCH lifecycle DID_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  42.428s] WATCH WINDOW_RESTORED on thread 57592760
+[spike  42.428s] WATCH WINDOW_FOCUS_GAINED on thread 57592760
+[spike  42.430s] WATCH lifecycle DID_ENTER_FOREGROUND, event timestamp 0 ns, on thread 57592760 (main thread 57592760, pthread_main_np 1)
+[spike  42.432s] POLL WINDOW_RESTORED
+[spike  42.432s] POLL WINDOW_FOCUS_GAINED
+[spike  42.983s] second: 173 beats, 173 frames, colour red, paused false, acquire map[1:173], present map[1:173] | totals: 3633 beats, 3633 frames, acquire map[1:3633], present map[1:3633], watch threads map[57592760:33], errors []
+[spike  43.983s] second: 144 beats, 144 frames, colour green, paused false, acquire map[1:144], present map[1:144] | totals: 3777 beats, 3777 frames, acquire map[1:3777], present map[1:3777], watch threads map[57592760:33], errors []
+[spike  44.986s] second: 172 beats, 172 frames, colour blue, paused false, acquire map[1:172], present map[1:172] | totals: 3949 beats, 3949 frames, acquire map[1:3949], present map[1:3949], watch threads map[57592760:33], errors []
+[spike  45.993s] second: 138 beats, 138 frames, colour yellow, paused false, acquire map[1:138], present map[1:138] | totals: 4087 beats, 4087 frames, acquire map[1:4087], present map[1:4087], watch threads map[57592760:33], errors []
+[spike  46.995s] second: 171 beats, 171 frames, colour magenta, paused false, acquire map[1:171], present map[1:171] | totals: 4258 beats, 4258 frames, acquire map[1:4258], present map[1:4258], watch threads map[57592760:33], errors []
+[spike  47.995s] second: 155 beats, 155 frames, colour cyan, paused false, acquire map[1:155], present map[1:155] | totals: 4413 beats, 4413 frames, acquire map[1:4413], present map[1:4413], watch threads map[57592760:33], errors []
+[spike  48.997s] second: 164 beats, 164 frames, colour red, paused false, acquire map[1:164], present map[1:164] | totals: 4577 beats, 4577 frames, acquire map[1:4577], present map[1:4577], watch threads map[57592760:33], errors []
+[spike  49.999s] second: 161 beats, 161 frames, colour green, paused false, acquire map[1:161], present map[1:161] | totals: 4738 beats, 4738 frames, acquire map[1:4738], present map[1:4738], watch threads map[57592760:33], errors []
+com.dvoyni.cog.iosspike: 66934
