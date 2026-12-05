@@ -615,8 +615,11 @@ func TestALimitBeyondTheAdaptersFailsSpawnNamingIt(t *testing.T) {
 	}
 }
 
-// testWindow is a small hidden window, so a run steals no focus.
-var testWindow = platform.WindowEntry{Title: "gogpu test", Size: platform.Size{Width: 320, Height: 240}, Hidden: true}
+// testWindow is a small hidden window, so a run steals no focus. Its title
+// holds the process's ID, so a test finding its window by title finds its own,
+// not one another test process has open, as a go test ./... running beside
+// another does.
+var testWindow = platform.WindowEntry{Title: fmt.Sprintf("gogpu test %d", os.Getpid()), Size: platform.Size{Width: 320, Height: 240}, Hidden: true}
 
 func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	h := newHarness(t)
