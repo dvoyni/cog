@@ -582,6 +582,34 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecommen
 - **Metal never detects a loss,** so a device on Metal is never replaced. It
   is a backend gap, recorded in gfx's design.
 
+## Android's log
+
+([the gogpu plugin: an Android game's stdout and stderr reach logcat](https://github.com/dvoyni/cog/issues/1209),
+decided in [Logs](https://github.com/dvoyni/cog/issues/1187#issuecomment-7438486328))
+
+On Android nothing reads fd 1 and fd 2, so the plugin sends them to logcat.
+Every cog game on Android lists the plugin, the only window host, so a game
+logs with no code of its own, and it has no API: it is always on.
+
+- **What reaches logcat:** everything written to fd 1 and fd 2: Go's `fmt`,
+  `log` and `slog`'s default handler, the kernel's `StdLogger`, its warnings
+  on stderr and its debug lines on stdout, and C libraries such as the
+  Vulkan loader.
+- **Where:** `logcat_android.go`, built for Android with cgo alone, so
+  desktop builds are unchanged. A C constructor in its preamble, ordered
+  before Go's runtime starts, runs when the shared library loads. It points
+  fd 1 and fd 2 at pipes, sets C's stdout to line buffering, and starts a C
+  thread that reads both, which keeps reading while Go panics. Not in the
+  fork, which stays upstreamable, since the tag names cog; not in a package
+  of its own, which a game could forget to import; not in platform, which
+  stays clean of cgo.
+- **Each line is one entry,** under the tag `CogLog`: stdout at INFO and
+  stderr at WARN. A line over 4000 bytes, past which logcat drops what it is
+  given, is sent in pieces, each cut before a UTF-8 character it would
+  split. A last line with no newline is sent when its stream closes.
+- **A panic shows twice:** Go's runtime writes it to fd 2, so under
+  `CogLog`, and also under its own tag, `Go`.
+
 ## The fork changes
 
 ([the device changes](https://github.com/dvoyni/cog/issues/713),
@@ -630,6 +658,9 @@ Beside the gogpu fork:
 
 - **Wayland supports one window.** A second fails to open with an error.
 - **Android has one window and no cursor,** always fullscreen.
+- **A panic's trace is cut on Android:** on the moto g06 only its first
+  line reaches logcat, under `Go` and `CogLog` alike, as it did under `Go`
+  before the log was redirected.
 - **Committed text from the IME, the emoji picker and dictation** works on
   Windows only. On macOS, X11 and Wayland it waits for the IME composition
   effort.
@@ -661,7 +692,8 @@ Three seams, no new one:
 The suites pass under `-race`. Builds are checked with `CGO_ENABLED=0` and
 `1`, as in [the WSL run](https://github.com/dvoyni/cog/issues/724). A test
 builds the plugin for android/arm64 without cgo, so it needs no NDK; the
-cgo build and an example run on a phone are checked by hand
+cgo build and an example run on a phone, its log in logcat among it, are
+checked by hand
 ([gogpu plugin: Android on Vulkan as a target](https://github.com/dvoyni/cog/issues/1149)).
 
 ## Out of scope
