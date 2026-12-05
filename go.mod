@@ -3,7 +3,7 @@ module github.com/dvoyni/cog
 go 1.27
 
 require (
-	github.com/dvoyni/gogpu v0.54.1-0.20261205083854-02c5c76f79e6
+	github.com/dvoyni/gogpu v0.54.1-0.20261205105742-8527305fb783
 	github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf
 	github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3
 	github.com/dvoyni/wgpu v0.34.6-0.20261205080724-2538bc3f1982
