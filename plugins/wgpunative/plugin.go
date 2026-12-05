@@ -3,6 +3,8 @@
 package wgpunative
 
 import (
+	"sync"
+
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
@@ -11,13 +13,26 @@ import (
 // PluginName is the wgpunative plugin's name.
 const PluginName kernel.PluginName = "wgpunative"
 
-// Plugin is the wgpunative plugin. Its Init loads wgpu-native; it binds no
-// socket yet.
-type Plugin struct{}
+// Plugin is the wgpunative plugin. Its Init loads wgpu-native and binds
+// gfx.BackendSocket to an instance of its own over the plugin, which holds
+// what the instance and its adapters share.
+type Plugin struct {
+	// config is a copy of the Config Init was given.
+	config Config
+	// logger is the kernel's, which each device's uncaptured errors go to.
+	logger *kernel.Logger
+	// mutex is held by every call the instance and its adapters make, through
+	// caller: the adapter's request, its device's, and their releases.
+	mutex sync.Mutex
+	// caller makes those calls, freed at the instance's Release.
+	caller wgpu.Caller
+	// instance is wgpu-native's instance, created at the first adapter
+	// request, zero until then and after the instance's Release.
+	instance wgpu.Instance
+}
 
 // Config is the wgpunative plugin's part of the kernel's config, under
-// PluginName. Backend and HardwareAdapterOnly are read once the plugin binds
-// gfx's backend, which it does not yet.
+// PluginName.
 type Config struct {
 	// LibraryDir is the folder wgpu-native is loaded from, the plugin joining
 	// the system's file name to it: wgpu_native.dll, libwgpu_native.so or
@@ -26,12 +41,15 @@ type Config struct {
 	// copy the build embeds, written once to the user's cache folder; a build
 	// tagged nolibraries embeds none.
 	LibraryDir string
-	// Backend is the graphics API the adapter is requested on. Zero is
-	// wgpu-native's choice.
+	// Backend is the graphics API the adapter is requested on: Vulkan, Metal
+	// or DX12. Zero is wgpu-native's choice among them. GL, the browser's
+	// WebGPU and gfx.BackendSoftware are never chosen: asking for one fails
+	// the adapter's request.
 	Backend gfx.Backend
 	// HardwareAdapterOnly fails the adapter's request where Backend finds no
 	// hardware adapter. Unset, the request falls back to the software adapter,
-	// WARP or lavapipe, where there is no hardware.
+	// WARP on DX12 or lavapipe on Vulkan, where there is no hardware; Metal
+	// has none.
 	HardwareAdapterOnly bool
 }
 
@@ -41,22 +59,43 @@ func NewPlugin() *Plugin { return &Plugin{} }
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
-// Dependencies names none: Init reads no other plugin's resource.
-func (*Plugin) Dependencies() []kernel.PluginName { return nil }
+// Dependencies names gfx, whose BackendSocket Init binds and whose Tasks it
+// pins.
+func (*Plugin) Dependencies() []kernel.PluginName {
+	return []kernel.PluginName{gfx.PluginName}
+}
 
 // Init loads wgpu-native, once for the process, from where Config.LibraryDir
 // says, and fails the spawn with an error naming the file when it finds none,
 // when the file is another version than v29.0.1.1, or when another file is
-// already loaded. A config of another type than *Config is a composition
-// error, and panics.
-func (*Plugin) Init(_ *kernel.Configurator, config any) error {
-	return wgpu.Load(kernel.PluginConfigOrDefault[Config](config).LibraryDir)
+// already loaded. It then binds an instance to gfx.BackendSocket, and pins to
+// the main thread gfx's tasks that touch a surface or the device's lifetime:
+// the surfaces' creation, configuration, acquire, present and releases, and
+// the device's recovery and release. A config of another type than *Config
+// is a composition error, and panics.
+func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
+	p.config = *kernel.PluginConfigOrDefault[Config](config)
+	if err := wgpu.Load(p.config.LibraryDir); err != nil {
+		return err
+	}
+	p.logger = configurator.Logger()
+	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p})
+	tasks, _ := configurator.Resource[gfx.Tasks]()
+	configurator.PinToMainThread(tasks.CreateSurface)
+	configurator.PinToMainThread(tasks.ConfigureSurfaces)
+	configurator.PinToMainThread(tasks.AcquireFramebuffers)
+	configurator.PinToMainThread(tasks.PresentFramebuffers)
+	configurator.PinToMainThread(tasks.ReleaseSurface)
+	configurator.PinToMainThread(tasks.ReleaseOpenSurfaces)
+	configurator.PinToMainThread(tasks.RecoverDevice)
+	configurator.PinToMainThread(tasks.ReleaseDevice)
+	return nil
 }
 
-// Start does nothing.
+// Start does nothing: the instance is created at gfx's adapter request.
 func (*Plugin) Start(*kernel.Kernel) error { return nil }
 
-// Stop does nothing.
+// Stop does nothing: gfx releases the device and the instance.
 func (*Plugin) Stop(*kernel.Kernel) error { return nil }
 
 // Destroy does nothing: wgpu-native stays loaded for the process.
