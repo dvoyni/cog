@@ -4,10 +4,8 @@ github.com/dvoyni/gogpu v0.54.1-0.20261205083854-02c5c76f79e6 h1:GqUUCGMj0r3E/7c
 github.com/dvoyni/gogpu v0.54.1-0.20261205083854-02c5c76f79e6/go.mod h1:jRKafkOT/BV9yj+uPpYByt5NKzHEVPScgPYwCp3oPeg=
 github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf h1:jqvlLANznfgh9dA7DHXi+nIsq/KyN0W5bLXi4CvHn9k=
 github.com/dvoyni/naga v0.19.1-0.20261205070550-20917cdf3acf/go.mod h1:39tlSGrArRqxW3tLL+tDwyt4g/7SreJoPmIyg8XCixo=
-github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3 h1:FIszKxh21IXstAfOgRJ0kl07WTp/Iy2EoPnHWikDnfE=
-github.com/dvoyni/oggvorbis v1.0.6-0.20261201170749-76dbc2ecacd3/go.mod h1:vYxZRrrPzfklE3bEvgP65KPGkxZGrMYIHIvflT9zMRc=
-github.com/dvoyni/vorbis v1.0.3-0.20261201170708-7a8d05aca004 h1:F4ZcOxxeTf3yDyjXK9um85mbxguoww9gKzdI+BV2Dow=
-github.com/dvoyni/vorbis v1.0.3-0.20261201170708-7a8d05aca004/go.mod h1:/RTtrJSu8ArjhsHHMyk16Wdahmq/95jWlHtE4trkIXU=
+github.com/dvoyni/oggvorbis v1.0.6-0.20261205085806-32c9f6aaf5d1 h1:yKIpqTquFZZq8m6+jxgOuivwBl2JIDzDDQFiJqNlq9s=
+github.com/dvoyni/oggvorbis v1.0.6-0.20261205085806-32c9f6aaf5d1/go.mod h1:kbIoqqq4QtjY4mnxGNXwU8+VUuRQ4IXUJykD3CeLZyY=
 github.com/dvoyni/wgpu v0.34.6-0.20261205080724-2538bc3f1982 h1:7gmIAZNmCwkPBf9eN1CNpQyx6JYvSv5/Tv5mZoE8RD0=
 github.com/dvoyni/wgpu v0.34.6-0.20261205080724-2538bc3f1982/go.mod h1:Mx+vNWBdUAfp+BH4APmTFZ2AZK/yFiWCkDuF5YyNsmI=
 github.com/ebitengine/oto/v3 v3.5.1 h1:7gL5DxxSQp8S1Me2jDSp+gSAyondYxpjM5RPBBqLT0c=

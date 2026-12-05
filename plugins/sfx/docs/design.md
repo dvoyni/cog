@@ -203,7 +203,7 @@ backend or a game's sound.
 ([sfx on the kernel: its socket, resources, Tasks and events, and what paces its flush](https://github.com/dvoyni/cog/issues/948), from v1's [sound: a Slot beneath audio, the way gfx sits beneath canvas](https://github.com/dvoyni/cog/issues/373))
 
 - **A package of its own,** `github.com/dvoyni/cog/plugins/sfx`, importing kernel, platform, libs/m and `plugins/mcp/capability`, the capability contract, which imports no protocol SDK (see *Agent tool*).
-  - It imports no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin imports nothing an implementation of its socket needs; the Vorbis decoder, through cog's forks, is otosound's alone.
+  - It imports no decoder. The headless backend reads a clip's Ogg headers with a reader of its own, `headless/streamheader.go`, so an interface plugin imports nothing an implementation of its socket needs; the Vorbis decoder, through cog's fork, is otosound's alone.
   - Its `loopregion` package reads a clip's `LOOPSTART`, `LOOPLENGTH` and `LOOPEND` comments into a `LoopRegion`, or the `ErrLoopRegionIgnored` of a region dropped whole (see *The loop region*), working on the plain comments and the clip's length in frames. The headless backend and otosound both import it, so they run one arithmetic.
   - Its `sfxtest` package also imports metronome.
   - It imports no ECS, no renderer and no camera.
