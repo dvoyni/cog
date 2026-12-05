@@ -885,25 +885,39 @@ func TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta(t *testing.T) 
 	h.mustSpawn(nil, nil)
 	window := h.openShownWindow()
 	h.pump(func(manager *platform.WindowManager) { manager.SetCursorMode(window, platform.CursorModeLocked) })
-	if !h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.IsFocused(window) }) {
-		t.Skip("the shown window never took the focus")
-	}
-	h.awaitCursorLock(window)
-	h.takePublished()
 
-	// gogpu reports a locked move at the window's centre, the mouse's
-	// motion in its delta.
-	onMainThread(func() {
-		gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerEnter, X: 50, Y: 60})
-		gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerMove, X: 160, Y: 120, DeltaX: 3, DeltaY: -4})
-	})
-	h.pump(nil)
+	// A window another test process shows can take the focus, and the lock
+	// with it, while the move is pumped, which then reads as an unlocked
+	// one. The move is made again once the lock is back in force.
+	var moves []any
+	for attempt := 0; ; attempt++ {
+		if attempt == 5 || !h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.IsFocused(window) }) {
+			t.Skip("the shown window never kept the focus through a move")
+		}
+		h.awaitCursorLock(window)
+		h.takePublished()
+
+		// gogpu reports a locked move at the window's centre, the mouse's
+		// motion in its delta.
+		onMainThread(func() {
+			gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerEnter, X: 50, Y: 60})
+			gogpu.ReportPointer(h.plugin, window, gpucontext.PointerEvent{Type: gpucontext.PointerMove, X: 160, Y: 120, DeltaX: 3, DeltaY: -4})
+		})
+		h.pump(nil)
+		moves = slices.DeleteFunc(h.takePublished(), func(event any) bool {
+			_, isMove := event.(input.PointerMoveEvent)
+			return !isMove
+		})
+		locked := false
+		h.pump(func(manager *platform.WindowManager) {
+			locked = manager.EffectiveCursorMode(window) == platform.CursorModeLocked
+		})
+		if locked {
+			break
+		}
+	}
 
 	want := []any{input.PointerMoveEvent{Window: window, Position: platform.Point{X: 50, Y: 60}, Delta: platform.Point{X: 3, Y: -4}}}
-	moves := slices.DeleteFunc(h.takePublished(), func(event any) bool {
-		_, isMove := event.(input.PointerMoveEvent)
-		return !isMove
-	})
 	if !slices.Equal(moves, want) {
 		t.Errorf("the locked move published %v, want %v", moves, want)
 	}
