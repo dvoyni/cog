@@ -10,8 +10,11 @@ our fork, `dvoyni/wgpu-native`. Its partner on the window side is
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
 Status: being built: the binding loads wgpu-native and calls it
-([binding](https://github.com/dvoyni/cog/issues/1242)); no backend is bound
-yet. The design is the map
+([binding](https://github.com/dvoyni/cog/issues/1242)), and gfx starts on its
+adapter and device, submitting and polling
+([adapter and device](https://github.com/dvoyni/cog/issues/1243)). Surfaces,
+resources, pipelines and encoders answer an error naming the ticket that
+builds them. The design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
 
@@ -181,14 +184,27 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **The adapter request** carries `Backend` and `forceFallbackAdapter` (WARP on
   DX12, lavapipe on Vulkan, nothing on Metal). With `HardwareAdapterOnly` unset,
   a request that finds no hardware adapter is made again with the fallback.
+  A request wgpu-native answers Unavailable, as Metal answers a forced
+  fallback, wraps `ErrNoAdapter`, with wgpu-native's message.
 - **`AdapterInfo`:** wgpu-native fills `vendor` with the driver's name or
-  version, so gfx's `Vendor` has no source. `VendorID` and `DeviceID` are
-  reliable.
+  version, so gfx's `Vendor` has no source, and that name is `Driver`.
+  `VendorID` and `DeviceID` are reliable on Vulkan and DX12; Metal answers
+  zero for both.
 - **Features and limits** map to `WGPUFeatureName` and `WGPULimits`, with
   wgpu.h's native features for 64-bit floats, 64-bit vertex attributes and
-  subgroups.
+  subgroups. gfx's `MultiDrawIndirect` maps to none: wgpu offers multi-draw on
+  every adapter, so every adapter answers it.
+- **The device's limits** are gfx's, each `WGPULimits` field gfx lacks left
+  undefined, which wgpu-native takes as its base for the adapter. A feature or
+  limit beyond the adapter's is answered in Go, naming it, before the request.
+  wgpu-native neither reports nor enforces `maxBindGroupsPlusVertexBuffers`,
+  which it answers zero; gfx checks it.
 - **The device descriptor** always sets the device-lost callback and the
-  uncaptured-error callback, whose default panics.
+  uncaptured-error callback, whose default panics. Their userdata, and the
+  work-done callbacks', is the device's key in a table of the plugin's.
+- **Calls are serialised:** the instance's and its adapters' through one
+  `Caller` under the plugin's mutex, each device's through its own under the
+  device's, since gfx calls the device from any worker.
 
 ## Submit and poll
 
@@ -236,7 +252,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 
 - **wgpu-native's own validation errors are logged, not answered.** The
   uncaptured-error callback sends each one to `LogErr`. No error scopes are
-  used, so nothing is added to any call's path.
+  used, so nothing is added to any call's path. `LogErr` runs inside the call
+  that caused the error, under wgpu-native's error-sink mutex, so a
+  `LogHandler` must not call into gfx's `Device`.
 - **A call answers** only what gfx and naga check in Go, and `ErrDeviceLost`.
 - **A submit is kept valid by the backend.** For example, a buffer that is
   mapped is never used by the commands submitted.
@@ -344,7 +362,10 @@ after a run on each system shows it is safe.
 - **Metal reports no device loss:** wgpu-hal maps neither a removed device nor
   a GPU timeout to one, and a command buffer the watchdog kills loses that
   frame's work.
-- **`AdapterInfo.Vendor` is empty.**
+- **`AdapterInfo.Vendor` is empty,** and Metal's `VendorID` and `DeviceID`
+  are zero.
+- **Metal has no software adapter:** a forced fallback fails the spawn with
+  `ErrNoAdapter`.
 - **Validation errors are logged, not answered.**
 
 ## Testing
