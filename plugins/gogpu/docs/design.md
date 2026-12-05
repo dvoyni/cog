@@ -45,8 +45,8 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 - **gfx is not reworked for it.** gfx stays a mirror of wgpu with its own
   frame chain. The plugin adapts gogpu to gfx's seam, not the other way
   round ([where the seam between gfx and gogpu sits](https://github.com/dvoyni/cog/issues/712)).
-- **Imports:** kernel, gfx, platform, input, our gogpu fork, and gogpu/wgpu and
-  gogpu/naga at the versions the fork pins (v0.34.13, naga v0.21.10). Its own files import the
+- **Imports:** kernel, gfx, platform, input, and our gogpu, wgpu and naga
+  forks at the commits cog's `go.mod` requires. Its own files import the
   fork's `gogpu` package as `host`, for what hosts the windows and the
   device.
 - **Targets:** macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan
@@ -54,7 +54,7 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 - **The application spawns from the main thread,** as the kernel's documented
   `main` does. `HostLoop` requires it, and it is documented, not checked.
 - **Fork changes go upstream.** Every change the plugin needs in the fork,
-  goffi or wgpu is proposed upstream as a PR. Until they merge, the plugin
+  goffi, wgpu or naga is proposed upstream as a PR. Until they merge, the plugin
   builds against the forks.
 
 ## Shape

@@ -10,9 +10,9 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/dvoyni/gogpu"
+	"github.com/dvoyni/naga/ir"
 	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/naga/ir"
 )
 
 // device is gogpu's device as gfx's backend device. A method not built yet

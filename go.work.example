@@ -9,5 +9,6 @@ use .
 replace (
 	github.com/dvoyni/goffi => ../cog_locals/goffi
 	github.com/dvoyni/gogpu => ../cog_locals/gogpu
+	github.com/dvoyni/naga => ../cog_locals/naga
 	github.com/dvoyni/wgpu => ../cog_locals/wgpu
 )

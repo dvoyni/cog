@@ -20,7 +20,7 @@ Running one of gfx's tasks on the main thread because the host loop or the OS re
 ### The fork
 
 **Fork change**:
-A change the plugin needs in our fork of gogpu, goffi or wgpu, each proposed upstream as its own pull request.
+A change the plugin needs in our fork of gogpu, goffi, wgpu or naga, each proposed upstream as its own pull request.
 _Avoid_: Patch, hack
 
 **Documented limit**:
