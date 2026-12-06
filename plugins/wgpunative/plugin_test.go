@@ -3,6 +3,7 @@
 package wgpunative_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -40,11 +41,13 @@ type harness struct {
 	read       func(device gfx.Device)
 	write      func(device gfx.ExclusiveDevice)
 	quitted    bool
-	// mutex guards logged, the errors the kernel logged, and drawn, how many
-	// DrawEvents gfx published.
+	// mutex guards logged, the errors the kernel logged, drawn, how many
+	// DrawEvents gfx published, and mapped, the BufferMappedEvents it
+	// published not yet awaited.
 	mutex  sync.Mutex
 	logged []error
 	drawn  int
+	mapped []gfx.BufferMappedEvent
 }
 
 func newHarness(t *testing.T) *harness {
@@ -112,6 +115,66 @@ func publishAndWait[E any](h *harness, event E) {
 	}
 }
 
+// takeLogged answers the errors the kernel logged since the last call, which
+// the test's end no longer fails on.
+func (h *harness) takeLogged() []error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	logged := h.logged
+	h.logged = nil
+	return logged
+}
+
+// awaitMap polls the Device until gfx publishes buffer's map resolved, and
+// answers its status, failing the test when that takes over 5s.
+func (h *harness) awaitMap(buffer gfx.Buffer) gfx.MapStatus {
+	h.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		h.readDevice(func(device gfx.Device) { device.Poll() })
+		if status, published := h.takeMapped(buffer); published {
+			return status
+		}
+	}
+	h.t.Fatalf("gfx published no map of %v in 5s", buffer)
+	return 0
+}
+
+// takeMapped answers the status of buffer's map, and whether gfx has
+// published it since the last call.
+func (h *harness) takeMapped(buffer gfx.Buffer) (gfx.MapStatus, bool) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	index := slices.IndexFunc(h.mapped, func(event gfx.BufferMappedEvent) bool { return event.Buffer == buffer })
+	if index < 0 {
+		return 0, false
+	}
+	status := h.mapped[index].Status
+	h.mapped = slices.Delete(h.mapped, index, index+1)
+	return status, true
+}
+
+// readBack waits for buffer's map to be published mapped, failing the test
+// when it is not, and answers a copy of its first size bytes, unmapping it.
+func (h *harness) readBack(buffer gfx.Buffer, size uint64) []byte {
+	h.t.Helper()
+	if status := h.awaitMap(buffer); status != gfx.MapStatusMapped {
+		h.t.Fatalf("%v's map was published %v, want mapped", buffer, status)
+	}
+	var read []byte
+	h.readDevice(func(device gfx.Device) {
+		mapped, err := device.MappedRange(buffer, 0, size)
+		if err != nil {
+			h.t.Errorf("MappedRange answered %v", err)
+			return
+		}
+		read = bytes.Clone(mapped)
+		if err := device.UnmapBuffer(buffer); err != nil {
+			h.t.Errorf("UnmapBuffer answered %v", err)
+		}
+	})
+	return read
+}
+
 // quit quits the supervisor, ticking the main thread until it is done, and
 // answers whether that took 5s or less.
 func (h *harness) quit() bool {
@@ -157,6 +220,12 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DrawEvent) (gfx.DrawEvent, kernel.JobHandle) {
 		h.mutex.Lock()
 		h.drawn++
+		h.mutex.Unlock()
+		return event, in
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.BufferMappedEvent) (gfx.BufferMappedEvent, kernel.JobHandle) {
+		h.mutex.Lock()
+		h.mapped = append(h.mapped, event)
 		h.mutex.Unlock()
 		return event, in
 	})
@@ -397,4 +466,330 @@ func TestALibraryDirHoldingNoWgpuNativeFailsTheSpawnNamingTheFile(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("Spawn answered %v, want an error naming %s", err, path)
 	}
+}
+
+func TestBytesWrittenToABufferAreReadBackThroughItsMap(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	written := []byte("sixteen bytes in")
+	var buffer gfx.Buffer
+	h.readDevice(func(device gfx.Device) { buffer = mapWrittenBuffer(t, device, written) })
+	if read := h.readBack(buffer, uint64(len(written))); !bytes.Equal(read, written) {
+		t.Errorf("the map read %q, want %q", read, written)
+	}
+}
+
+// TestBytesWrittenIntoABufferMappedAtCreationAreReadBackThroughAMap lands
+// the bytes with an empty submit: a buffer that cannot be mapped for writing
+// is mapped at its creation through a staging copy, which lands at the next
+// submit, as gfx's writes do.
+func TestBytesWrittenIntoABufferMappedAtCreationAreReadBackThroughAMap(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	written := []byte("mapped at create")
+	size := uint64(len(written))
+	var buffer gfx.Buffer
+	h.readDevice(func(device gfx.Device) {
+		var err error
+		buffer, err = device.CreateBuffer(gfx.BufferDescriptor{Size: size, Usage: gfx.BufferUsageFlagMapRead, MappedAtCreation: true})
+		if err != nil {
+			t.Fatalf("CreateBuffer answered %v", err)
+		}
+		mapped, err := device.MappedRange(buffer, 0, size)
+		if err != nil {
+			t.Fatalf("MappedRange of the buffer mapped at its creation answered %v", err)
+		}
+		copy(mapped, written)
+		if err := device.UnmapBuffer(buffer); err != nil {
+			t.Errorf("UnmapBuffer answered %v", err)
+		}
+		if err := device.Submit(); err != nil {
+			t.Errorf("Submit answered %v", err)
+		}
+		if err := device.MapBuffer(buffer, gfx.MapModeRead, 0, size); err != nil {
+			t.Errorf("MapBuffer answered %v", err)
+		}
+	})
+	if read := h.readBack(buffer, size); !bytes.Equal(read, written) {
+		t.Errorf("the map read %q, want %q", read, written)
+	}
+}
+
+func TestAMapOfABufferWithoutMapReadIsPublishedFailedWithItsErrorLogged(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	var buffer gfx.Buffer
+	h.readDevice(func(device gfx.Device) {
+		var err error
+		if buffer, err = device.CreateBuffer(gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagCopyDst}); err != nil {
+			t.Fatalf("CreateBuffer answered %v", err)
+		}
+		if err := device.MapBuffer(buffer, gfx.MapModeRead, 0, 16); err != nil {
+			t.Errorf("MapBuffer answered %v, want its failure published", err)
+		}
+	})
+	if status := h.awaitMap(buffer); status != gfx.MapStatusFailed {
+		t.Errorf("the map was published %v, want failed", status)
+	}
+	if logged := h.takeLogged(); len(logged) == 0 {
+		t.Error("nothing was logged for the failed map")
+	}
+}
+
+func TestAMapForNeitherReadingNorWritingAnswersAnError(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		buffer, err := device.CreateBuffer(gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagMapRead})
+		if err != nil {
+			t.Fatalf("CreateBuffer answered %v", err)
+		}
+		for _, mode := range []gfx.MapMode{0, gfx.MapModeRead | gfx.MapModeWrite} {
+			if err := device.MapBuffer(buffer, mode, 0, 16); err == nil {
+				t.Errorf("MapBuffer answered no error for the mode %#x", mode)
+			}
+		}
+	})
+}
+
+// TestARangeOutsideTheMapOrUnalignedAnswersAnError asks for ranges
+// wgpu-native would abort the process on.
+func TestARangeOutsideTheMapOrUnalignedAnswersAnError(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	var buffer gfx.Buffer
+	h.readDevice(func(device gfx.Device) {
+		var err error
+		if buffer, err = device.CreateBuffer(gfx.BufferDescriptor{Size: 32, Usage: gfx.BufferUsageFlagMapRead}); err != nil {
+			t.Fatalf("CreateBuffer answered %v", err)
+		}
+		if _, err := device.MappedRange(buffer, 0, 16); err == nil {
+			t.Error("MappedRange answered no error for a buffer never mapped")
+		}
+		if err := device.MapBuffer(buffer, gfx.MapModeRead, 8, 16); err != nil {
+			t.Errorf("MapBuffer answered %v", err)
+		}
+	})
+	if status := h.awaitMap(buffer); status != gfx.MapStatusMapped {
+		t.Fatalf("the map was published %v, want mapped", status)
+	}
+	h.readDevice(func(device gfx.Device) {
+		for _, outside := range []struct{ offset, size uint64 }{{0, 8}, {8, 24}, {16, 16}, {12, 4}, {8, 6}} {
+			if _, err := device.MappedRange(buffer, outside.offset, outside.size); err == nil {
+				t.Errorf("MappedRange answered no error for %d bytes at %d, of a map of 16 bytes at 8", outside.size, outside.offset)
+			}
+		}
+		for _, inside := range []struct{ offset, size uint64 }{{8, 16}, {16, 8}, {24, 0}} {
+			if mapped, err := device.MappedRange(buffer, inside.offset, inside.size); err != nil || uint64(len(mapped)) != inside.size {
+				t.Errorf("MappedRange answered %d bytes, %v, for %d bytes at %d", len(mapped), err, inside.size, inside.offset)
+			}
+		}
+		if err := device.UnmapBuffer(buffer); err != nil {
+			t.Errorf("UnmapBuffer answered %v", err)
+		}
+		if _, err := device.MappedRange(buffer, 8, 16); err == nil {
+			t.Error("MappedRange answered no error after the unmap")
+		}
+	})
+}
+
+func TestAReleasedBuffersIndexHoldsTheNextBuffer(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	written := []byte("the second write")
+	var released, buffer gfx.Buffer
+	h.readDevice(func(device gfx.Device) {
+		released = mapWrittenBuffer(t, device, []byte("the first write!"))
+		device.ReleaseBuffer(released)
+		buffer = mapWrittenBuffer(t, device, written)
+	})
+	if buffer.Index() != released.Index() {
+		t.Fatalf("the second buffer is at %d, want the released one's %d", buffer.Index(), released.Index())
+	}
+	if read := h.readBack(buffer, uint64(len(written))); !bytes.Equal(read, written) {
+		t.Errorf("the map read %q, want %q", read, written)
+	}
+}
+
+// TestATextureWrittenWholeAndItsViewsAreCreatedAndReleased fails on any
+// validation error logged, as of a descriptor converted wrongly.
+func TestATextureWrittenWholeAndItsViewsAreCreatedAndReleased(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		texture := createTexture(t, device, 4)
+		if err := writeWholeTexture(device, texture, 4); err != nil {
+			t.Errorf("WriteTexture answered %v", err)
+		}
+		for _, descriptor := range []gfx.TextureViewDescriptor{{}, {
+			Label: "explicit", Format: gfx.TextureFormatRGBA8Unorm, Dimension: gfx.TextureViewDimension2D,
+			Aspect: gfx.TextureAspectAll, MipLevelCount: 1, ArrayLayerCount: 1,
+		}} {
+			view, err := device.CreateTextureView(texture, descriptor)
+			if err != nil {
+				t.Errorf("CreateTextureView answered %v for %+v", err, descriptor)
+				continue
+			}
+			device.ReleaseTextureView(view)
+		}
+		device.ReleaseTexture(texture)
+	})
+}
+
+func TestAReleasedTexturesIndexHoldsTheNextTexture(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		released := createTexture(t, device, 4)
+		device.ReleaseTexture(released)
+		texture := createTexture(t, device, 8)
+		if texture.Index() != released.Index() {
+			t.Errorf("the second texture is at %d, want the released one's %d", texture.Index(), released.Index())
+			return
+		}
+		if err := writeWholeTexture(device, texture, 8); err != nil {
+			t.Errorf("writing the whole second texture answered %v", err)
+		}
+	})
+}
+
+// TestATextureOfNoFormatAnswersAnError asks for a texture wgpu-native would
+// abort the process on.
+func TestATextureOfNoFormatAnswersAnError(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		if _, err := device.CreateTexture(gfx.TextureDescriptor{
+			Size: gfx.Extent3D{Width: 4, Height: 4, DepthOrArrayLayers: 1}, Usage: gfx.TextureUsageFlagTextureBinding,
+		}); err == nil {
+			t.Error("CreateTexture answered no error for a texture of no format")
+		}
+	})
+}
+
+func TestASamplerIsCreatedAsDescribedAndAnInvalidOneLogged(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	linear := gfx.SamplerDescriptor{
+		MagFilter: gfx.FilterModeLinear, MinFilter: gfx.FilterModeLinear, MipmapFilter: gfx.FilterModeLinear,
+		Anisotropy: 16,
+	}
+	h.readDevice(func(device gfx.Device) {
+		for _, descriptor := range []gfx.SamplerDescriptor{{}, linear, {Compare: gfx.CompareFunctionLess}} {
+			sampler, err := device.CreateSampler(descriptor)
+			if err != nil {
+				t.Errorf("CreateSampler answered %v for %+v", err, descriptor)
+				continue
+			}
+			device.ReleaseSampler(sampler)
+		}
+	})
+	if logged := h.takeLogged(); len(logged) != 0 {
+		t.Errorf("valid samplers logged %v", logged)
+	}
+
+	nearest := linear
+	nearest.MagFilter = gfx.FilterModeNearest
+	h.readDevice(func(device gfx.Device) {
+		if _, err := device.CreateSampler(nearest); err != nil {
+			t.Errorf("CreateSampler answered %v, want the validation error logged", err)
+		}
+	})
+	if logged := h.takeLogged(); len(logged) != 1 {
+		t.Errorf("an anisotropic sampler magnifying the nearest texel, which WebGPU forbids, logged %v, want one error", logged)
+	}
+}
+
+func TestAnOcclusionQuerySetIsCreatedAndReleased(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		querySet, err := device.CreateQuerySet(gfx.QuerySetDescriptor{Type: gfx.QueryTypeOcclusion, Count: 4})
+		if err != nil {
+			t.Errorf("CreateQuerySet answered %v", err)
+			return
+		}
+		device.ReleaseQuerySet(querySet)
+	})
+}
+
+// TestWhatTheDeviceStillHoldsGoesWithIt leaves a buffer mapping, a texture,
+// its view, a sampler and a query set to the device's release.
+func TestWhatTheDeviceStillHoldsGoesWithIt(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		mapWrittenBuffer(t, device, []byte("left to the quit"))
+		texture := createTexture(t, device, 4)
+		if _, err := device.CreateTextureView(texture, gfx.TextureViewDescriptor{}); err != nil {
+			t.Errorf("CreateTextureView answered %v", err)
+		}
+		if _, err := device.CreateSampler(gfx.SamplerDescriptor{}); err != nil {
+			t.Errorf("CreateSampler answered %v", err)
+		}
+		if _, err := device.CreateQuerySet(gfx.QuerySetDescriptor{Type: gfx.QueryTypeOcclusion, Count: 1}); err != nil {
+			t.Errorf("CreateQuerySet answered %v", err)
+		}
+	})
+	if !h.quit() {
+		t.Error("the kernel did not quit in 5s")
+	}
+}
+
+// mapWrittenBuffer creates a MapRead buffer, writes written into it, lands the
+// write with an empty submit, as gfx's writes land at the next submit, and
+// maps it for reading.
+func mapWrittenBuffer(t *testing.T, device gfx.Device, written []byte) gfx.Buffer {
+	size := uint64(len(written))
+	buffer, err := device.CreateBuffer(gfx.BufferDescriptor{Size: size, Usage: gfx.BufferUsageFlagMapRead | gfx.BufferUsageFlagCopyDst})
+	if err != nil {
+		t.Errorf("CreateBuffer answered %v", err)
+		return buffer
+	}
+	if err := device.WriteBuffer(buffer, 0, written); err != nil {
+		t.Errorf("WriteBuffer answered %v", err)
+	}
+	if err := device.Submit(); err != nil {
+		t.Errorf("Submit answered %v", err)
+	}
+	if err := device.MapBuffer(buffer, gfx.MapModeRead, 0, size); err != nil {
+		t.Errorf("MapBuffer answered %v", err)
+	}
+	return buffer
+}
+
+// createTexture creates an RGBA8Unorm texture side texels square, which can
+// be written, sampled, drawn to and copied from, leaving its mip level and
+// sample counts zero, which mean one.
+func createTexture(t *testing.T, device gfx.Device, side uint32) gfx.Texture {
+	texture, err := device.CreateTexture(gfx.TextureDescriptor{
+		Size:   gfx.Extent3D{Width: side, Height: side, DepthOrArrayLayers: 1},
+		Format: gfx.TextureFormatRGBA8Unorm,
+		Usage: gfx.TextureUsageFlagCopyDst | gfx.TextureUsageFlagCopySrc | gfx.TextureUsageFlagTextureBinding |
+			gfx.TextureUsageFlagRenderAttachment,
+	})
+	if err != nil {
+		t.Errorf("CreateTexture answered %v", err)
+	}
+	return texture
+}
+
+// writeWholeTexture writes every texel of an RGBA8 texture side texels
+// square, and answers WriteTexture's error.
+func writeWholeTexture(device gfx.Device, texture gfx.Texture, side uint32) error {
+	texels := bytes.Repeat([]byte{0xff, 0, 0xff, 0xff}, int(side*side))
+	layout := gfx.ImageDataLayout{BytesPerRow: 4 * side, RowsPerImage: side}
+	return device.WriteTexture(gfx.ImageCopyTexture{Texture: texture}, texels, layout, gfx.Extent3D{Width: side, Height: side, DepthOrArrayLayers: 1})
 }
