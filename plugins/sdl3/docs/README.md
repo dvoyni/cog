@@ -18,9 +18,29 @@ the gogpu plugin's tests in [`gogpu-tests.md`](gogpu-tests.md). It assumes the
 ## Listing the plugins
 
 A game lists `sdl3` for its windows, keys and mouse, and `wgpunative` for the
-GPU, where it would list `gogpu`, and spawns its kernel from the main thread:
+GPU, where it would list `gogpu`, and spawns its kernel from the main thread.
+`tracks` stands for the game's metronome tracks and `game` for its own
+plugin; cog's README spawns a complete program with both:
 
 ```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/sdl3"
+	"github.com/dvoyni/cog/plugins/wgpunative"
+)
+
+// SDL, like every window system, is called from the main thread, which
+// LockOSThread keeps for main.
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -29,7 +49,7 @@ func main() {
 		metronome.PluginName: &metronome.Config{Tracks: tracks},
 		sdl3.PluginName:      &sdl3.Config{MainWindow: platform.WindowEntry{Title: "My game", Size: platform.Size{Width: 1280, Height: 720}}},
 	}
-	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0), // on the main thread
+	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
 		input.NewPlugin(),
@@ -113,6 +133,12 @@ fails the spawn, naming the file and every folder looked in:
 ```
 kernel: plugin "sdl3" failed to init: sdl3: redist: SDL3.framework/SDL3 is in none of the folders looked in (/Users/me/mygame/build), and this build embeds no copy of it
 ```
+
+A Windows build made with `-H=windowsgui` has no console to print that error
+to, so a game missing a DLL just doesn't start. Check a shipped folder once
+with a console build, without `-H=windowsgui`, or have the game write a
+failed spawn's error somewhere the player sees it, such as a log file or a
+message box.
 
 The spawn fails too when the file found is an SDL other than 3, or older
 than 3.4.22, or when the process already loaded another SDL file: a process
@@ -216,6 +242,9 @@ $game = "$PWD\dist\MyGame-windows-$arch"
 New-Item -ItemType Directory -Force $game | Out-Null
 $env:CGO_ENABLED = "0"; $env:GOOS = "windows"; $env:GOARCH = $arch
 go build -tags nolibraries "-ldflags=-H=windowsgui" -o "$game\mygame.exe" .
+# The variables last for the rest of the window's session; clear them so a
+# later go run or go test builds for this machine again.
+Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH
 function Expand-Gzip($from, $to) {
     $in = [IO.File]::OpenRead($from)
     $gzip = [IO.Compression.GZipStream]::new($in, [IO.Compression.CompressionMode]::Decompress)
@@ -232,7 +261,9 @@ runs on Windows 10 and later, which Go needs, with nothing installed.
 
 **Signing.** Windows loads an unsigned DLL, but Smart App Control, on Windows
 11, blocks unknown unsigned code. A game that signs its executable signs both
-DLLs with the same certificate, with `signtool` from the Windows SDK:
+DLLs with the same certificate, with `signtool` from the Windows SDK. It is
+on the PATH only in Visual Studio's "Developer PowerShell"; elsewhere it is
+at `C:\Program Files (x86)\Windows Kits\10\bin\<version>\x64\signtool.exe`:
 
 ```powershell
 $game = "dist\MyGame-windows-amd64"
@@ -262,6 +293,9 @@ The executable needs no `$ORIGIN` nor `LD_LIBRARY_PATH`: the plugins open
 the libraries by absolute path, beside the executable, symlinks resolved, so
 a symlink to it from `/usr/local/bin` works too. It runs under X11 or
 Wayland, whichever the session has, SDL choosing, on glibc 2.31 and later.
+The player needs a Vulkan driver, Mesa's, NVIDIA's or AMD's, which every
+desktop distribution installs with its graphics stack; without one the spawn
+fails with wgpunative's `ErrNoAdapter`.
 Under Steam it runs inside the Steam Runtime as it is, and still loads its
 own SDL, not the runtime's.
 
