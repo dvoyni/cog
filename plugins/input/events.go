@@ -55,8 +55,9 @@ type TextEvent struct {
 }
 
 // LayoutChangedEvent is published when the keyboard layout changes, once
-// State holds the new key labels. It names no window: the keyboard is
-// global.
+// State holds the new key labels, and when it becomes known after they were
+// first read, as on Wayland once a window opens. It names no window: the
+// keyboard is global.
 type LayoutChangedEvent struct{}
 
 // PointerMoveEvent is published once per ProcessInput run for each Window the

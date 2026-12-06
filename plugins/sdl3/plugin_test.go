@@ -149,15 +149,20 @@ func publishAndWait[E any](h *harness, event E) {
 	}
 }
 
-// openWindow opens entry and pumps, failing the test unless it opened, and
-// answers it, with what the pump published taken.
+// openWindow opens entry and pumps, then pushes SDL's keymap change and
+// pumps, as SDL sends one once a window opens on Wayland, whose keyboard
+// delivers its keymap then. It fails the test unless the window opened, and
+// answers it, with what the pumps published taken, input's events with the
+// window's, so that a test starts from no input published.
 func (h *harness) openWindow(entry platform.WindowEntry) platform.Window {
 	h.t.Helper()
 	var window platform.Window
 	h.pump(func(manager *platform.WindowManager) { window = manager.Open(entry) })
+	h.pushed(sdl3.PushKeymapChanged)
 	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowOpenedEvent{Window: window}}) {
 		h.t.Fatalf("opening published %v, want the window opened", published)
 	}
+	h.takeInput()
 	return window
 }
 
