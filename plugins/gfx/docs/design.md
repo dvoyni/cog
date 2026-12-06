@@ -383,11 +383,22 @@ device's release and the recovery among them, for a backend to pin.
   present after it, and presenting after a window's destruction hangs
   Wayland forever and stalls DX12 for a second a frame. The present also
   takes `kernel.Read[*platform.WindowManager]` and skips any window no
-  longer open: its framebuffer is released unpresented, and the backend's
-  `ReleaseSurface`, after that present, drops it. The frame's other windows
+  longer open: it calls the backend's `DiscardFramebuffer` in place of
+  `Present`, which drops the framebuffer unpresented, before the
+  `ReleaseSurface` that follows that present. The frame's other windows
   present as before. The cost is that a present may wait for the pump's
   write lock at the start of a beat, and the pump for a present. `WindowClosedEvent` means what it
   meant, and platform and gfx share no new contract.
+- **A present never presents a hidden window**
+  ([hidden windows](https://github.com/dvoyni/cog/issues/1277)). A hide is
+  applied by the pump under the same write lock, so it can fall between a
+  frame's acquire and its present. The present skips a window hidden, as its
+  entry requests, as it skips one closed: `DiscardFramebuffer` drops its
+  framebuffer unpresented, so the surface holds none, and the first acquire
+  after the window is shown takes a new one. So no present follows a hide the
+  pump has applied, on every system whose backend can discard: gogpu's
+  `HostLoop` ends a frame only by presenting it, so the gogpu plugin still
+  presents a window of its own hidden since the acquire.
 
 ## Writes and transient memory
 

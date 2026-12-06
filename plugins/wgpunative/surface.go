@@ -263,6 +263,19 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 	return 0, fmt.Errorf("wgpunative: wgpu-native refused the present of %v", window)
 }
 
+// DiscardFramebuffer releases window's framebuffer acquired for d, unpresented,
+// and empties its slots: wgpu-native discards a surface texture released
+// unpresented, so the next acquire takes a new one. A window with none is left
+// alone.
+func (d *device) DiscardFramebuffer(window platform.Window) {
+	p := d.plugin
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if discarded, found := p.surfaces[window]; found && discarded.frame.device == d {
+		discarded.dropFramebuffer()
+	}
+}
+
 // releaseSurfaces drops the framebuffer each surface acquired for d and did
 // not present, and leaves each surface configured for d unconfigured, for
 // d's release.
