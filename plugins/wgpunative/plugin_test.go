@@ -24,6 +24,7 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/sdl3"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 	redist "github.com/dvoyni/cog/redist/wgpunative"
@@ -130,7 +131,12 @@ func newHarness(t *testing.T) *harness {
 // spawn spawns the kernel with gfx's and wgpunative's configs, on the main
 // thread, and answers Spawn's error.
 func (h *harness) spawn(gfxConfig *gfx.Config, config *wgpunative.Config, plugins ...kernel.Plugin) error {
-	configs := map[kernel.PluginName]any{gfx.PluginName: gfxConfig, wgpunative.PluginName: config}
+	return h.spawnConfigured(map[kernel.PluginName]any{gfx.PluginName: gfxConfig, wgpunative.PluginName: config}, plugins...)
+}
+
+// spawnConfigured spawns the kernel with configs, on the main thread, and
+// answers Spawn's error.
+func (h *harness) spawnConfigured(configs map[kernel.PluginName]any, plugins ...kernel.Plugin) error {
 	var err error
 	onMainThread(func() {
 		var id kernel.KernelID
@@ -161,6 +167,24 @@ func (h *harness) mustSpawnWithWindows(gfxConfig *gfx.Config, config *wgpunative
 		h.t.Skip("no display")
 	}
 	err := h.spawn(gfxConfig, config, input.NewPlugin(), sdl3.NewPlugin())
+	if errors.Is(err, wgpunative.ErrNoAdapter) {
+		h.t.Skip(err)
+	}
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// mustSpawnWithWaylandWindows spawns as mustSpawn does, with platformnative
+// opening the windows over Wayland, forced, and skips the test where
+// WAYLAND_DISPLAY is not set.
+func (h *harness) mustSpawnWithWaylandWindows() {
+	h.t.Helper()
+	if runtime.GOOS != "linux" || os.Getenv("WAYLAND_DISPLAY") == "" {
+		h.t.Skip("no Wayland: WAYLAND_DISPLAY is not set")
+	}
+	configs := map[kernel.PluginName]any{platformnative.PluginName: &platformnative.Config{LinuxWindowSystem: platformnative.LinuxWindowSystemWayland}}
+	err := h.spawnConfigured(configs, input.NewPlugin(), platformnative.NewPlugin())
 	if errors.Is(err, wgpunative.ErrNoAdapter) {
 		h.t.Skip(err)
 	}
@@ -759,6 +783,32 @@ func TestEachCaptureHoldsTheColourItsFrameClearedTo(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAPlatformnativeWindowOnWaylandIsDrawnInto captures a window
+// platformnative opens over Wayland, cleared red, as the capture test does
+// over sdl3's windows, which platformnative replaces once it opens windows
+// on every system.
+func TestAPlatformnativeWindowOnWaylandIsDrawnInto(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawnWithWaylandWindows()
+	window := h.openShownWindows(1)[0]
+	h.mustDrawUntilFramed([]platform.Window{window}, nil)
+	var native platform.NativeHandle
+	h.pump(func(manager *platform.WindowManager) { native = manager.Native(window) })
+	if native.System != platform.WindowSystemWayland {
+		t.Fatalf("the window's native handle is %+v, want a Wayland one", native)
+	}
+
+	want := color.NRGBA{R: 0xFF, A: 0xFF}
+	picture := h.capture(window, func(event gfx.DrawEvent, device gfx.Device) {
+		clearFramebuffer(t, event, device, window, gfx.Color{R: 1, A: 1})
+	})
+
+	if size := picture.Bounds().Size(); size != image.Pt(testWindow.Size.Width, testWindow.Size.Height) {
+		t.Errorf("the capture is %v, want the window's framebuffer at scale 1, %v", size, testWindow.Size)
+	}
+	checkPicture(t, picture, func(int, int) color.NRGBA { return want })
 }
 
 // checkPicture checks that each pixel of picture is what want answers for

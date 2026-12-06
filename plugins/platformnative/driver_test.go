@@ -12,9 +12,11 @@ import (
 )
 
 // TestPlatformSuite runs platformtest's suite against platformnative, unless
-// this system's windows are not built yet: every test of the suite but one
-// opens a window before it calls the driver, so a driver answering
-// Unsupported cannot skip it, and it would fail at the open instead.
+// the windows of the window system it runs over are not built yet: every
+// test of the suite but one opens a window before it calls the driver, so a
+// driver answering Unsupported cannot skip it, and it would fail at the open
+// instead. Where they are built in part, the driver answers which tests the
+// plugin cannot pass yet.
 func TestPlatformSuite(t *testing.T) {
 	if unbuiltWindows != "" {
 		t.Skip(unbuiltWindows)

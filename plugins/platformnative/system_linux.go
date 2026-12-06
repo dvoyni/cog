@@ -32,26 +32,39 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 }
 
 // probeSession answers what the plugin finds of the session at start, which
-// the start order picks by: WAYLAND_DISPLAY and DISPLAY as set. Until the
-// Wayland binding is built, it takes a compositor to answer wherever
-// WAYLAND_DISPLAY is set, offering no global, and libdecor to load nowhere,
-// so that the start order picks X11 wherever DISPLAY is set and Wayland
-// otherwise.
+// the start order picks by: WAYLAND_DISPLAY and DISPLAY as set, and where
+// WAYLAND_DISPLAY is, whether a compositor answers there and the globals it
+// offers. Until libdecor is bound, it takes libdecor to load nowhere.
 func probeSession() linuxSession {
 	session := linuxSession{waylandDisplay: os.Getenv("WAYLAND_DISPLAY"), display: os.Getenv("DISPLAY")}
-	session.compositorAnswered = session.waylandDisplay != ""
+	if session.waylandDisplay != "" {
+		session.compositorAnswered, session.globals = probeWayland()
+	}
 	return session
 }
 
-// startSystem starts p's window system, X11 or Wayland, on the main thread,
-// making its connection. Nothing is made yet, until their windows are built.
-func startSystem(*Plugin) error { return nil }
+// nativeState is what Linux's window system and input source share: on
+// Wayland the connection to the compositor. X11 shares nothing yet, until
+// its windows are built.
+type nativeState struct {
+	wayland waylandConnection
+}
 
-// stopSystem stops p's window system, X11 or Wayland, on the main thread,
-// closing its connection. Nothing is closed yet, until their windows are
-// built.
-func stopSystem(*Plugin) {}
+// startSystem starts p's window system on the main thread: on Wayland it
+// connects to the compositor and binds its globals. X11 makes nothing yet,
+// until its windows are built.
+func startSystem(p *Plugin) error {
+	if p.system == platform.WindowSystemWayland {
+		return p.native.wayland.connect()
+	}
+	return nil
+}
 
-// nativeState is what Linux's window system and input source share, nothing
-// until Linux's windows are built.
-type nativeState struct{}
+// stopSystem stops p's window system on the main thread: on Wayland it
+// destroys the windows left open and disconnects. X11 closes nothing yet,
+// until its windows are built.
+func stopSystem(p *Plugin) {
+	if p.system == platform.WindowSystemWayland {
+		p.native.wayland.disconnect()
+	}
+}

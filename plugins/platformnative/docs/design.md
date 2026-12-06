@@ -742,6 +742,11 @@ input publish, never the plugin's own state. The seams, highest first:
        whether text input is on and its area, and the expected window system.
    - **Unsupported events:** a "make" method may answer unsupported with a
      reason, and the test then skips saying why.
+   - **A plugin built in stages:** its driver, a `StagedDriver`, answers
+     for each of the suite's tests why the plugin cannot pass it yet, naming
+     the change that builds it, and the suite skips that test saying so, as
+     platformnative's does on macOS and Wayland until each system's tickets
+     are in.
    - **Allocation-free making:** the driver's "make" methods build events
      into buffers prepared beforehand.
    - **platformnative's driver** makes a real event where the system makes
