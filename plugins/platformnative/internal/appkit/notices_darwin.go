@@ -9,6 +9,14 @@ const (
 	// NoticeCloseRequested tells the user's close of a window: its close
 	// button, which keeps the window open.
 	NoticeCloseRequested NoticeKind = iota + 1
+	// NoticeFullscreenBegan tells that AppKit began taking a window into
+	// fullscreen or out of it, its animation running until
+	// NoticeFullscreenEnded, whether the game asked it or the user.
+	NoticeFullscreenBegan
+	// NoticeFullscreenEnded tells that the animation NoticeFullscreenBegan
+	// told ended, the window in fullscreen or out of it, or left as it was
+	// where AppKit failed.
+	NoticeFullscreenEnded
 )
 
 // Notice is what a Go method AppKit called received, kept for the pump: its
@@ -37,7 +45,22 @@ func ClearNotices() { notices = notices[:0] }
 // question at the user's close: it keeps the close as a notice, and answers
 // NO, so the window stays until the game closes it.
 func windowShouldClose(delegate, _, _ uintptr) uintptr {
-	words[0], words[1] = delegate, windowDelegateTag
-	notices = append(notices, Notice{Kind: NoticeCloseRequested, Tag: call(objectGetIvar, 2)})
+	tell(NoticeCloseRequested, delegate)
 	return 0
+}
+
+// windowFullscreenBegan is the window delegates' windowWillEnterFullScreen:
+// and windowWillExitFullScreen:, which AppKit calls as its animation begins:
+// it keeps the beginning as a notice.
+func windowFullscreenBegan(delegate, _, _ uintptr) { tell(NoticeFullscreenBegan, delegate) }
+
+// windowFullscreenEnded is the window delegates' windowDidEnterFullScreen:,
+// windowDidExitFullScreen: and their two failures, which AppKit calls as its
+// animation ends: it keeps the end as a notice.
+func windowFullscreenEnded(delegate, _, _ uintptr) { tell(NoticeFullscreenEnded, delegate) }
+
+// tell keeps a notice of kind of the window whose delegate is delegate.
+func tell(kind NoticeKind, delegate uintptr) {
+	words[0], words[1] = delegate, windowDelegateTag
+	notices = append(notices, Notice{Kind: kind, Tag: call(objectGetIvar, 2)})
 }
