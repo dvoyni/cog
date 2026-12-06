@@ -134,7 +134,7 @@ func composeLookUp(fileName, name string, leftOfRight bool) (string, bool) {
 	}
 	s := composeScanner{source: source}
 	for !s.atEnd() {
-		for composeIsSpace(s.peek()) {
+		for isSpace(s.peek()) {
 			s.pos++
 		}
 		if s.take('#') {
@@ -142,16 +142,16 @@ func composeLookUp(fileName, name string, leftOfRight bool) (string, bool) {
 			continue
 		}
 		start := s.pos
-		for !s.atEnd() && !composeIsSpace(s.peek()) && s.peek() != ':' {
+		for !s.atEnd() && !isSpace(s.peek()) && s.peek() != ':' {
 			s.pos++
 		}
 		left := source[start:s.pos]
 		s.take(':')
-		for composeIsSpace(s.peek()) {
+		for isSpace(s.peek()) {
 			s.pos++
 		}
 		start = s.pos
-		for !s.atEnd() && !composeIsSpace(s.peek()) {
+		for !s.atEnd() && !isSpace(s.peek()) {
 			s.pos++
 		}
 		right := source[start:s.pos]

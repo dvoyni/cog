@@ -1,7 +1,5 @@
 package xkb
 
-//go:generate go run ./testdata/compose/keysymnames
-
 // ComposeTable is a Compose table: the sequences of keysyms of the Compose
 // files, Compose(5), each with the text and the keysym it composes. It is read
 // as libxkbcommon reads one, into the same ternary search tree, so a sequence
@@ -12,7 +10,8 @@ type ComposeTable struct {
 	// nodes are the tree's, nodes[0] a leaf standing for no sequence and
 	// nodes[1], where there is one, its root.
 	nodes []composeNode
-	// text holds every composed text, which a leaf slices.
+	// text holds every composed text, which a leaf slices: its line's string,
+	// or its keysym's character where the line gave none.
 	text string
 }
 
@@ -20,14 +19,15 @@ type ComposeTable struct {
 // nodes of smaller and larger keysyms beside it, and either the node of the
 // keysym after it or, for a leaf, what its sequence composes.
 type composeNode struct {
-	keysym uint32
+	keysym Keysym
 	lokid  uint32
 	hikid  uint32
 	// eqkid is an inner node's next node, 0 for a leaf.
 	eqkid uint32
-	// result is a leaf's keysym, 0 when its line gave none.
-	result uint32
-	// textStart and textEnd slice a leaf's text out of ComposeTable.text.
+	// result is a leaf's keysym, NoSymbol when its line gave none.
+	result Keysym
+	// textStart and textEnd slice a leaf's text out of ComposeTable.text: its
+	// line's string, or its keysym's character where it gave none.
 	textStart uint32
 	textEnd   uint32
 	leaf      bool
@@ -75,8 +75,8 @@ func NewComposeState(table *ComposeTable) ComposeState {
 // Shift in the middle of a sequence does not end it, and Feed reports false;
 // any other keysym moves the sequence on, and Feed reports true. A keysym fed
 // after a sequence composed or was cancelled starts a new one.
-func (s *ComposeState) Feed(keysym uint32) bool {
-	if composeKeysymIsModifier(keysym) {
+func (s *ComposeState) Feed(keysym Keysym) bool {
+	if keysymIsModifier(keysym) {
 		return false
 	}
 	if s.table == nil {
@@ -129,10 +129,10 @@ func (s *ComposeState) Status() ComposeStatus {
 }
 
 // Text answers the text the sequence composed, with Status at
-// ComposeComposed, and "" otherwise. It slices the table's text, so it
-// allocates nothing. A line that gave a keysym and no string composes no text
-// here: libxkbcommon's xkb_compose_state_get_utf8 answers the keysym's
-// character in its place, which is the caller's to look up.
+// ComposeComposed, and "" otherwise, as libxkbcommon's
+// xkb_compose_state_get_utf8 does: for a line that gave a keysym and no
+// string, the keysym's character. It slices the table's text, so it
+// allocates nothing.
 func (s *ComposeState) Text() string {
 	// An inner node's text is empty, as are its keysym and hasText.
 	if s.table == nil {
@@ -142,18 +142,18 @@ func (s *ComposeState) Text() string {
 	return s.table.text[node.textStart:node.textEnd]
 }
 
-// HasText reports whether the sequence that composed gave a string, even an
-// empty one, so that a caller can tell a line with no string, whose keysym
-// stands for its text, from one with an empty string.
+// HasText reports whether the line of the sequence that composed gave a
+// string, even an empty one, rather than a keysym alone, whose character Text
+// answers.
 func (s *ComposeState) HasText() bool {
 	return s.table != nil && s.table.nodes[s.current].hasText
 }
 
 // Keysym answers the keysym the sequence composed, with Status at
-// ComposeComposed, and 0, NoSymbol, otherwise or where its line gave none.
-func (s *ComposeState) Keysym() uint32 {
+// ComposeComposed, and NoSymbol otherwise or where its line gave none.
+func (s *ComposeState) Keysym() Keysym {
 	if s.table == nil {
-		return 0
+		return NoSymbol
 	}
 	return s.table.nodes[s.current].result
 }

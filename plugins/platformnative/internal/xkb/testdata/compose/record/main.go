@@ -24,8 +24,8 @@
 // space as \x20, so that no field holds a space.
 //
 // It also checks that libxkbcommon answers every name of xkbcommon-keysyms.h
-// as the header defines it, the names keysymnames generates the reader's
-// table from, and stops if one differs.
+// as the header defines it, the names testdata/keysym/generate generates
+// the readers' table from, and stops if one differs.
 package main
 
 import (

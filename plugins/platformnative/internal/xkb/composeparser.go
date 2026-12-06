@@ -62,10 +62,10 @@ const (
 
 // composeProduction is a line's sequence and what it composes.
 type composeProduction struct {
-	sequence [composeMaxSequence]uint32
+	sequence [composeMaxSequence]Keysym
 	length   int
-	// keysym is the keysym the line composes, 0 where it gives none.
-	keysym     uint32
+	// keysym is the keysym the line composes, NoSymbol where it gives none.
+	keysym     Keysym
 	text       [composeMaxText]byte
 	textLength int
 	hasText    bool
@@ -226,8 +226,8 @@ leftHandSide:
 			if token != composeLeftKeysym {
 				return composeFailed, token
 			}
-			sym := composeKeysymFromName(string(s.token))
-			if sym == 0 {
+			sym := keysymFromName(string(s.token))
+			if sym == NoSymbol {
 				return composeFailed, token
 			}
 			if production.length == composeMaxSequence {
@@ -250,8 +250,8 @@ leftHandSide:
 			production.textLength = copy(production.text[:], s.token)
 			production.hasText = true
 		case composeIdentifier:
-			sym := composeKeysymFromName(string(s.token))
-			if sym == 0 {
+			sym := keysymFromName(string(s.token))
+			if sym == NoSymbol {
 				return composeFailed, token
 			}
 			production.keysym = sym
@@ -335,12 +335,15 @@ func (r *composeReader) add(production *composeProduction) {
 				}
 			}
 			*node = composeNode{keysym: node.keysym, lokid: node.lokid, hikid: node.hikid, leaf: true}
+			node.textStart = uint32(len(r.text))
 			if production.hasText {
-				node.textStart = uint32(len(r.text))
 				r.text = append(r.text, text...)
-				node.textEnd = uint32(len(r.text))
 				node.hasText = true
+			} else if c := KeysymRune(production.keysym); c != 0 {
+				// libxkbcommon's text for a line with a keysym and no string.
+				r.text = utf8.AppendRune(r.text, c)
 			}
+			node.textEnd = uint32(len(r.text))
 			node.result = production.keysym
 			return
 		}
@@ -402,21 +405,10 @@ func (s *composeScanner) skipToEndOfLine() {
 	}
 }
 
-// composeIsSpace is C's isspace in the C locale, src/utils.h's is_space.
-func composeIsSpace(c byte) bool { return c == ' ' || (c >= '\t' && c <= '\r') }
-
-func composeIsAlpha(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
-
-func composeIsDigit(c byte) bool { return c >= '0' && c <= '9' }
-
-func composeIsHexDigit(c byte) bool {
-	return composeIsDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
 // lex reads the next token, src/compose/parser.c's lex.
 func (s *composeScanner) lex() composeToken {
 	for {
-		for composeIsSpace(s.peek()) {
+		for isSpace(s.peek()) {
 			if s.next() == '\n' {
 				return composeEndOfLine
 			}
@@ -450,8 +442,8 @@ func (s *composeScanner) lex() composeToken {
 	case s.take('"'):
 		return s.lexString()
 	}
-	if c := s.peek(); composeIsAlpha(c) || c == '_' {
-		for c := s.peek(); composeIsAlpha(c) || composeIsDigit(c) || c == '_'; c = s.peek() {
+	if c := s.peek(); isAlpha(c) || c == '_' {
+		for c := s.peek(); isAlpha(c) || isDigit(c) || c == '_'; c = s.peek() {
 			s.token = append(s.token, s.next())
 		}
 		if len(s.token) > composeMaxToken {
@@ -503,10 +495,10 @@ func (s *composeScanner) lexString() composeToken {
 func (s *composeScanner) hexEscape() (byte, bool) {
 	var value byte
 	digits := 0
-	for ; digits < 2 && composeIsHexDigit(s.peek()); digits++ {
+	for ; digits < 2 && isHexDigit(s.peek()); digits++ {
 		c := s.next()
 		switch {
-		case composeIsDigit(c):
+		case isDigit(c):
 			value = value*16 + c - '0'
 		case c >= 'a':
 			value = value*16 + c - 'a' + 10
@@ -517,27 +509,18 @@ func (s *composeScanner) hexEscape() (byte, bool) {
 	return value, digits > 0
 }
 
-// octalEscape reads up to three octal digits, src/scanner-utils.h's
-// scanner_oct: a fourth digit, or a third that takes the value past a byte, is
-// read and makes the escape invalid.
+// octalEscape reads an octal escape, scanOctal's.
 func (s *composeScanner) octalEscape() (byte, bool) {
-	var value byte
-	digits := 0
-	for ; digits < 4 && s.peek() >= '0' && s.peek() <= '7'; digits++ {
-		if value >= 040 {
-			s.next()
-			return value, false
-		}
-		value = value*8 + s.next() - '0'
-	}
-	return value, digits > 0
+	value, n, ok := scanOctal(s.source[s.pos:])
+	s.pos += n
+	return value, ok
 }
 
 // lexIncludeString reads the path after include, its expansions applied: %%
 // for %, %H for $HOME, %L for the locale's Compose file and %S for the folder
 // of the locales' Compose files, src/compose/parser.c's lex_include_string.
 func (s *composeScanner) lexIncludeString(locale string) composeToken {
-	for composeIsSpace(s.peek()) {
+	for isSpace(s.peek()) {
 		if s.next() == '\n' {
 			return composeEndOfLine
 		}
