@@ -10,10 +10,15 @@ GPU side is [wgpunative](../../wgpunative/docs/design.md). Together they replace
 
 Status: being built: the binding loads SDL3, and windows open and close
 with their native handles, the user's close reported
-([binding and windows](https://github.com/dvoyni/cog/issues/1237)); each
-window's cursor takes its shape, visibility and mode, the mode in force is
-read, and the cursor moves
-([the cursor](https://github.com/dvoyni/cog/issues/1239)). The
+([binding and windows](https://github.com/dvoyni/cog/issues/1237)); their
+title, size, fullscreen and visibility change, and their resizes, scale,
+focus and monitor are reported
+([windows change and report](https://github.com/dvoyni/cog/issues/1238));
+each window's cursor takes its shape, visibility and mode, the mode in force
+is read, and the cursor moves
+([the cursor](https://github.com/dvoyni/cog/issues/1239));
+the keys, their labels and the layout's changes, and the mouse are reported
+([keys and mouse](https://github.com/dvoyni/cog/issues/1240)). The
 design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -151,9 +156,11 @@ ships beside the game, and inside every build for development.
 - **`RegisterFunc`** serves the four calls with float arguments or results:
   `SDL_GetWindowDisplayScale`, `SDL_GetWindowPixelDensity`,
   `SDL_GetDisplayContentScale` and `SDL_WarpMouseInWindow`, and the two
-  answering a C string, `SDL_GetError` and `SDL_GetCurrentVideoDriver`, which
-  purego copies, so Go never turns a `uintptr` back into a pointer. They run
-  rarely.
+  answering a C string, `SDL_GetError`, `SDL_GetCurrentVideoDriver` and
+  `SDL_GetWindowTitle`, which purego copies, and `SDL_GetDesktopDisplayMode`,
+  answering SDL's own `SDL_DisplayMode`, which the binding copies at once, so
+  Go never turns a `uintptr` back into a pointer. They run rarely: at an
+  open, a resize, a change of scale or display, or a warp.
 - **`Load(path) error`** opens the library and resolves every symbol once. A
   missing symbol, or a version below the binding's, is an error naming it.
   There is no panic, and nothing happens in `init`. The plugin's `Init` finds
@@ -192,7 +199,8 @@ The embedded copies live in a nested module; see
   job, with SDL's signal handlers off, which would take Go's, and its quit at
   the last window's close off. A `ProcessEvents` run a beat scheduled before
   that job may open a window first, so `Open` starts SDL's video too, unless
-  it is started.
+  it is started, and so does the input source's `Label`, since SDL reads the
+  system's layout as its video starts.
 - `Stop` schedules `SDL_Quit` the same way. That job first closes every
   window platform left open, each Metal view before its window.
 - Every other SDL call is in platform's `ProcessEvents` and input's
@@ -212,7 +220,26 @@ The embedded copies live in a nested module; see
   `SDL_GetWindowPixelDensity`, divided by `SDL_GetWindowDisplayScale`. That is
   an identity on macOS and Wayland, and a division by the scale on Windows and
   X11. Sizes asked for go the other way. It applies to sizes, positions and
-  relative motion.
+  relative motion. The mouse's are converted at the window's factor as last
+  read: at its open, and again at each resize, pixel size change, move to
+  another display and display scale change.
+- **Changing a window** goes in the gogpu plugin's order: it is shown first,
+  titled, taken out of fullscreen before it is resized and into it after, and
+  hidden last. A size asked while it is fullscreen waits until it leaves
+  fullscreen. SDL applies a size or fullscreen later on some systems, macOS's
+  animated fullscreen among them, and the resize is reported once it does.
+- **Resizes** are read at `SDL_EVENT_WINDOW_RESIZED`,
+  `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` and
+  `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`, and reported only when the size,
+  the framebuffer's or the scale differs from what was last reported, so one
+  resize is one `ResizeEvent`. The scale is `SDL_GetWindowDisplayScale`.
+- **The monitor** is the display holding the window's centre, on Wayland the
+  output it entered last. Its size is its desktop mode's times its pixel
+  density, and its scale its content scale times that density. It is read as
+  the window opens and again at `SDL_EVENT_WINDOW_DISPLAY_CHANGED`, at the
+  window's display scale change, and at a display's change of mode or content
+  scale, and kept for `MonitorMetrics`.
+- **Focus** is `SDL_EVENT_WINDOW_FOCUS_GAINED` and `SDL_EVENT_WINDOW_FOCUS_LOST`.
 - **The cursor is per window.** SDL's cursor shape and visibility are
   process-wide, so the plugin keeps each window's request and sets the shape
   and visibility of the window the pointer enters
@@ -251,7 +278,8 @@ The embedded copies live in a nested module; see
   `Close` has destroyed the window. That order is safe on every system, provided
   nothing presents in between, so gfx never presents a window platform has
   closed ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)).
-- **Each window is raised as it opens** (`SDL_RaiseWindow`). A bare binary
+- **Each window is raised as it opens** (`SDL_RaiseWindow`), unless it opens
+  hidden. A bare binary
   started from a macOS terminal may still open behind other windows, under
   macOS's cooperative activation, and draws once uncovered
   ([pacing](https://github.com/dvoyni/cog/issues/1199)).
@@ -275,7 +303,9 @@ The embedded copies live in a nested module; see
 [text fields](https://github.com/dvoyni/cog/issues/1191))
 
 - **Keys and modifiers** come from SDL's scancodes, mapped to input's `Key`
-  by position. A repeat is input's, from the keys it holds.
+  by position. A repeat is input's, from the keys it holds. Each gain and
+  loss of a window's focus is reported to input too, in order with the keys,
+  so a loss releases the keys held.
 - **Labels** are `SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false)`, or
   0 for a control character or a keycode with `SDLK_SCANCODE_MASK`. A layout
   change is reported as input's layout change. macOS reports it only at the
@@ -284,7 +314,9 @@ The embedded copies live in a nested module; see
   - The position on entering is read with `SDL_GetMouseState` at
     `SDL_EVENT_WINDOW_MOUSE_ENTER`.
   - Scrolls are in lines, a touchpad's as fractions of a line, since SDL does
-    not say which device scrolled.
+    not say which device scrolled. They are as the system reports them,
+    natural scrolling applied: SDL's flipped direction is not undone, and its
+    Y, positive away from the user, is negated into input's, positive down.
   - SDL's mouse events carry no modifiers, so the plugin keeps those of the
     last key event it passed on.
 - **Touch and pen.** SDL's mouse events made up from touch or a pen are

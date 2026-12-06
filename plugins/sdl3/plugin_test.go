@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3"
 	redist "github.com/dvoyni/cog/redist/sdl3"
@@ -50,22 +51,35 @@ func onMainThread(run func()) {
 }
 
 // pumpEvent runs the harness's edit under the WindowManager's write lock,
-// then ProcessEvents.
+// then ProcessEvents and ProcessInput.
 type pumpEvent struct{}
 
-// harness spawns a kernel of platform, sdl3 and itself from the main thread,
-// edits its WindowManager and pumps, records the window events platform
-// publishes, and quits it, failing the test on every error logged.
+// readStateEvent runs the harness's readState under input's State's read
+// lock.
+type readStateEvent struct{}
+
+// harness spawns a kernel of platform, input, sdl3 and itself from the main
+// thread, edits its WindowManager and pumps, reads input's State, records the
+// window events platform publishes, and apart from them input's, and quits
+// it, failing the test on every error logged.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	plugin     *sdl3.Plugin
 	edit       func(manager *platform.WindowManager)
-	mutex      sync.Mutex
-	logged     []error
-	published  []any
-	quitted    bool
+	readState  func(state *input.State)
+	// inputSkipped has pump run no ProcessInput.
+	inputSkipped bool
+	mutex        sync.Mutex
+	logged       []error
+	// published is every window opened, closed and asked to close, and
+	// changed every focus, resize and monitor's metrics, in the order platform
+	// published them; inputPublished is input's events, which takeInput takes.
+	published      []any
+	changed        []any
+	inputPublished []any
+	quitted        bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -96,7 +110,7 @@ func (h *harness) spawn(config *sdl3.Config) error {
 	onMainThread(func() {
 		var id kernel.KernelID
 		h.plugin = sdl3.NewPlugin()
-		id, err = h.supervisor.Spawn(map[kernel.PluginName]any{sdl3.PluginName: config}, 2, platform.NewPlugin(), h.plugin, h)
+		id, err = h.supervisor.Spawn(map[kernel.PluginName]any{sdl3.PluginName: config}, 2, platform.NewPlugin(), input.NewPlugin(), h.plugin, h)
 		h.kernel = h.supervisor.GetKernel(id)
 	})
 	return err
@@ -111,19 +125,27 @@ func (h *harness) mustSpawn(config *sdl3.Config) {
 }
 
 // pump runs edit, unless nil, over the WindowManager under its write lock,
-// then ProcessEvents, ticking the main thread until they have run.
+// then ProcessEvents and ProcessInput, unless inputSkipped, ticking the main
+// thread until they have run.
 func (h *harness) pump(edit func(manager *platform.WindowManager)) {
 	h.t.Helper()
 	h.edit = edit
+	publishAndWait(h, pumpEvent{})
+}
+
+// publishAndWait publishes event, ticking the main thread until its jobs have
+// run.
+func publishAndWait[E any](h *harness, event E) {
+	h.t.Helper()
 	finished := false
 	onMainThread(func() {
-		_, out := h.kernel.Publish(pumpEvent{})
+		_, out := h.kernel.Publish(event)
 		signal := kernel.NewSignal()
 		h.kernel.Notify(signal, out)
 		finished = h.tickUntil(signal.C())
 	})
 	if !finished {
-		h.t.Fatal("the pump did not finish in 5s")
+		h.t.Fatalf("the jobs of %T did not finish in 5s", event)
 	}
 }
 
@@ -139,19 +161,32 @@ func (h *harness) openWindow(entry platform.WindowEntry) platform.Window {
 	return window
 }
 
-// pumpUntil pumps until done, run over the WindowManager as each pump's
-// edit, answers true, which it then answers, and answers false when it has
-// not in 2s. Each check sees what the pumps before it did: the system moves
-// the focus, and so the cursor mode in force, a pump or more after it is
-// asked.
+// takePublished answers the windows opened, closed and asked to close since
+// its last call.
+func (h *harness) takePublished() []any { return h.take(&h.published) }
+
+// takeChanged answers the focus, resize and monitor events published since
+// its last call.
+func (h *harness) takeChanged() []any { return h.take(&h.changed) }
+
+// take answers what recorded holds, emptying it.
+func (h *harness) take(recorded *[]any) []any {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	taken := *recorded
+	*recorded = nil
+	return taken
+}
+
+// pumpUntil pumps until done, which reads the WindowManager before each
+// pump, answers true, and answers false when that takes over 5s.
 func (h *harness) pumpUntil(done func(manager *platform.WindowManager) bool) bool {
 	h.t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	reached := false
-	for !reached && time.Now().Before(deadline) {
-		h.pump(func(manager *platform.WindowManager) { reached = done(manager) })
+	finished := false
+	for deadline := time.Now().Add(5 * time.Second); !finished && time.Now().Before(deadline); {
+		h.pump(func(manager *platform.WindowManager) { finished = done(manager) })
 	}
-	return reached
+	return finished
 }
 
 // takeLogged answers the errors logged since its last call, which then fail
@@ -162,15 +197,6 @@ func (h *harness) takeLogged() []error {
 	logged := h.logged
 	h.logged = nil
 	return logged
-}
-
-// takePublished answers the events recorded since its last call.
-func (h *harness) takePublished() []any {
-	h.mutex.Lock()
-	defer h.mutex.Unlock()
-	published := h.published
-	h.published = nil
-	return published
 }
 
 // quit quits the supervisor, ticking the main thread until it is done, and
@@ -200,11 +226,11 @@ func (h *harness) tickUntil(done <-chan struct{}) bool {
 	return false
 }
 
-// subscribeRecord records every E published.
-func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
+// subscribeRecord records every E published in recorded, under h's mutex.
+func subscribeRecord[E any](c *kernel.Configurator, h *harness, recorded *[]any) {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event E) (E, kernel.JobHandle) {
 		h.mutex.Lock()
-		h.published = append(h.published, event)
+		*recorded = append(*recorded, event)
 		h.mutex.Unlock()
 		return event, in
 	})
@@ -213,11 +239,12 @@ func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
 func (*harness) Name() kernel.PluginName { return "harness" }
 
 func (*harness) Dependencies() []kernel.PluginName {
-	return []kernel.PluginName{platform.PluginName}
+	return []kernel.PluginName{platform.PluginName, input.PluginName}
 }
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	platformTasks, _ := c.Resource[platform.Tasks]()
+	inputTasks, _ := c.Resource[input.Tasks]()
 	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
 		if h.edit != nil {
 			h.edit(manager.Get())
@@ -226,11 +253,31 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
-		return event, ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle()).Handle()
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle())
+		if h.inputSkipped {
+			return event, pump.Handle()
+		}
+		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
 	})
-	subscribeRecord[platform.WindowOpenedEvent](c, h)
-	subscribeRecord[platform.WindowClosedEvent](c, h)
-	subscribeRecord[platform.CloseRequestedEvent](c, h)
+	readState := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*input.State]) kernel.NoResult {
+		h.readState(state.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
+	})
+	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published)
+	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published)
+	subscribeRecord[platform.CloseRequestedEvent](c, h, &h.published)
+	subscribeRecord[platform.FocusEvent](c, h, &h.changed)
+	subscribeRecord[platform.ResizeEvent](c, h, &h.changed)
+	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed)
+	subscribeRecord[input.KeyEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.LayoutChangedEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.PointerEnterEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.PointerMoveEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.PointerLeaveEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.ScrollEvent](c, h, &h.inputPublished)
 	return nil
 }
 
@@ -440,7 +487,7 @@ func TestEveryCursorShapeShowsACursorOfItsOwn(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow(testWindow)
-	onMainThread(func() { sdl3.EnterPointer(h.plugin, window) })
+	onMainThread(func() { sdl3.PushMouseCrossing(h.plugin, window, true) })
 	h.pump(nil)
 
 	shapes := map[uintptr]platform.CursorShape{}
@@ -475,7 +522,7 @@ func TestEachWindowsCursorIsShownAsThePointerEntersIt(t *testing.T) {
 		manager.SetCursorHidden(first, true)
 	})
 	enter := func(window platform.Window) {
-		onMainThread(func() { sdl3.EnterPointer(h.plugin, window) })
+		onMainThread(func() { sdl3.PushMouseCrossing(h.plugin, window, true) })
 		h.pump(nil)
 	}
 
@@ -500,7 +547,7 @@ func TestEachWindowsCursorIsShownAsThePointerEntersIt(t *testing.T) {
 	if cursor, _, visible := shownCursor(); cursor != crosshair || !visible {
 		t.Error("the first window's cursor, asked with the pointer in the second, changed the cursor shown")
 	}
-	onMainThread(func() { sdl3.LeavePointer(h.plugin, second) })
+	onMainThread(func() { sdl3.PushMouseCrossing(h.plugin, second, false) })
 	h.pump(nil)
 	h.pump(func(manager *platform.WindowManager) { manager.SetCursorHidden(second, true) })
 	if _, _, visible := shownCursor(); !visible {
@@ -537,7 +584,7 @@ func TestACursorModeReadsNormalInAWindowWithoutTheFocus(t *testing.T) {
 // has it, and its mode again once the focus is back. It skips where the
 // system gives the focus to none of them, as macOS may to a bare test
 // binary, where it refuses the mode, as a Wayland compositor without pointer
-// constraints does, and where it gives the focus back to none.
+// constraints does, and where it gives the window shown again no focus.
 func TestACursorModeInForceFollowsTheFocus(t *testing.T) {
 	for _, mode := range []platform.CursorMode{platform.CursorModeConfined, platform.CursorModeLocked} {
 		t.Run(fmt.Sprintf("mode %d", mode), func(t *testing.T) {
@@ -556,11 +603,16 @@ func TestACursorModeInForceFollowsTheFocus(t *testing.T) {
 			if !inForce(platform.CursorModeNormal) {
 				t.Skip("the second window shown never took the focus")
 			}
-			// Closing the window that has the focus gives it back where the
-			// system lets it: macOS gives it to none.
-			h.pump(func(manager *platform.WindowManager) { manager.Close(other) })
+			// Showing a window gives it the focus where the system lets it:
+			// Windows refuses while another process's window holds the
+			// foreground.
+			h.pump(func(manager *platform.WindowManager) {
+				manager.Close(other)
+				manager.SetHidden(held, true)
+			})
+			h.pump(func(manager *platform.WindowManager) { manager.SetHidden(held, false) })
 			if !inForce(mode) {
-				t.Skip("the focus never came back to the window once the one that took it closed")
+				t.Skip("the window shown again never took the focus back")
 			}
 		})
 	}
