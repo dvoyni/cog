@@ -170,22 +170,26 @@ func (s inputSource) report(event *sdl.Event) {
 // modifiers answers the input.Modifiers of SDL's mod.
 func modifiers(mod sdl.Keymod) input.Modifiers {
 	var modifiers input.Modifiers
-	for _, pair := range [...]struct {
-		mod      sdl.Keymod
-		modifier input.Modifiers
-	}{
-		{sdl.KmodShift, input.ModifierShift},
-		{sdl.KmodCtrl, input.ModifierControl},
-		{sdl.KmodAlt, input.ModifierAlt},
-		{sdl.KmodGUI, input.ModifierSuper},
-		{sdl.KmodCaps, input.ModifierCapsLock},
-		{sdl.KmodNum, input.ModifierNumLock},
-	} {
+	for _, pair := range modifierMods {
 		if mod&pair.mod != 0 {
 			modifiers |= pair.modifier
 		}
 	}
 	return modifiers
+}
+
+// modifierMods pairs each of SDL's modifiers, both sides of a pair, with
+// the input.Modifiers it is.
+var modifierMods = [...]struct {
+	mod      sdl.Keymod
+	modifier input.Modifiers
+}{
+	{sdl.KmodShift, input.ModifierShift},
+	{sdl.KmodCtrl, input.ModifierControl},
+	{sdl.KmodAlt, input.ModifierAlt},
+	{sdl.KmodGUI, input.ModifierSuper},
+	{sdl.KmodCaps, input.ModifierCapsLock},
+	{sdl.KmodNum, input.ModifierNumLock},
 }
 
 // scancodeKeys is the Key of each SDL scancode cog names, by position,

@@ -466,7 +466,13 @@ The embedded copies live in a nested module; see
 - **The plugin, through platform's and input's public API,** in a kernel with
   gfx, platform, input, `sdl3` and `wgpunative`, on a real display. Tests assert
   only through `WindowManager`, input's `State` and their events, and skip where
-  there is no display. The bar for "done" is the gogpu plugin's behaviour tests,
+  there is no display. The window tests are platform's shared suite,
+  [`platformtest`](../../platform/platformtest), which every window plugin
+  runs ([the suite](https://github.com/dvoyni/cog/issues/1267)): sdl3's test
+  runs it through a `Driver` that pushes what only the system sends onto
+  SDL's own queue and reads what the system shows as SDL tells it. The input
+  tests, and the tests of sdl3 itself, its library folder, video driver and
+  Metal view, are its own. The bar for "done" is the gogpu plugin's behaviour tests,
   ported: [the gogpu plugin's tests, ported](gogpu-tests.md) lists each by
   name with its counterpart, or the documented limit in its place and why,
   and which tests need which environment. A good test drives the plugin as a

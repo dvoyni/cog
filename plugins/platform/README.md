@@ -8,7 +8,10 @@ the same for every implementation. Its [`filesystems`](filesystems) package
 holds the writable filesystems an application binds and the memory mount, and
 its [`headless`](headless) package the windows a test binds, without an
 operating system, which take the focus as they open and as the test says,
-and an on-screen keyboard whose covered area the test sets.
+and an on-screen keyboard whose covered area the test sets. Its
+[`platformtest`](platformtest) package is the suite every window plugin
+passes, run from the plugin's own test through a `Driver` it implements; it
+alone imports input, whose keyboard and mouse seam the plugin binds too.
 
 ## Shape
 

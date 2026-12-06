@@ -9,5 +9,5 @@
 
 ## Tests
 
-- The plugin is tested through platform's public API, in a kernel spawned from the main thread, on a real display: a test asserts through `WindowManager` and platform's events, never the plugin's own state, and skips where there is no display. What only the system sends, as the user's close, is pushed onto SDL's own queue by `export_test.go`, never handed to the plugin past SDL.
+- The plugin is tested through platform's public API, in a kernel spawned from the main thread, on a real display: a test asserts through `WindowManager` and platform's events, never the plugin's own state, and skips where there is no display. Its window tests are `platform/platformtest`'s, the shared suite, which its `Driver` in `driver_test.go` runs; a window test a window plugin could pass goes into the suite, not here. What only the system sends, as the user's close, is pushed onto SDL's own queue by `export_test.go`, never handed to the plugin past SDL.
 - The struct layouts and integer constants are compared with `internal/sdl/testdata/headers.txt`, which `TestTheTableIsWhatTheHeadersCompileTo` checks against the headers for every target through clang, skipping without one; `-update` rewrites it when the binding mirrors a struct or constant more or less. The property names and hints are compared with the headers' own definitions.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/sdl3"
 )
 
@@ -31,7 +32,7 @@ func (h *harness) editTextFields(edit func(fields input.WriteEditedTextFields)) 
 // textInputActive answers whether SDL's text input is on in window.
 func (h *harness) textInputActive(window platform.Window) bool {
 	var active bool
-	onMainThread(func() { active = sdl3.TextInputActive(h.plugin, window) })
+	platformtest.RunOnMainThread(func() { active = sdl3.TextInputActive(h.plugin, window) })
 	return active
 }
 
@@ -40,13 +41,13 @@ func (h *harness) textInputActive(window platform.Window) bool {
 func (h *harness) textInputArea(window platform.Window) (platform.Rect, int) {
 	var area platform.Rect
 	var cursor int
-	onMainThread(func() { area, cursor = sdl3.TextInputArea(h.plugin, window) })
+	platformtest.RunOnMainThread(func() { area, cursor = sdl3.TextInputArea(h.plugin, window) })
 	return area, cursor
 }
 
 func TestTextInputIsOnOnlyInAWindowWhileATextFieldIsEditedThere(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	edited, other := h.openWindow(testWindow), h.openWindow(testWindow)
 	if h.textInputActive(edited) || h.textInputActive(other) {
 		t.Fatal("SDL's text input is on in a window opened, before any text field is edited")
@@ -65,7 +66,7 @@ func TestTextInputIsOnOnlyInAWindowWhileATextFieldIsEditedThere(t *testing.T) {
 
 func TestAWindowClosedWhileATextFieldIsEditedClosesAsAnyOther(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	h.editTextFields(func(fields input.WriteEditedTextFields) { fields.SetEdited(window, true) })
 
@@ -78,7 +79,7 @@ func TestAWindowClosedWhileATextFieldIsEditedClosesAsAnyOther(t *testing.T) {
 
 func TestTextPolledIsPublishedCharacterByCharacter(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	h.editTextFields(func(fields input.WriteEditedTextFields) { fields.SetEdited(window, true) })
 	h.takeInput()
@@ -104,7 +105,7 @@ func TestTextPolledIsPublishedCharacterByCharacter(t *testing.T) {
 
 func TestTheInputMethodsAreaIsTheEditedFieldsUntilEditingStops(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	field := platform.Rect{X: 40, Y: 60, Width: 120, Height: 24}
 	const cursor = 30

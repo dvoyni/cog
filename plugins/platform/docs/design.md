@@ -12,7 +12,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, the cursor, the filesystem adapters, the memory mount,
-the headless windows adapter, the on-screen keyboard's socket and opening URLs are built. The decisions come from the
+the headless windows adapter, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -559,6 +559,50 @@ the test's call, sets what `CoveredArea` answers while it is shown in that
 window; hidden, it covers nothing. platform calls it from any job and a test
 from any goroutine, so it holds a mutex too.
 
+## The shared window suite
+
+From [the suite](https://github.com/dvoyni/cog/issues/1267), built in
+[platformtest: the window suite and its Driver](https://github.com/dvoyni/cog/issues/1280).
+`github.com/dvoyni/cog/plugins/platform/platformtest` is the suite every
+window plugin passes, the one that binds `WindowsSocket` and `URLSocket` and
+input's keyboard and mouse socket over an operating system: sdl3 until it is
+removed, platformnative after. A plugin's own test package calls
+**`platformtest.Run(t, driver)`** with a **`Driver`** it implements, and its
+`TestMain` calls **`platformtest.RunMain(m)`**, which keeps the process's
+main thread for the suite: each test spawns a kernel of platform, input, the
+plugin and the suite's own plugin there, and calls the plugin and the driver
+there alone, as macOS requires. **`RunOnMainThread`** runs the plugin's own
+tests' work there too. Each test drives the plugin as a game does and asserts
+only through the `WindowManager`, input's `State` and their events, never the
+plugin's state, so every window plugin passes the same assertions.
+
+The `Driver` speaks cog's types, `Window`, `input.Key` and points in window
+space, and maps them to its system's. It has three parts:
+
+- **Start:** `Plugin(mainWindow)` answers a new instance of the plugin and its
+  config, opening `mainWindow` at start unless it is nil. The suite calls the
+  other methods for the plugin it last answered, one test at a time.
+- **Making what the system sends,** for the plugin's next pump to report: the
+  user's close (`RequestClose`), the focus (`Focus`), minimize and restore
+  (`Minimize`), a key's press, release and repeat with its modifiers (`Key`)
+  and the pointer's crossing (`Cross`). A driver makes a real event of the
+  system where the system makes one unattended, and otherwise an event shaped
+  as the system's fed to the plugin's own decoding. A make method allocates
+  nothing, building its event into storage prepared beforehand.
+- **Reading what the system shows:** a window's title (`Title`), whether it is
+  shown (`Shown`), the cursor shown, its shape and visibility
+  (`ShownCursor`), and the window system the plugin started on
+  (`WindowSystem`).
+
+Any method may answer an error of **`Unsupported(reason)`**, and the suite
+then skips the test, saying why; any other error fails it. A test also skips
+where there is no display, and where the system refuses what it needs, as the
+focus a test process in the background is refused, or the fullscreen no
+window manager applies. The input tests, the rest of the making part (motion,
+buttons, the wheel, committed text and a layout change), the text input's
+reads and the allocation gates join the suite in
+[platformtest: input tests and allocation gates](https://github.com/dvoyni/cog/issues/1281).
+
 ## The gogpu fork
 
 Three fork changes, each its own build ticket proposed upstream as a PR:
@@ -588,7 +632,9 @@ Three seams, each through the interfaces an implementation installs:
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
   through the `WindowManager` and the published events: window open and close,
   focus, resizes, the cursor and its positions. gogpu's implementation reuses
-  the same seam.
+  the same seam. A window plugin over an operating system passes
+  `platformtest`, the shared suite, through its `Driver`
+  ([the shared window suite](#the-shared-window-suite)).
 - **Filesystems.** The overlay over in-memory read mounts and an in-memory
   writable filesystem, checked with `fstest.TestFS` and with tests of merged
   listings, priority and writes; values read once through the overlay,

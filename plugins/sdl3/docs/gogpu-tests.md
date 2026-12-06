@@ -7,9 +7,12 @@ behaviour tests, ported to a kernel with them
 [ported](https://github.com/dvoyni/cog/issues/1250)). Each test of
 `plugins/gogpu/*_test.go` is listed below by name, with the test of `sdl3` or
 `wgpunative` that covers its behaviour, or the documented limit in its place
-and why. A test of `sdl3` runs in its own harness of platform, input and
-sdl3; a test of `wgpunative` that opens windows runs in its harness with sdl3,
-input listed before it.
+and why. A window test is `platformtest`'s, the shared suite every window
+plugin runs ([the suite](https://github.com/dvoyni/cog/issues/1267)), which
+sdl3 runs through its `Driver` as `TestPlatformSuite`, each test a subtest
+named as listed; it runs in the suite's harness of platform, input and sdl3.
+A test of `sdl3` runs in its own harness of the same; a test of `wgpunative`
+that opens windows runs in its harness with sdl3, input listed before it.
 
 ## Where each test runs
 
@@ -17,13 +20,13 @@ Most tests run wherever there is a display and an adapter, and skip, saying
 why, where there is none. These need more:
 
 - **The focus** (sdl3's `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta`,
-  `TestACursorModeInForceFollowsTheFocus`,
-  `TestEachWindowShownAsItOpensIsRaisedAndTakesTheFocus`): they skip where
+  platformtest's `ACursorModeInForceFollowsTheFocus` and
+  `EachWindowShownAsItOpensIsRaisedAndTakesTheFocus`): they skip where
   the system gives these windows no focus, as Windows to a test process in
   the background and Wayland's compositors to every one of them.
-- **Leaving fullscreen:** sdl3's test skips on Wayland, where a window leaves
-  fullscreen only at its next drawn frame, and wgpunative's, whose window
-  draws every beat, runs there alone. sdl3's test also skips on an X server
+- **Leaving fullscreen:** platformtest's test skips on Wayland, where a window
+  leaves fullscreen only at its next drawn frame, and wgpunative's, whose
+  window draws every beat, runs there alone. platformtest's also skips on an X server
   with no window manager, such as a bare Xvfb, since nothing there applies
   fullscreen; under WSLg's X11 it runs.
 - **A software adapter** (wgpunative's
@@ -41,7 +44,8 @@ why, where there is none. These need more:
   Metal reports no loss.
 - **A real minimize** (wgpunative's
   `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored`): Windows
-  alone; sdl3's test of the same subject pushes the minimize on every system.
+  alone; platformtest's test of the same subject pushes the minimize on every
+  system.
 - **A layout switch** (sdl3's `TestLabelsFollowTheLayoutBeforeAndAfterASwitch`):
   Windows, and Linux on an Xvfb of the test's own; macOS's switches cannot be
   driven unattended.
@@ -54,20 +58,20 @@ why, where there is none. These need more:
 | `TestTheAdaptersBackendAndDeviceTypeAreGputypesNumberedAsGfxs` | wgpunative's `TestEachAdaptersBackendAndTypeIsGfxsOfTheSameName`: wgpu-native numbers its backends and adapter types otherwise than gfx, so the table converting them is checked, not a numbering. |
 | `TestConfigBackendPicksTheBackend` | wgpunative's test of the same name, Vulkan and DX12 on Windows. |
 | `TestGLIsNeverChosen` | wgpunative's `TestGLAndSoftwareAreNeverChosen` |
-| `TestTheKernelQuitsCleanly` | wgpunative's `TestTheKernelQuitsCleanlyAndSpawnsAgain`, and sdl3's `TestAKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain` |
-| `TestTheURLSocketIsBoundOnDesktop` | sdl3's test of the same name: sdl3 binds platform's URL socket over `libs/desktop`, as gogpu does. |
+| `TestTheKernelQuitsCleanly` | wgpunative's `TestTheKernelQuitsCleanlyAndSpawnsAgain`, and platformtest's `AKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain` |
+| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: sdl3 binds platform's URL socket over `libs/desktop`, as gogpu does. |
 | `TestShadersArePreprocessedByLibsShader` | wgpunative's test of the same name. |
 | `TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestForceFallbackAdapterStartsOnTheSoftwareAdapter`. Limit: Metal has no software adapter (wgpunative's design, *Documented limits*), so it skips on macOS. |
 | `TestAMachineWithNoHardwareAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestAMachineWithNoHardwareAdapterStartsOnTheSoftwareAdapter`, with the same limit on macOS. |
 | `TestConfigHardwareAdapterOnlyFailsSpawnOnAMachineWithNoHardwareAdapter` | wgpunative's test of the same name, and `TestConfigHardwareAdapterOnlyFailsSpawnWhereTheOnlyAdapterIsACPUOne` |
 | `TestALimitBeyondTheAdaptersFailsSpawnNamingIt` | wgpunative's test of the same name. |
-| `TestWindowsOpenAndCloseThroughTheWindowManager` | sdl3's test of the same name. |
-| `TestAnOpenedWindowNamesItsWindowSystemAlone` | sdl3's `TestAnOpenedWindowsNativeHandleIsItsWindowSystems`: sdl3 names the display and the window too, and the window system of the driver SDL picked. |
-| `TestAShownWindowsMonitorBecomesKnown` | sdl3's `TestAWindowsMonitorIsKnownAsItOpens` |
-| `TestWhatAWindowHadYetToReportGoesWithItsClose` | sdl3's test of the same name. |
-| `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | sdl3's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart: on the desktop SDL closes no window by itself, and the user's close is a request (`TestTheUsersCloseIsReportedAndKeepsTheWindow`). |
+| `TestWindowsOpenAndCloseThroughTheWindowManager` | platformtest's `WindowsOpenAndCloseThroughTheWindowManager` |
+| `TestAnOpenedWindowNamesItsWindowSystemAlone` | platformtest's `AnOpenedWindowsNativeHandleIsItsWindowSystems`: sdl3 names the display and the window too, and the window system of the driver SDL picked; sdl3's `TestAnOpenedWindowsNativeWindowIsACAMetalLayerOnMacOS` checks the Metal view's layer it names on macOS. |
+| `TestAShownWindowsMonitorBecomesKnown` | platformtest's `AWindowsMonitorIsKnownAsItOpens` |
+| `TestWhatAWindowHadYetToReportGoesWithItsClose` | platformtest's `WhatAWindowHadYetToReportGoesWithItsClose` |
+| `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | sdl3's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart: on the desktop SDL closes no window by itself, and the user's close is a request (platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow`). |
 | `TestInputIsNotKeptUntilProcessInputFirstRuns` | sdl3's test of the same name. |
-| `TestTheUsersCloseIsReportedAndKeepsTheWindow` | sdl3's test of the same name. |
+| `TestTheUsersCloseIsReportedAndKeepsTheWindow` | platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow` |
 | `TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges` | Limit: no desktop suspends an application; SDL sends its background and foreground events on phones alone, which are the Android and iOS maps' (sdl3's design, *Out of scope*). |
 | `TestThePointerIsFollowedAcrossTwoWindows` | sdl3's test of the same name. |
 | `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta` | sdl3's test of the same name, which needs the focus. |
@@ -83,15 +87,15 @@ why, where there is none. These need more:
 | `TestALayoutChangeIsPublishedInOrderWithTheKeys` | sdl3's test of the same name, and `TestLabelsFollowTheLayoutBeforeAndAfterASwitch` for a real switch. Limit: macOS's switches cannot be driven unattended, and it reports one at the next key press (sdl3's design, *Documented limits*). |
 | `TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys` | sdl3's test of the same name, and `TestTextPolledIsPublishedCharacterByCharacter` |
 | `TestAWheelScrollsInLinesAndATouchpadInPointsWhereThePointerWasAndWithTheModifiersHeld` | sdl3's `TestAWheelScrollsInLinesDownForTowardTheUserWhereThePointerIsWithTheLastKeysModifiers`. Limit: scrolls are in lines, a touchpad's in fractions of one (sdl3's design, *Documented limits*). |
-| `TestConfigMainWindowOpensAtStart` | sdl3's test of the same name. |
+| `TestConfigMainWindowOpensAtStart` | platformtest's `ConfigMainWindowOpensAtStart` |
 | `TestAShownWindowGetsAFramebufferAgainAfterEachPresent` | wgpunative's test of the same name. |
 | `TestAHiddenWindowIsSkipped` | wgpunative's test of the same name. |
-| `TestShowingAWindowReachesTheOneItNames` | wgpunative's test of the same name, and sdl3's `TestAWindowIsShownAndHiddenAsAsked` |
-| `TestResizingOneOfTwoWindowsChangesItsSizesAloneAndItsSurfaceAtItsNextFrame` | wgpunative's test of the same name, and sdl3's `TestAResizeIsReportedInWindowSpaceForTheWindowResizedAlone` |
-| `TestFocusMovesBetweenTwoWindows` | sdl3's test of the same name, and `TestEachWindowShownAsItOpensIsRaisedAndTakesTheFocus` for the system's own focus. |
-| `TestALockedCursorReadsNormalWhileItsWindowLacksTheFocusAndLockedAfter` | sdl3's `TestACursorModeInForceFollowsTheFocus`, which needs the focus, and `TestACursorModeReadsNormalInAWindowWithoutTheFocus` |
-| `TestTheCursorsShapeAndHidingReachAWindowWithoutAnError` | sdl3's `TestEveryCursorShapeShowsACursorOfItsOwn` and `TestEachWindowsCursorIsShownAsThePointerEntersIt` |
-| `TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged` | sdl3's test of the same name: sdl3 drops the motion SDL queues for a warp (sdl3's design, *Windows*), so the move is read as platform's applied position, not the pointer's. |
+| `TestShowingAWindowReachesTheOneItNames` | wgpunative's test of the same name, and platformtest's `AWindowIsShownAndHiddenAsAsked` |
+| `TestResizingOneOfTwoWindowsChangesItsSizesAloneAndItsSurfaceAtItsNextFrame` | wgpunative's test of the same name, and platformtest's `AResizeIsReportedInWindowSpaceForTheWindowResizedAlone` |
+| `TestFocusMovesBetweenTwoWindows` | platformtest's `FocusMovesBetweenTwoWindows`, and `EachWindowShownAsItOpensIsRaisedAndTakesTheFocus` for the system's own focus. |
+| `TestALockedCursorReadsNormalWhileItsWindowLacksTheFocusAndLockedAfter` | platformtest's `ACursorModeInForceFollowsTheFocus`, which needs the focus, and `ACursorModeReadsNormalInAWindowWithoutTheFocus` |
+| `TestTheCursorsShapeAndHidingReachAWindowWithoutAnError` | platformtest's `EveryCursorShapeIsShownAsAsked` and `EachWindowsCursorIsShownAsThePointerEntersIt` |
+| `TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged` | platformtest's `TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged`: sdl3 drops the motion SDL queues for a warp (sdl3's design, *Windows*), so the move is read as platform's applied position, not the pointer's. |
 | `TestEachFrameClearsAShownWindowToThePassColor` | wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo`, which reads the cleared pixels back through gfx's capture. |
 | `TestAFramesSubmitIsSeenFinishedByALaterPoll` | wgpunative's test of the same name, skipping on a CPU adapter, and `TestASubmittedCommandBuffersIndexIsAnsweredByPollOnceFinished` |
 | `TestTheSoftwareAdapterClearsAWindow` | wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo`, its software half, with Metal's limit above. |
@@ -132,10 +136,10 @@ why, where there is none. These need more:
 
 | gogpu's test | Counterpart, or the limit in its place |
 |---|---|
-| `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored` (`minimize_windows_test.go`) | wgpunative's test of the same name, on Windows, and sdl3's `TestAMinimizedWindowIsZeroSizedUntilRestored` on every system. Limit: Wayland tells a window no minimize (sdl3's design, *Documented limits*). |
-| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | sdl3's `TestTheOnScreenKeyboardOpensNoneOnADesktop`: sdl3 binds no on-screen keyboard, and platform answers one of none bound alike. Which plugin opens it on a phone is the Android map's question (sdl3's design, *Input*). |
+| `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored` (`minimize_windows_test.go`) | wgpunative's test of the same name, on Windows, and platformtest's `AMinimizedWindowIsZeroSizedUntilRestored` on every system. Limit: Wayland tells a window no minimize (sdl3's design, *Documented limits*). |
+| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: sdl3 binds no on-screen keyboard, and platform answers one of none bound alike. Which plugin opens it on a phone is the Android map's question (sdl3's design, *Input*). |
 | `TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose` (`onscreenkeyboard_test.go`) | None needed: sdl3 binds no on-screen keyboard to share its windows with other threads, and platform's, with none bound, touches no window. |
-| `TestADesktopWindowsSafeAreaIsTheWholeWindow` (`insets_test.go`) | sdl3's test of the same name. |
+| `TestADesktopWindowsSafeAreaIsTheWholeWindow` (`insets_test.go`) | platformtest's `ADesktopWindowsSafeAreaIsTheWholeWindow` |
 | `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | Limit: a phone's cutout and system bars; no desktop covers a window with either, and Android is its own map (sdl3's design, *Out of scope*). |
 | `TestTheKeyboardsInsetsAreItsCoveredAreaAndLeaveTheSafeArea` (`insets_test.go`) | Limit: a phone's on-screen keyboard, which no desktop shows; Android's map. |
 | `TestThePluginBuildsForAndroid` (`androidbuild_test.go`) | Limit: sdl3 and wgpunative are desktop plugins, built for Windows, Linux and macOS on amd64 and arm64 alone, which their rules check with `go vet` for each target; Android is its own map. |
