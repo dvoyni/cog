@@ -606,6 +606,13 @@ where there is no display, and where the system refuses what it needs, as the
 focus a test process in the background is refused, or the fullscreen no
 window manager applies.
 
+A plugin built in stages, a system's behaviours one after another, has
+tests that would fail before they call a method that could answer
+`Unsupported`, as a resize or the monitor known at open. Its driver is then a
+**`StagedDriver`**: its **`Unbuilt(test)`** answers a reason for each test
+whose behaviours the plugin has yet to build on the system, saying what
+builds them, and `Run` skips that test with it before it starts. platformnative's macOS driver names its tests so until each is built.
+
 **The allocation gates** are `testing.AllocsPerRun` tests of the suite, run
 by `Run` with the rest, that fail where a pump allocates at all once warm:
 `TheIdlePumpAllocatesNothing`, platform's `ProcessEvents` and input's

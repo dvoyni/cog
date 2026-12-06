@@ -8,9 +8,11 @@ against each system's own API, beside [wgpunative](../wgpunative), in place of
 its socket, and AppKit and libwayland-client through `ebitengine/purego`, with
 no cgo, and ships nothing: every library it loads is the system's.
 
-Status: a skeleton. A kernel spawns with it on every system, its URL opener
-works, and on Linux it picks X11 or Wayland at start, but no system's windows
-or input are built yet. The design is in [`docs/design.md`](docs/design.md),
+Status: a skeleton, with macOS's first windows. A kernel spawns with it on
+every system, its URL opener works, and on Linux it picks X11 or Wayland at
+start. On macOS windows open and close, each with its `CAMetalLayer`, and the
+user's close is reported; the rest of macOS's windows, its input and the
+other systems are not built yet. The design is in [`docs/design.md`](docs/design.md),
 and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 

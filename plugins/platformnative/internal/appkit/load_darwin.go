@@ -1,0 +1,214 @@
+//go:build amd64 || arm64
+
+package appkit
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/ebitengine/purego"
+)
+
+// The selectors the binding sends, looked up by Load.
+var (
+	selAlloc, selNew, selRetain, selRelease                                       uintptr
+	selStringWithUTF8String, selStringByAppendingString                           uintptr
+	selProcessInfo, selProcessName                                                uintptr
+	selSharedApplication, selSetActivationPolicy, selFinishLaunching              uintptr
+	selMainMenu, selSetMainMenu, selAddItem, selSetSubmenu                        uintptr
+	selInitWithTitleActionKeyEquivalent                                           uintptr
+	selHide, selTerminate                                                         uintptr
+	selDistantPast, selNextEvent, selSendEvent                                    uintptr
+	selInstanceMethodSignatureForSelector, selInvocationWithMethodSignature       uintptr
+	selSetSelector, selSetArgumentAtIndex, selInvokeWithTarget, selGetReturnValue uintptr
+	selInitWithContentRect, selSetReleasedWhenClosed, selSetTabbingMode           uintptr
+	selSetCollectionBehavior, selSetAcceptsMouseMovedEvents, selSetTitle          uintptr
+	selSetDelegate, selContentView, selSetContentView, selCenter                  uintptr
+	selMakeKeyAndOrderFront, selClose, selPerformClose                            uintptr
+	selSetLayer, selSetWantsLayer, selFrame, selBackingScaleFactor                uintptr
+	selSetContentsScale, selWindowShouldClose                                     uintptr
+)
+
+// selectors pairs each selector variable with its name.
+var selectors = []struct {
+	selector *uintptr
+	name     string
+}{
+	{&selAlloc, "alloc"}, {&selNew, "new"}, {&selRetain, "retain"}, {&selRelease, "release"},
+	{&selStringWithUTF8String, "stringWithUTF8String:"}, {&selStringByAppendingString, "stringByAppendingString:"},
+	{&selProcessInfo, "processInfo"}, {&selProcessName, "processName"},
+	{&selSharedApplication, "sharedApplication"}, {&selSetActivationPolicy, "setActivationPolicy:"},
+	{&selFinishLaunching, "finishLaunching"},
+	{&selMainMenu, "mainMenu"}, {&selSetMainMenu, "setMainMenu:"}, {&selAddItem, "addItem:"},
+	{&selSetSubmenu, "setSubmenu:"}, {&selInitWithTitleActionKeyEquivalent, "initWithTitle:action:keyEquivalent:"},
+	{&selHide, "hide:"}, {&selTerminate, "terminate:"},
+	{&selDistantPast, "distantPast"}, {&selNextEvent, "nextEventMatchingMask:untilDate:inMode:dequeue:"},
+	{&selSendEvent, "sendEvent:"},
+	{&selInstanceMethodSignatureForSelector, "instanceMethodSignatureForSelector:"},
+	{&selInvocationWithMethodSignature, "invocationWithMethodSignature:"},
+	{&selSetSelector, "setSelector:"}, {&selSetArgumentAtIndex, "setArgument:atIndex:"},
+	{&selInvokeWithTarget, "invokeWithTarget:"}, {&selGetReturnValue, "getReturnValue:"},
+	{&selInitWithContentRect, "initWithContentRect:styleMask:backing:defer:"},
+	{&selSetReleasedWhenClosed, "setReleasedWhenClosed:"}, {&selSetTabbingMode, "setTabbingMode:"},
+	{&selSetCollectionBehavior, "setCollectionBehavior:"}, {&selSetAcceptsMouseMovedEvents, "setAcceptsMouseMovedEvents:"},
+	{&selSetTitle, "setTitle:"}, {&selSetDelegate, "setDelegate:"}, {&selContentView, "contentView"},
+	{&selSetContentView, "setContentView:"}, {&selCenter, "center"},
+	{&selMakeKeyAndOrderFront, "makeKeyAndOrderFront:"}, {&selClose, "close"}, {&selPerformClose, "performClose:"},
+	{&selSetLayer, "setLayer:"}, {&selSetWantsLayer, "setWantsLayer:"}, {&selFrame, "frame"},
+	{&selBackingScaleFactor, "backingScaleFactor"},
+	{&selSetContentsScale, "setContentsScale:"},
+	{&selWindowShouldClose, "windowShouldClose:"},
+}
+
+// The classes the binding uses, looked up by Load.
+var (
+	classNSObject, classNSString, classNSProcessInfo, classNSApplication uintptr
+	classNSDate, classNSMenu, classNSMenuItem, classNSInvocation         uintptr
+	classNSWindow, classNSView, classCAMetalLayer                        uintptr
+)
+
+// classes pairs each class variable with its name.
+var classes = []struct {
+	class *uintptr
+	name  string
+}{
+	{&classNSObject, "NSObject"}, {&classNSString, "NSString"}, {&classNSProcessInfo, "NSProcessInfo"},
+	{&classNSApplication, "NSApplication"}, {&classNSDate, "NSDate"}, {&classNSMenu, "NSMenu"},
+	{&classNSMenuItem, "NSMenuItem"}, {&classNSInvocation, "NSInvocation"}, {&classNSWindow, "NSWindow"},
+	{&classNSView, "NSView"}, {&classCAMetalLayer, "CAMetalLayer"},
+}
+
+// The invocations of the messages with a float argument or result, made by
+// Load.
+var (
+	invokeInitWithContentRect invocation
+	invokeFrame               invocation
+	invokeBackingScaleFactor  invocation
+	invokeSetContentsScale    invocation
+)
+
+// defaultRunLoopMode is a retained NSString equal to Foundation's
+// NSDefaultRunLoopMode, made by Load: a run loop compares its modes by their
+// text, so this one string names the mode with no data symbol read through a
+// pointer.
+var defaultRunLoopMode uintptr
+
+// defaultRunLoopModeName is the text of NSDefaultRunLoopMode, Core
+// Foundation's kCFRunLoopDefaultMode.
+const defaultRunLoopModeName = "kCFRunLoopDefaultMode"
+
+// windowDelegateClass is the class of the window delegates, registered by
+// Load once per process, and windowDelegateTag its ivar holding the tag of
+// the window a delegate is of.
+var windowDelegateClass, windowDelegateTag uintptr
+
+// windowDelegateClassName names the window delegates' class, which the
+// runtime holds once per process.
+const windowDelegateClassName = "CogPlatformNativeWindowDelegate"
+
+// loaded makes Load run once per process, and loadErr is what it answered.
+var (
+	loaded  sync.Once
+	loadErr error
+)
+
+// Load loads the system's libraries, finds the runtime's functions, the
+// selectors and classes, makes the invocations, and registers the Go
+// methods, once per process, answering why it could not. It may run on any
+// thread, before any other call of the binding's.
+func Load() error {
+	loaded.Do(func() { loadErr = load() })
+	return loadErr
+}
+
+// load is Load's work.
+func load() error {
+	libObjC, err := library(libObjCPath)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{foundationPath, appKitPath, quartzCorePath} {
+		if _, err := library(path); err != nil {
+			return err
+		}
+	}
+	runtimeFunctions := []struct {
+		function *uintptr
+		name     string
+	}{
+		{&msgSend, "objc_msgSend"}, {&autoreleasePoolPush, "objc_autoreleasePoolPush"},
+		{&autoreleasePoolPop, "objc_autoreleasePoolPop"}, {&objectGetIvar, "object_getIvar"},
+		{&objectSetIvar, "object_setIvar"}, {&selRegisterName, "sel_registerName"},
+		{&getClass, "objc_getClass"}, {&allocateClassPair, "objc_allocateClassPair"},
+		{&addIvar, "class_addIvar"}, {&addMethod, "class_addMethod"},
+		{&registerClassPair, "objc_registerClassPair"}, {&getInstanceVariable, "class_getInstanceVariable"},
+	}
+	for _, function := range runtimeFunctions {
+		if *function.function, err = symbol(libObjC, function.name); err != nil {
+			return err
+		}
+	}
+	startText()
+	for _, selector := range selectors {
+		words[0] = cString(selector.name)
+		*selector.selector = call(selRegisterName, 1)
+	}
+	for _, class := range classes {
+		words[0] = cString(class.name)
+		if *class.class = call(getClass, 1); *class.class == 0 {
+			return fmt.Errorf("appkit: no class %s", class.name)
+		}
+	}
+	pool := PushPool()
+	defer PopPool(pool)
+	startText()
+	defaultRunLoopMode = send(nsString(defaultRunLoopModeName), selRetain)
+	for _, made := range []struct {
+		invocation *invocation
+		class      uintptr
+		selector   uintptr
+	}{
+		{&invokeInitWithContentRect, classNSWindow, selInitWithContentRect},
+		{&invokeFrame, classNSView, selFrame},
+		{&invokeBackingScaleFactor, classNSWindow, selBackingScaleFactor},
+		{&invokeSetContentsScale, classCAMetalLayer, selSetContentsScale},
+	} {
+		if *made.invocation = newInvocation(made.class, made.selector); *made.invocation == 0 {
+			return errors.New("appkit: a method a window needs is missing")
+		}
+	}
+	setWindowArguments()
+	return registerWindowDelegate()
+}
+
+// The runtime's functions Load alone calls.
+var (
+	selRegisterName, getClass, allocateClassPair, addIvar uintptr
+	addMethod, registerClassPair, getInstanceVariable     uintptr
+)
+
+// registerWindowDelegate registers the window delegates' class, of NSObject
+// with a tag ivar, and its Go methods.
+func registerWindowDelegate() error {
+	startText()
+	words[0], words[1], words[2] = classNSObject, cString(windowDelegateClassName), 0
+	class := call(allocateClassPair, 3)
+	if class == 0 {
+		return fmt.Errorf("appkit: registering %s", windowDelegateClassName)
+	}
+	const wordAlignment = 3 // log2 of a word's size
+	words[0], words[1], words[2], words[3], words[4] = class, cString("tag"), 8, wordAlignment, cString("Q")
+	if !boolResult(call(addIvar, 5)) {
+		return fmt.Errorf("appkit: adding %s's tag", windowDelegateClassName)
+	}
+	words[0], words[1], words[2], words[3] = class, selWindowShouldClose, purego.NewCallback(windowShouldClose), cString("c@:@")
+	if !boolResult(call(addMethod, 4)) {
+		return fmt.Errorf("appkit: adding %s's windowShouldClose:", windowDelegateClassName)
+	}
+	words[0] = class
+	call(registerClassPair, 1)
+	words[0], words[1] = class, cString("tag")
+	windowDelegateClass, windowDelegateTag = class, call(getInstanceVariable, 2)
+	return nil
+}
