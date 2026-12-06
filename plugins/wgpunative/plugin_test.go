@@ -1083,7 +1083,8 @@ func TestAnOcclusionQuerySetIsCreatedAndReleased(t *testing.T) {
 }
 
 // TestWhatTheDeviceStillHoldsGoesWithIt leaves a buffer mapping, a texture,
-// its view, a sampler and a query set to the device's release.
+// its view, a sampler, a query set, shader modules, a bind group, its layout
+// and pipelines over the layouts reflected to the device's release.
 func TestWhatTheDeviceStillHoldsGoesWithIt(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
@@ -1099,6 +1100,31 @@ func TestWhatTheDeviceStillHoldsGoesWithIt(t *testing.T) {
 		}
 		if _, err := device.CreateQuerySet(gfx.QuerySetDescriptor{Type: gfx.QueryTypeOcclusion, Count: 1}); err != nil {
 			t.Errorf("CreateQuerySet answered %v", err)
+		}
+		entries, _ := createSampledResources(t, device)
+		layout, err := device.CreateBindGroupLayout(sampledLayout)
+		if err != nil {
+			t.Errorf("CreateBindGroupLayout answered %v", err)
+		}
+		if _, err := device.CreateBindGroup(gfx.BindGroupDescriptor{Layout: layout, Entries: entries}); err != nil {
+			t.Errorf("CreateBindGroup answered %v", err)
+		}
+		triangle, err := device.CreateShaderModule(gfx.ShaderModuleDescriptor{WGSL: triangleWGSL})
+		if err != nil {
+			t.Errorf("CreateShaderModule answered %v", err)
+		}
+		if _, err := device.CreateRenderPipeline(gfx.RenderPipelineDescriptor{
+			Vertex:   gfx.VertexState{Module: triangle},
+			Fragment: gfx.FragmentState{Module: triangle, Targets: []gfx.ColorTargetState{{Format: gfx.TextureFormatRGBA8Unorm, WriteMask: gfx.ColorWriteFlagAll}}},
+		}); err != nil {
+			t.Errorf("CreateRenderPipeline answered %v", err)
+		}
+		squares, err := device.CreateShaderModule(gfx.ShaderModuleDescriptor{WGSL: squaresWGSL})
+		if err != nil {
+			t.Errorf("CreateShaderModule answered %v", err)
+		}
+		if _, err := device.CreateComputePipeline(gfx.ComputePipelineDescriptor{Module: squares}); err != nil {
+			t.Errorf("CreateComputePipeline answered %v", err)
 		}
 	})
 	if !h.quit() {

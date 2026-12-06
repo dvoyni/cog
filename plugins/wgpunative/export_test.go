@@ -15,6 +15,16 @@ import (
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
+// The gogpu plugin's test shaders reflection_test.go holds, and the layout
+// WebGPU's "auto" builds of BindingsWGSL's group 1.
+const (
+	BindingsWGSL = bindingsWGSL
+	PickingWGSL  = pickingWGSL
+	SharedWGSL   = sharedWGSL
+)
+
+var BindingsLayout = bindingsLayout
+
 // HideHardwareAdapters has every request for a hardware adapter find none
 // until t ends, as on a machine with no GPU, and answers how many requests
 // for the software adapter have been made since, which still reach

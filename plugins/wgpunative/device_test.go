@@ -193,17 +193,23 @@ func TestEveryResourceCallOfALostDeviceAnswersErrDeviceLost(t *testing.T) {
 	_, statusErr := d.MapStatus(buffer)
 	_, rangeErr := d.MappedRange(buffer, 0, 16)
 	for call, err := range map[string]error{
-		"CreateBuffer":      d.CreateBuffer(buffer, gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagCopyDst}),
-		"WriteBuffer":       d.WriteBuffer(buffer, 0, make([]byte, 16)),
-		"MapBuffer":         d.MapBuffer(buffer, gfx.MapModeRead, 0, 16),
-		"MapStatus":         statusErr,
-		"MappedRange":       rangeErr,
-		"UnmapBuffer":       d.UnmapBuffer(buffer),
-		"CreateTexture":     d.CreateTexture(texture, descriptor),
-		"CreateTextureView": d.CreateTextureView(gfx.TextureView{}, texture, gfx.TextureViewDescriptor{}),
-		"WriteTexture":      d.WriteTexture(gfx.ImageCopyTexture{Texture: texture}, make([]byte, 64), gfx.ImageDataLayout{BytesPerRow: 16}, gfx.Extent3D{Width: 4, Height: 1, DepthOrArrayLayers: 1}),
-		"CreateSampler":     d.CreateSampler(gfx.Sampler{}, gfx.SamplerDescriptor{}),
-		"CreateQuerySet":    d.CreateQuerySet(gfx.QuerySet{}, gfx.QuerySetDescriptor{Count: 1}),
+		"CreateBuffer":          d.CreateBuffer(buffer, gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagCopyDst}),
+		"WriteBuffer":           d.WriteBuffer(buffer, 0, make([]byte, 16)),
+		"MapBuffer":             d.MapBuffer(buffer, gfx.MapModeRead, 0, 16),
+		"MapStatus":             statusErr,
+		"MappedRange":           rangeErr,
+		"UnmapBuffer":           d.UnmapBuffer(buffer),
+		"CreateTexture":         d.CreateTexture(texture, descriptor),
+		"CreateTextureView":     d.CreateTextureView(gfx.TextureView{}, texture, gfx.TextureViewDescriptor{}),
+		"WriteTexture":          d.WriteTexture(gfx.ImageCopyTexture{Texture: texture}, make([]byte, 64), gfx.ImageDataLayout{BytesPerRow: 16}, gfx.Extent3D{Width: 4, Height: 1, DepthOrArrayLayers: 1}),
+		"CreateSampler":         d.CreateSampler(gfx.Sampler{}, gfx.SamplerDescriptor{}),
+		"CreateQuerySet":        d.CreateQuerySet(gfx.QuerySet{}, gfx.QuerySetDescriptor{Count: 1}),
+		"CreateShaderModule":    d.CreateShaderModule(gfx.ShaderModule{}, gfx.ShaderModuleDescriptor{WGSL: "@compute @workgroup_size(1) fn main() {}"}),
+		"CreateBindGroupLayout": d.CreateBindGroupLayout(gfx.BindGroupLayout{}, gfx.BindGroupLayoutDescriptor{}),
+		"CreateBindGroup":       d.CreateBindGroup(gfx.BindGroup{}, gfx.BindGroupDescriptor{}),
+		"CreatePipelineLayout":  d.CreatePipelineLayout(gfx.PipelineLayout{}, gfx.PipelineLayoutDescriptor{}),
+		"CreateRenderPipeline":  d.CreateRenderPipeline(gfx.RenderPipeline{}, gfx.RenderPipelineDescriptor{}),
+		"CreateComputePipeline": d.CreateComputePipeline(gfx.ComputePipeline{}, gfx.ComputePipelineDescriptor{}),
 	} {
 		if !errors.Is(err, gfx.ErrDeviceLost) {
 			t.Errorf("%s answered %v on a lost device, want %v", call, err, gfx.ErrDeviceLost)
