@@ -145,8 +145,8 @@ func testWhatAWindowHadYetToReportGoesWithItsClose(t *testing.T, driver Driver) 
 	window := h.openWindow(testWindow)
 	h.takeChanged()
 
-	h.call(func() error { return driver.Key(window, input.KeyW, 0, true, false) })
-	h.call(func() error { return driver.Focus(window, true) })
+	h.key(window, input.KeyW, 0, true, false)
+	h.focus(window, true)
 	h.call(func() error { return driver.RequestClose(window) })
 	h.pump(func(manager *platform.WindowManager) { manager.Close(window) })
 
@@ -194,7 +194,7 @@ func testEveryCursorShapeIsShownAsAsked(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
 	window := h.openWindow(testWindow)
-	h.call(func() error { return driver.Cross(window, true) })
+	h.cross(window, true)
 	h.pump(nil)
 
 	for shape := platform.CursorShapeDefault; shape <= platform.CursorShapeWait; shape++ {
@@ -224,7 +224,7 @@ func testEachWindowsCursorIsShownAsThePointerEntersIt(t *testing.T, driver Drive
 	})
 	cross := func(window platform.Window, entered bool) {
 		t.Helper()
-		h.call(func() error { return driver.Cross(window, entered) })
+		h.cross(window, entered)
 		h.pump(nil)
 	}
 	checkShown := func(after string, shape platform.CursorShape, visible bool) {
@@ -531,10 +531,10 @@ func testFocusMovesBetweenTwoWindows(t *testing.T, driver Driver) {
 		}
 	}
 
-	h.call(func() error { return driver.Focus(first, true) })
+	h.focus(first, true)
 	checkFocusedAlone(first, second, []any{platform.FocusEvent{Window: first, Focused: true}})
-	h.call(func() error { return driver.Focus(first, false) })
-	h.call(func() error { return driver.Focus(second, true) })
+	h.focus(first, false)
+	h.focus(second, true)
 	checkFocusedAlone(second, first, []any{platform.FocusEvent{Window: first}, platform.FocusEvent{Window: second, Focused: true}})
 }
 

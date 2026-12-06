@@ -3,19 +3,14 @@
 package sdl3_test
 
 import (
-	"testing"
-
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/platformtest"
+	"github.com/dvoyni/cog/plugins/sdl3"
 )
 
-// onASwitchableLayout skips the test: macOS switches the layout only to an
-// input source the user enabled, and reports the switch at the next key
-// press, which a test cannot make.
-func onASwitchableLayout(t *testing.T) bool {
-	t.Helper()
-	t.Skip("macOS switches only to the user's own input sources, and reports a switch at the next key press")
-	return false
-}
+// errNoUnattendedSwitch is what switchLayout answers on macOS.
+var errNoUnattendedSwitch = platformtest.Unsupported("macOS switches only to the user's own input sources, and reports a switch at the next key press")
 
-// switchToGermanLayout is never called on macOS.
-func switchToGermanLayout(*testing.T, platform.NativeHandle) func() { return func() {} }
+// switchLayout answers errNoUnattendedSwitch: macOS's switches cannot be
+// driven unattended.
+func switchLayout(*sdl3.Plugin, platform.Window, bool) error { return errNoUnattendedSwitch }

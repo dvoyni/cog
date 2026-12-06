@@ -22,4 +22,11 @@
 //
 // The windows the tests open are hidden unless a test needs the focus or the
 // pointer, so that few take the screen.
+//
+// Among the tests are the allocation gates, which fail where a pump, idle or
+// through a burst of keys, pointer events and text the driver makes,
+// allocates at all once warm; a plugin's benchmark reports the same paths'
+// ns/op and allocs/op:
+//
+//	func BenchmarkPlatformSuite(b *testing.B) { platformtest.Benchmark(b, &driver{}) }
 package platformtest
