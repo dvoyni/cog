@@ -15,6 +15,9 @@ type appKitWindowState struct {
 	// the one times the other.
 	size  platform.Size
 	scale float32
+	// minimized is set while the window was minimized as its sizes were
+	// last reported.
+	minimized bool
 	// focused is set while the window is the key window, the one with the
 	// keyboard's focus, as its delegate last told.
 	focused bool
@@ -53,7 +56,8 @@ func (open *appKitWindow) reportSizes(changes []platform.WindowChange) []platfor
 	reported := &open.reported
 	scale := float32(open.native.BackingScaleFactor())
 	var size platform.Size
-	if !open.native.Minimized() {
+	reported.minimized = open.native.Minimized()
+	if !reported.minimized {
 		size = contentSize(open.native)
 	}
 	if size == reported.size && scale == reported.scale {
@@ -61,6 +65,21 @@ func (open *appKitWindow) reportSizes(changes []platform.WindowChange) []platfor
 	}
 	reported.size, reported.scale = size, scale
 	return append(changes, platform.WindowChange{Kind: platform.WindowChangeResize, Window: open.window, Size: size, FramebufferSize: framebufferSize(size, scale), Scale: scale})
+}
+
+// followMinimizes appends to changes the resize of each window whose
+// minimize AppKit tells otherwise than its sizes were last reported at, as
+// reportSizes reports it, and answers changes: a window minimized or
+// restored is reported at the pump that sees it, whether its delegate was
+// told before AppKit set the state it reads, or not at all.
+func (state *nativeState) followMinimizes(changes []platform.WindowChange) []platform.WindowChange {
+	for index := range state.windows {
+		open := &state.windows[index]
+		if open.native.Minimized() != open.reported.minimized {
+			changes = open.reportSizes(changes)
+		}
+	}
+	return changes
 }
 
 // reportFocus appends to changes open's gain of the focus, or its loss when

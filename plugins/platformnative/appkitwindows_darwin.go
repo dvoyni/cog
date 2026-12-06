@@ -143,7 +143,8 @@ func (w appKitWindows) MonitorMetrics(window platform.Window) (platform.MonitorM
 // Pump reports the windows opened since the last pump, then reads every
 // event pending, keeping the mouse's for the input source, and hands it to
 // the application, and reports what the windows' delegates told meanwhile,
-// in order, waiting for nothing.
+// in order, then a minimize or a restore they did not tell, waiting for
+// nothing.
 func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	state.releaseLayers()
@@ -157,6 +158,7 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 		appkit.SendEvent(event)
 		changes = state.takeNotices(changes)
 	}
+	changes = state.followMinimizes(changes)
 	state.holdCursors()
 	appkit.PopPool(pool)
 	return changes
