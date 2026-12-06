@@ -166,14 +166,15 @@ func (w win32Windows) Close(window platform.Window) error {
 // open meanwhile, in the order Windows sent it: the user's close of a window,
 // which keeps it open, its gains and losses of the keyboard's focus, and its
 // sizes, when they differ from the sizes last reported, a minimized window
-// 0x0 until it is restored. The keys, each gain and loss of the focus, the
-// layout's changes and the mouse are the input source's, which its next
-// AppendChanges reports in that order, the keys whose release Windows lost
-// released last, with a locked cursor's raw motion; until its first
-// AppendChanges, Pump drops what the Pump before it left uncollected there,
-// so a kernel that never runs input's ProcessInput keeps nothing of it. It
-// holds the cursor again, or lets it go, after a change of the focus, a move
-// or a resize. Before Windows is started it dispatches nothing.
+// 0x0 until it is restored. It keeps a locked cursor's raw motion for the
+// input source, and holds the cursor again, or lets it go, after a change of
+// the focus, a move or a resize. The keys, each gain and loss of the focus,
+// the layout's changes, a locked cursor's motion and the mouse are the input
+// source's, which its next AppendChanges reports in that order, the keys
+// whose release Windows lost released last; until its first AppendChanges,
+// Pump drops what the Pump before it left uncollected there, so a kernel
+// that never runs input's ProcessInput keeps nothing of it. Before Windows is
+// started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if !state.inputCollected {

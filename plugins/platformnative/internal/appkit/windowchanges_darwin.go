@@ -32,10 +32,12 @@ func (w Window) Show() {
 }
 
 // Hide hides w: orderOut:, or close where w is minimized, which orderOut:
-// leaves in the Dock. Its delegate is told nothing, and Show shows it again.
+// leaves in the Dock. The close restores w, which AppKit tells its delegate
+// nothing of, so Hide keeps the NoticeResized it lacks. Show shows w again.
 func (w Window) Hide() {
-	if boolResult(send(w.window, selIsMiniaturized)) {
+	if w.Minimized() {
 		send(w.window, selClose)
+		tell(NoticeResized, w.delegate)
 		return
 	}
 	send1(w.window, selOrderOut, 0)

@@ -112,14 +112,14 @@ func (state *nativeState) followPointer(event uintptr) {
 }
 
 // inForce answers the mode open's cursor is to be held in now: the one asked
-// while open has the focus, but for Confined where macOS cannot confine,
-// and Normal otherwise.
+// while open has the focus as last reported, but for Confined where macOS
+// cannot confine, and Normal otherwise.
 func (open *appKitWindow) inForce() platform.CursorMode {
 	mode := open.cursor.request.Mode
 	if mode == platform.CursorModeNormal && open.cursor.held == platform.CursorModeNormal {
 		return platform.CursorModeNormal
 	}
-	if !open.native.IsKey() || mode == platform.CursorModeConfined && !appkit.CanConfine() {
+	if !open.reported.focused || mode == platform.CursorModeConfined && !appkit.CanConfine() {
 		return platform.CursorModeNormal
 	}
 	return mode

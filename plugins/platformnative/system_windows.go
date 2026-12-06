@@ -14,12 +14,12 @@ import (
 
 // nativeState is what Windows's window system shares with its input source:
 // whether the system is started for the plugin, its windows open, in the
-// order they opened, what Open reported for the next Pump, and the messages
-// the window procedure received for those windows since the last Pump, in
-// the order Windows sent them, for Pump to decode; what Pump decoded for the
-// input source's next AppendChanges, in order, and whether AppendChanges was
-// ever called, and what the input source keeps of the keyboard, the cursor
-// and the mouse.
+// order they opened, what Open reported for the next Pump, the messages the
+// window procedure received for those windows since the last Pump, in the
+// order Windows sent them, for Pump to decode, what Pump decoded of them for
+// the input source's next AppendChanges, in order, and whether
+// AppendChanges was ever called, what the input source keeps of the
+// keyboard, the cursor and the mouse.
 type nativeState struct {
 	started        bool
 	windows        []win32Window

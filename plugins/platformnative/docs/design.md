@@ -15,7 +15,8 @@ class and the pump are built, and windows open and close with the HINSTANCE
 and HWND as their native handle and report the user's close, their focus,
 their resizes and scale, 0x0 while minimized, and their monitor. On macOS the
 AppKit binding, the application and its pump are built, and windows open and
-close with their `CAMetalLayer`, report the user's close, and take their
+close with their `CAMetalLayer`, report the user's close, their resizes and
+scale, 0x0 while minimized, their focus and their monitor, and take their
 title, size, fullscreen with its queue and visibility, coming forward as they
 are shown, each window's cursor takes every shape, hides, is Confined and
 Locked, and moves as asked, and the mouse is read: motion, crossings,
@@ -468,6 +469,17 @@ gives how.
 - **The native handle** is a `CAMetalLayer` the plugin makes and owns, hosted
   by the window's content view, its `contentsScale` kept at the window's
   `backingScaleFactor`.
+- **Resizes, scale, minimize and focus** come from the window delegate:
+  `windowDidResize:`, `windowDidChangeBackingProperties:`, which also sets
+  the layer's `contentsScale`, `windowDidMiniaturize:` and
+  `windowDidDeminiaturize:`, `windowDidBecomeKey:` and `windowDidResignKey:`.
+  Hiding a minimized window closes it, which restores it telling nothing, so
+  the hide keeps the resize notice itself.
+- **The monitor** is the window's `screen`: its frame times its
+  `backingScaleFactor`, the scale windows take there, with no Core Graphics.
+  It is read as the window opens, and again at `windowDidChangeScreen:`, at
+  a change of scale, and at `NSApplicationDidChangeScreenParametersNotification`,
+  which each window's delegate observes.
 - **Cursors:**
   - macOS 15's public `+[NSCursor frameResizeCursorFromPosition:inDirections:]`
     where it exists.
@@ -485,8 +497,9 @@ gives how.
   the mouse with `CGAssociateMouseAndMouseCursorPosition(false)` and hides
   it, as SDL's relative mode does; the motion events' deltas carry the
   mouse's motion.
-- **The mode in force** follows the key window, which the pump reads after
-  each round of events: a mode leaving force is let go before one coming in
+- **The mode in force** follows the focus the plugin last reported, from the
+  window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`, held at
+  the end of each pump: a mode leaving force is let go before one coming in
   force is taken, so a lock moves from window to window cleanly.
 - **Coming forward:** `activateIgnoringOtherApps:YES` and `activate`. From
   Terminal.app the window was active and key within 0.5 s.
@@ -711,7 +724,12 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:` | none |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `deminiaturize:` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+
+     macOS gives the key to no window of an application it does not
+     activate, and may not activate a binary started unattended, so the
+     focus is fed. A window restored for real takes the focus where the
+     application is active.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump

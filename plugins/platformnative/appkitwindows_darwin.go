@@ -12,8 +12,9 @@ import (
 
 // appKitWindows is the plugin's platform.WindowsSocket on macOS. It opens,
 // changes and closes windows, each hosting a CAMetalLayer it owns, and
-// reports their opening and the user's close; the methods of the socket it
-// has yet to implement are its unbuiltWindows'.
+// reports their opening, their resizes, focus and monitor, and the user's
+// close; the methods of the socket it has yet to implement are its
+// unbuiltWindows'.
 type appKitWindows struct {
 	unbuiltWindows
 	// plugin holds what the window system shares with the input source.
@@ -21,14 +22,15 @@ type appKitWindows struct {
 }
 
 // appKitWindow is a window open: platform's, its tag, AppKit's, its
-// fullscreen as the plugin applies it, its cursor, and the mouse's buttons
-// pressed in it, by bit from AppKit's button number, whose releases it
-// reports.
+// fullscreen as the plugin applies it, its state as last reported, its
+// cursor, and the mouse's buttons pressed in it, by bit from AppKit's button
+// number, whose releases it reports.
 type appKitWindow struct {
 	window     platform.Window
 	tag        uintptr
 	native     appkit.Window
 	fullscreen appKitFullscreen
+	reported   appKitWindowState
 	cursor     appKitCursor
 	buttons    uint8
 }
@@ -37,8 +39,8 @@ type appKitWindow struct {
 // brought forward and made key unless hidden, and taken into fullscreen as
 // Change takes it if asked, and reports it at the next pump, with the
 // window's content size, its backing scale and its CAMetalLayer as its
-// native handle. It answers an error, the window open all the same, where
-// AppKit began no animation into fullscreen.
+// native handle, its monitor read. It answers an error, the window open all
+// the same, where AppKit began no animation into fullscreen.
 func (w appKitWindows) Open(window platform.Window, entry platform.WindowEntry) error {
 	state := &w.plugin.native
 	state.lastTag++
@@ -52,6 +54,9 @@ func (w appKitWindows) Open(window platform.Window, entry platform.WindowEntry) 
 	}
 	size := contentSize(native)
 	scale := float32(native.BackingScaleFactor())
+	opened := &state.windows[len(state.windows)-1]
+	opened.reported.size, opened.reported.scale = size, scale
+	opened.readMonitor()
 	state.opened = append(state.opened, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
@@ -121,6 +126,20 @@ func (w appKitWindows) Close(window platform.Window) error {
 	return nil
 }
 
+// MonitorMetrics answers what the screen window is on measures, as last read:
+// its size in pixels, its frame in points times its backing scale, and that
+// scale. It answers false where window is on no screen, and for a window not
+// open.
+func (w appKitWindows) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
+	state := &w.plugin.native
+	index := state.find(window)
+	if index < 0 {
+		return platform.MonitorMetrics{}, false
+	}
+	reported := &state.windows[index].reported
+	return reported.monitor, reported.monitorKnown
+}
+
 // Pump reports the windows opened since the last pump, then reads every
 // event pending, keeping the mouse's for the input source, and hands it to
 // the application, and reports what the windows' delegates told meanwhile,
@@ -152,7 +171,8 @@ func (state *nativeState) find(window platform.Window) int {
 // takeNotices takes what the windows' delegates told since the last call,
 // but of windows closed meanwhile, and what they tell as it takes it, as a
 // toggle of fullscreen it makes at an animation's end tells: it appends
-// the changes they report to changes, clears them, and answers changes.
+// the changes they report to changes, a window's state as takeStateNotice
+// reports it, clears them, and answers changes.
 func (state *nativeState) takeNotices(changes []platform.WindowChange) []platform.WindowChange {
 	for next := 0; next < len(appkit.Notices()); next++ {
 		notice := appkit.Notices()[next]
@@ -168,6 +188,8 @@ func (state *nativeState) takeNotices(changes []platform.WindowChange) []platfor
 			told.fullscreen.animating = true
 		case appkit.NoticeFullscreenEnded:
 			told.endFullscreenAnimation()
+		default:
+			changes = told.takeStateNotice(notice.Kind, changes)
 		}
 	}
 	appkit.ClearNotices()

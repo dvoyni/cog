@@ -67,25 +67,27 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	words[0], words[1], words[2] = delegate, windowDelegateTag, tag
 	call(objectSetIvar, 3)
 	send1(window, selSetDelegate, delegate)
-	layer := send(classCAMetalLayer, selNew)
-	invokeSetContentsScale.setFloat(layer, invokeBackingScaleFactor.floatOf(window))
+	observeScreens(delegate)
+	opened := Window{window: window, layer: send(classCAMetalLayer, selNew), delegate: delegate}
+	opened.MatchLayerScale()
 	view := newContentView(window)
-	send1(view, selSetLayer, layer)
+	send1(view, selSetLayer, opened.layer)
 	send1(view, selSetWantsLayer, 1)
 	trackMouse(view)
 	send(window, selCenter)
-	opened := Window{window: window, layer: layer, delegate: delegate}
 	if !hidden {
 		opened.Show()
 	}
 	return opened, nil
 }
 
-// Close closes w, its delegate cleared first, so it tells nothing more, and
-// releases it and its delegate. Its layer, the caller's, stays.
+// Close closes w, its delegate cleared and its observations ended first, so
+// it tells nothing more, and releases it and its delegate. Its layer, the
+// caller's, stays.
 func (w Window) Close() {
 	pool := PushPool()
 	defer PopPool(pool)
+	unobserveScreens(w.delegate)
 	send1(w.window, selSetDelegate, 0)
 	send1(w.window, selSetContentView, 0)
 	send(w.window, selClose)
