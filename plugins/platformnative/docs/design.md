@@ -12,7 +12,8 @@ the shared suite.
 Status: designed, with its skeleton built: the plugin, its `Config`, its
 sockets and the Linux start order. On Windows the Win32 binding, the window
 class and the pump are built, and windows open and close with the HINSTANCE
-and HWND as their native handle and report the user's close. On macOS the
+and HWND as their native handle and report the user's close, their focus,
+their resizes and scale, 0x0 while minimized, and their monitor. On macOS the
 AppKit binding, the application and its pump are built, and windows open and
 close with their `CAMetalLayer`, report the user's close, and take their
 title, size, fullscreen with its queue and visibility, coming forward as they

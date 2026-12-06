@@ -26,9 +26,6 @@ var unbuiltTests = func() map[string]string {
 			"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone",
 			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
 		},
-		"resizes, scale, minimize, focus and the monitor (cog#1286)": {
-			"AWindowsMonitorIsKnownAsItOpens",
-		},
 		"cursors, their modes and the warp (cog#1287)": {
 			"EachWindowsCursorIsShownAsThePointerEntersIt",
 			"ACursorModeReadsNormalInAWindowWithoutTheFocus",
@@ -54,7 +51,6 @@ func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
 // building it, and what it answers for a window not open.
 var (
 	errNoTitleOrShown = platformtest.Unsupported("platformnative changes no window on Windows yet (cog#1285)")
-	errNoFocus        = platformtest.Unsupported("platformnative reports no focus or minimize on Windows yet (cog#1286)")
 	errNoCursor       = platformtest.Unsupported("platformnative shows no cursor of its own on Windows yet (cog#1287)")
 	errNoKey          = platformtest.Unsupported("platformnative reports no key on Windows yet (cog#1288)")
 	errNoPointer      = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
@@ -73,9 +69,37 @@ func (d *driver) RequestClose(window platform.Window) error {
 	return win32.PostMessage(handle, win32.MessageSystemCommand, win32.SystemCommandClose, 0)
 }
 
-func (*driver) Focus(platform.Window, bool) error { return errNoFocus }
+// Focus sends window WM_SETFOCUS, or WM_KILLFOCUS when focused is false,
+// through the window procedure as the next pump dispatches it, as Windows
+// sends it as the keyboard's focus moves: the system moves it only to a
+// window shown, which the suite's tests of focus keep hidden.
+func (d *driver) Focus(window platform.Window, focused bool) error {
+	handle, open := platformnative.WindowHandle(d.plugin, window)
+	if !open {
+		return errNotOpen
+	}
+	message := uint32(win32.MessageKillFocus)
+	if focused {
+		message = win32.MessageSetFocus
+	}
+	return win32.PostMessage(handle, message, 0, 0)
+}
 
-func (*driver) Minimize(platform.Window, bool) error { return errNoFocus }
+// Minimize minimizes window for real, or restores it when minimized is
+// false, activating no window, as the user does from its title bar or the
+// taskbar: Windows sends the window procedure what changed during the call.
+func (d *driver) Minimize(window platform.Window, minimized bool) error {
+	handle, open := platformnative.WindowHandle(d.plugin, window)
+	if !open {
+		return errNotOpen
+	}
+	if minimized {
+		win32.ShowMinimized(handle)
+	} else {
+		win32.ShowRestored(handle)
+	}
+	return nil
+}
 
 func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errNoKey }
 
