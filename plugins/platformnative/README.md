@@ -12,7 +12,10 @@ Status: a skeleton, with the first windows of Windows and macOS. A kernel
 spawns with it on every system, its URL opener works, and on Linux it picks
 X11 or Wayland at start. On Windows windows open and close, with the HINSTANCE
 and HWND as their native handle, and on macOS each with its `CAMetalLayer`;
-on both the user's close is reported. The rest of their windows, their input
+on both the user's close is reported. On Windows each window keeps its
+cursor's shape and visibility, the cursor is confined or locked to the window
+with the focus, a locked one reporting the mouse's raw motion, and it moves
+where asked. The rest of their windows, their input
 and the other systems are not built yet. The design is in [`docs/design.md`](docs/design.md),
 and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).

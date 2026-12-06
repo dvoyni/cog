@@ -14,14 +14,17 @@ import (
 
 // nativeState is what Windows's window system shares with its input source:
 // whether the system is started for the plugin, its windows open, in the
-// order they opened, what Open reported for the next Pump, and the messages
-// the window procedure received for those windows since the last Pump, in
-// the order Windows sent them, for Pump to decode.
+// order they opened, what Open reported for the next Pump, the messages the
+// window procedure received for those windows since the last Pump, in the
+// order Windows sent them, for Pump to decode, what Pump decoded of them for
+// the input source's next AppendChanges, and the cursor.
 type nativeState struct {
-	started  bool
-	windows  []win32Window
-	changes  []platform.WindowChange
-	received []receivedMessage
+	started      bool
+	windows      []win32Window
+	changes      []platform.WindowChange
+	received     []receivedMessage
+	inputChanges []input.Change
+	cursor       cursorState
 }
 
 // find answers the index of window in state's windows, or -1 if it is not
@@ -46,14 +49,18 @@ func (state *nativeState) findHandle(handle win32.Window) int {
 	return -1
 }
 
-// win32Window is one window open: platform's name for it, and its handle.
+// win32Window is one window open: platform's name for it, its handle, and
+// the cursor asked of it.
 type win32Window struct {
 	window platform.Window
 	handle win32.Window
+	cursor platform.CursorRequest
 }
 
 // receivedMessage is one message the window procedure received for a window
-// open: platform's name for the window, and the message as Windows sent it.
+// open: platform's name for the window, and the message as Windows sent it,
+// but for WM_INPUT, whose wParam and lParam are the mouse's raw motion, X and
+// Y, as int32s, read as it arrived, since its handle lasts no longer.
 type receivedMessage struct {
 	window  platform.Window
 	message uint32
@@ -109,6 +116,7 @@ func stopSystem(p *Plugin) {
 	if !p.native.started {
 		return
 	}
+	p.native.releaseCursor()
 	for _, opened := range p.native.windows {
 		_ = win32.DestroyWindow(opened.handle)
 	}
@@ -121,17 +129,31 @@ func stopSystem(p *Plugin) {
 
 // receiveMessage is the procedure of every window of the class: for a window
 // a started plugin has open, it writes what Pump decodes into that plugin's
-// received messages, and answers the user's close with 0, which keeps the
-// window. Every other message, and every message of a window none has open,
-// as during CreateWindow, Windows answers by default.
+// received messages, answers the user's close with 0, which keeps the window,
+// and the cursor's messages as receiveCursor does. Every other message, and
+// every message of a window none has open, as during CreateWindow, Windows
+// answers by default.
 func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
-	if message == win32.MessageClose {
-		for _, started := range startedPlugins {
-			if index := started.native.findHandle(handle); index >= 0 {
-				started.native.received = append(started.native.received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
-				return 0
-			}
+	for _, started := range startedPlugins {
+		state := &started.native
+		index := state.findHandle(handle)
+		if index < 0 {
+			continue
 		}
+		if message == win32.MessageClose {
+			state.keep(index, message, wParam, lParam)
+			return 0
+		}
+		if answer, answered := state.receiveCursor(index, message, wParam, lParam); answered {
+			return answer
+		}
+		break
 	}
 	return win32.DefaultWindowProcedure(handle, message, wParam, lParam)
+}
+
+// keep writes message, with wParam and lParam, received for the window at
+// index in state's windows, into state's received messages for Pump.
+func (state *nativeState) keep(index int, message uint32, wParam, lParam uintptr) {
+	state.received = append(state.received, receivedMessage{window: state.windows[index].window, message: message, wParam: wParam, lParam: lParam})
 }

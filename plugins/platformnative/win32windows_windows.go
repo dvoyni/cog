@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/win32"
 )
@@ -20,9 +21,10 @@ const (
 
 // win32Windows is the plugin's platform.WindowsSocket on Windows: it opens and
 // closes Win32 windows and pumps their messages, reporting each window opened
-// and the user's close of it. Changing a window, its cursor and its monitor
-// are its unbuiltWindows' still, until they are built. platform calls it on
-// the main thread alone.
+// and the user's close of it, and keeps each window's cursor
+// (win32cursor_windows.go). Changing a window and its monitor are its
+// unbuiltWindows' still, until they are built. platform calls it on the main
+// thread alone.
 type win32Windows struct {
 	unbuiltWindows
 	// plugin holds what the window system shares with the input source.
@@ -73,10 +75,11 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 	return nil
 }
 
-// Close destroys window's Win32 window at once, and drops what the next Pump
-// would have reported of it. It reports nothing, as platform.WindowsSocket
-// says; a window not open is left alone. It answers why Windows could not
-// destroy it, which is forgotten all the same.
+// Close destroys window's Win32 window at once, lets the cursor go if it is
+// held to it, and drops what the next Pump and AppendChanges would have
+// reported of it. It reports nothing, as platform.WindowsSocket says; a
+// window not open is left alone. It answers why Windows could not destroy
+// it, which is forgotten all the same.
 func (w win32Windows) Close(window platform.Window) error {
 	state := &w.plugin.native
 	index := state.find(window)
@@ -84,9 +87,11 @@ func (w win32Windows) Close(window platform.Window) error {
 		return nil
 	}
 	handle := state.windows[index].handle
+	state.forgetCursor(handle)
 	state.windows = slices.Delete(state.windows, index, index+1)
 	state.changes = slices.DeleteFunc(state.changes, func(change platform.WindowChange) bool { return change.Window == window })
 	state.received = slices.DeleteFunc(state.received, func(received receivedMessage) bool { return received.window == window })
+	state.inputChanges = slices.DeleteFunc(state.inputChanges, func(change input.Change) bool { return change.Window == window })
 	if err := win32.DestroyWindow(handle); err != nil {
 		return fmt.Errorf("platformnative: closing a window: %w", err)
 	}
@@ -97,7 +102,9 @@ func (w win32Windows) Close(window platform.Window) error {
 // dispatches every message pending in the main thread's queue, never
 // waiting, and appends what the window procedure received of the windows
 // open meanwhile, in the order Windows sent it: the user's close of a window,
-// which keeps it open. Before Windows is started it dispatches nothing.
+// which keeps it open. It keeps a locked cursor's raw motion for the input
+// source, and holds the cursor again, or lets it go, after an activation, a
+// move or a resize. Before Windows is started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	changes = append(changes, state.changes...)
@@ -106,11 +113,19 @@ func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowCha
 		return changes
 	}
 	win32.DispatchMessages()
+	refocus := false
 	for _, received := range state.received {
 		if received.message == win32.MessageClose {
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: received.window})
 		}
+		if state.pumpCursor(received) {
+			refocus = true
+		}
 	}
 	state.received = state.received[:0]
+	if refocus {
+		_ = state.holdCursor()
+		state.showCursor()
+	}
 	return changes
 }

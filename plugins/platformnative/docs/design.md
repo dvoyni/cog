@@ -615,6 +615,9 @@ gives how.
     while a macOS field is edited makes about 27 allocations.
   - A macOS warp allocates once.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
+- **A locked cursor on Windows moves by relative raw input alone:** a mouse
+  that reports where it is rather than how it moved, as under a remote
+  desktop or in some virtual machines, gives a locked window no motion.
 - **X11 and Wayland choice:**
   - Compositors without `fifo-v1` run over XWayland by default: GNOME before
     48 (Ubuntu 24.04), Sway, Weston and WSLg. On GNOME at a fractional scale

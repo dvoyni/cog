@@ -25,15 +25,12 @@ var unbuiltTests = func() map[string]string {
 			"ATitleSetIsTheOneTheSystemShows",
 			"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone",
 			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
+			// The cursor's mode in force follows the focus (cog#1287), but
+			// the test hides and shows the window again.
+			"ACursorModeInForceFollowsTheFocus",
 		},
 		"resizes, scale, minimize, focus and the monitor (cog#1286)": {
 			"AWindowsMonitorIsKnownAsItOpens",
-		},
-		"cursors, their modes and the warp (cog#1287)": {
-			"EachWindowsCursorIsShownAsThePointerEntersIt",
-			"ACursorModeReadsNormalInAWindowWithoutTheFocus",
-			"ACursorModeInForceFollowsTheFocus",
-			"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged",
 		},
 		"keys and labels (cog#1288)": {
 			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
@@ -55,7 +52,6 @@ func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
 var (
 	errNoTitleOrShown = platformtest.Unsupported("platformnative changes no window on Windows yet (cog#1285)")
 	errNoFocus        = platformtest.Unsupported("platformnative reports no focus or minimize on Windows yet (cog#1286)")
-	errNoCursor       = platformtest.Unsupported("platformnative shows no cursor of its own on Windows yet (cog#1287)")
 	errNoKey          = platformtest.Unsupported("platformnative reports no key on Windows yet (cog#1288)")
 	errNoPointer      = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
 	errNoText         = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
@@ -79,15 +75,9 @@ func (*driver) Minimize(platform.Window, bool) error { return errNoFocus }
 
 func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errNoKey }
 
-func (*driver) Cross(platform.Window, bool) error { return errNoPointer }
-
 func (*driver) Title(platform.Window) (string, error) { return "", errNoTitleOrShown }
 
 func (*driver) Shown(platform.Window) (bool, error) { return false, errNoTitleOrShown }
-
-func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, false, errNoCursor }
-
-func (*driver) Motion(platform.Window, platform.Point, platform.Point) error { return errNoPointer }
 
 func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errNoPointer }
 
