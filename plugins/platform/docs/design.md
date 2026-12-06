@@ -172,6 +172,19 @@ which are no window's.
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
 | `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
+| `ReleaseNativeHandlesEvent`, `StopWindowSystemEvent` | nothing; see below |
+
+- **The stop is in two steps.** A plugin holding what it made over a window's native handle, as gfx's
+  surfaces, must release it before the window system's plugin closes the
+  display it was made on: Mesa's Vulkan swapchain sends its last requests on
+  that display's connection, and after sdl3's `SDL_Quit` it sends them on
+  freed memory. Their own `Stop`s are unordered jobs, whatever order the
+  plugins are listed in. So platform's `Stop`, which runs after theirs, as
+  both list platform first, publishes `ReleaseNativeHandlesEvent`, for them
+  to schedule those releases, and then `StopWindowSystemEvent` after its
+  handlers' jobs, for the window system's plugin to close the windows left
+  open and stop. These two are the only events platform publishes outside
+  `ProcessEvents`.
 
 ## Coordinates
 

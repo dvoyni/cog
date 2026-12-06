@@ -212,7 +212,12 @@ The embedded copies live in a nested module; see
   that job may open a window first, so `Open` starts SDL's video too, unless
   it is started, and so does the input source's `Label`, since SDL reads the
   system's layout as its video starts.
-- `Stop` schedules `SDL_Quit` the same way. That job first closes every
+- `SDL_Quit` is scheduled the same way, on `platform.StopWindowSystemEvent`,
+  which platform's `Stop` publishes once the jobs of
+  `platform.ReleaseNativeHandlesEvent` have finished, gfx's release of the
+  surfaces among them: `SDL_Quit` closes the display, and a Vulkan swapchain
+  released after it sends its last requests on the connection's freed
+  memory, which glibc's checks abort on X11. That job first closes every
   window platform left open, each Metal view before its window.
 - Every other SDL call is in platform's `ProcessEvents` and input's
   `ProcessInput`, which their plugins already pin. The plugin pins nothing

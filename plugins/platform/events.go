@@ -71,3 +71,21 @@ type FocusEvent struct {
 	// Focused is false when the focus is lost.
 	Focused bool
 }
+
+// ReleaseNativeHandlesEvent is published once, as the kernel stops, from
+// platform's Stop, for each plugin holding what it made over a window's
+// NativeHandle, as gfx's surfaces, to schedule its release: every job its
+// handlers schedule finishes before any of StopWindowSystemEvent's handlers'
+// starts, whatever order the plugins are listed in.
+type ReleaseNativeHandlesEvent struct{}
+
+// StopWindowSystemEvent is published once, as the kernel stops, after every
+// job of ReleaseNativeHandlesEvent's handlers, for the window system's plugin
+// to close the windows left open and stop, as sdl3 stops SDL, which closes
+// the display those native handles were made on.
+type StopWindowSystemEvent struct{}
+
+// stopEvent is platform's own event, published once by Stop, whose handler
+// publishes ReleaseNativeHandlesEvent and then StopWindowSystemEvent after
+// its jobs.
+type stopEvent struct{}

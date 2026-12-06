@@ -164,12 +164,12 @@ what `HostLoop` or the OS requires:
   platform's `ProcessEvents`. DX12's acquire and release are unclear and stay
   unpinned until a run on Windows shows they send a message.
 - **The surfaces of windows still open at shutdown** are released by a task
-  gfx's `Stop` schedules, a sixth field of `gfx.Tasks`, since `Destroy` runs
+  gfx schedules as platform stops, a sixth field of `gfx.Tasks`, since `Destroy` runs
   off the main thread
   ([gfx: the surfaces of windows still open are released by a task Stop schedules](https://github.com/dvoyni/cog/issues/711)).
 - **Device recovery** is a task in `gfx.Tasks` too, pinned on every OS
   ([gfx: device recovery is a task in gfx.Tasks, for a backend to pin](https://github.com/dvoyni/cog/issues/716)).
-- **The device's release** is a task gfx's `Stop` schedules after the
+- **The device's release** is a task gfx schedules as platform stops, after the
   surfaces', pinned on every OS: it releases the instance, whose `Release`
   stops the `HostLoop`, which must run on the main thread, and macOS crashes
   when it does not. A `Start` that fails at the device is released by gfx's

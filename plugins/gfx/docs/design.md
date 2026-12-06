@@ -141,8 +141,10 @@ device's release and the recovery among them, for a backend to pin.
 - **The device comes up in `Start`,** since sockets are read from `Start` on,
   from `Config`. A zero `RequiredLimits` is `DefaultLimits()`, WebGPU's,
   passed explicitly, because wgpu's zero is the adapter's full limits. No
-  adapter is a runtime error from `Start`. `Stop` schedules
-  `Tasks.ReleaseOpenSurfaces` after the last present, then
+  adapter is a runtime error from `Start`. `Handlers.Release` schedules, on
+  `platform.ReleaseNativeHandlesEvent`, which platform's `Stop` publishes
+  before the window system's plugin stops and closes the display a surface
+  was made on, `Tasks.ReleaseOpenSurfaces` after the last present, then
   `Tasks.ReleaseDevice`, each under the write lock: they release the
   surfaces of the windows still open, then the buffers of the maps still
   pending, the device, the adapter and the instance, on the thread the

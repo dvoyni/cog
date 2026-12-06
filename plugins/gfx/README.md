@@ -9,7 +9,7 @@ it: the gogpu plugin over our wgpu fork, or the recording adapter in its
 ECS.
 
 Status: being built. Every declaration is in this module. The device comes
-up in `Start` and is released by a task `Stop` schedules, every resource
+up in `Start` and is released by a task scheduled as platform stops, every resource
 is created and released, `CreateQuerySet` answering
 `ErrQuerySetsUnavailable` until the wgpu fork exposes query sets, a pipeline with a zero layout getting the
 layouts the backend reflects created as explicit ones, pipeline
@@ -101,12 +101,13 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   - `Tasks`: the surface tasks, the device's release and its recovery, for
     a backend's plugin to pin to the main thread where its platform needs
     that; gfx pins none and schedules them itself. `ReleaseOpenSurfaces`
-    and then `ReleaseDevice` among them are what `Stop` schedules, to
+    and then `ReleaseDevice` among them are what `Handlers.Release`
+    schedules on `platform.ReleaseNativeHandlesEvent`, to
     release the surfaces of the windows still open, then the device, the
     adapter and the instance, before any `Destroy`; `RecoverDevice` is what
     `Draw` schedules in place of a frame after a loss, pinned by a backend
     whose device replacement touches main-thread state.
-  - `Handlers`: `Draw`, `CreateSurface`, `ResizeSurface` and
+  - `Handlers`: `Draw`, `Release`, `CreateSurface`, `ResizeSurface` and
     `ReleaseSurface`, to order handlers around.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
   windows' native handles, framebuffer sizes, whether they are hidden, and
@@ -114,12 +115,12 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   `metronome.Clock`, in its `Init`, to make the stopwatches `DrawEvent`'s
   timing signals are measured by.
 - **Events it publishes:** `DrawEvent`, inside its `RenderEvent` handler;
-  a private stop event, from `Stop`, whose handler schedules
-  `Tasks.ReleaseOpenSurfaces` and `Tasks.ReleaseDevice`;
   `BufferMappedEvent` and `CapturedEvent`, from the job that finds them
   resolved; `DeviceLostEvent` and `DeviceRecoveredEvent`.
 - **Events it subscribes to:** `RenderEvent` (`Handlers.Draw`), which draws
-  the frame; `platform.WindowOpenedEvent` (`CreateSurface`),
+  the frame; `platform.ReleaseNativeHandlesEvent` (`Release`), which
+  schedules `Tasks.ReleaseOpenSurfaces` and `Tasks.ReleaseDevice` before the
+  window system stops; `platform.WindowOpenedEvent` (`CreateSurface`),
   `platform.ResizeEvent` (`ResizeSurface`) and `platform.WindowClosedEvent`
   (`ReleaseSurface`), which keep a surface per window.
 - **Sockets it declares:** `BackendSocket`, required and exclusive, for the

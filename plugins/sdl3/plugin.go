@@ -79,7 +79,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // is already loaded. It binds a window system to platform.WindowsSocket, an
 // input source to input.KeyboardMouseSocket and a URL opener to
 // platform.URLSocket, registers the tasks that start SDL's video and stop
-// SDL, pinned to the main thread, and opens Config.MainWindow in platform's
+// SDL, pinned to the main thread, the second scheduled by Handlers.QuitSDL,
+// which it installs, and opens Config.MainWindow in platform's
 // WindowManager, which the first ProcessEvents run applies. A config of
 // another type than *Config is a composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
@@ -102,8 +103,10 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event startEvent) (startEvent, kernel.JobHandle) {
 		return startSDLOnStart(ex, in, event, startTask)
 	})
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event stopEvent) (stopEvent, kernel.JobHandle) {
-		return quitSDLOnStop(ex, in, event, quitTask)
+	configurator.InitResource(Handlers{
+		QuitSDL: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.StopWindowSystemEvent) (platform.StopWindowSystemEvent, kernel.JobHandle) {
+			return quitSDLOnStop(ex, in, event, quitTask)
+		}),
 	})
 	if sdl3Config.MainWindow != (platform.WindowEntry{}) {
 		manager, _ := configurator.Resource[*platform.WindowManager]()
@@ -119,12 +122,11 @@ func (*Plugin) Start(k *kernel.Kernel) error {
 	return nil
 }
 
-// Stop publishes stopEvent, whose job destroys the windows still open and
-// stops SDL on the main thread before the kernel is destroyed.
-func (*Plugin) Stop(k *kernel.Kernel) error {
-	k.Publish(stopEvent{})
-	return nil
-}
+// Stop does nothing: Handlers.QuitSDL destroys the windows still open and
+// stops SDL on the main thread on platform.StopWindowSystemEvent, which
+// platform's Stop publishes after it, once what other plugins made over the
+// windows' native handles is released.
+func (*Plugin) Stop(*kernel.Kernel) error { return nil }
 
 // Destroy does nothing: SDL3 stays loaded for the process.
 func (*Plugin) Destroy() error { return nil }
