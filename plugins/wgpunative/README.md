@@ -12,8 +12,8 @@ imports [kernel](../../kernel), gfx, [platform](../platform),
 fork, purego and that package; its generator imports `go.yaml.in/yaml/v3`
 too.
 
-Status: being built. wgpu-native v29.0.1.1 loads, its version checked, and
-gfx starts on its adapter and device: a submit's index is answered by `Poll`
+Status: being built. wgpu-native v29.0.1.1, from our fork's release, loads,
+its version checked, and gfx starts on its adapter and device: a submit's index is answered by `Poll`
 once finished. Buffers, textures, views, samplers and query sets are created
 and released, buffers and textures written, and buffers mapped, so a buffer
 written reads back through its map. Each window sdl3 opens is acquired,
