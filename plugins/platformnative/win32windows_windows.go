@@ -103,22 +103,39 @@ func (w win32Windows) Close(window platform.Window) error {
 // open meanwhile, in the order Windows sent it: the user's close of a window,
 // which keeps it open, its gains and losses of the keyboard's focus, and its
 // sizes, when they differ from the sizes last reported, a minimized window
-// 0x0 until it is restored. Before Windows is started it dispatches nothing.
+// 0x0 until it is restored. The keys, each gain and loss of the focus and the
+// layout's changes are the input source's, which its next AppendChanges
+// reports in that order, the keys whose release Windows lost released last;
+// until its first AppendChanges, Pump drops what the Pump before it left
+// uncollected there, so a kernel that never runs input's ProcessInput keeps
+// nothing of it. Before Windows is started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
+	if !state.inputCollected {
+		state.inputChanges = state.inputChanges[:0]
+	}
 	changes = append(changes, state.changes...)
 	state.changes = state.changes[:0]
 	if !state.started {
 		return changes
 	}
 	win32.DispatchMessages()
-	for _, received := range state.received {
-		if received.message == win32.MessageClose {
+	for index, received := range state.received {
+		switch {
+		case received.message == win32.MessageClose:
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: received.window})
-			continue
+		case isKeyMessage(received.message):
+			state.reportKey(state.received[index:])
+		case received.message == win32.MessageInputLanguageChange:
+			state.reportLayoutChange()
+		default:
+			if received.message == win32.MessageSetFocus || received.message == win32.MessageKillFocus {
+				state.reportFocus(received.window, received.message == win32.MessageSetFocus)
+			}
+			changes = state.windows[state.find(received.window)].reportWindowState(changes, received.message)
 		}
-		changes = state.windows[state.find(received.window)].reportWindowState(changes, received.message)
 	}
 	state.received = state.received[:0]
+	state.releaseLostKeys()
 	return changes
 }
