@@ -431,7 +431,14 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   `timestampWrites` on each pass's descriptor, both indexes written; a zero
   query set is none. `ResolveQuerySet` resolves them, and `TimestampPeriod`
   is `wgpuQueueGetTimestampPeriod`. Metal writes none for an empty compute
-  pass.
+  pass. Its values are the implementation's, as WebGPU leaves them, and
+  Metal's need handling: it writes a pass's timestamps when the GPU gets to
+  them, which may be after a resolve recorded later in the same submission,
+  or in the next, has run, so that resolve reads zeros, or the query set's
+  values from before; resolved once the passes' submission has finished,
+  they are all there. It also runs passes that need nothing of each other at
+  once, so one pass's timestamps may fall inside those of the pass recorded
+  before it: only a pass's end is after its own beginning.
 - **A command buffer wgpu-native refuses is its to report:** an error met in
   its commands is logged at its `Finish`, and the buffer is still answered;
   its submit, and the submit of one using a buffer mapped or whose map is

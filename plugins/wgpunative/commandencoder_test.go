@@ -320,7 +320,12 @@ func TestAPipelineOfAZeroLayoutRunsOverTheLayoutsReflected(t *testing.T) {
 // TestEachPassWritesItsTimestampsAtItsBoundariesInOrder resolves a render
 // pass's timestamps and those of a compute pass dispatching after it, since
 // Metal writes none for an empty one, and skips where the adapter has no
-// timestamp queries.
+// timestamp queries. It resolves them in a submission of their own once the
+// passes' has finished, since Metal may write a pass's timestamps after a
+// resolve later in its submission has read them, and it compares a pass's
+// end with its own beginning alone, since Metal runs passes needing nothing
+// of each other at once: WebGPU leaves timestamp values to the
+// implementation.
 func TestEachPassWritesItsTimestampsAtItsBoundariesInOrder(t *testing.T) {
 	h := newHarness(t)
 	err := h.spawn(&gfx.Config{RequiredFeatures: gfx.FeatureFlagTimestampQuery}, nil)
@@ -331,16 +336,17 @@ func TestEachPassWritesItsTimestampsAtItsBoundariesInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var readback gfx.Buffer
+	var querySet gfx.QuerySet
+	var resolved, readback gfx.Buffer
 	h.readDevice(func(device gfx.Device) {
 		if period := device.TimestampPeriod(); period <= 0 {
 			t.Errorf("TimestampPeriod answered %v, want a tick's nanoseconds", period)
 		}
-		querySet, err := device.CreateQuerySet(gfx.QuerySetDescriptor{Type: gfx.QueryTypeTimestamp, Count: 4})
-		if err != nil {
+		var err error
+		if querySet, err = device.CreateQuerySet(gfx.QuerySetDescriptor{Type: gfx.QueryTypeTimestamp, Count: 4}); err != nil {
 			t.Errorf("CreateQuerySet answered %v", err)
 		}
-		resolved := createBuffer(t, device, 32, gfx.BufferUsageFlagQueryResolve|gfx.BufferUsageFlagCopySrc)
+		resolved = createBuffer(t, device, 32, gfx.BufferUsageFlagQueryResolve|gfx.BufferUsageFlagCopySrc)
 		pipeline, group := createSquaresPipeline(t, device, gfx.PipelineLayout{}, createBuffer(t, device, 32, gfx.BufferUsageFlagStorage))
 		target, err := device.CreateTextureView(createTexture(t, device, sampledSide), gfx.TextureViewDescriptor{})
 		if err != nil {
@@ -362,6 +368,15 @@ func TestEachPassWritesItsTimestampsAtItsBoundariesInOrder(t *testing.T) {
 		pass.SetBindGroup(0, group, nil)
 		pass.Dispatch(2, 1, 1)
 		pass.End()
+		readback = readBuffer(t, device, encoder, resolved, 32)
+	})
+	h.readBack(readback, 32)
+	h.readDevice(func(device gfx.Device) {
+		encoder, err := device.CreateCommandEncoder(gfx.CommandEncoderDescriptor{})
+		if err != nil {
+			t.Errorf("CreateCommandEncoder answered %v", err)
+			return
+		}
 		encoder.ResolveQuerySet(querySet, 0, 4, resolved, 0)
 		readback = readBuffer(t, device, encoder, resolved, 32)
 	})
@@ -370,8 +385,11 @@ func TestEachPassWritesItsTimestampsAtItsBoundariesInOrder(t *testing.T) {
 	for index := range timestamps {
 		timestamps[index] = binary.LittleEndian.Uint64(read[8*index:])
 	}
-	if timestamps[3] == 0 || timestamps[0] > timestamps[1] || timestamps[1] > timestamps[2] || timestamps[2] > timestamps[3] {
-		t.Errorf("the passes' timestamps are %v, want each at or after the one before, and the last not zero", timestamps)
+	for pass, name := range []string{"render", "compute"} {
+		beginning, end := timestamps[2*pass], timestamps[2*pass+1]
+		if beginning == 0 || end < beginning {
+			t.Errorf("the %s pass's timestamps are %d and %d, want a beginning not zero and an end at or after it", name, beginning, end)
+		}
 	}
 }
 
