@@ -346,10 +346,22 @@ gives how.
 - **Dead keys and Compose** are the IME's while it holds the keys, so nothing
   is applied twice.
 - **The D-Bus client is cog's own:**
-  - SASL EXTERNAL over the session socket, and `Hello`.
+  - SASL EXTERNAL over the session socket, and `Hello`, sent together with
+    no wait, so calls can follow at once.
   - A header written once per input context, header fields read in place
     from a reused buffer, and pending calls in a ring keyed by serial.
   - Its socket is polled from the pump.
+  - What its user can trip over, written on its calls too:
+    - A reply or a signal, and every byte slice read from it, aliases the
+      read buffer, valid only while its handler runs.
+    - A call is `Begin`, its body, then `Send`, with nothing sent between:
+      `Subscribe` and `Unsubscribe` send calls of their own.
+    - A handler is fixed when its method is prepared, and is told a tag the
+      call was given, so a call allocates nothing. A call given up on, such
+      as a key past `InputMethodTimeout`, is `Cancel`led, and its late reply
+      is told to no one.
+    - A subscription's sender is filtered by the bus alone, since a signal
+      carries its sender's unique name, not the well-known one.
   - About 1,000 to 1,400 lines with the IBus layer. godbus allocates 64 to 155
     times a message.
 
