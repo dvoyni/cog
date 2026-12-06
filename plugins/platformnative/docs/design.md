@@ -16,9 +16,9 @@ and HWND as their native handle and report the user's close. On macOS the
 AppKit binding, the application and its pump are built, and windows open and
 close with their `CAMetalLayer`, report the user's close, and take their
 title, size, fullscreen with its queue and visibility, coming forward as they
-are shown. The rest of their windows, their input and the other systems are
-not built yet. The
-design is the map
+are shown, and the mouse is read: motion, crossings, buttons and scrolls. The
+rest of their windows, macOS's keys and text, Windows' input and the other
+systems are not built yet. The design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
 calls are in its research findings, listed under [Research](#research).

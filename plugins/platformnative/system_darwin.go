@@ -38,6 +38,11 @@ type nativeState struct {
 	// next pump releases: gfx lets go of a window's surface as platform
 	// publishes its close, after the pump that follows it.
 	closedLayers, releasedLayers []uintptr
+	// inputChanges is what the input source's next AppendChanges reports, in
+	// the order the pump read it, and inputCollected whether AppendChanges
+	// has run once, before which nothing is kept.
+	inputChanges   []input.Change
+	inputCollected bool
 }
 
 // startSystem starts macOS for p, on the main thread, making the

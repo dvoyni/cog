@@ -20,13 +20,15 @@ type appKitWindows struct {
 	plugin *Plugin
 }
 
-// appKitWindow is a window open: platform's, its tag, AppKit's, and its
-// fullscreen as the plugin applies it.
+// appKitWindow is a window open: platform's, its tag, AppKit's, its
+// fullscreen as the plugin applies it, and the mouse's buttons pressed in
+// it, by bit from AppKit's button number, whose releases it reports.
 type appKitWindow struct {
 	window     platform.Window
 	tag        uintptr
 	native     appkit.Window
 	fullscreen appKitFullscreen
+	buttons    uint8
 }
 
 // Open opens window's NSWindow at entry's size, titled as it asks, shown,
@@ -117,8 +119,9 @@ func (w appKitWindows) Close(window platform.Window) error {
 }
 
 // Pump reports the windows opened since the last pump, then reads every
-// event pending and hands it to the application, and reports what the
-// windows' delegates told meanwhile, in order, waiting for nothing.
+// event pending, keeping the mouse's for the input source, and hands it to
+// the application, and reports what the windows' delegates told meanwhile,
+// in order, waiting for nothing.
 func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	state.releaseLayers()
@@ -127,6 +130,7 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 	pool := appkit.PushPool()
 	changes = state.takeNotices(changes)
 	for event := appkit.NextEvent(); event != 0; event = appkit.NextEvent() {
+		state.readMouse(event)
 		appkit.SendEvent(event)
 		changes = state.takeNotices(changes)
 	}

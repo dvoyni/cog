@@ -43,8 +43,9 @@ type Window struct {
 // OpenWindow opens a window of width by height points, titled title, its
 // delegate telling its notices by tag, and its content view hosting a
 // CAMetalLayer at the window's backing scale, which the caller owns from
-// then on and releases with Release once nothing draws into it. The window
-// is centred on the screen, and shown as Show shows it unless hidden.
+// then on and releases with Release once nothing draws into it, and a
+// tracking area queuing the pointer's crossings of it. The window is centred
+// on the screen, and shown as Show shows it unless hidden.
 func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (Window, error) {
 	pool := PushPool()
 	defer PopPool(pool)
@@ -71,6 +72,7 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	view := send(window, selContentView)
 	send1(view, selSetLayer, layer)
 	send1(view, selSetWantsLayer, 1)
+	trackMouse(view)
 	send(window, selCenter)
 	opened := Window{window: window, layer: layer, delegate: delegate}
 	if !hidden {
