@@ -4,7 +4,9 @@ package sdl3
 
 import (
 	"runtime"
+	"slices"
 
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 )
@@ -62,12 +64,20 @@ func Shown(p *Plugin, window platform.Window) bool {
 	return index >= 0 && sdl.GetWindowFlags(p.windows[index].handle)&sdl.WindowHidden == 0
 }
 
-// ShownCursor answers the cursor SDL shows over its windows, an SDL_Cursor*
-// to compare and never follow, whether it is SDL's default cursor, and
-// whether it is visible. It runs on the main thread.
-func ShownCursor() (cursor uintptr, isDefault, visible bool) {
-	shown := sdl.GetCursor()
-	return uintptr(shown), shown == sdl.GetDefaultCursor(), sdl.CursorVisible()
+// ShownCursor answers the shape of the cursor SDL shows over its windows,
+// whether it is visible, and whether it is SDL's default cursor or the system
+// cursor p made for a shape, which SDL names by an SDL_Cursor* alone. It runs
+// on the main thread.
+func ShownCursor(p *Plugin) (shape platform.CursorShape, visible, known bool) {
+	shown, visible := sdl.GetCursor(), sdl.CursorVisible()
+	if shown == sdl.GetDefaultCursor() {
+		return platform.CursorShapeDefault, visible, true
+	}
+	index := slices.Index(p.cursors[:], shown)
+	if shown == 0 || index < 0 {
+		return 0, visible, false
+	}
+	return platform.CursorShape(index), visible, true
 }
 
 // VideoDriver answers the name of the video driver SDL started, "" before it
@@ -89,6 +99,25 @@ func PushKey(p *Plugin, window platform.Window, scancode sdl.Scancode, mod sdl.K
 		}
 		key.Scancode, key.Mod, key.Down, key.Repeat = scancode, mod, down, repeat
 	})
+}
+
+// PushInputKey pushes to SDL's queue the event SDL sends as the key at key's
+// place goes down in window, or up when pressed is false, with modifiers in
+// force, a repeat when repeat is true, as PushKey does with key's scancode,
+// and answers whether SDL took it, window is open and key has a scancode. It
+// runs on the main thread.
+func PushInputKey(p *Plugin, window platform.Window, key input.Key, modifiers input.Modifiers, pressed, repeat bool) bool {
+	scancode := slices.Index(scancodeKeys[:], key)
+	if scancode <= 0 {
+		return false
+	}
+	var mod sdl.Keymod
+	for _, pair := range modifierMods {
+		if modifiers&pair.modifier != 0 {
+			mod |= pair.mod
+		}
+	}
+	return PushKey(p, window, sdl.Scancode(scancode), mod, pressed, repeat)
 }
 
 // PushKeymapChanged pushes to SDL's queue the event SDL sends as the
@@ -204,8 +233,12 @@ func push(p *Plugin, window platform.Window, fill func(event *sdl.Event, perUnit
 		return false
 	}
 	handle := p.windows[index].handle
-	var event sdl.Event
-	fill(&event, float32(windowSpacePerUnit(handle, sdl.GetWindowDisplayScale(handle))))
-	event.Window().WindowID = p.windows[index].id
-	return sdl.PushEvent(&event)
+	pushedEvent = sdl.Event{}
+	fill(&pushedEvent, float32(windowSpacePerUnit(handle, sdl.GetWindowDisplayScale(handle))))
+	pushedEvent.Window().WindowID = p.windows[index].id
+	return sdl.PushEvent(&pushedEvent)
 }
+
+// pushedEvent is the event push fills, the package's, so that a push
+// allocates nothing; SDL copies it into its queue.
+var pushedEvent sdl.Event

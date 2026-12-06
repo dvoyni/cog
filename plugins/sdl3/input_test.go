@@ -10,6 +10,7 @@ import (
 
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/sdl3"
 	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 )
@@ -40,7 +41,7 @@ func (h *harness) takeInput() []any {
 func (h *harness) pushed(push func() bool) {
 	h.t.Helper()
 	var taken bool
-	onMainThread(func() { taken = push() })
+	platformtest.RunOnMainThread(func() { taken = push() })
 	if !taken {
 		h.t.Fatal("SDL took no event pushed, or its window is not open")
 	}
@@ -49,7 +50,7 @@ func (h *harness) pushed(push func() bool) {
 
 func TestThePointerIsFollowedAcrossTwoWindows(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	first, second := h.openWindow(testWindow), h.openWindow(testWindow)
 
 	// SDL's mouse state, which places the pointer as it enters, is the real
@@ -90,7 +91,7 @@ func TestThePointerIsFollowedAcrossTwoWindows(t *testing.T) {
 
 func TestAButtonIsPressedAndReleasedWhereThePointerIsWithTheLastKeysModifiers(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	shift := input.KeyEvent{Window: window, Key: input.KeyLeftShift, Pressed: true, Modifiers: input.ModifierShift, Label: h.label(input.KeyLeftShift)}
 
@@ -118,7 +119,7 @@ func TestAButtonIsPressedAndReleasedWhereThePointerIsWithTheLastKeysModifiers(t 
 
 func TestEachButtonIsTheMousesKeyOfItsPlace(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	buttons := map[uint8]input.Key{sdl.ButtonLeft: input.KeyMouseLeft, sdl.ButtonMiddle: input.KeyMouseMiddle, sdl.ButtonRight: input.KeyMouseRight, sdl.ButtonX1: input.KeyMouse4, sdl.ButtonX2: input.KeyMouse5}
 
@@ -138,7 +139,7 @@ func TestTouchAndAPenDriveTheMouse(t *testing.T) {
 	for name, which := range map[string]sdl.MouseID{"touch": sdl.TouchMouseID, "pen": sdl.PenMouseID} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
-			h.mustSpawn(nil)
+			h.spawn()
 			window := h.openWindow(testWindow)
 			h.pushed(func() bool {
 				return sdl3.PushMouseMotion(h.plugin, window, 0, platform.Point{X: 1, Y: 2}, platform.Point{})
@@ -179,7 +180,7 @@ var keyPlaces = map[sdl.Scancode]input.Key{
 
 func TestEachKeyIsReportedByItsPlace(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 
 	h.pushed(func() bool {
@@ -218,7 +219,7 @@ func TestEachKeyIsReportedByItsPlace(t *testing.T) {
 
 func TestAKeyPressedAgainWhileHeldIsARepeat(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	mod := sdl.KmodShift | sdl.KmodCaps
 	pressed := input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Modifiers: input.ModifierShift | input.ModifierCapsLock, Label: h.label(input.KeyW)}
@@ -253,7 +254,7 @@ func TestAKeyPressedAgainWhileHeldIsARepeat(t *testing.T) {
 
 func TestEachModifierIsReportedWithTheKeys(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	modifiers := map[sdl.Keymod]input.Modifiers{
 		sdl.KmodShift: input.ModifierShift, sdl.KmodCtrl: input.ModifierControl, sdl.KmodAlt: input.ModifierAlt,
@@ -278,7 +279,7 @@ func TestEachModifierIsReportedWithTheKeys(t *testing.T) {
 
 func TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	h.openWindow(testWindow)
 
 	h.readInputState(func(state *input.State) {
@@ -297,7 +298,7 @@ func TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot(t *testing
 
 func TestALayoutChangeIsPublishedInOrderWithTheKeys(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	label := h.label(input.KeyQ)
 
@@ -326,7 +327,7 @@ func TestLabelsFollowTheLayoutBeforeAndAfterASwitch(t *testing.T) {
 		return
 	}
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	var native platform.NativeHandle
 	h.pump(func(manager *platform.WindowManager) { native = manager.Native(window) })
@@ -373,7 +374,7 @@ func (h *harness) pumpUntilLayoutChanged() {
 
 func TestAWheelScrollsInLinesDownForTowardTheUserWhereThePointerIsWithTheLastKeysModifiers(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	h.pushed(func() bool {
 		return sdl3.PushKey(h.plugin, window, sdl.ScancodeLShift, sdl.KmodShift|sdl.KmodCaps, true, false)
@@ -396,7 +397,7 @@ func TestAWheelScrollsInLinesDownForTowardTheUserWhereThePointerIsWithTheLastKey
 
 func TestInputIsNotKeptUntilProcessInputFirstRuns(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	h.inputSkipped = true
 	window := h.openWindow(testWindow)
 	for _, scancode := range []sdl.Scancode{sdl.ScancodeA, sdl.ScancodeD, sdl.ScancodeW} {
@@ -420,7 +421,7 @@ func TestInputIsNotKeptUntilProcessInputFirstRuns(t *testing.T) {
 
 func TestAKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	pressed := input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Label: h.label(input.KeyW)}
 	released := pressed
@@ -450,7 +451,7 @@ func TestAKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased(t *testing.T) {
 // background and a Wayland compositor to these windows, or refuses the lock.
 func TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(shownWindow)
 	h.pushed(func() bool {
 		return sdl3.PushMouseCrossing(h.plugin, window, true) &&
@@ -493,7 +494,7 @@ func TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta(t *testing.T) 
 // itself.
 func TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window, next := h.openWindow(testWindow), h.openWindow(testWindow)
 	h.pushed(func() bool {
 		return sdl3.ReportFocus(h.plugin, window, true) && sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false)
@@ -520,7 +521,7 @@ func TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt(t *testing.T) 
 
 func TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	h.pushed(func() bool { return sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false) })
 	h.pushed(func() bool { return sdl3.ReportFocus(h.plugin, window, false) })
@@ -539,7 +540,7 @@ func TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T) {
 // time, as SDL sends them.
 func TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawn(nil)
+	h.spawn()
 	window := h.openWindow(testWindow)
 	h.editTextFields(func(fields input.WriteEditedTextFields) { fields.SetEdited(window, true) })
 	h.takeInput()

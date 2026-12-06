@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/platformtest"
 )
 
 // The calls of user32.dll that switch this thread's layout and tell a window
@@ -47,7 +48,7 @@ func switchToGermanLayout(t *testing.T, native platform.NativeHandle) func() {
 	t.Helper()
 	var original, german uintptr
 	var loadedHere bool
-	onMainThread(func() {
+	platformtest.RunOnMainThread(func() {
 		original, _, _ = getKeyboardLayout.Call(0)
 		loaded := keyboardLayouts()
 		name, _ := syscall.UTF16PtrFromString(germanLayout)
@@ -63,7 +64,7 @@ func switchToGermanLayout(t *testing.T, native platform.NativeHandle) func() {
 		t.Skip("Windows has no German layout to switch to")
 	}
 	return func() {
-		onMainThread(func() {
+		platformtest.RunOnMainThread(func() {
 			activateKeyboardLayout.Call(original, 0)
 			sendMessageW.Call(native.Window, wmInputLangChange, 0, original)
 			if loadedHere {
