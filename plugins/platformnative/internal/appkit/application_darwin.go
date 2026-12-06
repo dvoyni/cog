@@ -20,9 +20,11 @@ const eventMaskAny = ^uintptr(0)
 
 // StartApplication makes the application, run without [NSApp run]: the
 // shared application, an ordinary one, given a main menu of Hide and Quit
-// unless it has one and the binding's delegate, then finished launching, and
-// the keyboard layout's notification observed, once per process. Every
-// kernel the process spawns shares it.
+// unless it has one and the binding's delegate, then finished launching and
+// its queue read once, leaving it as it is, press-and-hold registered on, and
+// the keyboard layout's notification observed, once per process: until its
+// queue is read once, AppKit holds back an event posted to it. Every kernel
+// the process spawns shares it.
 func StartApplication() {
 	pool := PushPool()
 	defer PopPool(pool)
@@ -37,8 +39,10 @@ func StartApplication() {
 	}
 	setApplicationDelegate()
 	send(application, selFinishLaunching)
+	send4(application, selNextEvent, eventMaskAny, distantPast, defaultRunLoopMode, 0)
 	canActivate = boolResult(send1(classNSApplication, selInstancesRespondToSelector, selActivate))
 	makeCursors()
+	makeTextInput()
 	observeLayout()
 	launched = true
 }

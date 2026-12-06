@@ -7,18 +7,28 @@ import (
 	"sync"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/ebitengine/purego"
 )
 
 // The keyboard's events are made for platformnative's tests, as the user's
-// keyboard makes them, with NSEvent's constructor, and posted to the
-// application's queue with postEvent:atStart:, for the pump to read: nothing
-// reaches the window server, so the modifiers in force there stay as they
-// are. A switch of the layout is the system's own, through the Text Input
-// Sources.
+// keyboard makes them, with NSEvent's constructor, given the characters they
+// type through their CGEvent, which keeps them as the event is posted, and
+// posted to the application's queue with postEvent:atStart:, for the pump to
+// read: nothing reaches the window server, so the modifiers in force there
+// stay as they are. A switch of the layout is the system's own, through the
+// Text Input Sources.
 
 // invokeKeyEvent is the constructor's invocation making the keyboard's
-// events, set up by startKeyMaking.
-var invokeKeyEvent invocation
+// events, and cgEventKeyboardSetUnicodeString Core Graphics' function giving
+// an event the characters it types, set up by startKeyMaking: a posted
+// event's characters are those of its CGEvent, which AppKit reads again from
+// its key's code on the layout where they are none, and keeps but their
+// first otherwise.
+var (
+	invokeKeyEvent                  invocation
+	cgEventKeyboardSetUnicodeString uintptr
+)
 
 // keyMaking sets the making of keys up once per process, and keyMakingErr is
 // why it could not.
@@ -44,6 +54,9 @@ func startKeyMaking() error {
 		if keyMakingErr = Load(); keyMakingErr != nil {
 			return
 		}
+		if cgEventKeyboardSetUnicodeString, keyMakingErr = symbol(purego.RTLD_DEFAULT, "CGEventKeyboardSetUnicodeString"); keyMakingErr != nil {
+			return
+		}
 		if invokeKeyEvent = newClassInvocation(classNSEvent, selKeyEventWithType); invokeKeyEvent == 0 {
 			keyMakingErr = errors.New("appkit: NSEvent's constructor of keys is missing")
 			return
@@ -57,25 +70,38 @@ func startKeyMaking() error {
 // errNoKeyEvent is what PostKey answers where NSEvent made no event.
 var errNoKeyEvent = errors.New("appkit: NSEvent made no key's event")
 
+// TypesNothing is NSF35FunctionKey, the character of a function key no
+// keyboard has and no key binding names, which the text input system types
+// nothing for: a key PostKey posts typing it reaches a field edited as no
+// text.
+const TypesNothing = 0xF726
+
 // PostKey posts to the application's queue an event of eventType, a key
 // going down, up, or a change of the modifiers, in w, or in no window where
-// w is the zero Window, of the key of code, with flags, typing char unless
-// 0, and repeating a key held where repeat.
+// w is the zero Window, of the key of code, with flags, typing char, or
+// nothing where char is 0, and repeating a key held where repeat.
 func PostKey(w Window, eventType EventType, code uint16, flags ModifierFlags, repeat bool, char rune) error {
 	if err := startKeyMaking(); err != nil {
 		return err
 	}
+	if char == 0 {
+		char = TypesNothing
+	}
+	return postKeyEvent(w, eventType, code, flags, repeat, utf16.AppendRune(madeUnits[:0], char))
+}
+
+// postKeyEvent posts to the application's queue an event of eventType in w,
+// of the key of code, with flags, typing typed, UTF-16, at least one code
+// unit, and repeating where repeat.
+func postKeyEvent(w Window, eventType EventType, code uint16, flags ModifierFlags, repeat bool, typed []uint16) error {
 	pool := PushPool()
 	defer PopPool(pool)
-	length := 0
-	if char != 0 {
-		length = len(utf16.AppendRune(madeUnits[:0], char))
-	}
-	madeCharacters = send2(classNSString, selStringWithCharactersLength, uintptr(unsafe.Pointer(&madeUnits[0])), uintptr(length))
-	madeRepeat, madeKeyCode = 0, code
+	madeRepeat = 0
 	if repeat {
 		madeRepeat = 1
 	}
+	madeCharacters = send2(classNSString, selStringWithCharactersLength, uintptr(unsafe.Pointer(&typed[0])), uintptr(len(typed)))
+	madeKeyCode = code
 	setMadeArguments(invokeKeyEvent, eventType, send(w.window, selWindowNumber), cgPoint{}, flags)
 	invokeKeyEvent.set(8, unsafe.Pointer(&madeCharacters))
 	invokeKeyEvent.set(9, unsafe.Pointer(&madeCharacters))
@@ -86,7 +112,10 @@ func PostKey(w Window, eventType EventType, code uint16, flags ModifierFlags, re
 	if objectResult == 0 {
 		return errNoKeyEvent
 	}
-	send2(application, selPostEventAtStart, objectResult, 0)
+	cg := send(objectResult, selCGEvent)
+	words[0], words[1], words[2] = cg, uintptr(len(typed)), uintptr(unsafe.Pointer(&typed[0]))
+	call(cgEventKeyboardSetUnicodeString, 3)
+	send2(application, selPostEventAtStart, send1(classNSEvent, selEventWithCGEvent, cg), 0)
 	return nil
 }
 

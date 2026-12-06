@@ -156,7 +156,8 @@ func newClassInvocation(class, selector uintptr) invocation {
 }
 
 // registerContentView registers the content views' class, of NSView with a
-// cursor ivar, and its Go resetCursorRects.
+// cursor ivar, its Go resetCursorRects, and its Go NSTextInputClient
+// methods.
 func registerContentView() error {
 	startText()
 	words[0], words[1], words[2] = classNSView, cString(contentViewClassName), 0
@@ -172,6 +173,9 @@ func registerContentView() error {
 	words[0], words[1], words[2], words[3] = class, selResetCursorRects, purego.NewCallback(resetCursorRects), cString("v@:")
 	if !boolResult(call(addMethod, 4)) {
 		return fmt.Errorf("appkit: adding %s's resetCursorRects", contentViewClassName)
+	}
+	if err := addTextInputClient(class); err != nil {
+		return err
 	}
 	words[0] = class
 	call(registerClassPair, 1)
