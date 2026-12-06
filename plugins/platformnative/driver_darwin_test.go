@@ -32,6 +32,10 @@ func (d *driver) RequestClose(window platform.Window) error {
 	return nil
 }
 
+// releaseMadeKeys forgets the modifier flags the last Key made, so a modifier
+// one test held does not ride on the next test's mouse events.
+func releaseMadeKeys() { madeFlags.plugin, madeFlags.flags = nil, 0 }
+
 // Focus has the window's delegate sent windowDidBecomeKey:, or
 // windowDidResignKey: when focused is false, as AppKit does, in order after
 // the events made before it: AppKit gives the key to no window of an

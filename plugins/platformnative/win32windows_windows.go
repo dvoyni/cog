@@ -136,7 +136,8 @@ func (w win32Windows) Change(window platform.Window, previous, next platform.Win
 }
 
 // Close destroys window's Win32 window at once, lets the cursor go if it is
-// held to it, and drops what the next Pump and AppendChanges would have
+// held to it, forgets the pointer in it and its capture of the mouse, and
+// drops what the next Pump and AppendChanges would have
 // reported of it. It reports nothing, as platform.WindowsSocket says; a
 // window not open is left alone. It answers why Windows could not destroy
 // it, which is forgotten all the same.
@@ -148,6 +149,7 @@ func (w win32Windows) Close(window platform.Window) error {
 	}
 	handle := state.windows[index].handle
 	state.forgetCursor(handle)
+	state.forgetMouse(handle)
 	state.windows = slices.Delete(state.windows, index, index+1)
 	state.changes = slices.DeleteFunc(state.changes, func(change platform.WindowChange) bool { return change.Window == window })
 	state.received = slices.DeleteFunc(state.received, func(received receivedMessage) bool { return received.window == window })
@@ -167,12 +169,12 @@ func (w win32Windows) Close(window platform.Window) error {
 // 0x0 until it is restored. It keeps a locked cursor's raw motion for the
 // input source, and holds the cursor again, or lets it go, after a change of
 // the focus, a move or a resize. The keys, each gain and loss of the focus,
-// the layout's changes and a locked cursor's motion are the input source's,
-// which its next AppendChanges reports in that order, the keys whose release
-// Windows lost released last; until its first AppendChanges, Pump drops what
-// the Pump before it left uncollected there, so a kernel that never runs
-// input's ProcessInput keeps nothing of it. Before Windows is started it
-// dispatches nothing.
+// the layout's changes, a locked cursor's motion and the mouse are the input
+// source's, which its next AppendChanges reports in that order, the keys
+// whose release Windows lost released last; until its first AppendChanges,
+// Pump drops what the Pump before it left uncollected there, so a kernel
+// that never runs input's ProcessInput keeps nothing of it. Before Windows is
+// started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if !state.inputCollected {
@@ -200,6 +202,7 @@ func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowCha
 			if state.pumpCursor(received) {
 				refocus = true
 			}
+			state.pumpMouse(received)
 			changes = state.windows[state.find(received.window)].reportWindowState(changes, received.message)
 		}
 	}
