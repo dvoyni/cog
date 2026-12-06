@@ -36,6 +36,13 @@ var (
 	selWindowWillEnterFullScreen, selWindowDidEnterFullScreen                     uintptr
 	selWindowWillExitFullScreen, selWindowDidExitFullScreen                       uintptr
 	selWindowDidFailToEnterFullScreen, selWindowDidFailToExitFullScreen           uintptr
+	selType, selWindow, selLocationInWindow, selDeltaX, selDeltaY                 uintptr
+	selScrollingDeltaX, selScrollingDeltaY, selHasPreciseScrollingDeltas          uintptr
+	selButtonNumber, selModifierFlags                                             uintptr
+	selInitWithRectOptionsOwnerUserInfo, selAddTrackingArea                       uintptr
+	selMethodSignatureForSelector, selWindowNumber, selPostEventAtStart           uintptr
+	selCGEvent, selEventWithCGEvent                                               uintptr
+	selMouseEventWithType, selEnterExitEventWithType                              uintptr
 )
 
 // selectors pairs each selector variable with its name.
@@ -79,6 +86,17 @@ var selectors = []struct {
 	{&selWindowWillExitFullScreen, "windowWillExitFullScreen:"}, {&selWindowDidExitFullScreen, "windowDidExitFullScreen:"},
 	{&selWindowDidFailToEnterFullScreen, "windowDidFailToEnterFullScreen:"},
 	{&selWindowDidFailToExitFullScreen, "windowDidFailToExitFullScreen:"},
+	{&selType, "type"}, {&selWindow, "window"}, {&selLocationInWindow, "locationInWindow"},
+	{&selDeltaX, "deltaX"}, {&selDeltaY, "deltaY"},
+	{&selScrollingDeltaX, "scrollingDeltaX"}, {&selScrollingDeltaY, "scrollingDeltaY"},
+	{&selHasPreciseScrollingDeltas, "hasPreciseScrollingDeltas"},
+	{&selButtonNumber, "buttonNumber"}, {&selModifierFlags, "modifierFlags"},
+	{&selInitWithRectOptionsOwnerUserInfo, "initWithRect:options:owner:userInfo:"},
+	{&selAddTrackingArea, "addTrackingArea:"},
+	{&selMethodSignatureForSelector, "methodSignatureForSelector:"}, {&selWindowNumber, "windowNumber"},
+	{&selPostEventAtStart, "postEvent:atStart:"}, {&selCGEvent, "CGEvent"}, {&selEventWithCGEvent, "eventWithCGEvent:"},
+	{&selMouseEventWithType, "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"},
+	{&selEnterExitEventWithType, "enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"},
 }
 
 // The classes the binding uses, looked up by Load.
@@ -86,6 +104,7 @@ var (
 	classNSObject, classNSString, classNSProcessInfo, classNSApplication uintptr
 	classNSDate, classNSMenu, classNSMenuItem, classNSInvocation         uintptr
 	classNSWindow, classNSView, classCAMetalLayer                        uintptr
+	classNSEvent, classNSTrackingArea                                    uintptr
 )
 
 // classes pairs each class variable with its name.
@@ -97,6 +116,7 @@ var classes = []struct {
 	{&classNSApplication, "NSApplication"}, {&classNSDate, "NSDate"}, {&classNSMenu, "NSMenu"},
 	{&classNSMenuItem, "NSMenuItem"}, {&classNSInvocation, "NSInvocation"}, {&classNSWindow, "NSWindow"},
 	{&classNSView, "NSView"}, {&classCAMetalLayer, "CAMetalLayer"},
+	{&classNSEvent, "NSEvent"}, {&classNSTrackingArea, "NSTrackingArea"},
 }
 
 // The invocations of the messages with a float argument or result, made by
@@ -108,6 +128,12 @@ var (
 	invokeSetContentsScale    invocation
 	invokeSetFrameDisplay     invocation
 	invokeFrameRectForContent invocation
+
+	invokeLocationInWindow                 invocation
+	invokeDeltaX, invokeDeltaY             invocation
+	invokeScrollingDeltaX                  invocation
+	invokeScrollingDeltaY                  invocation
+	invokeInitWithRectOptionsOwnerUserInfo invocation
 )
 
 // defaultRunLoopMode is a retained NSString equal to Foundation's
@@ -201,12 +227,21 @@ func load() error {
 		{&invokeSetContentsScale, classCAMetalLayer, selSetContentsScale},
 		{&invokeSetFrameDisplay, classNSWindow, selSetFrameDisplay},
 		{&invokeFrameRectForContent, classNSWindow, selFrameRectForContentRect},
+		{&invokeLocationInWindow, classNSEvent, selLocationInWindow},
+		{&invokeDeltaX, classNSEvent, selDeltaX}, {&invokeDeltaY, classNSEvent, selDeltaY},
+		{&invokeScrollingDeltaX, classNSEvent, selScrollingDeltaX},
+		{&invokeScrollingDeltaY, classNSEvent, selScrollingDeltaY},
+		{&invokeInitWithRectOptionsOwnerUserInfo, classNSTrackingArea, selInitWithRectOptionsOwnerUserInfo},
 	} {
 		if *made.invocation = newInvocation(made.class, made.selector); *made.invocation == 0 {
-			return errors.New("appkit: a method a window needs is missing")
+			return errors.New("appkit: a method a window or the mouse needs is missing")
 		}
 	}
 	setWindowArguments()
+	setTrackingArguments()
+	if err := loadWindowState(); err != nil {
+		return err
+	}
 	if err := registerWindowDelegate(); err != nil {
 		return err
 	}
@@ -218,6 +253,13 @@ var (
 	selRegisterName, getClass, allocateClassPair, addIvar uintptr
 	addMethod, registerClassPair, getInstanceVariable     uintptr
 )
+
+// delegateMethod is a Go method of the window delegates': its selector, its
+// implementation, a purego callback, and its type encoding.
+type delegateMethod struct {
+	selector, implementation uintptr
+	types                    string
+}
 
 // registerWindowDelegate registers the window delegates' class, of NSObject
 // with a tag ivar, and its Go methods.
@@ -234,10 +276,7 @@ func registerWindowDelegate() error {
 		return fmt.Errorf("appkit: adding %s's tag", windowDelegateClassName)
 	}
 	began, ended := purego.NewCallback(windowFullscreenBegan), purego.NewCallback(windowFullscreenEnded)
-	for _, method := range []struct {
-		selector, implementation uintptr
-		types                    string
-	}{
+	for _, method := range append([]delegateMethod{
 		{selWindowShouldClose, purego.NewCallback(windowShouldClose), "c@:@"},
 		{selWindowWillEnterFullScreen, began, "v@:@"},
 		{selWindowWillExitFullScreen, began, "v@:@"},
@@ -245,7 +284,7 @@ func registerWindowDelegate() error {
 		{selWindowDidExitFullScreen, ended, "v@:@"},
 		{selWindowDidFailToEnterFullScreen, ended, "v@:@"},
 		{selWindowDidFailToExitFullScreen, ended, "v@:@"},
-	} {
+	}, windowStateMethods()...) {
 		words[0], words[1], words[2], words[3] = class, method.selector, method.implementation, cString(method.types)
 		if !boolResult(call(addMethod, 4)) {
 			return fmt.Errorf("appkit: adding %s's methods", windowDelegateClassName)

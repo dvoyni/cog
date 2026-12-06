@@ -70,7 +70,6 @@ var (
 	getKeyboardLayoutList  = newProcedure(user32, "GetKeyboardLayoutList")
 	getKeyboardState       = newProcedure(user32, "GetKeyboardState")
 	getKeyState            = newProcedure(user32, "GetKeyState")
-	getMessageTime         = newProcedure(user32, "GetMessageTime")
 	loadKeyboardLayout     = newProcedure(user32, "LoadKeyboardLayoutW")
 	mapVirtualKey          = newProcedure(user32, "MapVirtualKeyExW")
 	sendMessage            = newProcedure(user32, "SendMessageW")
@@ -125,13 +124,6 @@ func SetKeyboard(state *KeyboardState) {
 func IsKeyDown(key int) bool {
 	state, _, _ := syscall.SyscallN(getKeyState.address, uintptr(key))
 	return state&0x8000 != 0
-}
-
-// MessageTime answers the time of the message the calling thread took last
-// from its queue, in milliseconds.
-func MessageTime() uint32 {
-	time, _, _ := syscall.SyscallN(getMessageTime.address)
-	return uint32(time)
 }
 
 // Layout is a keyboard layout's handle, its HKL.

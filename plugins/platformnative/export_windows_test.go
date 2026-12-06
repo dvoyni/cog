@@ -30,3 +30,18 @@ func KeyScancode(key input.Key) (uint32, bool) {
 	}
 	return keyScancodes[key], true
 }
+
+// PointerCursorShape answers the cursor shape p keeps for the window the
+// pointer is in, the default where it is in none of p's.
+func PointerCursorShape(p *Plugin) platform.CursorShape {
+	if index := p.native.findHandle(p.native.cursor.pointer); index >= 0 {
+		return p.native.windows[index].cursor.Shape
+	}
+	return platform.CursorShapeDefault
+}
+
+// ReceiveRawMouse hands p raw, the mouse's raw input as Windows sends it to
+// handle in WM_INPUT, where its window procedure hands what it reads of one.
+func ReceiveRawMouse(p *Plugin, handle win32.Window, raw *win32.RawMouse) {
+	p.native.receiveRawMouse(handle, raw)
+}

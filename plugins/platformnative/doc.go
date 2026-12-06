@@ -18,11 +18,14 @@
 // CAMetalLayer the plugin owns as its native handle; on both the user's close
 // is reported. On Windows windows also report their focus, their resizes and
 // scale, 0x0 while minimized, and their monitor. On macOS windows also take
-// their title, size, fullscreen and visibility, and come forward as they are
-// shown, and each window's cursor takes every shape, hides, and is Confined,
-// Locked and moved as asked. The rest of their windows and their input, and
-// the other systems' windows and input, are not built yet: those window
-// systems open no window, and the input sources report nothing.
+// their title, size, fullscreen and visibility, come forward as they are
+// shown, and report their resizes, scale, 0x0 while minimized, focus and
+// monitor, each window's cursor takes every shape, hides, and is Confined,
+// Locked and moved as asked, and the mouse is read: motion, crossings,
+// buttons and scrolls. The rest of their windows, macOS's keys and text,
+// Windows' input, and the other systems' windows and input, are not built
+// yet: those window systems open no window, and the input sources report
+// nothing.
 //
 // See docs/design.md for the design.
 package platformnative

@@ -5,10 +5,10 @@ package platformnative
 import "github.com/dvoyni/cog/plugins/input"
 
 // win32Input is the plugin's input.KeyboardMouseSocket on Windows: it reports
-// the keys, the focus and the layout's changes the window system's Pump
-// decoded, and labels the keys by the thread's layout. Text input is its
-// unbuiltInput's still, until it is built. input calls it on the main thread
-// alone.
+// the keys, the focus, the layout's changes and a locked cursor's motion the
+// window system's Pump decoded, and labels the keys by the thread's layout.
+// Text input is its unbuiltInput's still, until it is built. input calls it
+// on the main thread alone.
 type win32Input struct {
 	unbuiltInput
 	// plugin holds what the input source shares with the window system.
