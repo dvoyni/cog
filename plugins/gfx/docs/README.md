@@ -718,7 +718,7 @@ module, err := device.Get().CreateShaderModule(gfx.ShaderModuleDescriptor{Label:
 ```
 
 The backend handles the directives: gfx passes the call to
-`BackendSocket.PreprocessShader`. On gogpu they are those of
+`BackendSocket.PreprocessShader`. On gogpu and wgpunative they are those of
 [`libs/shader`](../../../libs/shader):
 
 ```wgsl

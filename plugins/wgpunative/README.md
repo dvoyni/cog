@@ -1,6 +1,6 @@
 # wgpunative
 
-`github.com/dvoyni/cog/plugins/wgpunative` is the plugin that is to implement
+`github.com/dvoyni/cog/plugins/wgpunative` is the plugin that implements
 [gfx](../gfx)'s backend over [wgpu-native](https://github.com/gfx-rs/wgpu-native),
 the C API of Rust's wgpu, on Windows, Linux and macOS, in place of
 [the gogpu plugin](../gogpu). It calls wgpu-native through a binding of its
@@ -12,7 +12,7 @@ imports [kernel](../../kernel), gfx, [platform](../platform),
 fork, purego and that package; its generator imports `go.yaml.in/yaml/v3`
 too.
 
-Status: being built. wgpu-native v29.0.1.1, from our fork's release, loads,
+Status: built. wgpu-native v29.0.1.1, from our fork's release, loads,
 its version checked, and gfx starts on its adapter and device: a submit's index is answered by `Poll`
 once finished. Buffers, textures, views, samplers and query sets are created
 and released, buffers and textures written, and buffers mapped, so a buffer
@@ -28,7 +28,9 @@ answering nil, and after a device loss, caused by a Vulkan layer of the tests'
 own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
 again with its handles kept. Every behaviour test of the gogpu plugin has its
 counterpart here or in sdl3, or a documented limit, in
-[sdl3's table](../sdl3/docs/gogpu-tests.md). The design is in
+[sdl3's table](../sdl3/docs/gogpu-tests.md). The guide in
+[`docs/README.md`](docs/README.md) says how a game lists it, configures it
+and ships it. The design is in
 [`docs/design.md`](docs/design.md), and the build
 on the map [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
@@ -90,6 +92,14 @@ touch a surface or the device's lifetime: `CreateSurface`,
 `ConfigureSurfaces`, `AcquireFramebuffers`, `PresentFramebuffers`,
 `ReleaseSurface`, `ReleaseOpenSurfaces`, `RecoverDevice` and `ReleaseDevice`.
 
+## Shipping
+
+`go run` and `go test` load the copy of wgpu-native the build embeds. A
+shipped game is built with `-tags nolibraries` and carries the fork's file
+beside its executable, or in its `.app`'s `Contents/Frameworks`:
+[the guide's Shipping](docs/README.md#shipping) lists the files, and
+[sdl3's guide](../sdl3/docs/README.md#shipping-a-game) gives each command.
+
 ## Limits
 
 - **Metal reports no device loss,** no software adapter, and no `VendorID` nor
@@ -115,7 +125,13 @@ touch a surface or the device's lifetime: `CreateSurface`,
   wgpu-native call that caused them, under its error-sink mutex: a
   `kernel.LogHandler` must not call into gfx's `Device` from `LogErr`.
 
+- **The window side's limits are sdl3's,** a frame frozen while a window is
+  dragged among them: [sdl3's limits](../sdl3/README.md#limits).
+
 ## Runs on
 
 Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`. Its
 files build for those alone.
+
+See [docs/README.md](docs/README.md) for the guide, and
+[docs/design.md](docs/design.md) for the design and why it is this way.
