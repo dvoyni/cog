@@ -256,31 +256,38 @@ func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	}
 }
 
-// wantWindowSystem answers the window system SDL picks here: on Linux the one
-// SDL_VIDEO_DRIVER names, else Wayland where there is a Wayland display, as
-// SDL prefers it, else X11.
-func wantWindowSystem() platform.WindowSystem {
+// wantWindowSystem answers the window system SDL started its video on: on
+// Linux the one of the driver SDL picked, X11 or Wayland, which the
+// environment does not tell, since SDL takes X11 though there is a Wayland
+// display whose compositor lacks protocols it wants, as WSLg's.
+func wantWindowSystem(t *testing.T) platform.WindowSystem {
+	t.Helper()
 	switch runtime.GOOS {
 	case "windows":
 		return platform.WindowSystemWindows
 	case "darwin":
 		return platform.WindowSystemMacOS
 	}
-	switch driver := os.Getenv("SDL_VIDEO_DRIVER"); {
-	case driver == "wayland", driver == "" && os.Getenv("WAYLAND_DISPLAY") != "":
+	var driver string
+	onMainThread(func() { driver = sdl3.VideoDriver() })
+	switch driver {
+	case "x11":
+		return platform.WindowSystemX11
+	case "wayland":
 		return platform.WindowSystemWayland
 	}
-	return platform.WindowSystemX11
+	t.Fatalf("SDL started its video on the %q driver, want x11 or wayland", driver)
+	return 0
 }
 
 // TestAnOpenedWindowsNativeHandleIsItsWindowSystems checks the native handle
 // as the design's table has it: a display and a window on Windows, X11 and
 // Wayland, and on macOS no display and a CAMetalLayer.
 func TestAnOpenedWindowsNativeHandleIsItsWindowSystems(t *testing.T) {
-	want := wantWindowSystem()
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow(testWindow)
+	want := wantWindowSystem(t)
 
 	var native platform.NativeHandle
 	h.pump(func(manager *platform.WindowManager) { native = manager.Native(window) })

@@ -133,7 +133,8 @@ ships beside the game, and inside every build for development.
   Zyko0/go-sdl3's generated layouts. The headers at release-3.4.22 that it
   includes are kept byte for byte in `internal/sdl/headers`, and its structs
   and constants are tested against a table of what they compile to, which
-  clang checks for every target.
+  clang checks for every target from stand-ins for the system headers SDL's
+  headers include, so that any clang on any host gives one answer.
 - **Calls go through `purego.SyscallN`** with argument slices reused, so a
   pump allocates nothing per event. No caller's Go address is passed: escape
   analysis keeps such an address on a stack that may move

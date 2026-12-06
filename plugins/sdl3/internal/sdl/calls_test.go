@@ -60,13 +60,14 @@ func TestCStringsAreNullTerminatedCopiesThatOutgrowTheBuffer(t *testing.T) {
 }
 
 // TestAWindowOpensAndItsCloseRequestIsPolledWithoutAllocating drives the
-// binding through SDL's dummy video driver, which needs no display: a window
-// opens at its size, a close request pushed for it is polled back with its
-// ID, and polling allocates nothing.
+// binding through SDL's dummy video driver, which needs no display, chosen
+// over any SDL_VIDEO_DRIVER the environment names: a window opens at its
+// size, a close request pushed for it is polled back with its ID, and polling
+// allocates nothing.
 func TestAWindowOpensAndItsCloseRequestIsPolledWithoutAllocating(t *testing.T) {
 	mustLoad(t)
 	onMainThread(func() {
-		if !SetHint(HintVideoDriver, "dummy") {
+		if !SetHintWithPriority(HintVideoDriver, "dummy", HintOverride) {
 			t.Error("SDL refused the dummy video driver")
 			return
 		}

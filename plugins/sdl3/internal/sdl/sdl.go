@@ -36,6 +36,14 @@ type EventType uint32
 // close of a window, which SDL closes nothing for.
 const EventWindowCloseRequested EventType = 0x210
 
+// HintPriority is SDL_HintPriority, how a hint set weighs against the same
+// hint set before and against the environment variable of its name.
+type HintPriority uint32
+
+// HintOverride is SDL_HINT_OVERRIDE, the priority that sets a hint over the
+// environment variable of its name.
+const HintOverride HintPriority = 2
+
 // The property names and hints the binding passes, as SDL's headers define
 // them.
 const (
@@ -108,6 +116,7 @@ var sizes [2]int32
 // Load resolves.
 var (
 	sdlSetHint               uintptr
+	sdlSetHintWithPriority   uintptr
 	sdlInit                  uintptr
 	sdlWasInit               uintptr
 	sdlQuit                  uintptr
@@ -137,6 +146,7 @@ var (
 // float or answering a string.
 var procSymbols = []procSymbol{
 	{name: "SDL_SetHint", address: &sdlSetHint},
+	{name: "SDL_SetHintWithPriority", address: &sdlSetHintWithPriority},
 	{name: "SDL_Init", address: &sdlInit},
 	{name: "SDL_WasInit", address: &sdlWasInit},
 	{name: "SDL_Quit", address: &sdlQuit},
@@ -171,6 +181,15 @@ func SetHint(name, value string) bool {
 	startText()
 	words[0], words[1] = cString(name), cString(value)
 	return boolResult(call(sdlSetHint, 2))
+}
+
+// SetHintWithPriority sets hint name to value at priority, and answers
+// whether it took: SetHint's is below the environment variable of the hint's
+// name, HintOverride above it.
+func SetHintWithPriority(name, value string, priority HintPriority) bool {
+	startText()
+	words[0], words[1], words[2] = cString(name), cString(value), uintptr(priority)
+	return boolResult(call(sdlSetHintWithPriority, 3))
 }
 
 // Init starts the subsystems of flags, and answers whether they started;

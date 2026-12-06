@@ -21,3 +21,9 @@ func RequestClose(p *Plugin, window platform.Window) bool {
 	request.Window().WindowID = p.windows[index].id
 	return sdl.PushEvent(&request)
 }
+
+// VideoDriver answers the name of the video driver SDL started, "" before it
+// started its video. It runs on the main thread.
+func VideoDriver() string {
+	return sdl.GetCurrentVideoDriver()
+}
