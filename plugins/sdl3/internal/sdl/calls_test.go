@@ -159,3 +159,52 @@ func TestKeysAreLabelledByTheLayoutAndAKeyEventIsPolledAsPushed(t *testing.T) {
 		}
 	})
 }
+
+// TestFlushEventDropsOneTypeAndClearErrorClears drives the binding through
+// SDL's dummy video driver: a hidden window's flags say it is hidden and
+// lacks the focus, FlushEvent drops the mouse motion queued and keeps the
+// window's event, and ClearError leaves GetError empty after SDL set an
+// error.
+func TestFlushEventDropsOneTypeAndClearErrorClears(t *testing.T) {
+	mustLoad(t)
+	onMainThread(func() {
+		if !SetHintWithPriority(HintVideoDriver, "dummy", HintOverride) || !Init(InitVideo) {
+			t.Errorf("SDL's video did not start on the dummy driver: %s", GetError())
+			return
+		}
+		defer Quit()
+		window := CreateWindow("binding test", 64, 48, WindowHidden)
+		if window == 0 {
+			t.Errorf("CreateWindow answered none: %s", GetError())
+			return
+		}
+		defer DestroyWindow(window)
+		if flags := GetWindowFlags(window); flags&WindowHidden == 0 || flags&WindowInputFocus != 0 {
+			t.Errorf("the hidden window's flags are %#x, want it hidden without the focus", flags)
+		}
+		var polled Event
+		for PollEvent(&polled) {
+		}
+		var motion, closeRequest Event
+		motion.Type = EventMouseMotion
+		closeRequest.Window().Type = EventWindowCloseRequested
+		closeRequest.Window().WindowID = GetWindowID(window)
+		PushEvent(&motion)
+		PushEvent(&closeRequest)
+		FlushEvent(EventMouseMotion)
+		var types []EventType
+		for PollEvent(&polled) {
+			types = append(types, polled.Type)
+		}
+		if len(types) != 1 || types[0] != EventWindowCloseRequested {
+			t.Errorf("after the motion was flushed SDL polled %#x, want the close request alone", types)
+		}
+		if GetWindowID(0) != 0 || GetError() == "" {
+			t.Error("SDL set no error for a window of none")
+		}
+		ClearError()
+		if failure := GetError(); failure != "" {
+			t.Errorf("GetError answered %q after ClearError, want none", failure)
+		}
+	})
+}

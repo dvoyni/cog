@@ -24,9 +24,15 @@ const (
 	WindowHidden WindowFlags = 0x8
 	// WindowResizable is SDL_WINDOW_RESIZABLE.
 	WindowResizable WindowFlags = 0x20
+	// WindowInputFocus is SDL_WINDOW_INPUT_FOCUS, set while the window has
+	// the keyboard's focus.
+	WindowInputFocus WindowFlags = 0x200
 	// WindowHighPixelDensity is SDL_WINDOW_HIGH_PIXEL_DENSITY, a framebuffer
 	// at the display's own density.
 	WindowHighPixelDensity WindowFlags = 0x2000
+	// WindowMouseRelativeMode is SDL_WINDOW_MOUSE_RELATIVE_MODE, set while
+	// the window asks for relative mode and SDL has not refused it.
+	WindowMouseRelativeMode WindowFlags = 0x8000
 )
 
 // EventType is SDL_EventType, an SDL_Event's Type.
@@ -81,6 +87,23 @@ const (
 	EventMouseButtonUp EventType = 0x402
 	// EventMouseWheel is SDL_EVENT_MOUSE_WHEEL, a scroll.
 	EventMouseWheel EventType = 0x403
+)
+
+// SystemCursor is SDL_SystemCursor, a cursor the system draws.
+type SystemCursor uint32
+
+// The system cursors the plugin shows, SDL_SYSTEM_CURSOR_*.
+const (
+	SystemCursorText       SystemCursor = 1
+	SystemCursorWait       SystemCursor = 2
+	SystemCursorCrosshair  SystemCursor = 3
+	SystemCursorNWSEResize SystemCursor = 5
+	SystemCursorNESWResize SystemCursor = 6
+	SystemCursorEWResize   SystemCursor = 7
+	SystemCursorNSResize   SystemCursor = 8
+	SystemCursorMove       SystemCursor = 9
+	SystemCursorNotAllowed SystemCursor = 10
+	SystemCursorPointer    SystemCursor = 11
 )
 
 // Scancode is SDL_Scancode, a key by its position, as USB's HID usage page
@@ -309,6 +332,9 @@ type PropertiesID uint32
 // DisplayID is SDL_DisplayID, which names a display; 0 is none.
 type DisplayID uint32
 
+// Cursor is an SDL_Cursor*, a handle Go passes and never follows; 0 is none.
+type Cursor uintptr
+
 // MetalView is an SDL_MetalView, a handle Go passes and never follows; 0 is
 // none.
 type MetalView uintptr
@@ -456,41 +482,54 @@ var mousePosition [2]float32
 // The addresses of the functions the binding calls through SyscallN, which
 // Load resolves.
 var (
-	sdlSetHint                uintptr
-	sdlSetHintWithPriority    uintptr
-	sdlInit                   uintptr
-	sdlWasInit                uintptr
-	sdlQuit                   uintptr
-	sdlPollEvent              uintptr
-	sdlPushEvent              uintptr
-	sdlCreateWindow           uintptr
-	sdlDestroyWindow          uintptr
-	sdlGetWindowID            uintptr
-	sdlShowWindow             uintptr
-	sdlHideWindow             uintptr
-	sdlRaiseWindow            uintptr
-	sdlSetWindowTitle         uintptr
-	sdlSetWindowFullscreen    uintptr
-	sdlGetWindowFlags         uintptr
-	sdlGetDisplayForWindow    uintptr
-	sdlSetWindowSize          uintptr
-	sdlGetWindowSize          uintptr
-	sdlGetWindowSizeInPixels  uintptr
-	sdlGetWindowProperties    uintptr
-	sdlGetPointerProperty     uintptr
-	sdlGetNumberProperty      uintptr
-	sdlMetalCreateView        uintptr
-	sdlMetalGetLayer          uintptr
-	sdlMetalDestroyView       uintptr
-	sdlGetError               func() string
-	sdlGetCurrentVideoDriver  func() string
-	sdlGetWindowDisplayScale  func(Window) float32
-	sdlGetWindowPixelDensity  func(Window) float32
-	sdlGetWindowTitle         func(Window) string
-	sdlGetDesktopDisplayMode  func(DisplayID) *DisplayMode
-	sdlGetDisplayContentScale func(DisplayID) float32
-	sdlGetKeyFromScancode     uintptr
-	sdlGetMouseState          uintptr
+	sdlSetHint                    uintptr
+	sdlSetHintWithPriority        uintptr
+	sdlInit                       uintptr
+	sdlWasInit                    uintptr
+	sdlQuit                       uintptr
+	sdlPollEvent                  uintptr
+	sdlPushEvent                  uintptr
+	sdlCreateWindow               uintptr
+	sdlDestroyWindow              uintptr
+	sdlGetWindowID                uintptr
+	sdlShowWindow                 uintptr
+	sdlHideWindow                 uintptr
+	sdlRaiseWindow                uintptr
+	sdlSetWindowTitle             uintptr
+	sdlSetWindowFullscreen        uintptr
+	sdlGetWindowFlags             uintptr
+	sdlGetDisplayForWindow        uintptr
+	sdlSetWindowSize              uintptr
+	sdlGetWindowSize              uintptr
+	sdlGetWindowSizeInPixels      uintptr
+	sdlGetWindowProperties        uintptr
+	sdlGetPointerProperty         uintptr
+	sdlGetNumberProperty          uintptr
+	sdlMetalCreateView            uintptr
+	sdlMetalGetLayer              uintptr
+	sdlMetalDestroyView           uintptr
+	sdlGetError                   func() string
+	sdlGetCurrentVideoDriver      func() string
+	sdlGetWindowDisplayScale      func(Window) float32
+	sdlGetWindowPixelDensity      func(Window) float32
+	sdlGetWindowTitle             func(Window) string
+	sdlGetDesktopDisplayMode      func(DisplayID) *DisplayMode
+	sdlGetDisplayContentScale     func(DisplayID) float32
+	sdlGetKeyFromScancode         uintptr
+	sdlGetMouseState              uintptr
+	sdlClearError                 uintptr
+	sdlFlushEvent                 uintptr
+	sdlCreateSystemCursor         uintptr
+	sdlGetDefaultCursor           uintptr
+	sdlGetCursor                  uintptr
+	sdlSetCursor                  uintptr
+	sdlShowCursor                 uintptr
+	sdlHideCursor                 uintptr
+	sdlCursorVisible              uintptr
+	sdlSetWindowMouseGrab         uintptr
+	sdlGetWindowMouseGrab         uintptr
+	sdlSetWindowRelativeMouseMode uintptr
+	sdlWarpMouseInWindow          func(Window, float32, float32)
 )
 
 // procSymbols is every function Load resolves: its address for SyscallN, or
@@ -525,6 +564,18 @@ var procSymbols = []procSymbol{
 	{name: "SDL_Metal_DestroyView", address: &sdlMetalDestroyView},
 	{name: "SDL_GetKeyFromScancode", address: &sdlGetKeyFromScancode},
 	{name: "SDL_GetMouseState", address: &sdlGetMouseState},
+	{name: "SDL_ClearError", address: &sdlClearError},
+	{name: "SDL_FlushEvent", address: &sdlFlushEvent},
+	{name: "SDL_CreateSystemCursor", address: &sdlCreateSystemCursor},
+	{name: "SDL_GetDefaultCursor", address: &sdlGetDefaultCursor},
+	{name: "SDL_GetCursor", address: &sdlGetCursor},
+	{name: "SDL_SetCursor", address: &sdlSetCursor},
+	{name: "SDL_ShowCursor", address: &sdlShowCursor},
+	{name: "SDL_HideCursor", address: &sdlHideCursor},
+	{name: "SDL_CursorVisible", address: &sdlCursorVisible},
+	{name: "SDL_SetWindowMouseGrab", address: &sdlSetWindowMouseGrab},
+	{name: "SDL_GetWindowMouseGrab", address: &sdlGetWindowMouseGrab},
+	{name: "SDL_SetWindowRelativeMouseMode", address: &sdlSetWindowRelativeMouseMode},
 	{name: "SDL_GetError", function: &sdlGetError},
 	{name: "SDL_GetCurrentVideoDriver", function: &sdlGetCurrentVideoDriver},
 	{name: "SDL_GetWindowDisplayScale", function: &sdlGetWindowDisplayScale},
@@ -532,11 +583,18 @@ var procSymbols = []procSymbol{
 	{name: "SDL_GetWindowTitle", function: &sdlGetWindowTitle},
 	{name: "SDL_GetDesktopDisplayMode", function: &sdlGetDesktopDisplayMode},
 	{name: "SDL_GetDisplayContentScale", function: &sdlGetDisplayContentScale},
+	{name: "SDL_WarpMouseInWindow", function: &sdlWarpMouseInWindow},
 }
 
 // GetError answers SDL's last error on this thread, "" for none.
 func GetError() string {
 	return sdlGetError()
+}
+
+// ClearError clears SDL's last error on this thread, so that GetError
+// answers what a call after it sets, "" for none.
+func ClearError() {
+	call(sdlClearError, 0)
 }
 
 // SetHint sets hint name to value, and answers whether it took.
@@ -591,6 +649,12 @@ func PushEvent(e *Event) bool {
 	event = *e
 	words[0] = uintptr(unsafe.Pointer(&event))
 	return boolResult(call(sdlPushEvent, 1))
+}
+
+// FlushEvent drops every event of type typ from SDL's queue.
+func FlushEvent(typ EventType) {
+	words[0] = uintptr(typ)
+	call(sdlFlushEvent, 1)
 }
 
 // GetCurrentVideoDriver answers the name of the video driver SDL started,
@@ -656,10 +720,7 @@ func GetWindowTitle(window Window) string {
 // or out of it, and answers whether SDL took the request, which some systems
 // apply later.
 func SetWindowFullscreen(window Window, fullscreen bool) bool {
-	words[0], words[1] = uintptr(window), 0
-	if fullscreen {
-		words[1] = 1
-	}
+	words[0], words[1] = uintptr(window), boolWord(fullscreen)
 	return boolResult(call(sdlSetWindowFullscreen, 2))
 }
 
@@ -789,4 +850,76 @@ func GetMouseState() (x, y float32) {
 	words[0], words[1] = uintptr(unsafe.Pointer(&mousePosition[0])), uintptr(unsafe.Pointer(&mousePosition[1]))
 	call(sdlGetMouseState, 2)
 	return mousePosition[0], mousePosition[1]
+}
+
+// CreateSystemCursor answers a new cursor drawn as the system draws id, which
+// SDL destroys at Quit, or 0 when it fails.
+func CreateSystemCursor(id SystemCursor) Cursor {
+	words[0] = uintptr(id)
+	return Cursor(call(sdlCreateSystemCursor, 1))
+}
+
+// GetDefaultCursor answers the system's default cursor, the arrow, or 0 when
+// SDL's video has not started.
+func GetDefaultCursor() Cursor {
+	return Cursor(call(sdlGetDefaultCursor, 0))
+}
+
+// GetCursor answers the cursor SDL shows, or 0 for none.
+func GetCursor() Cursor {
+	return Cursor(call(sdlGetCursor, 0))
+}
+
+// SetCursor makes cursor the one SDL shows over its windows, process-wide,
+// and answers whether it did.
+func SetCursor(cursor Cursor) bool {
+	words[0] = uintptr(cursor)
+	return boolResult(call(sdlSetCursor, 1))
+}
+
+// ShowCursor shows the cursor over SDL's windows, process-wide, and answers
+// whether it did.
+func ShowCursor() bool {
+	return boolResult(call(sdlShowCursor, 0))
+}
+
+// HideCursor hides the cursor over SDL's windows, process-wide, and answers
+// whether it did.
+func HideCursor() bool {
+	return boolResult(call(sdlHideCursor, 0))
+}
+
+// CursorVisible answers whether the cursor is shown, as ShowCursor and
+// HideCursor last left it.
+func CursorVisible() bool {
+	return boolResult(call(sdlCursorVisible, 0))
+}
+
+// SetWindowMouseGrab confines the mouse to window while it has the focus, or
+// frees it, and answers false when the system refused the confinement.
+func SetWindowMouseGrab(window Window, grabbed bool) bool {
+	words[0], words[1] = uintptr(window), boolWord(grabbed)
+	return boolResult(call(sdlSetWindowMouseGrab, 2))
+}
+
+// GetWindowMouseGrab answers whether the mouse is confined to window now:
+// false while it lacks the focus.
+func GetWindowMouseGrab(window Window) bool {
+	words[0] = uintptr(window)
+	return boolResult(call(sdlGetWindowMouseGrab, 1))
+}
+
+// SetWindowRelativeMouseMode puts the mouse in relative mode while window has
+// the focus, hiding the cursor and holding it in place, or takes it out, and
+// answers false when the system refused relative mode.
+func SetWindowRelativeMouseMode(window Window, enabled bool) bool {
+	words[0], words[1] = uintptr(window), boolWord(enabled)
+	return boolResult(call(sdlSetWindowRelativeMouseMode, 2))
+}
+
+// WarpMouseInWindow moves the cursor to x, y in window's SDL window
+// coordinates. It answers nothing: SDL sets its error where the system
+// refuses.
+func WarpMouseInWindow(window Window, x, y float32) {
+	sdlWarpMouseInWindow(window, x, y)
 }

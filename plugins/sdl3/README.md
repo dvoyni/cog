@@ -11,10 +11,11 @@ Wayland) and macOS, in place of [the gogpu plugin](../gogpu), beside
 
 Status: being built. SDL3 3.4.22 loads, its version checked; windows open,
 change and close through platform, each with its native handle, and their
-resizes, scale, focus and monitor and the user's close are reported; the
-keys, by their place, and their labels and the layout's changes, the
-mouse's motion, crossings, buttons and scrolls, and the focus are reported
-to input. The cursor and text input are to come. The design is in
+resizes, scale, focus and monitor and the user's close are reported; each
+window's cursor takes its shape, visibility and mode, the mode in force is
+read, and the cursor moves; the keys, by their place, and their labels and
+the layout's changes, the mouse's motion, crossings, buttons and scrolls,
+and the focus are reported to input. Text input is to come. The design is in
 [`docs/design.md`](docs/design.md), and the build on the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
@@ -29,9 +30,9 @@ to input. The cursor and text input are to come. The design is in
   opens at start.
 - **`internal/sdl`**, the binding: the functions the plugin calls, the
   `SDL_Event` union with its window, keyboard and mouse views,
-  `SDL_DisplayMode`, and the constants, scancodes, property names and hints,
-  written by hand against SDL's headers, with `Load`, which opens and checks
-  the library.
+  `SDL_DisplayMode`, and the constants, scancodes, system cursors, property
+  names and hints, written by hand against SDL's headers, with `Load`, which
+  opens and checks the library.
 
 ## Kernel surface
 
@@ -52,10 +53,15 @@ to input. The cursor and text input are to come. The design is in
   an SDL window and reports it opened with its sizes, scale and native
   handle, its `Change` sets its title, size, fullscreen and visibility, its
   `Close` destroys it, its `MonitorMetrics` answers the monitor it is on,
-  and its `Pump` drains SDL's events and reports each window's resizes,
-  scale and focus, and the user's close of it, which keeps it open. Its
-  `SetCursor` and `SetCursorPosition` answer an error for now, and its
-  `EffectiveCursorMode` Normal.
+  and its `Pump` drains SDL's events, reports each window's resizes, scale
+  and focus, and the user's close of it, which keeps it open, and shows each
+  window's cursor as the pointer enters it. Its `SetCursor` applies a
+  window's cursor mode and keeps its shape and visibility, SDL's being
+  process-wide, every shape a system cursor of SDL's, macOS's included; its
+  `EffectiveCursorMode` reads the mode SDL has in force, Normal while the
+  window lacks the focus or SDL refused the mode, an estimate on Wayland; and
+  its `SetCursorPosition` warps the cursor and drops the motion SDL queues
+  for it.
   `input.KeyboardMouseSocket`, with an input source of its own over the
   plugin: its `AppendChanges` reports the keys, the focus, the layout's
   changes and the mouse's events `Pump` polled, in window space at the

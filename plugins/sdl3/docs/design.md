@@ -14,6 +14,9 @@ with their native handles, the user's close reported
 title, size, fullscreen and visibility change, and their resizes, scale,
 focus and monitor are reported
 ([windows change and report](https://github.com/dvoyni/cog/issues/1238));
+each window's cursor takes its shape, visibility and mode, the mode in force
+is read, and the cursor moves
+([the cursor](https://github.com/dvoyni/cog/issues/1239));
 the keys, their labels and the layout's changes, and the mouse are reported
 ([keys and mouse](https://github.com/dvoyni/cog/issues/1240)). The
 design is the map
@@ -239,10 +242,21 @@ The embedded copies live in a nested module; see
 - **Focus** is `SDL_EVENT_WINDOW_FOCUS_GAINED` and `SDL_EVENT_WINDOW_FOCUS_LOST`.
 - **The cursor is per window.** SDL's cursor shape and visibility are
   process-wide, so the plugin keeps each window's request and sets the shape
-  and visibility of the window the pointer enters.
+  and visibility of the window the pointer enters
+  ([the cursor](https://github.com/dvoyni/cog/issues/1239)). Every shape is
+  one of SDL's system cursors on every system, the default shape SDL's
+  default cursor; on macOS that gives the diagonal resizes and wait that the
+  gogpu plugin drew as the arrow.
+- **The cursor modes:** Confined grabs the mouse
+  (`SDL_SetWindowMouseGrab`), and Locked puts it in relative mode
+  (`SDL_SetWindowRelativeMouseMode`), which hides the cursor. SDL applies
+  each while the window has the focus, and again as it returns.
 - **The cursor mode in force** is normal while the window lacks the input
-  focus or SDL refused the mode, and otherwise the mode requested. On Wayland
-  it is an estimate, since SDL hides whether the compositor's lock holds.
+  focus or SDL refused the mode, and otherwise the mode requested, read from
+  SDL's window flags and its mouse grab. On Wayland it is an estimate, since
+  SDL hides whether the compositor's lock holds. SDL tells a refusal of
+  relative mode only as it is asked, so a lock asked while the window lacks
+  the focus, which SDL refuses as the focus returns, reads Locked.
 - **Warping** clears SDL's error, warps, reads the error, and drops the motion
   SDL queues for the warp.
 - **The native handle** is `platform.NativeHandle{System, Display, Window}`:
@@ -390,7 +404,8 @@ The embedded copies live in a nested module; see
 - **A Windows modal loop or a macOS live resize freezes the frame** while a
   window is dragged or resized
   ([its own task](https://github.com/dvoyni/cog/issues/1218)).
-- **On Wayland, the cursor mode in force is an estimate.**
+- **On Wayland, the cursor mode in force is an estimate,** and a lock SDL
+  refuses only as the window's focus returns reads Locked on every system.
 - **macOS reports a layout change at the next key press.**
 - **Scrolls are in lines.**
 - **Touch and pen drive the mouse,** with no pointer kind.

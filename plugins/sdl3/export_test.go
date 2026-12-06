@@ -49,6 +49,14 @@ func Shown(p *Plugin, window platform.Window) bool {
 	return index >= 0 && sdl.GetWindowFlags(p.windows[index].handle)&sdl.WindowHidden == 0
 }
 
+// ShownCursor answers the cursor SDL shows over its windows, an SDL_Cursor*
+// to compare and never follow, whether it is SDL's default cursor, and
+// whether it is visible. It runs on the main thread.
+func ShownCursor() (cursor uintptr, isDefault, visible bool) {
+	shown := sdl.GetCursor()
+	return uintptr(shown), shown == sdl.GetDefaultCursor(), sdl.CursorVisible()
+}
+
 // VideoDriver answers the name of the video driver SDL started, "" before it
 // started its video. It runs on the main thread.
 func VideoDriver() string {

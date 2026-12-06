@@ -30,6 +30,14 @@ func boolResult(r uintptr) bool {
 	return r&0xFF != 0
 }
 
+// boolWord answers b as the word a C bool argument is passed in.
+func boolWord(b bool) uintptr {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // text holds the C strings the calls pass, copied in, null-terminated. Its
 // buffer is pinned, so no address into it moves or dies under a call, and
 // each call hands it out from its start again, since SDL copies what it

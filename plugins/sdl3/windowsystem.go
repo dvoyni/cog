@@ -31,8 +31,8 @@ var windowSystems = map[string]platform.WindowSystem{
 
 // openedWindow is one window the window system opened: platform's name for
 // it, SDL's window, the ID SDL's events name it by, on macOS the Metal view
-// whose layer is its native handle, its sizes as last reported, and what the
-// monitor it is on measures, as last read.
+// whose layer is its native handle, its sizes as last reported, what the
+// monitor it is on measures, as last read, and the cursor last asked for it.
 type openedWindow struct {
 	window       platform.Window
 	handle       sdl.Window
@@ -41,6 +41,7 @@ type openedWindow struct {
 	sizes        windowSizes
 	monitor      platform.MonitorMetrics
 	monitorKnown bool
+	cursor       platform.CursorRequest
 }
 
 // toWindowSpace answers x and y, in opened's SDL window coordinates, in its
@@ -173,14 +174,58 @@ func (w windowSystem) Change(window platform.Window, previous, next platform.Win
 	return errors.Join(refused...)
 }
 
-// SetCursor answers an error: setting a window's cursor is not built yet.
-func (windowSystem) SetCursor(window platform.Window, _ platform.CursorRequest) error {
-	return fmt.Errorf("sdl3: setting the cursor of %v is not built yet", window)
+// SetCursor applies cursor to window. Its mode SDL applies at once, and
+// keeps to the window's focus: Confined grabs the mouse, confining it to the
+// window, and Locked puts it in relative mode, hidden and held in place; a
+// mode SDL refuses is no error, and EffectiveCursorMode reads Normal. Its
+// shape and visibility are kept for the window, since SDL's are
+// process-wide, and shown while the pointer is over it: at once, if it is
+// there, and else as it enters. Every shape is a system cursor of SDL's on
+// every system, macOS's diagonal resizes and wait included, the default its
+// default cursor. It answers an error for a window not open, and where SDL
+// has no cursor of the shape.
+func (w windowSystem) SetCursor(window platform.Window, cursor platform.CursorRequest) error {
+	changed := w.opened(window)
+	if changed == nil {
+		return fmt.Errorf("sdl3: setting the cursor of %v, which is not open", window)
+	}
+	if _, err := w.systemCursor(cursor.Shape); err != nil {
+		return err
+	}
+	changed.cursor = cursor
+	sdl.SetWindowMouseGrab(changed.handle, cursor.Mode == platform.CursorModeConfined)
+	sdl.SetWindowRelativeMouseMode(changed.handle, cursor.Mode == platform.CursorModeLocked)
+	if changed.id == w.plugin.pointerOver {
+		w.showCursor(*changed)
+	}
+	return nil
 }
 
-// EffectiveCursorMode answers Normal, the mode in force while SetCursor
-// applies none.
-func (windowSystem) EffectiveCursorMode(platform.Window) platform.CursorMode {
+// EffectiveCursorMode answers the cursor mode SDL has in force in window:
+// the mode asked, Locked while the window has the keyboard's focus and SDL
+// holds it in relative mode, Confined while SDL has the mouse grabbed to it,
+// which it has only with the focus, and Normal otherwise, as where SDL
+// refused the mode asked, and for a window not open. SDL tells a refusal of
+// relative mode only as it is asked, so a lock asked while the window lacks
+// the focus that SDL refuses as the focus returns reads Locked. On Wayland
+// it is an estimate: the compositor holds a lock or a confinement only while
+// the pointer is over the window, and SDL does not tell whether it does.
+func (w windowSystem) EffectiveCursorMode(window platform.Window) platform.CursorMode {
+	opened := w.opened(window)
+	if opened == nil {
+		return platform.CursorModeNormal
+	}
+	switch opened.cursor.Mode {
+	case platform.CursorModeLocked:
+		const lockedInForce = sdl.WindowInputFocus | sdl.WindowMouseRelativeMode
+		if sdl.GetWindowFlags(opened.handle)&lockedInForce == lockedInForce {
+			return platform.CursorModeLocked
+		}
+	case platform.CursorModeConfined:
+		if sdl.GetWindowMouseGrab(opened.handle) {
+			return platform.CursorModeConfined
+		}
+	}
 	return platform.CursorModeNormal
 }
 
@@ -201,9 +246,28 @@ func (w windowSystem) MonitorMetrics(window platform.Window) (platform.MonitorMe
 	return opened.monitor, opened.monitorKnown
 }
 
-// SetCursorPosition answers an error: moving the cursor is not built yet.
-func (windowSystem) SetCursorPosition(window platform.Window, _ platform.Point) error {
-	return fmt.Errorf("sdl3: moving the cursor in %v is not built yet", window)
+// SetCursorPosition moves the cursor to position in window's window space,
+// warping it to the SDL window coordinates position covers at the window's
+// scale as last reported, and drops the mouse motion SDL queues for the
+// warp, so that the move is no pointer move. It answers SDL's error where
+// the system refuses, as a Wayland compositor without pointer warping does,
+// and an error for a window not open.
+func (w windowSystem) SetCursorPosition(window platform.Window, position platform.Point) error {
+	moved := w.opened(window)
+	if moved == nil {
+		return fmt.Errorf("sdl3: moving the cursor in %v, which is not open", window)
+	}
+	perUnit := moved.sizes.perUnit
+	// SDL_WarpMouseInWindow answers nothing, and sets SDL's error where it
+	// fails.
+	sdl.ClearError()
+	sdl.WarpMouseInWindow(moved.handle, float32(float64(position.X)/perUnit), float32(float64(position.Y)/perUnit))
+	failure := sdl.GetError()
+	sdl.FlushEvent(sdl.EventMouseMotion)
+	if failure != "" {
+		return fmt.Errorf("sdl3: moving the cursor in %v: %s", window, failure)
+	}
+	return nil
 }
 
 // Close destroys window's SDL window at once, its Metal view first on macOS,
@@ -216,6 +280,9 @@ func (w windowSystem) Close(window platform.Window) error {
 		return nil
 	}
 	closed := w.plugin.windows[index]
+	if closed.id == w.plugin.pointerOver {
+		w.plugin.pointerOver = 0
+	}
 	w.plugin.windows = slices.Delete(w.plugin.windows, index, index+1)
 	w.plugin.changes = slices.DeleteFunc(w.plugin.changes, func(change platform.WindowChange) bool { return change.Window == window })
 	destroy(closed)
@@ -230,7 +297,9 @@ func (w windowSystem) Close(window platform.Window) error {
 // resize, a change of its pixel size and a change of its display scale
 // report when they differ from the sizes last reported. A move to another display, a
 // change of the window's display scale and a change of a display's mode or
-// content scale have the monitor read anew. An event of no window open, one
+// content scale have the monitor read anew. As the pointer enters a window
+// open, it shows the cursor last asked for it, and the input source reports
+// the enter and the leave too. An event of no window open, one
 // closed since SDL queued it, is dropped. Every other event is the input
 // source's, the keyboard's and the mouse's of which its next AppendChanges
 // reports; until its first AppendChanges, Pump drops what the Pump before it
@@ -269,6 +338,17 @@ func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowCha
 			if opened := w.findID(event.Window().WindowID); opened != nil {
 				changes = reportResize(changes, opened)
 			}
+		case sdl.EventWindowMouseEnter:
+			if entered := w.findID(event.Window().WindowID); entered != nil {
+				w.plugin.pointerOver = entered.id
+				w.showCursor(*entered)
+			}
+			inputSource(w).report(&event)
+		case sdl.EventWindowMouseLeave:
+			if event.Window().WindowID == w.plugin.pointerOver {
+				w.plugin.pointerOver = 0
+			}
+			inputSource(w).report(&event)
 		default:
 			inputSource(w).report(&event)
 		}
@@ -305,6 +385,63 @@ func reportResize(changes []platform.WindowChange, opened *openedWindow) []platf
 // find answers the index of window among the windows open, or -1.
 func (w windowSystem) find(window platform.Window) int {
 	return slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.window == window })
+}
+
+// opened answers window among the windows open, or nil, valid until a window
+// opens or closes.
+func (w windowSystem) opened(window platform.Window) *openedWindow {
+	if index := w.find(window); index >= 0 {
+		return &w.plugin.windows[index]
+	}
+	return nil
+}
+
+// systemCursors is SDL's system cursor for each cursor shape but the default,
+// which is SDL's default cursor.
+var systemCursors = [...]sdl.SystemCursor{
+	platform.CursorShapePointer:                  sdl.SystemCursorPointer,
+	platform.CursorShapeText:                     sdl.SystemCursorText,
+	platform.CursorShapeCrosshair:                sdl.SystemCursorCrosshair,
+	platform.CursorShapeMove:                     sdl.SystemCursorMove,
+	platform.CursorShapeResizeNorthSouth:         sdl.SystemCursorNSResize,
+	platform.CursorShapeResizeEastWest:           sdl.SystemCursorEWResize,
+	platform.CursorShapeResizeNorthwestSoutheast: sdl.SystemCursorNWSEResize,
+	platform.CursorShapeResizeNortheastSouthwest: sdl.SystemCursorNESWResize,
+	platform.CursorShapeNotAllowed:               sdl.SystemCursorNotAllowed,
+	platform.CursorShapeWait:                     sdl.SystemCursorWait,
+}
+
+// systemCursor answers SDL's cursor of shape: SDL's default cursor for the
+// default shape, and else the system cursor made the first time it is asked
+// and kept until SDL stops, which destroys it, or an error where SDL has
+// none.
+func (w windowSystem) systemCursor(shape platform.CursorShape) (sdl.Cursor, error) {
+	switch {
+	case shape == platform.CursorShapeDefault:
+		return sdl.GetDefaultCursor(), nil
+	case int(shape) >= len(systemCursors):
+		return 0, fmt.Errorf("sdl3: SDL has no cursor of the shape %d", shape)
+	}
+	if w.plugin.cursors[shape] == 0 {
+		w.plugin.cursors[shape] = sdl.CreateSystemCursor(systemCursors[shape])
+		if w.plugin.cursors[shape] == 0 {
+			return 0, fmt.Errorf("sdl3: SDL has no cursor of the shape %d: %s", shape, sdl.GetError())
+		}
+	}
+	return w.plugin.cursors[shape], nil
+}
+
+// showCursor shows opened's cursor over SDL's windows: its shape, and its
+// visibility. Every shape SetCursor took has its cursor made, and the
+// default's is SDL's own, so it meets no error.
+func (w windowSystem) showCursor(opened openedWindow) {
+	cursor, _ := w.systemCursor(opened.cursor.Shape)
+	sdl.SetCursor(cursor)
+	if opened.cursor.Hidden {
+		sdl.HideCursor()
+	} else {
+		sdl.ShowCursor()
+	}
 }
 
 // windowSpacePerUnit answers how many points of window space one unit of

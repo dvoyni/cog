@@ -32,7 +32,7 @@ const tablePath = "testdata/headers.txt"
 
 // includes are the headers the binding is written from, which the C
 // programs include.
-var includes = []string{"SDL_events.h", "SDL_init.h", "SDL_video.h", "SDL_metal.h", "SDL_hints.h", "SDL_version.h", "SDL_properties.h", "SDL_error.h"}
+var includes = []string{"SDL_events.h", "SDL_init.h", "SDL_video.h", "SDL_metal.h", "SDL_mouse.h", "SDL_hints.h", "SDL_version.h", "SDL_properties.h", "SDL_error.h"}
 
 // structLayout names a Go struct's C struct and the C member each named
 // field mirrors, in order.
@@ -66,7 +66,9 @@ var constants = []constant{
 	{"SDL_WINDOW_FULLSCREEN", "WindowFullscreen", uint64(WindowFullscreen)},
 	{"SDL_WINDOW_HIDDEN", "WindowHidden", uint64(WindowHidden)},
 	{"SDL_WINDOW_RESIZABLE", "WindowResizable", uint64(WindowResizable)},
+	{"SDL_WINDOW_INPUT_FOCUS", "WindowInputFocus", uint64(WindowInputFocus)},
 	{"SDL_WINDOW_HIGH_PIXEL_DENSITY", "WindowHighPixelDensity", uint64(WindowHighPixelDensity)},
+	{"SDL_WINDOW_MOUSE_RELATIVE_MODE", "WindowMouseRelativeMode", uint64(WindowMouseRelativeMode)},
 	{"SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED", "EventDisplayDesktopModeChanged", uint64(EventDisplayDesktopModeChanged)},
 	{"SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED", "EventDisplayCurrentModeChanged", uint64(EventDisplayCurrentModeChanged)},
 	{"SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED", "EventDisplayContentScaleChanged", uint64(EventDisplayContentScaleChanged)},
@@ -223,6 +225,16 @@ var constants = []constant{
 	{"SDL_BUTTON_RIGHT", "ButtonRight", ButtonRight},
 	{"SDL_BUTTON_X1", "ButtonX1", ButtonX1},
 	{"SDL_BUTTON_X2", "ButtonX2", ButtonX2},
+	{"SDL_SYSTEM_CURSOR_TEXT", "SystemCursorText", uint64(SystemCursorText)},
+	{"SDL_SYSTEM_CURSOR_WAIT", "SystemCursorWait", uint64(SystemCursorWait)},
+	{"SDL_SYSTEM_CURSOR_CROSSHAIR", "SystemCursorCrosshair", uint64(SystemCursorCrosshair)},
+	{"SDL_SYSTEM_CURSOR_NWSE_RESIZE", "SystemCursorNWSEResize", uint64(SystemCursorNWSEResize)},
+	{"SDL_SYSTEM_CURSOR_NESW_RESIZE", "SystemCursorNESWResize", uint64(SystemCursorNESWResize)},
+	{"SDL_SYSTEM_CURSOR_EW_RESIZE", "SystemCursorEWResize", uint64(SystemCursorEWResize)},
+	{"SDL_SYSTEM_CURSOR_NS_RESIZE", "SystemCursorNSResize", uint64(SystemCursorNSResize)},
+	{"SDL_SYSTEM_CURSOR_MOVE", "SystemCursorMove", uint64(SystemCursorMove)},
+	{"SDL_SYSTEM_CURSOR_NOT_ALLOWED", "SystemCursorNotAllowed", uint64(SystemCursorNotAllowed)},
+	{"SDL_SYSTEM_CURSOR_POINTER", "SystemCursorPointer", uint64(SystemCursorPointer)},
 	{"SDL_HINT_OVERRIDE", "HintOverride", uint64(HintOverride)},
 	{"SDL_VERSION", "Version", Version},
 }
