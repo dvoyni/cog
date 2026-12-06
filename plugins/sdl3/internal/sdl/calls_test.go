@@ -114,3 +114,48 @@ func TestAWindowOpensAndItsCloseRequestIsPolledWithoutAllocating(t *testing.T) {
 		}
 	})
 }
+
+// TestKeysAreLabelledByTheLayoutAndAKeyEventIsPolledAsPushed drives the
+// binding through SDL's dummy video driver, which keeps SDL's default US
+// layout: a letter's keycode is its character, Enter's a control character
+// and F1's its scancode with the mask; a key event pushed is polled back
+// field for field; the mouse's state is read.
+func TestKeysAreLabelledByTheLayoutAndAKeyEventIsPolledAsPushed(t *testing.T) {
+	mustLoad(t)
+	onMainThread(func() {
+		if !SetHintWithPriority(HintVideoDriver, "dummy", HintOverride) || !Init(InitVideo) {
+			t.Errorf("SDL's video did not start on the dummy driver: %s", GetError())
+			return
+		}
+		defer Quit()
+		for scancode, want := range map[Scancode]Keycode{ScancodeA: 'a', ScancodeSemicolon: ';', ScancodeReturn: '\r', ScancodeF1: KeycodeScancodeMask | Keycode(ScancodeF1)} {
+			if keycode := GetKeyFromScancode(scancode, KmodNone); keycode != want {
+				t.Errorf("scancode %d is keycode %#x, want %#x", scancode, keycode, want)
+			}
+		}
+		if keycode := GetKeyFromScancode(ScancodeA, KmodShift); keycode != 'A' {
+			t.Errorf("scancode A with Shift is keycode %#x, want 'A'", keycode)
+		}
+		var pushed Event
+		key := pushed.Keyboard()
+		*key = KeyboardEvent{Type: EventKeyDown, WindowID: 7, Scancode: ScancodeW, Key: 'w', Mod: KmodShift | KmodCaps, Down: true, Repeat: true}
+		if !PushEvent(&pushed) {
+			t.Errorf("PushEvent answered false: %s", GetError())
+		}
+		found := false
+		var polled Event
+		for PollEvent(&polled) {
+			if polled.Type == EventKeyDown {
+				polledKey := *polled.Keyboard()
+				polledKey.Timestamp = 0
+				found = polledKey == *key
+			}
+		}
+		if !found {
+			t.Errorf("the key event pushed, %+v, was not polled back as it was", *key)
+		}
+		if x, y := GetMouseState(); x != 0 || y != 0 {
+			t.Errorf("the dummy driver's mouse is at %v,%v, want 0,0", x, y)
+		}
+	})
+}

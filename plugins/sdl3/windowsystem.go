@@ -29,13 +29,21 @@ var windowSystems = map[string]platform.WindowSystem{
 }
 
 // openedWindow is one window the window system opened: platform's name for
-// it, SDL's window, the ID SDL's events name it by, and on macOS the Metal
-// view whose layer is its native handle.
+// it, SDL's window, the ID SDL's events name it by, on macOS the Metal view
+// whose layer is its native handle, and how many points of window space one
+// unit of its SDL window coordinates covers.
 type openedWindow struct {
-	window platform.Window
-	handle sdl.Window
-	id     sdl.WindowID
-	view   sdl.MetalView
+	window  platform.Window
+	handle  sdl.Window
+	id      sdl.WindowID
+	view    sdl.MetalView
+	perUnit float64
+}
+
+// toWindowSpace answers x and y, in opened's SDL window coordinates, in its
+// window space.
+func (opened openedWindow) toWindowSpace(x, y float32) platform.Point {
+	return platform.Point{X: float32(float64(x) * opened.perUnit), Y: float32(float64(y) * opened.perUnit)}
 }
 
 // windowSystem is the plugin's platform.WindowsSocket: it opens and closes
@@ -82,7 +90,7 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 	if !entry.Fullscreen && perUnit != 1 {
 		sdl.SetWindowSize(handle, int32(math.Round(float64(width)/perUnit)), int32(math.Round(float64(height)/perUnit)))
 	}
-	opened := openedWindow{window: window, handle: handle, id: sdl.GetWindowID(handle)}
+	opened := openedWindow{window: window, handle: handle, id: sdl.GetWindowID(handle), perUnit: perUnit}
 	native, err := nativeHandle(&opened)
 	if err == nil && !entry.Hidden && !sdl.ShowWindow(handle) {
 		err = fmt.Errorf("sdl3: showing a window: %s", sdl.GetError())
@@ -153,20 +161,26 @@ func (w windowSystem) Close(window platform.Window) error {
 
 // Pump appends to changes what Open reported since the last Pump, then
 // drains SDL's events with SDL_PollEvent, which never waits, appending the
-// user's close of each window open, and answers it. An event of no window
-// open, one closed since SDL queued it, is dropped, as is every event it does
-// not report yet.
+// user's close of each window open, and answers it; the keyboard's and the
+// mouse's events it leaves to the input source's next AppendChanges. An
+// event of no window open, one closed since SDL queued it, is dropped, as is
+// every event it does not report yet. Until the input source's first
+// AppendChanges it drops what the Pump before it left uncollected there, so
+// a kernel that never runs input's ProcessInput keeps nothing of it.
 func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowChange {
+	if !w.plugin.inputCollected {
+		w.plugin.inputChanges = w.plugin.inputChanges[:0]
+	}
 	changes = append(changes, w.plugin.changes...)
 	w.plugin.changes = w.plugin.changes[:0]
 	var event sdl.Event
 	for sdl.PollEvent(&event) {
 		if event.Type != sdl.EventWindowCloseRequested {
+			inputSource(w).report(&event)
 			continue
 		}
-		id := event.Window().WindowID
-		if index := slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.id == id }); index >= 0 {
-			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: w.plugin.windows[index].window})
+		if opened, found := w.findID(event.Window().WindowID); found {
+			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: opened.window})
 		}
 	}
 	return changes
@@ -175,6 +189,16 @@ func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowCha
 // find answers the index of window among the windows open, or -1.
 func (w windowSystem) find(window platform.Window) int {
 	return slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.window == window })
+}
+
+// findID answers the window open that SDL's events name by id, and whether
+// one is.
+func (w windowSystem) findID(id sdl.WindowID) (openedWindow, bool) {
+	index := slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.id == id })
+	if index < 0 {
+		return openedWindow{}, false
+	}
+	return w.plugin.windows[index], true
 }
 
 // windowSpacePerUnit answers how many points of window space one unit of a

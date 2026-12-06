@@ -10,7 +10,9 @@ GPU side is [wgpunative](../../wgpunative/docs/design.md). Together they replace
 
 Status: being built: the binding loads SDL3, and windows open and close
 with their native handles, the user's close reported
-([binding and windows](https://github.com/dvoyni/cog/issues/1237)). The
+([binding and windows](https://github.com/dvoyni/cog/issues/1237)); the
+keys, their labels and the layout's changes, and the mouse are reported
+([keys and mouse](https://github.com/dvoyni/cog/issues/1240)). The
 design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -189,7 +191,8 @@ The embedded copies live in a nested module; see
   job, with SDL's signal handlers off, which would take Go's, and its quit at
   the last window's close off. A `ProcessEvents` run a beat scheduled before
   that job may open a window first, so `Open` starts SDL's video too, unless
-  it is started.
+  it is started, and so does the input source's `Label`, since SDL reads the
+  system's layout as its video starts.
 - `Stop` schedules `SDL_Quit` the same way. That job first closes every
   window platform left open, each Metal view before its window.
 - Every other SDL call is in platform's `ProcessEvents` and input's
@@ -270,7 +273,9 @@ The embedded copies live in a nested module; see
   - The position on entering is read with `SDL_GetMouseState` at
     `SDL_EVENT_WINDOW_MOUSE_ENTER`.
   - Scrolls are in lines, a touchpad's as fractions of a line, since SDL does
-    not say which device scrolled.
+    not say which device scrolled. They are as the system reports them,
+    natural scrolling applied: SDL's flipped direction is not undone, and its
+    Y, positive away from the user, is negated into input's, positive down.
   - SDL's mouse events carry no modifiers, so the plugin keeps those of the
     last key event it passed on.
 - **Touch and pen.** SDL's mouse events made up from touch or a pen are

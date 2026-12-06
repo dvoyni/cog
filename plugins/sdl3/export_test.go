@@ -12,18 +12,103 @@ import (
 // naming its SDL window, for the next Pump to poll, and answers whether SDL
 // took it and window is open. It runs on the main thread.
 func RequestClose(p *Plugin, window platform.Window) bool {
-	index := windowSystem{plugin: p}.find(window)
-	if index < 0 {
-		return false
-	}
-	var request sdl.Event
-	request.Window().Type = sdl.EventWindowCloseRequested
-	request.Window().WindowID = p.windows[index].id
-	return sdl.PushEvent(&request)
+	return push(p, window, func(event *sdl.Event, _ float32) { event.Type = sdl.EventWindowCloseRequested })
 }
 
 // VideoDriver answers the name of the video driver SDL started, "" before it
 // started its video. It runs on the main thread.
 func VideoDriver() string {
 	return sdl.GetCurrentVideoDriver()
+}
+
+// PushKey pushes to SDL's queue the event SDL sends as the key at scancode
+// goes down in window, the window with the keyboard's focus, or up when down
+// is false, with mod in force, a repeat when repeat is true, and answers
+// whether SDL took it and window is open. It runs on the main thread.
+func PushKey(p *Plugin, window platform.Window, scancode sdl.Scancode, mod sdl.Keymod, down, repeat bool) bool {
+	return push(p, window, func(event *sdl.Event, _ float32) {
+		key := event.Keyboard()
+		key.Type = sdl.EventKeyUp
+		if down {
+			key.Type = sdl.EventKeyDown
+		}
+		key.Scancode, key.Mod, key.Down, key.Repeat = scancode, mod, down, repeat
+	})
+}
+
+// PushKeymapChanged pushes to SDL's queue the event SDL sends as the
+// keyboard's layout changes, and answers whether SDL took it. It runs on the
+// main thread.
+func PushKeymapChanged() bool {
+	var event sdl.Event
+	event.Type = sdl.EventKeymapChanged
+	return sdl.PushEvent(&event)
+}
+
+// PushMouseCrossing pushes to SDL's queue the event SDL sends as the pointer
+// enters window, or leaves it when entered is false, and answers whether SDL
+// took it and window is open. It runs on the main thread.
+func PushMouseCrossing(p *Plugin, window platform.Window, entered bool) bool {
+	return push(p, window, func(event *sdl.Event, _ float32) {
+		event.Type = sdl.EventWindowMouseLeave
+		if entered {
+			event.Type = sdl.EventWindowMouseEnter
+		}
+	})
+}
+
+// PushMouseMotion pushes to SDL's queue the event SDL sends as the mouse
+// which names moves by delta to position in window, both in window space,
+// which SDL tells in the window's SDL window coordinates, and answers whether
+// SDL took it and window is open. It runs on the main thread.
+func PushMouseMotion(p *Plugin, window platform.Window, which sdl.MouseID, position, delta platform.Point) bool {
+	return push(p, window, func(event *sdl.Event, perUnit float32) {
+		motion := event.MouseMotion()
+		motion.Type, motion.Which = sdl.EventMouseMotion, which
+		motion.X, motion.Y = position.X/perUnit, position.Y/perUnit
+		motion.XRel, motion.YRel = delta.X/perUnit, delta.Y/perUnit
+	})
+}
+
+// PushMouseButton pushes to SDL's queue the event SDL sends as button of the
+// mouse which names goes down at position in window, in window space, or up
+// when down is false, and answers whether SDL took it and window is open. It
+// runs on the main thread.
+func PushMouseButton(p *Plugin, window platform.Window, which sdl.MouseID, button uint8, down bool, position platform.Point) bool {
+	return push(p, window, func(event *sdl.Event, perUnit float32) {
+		mouseButton := event.MouseButton()
+		mouseButton.Type = sdl.EventMouseButtonUp
+		if down {
+			mouseButton.Type = sdl.EventMouseButtonDown
+		}
+		mouseButton.Which, mouseButton.Button, mouseButton.Down, mouseButton.Clicks = which, button, down, 1
+		mouseButton.X, mouseButton.Y = position.X/perUnit, position.Y/perUnit
+	})
+}
+
+// PushMouseWheel pushes to SDL's queue the event SDL sends as the mouse's
+// wheel scrolls x to the right and y away from the user with the pointer at
+// position in window, in window space, and answers whether SDL took it and
+// window is open. It runs on the main thread.
+func PushMouseWheel(p *Plugin, window platform.Window, x, y float32, position platform.Point) bool {
+	return push(p, window, func(event *sdl.Event, perUnit float32) {
+		wheel := event.MouseWheel()
+		wheel.Type, wheel.X, wheel.Y = sdl.EventMouseWheel, x, y
+		wheel.MouseX, wheel.MouseY = position.X/perUnit, position.Y/perUnit
+	})
+}
+
+// push pushes to SDL's queue the event fill makes, given how many points of
+// window space one unit of window's SDL window coordinates covers, naming
+// window's SDL window, and answers whether SDL took it and window is open.
+func push(p *Plugin, window platform.Window, fill func(event *sdl.Event, perUnit float32)) bool {
+	index := windowSystem{plugin: p}.find(window)
+	if index < 0 {
+		return false
+	}
+	handle := p.windows[index].handle
+	var event sdl.Event
+	fill(&event, float32(windowSpacePerUnit(sdl.GetWindowPixelDensity(handle), sdl.GetWindowDisplayScale(handle))))
+	event.Window().WindowID = p.windows[index].id
+	return sdl.PushEvent(&event)
 }

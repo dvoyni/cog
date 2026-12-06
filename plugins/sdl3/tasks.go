@@ -48,8 +48,8 @@ func quitSDLOnStop(ex *kernel.Executor, in kernel.JobHandle, event stopEvent, qu
 
 // quitSDL answers the body of the task Stop schedules, on the main thread:
 // it destroys every window windows has open, each Metal view before its
-// window, forgetting them and what the next Pump would have reported, then
-// stops SDL. It is a closure over the window system, since
+// window, forgetting them and what the next Pump and AppendChanges would
+// have reported, then stops SDL. It is a closure over the window system, since
 // platform opens and closes those windows through the socket, outside the
 // kernel's locks, so they are the plugin's and no resource.
 func quitSDL(windows windowSystem) func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {
@@ -59,6 +59,7 @@ func quitSDL(windows windowSystem) func(*kernel.Kernel, kernel.NoArg) kernel.NoR
 		}
 		windows.plugin.windows = windows.plugin.windows[:0]
 		windows.plugin.changes = windows.plugin.changes[:0]
+		windows.plugin.inputChanges = windows.plugin.inputChanges[:0]
 		sdl.Quit()
 		return kernel.NoResult{}
 	}
