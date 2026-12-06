@@ -167,7 +167,11 @@ From the map's Notes, as the owner set them on 2026-12-06:
 
 - **What is pinned.** The plugin pins its own start and stop tasks, which make
   and close the window class on Windows, the application on macOS and the
-  connection on Linux. Every other call is in platform's `ProcessEvents` and
+  connection on Linux. The stop is scheduled on platform's
+  `StopWindowSystemEvent`, through `Handlers.StopSystem`, so it follows the
+  release of gfx's surfaces on `ReleaseNativeHandlesEvent`: a surface
+  released after the display closed writes to a freed connection. Every
+  other call is in platform's `ProcessEvents` and
   input's `ProcessInput`, which their plugins already pin.
 - **Callbacks only buffer.** What the system calls back with, the `WndProc`,
   AppKit's delegates and libwayland's dispatchers, writes into the plugin's

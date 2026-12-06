@@ -19,16 +19,20 @@ and the map is
 
 ## Kernel surface
 
-- **Resources it installs:** none.
+- **Resources it installs:** `Handlers`, its subscription to
+  `platform.StopWindowSystemEvent`.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, in
   its `Init`, to open `Config.MainWindow`.
 - **Tasks it offers:** none, so it has no `Tasks` resource. It registers two
   of its own, pinned to the main thread: one starting the system, which its
-  `Start` schedules, and one stopping it, which its `Stop` schedules.
-- **Events it publishes:** none others see; its `Start` and `Stop` publish
-  events of its own, which schedule those two tasks.
-- **Events it subscribes to:** its own two alone, so it has no `Handlers`
-  resource.
+  `Start` schedules, and one stopping it, which `Handlers.StopSystem`
+  schedules.
+- **Events it publishes:** none others see; its `Start` publishes one of
+  its own, which schedules the first task.
+- **Events it subscribes to:** its own start event, and
+  `platform.StopWindowSystemEvent`, through `Handlers.StopSystem`, so the
+  system stops after gfx has released its surfaces on
+  `platform.ReleaseNativeHandlesEvent`.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.WindowsSocket` and
   `input.KeyboardMouseSocket`, each with a window system or an input source

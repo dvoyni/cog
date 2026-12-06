@@ -123,9 +123,13 @@ alone imports input, whose keyboard and mouse seam the plugin binds too.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
   `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
-  and `MonitorMetricsEvent`.
+  and `MonitorMetricsEvent`; and from `Stop`, `ReleaseNativeHandlesEvent`,
+  for what plugins made over windows' native handles to be released, and
+  then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
+  system's plugin to stop.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
-  which flushes the values after the handlers before it.
+  which flushes the values after the handlers before it; and an event of its
+  own, which `Stop` publishes, to publish those two in order.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the
   window implementation; `OnScreenKeyboardSocket`, optional and exclusive,
   for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;

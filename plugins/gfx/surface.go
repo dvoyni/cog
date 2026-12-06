@@ -149,15 +149,12 @@ func releaseSurface(k *kernel.Kernel, window platform.Window, deviceHandle kerne
 	return kernel.NoResult{}
 }
 
-// stopEvent is published by Stop, for gfx's handler to schedule the
-// release of the surfaces still open, and then of the device.
-type stopEvent struct{}
-
-// scheduleRelease handles stopEvent: it schedules Tasks.ReleaseOpenSurfaces
-// after in and the last present, then Tasks.ReleaseDevice, keeps the
-// device's release as the last present, so a frame published after it
-// acquires nothing, and returns it.
-func (p *Plugin) scheduleRelease(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event stopEvent) (stopEvent, kernel.JobHandle) {
+// scheduleRelease handles platform.ReleaseNativeHandlesEvent, which
+// platform's Stop publishes before the window system stops: it schedules
+// Tasks.ReleaseOpenSurfaces after in and the last present, then
+// Tasks.ReleaseDevice, keeps the device's release as the last present, so a
+// frame published after it acquires nothing, and returns it.
+func (p *Plugin) scheduleRelease(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.ReleaseNativeHandlesEvent) (platform.ReleaseNativeHandlesEvent, kernel.JobHandle) {
 	surfacesReleased := ex.Schedule(p.tasks.ReleaseOpenSurfaces, kernel.NoArg{}, in, p.device.frames.lastPresentJob()).Handle()
 	deviceReleased := ex.Schedule(p.tasks.ReleaseDevice, kernel.NoArg{}, surfacesReleased).Handle()
 	p.device.frames.setLastPresent(deviceReleased)

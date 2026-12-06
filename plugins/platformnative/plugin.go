@@ -86,8 +86,10 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event startEvent) (startEvent, kernel.JobHandle) {
 		return startOnStart(ex, in, event, startTask)
 	})
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event stopEvent) (stopEvent, kernel.JobHandle) {
-		return stopOnStop(ex, in, event, stopTask)
+	configurator.InitResource(Handlers{
+		StopSystem: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.StopWindowSystemEvent) (platform.StopWindowSystemEvent, kernel.JobHandle) {
+			return stopOnStop(ex, in, event, stopTask)
+		}),
 	})
 	if nativeConfig.MainWindow != (platform.WindowEntry{}) {
 		manager, _ := configurator.Resource[*platform.WindowManager]()
@@ -103,12 +105,11 @@ func (*Plugin) Start(k *kernel.Kernel) error {
 	return nil
 }
 
-// Stop publishes stopEvent, whose job stops the system on the main thread
-// before the kernel is destroyed.
-func (*Plugin) Stop(k *kernel.Kernel) error {
-	k.Publish(stopEvent{})
-	return nil
-}
+// Stop does nothing: Handlers.StopSystem stops the system on the main thread
+// on platform.StopWindowSystemEvent, which platform's Stop publishes after
+// it, once what other plugins made over the windows' native handles, such as
+// gfx's surfaces, is released.
+func (*Plugin) Stop(*kernel.Kernel) error { return nil }
 
-// Destroy does nothing: the system was stopped by Stop's job.
+// Destroy does nothing: the system was stopped by Handlers.StopSystem's job.
 func (*Plugin) Destroy() error { return nil }
