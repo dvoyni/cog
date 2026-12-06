@@ -25,6 +25,13 @@ type Plugin struct {
 	// changes is what the window system's next Pump reports first, in the
 	// order it happened.
 	changes []platform.WindowChange
+	// pointerOver is the ID of the window open the pointer last entered and
+	// has not left, 0 for none.
+	pointerOver sdl.WindowID
+	// cursors is SDL's system cursor of each cursor shape asked since SDL
+	// started, 0 for one not asked and for the default shape, whose cursor
+	// is SDL's own.
+	cursors [len(systemCursors)]sdl.Cursor
 }
 
 // Config is the sdl3 plugin's part of the kernel's config, under PluginName.

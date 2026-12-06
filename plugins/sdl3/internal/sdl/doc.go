@@ -5,16 +5,16 @@
 //
 // It is written by hand against SDL's headers at release-3.4.22, which
 // headers/SDL3 holds byte for byte, those that SDL_events.h, SDL_init.h,
-// SDL_video.h, SDL_metal.h, SDL_hints.h, SDL_version.h, SDL_properties.h and
-// SDL_error.h include, under SDL's zlib license beside them. Its tests
+// SDL_video.h, SDL_metal.h, SDL_mouse.h, SDL_hints.h, SDL_version.h,
+// SDL_properties.h and SDL_error.h include, under SDL's zlib license beside them. Its tests
 // compare every struct and constant with what the headers compile to.
 //
 // A call passes its arguments through purego.SyscallN in one slice the
 // package reuses, so it allocates nothing. Every pointer it passes is into
 // the package's own memory: a variable of the package's, which never moves,
 // or its buffer of C strings, pinned. SDL keeps none of them after the call.
-// The two functions answering a float, and the two answering a C string,
-// which purego copies, go through purego.RegisterFunc. SDL is the process's,
+// The functions taking or answering a float, and the two answering a C
+// string, which purego copies, go through purego.RegisterFunc. SDL is the process's,
 // and SDL wants every call but Load on the main thread, so the package's
 // memory is used from there alone and needs no lock.
 //

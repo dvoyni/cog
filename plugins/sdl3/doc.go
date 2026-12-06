@@ -7,9 +7,10 @@
 // Being built: its Init loads SDL3 3.4.22, found in Config.LibraryDir, beside
 // the executable or in a .app's Contents/Frameworks, or else the copy the
 // redist module embeds, and checks its version; its window system opens and
-// closes windows, with their native handles, and reports the user's close.
-// Changing a window, its cursor, its monitor, and the keyboard and mouse are
-// to come. Its binding is internal/sdl.
+// closes windows, with their native handles, reports the user's close, and
+// sets each window's cursor, its shape, visibility and mode, reads the mode
+// in force and moves the cursor. Changing a window, its monitor, and the
+// keyboard and mouse are to come. Its binding is internal/sdl.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
 // elsewhere the package holds this comment.

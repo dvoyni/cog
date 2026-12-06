@@ -139,6 +139,31 @@ func (h *harness) openWindow(entry platform.WindowEntry) platform.Window {
 	return window
 }
 
+// pumpUntil pumps until done, run over the WindowManager as each pump's
+// edit, answers true, which it then answers, and answers false when it has
+// not in 2s. Each check sees what the pumps before it did: the system moves
+// the focus, and so the cursor mode in force, a pump or more after it is
+// asked.
+func (h *harness) pumpUntil(done func(manager *platform.WindowManager) bool) bool {
+	h.t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	reached := false
+	for !reached && time.Now().Before(deadline) {
+		h.pump(func(manager *platform.WindowManager) { reached = done(manager) })
+	}
+	return reached
+}
+
+// takeLogged answers the errors logged since its last call, which then fail
+// the test no more.
+func (h *harness) takeLogged() []error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	logged := h.logged
+	h.logged = nil
+	return logged
+}
+
 // takePublished answers the events recorded since its last call.
 func (h *harness) takePublished() []any {
 	h.mutex.Lock()
@@ -228,6 +253,14 @@ func (*harness) LogDebug(source kernel.KernelID, message string, args ...any) {}
 // testWindow is the window the tests open: hidden, so that none takes the
 // screen.
 var testWindow = platform.WindowEntry{Title: fmt.Sprintf("sdl3 test %d", os.Getpid()), Size: platform.Size{Width: 320, Height: 240}, Hidden: true}
+
+// shownWindow is testWindow shown, for the tests that need the focus or the
+// pointer.
+var shownWindow = func() platform.WindowEntry {
+	shown := testWindow
+	shown.Hidden = false
+	return shown
+}()
 
 func TestWindowsOpenAndCloseThroughTheWindowManager(t *testing.T) {
 	for _, hidden := range []bool{true, false} {
@@ -389,5 +422,174 @@ func TestALibraryDirHoldingNoSDLFailsTheSpawnNamingTheFile(t *testing.T) {
 	_, err := supervisor.Spawn(map[kernel.PluginName]any{sdl3.PluginName: config}, 1, platform.NewPlugin(), sdl3.NewPlugin())
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("Spawn answered %v, want an error naming %s", err, path)
+	}
+}
+
+// shownCursor answers the cursor SDL shows, whether it is SDL's default
+// cursor, and whether it is visible.
+func shownCursor() (cursor uintptr, isDefault, visible bool) {
+	onMainThread(func() { cursor, isDefault, visible = sdl3.ShownCursor() })
+	return cursor, isDefault, visible
+}
+
+// TestEveryCursorShapeShowsACursorOfItsOwn checks, over a window the pointer
+// is in, that each shape shows a cursor of SDL's, the default shape SDL's
+// default cursor and every other one a cursor no other shape shows, macOS's
+// diagonal resizes and wait among them, hidden or visible as asked.
+func TestEveryCursorShapeShowsACursorOfItsOwn(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+	onMainThread(func() { sdl3.EnterPointer(h.plugin, window) })
+	h.pump(nil)
+
+	shapes := map[uintptr]platform.CursorShape{}
+	for shape := platform.CursorShapeDefault; shape <= platform.CursorShapeWait; shape++ {
+		hidden := shape%2 == 1
+		h.pump(func(manager *platform.WindowManager) {
+			manager.SetCursorShape(window, shape)
+			manager.SetCursorHidden(window, hidden)
+		})
+		cursor, isDefault, visible := shownCursor()
+		if cursor == 0 || isDefault != (shape == platform.CursorShapeDefault) || visible == hidden {
+			t.Errorf("the shape %d, hidden %v, shows the cursor %#x, SDL's default %v, visible %v", shape, hidden, cursor, isDefault, visible)
+		}
+		if other, shown := shapes[cursor]; shown {
+			t.Errorf("the shape %d shows the cursor the shape %d shows", shape, other)
+		}
+		shapes[cursor] = shape
+	}
+}
+
+// TestEachWindowsCursorIsShownAsThePointerEntersIt checks that SDL's
+// process-wide cursor is each window's own while the pointer is over it: the
+// one asked for the window it enters, a change to it at once, and a change
+// to another window's only once the pointer enters that one.
+func TestEachWindowsCursorIsShownAsThePointerEntersIt(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	first := h.openWindow(testWindow)
+	second := h.openWindow(testWindow)
+	h.pump(func(manager *platform.WindowManager) {
+		manager.SetCursorShape(first, platform.CursorShapeText)
+		manager.SetCursorHidden(first, true)
+	})
+	enter := func(window platform.Window) {
+		onMainThread(func() { sdl3.EnterPointer(h.plugin, window) })
+		h.pump(nil)
+	}
+
+	enter(first)
+	text, isDefault, visible := shownCursor()
+	if isDefault || visible {
+		t.Errorf("the pointer in the first window shows SDL's default %v, visible %v, want its text cursor hidden", isDefault, visible)
+	}
+	enter(second)
+	if _, isDefault, visible := shownCursor(); !isDefault || !visible {
+		t.Errorf("the pointer in the second window shows SDL's default %v, visible %v, want SDL's default cursor visible, as asked of none", isDefault, visible)
+	}
+	h.pump(func(manager *platform.WindowManager) { manager.SetCursorShape(second, platform.CursorShapeCrosshair) })
+	crosshair, isDefault, visible := shownCursor()
+	if crosshair == text || isDefault || !visible {
+		t.Errorf("the second window's crosshair, asked with the pointer in it, shows the first's text cursor %v, SDL's default %v, visible %v, want a cursor of its own visible", crosshair == text, isDefault, visible)
+	}
+	h.pump(func(manager *platform.WindowManager) {
+		manager.SetCursorShape(first, platform.CursorShapeDefault)
+		manager.SetCursorHidden(first, false)
+	})
+	if cursor, _, visible := shownCursor(); cursor != crosshair || !visible {
+		t.Error("the first window's cursor, asked with the pointer in the second, changed the cursor shown")
+	}
+	onMainThread(func() { sdl3.LeavePointer(h.plugin, second) })
+	h.pump(nil)
+	h.pump(func(manager *platform.WindowManager) { manager.SetCursorHidden(second, true) })
+	if _, _, visible := shownCursor(); !visible {
+		t.Error("the second window's cursor, hidden after the pointer left it, hid the cursor")
+	}
+	enter(first)
+	if _, isDefault, visible := shownCursor(); !isDefault || !visible {
+		t.Errorf("the pointer back in the first window shows SDL's default %v, visible %v, want SDL's default cursor visible, as last asked", isDefault, visible)
+	}
+}
+
+// TestACursorModeReadsNormalInAWindowWithoutTheFocus checks that confining or
+// locking the cursor to a hidden window, which has no focus, leaves Normal in
+// force.
+func TestACursorModeReadsNormalInAWindowWithoutTheFocus(t *testing.T) {
+	for _, mode := range []platform.CursorMode{platform.CursorModeConfined, platform.CursorModeLocked} {
+		t.Run(fmt.Sprintf("mode %d", mode), func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawn(nil)
+			window := h.openWindow(testWindow)
+			h.pump(func(manager *platform.WindowManager) { manager.SetCursorMode(window, mode) })
+
+			h.pump(func(manager *platform.WindowManager) {
+				if effective := manager.EffectiveCursorMode(window); effective != platform.CursorModeNormal {
+					t.Errorf("the hidden window's cursor mode in force is %d, want Normal", effective)
+				}
+			})
+		})
+	}
+}
+
+// TestACursorModeInForceFollowsTheFocus checks that a confined or locked
+// window reads its mode while it has the focus, Normal while another window
+// has it, and its mode again once the focus is back. It skips where the
+// system gives the focus to none of them, as macOS may to a bare test
+// binary, where it refuses the mode, as a Wayland compositor without pointer
+// constraints does, and where it gives the focus back to none.
+func TestACursorModeInForceFollowsTheFocus(t *testing.T) {
+	for _, mode := range []platform.CursorMode{platform.CursorModeConfined, platform.CursorModeLocked} {
+		t.Run(fmt.Sprintf("mode %d", mode), func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawn(nil)
+			held := h.openWindow(shownWindow)
+			h.pump(func(manager *platform.WindowManager) { manager.SetCursorMode(held, mode) })
+			inForce := func(want platform.CursorMode) bool {
+				return h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.EffectiveCursorMode(held) == want })
+			}
+			if !inForce(mode) {
+				t.Skip("the shown window never took the focus, or the system refused the mode")
+			}
+
+			other := h.openWindow(shownWindow)
+			if !inForce(platform.CursorModeNormal) {
+				t.Skip("the second window shown never took the focus")
+			}
+			// Closing the window that has the focus gives it back where the
+			// system lets it: macOS gives it to none.
+			h.pump(func(manager *platform.WindowManager) { manager.Close(other) })
+			if !inForce(mode) {
+				t.Skip("the focus never came back to the window once the one that took it closed")
+			}
+		})
+	}
+}
+
+// TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged checks that a move
+// is applied where the system moves the cursor, and logged as SDL's error
+// where it refuses, as a Wayland compositor without pointer warping does.
+func TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(shownWindow)
+	position := platform.Point{X: 10, Y: 20}
+
+	h.pump(func(manager *platform.WindowManager) { manager.SetCursorPosition(window, position) })
+
+	logged := h.takeLogged()
+	var applied platform.Point
+	var moves uint64
+	h.pump(func(manager *platform.WindowManager) { applied, moves = manager.AppliedCursorPosition(window) })
+	if len(logged) == 0 && (applied != position || moves != 1) {
+		t.Errorf("the cursor was moved %d times, last to %v, want once to %v", moves, applied, position)
+	}
+	if len(logged) > 0 && moves != 0 {
+		t.Errorf("the cursor was moved to %v although moving it logged %v", applied, logged)
+	}
+	for _, err := range logged {
+		if !strings.Contains(err.Error(), "sdl3: moving the cursor") {
+			t.Errorf("moving the cursor logged %v, want SDL's refusal", err)
+		}
 	}
 }
