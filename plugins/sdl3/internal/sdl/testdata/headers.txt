@@ -12,6 +12,54 @@ member SDL_WindowEvent timestamp 8
 member SDL_WindowEvent windowID 16
 member SDL_WindowEvent data1 20
 member SDL_WindowEvent data2 24
+struct SDL_KeyboardEvent 40 8
+member SDL_KeyboardEvent type 0
+member SDL_KeyboardEvent reserved 4
+member SDL_KeyboardEvent timestamp 8
+member SDL_KeyboardEvent windowID 16
+member SDL_KeyboardEvent which 20
+member SDL_KeyboardEvent scancode 24
+member SDL_KeyboardEvent key 28
+member SDL_KeyboardEvent mod 32
+member SDL_KeyboardEvent raw 34
+member SDL_KeyboardEvent down 36
+member SDL_KeyboardEvent repeat 37
+struct SDL_MouseMotionEvent 48 8
+member SDL_MouseMotionEvent type 0
+member SDL_MouseMotionEvent reserved 4
+member SDL_MouseMotionEvent timestamp 8
+member SDL_MouseMotionEvent windowID 16
+member SDL_MouseMotionEvent which 20
+member SDL_MouseMotionEvent state 24
+member SDL_MouseMotionEvent x 28
+member SDL_MouseMotionEvent y 32
+member SDL_MouseMotionEvent xrel 36
+member SDL_MouseMotionEvent yrel 40
+struct SDL_MouseButtonEvent 40 8
+member SDL_MouseButtonEvent type 0
+member SDL_MouseButtonEvent reserved 4
+member SDL_MouseButtonEvent timestamp 8
+member SDL_MouseButtonEvent windowID 16
+member SDL_MouseButtonEvent which 20
+member SDL_MouseButtonEvent button 24
+member SDL_MouseButtonEvent down 25
+member SDL_MouseButtonEvent clicks 26
+member SDL_MouseButtonEvent padding 27
+member SDL_MouseButtonEvent x 28
+member SDL_MouseButtonEvent y 32
+struct SDL_MouseWheelEvent 56 8
+member SDL_MouseWheelEvent type 0
+member SDL_MouseWheelEvent reserved 4
+member SDL_MouseWheelEvent timestamp 8
+member SDL_MouseWheelEvent windowID 16
+member SDL_MouseWheelEvent which 20
+member SDL_MouseWheelEvent x 24
+member SDL_MouseWheelEvent y 28
+member SDL_MouseWheelEvent direction 32
+member SDL_MouseWheelEvent mouse_x 36
+member SDL_MouseWheelEvent mouse_y 40
+member SDL_MouseWheelEvent integer_x 44
+member SDL_MouseWheelEvent integer_y 48
 struct SDL_DisplayMode 40 8
 member SDL_DisplayMode displayID 0
 member SDL_DisplayMode format 4
@@ -37,5 +85,151 @@ const SDL_EVENT_WINDOW_FOCUS_LOST 527
 const SDL_EVENT_WINDOW_CLOSE_REQUESTED 528
 const SDL_EVENT_WINDOW_DISPLAY_CHANGED 531
 const SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED 532
+const SDL_EVENT_WINDOW_MOUSE_ENTER 524
+const SDL_EVENT_WINDOW_MOUSE_LEAVE 525
+const SDL_EVENT_KEY_DOWN 768
+const SDL_EVENT_KEY_UP 769
+const SDL_EVENT_KEYMAP_CHANGED 772
+const SDL_EVENT_MOUSE_MOTION 1024
+const SDL_EVENT_MOUSE_BUTTON_DOWN 1025
+const SDL_EVENT_MOUSE_BUTTON_UP 1026
+const SDL_EVENT_MOUSE_WHEEL 1027
+const SDL_SCANCODE_A 4
+const SDL_SCANCODE_B 5
+const SDL_SCANCODE_C 6
+const SDL_SCANCODE_D 7
+const SDL_SCANCODE_E 8
+const SDL_SCANCODE_F 9
+const SDL_SCANCODE_G 10
+const SDL_SCANCODE_H 11
+const SDL_SCANCODE_I 12
+const SDL_SCANCODE_J 13
+const SDL_SCANCODE_K 14
+const SDL_SCANCODE_L 15
+const SDL_SCANCODE_M 16
+const SDL_SCANCODE_N 17
+const SDL_SCANCODE_O 18
+const SDL_SCANCODE_P 19
+const SDL_SCANCODE_Q 20
+const SDL_SCANCODE_R 21
+const SDL_SCANCODE_S 22
+const SDL_SCANCODE_T 23
+const SDL_SCANCODE_U 24
+const SDL_SCANCODE_V 25
+const SDL_SCANCODE_W 26
+const SDL_SCANCODE_X 27
+const SDL_SCANCODE_Y 28
+const SDL_SCANCODE_Z 29
+const SDL_SCANCODE_1 30
+const SDL_SCANCODE_2 31
+const SDL_SCANCODE_3 32
+const SDL_SCANCODE_4 33
+const SDL_SCANCODE_5 34
+const SDL_SCANCODE_6 35
+const SDL_SCANCODE_7 36
+const SDL_SCANCODE_8 37
+const SDL_SCANCODE_9 38
+const SDL_SCANCODE_0 39
+const SDL_SCANCODE_RETURN 40
+const SDL_SCANCODE_ESCAPE 41
+const SDL_SCANCODE_BACKSPACE 42
+const SDL_SCANCODE_TAB 43
+const SDL_SCANCODE_SPACE 44
+const SDL_SCANCODE_MINUS 45
+const SDL_SCANCODE_EQUALS 46
+const SDL_SCANCODE_LEFTBRACKET 47
+const SDL_SCANCODE_RIGHTBRACKET 48
+const SDL_SCANCODE_BACKSLASH 49
+const SDL_SCANCODE_NONUSHASH 50
+const SDL_SCANCODE_SEMICOLON 51
+const SDL_SCANCODE_APOSTROPHE 52
+const SDL_SCANCODE_GRAVE 53
+const SDL_SCANCODE_COMMA 54
+const SDL_SCANCODE_PERIOD 55
+const SDL_SCANCODE_SLASH 56
+const SDL_SCANCODE_CAPSLOCK 57
+const SDL_SCANCODE_F1 58
+const SDL_SCANCODE_F2 59
+const SDL_SCANCODE_F3 60
+const SDL_SCANCODE_F4 61
+const SDL_SCANCODE_F5 62
+const SDL_SCANCODE_F6 63
+const SDL_SCANCODE_F7 64
+const SDL_SCANCODE_F8 65
+const SDL_SCANCODE_F9 66
+const SDL_SCANCODE_F10 67
+const SDL_SCANCODE_F11 68
+const SDL_SCANCODE_F12 69
+const SDL_SCANCODE_PRINTSCREEN 70
+const SDL_SCANCODE_SCROLLLOCK 71
+const SDL_SCANCODE_PAUSE 72
+const SDL_SCANCODE_INSERT 73
+const SDL_SCANCODE_HOME 74
+const SDL_SCANCODE_PAGEUP 75
+const SDL_SCANCODE_DELETE 76
+const SDL_SCANCODE_END 77
+const SDL_SCANCODE_PAGEDOWN 78
+const SDL_SCANCODE_RIGHT 79
+const SDL_SCANCODE_LEFT 80
+const SDL_SCANCODE_DOWN 81
+const SDL_SCANCODE_UP 82
+const SDL_SCANCODE_NUMLOCKCLEAR 83
+const SDL_SCANCODE_KP_DIVIDE 84
+const SDL_SCANCODE_KP_MULTIPLY 85
+const SDL_SCANCODE_KP_MINUS 86
+const SDL_SCANCODE_KP_PLUS 87
+const SDL_SCANCODE_KP_ENTER 88
+const SDL_SCANCODE_KP_1 89
+const SDL_SCANCODE_KP_2 90
+const SDL_SCANCODE_KP_3 91
+const SDL_SCANCODE_KP_4 92
+const SDL_SCANCODE_KP_5 93
+const SDL_SCANCODE_KP_6 94
+const SDL_SCANCODE_KP_7 95
+const SDL_SCANCODE_KP_8 96
+const SDL_SCANCODE_KP_9 97
+const SDL_SCANCODE_KP_0 98
+const SDL_SCANCODE_KP_PERIOD 99
+const SDL_SCANCODE_NONUSBACKSLASH 100
+const SDL_SCANCODE_APPLICATION 101
+const SDL_SCANCODE_KP_EQUALS 103
+const SDL_SCANCODE_F13 104
+const SDL_SCANCODE_F14 105
+const SDL_SCANCODE_F15 106
+const SDL_SCANCODE_F16 107
+const SDL_SCANCODE_F17 108
+const SDL_SCANCODE_F18 109
+const SDL_SCANCODE_F19 110
+const SDL_SCANCODE_F20 111
+const SDL_SCANCODE_F21 112
+const SDL_SCANCODE_F22 113
+const SDL_SCANCODE_F23 114
+const SDL_SCANCODE_F24 115
+const SDL_SCANCODE_INTERNATIONAL3 137
+const SDL_SCANCODE_LCTRL 224
+const SDL_SCANCODE_LSHIFT 225
+const SDL_SCANCODE_LALT 226
+const SDL_SCANCODE_LGUI 227
+const SDL_SCANCODE_RCTRL 228
+const SDL_SCANCODE_RSHIFT 229
+const SDL_SCANCODE_RALT 230
+const SDL_SCANCODE_RGUI 231
+const SDL_SCANCODE_AC_BACK 282
+const SDL_SCANCODE_COUNT 512
+const SDLK_SCANCODE_MASK 1073741824
+const SDL_KMOD_NONE 0
+const SDL_KMOD_SHIFT 3
+const SDL_KMOD_CTRL 192
+const SDL_KMOD_ALT 768
+const SDL_KMOD_GUI 3072
+const SDL_KMOD_NUM 4096
+const SDL_KMOD_CAPS 8192
+const SDL_TOUCH_MOUSEID 4294967295
+const SDL_PEN_MOUSEID 4294967294
+const SDL_BUTTON_LEFT 1
+const SDL_BUTTON_MIDDLE 2
+const SDL_BUTTON_RIGHT 3
+const SDL_BUTTON_X1 4
+const SDL_BUTTON_X2 5
 const SDL_HINT_OVERRIDE 2
 const SDL_VERSION 3004022

@@ -7,28 +7,31 @@ Wayland) and macOS, in place of [the gogpu plugin](../gogpu), beside
 [wgpunative](../wgpunative). It calls SDL through a binding of its own over
 `ebitengine/purego` v0.11.0, with no cgo, and loads the library the nested
 [`redist`](../../redist) module's `sdl3` package finds. It imports
-[kernel](../../kernel), platform, purego and that package.
+[kernel](../../kernel), platform, input, purego and that package.
 
 Status: being built. SDL3 3.4.22 loads, its version checked; windows open,
 change and close through platform, each with its native handle, and their
-resizes, scale, focus and monitor and the user's close are reported. The
-cursor, and the keyboard and mouse, are to come. The design is in
+resizes, scale, focus and monitor and the user's close are reported; the
+keys, by their place, and their labels and the layout's changes, the
+mouse's motion, crossings, buttons and scrolls, and the focus are reported
+to input. The cursor and text input are to come. The design is in
 [`docs/design.md`](docs/design.md), and the build on the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
 ## Shape
 
 - **`sdl3.NewPlugin()`**, named **`PluginName`**, `"sdl3"`, listed after
-  platform. Its `Init` loads SDL3, failing the spawn with an error naming the
+  platform, with input listed too. Its `Init` loads SDL3, failing the spawn with an error naming the
   file when it finds none, when the file is an SDL other than 3 or older than
   3.4.22, or when another file is already loaded: a process holds one SDL.
 - **`sdl3.Config`:** `LibraryDir`, the folder SDL3 is loaded from before the
   shipped place and the embedded copy, and `MainWindow`, the window platform
   opens at start.
 - **`internal/sdl`**, the binding: the functions the plugin calls, the
-  `SDL_Event` union with its window view, `SDL_DisplayMode`, and the
-  constants, property names and hints, written by hand against SDL's
-  headers, with `Load`, which opens and checks the library.
+  `SDL_Event` union with its window, keyboard and mouse views,
+  `SDL_DisplayMode`, and the constants, scancodes, property names and hints,
+  written by hand against SDL's headers, with `Load`, which opens and checks
+  the library.
 
 ## Kernel surface
 
@@ -52,12 +55,18 @@ cursor, and the keyboard and mouse, are to come. The design is in
   and its `Pump` drains SDL's events and reports each window's resizes,
   scale and focus, and the user's close of it, which keeps it open. Its
   `SetCursor` and `SetCursorPosition` answer an error for now, and its
-  `EffectiveCursorMode` Normal. It is to bind `input.KeyboardMouseSocket`
-  too.
+  `EffectiveCursorMode` Normal.
+  `input.KeyboardMouseSocket`, with an input source of its own over the
+  plugin: its `AppendChanges` reports the keys, the focus, the layout's
+  changes and the mouse's events `Pump` polled, in window space at the
+  window's current scale, the mouse's buttons and scrolls with the
+  modifiers of the last key, and its `Label` reads SDL's layout. Its
+  `SetEdited` and `SetEditedArea` do nothing for now.
 
-It names platform as its dependency, and pins its own two tasks to the main
-thread; every other SDL call is in platform's `ProcessEvents`, which
-platform pins.
+It names platform as its dependency, and needs input listed, whose socket it
+binds. It pins its own two tasks to the main thread; every other SDL call is
+in platform's `ProcessEvents` and input's `ProcessInput`, which their plugins
+pin.
 
 ## Runs on
 

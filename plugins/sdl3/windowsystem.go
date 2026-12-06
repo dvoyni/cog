@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 )
@@ -42,11 +43,20 @@ type openedWindow struct {
 	monitorKnown bool
 }
 
+// toWindowSpace answers x and y, in opened's SDL window coordinates, in its
+// window space, at its scale as last reported.
+func (opened *openedWindow) toWindowSpace(x, y float32) platform.Point {
+	perUnit := opened.sizes.perUnit
+	return platform.Point{X: float32(float64(x) * perUnit), Y: float32(float64(y) * perUnit)}
+}
+
 // windowSizes is a window's size in window space, its framebuffer's in
-// pixels, and its scale.
+// pixels, its scale, and how many points of window space one unit of its SDL
+// window coordinates covers, which converts the mouse's positions.
 type windowSizes struct {
 	size, framebuffer platform.Size
 	scale             float32
+	perUnit           float64
 }
 
 // windowSystem is the plugin's platform.WindowsSocket: it opens, changes and
@@ -215,14 +225,21 @@ func (w windowSystem) Close(window platform.Window) error {
 // Pump appends to changes what Open reported since the last Pump, then
 // drains SDL's events with SDL_PollEvent, which never waits, appending what
 // they change of each window open, in the order SDL sent them: the user's
-// close, its gains and losses of the focus, and its sizes, which a resize, a
-// change of its pixel size and a change of its display scale report when
-// they differ from the sizes last reported. A move to another display, a
+// close, its gains and losses of the focus, which the input source's next
+// AppendChanges reports too, in order with the keys, and its sizes, which a
+// resize, a change of its pixel size and a change of its display scale
+// report when they differ from the sizes last reported. A move to another display, a
 // change of the window's display scale and a change of a display's mode or
 // content scale have the monitor read anew. An event of no window open, one
-// closed since SDL queued it, is dropped, as is every event it does not
-// report yet.
+// closed since SDL queued it, is dropped. Every other event is the input
+// source's, the keyboard's and the mouse's of which its next AppendChanges
+// reports; until its first AppendChanges, Pump drops what the Pump before it
+// left uncollected there, so a kernel that never runs input's ProcessInput
+// keeps nothing of it.
 func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowChange {
+	if !w.plugin.inputCollected {
+		w.plugin.inputChanges = w.plugin.inputChanges[:0]
+	}
 	changes = append(changes, w.plugin.changes...)
 	w.plugin.changes = w.plugin.changes[:0]
 	var event sdl.Event
@@ -239,7 +256,9 @@ func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowCha
 			}
 		case sdl.EventWindowFocusGained, sdl.EventWindowFocusLost:
 			if opened := w.findID(event.Window().WindowID); opened != nil {
-				changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: opened.window, Focused: event.Type == sdl.EventWindowFocusGained})
+				focused := event.Type == sdl.EventWindowFocusGained
+				changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: opened.window, Focused: focused})
+				w.plugin.inputChanges = append(w.plugin.inputChanges, input.Change{Kind: input.ChangeFocus, Window: opened.window, Focused: focused})
 			}
 		case sdl.EventWindowDisplayChanged, sdl.EventWindowDisplayScaleChanged:
 			if opened := w.findID(event.Window().WindowID); opened != nil {
@@ -250,6 +269,8 @@ func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowCha
 			if opened := w.findID(event.Window().WindowID); opened != nil {
 				changes = reportResize(changes, opened)
 			}
+		default:
+			inputSource(w).report(&event)
 		}
 	}
 	return changes
@@ -298,7 +319,8 @@ func windowSpacePerUnit(handle sdl.Window, scale float32) float64 {
 }
 
 // readSizes answers handle's size in window space, its framebuffer's in
-// pixels, and its display scale, as SDL tells them now.
+// pixels, its display scale, and how many points of window space a unit of
+// its SDL window coordinates covers, as SDL tells them now.
 func readSizes(handle sdl.Window) windowSizes {
 	scale := sdl.GetWindowDisplayScale(handle)
 	perUnit := windowSpacePerUnit(handle, scale)
@@ -311,6 +333,7 @@ func readSizes(handle sdl.Window) windowSizes {
 		},
 		framebuffer: platform.Size{Width: int(framebufferWidth), Height: int(framebufferHeight)},
 		scale:       scale,
+		perUnit:     perUnit,
 	}
 }
 

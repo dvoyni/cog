@@ -8,8 +8,10 @@
 // the executable or in a .app's Contents/Frameworks, or else the copy the
 // redist module embeds, and checks its version; its window system opens,
 // changes and closes windows, with their native handles, and reports their
-// resizes, scale, focus and monitor and the user's close. The cursor, and the
-// keyboard and mouse, are to come. Its binding is internal/sdl.
+// resizes, scale, focus and monitor and the user's close; its input source
+// reports the keys, their labels and the layout's changes, the focus, and
+// the mouse. The cursor and text input are to come. Its binding is
+// internal/sdl.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
 // elsewhere the package holds this comment.

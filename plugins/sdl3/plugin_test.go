@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3"
 	redist "github.com/dvoyni/cog/redist/sdl3"
@@ -50,26 +51,35 @@ func onMainThread(run func()) {
 }
 
 // pumpEvent runs the harness's edit under the WindowManager's write lock,
-// then ProcessEvents.
+// then ProcessEvents and ProcessInput.
 type pumpEvent struct{}
 
-// harness spawns a kernel of platform, sdl3 and itself from the main thread,
-// edits its WindowManager and pumps, records the window events platform
-// publishes, and quits it, failing the test on every error logged.
+// readStateEvent runs the harness's readState under input's State's read
+// lock.
+type readStateEvent struct{}
+
+// harness spawns a kernel of platform, input, sdl3 and itself from the main
+// thread, edits its WindowManager and pumps, reads input's State, records the
+// window events platform publishes, and apart from them input's, and quits
+// it, failing the test on every error logged.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	plugin     *sdl3.Plugin
 	edit       func(manager *platform.WindowManager)
-	mutex      sync.Mutex
-	logged     []error
+	readState  func(state *input.State)
+	// inputSkipped has pump run no ProcessInput.
+	inputSkipped bool
+	mutex        sync.Mutex
+	logged       []error
 	// published is every window opened, closed and asked to close, and
 	// changed every focus, resize and monitor's metrics, in the order platform
-	// published them.
-	published []any
-	changed   []any
-	quitted   bool
+	// published them; inputPublished is input's events, which takeInput takes.
+	published      []any
+	changed        []any
+	inputPublished []any
+	quitted        bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -100,7 +110,7 @@ func (h *harness) spawn(config *sdl3.Config) error {
 	onMainThread(func() {
 		var id kernel.KernelID
 		h.plugin = sdl3.NewPlugin()
-		id, err = h.supervisor.Spawn(map[kernel.PluginName]any{sdl3.PluginName: config}, 2, platform.NewPlugin(), h.plugin, h)
+		id, err = h.supervisor.Spawn(map[kernel.PluginName]any{sdl3.PluginName: config}, 2, platform.NewPlugin(), input.NewPlugin(), h.plugin, h)
 		h.kernel = h.supervisor.GetKernel(id)
 	})
 	return err
@@ -115,19 +125,27 @@ func (h *harness) mustSpawn(config *sdl3.Config) {
 }
 
 // pump runs edit, unless nil, over the WindowManager under its write lock,
-// then ProcessEvents, ticking the main thread until they have run.
+// then ProcessEvents and ProcessInput, unless inputSkipped, ticking the main
+// thread until they have run.
 func (h *harness) pump(edit func(manager *platform.WindowManager)) {
 	h.t.Helper()
 	h.edit = edit
+	publishAndWait(h, pumpEvent{})
+}
+
+// publishAndWait publishes event, ticking the main thread until its jobs have
+// run.
+func publishAndWait[E any](h *harness, event E) {
+	h.t.Helper()
 	finished := false
 	onMainThread(func() {
-		_, out := h.kernel.Publish(pumpEvent{})
+		_, out := h.kernel.Publish(event)
 		signal := kernel.NewSignal()
 		h.kernel.Notify(signal, out)
 		finished = h.tickUntil(signal.C())
 	})
 	if !finished {
-		h.t.Fatal("the pump did not finish in 5s")
+		h.t.Fatalf("the jobs of %T did not finish in 5s", event)
 	}
 }
 
@@ -211,11 +229,12 @@ func subscribeRecord[E any](c *kernel.Configurator, h *harness, recorded *[]any)
 func (*harness) Name() kernel.PluginName { return "harness" }
 
 func (*harness) Dependencies() []kernel.PluginName {
-	return []kernel.PluginName{platform.PluginName}
+	return []kernel.PluginName{platform.PluginName, input.PluginName}
 }
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	platformTasks, _ := c.Resource[platform.Tasks]()
+	inputTasks, _ := c.Resource[input.Tasks]()
 	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
 		if h.edit != nil {
 			h.edit(manager.Get())
@@ -224,7 +243,18 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
-		return event, ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle()).Handle()
+		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle())
+		if h.inputSkipped {
+			return event, pump.Handle()
+		}
+		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
+	})
+	readState := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*input.State]) kernel.NoResult {
+		h.readState(state.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published)
 	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published)
@@ -232,6 +262,12 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[platform.FocusEvent](c, h, &h.changed)
 	subscribeRecord[platform.ResizeEvent](c, h, &h.changed)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed)
+	subscribeRecord[input.KeyEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.LayoutChangedEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.PointerEnterEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.PointerMoveEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.PointerLeaveEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.ScrollEvent](c, h, &h.inputPublished)
 	return nil
 }
 
