@@ -412,6 +412,16 @@ gives how.
   - **Confined:** `ClipCursor`, set again after every move and resize.
   - **Locked:** raw input (`WM_INPUT`), the cursor clipped to the window's
     centre and hidden.
+- **The mouse,** as SDL reads it:
+  - The pointer enters a window at its first `WM_MOUSEMOVE`, which has
+    `TrackMouseEvent(TME_LEAVE)` tell its `WM_MOUSELEAVE`. A hidden window,
+    which the pointer is never over, is not tracked.
+  - A button held captures the mouse to its window with `SetCapture` until
+    the last release, and a leave meanwhile waits for the capture's end.
+  - `WM_MOUSEWHEEL` and `WM_MOUSEHWHEEL` are lines of `WHEEL_DELTA`, and the
+    two halves of a diagonal scroll are joined into one scroll.
+  - Buttons and wheels carry the modifiers of the thread's key state, as the
+    window procedure reads it with each message.
 - **SDL's corrections are kept:**
   - drop AltGr's fake left Control;
   - make up Print Screen's press;

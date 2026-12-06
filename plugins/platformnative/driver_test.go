@@ -32,7 +32,10 @@ type driver struct {
 	plugin *platformnative.Plugin
 }
 
+// Plugin answers a new plugin, for a new test, which begins with the keys
+// an earlier test made released.
 func (d *driver) Plugin(mainWindow *platform.WindowEntry) (kernel.Plugin, any) {
+	releaseMadeKeys()
 	d.plugin = platformnative.NewPlugin()
 	if mainWindow == nil {
 		return d.plugin, nil

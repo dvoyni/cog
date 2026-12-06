@@ -16,6 +16,9 @@ const unbuiltWindows = "platformnative opens no window on X11 or Wayland yet (co
 // X11 or Wayland yet.
 var errUnbuilt = platformtest.Unsupported(unbuiltWindows)
 
+// releaseMadeKeys does nothing: the driver makes no key on Linux yet.
+func releaseMadeKeys() {}
+
 func (*driver) RequestClose(platform.Window) error { return errUnbuilt }
 
 func (*driver) Focus(platform.Window, bool) error { return errUnbuilt }

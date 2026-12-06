@@ -18,35 +18,16 @@ import (
 // unbuiltWindows is empty: Windows's windows open, and the suite runs.
 const unbuiltWindows = ""
 
-// unbuiltTests are the suite's tests whose behaviours later tickets build on
-// Windows, each with what Unbuilt answers for it: they fail before they call
-// the driver, so its answering Unsupported cannot skip them.
-var unbuiltTests = func() map[string]string {
-	unbuilt := map[string]string{}
-	for ticket, tests := range map[string][]string{
-		"mouse motion, crossings, buttons and the wheel (cog#1289)": {
-			// The locked cursor's raw motion is built (cog#1287), but the
-			// test moves the pointer by WM_MOUSEMOVE before the lock.
-			"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta",
-		},
-	} {
-		for _, test := range tests {
-			unbuilt[test] = "platformnative has yet to build Windows's " + ticket
-		}
-	}
-	return unbuilt
-}()
-
-// Unbuilt answers why unbuiltTests skips test, "" for a test whose
-// behaviours are built.
-func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
+// Unbuilt answers "" for every test: each behaviour the suite tests before
+// it calls the driver is built on Windows, and a test of text, which is not
+// yet, skips as Text answers Unsupported.
+func (*driver) Unbuilt(string) string { return "" }
 
 // What the driver cannot make or read on Windows yet, each with the ticket
 // building it, and what it answers for a window not open.
 var (
 	errNoScancode = platformtest.Unsupported("Windows has no scancode for the key")
 	errNoGerman   = platformtest.Unsupported("Windows has no German layout to switch to")
-	errNoPointer  = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
 	errNoText     = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
 	errNotOpen    = errors.New("the window is not open")
 )
@@ -122,10 +103,6 @@ func (d *driver) Shown(window platform.Window) (bool, error) {
 	return windows.IsWindowVisible(windows.HWND(handle)), nil
 }
 
-func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errNoPointer }
-
-func (*driver) Wheel(platform.Window, platform.Point, platform.Point) error { return errNoPointer }
-
 func (*driver) Text(platform.Window, string) error { return errNoText }
 
 func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
@@ -133,14 +110,15 @@ func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
 }
 
 // MeetsGate answers nil for the idle pump, which allocates nothing on
-// Windows, and unsupported for a burst of input, whose pointer Windows's
-// input source does not report yet: keys alone are gated by
-// TestAPumpThroughKeysAndALayoutChangeAllocatesNothing.
+// Windows, and unsupported for a burst of input, which types text, which
+// Windows's input source does not report yet: keys alone are gated by
+// TestAPumpThroughKeysAndALayoutChangeAllocatesNothing, and the mouse by
+// TestAPumpThroughTheMouseAllocatesNothing.
 func (*driver) MeetsGate(gate platformtest.Gate) error {
 	if gate == platformtest.GateIdlePump {
 		return nil
 	}
-	return errNoPointer
+	return errNoText
 }
 
 // keyboard is the thread's keyboard state Key sets, kept here so that
@@ -195,6 +173,19 @@ func (d *driver) Key(window platform.Window, key input.Key, modifiers input.Modi
 	}
 	win32.SendMessage(handle, message, uintptr(genericVirtualKey(virtualKey)), lParam)
 	return nil
+}
+
+// releaseMadeKeys sets the main thread's keyboard state to no key down and
+// no lock on, as Key left it held for the window procedure to read, so that
+// a test begins with none an earlier one held. It resolves the Win32 calls
+// first, as a test's first plugin has yet to; where it cannot, that plugin
+// fails to start.
+func releaseMadeKeys() {
+	if win32.Load() != nil {
+		return
+	}
+	keyboard = win32.KeyboardState{}
+	win32.SetKeyboard(&keyboard)
 }
 
 // setKeyboard sets the thread's keyboard state to modifiers in force, each

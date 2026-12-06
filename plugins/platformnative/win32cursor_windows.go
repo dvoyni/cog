@@ -13,12 +13,10 @@ import (
 )
 
 // cursorState is what Windows's window system holds of the cursor across its
-// windows: the window the pointer is in, the window the cursor is held to,
-// whether the mouse's raw input goes to it, and the time of the last warp
-// while the motion it queued may still arrive.
+// windows: the window the cursor is held to, whether the mouse's raw input
+// goes to it, and the time of the last warp while the motion it queued may
+// still arrive. The window the pointer is in is the mouse's (mouseState).
 type cursorState struct {
-	// pointer is the window the pointer last entered, zero once it left.
-	pointer win32.Window
 	// held is the window with the focus whose cursor is held as its
 	// request's mode asks, Confined or Locked, which is so in force; zero
 	// while none is.
@@ -106,10 +104,10 @@ func (w win32Windows) SetCursorPosition(window platform.Window, position platfor
 
 // receiveCursor is the window procedure's part for the cursor, for the window
 // at index in state's windows: it answers WM_SETCURSOR over the client area
-// with the window's cursor, the pointer then in the window, forgets the
-// pointer at its leave, drops a move a warp queued, and keeps for Pump a
+// with the window's cursor, drops a move a warp queued, and keeps for Pump a
 // move and a mouse's raw motion; the focus, moves and resizes the cursor's
-// hold follows receiveMessage keeps already. It answers what it answers Windows, and false where
+// hold follows receiveMessage keeps already, and the pointer's crossings
+// pumpMouse decodes. It answers what it answers Windows, and false where
 // Windows answers by default.
 func (state *nativeState) receiveCursor(index int, message uint32, wParam, lParam uintptr) (answer uintptr, answered bool) {
 	handle := state.windows[index].handle
@@ -118,13 +116,8 @@ func (state *nativeState) receiveCursor(index int, message uint32, wParam, lPara
 		if lParam&0xFFFF != win32.HitClient {
 			return 0, false
 		}
-		state.cursor.pointer = handle
 		win32.SetCursor(state.shownCursor(index))
 		return 1, true
-	case win32.MessageMouseLeave:
-		if state.cursor.pointer == handle {
-			state.cursor.pointer = 0
-		}
 	case win32.MessageMouseMove:
 		if state.cursor.warped {
 			if int32(win32.MessageTime()-state.cursor.warpTime) <= 0 {
@@ -238,20 +231,17 @@ func (state *nativeState) releaseCursor() {
 }
 
 // forgetCursor lets the cursor go if it is held to handle, a window going
-// away, and forgets the pointer in it.
+// away.
 func (state *nativeState) forgetCursor(handle win32.Window) {
 	if state.cursor.held == handle {
 		state.releaseCursor()
-	}
-	if state.cursor.pointer == handle {
-		state.cursor.pointer = 0
 	}
 }
 
 // showCursor shows the cursor of the window the pointer is in, if it is one
 // of state's.
 func (state *nativeState) showCursor() {
-	if index := state.findHandle(state.cursor.pointer); index >= 0 {
+	if index := state.findHandle(state.mouse.pointer); index >= 0 {
 		win32.SetCursor(state.shownCursor(index))
 	}
 }

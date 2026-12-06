@@ -59,6 +59,9 @@ func (d *driver) RequestClose(window platform.Window) error {
 	return nil
 }
 
+// releaseMadeKeys does nothing: the driver makes no key on macOS yet.
+func releaseMadeKeys() {}
+
 func (*driver) Focus(platform.Window, bool) error { return errUnbuilt }
 
 func (*driver) Minimize(platform.Window, bool) error { return errUnbuilt }
