@@ -3,6 +3,7 @@ package xkb
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -38,6 +39,11 @@ func writeComposeFile(t *testing.T, path, contents string) {
 	}
 }
 
+// composeDirTakesWholePaths is whether a test's compose.dir can name a file
+// by its whole path: not on Windows, whose drive letter's colon is the one
+// that ends compose.dir's path.
+var composeDirTakesWholePaths = runtime.GOOS != "windows"
+
 // composeLine is a Compose file of one line, Multi_key a composing text.
 func composeLine(text string) string {
 	return "<Multi_key> <a> : \"" + text + "\"\n"
@@ -53,9 +59,11 @@ func unsetComposeEnvironment(t *testing.T) (root string) {
 		os.Unsetenv(name)
 	}
 	t.Setenv("XLOCALEDIR", filepath.Join(root, "locale"))
-	writeComposeFile(t, filepath.Join(root, "locale", "compose.dir"),
-		"# compose.dir\nen_US.UTF-8/Compose:\t\ten_US.UTF-8\nde_DE.UTF-8/Compose:\tde_DE.UTF-8\n"+
-			filepath.Join(root, "elsewhere", "Compose")+": xx_XX.UTF-8\n")
+	composeDir := "# compose.dir\nen_US.UTF-8/Compose:\t\ten_US.UTF-8\nde_DE.UTF-8/Compose:\tde_DE.UTF-8\n"
+	if composeDirTakesWholePaths {
+		composeDir += filepath.Join(root, "elsewhere", "Compose") + ": xx_XX.UTF-8\n"
+	}
+	writeComposeFile(t, filepath.Join(root, "locale", "compose.dir"), composeDir)
 	writeComposeFile(t, filepath.Join(root, "locale", "locale.alias"),
 		"# locale.alias\nPOSIX:\t\tC\nde_DE\t\tde_DE.UTF-8\n")
 	return root
@@ -160,6 +168,9 @@ func TestTheLocalesComposeFileFollowsLocaleAliasAndComposeDir(t *testing.T) {
 		"xx_XX.UTF-8": "elsewhere",
 		"zz_ZZ.UTF-8": "english",
 	} {
+		if locale == "xx_XX.UTF-8" && !composeDirTakesWholePaths {
+			continue
+		}
 		if got := loadComposeText(t, locale); got != want {
 			t.Errorf("%s: got %q, want %q", locale, got, want)
 		}

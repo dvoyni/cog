@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
+	"path/filepath"
 )
 
 // composeDefaultLocaleDirectory is libX11's folder of locales, where
@@ -57,7 +57,7 @@ func composeFilePaths(locale string) []string {
 		paths = append(paths, path)
 	}
 	home, hasHome := os.LookupEnv("HOME")
-	if configHome, ok := os.LookupEnv("XDG_CONFIG_HOME"); ok && strings.HasPrefix(configHome, "/") {
+	if configHome, ok := os.LookupEnv("XDG_CONFIG_HOME"); ok && filepath.IsAbs(configHome) {
 		paths = append(paths, configHome+"/XCompose")
 	} else if hasHome {
 		paths = append(paths, home+"/.config/XCompose")
@@ -117,7 +117,7 @@ func composeLocaleFilePath(locale string) (string, bool) {
 			return "", false
 		}
 	}
-	if strings.HasPrefix(path, "/") {
+	if filepath.IsAbs(path) {
 		return path, true
 	}
 	return composeLocaleDirectory() + "/" + path, true
