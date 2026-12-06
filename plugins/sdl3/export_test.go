@@ -3,7 +3,6 @@
 package sdl3
 
 import (
-	"runtime"
 	"slices"
 
 	"github.com/dvoyni/cog/plugins/input"
@@ -78,6 +77,17 @@ func ShownCursor(p *Plugin) (shape platform.CursorShape, visible, known bool) {
 		return 0, visible, false
 	}
 	return platform.CursorShape(index), visible, true
+}
+
+// NativeWindow answers the window window's native handle names, 0 for a
+// window not open. It runs on the main thread.
+func NativeWindow(p *Plugin, window platform.Window) uintptr {
+	opened := windowSystem{plugin: p}.opened(window)
+	if opened == nil {
+		return 0
+	}
+	native, _ := nativeHandle(opened)
+	return native.Window
 }
 
 // VideoDriver answers the name of the video driver SDL started, "" before it
@@ -182,20 +192,36 @@ func PushMouseWheel(p *Plugin, window platform.Window, x, y float32, position pl
 
 // PushText pushes to SDL's queue the event SDL sends as text is typed in
 // window, the window with the keyboard's focus, or as an input method
-// commits it there, and answers whether SDL took it and window is open. The
-// text is kept, pinned, for the test process, since SDL keeps its address
-// alone. It runs on the main thread.
+// commits it there, and answers whether SDL took it, window is open and the
+// text fits in pushedTexts. The text is copied into pushedTexts, since SDL
+// keeps its address alone, so that a push allocates nothing. It runs on the
+// main thread.
 func PushText(p *Plugin, window platform.Window, text string) bool {
-	typed := append([]byte(text), 0)
-	pushedTexts.Pin(&typed[0])
+	if len(text) >= len(pushedTexts) {
+		return false
+	}
+	if pushedTextsEnd+len(text) >= len(pushedTexts) {
+		pushedTextsEnd = 0
+	}
+	start := pushedTextsEnd
+	pushedTextsEnd += copy(pushedTexts[start:], text)
+	pushedTexts[pushedTextsEnd] = 0
+	pushedTextsEnd++
 	return push(p, window, func(event *sdl.Event, _ float32) {
 		textInput := event.TextInput()
-		textInput.Type, textInput.Text = sdl.EventTextInput, &typed[0]
+		textInput.Type, textInput.Text = sdl.EventTextInput, &pushedTexts[start]
 	})
 }
 
-// pushedTexts pins the text of each event PushText pushed.
-var pushedTexts runtime.Pinner
+// pushedTexts holds the text of each event PushText pushed, each ended by a
+// NUL, one after another from where pushedTextsEnd says, and from its start
+// again once the next would not fit: a text stays there until SDL polls it
+// unless more than it holds is pushed meanwhile. The package's memory, it
+// never moves.
+var (
+	pushedTexts    [1 << 16]byte
+	pushedTextsEnd int
+)
 
 // TextInputActive answers whether SDL's text input is on in window, as SDL
 // tells it, false for a window not open. It runs on the main thread.
@@ -227,15 +253,16 @@ func TextInputArea(p *Plugin, window platform.Window) (platform.Rect, int) {
 // push pushes to SDL's queue the event fill makes, given how many points of
 // window space one unit of window's SDL window coordinates covers, naming
 // window's SDL window, and answers whether SDL took it and window is open.
+// How many it covers is as p last read it, since SDL's calls answering a
+// float allocate, and a push allocates nothing.
 func push(p *Plugin, window platform.Window, fill func(event *sdl.Event, perUnit float32)) bool {
-	index := windowSystem{plugin: p}.find(window)
-	if index < 0 {
+	opened := windowSystem{plugin: p}.opened(window)
+	if opened == nil {
 		return false
 	}
-	handle := p.windows[index].handle
 	pushedEvent = sdl.Event{}
-	fill(&pushedEvent, float32(windowSpacePerUnit(handle, sdl.GetWindowDisplayScale(handle))))
-	pushedEvent.Window().WindowID = p.windows[index].id
+	fill(&pushedEvent, float32(opened.sizes.perUnit))
+	pushedEvent.Window().WindowID = opened.id
 	return sdl.PushEvent(&pushedEvent)
 }
 

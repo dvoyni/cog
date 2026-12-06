@@ -7,10 +7,11 @@ behaviour tests, ported to a kernel with them
 [ported](https://github.com/dvoyni/cog/issues/1250)). Each test of
 `plugins/gogpu/*_test.go` is listed below by name, with the test of `sdl3` or
 `wgpunative` that covers its behaviour, or the documented limit in its place
-and why. A window test is `platformtest`'s, the shared suite every window
-plugin runs ([the suite](https://github.com/dvoyni/cog/issues/1267)), which
-sdl3 runs through its `Driver` as `TestPlatformSuite`, each test a subtest
-named as listed; it runs in the suite's harness of platform, input and sdl3.
+and why. A window or input test is `platformtest`'s, the shared suite every
+window plugin runs ([the suite](https://github.com/dvoyni/cog/issues/1267)),
+which sdl3 runs through its `Driver` as `TestPlatformSuite`, each test a
+subtest named as listed; it runs in the suite's harness of platform, input
+and sdl3.
 A test of `sdl3` runs in its own harness of the same; a test of `wgpunative`
 that opens windows runs in its harness with sdl3, input listed before it.
 
@@ -19,8 +20,9 @@ that opens windows runs in its harness with sdl3, input listed before it.
 Most tests run wherever there is a display and an adapter, and skip, saying
 why, where there is none. These need more:
 
-- **The focus** (sdl3's `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta`,
-  platformtest's `ACursorModeInForceFollowsTheFocus` and
+- **The focus** (platformtest's
+  `ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta`,
+  `ACursorModeInForceFollowsTheFocus` and
   `EachWindowShownAsItOpensIsRaisedAndTakesTheFocus`): they skip where
   the system gives these windows no focus, as Windows to a test process in
   the background and Wayland's compositors to every one of them.
@@ -46,9 +48,15 @@ why, where there is none. These need more:
   `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored`): Windows
   alone; platformtest's test of the same subject pushes the minimize on every
   system.
-- **A layout switch** (sdl3's `TestLabelsFollowTheLayoutBeforeAndAfterASwitch`):
-  Windows, and Linux on an Xvfb of the test's own; macOS's switches cannot be
-  driven unattended.
+- **A layout switch** (platformtest's
+  `LabelsFollowTheLayoutBeforeAndAfterASwitch`): Windows, and Linux on an
+  Xvfb of the test's own, which sdl3's
+  `TestLabelsFollowTheLayoutOnAnXServerOfItsOwn` starts to run it on; macOS's
+  switches cannot be driven unattended.
+- **An allocation count** (platformtest's `TheIdlePumpAllocatesNothing` and
+  `APumpThroughABurstOfInputAllocatesNothing`, which gogpu had no
+  counterpart of): checked without `-race`, whose runtime allocates on its
+  own; under it they pump and count nothing.
 
 ## plugin_test.go
 
@@ -69,24 +77,24 @@ why, where there is none. These need more:
 | `TestAnOpenedWindowNamesItsWindowSystemAlone` | platformtest's `AnOpenedWindowsNativeHandleIsItsWindowSystems`: sdl3 names the display and the window too, and the window system of the driver SDL picked; sdl3's `TestAnOpenedWindowsNativeWindowIsACAMetalLayerOnMacOS` checks the Metal view's layer it names on macOS. |
 | `TestAShownWindowsMonitorBecomesKnown` | platformtest's `AWindowsMonitorIsKnownAsItOpens` |
 | `TestWhatAWindowHadYetToReportGoesWithItsClose` | platformtest's `WhatAWindowHadYetToReportGoesWithItsClose` |
-| `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | sdl3's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart: on the desktop SDL closes no window by itself, and the user's close is a request (platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow`). |
-| `TestInputIsNotKeptUntilProcessInputFirstRuns` | sdl3's test of the same name. |
+| `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | platformtest's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart: on the desktop SDL closes no window by itself, and the user's close is a request (platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow`). |
+| `TestInputIsNotKeptUntilProcessInputFirstRuns` | platformtest's test of the same name. |
 | `TestTheUsersCloseIsReportedAndKeepsTheWindow` | platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow` |
 | `TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges` | Limit: no desktop suspends an application; SDL sends its background and foreground events on phones alone, which are the Android and iOS maps' (sdl3's design, *Out of scope*). |
-| `TestThePointerIsFollowedAcrossTwoWindows` | sdl3's test of the same name. |
-| `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta` | sdl3's test of the same name, which needs the focus. |
-| `TestAButtonIsPressedAndReleasedWhereThePointerIs` | sdl3's `TestAButtonIsPressedAndReleasedWhereThePointerIsWithTheLastKeysModifiers` and `TestEachButtonIsTheMousesKeyOfItsPlace`: SDL's buttons carry no modifiers, so they carry the last key's. |
+| `TestThePointerIsFollowedAcrossTwoWindows` | platformtest's test of the same name. |
+| `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta` | platformtest's test of the same name, which needs the focus. |
+| `TestAButtonIsPressedAndReleasedWhereThePointerIs` | platformtest's `AButtonIsPressedAndReleasedWhereThePointerIsWithTheModifiersInForce` and `EachButtonIsTheMousesKeyOfItsPlace`, and sdl3's `TestAnSDLButtonNoKeyNamesReportsNothing`: SDL's buttons carry no modifiers, so sdl3 gives them the last key's. |
 | `TestTheFirstFingerDrivesThePointerAndAnotherIsIgnored` | sdl3's `TestTouchAndAPenDriveTheMouse`. Limit: touch drives the mouse, with no pointer kind (sdl3's design, *Documented limits*), SDL making the mouse up from the first finger alone. |
 | `TestACancelledStylusReleasesMadeUpAndLeavesAndAMouseIsAMouseAfter` | sdl3's `TestTouchAndAPenDriveTheMouse`, with the same limit: a pen drives the mouse throughout, so the pointer is a mouse after it as before. |
-| `TestEachKeyIsReportedAsCogsKeyOfTheSameName` | sdl3's `TestEachKeyIsReportedByItsPlace` and `TestEachModifierIsReportedWithTheKeys` |
-| `TestAKeyPressedAgainWhileHeldIsARepeat` | sdl3's test of the same name. |
-| `TestAndroidsBackIsKeyBrowserBack` | sdl3's `TestEachKeyIsReportedByItsPlace`, where SDL's `AC_BACK`, 282, is `KeyBrowserBack`. |
-| `TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt` | sdl3's test of the same name. |
-| `TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased` | sdl3's `TestAKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased` |
-| `TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot` | sdl3's test of the same name. |
-| `TestALayoutChangeIsPublishedInOrderWithTheKeys` | sdl3's test of the same name, and `TestLabelsFollowTheLayoutBeforeAndAfterASwitch` for a real switch. Limit: macOS's switches cannot be driven unattended, and it reports one at the next key press (sdl3's design, *Documented limits*). |
-| `TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys` | sdl3's test of the same name, and `TestTextPolledIsPublishedCharacterByCharacter` |
-| `TestAWheelScrollsInLinesAndATouchpadInPointsWhereThePointerWasAndWithTheModifiersHeld` | sdl3's `TestAWheelScrollsInLinesDownForTowardTheUserWhereThePointerIsWithTheLastKeysModifiers`. Limit: scrolls are in lines, a touchpad's in fractions of one (sdl3's design, *Documented limits*). |
+| `TestEachKeyIsReportedAsCogsKeyOfTheSameName` | platformtest's `EachKeyIsReportedByItsPlace` and `EachModifierIsReportedWithTheKeys`, and sdl3's `TestEachScancodeIsReportedAsTheKeyOfItsPlace` for SDL's numbering of the places. |
+| `TestAKeyPressedAgainWhileHeldIsARepeat` | platformtest's test of the same name. |
+| `TestAndroidsBackIsKeyBrowserBack` | sdl3's `TestEachScancodeIsReportedAsTheKeyOfItsPlace`, where SDL's `AC_BACK`, 282, is `KeyBrowserBack`. |
+| `TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt` | platformtest's test of the same name. |
+| `TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased` | platformtest's `AKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased` |
+| `TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot` | platformtest's test of the same name. |
+| `TestALayoutChangeIsPublishedInOrderWithTheKeys` | platformtest's `LabelsFollowTheLayoutBeforeAndAfterASwitch`, a real switch published between a key's press and its release, and sdl3's `TestSDLsKeymapChangeIsPublishedInOrderWithTheKeys`, SDL's keymap change pushed, on every system. Limit: macOS's switches cannot be driven unattended, and it reports one at the next key press (sdl3's design, *Documented limits*). |
+| `TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys` | platformtest's test of the same name, and `CommittedTextIsPublishedCharacterByCharacter` |
+| `TestAWheelScrollsInLinesAndATouchpadInPointsWhereThePointerWasAndWithTheModifiersHeld` | platformtest's `AWheelScrollsInLinesWhereThePointerIsWithTheModifiersInForce`. Limit: scrolls are in lines, a touchpad's in fractions of one (sdl3's design, *Documented limits*). |
 | `TestConfigMainWindowOpensAtStart` | platformtest's `ConfigMainWindowOpensAtStart` |
 | `TestAShownWindowGetsAFramebufferAgainAfterEachPresent` | wgpunative's test of the same name. |
 | `TestAHiddenWindowIsSkipped` | wgpunative's test of the same name. |

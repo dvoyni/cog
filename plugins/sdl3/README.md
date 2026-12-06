@@ -44,17 +44,20 @@ each system, the macOS `.app` signed and notarized included. The design is in
 
 ## Kernel surface
 
-- **Resources it installs:** none.
+- **Resources it installs:** `Handlers`: `QuitSDL`, to order handlers
+  around.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, in
   its `Init`, to open `Config.MainWindow`.
 - **Tasks it offers:** none, so it has no `Tasks` resource. It registers two
   of its own, pinned to the main thread: one starting SDL's video, which its
   `Start` schedules, and one destroying the windows still open and stopping
-  SDL, which its `Stop` schedules.
-- **Events it publishes:** none others see; its `Start` and `Stop` publish
-  events of its own, which schedule those two tasks.
-- **Events it subscribes to:** its own two alone, so it has no `Handlers`
-  resource.
+  SDL, which `Handlers.QuitSDL` schedules.
+- **Events it publishes:** none others see; its `Start` publishes an event
+  of its own, which schedules the first task.
+- **Events it subscribes to:** its own; and `platform.StopWindowSystemEvent`
+  (`QuitSDL`), which schedules the second task once what other plugins
+  made over the windows' native handles is released, as gfx's surfaces,
+  since `SDL_Quit` closes the display they were made on.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.WindowsSocket`, with a window system of its
   own over the plugin, never the plugin itself: its `Open` opens and raises

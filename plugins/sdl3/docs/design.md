@@ -212,7 +212,12 @@ The embedded copies live in a nested module; see
   that job may open a window first, so `Open` starts SDL's video too, unless
   it is started, and so does the input source's `Label`, since SDL reads the
   system's layout as its video starts.
-- `Stop` schedules `SDL_Quit` the same way. That job first closes every
+- `SDL_Quit` is scheduled the same way, on `platform.StopWindowSystemEvent`,
+  which platform's `Stop` publishes once the jobs of
+  `platform.ReleaseNativeHandlesEvent` have finished, gfx's release of the
+  surfaces among them: `SDL_Quit` closes the display, and a Vulkan swapchain
+  released after it sends its last requests on the connection's freed
+  memory, which glibc's checks abort on X11. That job first closes every
   window platform left open, each Metal view before its window.
 - Every other SDL call is in platform's `ProcessEvents` and input's
   `ProcessInput`, which their plugins already pin. The plugin pins nothing
@@ -468,11 +473,12 @@ The embedded copies live in a nested module; see
   only through `WindowManager`, input's `State` and their events, and skip where
   there is no display. The window tests are platform's shared suite,
   [`platformtest`](../../platform/platformtest), which every window plugin
-  runs ([the suite](https://github.com/dvoyni/cog/issues/1267)): sdl3's test
-  runs it through a `Driver` that pushes what only the system sends onto
-  SDL's own queue and reads what the system shows as SDL tells it. The input
-  tests, and the tests of sdl3 itself, its library folder, video driver and
-  Metal view, are its own. The bar for "done" is the gogpu plugin's behaviour tests,
+  runs ([the suite](https://github.com/dvoyni/cog/issues/1267)), its input
+  tests and allocation gates among them: sdl3's test runs it through a
+  `Driver` that pushes what only the system sends onto SDL's own queue and
+  reads what the system shows as SDL tells it. The tests of sdl3 itself, its
+  library folder, video driver, Metal view, SDL's scancodes and buttons, its
+  touch and pen mouse and its keymap change, are its own. The bar for "done" is the gogpu plugin's behaviour tests,
   ported: [the gogpu plugin's tests, ported](gogpu-tests.md) lists each by
   name with its counterpart, or the documented limit in its place and why,
   and which tests need which environment. A good test drives the plugin as a
@@ -482,9 +488,10 @@ The embedded copies live in a nested module; see
   headers, and `Load`'s version check.
 - **What needs a person at the keyboard:** an IME's composition and
   candidates, dead keys and Compose are the system's, which no test drives
-  unattended. The tests check what SDL tells: each window's text input on
-  only while a field is edited there, the area it holds for the IME, and its
-  text events, pushed onto its queue, reaching input character by character.
+  unattended. The suite's tests check what SDL tells: each window's text
+  input on only while a field is edited there, the area it holds for the
+  IME, and its text events, pushed onto its queue, reaching input character
+  by character.
   That typing through them commits text, and that the candidates show by the
   field, is checked by hand.
 - **CI** (`.github/workflows/test.yml`):

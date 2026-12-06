@@ -145,8 +145,8 @@ func testWhatAWindowHadYetToReportGoesWithItsClose(t *testing.T, driver Driver) 
 	window := h.openWindow(testWindow)
 	h.takeChanged()
 
-	h.call(func() error { return driver.Key(window, input.KeyW, 0, true, false) })
-	h.call(func() error { return driver.Focus(window, true) })
+	h.key(window, input.KeyW, 0, true, false)
+	h.focus(window, true)
 	h.call(func() error { return driver.RequestClose(window) })
 	h.pump(func(manager *platform.WindowManager) { manager.Close(window) })
 
@@ -194,7 +194,7 @@ func testEveryCursorShapeIsShownAsAsked(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
 	window := h.openWindow(testWindow)
-	h.call(func() error { return driver.Cross(window, true) })
+	h.cross(window, true)
 	h.pump(nil)
 
 	for shape := platform.CursorShapeDefault; shape <= platform.CursorShapeWait; shape++ {
@@ -224,7 +224,7 @@ func testEachWindowsCursorIsShownAsThePointerEntersIt(t *testing.T, driver Drive
 	})
 	cross := func(window platform.Window, entered bool) {
 		t.Helper()
-		h.call(func() error { return driver.Cross(window, entered) })
+		h.cross(window, entered)
 		h.pump(nil)
 	}
 	checkShown := func(after string, shape platform.CursorShape, visible bool) {
@@ -276,16 +276,20 @@ func testACursorModeReadsNormalInAWindowWithoutTheFocus(t *testing.T, driver Dri
 
 // testACursorModeInForceFollowsTheFocus checks that a confined or locked
 // window reads its mode while it has the focus, Normal while another window
-// has it, and its mode again once the focus is back. It skips where the
-// system gives the focus to none of them, as macOS may to a bare test
-// binary, where it refuses the mode, as a Wayland compositor without pointer
-// constraints does, and where it gives the window shown again no focus.
+// has it, and its mode again once the focus is back. Each window shown is
+// also given the focus through the driver, as the system gives it, for a
+// driver that feeds the focus, as macOS's does, since macOS gives the key to
+// no window of an application it does not activate. It skips where the
+// system gives the focus to none of them, where it refuses the mode, as a
+// Wayland compositor without pointer constraints does, and where it gives
+// the window shown again no focus.
 func testACursorModeInForceFollowsTheFocus(t *testing.T, driver Driver) {
 	for _, mode := range []platform.CursorMode{platform.CursorModeConfined, platform.CursorModeLocked} {
 		t.Run(fmt.Sprintf("mode %d", mode), func(t *testing.T) {
 			h := newHarness(t, driver)
 			h.spawn(nil)
 			held := h.openWindow(shownWindow)
+			h.focus(held, true)
 			h.pump(func(manager *platform.WindowManager) { manager.SetCursorMode(held, mode) })
 			inForce := func(want platform.CursorMode) bool {
 				return h.pumpUntil(func(manager *platform.WindowManager) bool { return manager.EffectiveCursorMode(held) == want })
@@ -295,6 +299,8 @@ func testACursorModeInForceFollowsTheFocus(t *testing.T, driver Driver) {
 			}
 
 			other := h.openWindow(shownWindow)
+			h.focus(held, false)
+			h.focus(other, true)
 			if !inForce(platform.CursorModeNormal) {
 				t.Skip("the second window shown never took the focus")
 			}
@@ -306,6 +312,7 @@ func testACursorModeInForceFollowsTheFocus(t *testing.T, driver Driver) {
 				manager.SetHidden(held, true)
 			})
 			h.pump(func(manager *platform.WindowManager) { manager.SetHidden(held, false) })
+			h.focus(held, true)
 			if !inForce(mode) {
 				t.Skip("the window shown again never took the focus back")
 			}
@@ -446,12 +453,7 @@ func testAResizeIsReportedInWindowSpaceForTheWindowResizedAlone(t *testing.T, dr
 			t.Errorf("the other window is %v with a framebuffer of %v, want %v and %v as before", manager.Size(other), manager.FramebufferSize(other), testWindow.Size, otherFramebuffer)
 		}
 	})
-	var resizes []platform.ResizeEvent
-	for _, event := range h.takeChanged() {
-		if resize, ok := event.(platform.ResizeEvent); ok {
-			resizes = append(resizes, resize)
-		}
-	}
+	resizes := resizesIn(h.takeChanged())
 	if len(resizes) == 0 || resizes[len(resizes)-1] != last {
 		t.Fatalf("the resizes published are %v, want them to end with %v", resizes, last)
 	}
@@ -461,6 +463,18 @@ func testAResizeIsReportedInWindowSpaceForTheWindowResizedAlone(t *testing.T, dr
 			break
 		}
 	}
+}
+
+// resizesIn answers the resizes among changed, events takeChanged answered,
+// in order.
+func resizesIn(changed []any) []platform.ResizeEvent {
+	var resizes []platform.ResizeEvent
+	for _, event := range changed {
+		if resize, ok := event.(platform.ResizeEvent); ok {
+			resizes = append(resizes, resize)
+		}
+	}
+	return resizes
 }
 
 // testAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile checks that a
@@ -531,10 +545,10 @@ func testFocusMovesBetweenTwoWindows(t *testing.T, driver Driver) {
 		}
 	}
 
-	h.call(func() error { return driver.Focus(first, true) })
+	h.focus(first, true)
 	checkFocusedAlone(first, second, []any{platform.FocusEvent{Window: first, Focused: true}})
-	h.call(func() error { return driver.Focus(first, false) })
-	h.call(func() error { return driver.Focus(second, true) })
+	h.focus(first, false)
+	h.focus(second, true)
 	checkFocusedAlone(second, first, []any{platform.FocusEvent{Window: first}, platform.FocusEvent{Window: second, Focused: true}})
 }
 
@@ -628,8 +642,11 @@ func testSeveralWindowsAreOpenAtOnce(t *testing.T, driver Driver) {
 // testAMinimizedWindowIsZeroSizedUntilRestored checks that a window the
 // system minimizes is reported 0x0, its size and its framebuffer's, at its
 // scale, so that nothing is drawn into it, and at its sizes again once
-// restored. wgpunative's test of the same name minimizes a window drawn
-// every beat for real, on Windows.
+// restored. It pumps until they are, since a system may animate a minimize
+// and a restore, as macOS does, and reads the resizes alone, since the focus
+// may move too: macOS gives a window restored for real the focus.
+// wgpunative's test of the same name minimizes a window drawn every beat for
+// real, on Windows.
 func testAMinimizedWindowIsZeroSizedUntilRestored(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
@@ -641,27 +658,28 @@ func testAMinimizedWindowIsZeroSizedUntilRestored(t *testing.T, driver Driver) {
 	h.takeChanged()
 
 	h.call(func() error { return driver.Minimize(window, true) })
-	h.pump(nil)
 
-	h.pump(func(manager *platform.WindowManager) {
-		if size, framebuffer := manager.Size(window), manager.FramebufferSize(window); size != (platform.Size{}) || framebuffer != (platform.Size{}) {
-			t.Errorf("the minimized window is %v with a framebuffer of %v, want both 0x0", size, framebuffer)
-		}
-	})
-	if changed, want := h.takeChanged(), []any{platform.ResizeEvent{Window: window, Scale: restored.Scale}}; !slices.Equal(changed, want) {
-		t.Errorf("the minimize published %v, want %v", changed, want)
+	var size, framebuffer platform.Size
+	if !h.pumpUntil(func(manager *platform.WindowManager) bool {
+		size, framebuffer = manager.Size(window), manager.FramebufferSize(window)
+		return size == (platform.Size{}) && framebuffer == (platform.Size{})
+	}) {
+		t.Errorf("the minimized window is %v with a framebuffer of %v 5s after the minimize, want both 0x0", size, framebuffer)
+	}
+	if resizes, want := resizesIn(h.takeChanged()), []platform.ResizeEvent{{Window: window, Scale: restored.Scale}}; !slices.Equal(resizes, want) {
+		t.Errorf("the minimize published the resizes %v, want %v", resizes, want)
 	}
 
 	h.call(func() error { return driver.Minimize(window, false) })
-	h.pump(nil)
 
-	h.pump(func(manager *platform.WindowManager) {
-		if size, framebuffer := manager.Size(window), manager.FramebufferSize(window); size != restored.Size || framebuffer != restored.FramebufferSize {
-			t.Errorf("the restored window is %v with a framebuffer of %v, want %v and %v as before", size, framebuffer, restored.Size, restored.FramebufferSize)
-		}
-	})
-	if changed, want := h.takeChanged(), []any{restored}; !slices.Equal(changed, want) {
-		t.Errorf("the restore published %v, want %v", changed, want)
+	if !h.pumpUntil(func(manager *platform.WindowManager) bool {
+		size, framebuffer = manager.Size(window), manager.FramebufferSize(window)
+		return size == restored.Size && framebuffer == restored.FramebufferSize
+	}) {
+		t.Errorf("the restored window is %v with a framebuffer of %v 5s after the restore, want %v and %v as before", size, framebuffer, restored.Size, restored.FramebufferSize)
+	}
+	if resizes, want := resizesIn(h.takeChanged()), []platform.ResizeEvent{restored}; !slices.Equal(resizes, want) {
+		t.Errorf("the restore published the resizes %v, want %v", resizes, want)
 	}
 }
 

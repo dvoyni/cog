@@ -22,6 +22,9 @@ type Plugin struct {
 	// system is the window system the plugin runs over, which every native
 	// handle it gives names.
 	system platform.WindowSystem
+	// native is what the system's window system and input source share,
+	// declared in the system's own file.
+	native nativeState
 }
 
 // Config is the platformnative plugin's part of the kernel's config, under
@@ -43,7 +46,10 @@ type Config struct {
 	// means 200 ms.
 	InputMethodTimeout time.Duration
 	// SessionEndTimeout is how long a logout, restart or shutdown is held for
-	// the game's windows to close on Windows and macOS. Zero means 5 s.
+	// the game's windows to close on Windows and macOS, each asked to close
+	// as the user's close asks it. Zero means 5 s. Once they have closed or
+	// it has passed, the session proceeds, and on macOS AppKit ends the
+	// process.
 	SessionEndTimeout time.Duration
 }
 
@@ -63,12 +69,13 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init picks the window system the plugin runs over: on Linux X11 or Wayland
 // by Config.LinuxWindowSystem or the start order, failing the spawn with an
 // error naming a window system forced but missing, or saying what is missing
-// where neither exists. It binds that system's window system to
-// platform.WindowsSocket, its input source to input.KeyboardMouseSocket and a
-// URL opener to platform.URLSocket, registers the tasks that start and stop
-// the system, pinned to the main thread, and opens Config.MainWindow in
-// platform's WindowManager, which the first ProcessEvents run applies. A
-// config of another type than *Config is a composition error, and panics.
+// where neither exists, and on macOS failing it where AppKit does not load.
+// It binds that system's window system to platform.WindowsSocket, its input
+// source to input.KeyboardMouseSocket and a URL opener to
+// platform.URLSocket, registers the tasks that start and stop the system,
+// pinned to the main thread, and opens Config.MainWindow in platform's
+// WindowManager, which the first ProcessEvents run applies. A config of
+// another type than *Config is a composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	nativeConfig := kernel.PluginConfigOrDefault[Config](config)
 	if err := bindSystem(configurator, p, nativeConfig); err != nil {
@@ -82,8 +89,10 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event startEvent) (startEvent, kernel.JobHandle) {
 		return startOnStart(ex, in, event, startTask)
 	})
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event stopEvent) (stopEvent, kernel.JobHandle) {
-		return stopOnStop(ex, in, event, stopTask)
+	configurator.InitResource(Handlers{
+		StopSystem: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.StopWindowSystemEvent) (platform.StopWindowSystemEvent, kernel.JobHandle) {
+			return stopOnStop(ex, in, event, stopTask)
+		}),
 	})
 	if nativeConfig.MainWindow != (platform.WindowEntry{}) {
 		manager, _ := configurator.Resource[*platform.WindowManager]()
@@ -99,12 +108,11 @@ func (*Plugin) Start(k *kernel.Kernel) error {
 	return nil
 }
 
-// Stop publishes stopEvent, whose job stops the system on the main thread
-// before the kernel is destroyed.
-func (*Plugin) Stop(k *kernel.Kernel) error {
-	k.Publish(stopEvent{})
-	return nil
-}
+// Stop does nothing: Handlers.StopSystem stops the system on the main thread
+// on platform.StopWindowSystemEvent, which platform's Stop publishes after
+// it, once what other plugins made over the windows' native handles, such as
+// gfx's surfaces, is released.
+func (*Plugin) Stop(*kernel.Kernel) error { return nil }
 
-// Destroy does nothing: the system was stopped by Stop's job.
+// Destroy does nothing: the system was stopped by Handlers.StopSystem's job.
 func (*Plugin) Destroy() error { return nil }

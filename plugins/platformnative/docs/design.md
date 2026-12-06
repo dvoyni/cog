@@ -10,8 +10,18 @@ and ships nothing beside the game. Its partner on the GPU side is
 the shared suite.
 
 Status: designed, with its skeleton built: the plugin, its `Config`, its
-sockets and the Linux start order, but no system's windows or input. The
-design is the map
+sockets and the Linux start order. On Windows the Win32 binding, the window
+class and the pump are built, and windows open and close with the HINSTANCE
+and HWND as their native handle and report the user's close, their focus,
+their resizes and scale, 0x0 while minimized, and their monitor. On macOS the
+AppKit binding, the application and its pump are built, and windows open and
+close with their `CAMetalLayer`, report the user's close, their resizes and
+scale, 0x0 while minimized, their focus and their monitor, and take their
+title, size, fullscreen with its queue and visibility, coming forward as they
+are shown, each window's cursor takes every shape, hides, is Confined and
+Locked, and moves as asked, and the mouse is read: motion, crossings,
+buttons and scrolls. The rest of their windows, macOS's keys and text,
+Windows' input and the other systems are not built yet. The design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
 calls are in its research findings, listed under [Research](#research).
@@ -162,7 +172,11 @@ From the map's Notes, as the owner set them on 2026-12-06:
 
 - **What is pinned.** The plugin pins its own start and stop tasks, which make
   and close the window class on Windows, the application on macOS and the
-  connection on Linux. Every other call is in platform's `ProcessEvents` and
+  connection on Linux. The stop is scheduled on platform's
+  `StopWindowSystemEvent`, through `Handlers.StopSystem`, so it follows the
+  release of gfx's surfaces on `ReleaseNativeHandlesEvent`: a surface
+  released after the display closed writes to a freed connection. Every
+  other call is in platform's `ProcessEvents` and
   input's `ProcessInput`, which their plugins already pin.
 - **Callbacks only buffer.** What the system calls back with, the `WndProc`,
   AppKit's delegates and libwayland's dispatchers, writes into the plugin's
@@ -255,7 +269,15 @@ gives how.
   `WM_QUERYENDSESSION`. The plugin publishes the close requests and holds
   the system until every window has closed or `SessionEndTimeout` passes,
   then lets the session proceed:
-  - **macOS:** `NSTerminateLater`, then `replyToApplicationShouldTerminate:YES`.
+  - **macOS:** `applicationShouldTerminate:` suspends the quit Apple event
+    with `suspendCurrentAppleEvent` and answers `NSTerminateCancel`, and the
+    system waits on the event's reply. Once every window has closed or the
+    timeout has passed, the pump resumes the event, which replies, and calls
+    `terminate:`, which the delegate answers `NSTerminateNow`, ending the
+    process. `NSTerminateLater` cannot hold it: it runs AppKit's own modal
+    loop inside `terminate:`, inside the pump, until
+    `replyToApplicationShouldTerminate:`, so the pump freezes and the game
+    can close no window (measured, a logout sent from another process).
   - **Windows:** `WM_QUERYENDSESSION` is answered FALSE, with a reason through
     `ShutdownBlockReasonCreate`, until the windows are gone. Then the plugin
     calls `ShutdownBlockReasonDestroy`.
@@ -307,8 +329,13 @@ gives how.
     the same way. The IME context is associated only while a field is edited,
     and placed with `ImmSetCompositionWindow` and `ImmSetCandidateWindow`.
   - **macOS:** keys go to the window's view through `interpretKeyEvents:`
-    only while a field is edited. The view is an `NSTextInputClient`
-    implemented in Go, its `firstRectForCharacterRange:` answering the field.
+    only while a field is edited, the view made the window's first responder
+    meanwhile. The view is an `NSTextInputClient` implemented in Go, its
+    `firstRectForCharacterRange:` answering the field from its cursor to its
+    right edge on the screen. Press-and-hold is registered on, as SDL does.
+    Text that replaces text committed before, as press-and-hold's accent
+    replaces the letter held, is reported after a Backspace pressed and
+    released for each character it takes back, as SDL reports it.
   - **Linux:** see [The Linux keyboard and the IME](#the-linux-keyboard-and-the-ime).
 
 ### The Linux keyboard and the IME
@@ -399,6 +426,16 @@ gives how.
   - **Confined:** `ClipCursor`, set again after every move and resize.
   - **Locked:** raw input (`WM_INPUT`), the cursor clipped to the window's
     centre and hidden.
+- **The mouse,** as SDL reads it:
+  - The pointer enters a window at its first `WM_MOUSEMOVE`, which has
+    `TrackMouseEvent(TME_LEAVE)` tell its `WM_MOUSELEAVE`. A hidden window,
+    which the pointer is never over, is not tracked.
+  - A button held captures the mouse to its window with `SetCapture` until
+    the last release, and a leave meanwhile waits for the capture's end.
+  - `WM_MOUSEWHEEL` and `WM_MOUSEHWHEEL` are lines of `WHEEL_DELTA`, and the
+    two halves of a diagonal scroll are joined into one scroll.
+  - Buttons and wheels carry the modifiers of the thread's key state, as the
+    window procedure reads it with each message.
 - **SDL's corrections are kept:**
   - drop AltGr's fake left Control;
   - make up Print Screen's press;
@@ -413,6 +450,12 @@ gives how.
 [floats](https://github.com/dvoyni/cog/issues/1270),
 [confinement](https://github.com/dvoyni/cog/issues/1272))
 
+- **Libraries:** the system's `libobjc`, Foundation, AppKit, QuartzCore
+  for `CAMetalLayer`, CoreGraphics for the warp and the lock, and for the
+  labels and the layout's notification Carbon, whose HIToolbox holds the
+  Text Input Sources, CoreServices for `UCKeyTranslate` and CoreFoundation,
+  loaded once per process by `Init`, which fails the spawn where one is
+  missing.
 - **The application runs without `[NSApp run]`:** `sharedApplication`,
   Regular activation policy, a main menu with Quit and Hide, then
   `finishLaunching`.
@@ -420,10 +463,26 @@ gives how.
   - It reads each event with `nextEventMatchingMask:` and `distantPast`,
     decodes keys and mouse itself, and passes to `sendEvent:` only what
     AppKit must see.
-  - Keys without ⌘ stay out of `sendEvent:` while no field is edited. ⌘Q
-    and ⌘H still work, and nothing beeps
-    ([measured](https://github.com/dvoyni/cog/issues/1269)).
+  - Keys without ⌘ stay out of `sendEvent:`. ⌘Q and ⌘H still work, and
+    nothing beeps ([measured](https://github.com/dvoyni/cog/issues/1269)).
+    While a field is edited in its window, such a key going down goes to the
+    window's view through `interpretKeyEvents:` instead. A key with ⌘, and
+    every change of the modifiers, reaches `sendEvent:`.
   - Measured: 2.2 µs a pump with no events, 0 allocations.
+- **Keys** are placed by their `keyCode` through SDL's darwin table, the
+  codes of the key left of 1 and the key right of left Shift swapped back on
+  an ISO keyboard (`KBGetLayoutType(LMGetKbdType())`), as SDL does.
+  - A modifier key is pressed or released by a `flagsChanged`, its side told
+    by the device-dependent flags, unless the flag both sides share says
+    otherwise, as SDL reads them. Caps Lock, whose `flagsChanged` macOS sends
+    once a toggle, is pressed and released at once.
+  - A repeat, `isARepeat`, is a press. macOS has no Num Lock.
+- **Labels** are `UCKeyTranslate` of the current keyboard layout's
+  `kTISPropertyUnicodeKeyLayoutData`, with no modifier and no dead key, for
+  the letters, digits, Space and punctuation, read at start and again at
+  each `kTISNotifySelectedKeyboardInputSourceChanged`, observed on
+  `CFNotificationCenterGetDistributedCenter` and followed after each event
+  the pump reads, in order with the keys.
 - **Messages** go through `SyscallN` over `objc_msgSend`. Selectors and
   classes are cached in package variables at start, and one argument array
   is reused. `objc.ID.Send` is never on the event path: it makes 5
@@ -442,15 +501,40 @@ gives how.
 - **The native handle** is a `CAMetalLayer` the plugin makes and owns, hosted
   by the window's content view, its `contentsScale` kept at the window's
   `backingScaleFactor`.
+- **Resizes, scale, minimize and focus** come from the window delegate:
+  `windowDidResize:`, `windowDidChangeBackingProperties:`, which also sets
+  the layer's `contentsScale`, `windowDidMiniaturize:` and
+  `windowDidDeminiaturize:`, `windowDidBecomeKey:` and `windowDidResignKey:`.
+  Hiding a minimized window closes it, which restores it telling nothing, so
+  the hide keeps the resize notice itself. The pump also reads each window's
+  `isMiniaturized` once its notices are taken, and reports a minimize or a
+  restore that no notice told, or one told before the state it reads.
+- **The monitor** is the window's `screen`: its frame times its
+  `backingScaleFactor`, the scale windows take there, with no Core Graphics.
+  It is read as the window opens, and again at `windowDidChangeScreen:`, at
+  a change of scale, and at `NSApplicationDidChangeScreenParametersNotification`,
+  which each window's delegate observes.
 - **Cursors:**
   - macOS 15's public `+[NSCursor frameResizeCursorFromPosition:inDirections:]`
     where it exists.
   - On macOS 13 and 14, HIServices' cursor files, as SDL loads them.
-  - Hidden is an invisible cursor through the view's cursor rect.
+  - Hidden is an invisible cursor through the view's cursor rect, one per
+    shape, so the cursor shown still tells the shape kept while hidden.
+  - The cursor shown is the one asked for the window the pointer last
+    entered: the view's cursor rect shows it as the pointer enters, and the
+    pump shows it at once on the window's crossing and on a change while
+    the pointer is in it.
 - **Confined** is `NSWindow`'s private `mouseConfinementRect`, set to the
   content rect while Confined and focused, and cleared otherwise. It is
   checked with `respondsToSelector:` at start, and present on macOS 26.
-- **Locked** detaches the cursor from the mouse and reads the deltas.
+- **Locked** warps the cursor to the middle of the content, detaches it from
+  the mouse with `CGAssociateMouseAndMouseCursorPosition(false)` and hides
+  it, as SDL's relative mode does; the motion events' deltas carry the
+  mouse's motion.
+- **The mode in force** follows the focus the plugin last reported, from the
+  window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`, held at
+  the end of each pump: a mode leaving force is let go before one coming in
+  force is taken, so a lock moves from window to window cleanly.
 - **Coming forward:** `activateIgnoringOtherApps:YES` and `activate`. From
   Terminal.app the window was active and key within 0.5 s.
 - About 3,400 lines.
@@ -614,10 +698,17 @@ gives how.
 - **Allocations:**
   - Wayland input events allocate 3 times each, until purego#562 is
     released.
-  - macOS window events and IME methods allocate 1 to 4 times each. A key
-    while a macOS field is edited makes about 27 allocations.
-  - A macOS warp allocates once.
+  - macOS window events, the content view's cursor rects as AppKit asks
+    for them anew, the keyboard layout's notification, and IME methods
+    allocate 1 to 4 times each. A key while a macOS field is edited makes
+    about 27 allocations with an input method, and calls one or two of the
+    methods, 1 to 4 allocations, with a keyboard layout.
+  - A macOS warp allocates once, and so does a lock as it comes in force,
+    since it warps the cursor to the middle of the window.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
+- **A locked cursor on Windows moves by relative raw input alone:** a mouse
+  that reports where it is rather than how it moved, as under a remote
+  desktop or in some virtual machines, gives a locked window no motion.
 - **X11 and Wayland choice:**
   - Compositors without `fifo-v1` run over XWayland by default: GNOME before
     48 (Ubuntu 24.04), Sway, Weston and WSLg. On GNOME at a fractional scale
@@ -680,13 +771,28 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:` | none |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+
+     macOS gives the key to no window of an application it does not
+     activate, and may not activate a binary started unattended, so the
+     focus is fed, performed on the main thread's run loop with
+     `performSelectorOnMainThread:withObject:waitUntilDone:`, so it falls
+     after the keys posted before it. A restore is `orderFront:`, which
+     restores the window at once, not `deminiaturize:`, whose restore waits on
+     the Dock's animation, which GitHub's macOS runner never finished for a
+     window minimized while hidden. A window restored for real takes the focus
+     where the application is active. A key the driver posts without ⌘ types
+     nothing, carrying a function key's character no key binding names, and
+     committed text is a key going down of a code no key has, typing the
+     text, which the text input system commits as the pump hands it the key.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump
        through a burst of keys, pointer events and text, and `ProcessInput`
        over them. Benchmarks report ns/op and allocs/op beside them.
-     - The Wayland input gate skips until purego#562 is released.
+     - The Wayland input gate skips until purego#562 is released, and so
+       does the macOS burst, made while a field is edited, where its key and
+       its text call the text input client's Go methods.
    - **What moves into it:** every sdl3 test that asserts only through
      platform's and input's API. Tests about sdl3 itself go with it.
 2. **The Linux start order:** the pure choice function, every case and
@@ -696,6 +802,10 @@ input publish, never the plugin's own state. The seams, highest first:
 4. **`internal/dbus`:** the client against a real session bus under
    `dbus-run-session` where CI has one, with its own allocation gate.
 5. **gfx's skipped present:** through gfx's own recording-adapter tests.
+6. **A quit on macOS,** outside the suite, whose `Driver` makes no quit:
+   ⌘Q posted with `postEvent:atStart:` for the main menu to take, and a
+   logout's quit Apple event sent with `AESendMessage` to the test binary,
+   run again as a game, which AppKit terminates.
 
 **What needs a person at the keyboard:** an IME's composition and
 candidates, dead keys, Compose, press-and-hold, and ⌘Q and ⌘H. Typing

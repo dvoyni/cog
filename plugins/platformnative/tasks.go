@@ -2,7 +2,10 @@
 
 package platformnative
 
-import "github.com/dvoyni/cog/kernel"
+import (
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
+)
 
 // startOnStart handles startEvent: after in, it schedules startTask, and
 // returns its job.
@@ -23,13 +26,14 @@ func start(p *Plugin) func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {
 	}
 }
 
-// stopOnStop handles stopEvent: after in, it schedules stopTask, and returns
-// its job.
-func stopOnStop(ex *kernel.Executor, in kernel.JobHandle, event stopEvent, stopTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (stopEvent, kernel.JobHandle) {
+// stopOnStop handles platform.StopWindowSystemEvent: after in, which follows
+// the release of what other plugins made over the windows' native handles, it
+// schedules stopTask, and returns its job.
+func stopOnStop(ex *kernel.Executor, in kernel.JobHandle, event platform.StopWindowSystemEvent, stopTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (platform.StopWindowSystemEvent, kernel.JobHandle) {
 	return event, ex.Schedule(stopTask, kernel.NoArg{}, in).Handle()
 }
 
-// stop answers the body of the task Stop schedules, on the main thread: it
+// stop answers the body of the task Handlers.StopSystem schedules, on the main thread: it
 // stops p's system. It is a closure over the plugin, as start is.
 func stop(p *Plugin) func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {
 	return func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {

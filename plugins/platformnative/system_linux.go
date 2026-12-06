@@ -51,3 +51,7 @@ func startSystem(*Plugin) error { return nil }
 // closing its connection. Nothing is closed yet, until their windows are
 // built.
 func stopSystem(*Plugin) {}
+
+// nativeState is what Linux's window system and input source share, nothing
+// until Linux's windows are built.
+type nativeState struct{}

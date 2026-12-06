@@ -25,9 +25,8 @@ import (
 // package's own tests: SDL is started, called and stopped there.
 func TestMain(m *testing.M) { platformtest.RunMain(m) }
 
-// pumpEvent runs the harness's edit under the WindowManager's write lock and
-// its editFields under EditedTextFields', then ProcessEvents and
-// ProcessInput.
+// pumpEvent runs the harness's edit under the WindowManager's write lock,
+// then ProcessEvents and ProcessInput.
 type pumpEvent struct{}
 
 // readStateEvent runs the harness's readState under input's State's read
@@ -35,8 +34,7 @@ type pumpEvent struct{}
 type readStateEvent struct{}
 
 // harness spawns a kernel of platform, input, sdl3 and itself from the main
-// thread, edits its WindowManager and input's EditedTextFields and pumps,
-// reads input's State, records the windows platform opens, closes and is
+// thread, edits its WindowManager and pumps, reads input's State, records the windows platform opens, closes and is
 // asked to close, and apart from them input's events, and quits it, failing
 // the test on every error logged. platformtest's suite has a harness of its
 // own for the tests it holds.
@@ -46,12 +44,9 @@ type harness struct {
 	kernel     *kernel.Kernel
 	plugin     *sdl3.Plugin
 	edit       func(manager *platform.WindowManager)
-	editFields func(fields input.WriteEditedTextFields)
 	readState  func(state *input.State)
-	// inputSkipped has pump run no ProcessInput.
-	inputSkipped bool
-	mutex        sync.Mutex
-	logged       []error
+	mutex      sync.Mutex
+	logged     []error
 	// published is every window opened, closed and asked to close, in the
 	// order platform published them; inputPublished is input's events, which
 	// takeInput takes.
@@ -97,8 +92,8 @@ func (h *harness) spawn() {
 }
 
 // pump runs edit, unless nil, over the WindowManager under its write lock,
-// then ProcessEvents and ProcessInput, unless inputSkipped, ticking the main
-// thread until they have run.
+// then ProcessEvents and ProcessInput, ticking the main thread until they
+// have run.
 func (h *harness) pump(edit func(manager *platform.WindowManager)) {
 	h.t.Helper()
 	h.edit = edit
@@ -151,17 +146,6 @@ func (h *harness) take(recorded *[]any) []any {
 	return taken
 }
 
-// pumpUntil pumps until done, which reads the WindowManager before each
-// pump, answers true, and answers false when that takes over 5s.
-func (h *harness) pumpUntil(done func(manager *platform.WindowManager) bool) bool {
-	h.t.Helper()
-	finished := false
-	for deadline := time.Now().Add(5 * time.Second); !finished && time.Now().Before(deadline); {
-		h.pump(func(manager *platform.WindowManager) { finished = done(manager) })
-	}
-	return finished
-}
-
 // quit quits the supervisor, ticking the main thread until it is done, and
 // answers whether that took 5s or less.
 func (h *harness) quit() bool {
@@ -208,21 +192,15 @@ func (*harness) Dependencies() []kernel.PluginName {
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
-	edit := c.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager], fields kernel.Write[input.EditedTextFields]) kernel.NoResult {
+	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
 		if h.edit != nil {
 			h.edit(manager.Get())
-		}
-		if h.editFields != nil {
-			h.editFields(input.ElevateEditedTextFields(fields))
 		}
 		return kernel.NoResult{}
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
 		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle())
-		if h.inputSkipped {
-			return event, pump.Handle()
-		}
 		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
 	})
 	readState := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*input.State]) kernel.NoResult {
@@ -264,14 +242,6 @@ func (*harness) LogDebug(source kernel.KernelID, message string, args ...any) {}
 // testWindow is the window the tests open: hidden, so that none takes the
 // screen.
 var testWindow = platform.WindowEntry{Title: fmt.Sprintf("sdl3 test %d", os.Getpid()), Size: platform.Size{Width: 320, Height: 240}, Hidden: true}
-
-// shownWindow is testWindow shown, for the tests that need the focus or the
-// pointer.
-var shownWindow = func() platform.WindowEntry {
-	shown := testWindow
-	shown.Hidden = false
-	return shown
-}()
 
 func TestALibraryDirHoldingNoSDLFailsTheSpawnNamingTheFile(t *testing.T) {
 	directory := t.TempDir()
