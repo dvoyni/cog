@@ -63,6 +63,7 @@ var constants = []constant{
 	{"SDL_WINDOW_RESIZABLE", "WindowResizable", uint64(WindowResizable)},
 	{"SDL_WINDOW_HIGH_PIXEL_DENSITY", "WindowHighPixelDensity", uint64(WindowHighPixelDensity)},
 	{"SDL_EVENT_WINDOW_CLOSE_REQUESTED", "EventWindowCloseRequested", uint64(EventWindowCloseRequested)},
+	{"SDL_HINT_OVERRIDE", "HintOverride", uint64(HintOverride)},
 	{"SDL_VERSION", "Version", Version},
 }
 
@@ -249,23 +250,33 @@ var targets = []string{
 	"x86_64-apple-macos11", "arm64-apple-macos11",
 }
 
-// stubs are the C library headers SDL's headers include beyond the ones a
-// freestanding compile has, each empty or taking what it needs from those,
-// so the headers compile for every target with clang alone.
+// stubs stand in for the system headers SDL's headers include beyond the
+// ones every clang has of its own, each empty or defining what SDL reads of
+// it from clang's predefined macros, so the headers compile for every target
+// with clang alone, alike on any host: endian.h gives Linux its byte order,
+// AvailabilityMacros.h macOS its deployment target and TargetConditionals.h
+// says macOS, not iOS. winapifamily.h is left out, which SDL takes for
+// desktop Windows.
 var stubs = map[string]string{
 	"string.h":   "#include <stddef.h>\n",
 	"wchar.h":    "#include <stddef.h>\n",
 	"inttypes.h": "#include <stdint.h>\n",
 	"malloc.h":   "",
 	"process.h":  "",
+	"endian.h": "#define __LITTLE_ENDIAN __ORDER_LITTLE_ENDIAN__\n" +
+		"#define __BIG_ENDIAN __ORDER_BIG_ENDIAN__\n" +
+		"#define __BYTE_ORDER __BYTE_ORDER__\n",
+	"AvailabilityMacros.h": "#define MAC_OS_X_VERSION_MIN_REQUIRED __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__\n",
+	"TargetConditionals.h": "#define TARGET_OS_MAC 1\n#define TARGET_OS_OSX 1\n#define TARGET_OS_IPHONE 0\n",
 }
 
 // TestTheTableIsWhatTheHeadersCompileTo checks, through static assertions
-// clang compiles freestanding, that every target the binding builds for lays
-// the headers out as the table says, and that the table holds what the
-// binding declares and nothing else. With -update it first rewrites the table
-// from a program compiled and run on this machine, which needs a C library
-// beside clang. It skips where there is no clang.
+// clang compiles freestanding, from stubs and none of the host's system
+// headers, that every target the binding builds for lays the headers out as
+// the table says, and that the table holds what the binding declares and
+// nothing else. With -update it first rewrites the table from a program
+// compiled and run on this machine, which needs a C library beside clang. It
+// skips where there is no clang.
 func TestTheTableIsWhatTheHeadersCompileTo(t *testing.T) {
 	clang, err := exec.LookPath("clang")
 	if err != nil {
@@ -300,9 +311,10 @@ func TestTheTableIsWhatTheHeadersCompileTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range targets {
-		// SDL_DISABLE_ANALYZE_MACROS keeps out the annotations of MSVC's
-		// sal.h.
-		command := exec.Command(clang, "-std=c11", "-target", target, "-ffreestanding", "-fsyntax-only", "-DSDL_DISABLE_ANALYZE_MACROS", "-I", stubDirectory, "-I", headers, assertions)
+		// -nostdlibinc keeps out the host's system headers, an SDK or a C
+		// library, leaving clang's own; SDL_DISABLE_ANALYZE_MACROS keeps out
+		// the annotations of MSVC's sal.h.
+		command := exec.Command(clang, "-std=c11", "-target", target, "-ffreestanding", "-nostdlibinc", "-fsyntax-only", "-DSDL_DISABLE_ANALYZE_MACROS", "-I", stubDirectory, "-I", headers, assertions)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Errorf("%s lays the headers out otherwise than %s says: %v\n%s", target, tablePath, err, output)
 		}
