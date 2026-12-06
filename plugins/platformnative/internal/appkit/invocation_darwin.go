@@ -39,7 +39,12 @@ type invocation uintptr
 // newInvocation answers a retained invocation of selector, the instance
 // method of class, or 0 where class has no such method.
 func newInvocation(class, selector uintptr) invocation {
-	signature := send1(class, selInstanceMethodSignatureForSelector, selector)
+	return invocationOf(send1(class, selInstanceMethodSignatureForSelector, selector), selector)
+}
+
+// invocationOf answers a retained invocation of selector, of the method
+// signature signature, or 0 where signature is 0.
+func invocationOf(signature, selector uintptr) invocation {
 	if signature == 0 {
 		return 0
 	}

@@ -1,8 +1,9 @@
 // Package appkit is platformnative's binding of macOS's AppKit, reached
 // through the Objective-C runtime with purego and no cgo: the application,
-// run without [NSApp run], its pump, and windows hosting a CAMetalLayer the
+// run without [NSApp run], its pump, windows hosting a CAMetalLayer the
 // binding makes, titled, sized, shown, hidden and toggled into fullscreen,
-// and their cursors.
+// their cursors, the mouse's events read as the pump dequeues them, and the
+// mouse's events made for platformnative's tests.
 //
 // Every message goes through purego.SyscallN over objc_msgSend, its
 // selectors and classes looked up once by Load and kept in package

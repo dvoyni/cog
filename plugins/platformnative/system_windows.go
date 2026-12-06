@@ -49,12 +49,14 @@ func (state *nativeState) findHandle(handle win32.Window) int {
 	return -1
 }
 
-// win32Window is one window open: platform's name for it, its handle,
-// what the plugin last reported of it, and the cursor asked of it.
+// win32Window is one window open: platform's name for it, its handle, what
+// the plugin last reported of it, where it was as it last went fullscreen,
+// and the cursor asked of it.
 type win32Window struct {
 	window   platform.Window
 	handle   win32.Window
 	reported reportedState
+	floating win32.FloatingRectangle
 	cursor   platform.CursorRequest
 }
 

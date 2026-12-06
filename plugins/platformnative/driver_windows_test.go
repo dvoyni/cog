@@ -4,12 +4,14 @@ package platformnative_test
 
 import (
 	"errors"
+	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/win32"
+	"golang.org/x/sys/windows"
 )
 
 // unbuiltWindows is empty: Windows's windows open, and the suite runs.
@@ -21,16 +23,13 @@ const unbuiltWindows = ""
 var unbuiltTests = func() map[string]string {
 	unbuilt := map[string]string{}
 	for ticket, tests := range map[string][]string{
-		"title, size, fullscreen and visibility (cog#1285)": {
-			"ATitleSetIsTheOneTheSystemShows",
-			"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone",
-			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
-			// The cursor's mode in force follows the focus (cog#1287), but
-			// the test hides and shows the window again.
-			"ACursorModeInForceFollowsTheFocus",
-		},
 		"keys and labels (cog#1288)": {
 			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
+		},
+		"mouse motion, crossings, buttons and the wheel (cog#1289)": {
+			// The locked cursor's raw motion is built (cog#1287), but the
+			// test moves the pointer by WM_MOUSEMOVE before the lock.
+			"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta",
 		},
 	} {
 		for _, test := range tests {
@@ -47,11 +46,10 @@ func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
 // What the driver cannot make or read on Windows yet, each with the ticket
 // building it, and what it answers for a window not open.
 var (
-	errNoTitleOrShown = platformtest.Unsupported("platformnative changes no window on Windows yet (cog#1285)")
-	errNoKey          = platformtest.Unsupported("platformnative reports no key on Windows yet (cog#1288)")
-	errNoPointer      = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
-	errNoText         = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
-	errNotOpen        = errors.New("the window is not open")
+	errNoKey     = platformtest.Unsupported("platformnative reports no key on Windows yet (cog#1288)")
+	errNoPointer = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
+	errNoText    = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
+	errNotOpen   = errors.New("the window is not open")
 )
 
 // RequestClose posts the close button's WM_SYSCOMMAND to window, as Windows
@@ -99,9 +97,31 @@ func (d *driver) Minimize(window platform.Window, minimized bool) error {
 
 func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errNoKey }
 
-func (*driver) Title(platform.Window) (string, error) { return "", errNoTitleOrShown }
+// getWindowText is GetWindowTextW, which the driver reads a title with.
+var getWindowText = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowTextW")
 
-func (*driver) Shown(platform.Window) (bool, error) { return false, errNoTitleOrShown }
+// Title answers the title Windows shows on window.
+func (d *driver) Title(window platform.Window) (string, error) {
+	handle, open := platformnative.WindowHandle(d.plugin, window)
+	if !open {
+		return "", errNotOpen
+	}
+	title := make([]uint16, 256)
+	length, _, err := getWindowText.Call(uintptr(handle), uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
+	if length == 0 && err != windows.ERROR_SUCCESS {
+		return "", err
+	}
+	return windows.UTF16ToString(title[:length]), nil
+}
+
+// Shown answers whether Windows shows window.
+func (d *driver) Shown(window platform.Window) (bool, error) {
+	handle, open := platformnative.WindowHandle(d.plugin, window)
+	if !open {
+		return false, errNotOpen
+	}
+	return windows.IsWindowVisible(windows.HWND(handle)), nil
+}
 
 func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errNoPointer }
 

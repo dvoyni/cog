@@ -106,12 +106,6 @@ func (*driver) ShownCursor() (platform.CursorShape, bool, error) {
 	return shape, visible, nil
 }
 
-func (*driver) Motion(platform.Window, platform.Point, platform.Point) error { return errUnbuilt }
-
-func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errUnbuilt }
-
-func (*driver) Wheel(platform.Window, platform.Point, platform.Point) error { return errUnbuilt }
-
 func (*driver) Text(platform.Window, string) error { return errUnbuilt }
 
 func (*driver) SwitchLayout(platform.Window, bool) error { return errUnbuilt }
@@ -120,11 +114,15 @@ func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
 	return false, platform.Rect{}, 0, errUnbuilt
 }
 
-// MeetsGate answers nil for the idle pump, and errUnbuilt for the input path,
-// which macOS's input does not make yet.
+// errBurstUnbuilt is what MeetsGate answers for the input burst, which
+// makes keys and text besides the mouse.
+var errBurstUnbuilt = platformtest.Unsupported("the burst makes keys and text, which platformnative has yet to build on macOS (cog#1296, cog#1298)")
+
+// MeetsGate answers nil for the idle pump, and errBurstUnbuilt for the input
+// burst.
 func (*driver) MeetsGate(gate platformtest.Gate) error {
 	if gate == platformtest.GateIdlePump {
 		return nil
 	}
-	return errUnbuilt
+	return errBurstUnbuilt
 }
