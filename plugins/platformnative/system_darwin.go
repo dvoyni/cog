@@ -6,27 +6,66 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
 )
 
-// bindSystem binds macOS's window system to platform.WindowsSocket and its
-// input source to input.KeyboardMouseSocket, both over p, which runs over
-// platform.WindowSystemMacOS. It ignores config's LinuxWindowSystem, and fails
-// no spawn.
+// bindSystem loads AppKit, failing the spawn where it cannot, and binds
+// macOS's window system to platform.WindowsSocket and its input source to
+// input.KeyboardMouseSocket, both over p, which runs over
+// platform.WindowSystemMacOS. It ignores config's LinuxWindowSystem.
 func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
+	if err := appkit.Load(); err != nil {
+		return err
+	}
 	p.system = platform.WindowSystemMacOS
 	configurator.BindSocket[platform.WindowsSocket](appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](appKitInput{plugin: p})
 	return nil
 }
 
-// startSystem starts macOS for p, on the main thread, making the application.
-// Nothing is made yet, until macOS's windows are built.
-func startSystem(*Plugin) error { return nil }
+// nativeState is what macOS's window system and input source share.
+type nativeState struct {
+	// windows is every window open, in the order they opened.
+	windows []appKitWindow
+	// lastTag is the tag the last window opened was given, each window's
+	// delegate telling its notices by its own.
+	lastTag uintptr
+	// opened is the windows opened since the last pump, reported by the
+	// next.
+	opened []platform.WindowChange
+	// closedLayers are the layers of the windows closed since the last pump,
+	// and releasedLayers those of the windows closed before it, which the
+	// next pump releases: gfx lets go of a window's surface as platform
+	// publishes its close, after the pump that follows it.
+	closedLayers, releasedLayers []uintptr
+}
 
-// stopSystem stops macOS for p, on the main thread, closing the application.
-// Nothing is closed yet, until macOS's windows are built.
-func stopSystem(*Plugin) {}
+// startSystem starts macOS for p, on the main thread, making the
+// application, which every kernel of the process shares.
+func startSystem(*Plugin) error {
+	appkit.StartApplication()
+	return nil
+}
 
-// systemState is what macOS's window system shares with its input source:
-// nothing yet, until its windows are built.
-type systemState struct{}
+// stopSystem stops macOS for p, on the main thread, closing every window it
+// left open and releasing every layer it made. The application stays, for
+// the next kernel of the process.
+func stopSystem(p *Plugin) {
+	state := &p.native
+	for _, open := range state.windows {
+		open.native.Close()
+		state.closedLayers = append(state.closedLayers, open.native.Layer())
+	}
+	state.windows, state.opened = nil, nil
+	state.releaseLayers()
+	state.releaseLayers()
+}
+
+// releaseLayers releases the layers of the windows closed before the last
+// pump, and keeps those closed since for the next call.
+func (state *nativeState) releaseLayers() {
+	for _, layer := range state.releasedLayers {
+		appkit.Release(layer)
+	}
+	state.releasedLayers, state.closedLayers = state.closedLayers, state.releasedLayers[:0]
+}

@@ -15,20 +15,40 @@ import (
 // unbuiltWindows is empty: Windows's windows open, and the suite runs.
 const unbuiltWindows = ""
 
-// unbuiltSuiteTests are the suite's tests of what platformnative has yet to
-// build on Windows, by name, each with the ticket building it, which go test
-// skips until it is built.
-var unbuiltSuiteTests = map[string]string{
-	"ATitleSetIsTheOneTheSystemShows":                              "cog#1285",
-	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone":       "cog#1285",
-	"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile":     "cog#1285",
-	"AWindowsMonitorIsKnownAsItOpens":                              "cog#1286",
-	"EachWindowsCursorIsShownAsThePointerEntersIt":                 "cog#1287",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":               "cog#1287",
-	"ACursorModeInForceFollowsTheFocus":                            "cog#1287",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":          "cog#1287",
-	"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "cog#1288",
-}
+// unbuiltTests are the suite's tests whose behaviours later tickets build on
+// Windows, each with what Unbuilt answers for it: they fail before they call
+// the driver, so its answering Unsupported cannot skip them.
+var unbuiltTests = func() map[string]string {
+	unbuilt := map[string]string{}
+	for ticket, tests := range map[string][]string{
+		"title, size, fullscreen and visibility (cog#1285)": {
+			"ATitleSetIsTheOneTheSystemShows",
+			"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone",
+			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
+		},
+		"resizes, scale, minimize, focus and the monitor (cog#1286)": {
+			"AWindowsMonitorIsKnownAsItOpens",
+		},
+		"cursors, their modes and the warp (cog#1287)": {
+			"EachWindowsCursorIsShownAsThePointerEntersIt",
+			"ACursorModeReadsNormalInAWindowWithoutTheFocus",
+			"ACursorModeInForceFollowsTheFocus",
+			"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged",
+		},
+		"keys and labels (cog#1288)": {
+			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
+		},
+	} {
+		for _, test := range tests {
+			unbuilt[test] = "platformnative has yet to build Windows's " + ticket
+		}
+	}
+	return unbuilt
+}()
+
+// Unbuilt answers why unbuiltTests skips test, "" for a test whose
+// behaviours are built.
+func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
 
 // What the driver cannot make or read on Windows yet, each with the ticket
 // building it, and what it answers for a window not open.

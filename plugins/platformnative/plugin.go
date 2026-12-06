@@ -22,9 +22,9 @@ type Plugin struct {
 	// system is the window system the plugin runs over, which every native
 	// handle it gives names.
 	system platform.WindowSystem
-	// state is what the system's window system shares with its input
-	// source, of a type each system's file declares.
-	state systemState
+	// native is what the system's window system and input source share,
+	// declared in the system's own file.
+	native nativeState
 }
 
 // Config is the platformnative plugin's part of the kernel's config, under
@@ -66,12 +66,13 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init picks the window system the plugin runs over: on Linux X11 or Wayland
 // by Config.LinuxWindowSystem or the start order, failing the spawn with an
 // error naming a window system forced but missing, or saying what is missing
-// where neither exists. It binds that system's window system to
-// platform.WindowsSocket, its input source to input.KeyboardMouseSocket and a
-// URL opener to platform.URLSocket, registers the tasks that start and stop
-// the system, pinned to the main thread, and opens Config.MainWindow in
-// platform's WindowManager, which the first ProcessEvents run applies. A
-// config of another type than *Config is a composition error, and panics.
+// where neither exists, and on macOS failing it where AppKit does not load.
+// It binds that system's window system to platform.WindowsSocket, its input
+// source to input.KeyboardMouseSocket and a URL opener to
+// platform.URLSocket, registers the tasks that start and stop the system,
+// pinned to the main thread, and opens Config.MainWindow in platform's
+// WindowManager, which the first ProcessEvents run applies. A config of
+// another type than *Config is a composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	nativeConfig := kernel.PluginConfigOrDefault[Config](config)
 	if err := bindSystem(configurator, p, nativeConfig); err != nil {

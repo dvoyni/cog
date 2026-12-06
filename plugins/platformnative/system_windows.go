@@ -12,12 +12,12 @@ import (
 	"github.com/dvoyni/cog/plugins/platformnative/internal/win32"
 )
 
-// systemState is what Windows's window system shares with its input source:
+// nativeState is what Windows's window system shares with its input source:
 // whether the system is started for the plugin, its windows open, in the
 // order they opened, what Open reported for the next Pump, and the messages
 // the window procedure received for those windows since the last Pump, in
 // the order Windows sent them, for Pump to decode.
-type systemState struct {
+type nativeState struct {
 	started  bool
 	windows  []win32Window
 	changes  []platform.WindowChange
@@ -26,7 +26,7 @@ type systemState struct {
 
 // find answers the index of window in state's windows, or -1 if it is not
 // open.
-func (state *systemState) find(window platform.Window) int {
+func (state *nativeState) find(window platform.Window) int {
 	for index := range state.windows {
 		if state.windows[index].window == window {
 			return index
@@ -37,7 +37,7 @@ func (state *systemState) find(window platform.Window) int {
 
 // findHandle answers the index of the window whose handle is handle in
 // state's windows, or -1 if none is.
-func (state *systemState) findHandle(handle win32.Window) int {
+func (state *nativeState) findHandle(handle win32.Window) int {
 	for index := range state.windows {
 		if state.windows[index].handle == handle {
 			return index
@@ -84,7 +84,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
 // registers the window class, whose procedure is receiveMessage. It answers
 // why it could not.
 func startSystem(p *Plugin) error {
-	if p.state.started {
+	if p.native.started {
 		return nil
 	}
 	if err := win32.Load(); err != nil {
@@ -97,7 +97,7 @@ func startSystem(p *Plugin) error {
 		}
 	}
 	startedPlugins = append(startedPlugins, p)
-	p.state.started = true
+	p.native.started = true
 	return nil
 }
 
@@ -106,13 +106,13 @@ func startSystem(p *Plugin) error {
 // would have reported, and for the last plugin started unregisters the
 // window class.
 func stopSystem(p *Plugin) {
-	if !p.state.started {
+	if !p.native.started {
 		return
 	}
-	for _, opened := range p.state.windows {
+	for _, opened := range p.native.windows {
 		_ = win32.DestroyWindow(opened.handle)
 	}
-	p.state = systemState{}
+	p.native = nativeState{}
 	startedPlugins = slices.DeleteFunc(startedPlugins, func(started *Plugin) bool { return started == p })
 	if len(startedPlugins) == 0 {
 		_ = win32.UnregisterWindowClass()
@@ -127,8 +127,8 @@ func stopSystem(p *Plugin) {
 func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
 	if message == win32.MessageClose {
 		for _, started := range startedPlugins {
-			if index := started.state.findHandle(handle); index >= 0 {
-				started.state.received = append(started.state.received, receivedMessage{window: started.state.windows[index].window, message: message, wParam: wParam, lParam: lParam})
+			if index := started.native.findHandle(handle); index >= 0 {
+				started.native.received = append(started.native.received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
 				return 0
 			}
 		}

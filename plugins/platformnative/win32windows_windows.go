@@ -55,7 +55,7 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 		_ = win32.DestroyWindow(handle)
 		return fmt.Errorf("platformnative: sizing a window: %w", err)
 	}
-	state := &w.plugin.state
+	state := &w.plugin.native
 	state.windows = append(state.windows, win32Window{window: window, handle: handle})
 	if !entry.Hidden {
 		win32.ShowWindow(handle)
@@ -78,7 +78,7 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 // says; a window not open is left alone. It answers why Windows could not
 // destroy it, which is forgotten all the same.
 func (w win32Windows) Close(window platform.Window) error {
-	state := &w.plugin.state
+	state := &w.plugin.native
 	index := state.find(window)
 	if index < 0 {
 		return nil
@@ -99,7 +99,7 @@ func (w win32Windows) Close(window platform.Window) error {
 // open meanwhile, in the order Windows sent it: the user's close of a window,
 // which keeps it open. Before Windows is started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
-	state := &w.plugin.state
+	state := &w.plugin.native
 	changes = append(changes, state.changes...)
 	state.changes = state.changes[:0]
 	if !state.started {

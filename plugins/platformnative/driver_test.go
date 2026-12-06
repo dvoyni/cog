@@ -3,10 +3,6 @@
 package platformnative_test
 
 import (
-	"flag"
-	"maps"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
@@ -18,35 +14,12 @@ import (
 // TestPlatformSuite runs platformtest's suite against platformnative, unless
 // this system's windows are not built yet: every test of the suite but one
 // opens a window before it calls the driver, so a driver answering
-// Unsupported cannot skip it, and it would fail at the open instead. The
-// suite's tests unbuiltSuiteTests names are skipped, as TestMain set them.
+// Unsupported cannot skip it, and it would fail at the open instead.
 func TestPlatformSuite(t *testing.T) {
 	if unbuiltWindows != "" {
 		t.Skip(unbuiltWindows)
 	}
-	for _, name := range slices.Sorted(maps.Keys(unbuiltSuiteTests)) {
-		t.Logf("%s is skipped until %s builds it", name, unbuiltSuiteTests[name])
-	}
 	platformtest.Run(t, &driver{})
-}
-
-// skipUnbuiltSuiteTests has go test skip the suite's tests unbuiltSuiteTests
-// names, beside those its -skip flag names: a suite test that changes a
-// window, or asks for its monitor or cursor, would fail rather than skip
-// before the system builds that, since it calls the driver after, or never.
-// TestMain calls it before the tests run.
-func skipUnbuiltSuiteTests() {
-	if len(unbuiltSuiteTests) == 0 {
-		return
-	}
-	flag.Parse()
-	skipped := "^TestPlatformSuite$/^(" + strings.Join(slices.Sorted(maps.Keys(unbuiltSuiteTests)), "|") + ")$"
-	if asked := flag.Lookup("test.skip").Value.String(); asked != "" {
-		skipped = asked + "|" + skipped
-	}
-	if err := flag.Set("test.skip", skipped); err != nil {
-		panic(err)
-	}
 }
 
 // driver runs platformtest's suite against platformnative: what only the

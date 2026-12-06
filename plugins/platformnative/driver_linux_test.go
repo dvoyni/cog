@@ -12,10 +12,6 @@ import (
 // windows of the window system the start order picks are built.
 const unbuiltWindows = "platformnative opens no window on X11 or Wayland yet (cog#1305 and cog#1312)"
 
-// unbuiltSuiteTests names none of the suite's tests: the suite is skipped
-// whole on X11 or Wayland while unbuiltWindows says why.
-var unbuiltSuiteTests map[string]string
-
 // errUnbuilt is what the driver answers for what it cannot make or read on
 // X11 or Wayland yet.
 var errUnbuilt = platformtest.Unsupported(unbuiltWindows)

@@ -13,10 +13,12 @@
 //
 // Its files are split by system, _windows.go, _darwin.go and _linux.go, and
 // build for Windows, Linux and macOS on amd64 and arm64 alone; elsewhere the
-// package holds this comment. On Windows its windows open and close, with
-// their native handles, and the user's close of one is reported; changing a
-// window, its cursor and its monitor are not built yet there, nor any window
-// on Linux and macOS, and no system's input source reports anything yet.
+// package holds this comment. On Windows, windows open and close, with the
+// HINSTANCE and HWND as their native handle, and on macOS each hosting a
+// CAMetalLayer the plugin owns as its native handle; on both the user's close
+// is reported. The rest of their windows and their input, and the other
+// systems' windows and input, are not built yet: those window systems open no
+// window, and the input sources report nothing.
 //
 // See docs/design.md for the design.
 package platformnative

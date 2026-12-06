@@ -10,9 +10,12 @@ and ships nothing beside the game. Its partner on the GPU side is
 the shared suite.
 
 Status: designed, with its skeleton built: the plugin, its `Config`, its
-sockets and the Linux start order. On Windows windows open and close, with
-their native handles, and the user's close is reported; nothing else of any
-system's windows or input is built yet. The
+sockets and the Linux start order. On Windows the Win32 binding, the window
+class and the pump are built, and windows open and close with the HINSTANCE
+and HWND as their native handle and report the user's close. On macOS the
+AppKit binding, the application and its pump are built, and windows open and
+close with their `CAMetalLayer` and report the user's close. The rest of
+their windows, their input and the other systems are not built yet. The
 design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
@@ -415,6 +418,9 @@ gives how.
 [floats](https://github.com/dvoyni/cog/issues/1270),
 [confinement](https://github.com/dvoyni/cog/issues/1272))
 
+- **Libraries:** the system's `libobjc`, Foundation, AppKit, and QuartzCore
+  for `CAMetalLayer`, loaded once per process by `Init`, which fails the
+  spawn where one is missing.
 - **The application runs without `[NSApp run]`:** `sharedApplication`,
   Regular activation policy, a main menu with Quit and Hide, then
   `finishLaunching`.

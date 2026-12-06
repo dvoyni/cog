@@ -10,9 +10,9 @@ import (
 // WindowHandle answers the handle of window, which p has open, and false
 // when p has it not open.
 func WindowHandle(p *Plugin, window platform.Window) (win32.Window, bool) {
-	index := p.state.find(window)
+	index := p.native.find(window)
 	if index < 0 {
 		return 0, false
 	}
-	return p.state.windows[index].handle, true
+	return p.native.windows[index].handle, true
 }

@@ -52,6 +52,6 @@ func startSystem(*Plugin) error { return nil }
 // built.
 func stopSystem(*Plugin) {}
 
-// systemState is what X11 or Wayland's window system shares with its input source:
-// nothing yet, until its windows are built.
-type systemState struct{}
+// nativeState is what Linux's window system and input source share, nothing
+// until Linux's windows are built.
+type nativeState struct{}
