@@ -25,18 +25,20 @@ type rectangle struct {
 const DefaultDPI = 96
 
 // The style of every window, overlapped, resizable and clipping what is
-// beside and inside it, the position Windows picks, and the flags of a resize
-// that leaves the position, the order and the activation as they are, as
-// Win32 gives them.
+// beside and inside it, the position Windows picks, the flags of a resize
+// that leaves the position, the order and the activation as they are, and
+// the commands that show a window, activating it, and hide it, as Win32
+// gives them.
 const (
 	windowStyle      = 0x00CF0000 | 0x04000000 | 0x02000000
 	defaultPosition  = 0x80000000
 	resizeFlags      = 0x0002 | 0x0004 | 0x0010
 	showWindowNormal = 1
+	hideWindow       = 0
 )
 
-// The rectangle Windows writes and reads, and the title CreateWindow hands
-// it, kept here since Windows reaches them through pointers.
+// The rectangle Windows writes and reads, and the title CreateWindow and
+// SetTitle hand it, kept here since Windows reaches them through pointers.
 var (
 	windowRectangle rectangle
 	titleText       []uint16
@@ -47,11 +49,7 @@ var (
 // choosing, which SetClientSize sets. Its window procedure is called during
 // the call, before the window is answered. It answers why Windows made none.
 func CreateWindow(title string) (Window, error) {
-	titleText = titleText[:0]
-	for _, character := range title {
-		titleText = utf16.AppendRune(titleText, character)
-	}
-	titleText = append(titleText, 0)
+	setTitleText(title)
 	window, _, err := syscall.SyscallN(createWindowEx.address, 0, uintptr(unsafe.Pointer(&classNameText[0])), uintptr(unsafe.Pointer(&titleText[0])), windowStyle,
 		defaultPosition, defaultPosition, defaultPosition, defaultPosition, 0, 0, Instance(), 0)
 	if window == 0 {
@@ -72,6 +70,21 @@ func DestroyWindow(window Window) error {
 // ShowWindow shows window, activating it.
 func ShowWindow(window Window) {
 	_, _, _ = syscall.SyscallN(showWindow.address, uintptr(window), showWindowNormal)
+}
+
+// HideWindow hides window, activating another.
+func HideWindow(window Window) {
+	_, _, _ = syscall.SyscallN(showWindow.address, uintptr(window), hideWindow)
+}
+
+// SetTitle titles window title, and answers why Windows could not. It
+// allocates nothing once the title's text has room.
+func SetTitle(window Window, title string) error {
+	setTitleText(title)
+	if set, _, err := syscall.SyscallN(setWindowText.address, uintptr(window), uintptr(unsafe.Pointer(&titleText[0]))); set == 0 {
+		return err
+	}
+	return nil
 }
 
 // SetForegroundWindow raises window over the others and gives it the focus,
@@ -107,4 +120,13 @@ func ClientSize(window Window) (width, height int32) {
 	windowRectangle = rectangle{}
 	_, _, _ = syscall.SyscallN(getClientRect.address, uintptr(window), uintptr(unsafe.Pointer(&windowRectangle)))
 	return windowRectangle.right, windowRectangle.bottom
+}
+
+// setTitleText makes titleText title, in UTF-16 ending in a zero.
+func setTitleText(title string) {
+	titleText = titleText[:0]
+	for _, character := range title {
+		titleText = utf16.AppendRune(titleText, character)
+	}
+	titleText = append(titleText, 0)
 }

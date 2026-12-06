@@ -242,6 +242,9 @@ func load() error {
 	if err := loadKeyboard(); err != nil {
 		return err
 	}
+	if err := loadWindowState(); err != nil {
+		return err
+	}
 	if err := registerWindowDelegate(); err != nil {
 		return err
 	}
@@ -253,6 +256,13 @@ var (
 	selRegisterName, getClass, allocateClassPair, addIvar uintptr
 	addMethod, registerClassPair, getInstanceVariable     uintptr
 )
+
+// delegateMethod is a Go method of the window delegates': its selector, its
+// implementation, a purego callback, and its type encoding.
+type delegateMethod struct {
+	selector, implementation uintptr
+	types                    string
+}
 
 // registerWindowDelegate registers the window delegates' class, of NSObject
 // with a tag ivar, and its Go methods.
@@ -269,10 +279,7 @@ func registerWindowDelegate() error {
 		return fmt.Errorf("appkit: adding %s's tag", windowDelegateClassName)
 	}
 	began, ended := purego.NewCallback(windowFullscreenBegan), purego.NewCallback(windowFullscreenEnded)
-	for _, method := range []struct {
-		selector, implementation uintptr
-		types                    string
-	}{
+	for _, method := range append([]delegateMethod{
 		{selWindowShouldClose, purego.NewCallback(windowShouldClose), "c@:@"},
 		{selWindowWillEnterFullScreen, began, "v@:@"},
 		{selWindowWillExitFullScreen, began, "v@:@"},
@@ -280,7 +287,7 @@ func registerWindowDelegate() error {
 		{selWindowDidExitFullScreen, ended, "v@:@"},
 		{selWindowDidFailToEnterFullScreen, ended, "v@:@"},
 		{selWindowDidFailToExitFullScreen, ended, "v@:@"},
-	} {
+	}, windowStateMethods()...) {
 		words[0], words[1], words[2], words[3] = class, method.selector, method.implementation, cString(method.types)
 		if !boolResult(call(addMethod, 4)) {
 			return fmt.Errorf("appkit: adding %s's methods", windowDelegateClassName)

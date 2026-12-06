@@ -18,8 +18,9 @@
 // CAMetalLayer the plugin owns as its native handle; on both the user's close
 // is reported. On Windows windows also report their focus, their resizes and
 // scale, 0x0 while minimized, and their monitor. On macOS windows also take
-// their title, size, fullscreen and visibility, and come forward as they are
-// shown, each window's cursor takes every shape, hides, and is Confined,
+// their title, size, fullscreen and visibility, come forward as they are
+// shown, and report their resizes, scale, 0x0 while minimized, focus and
+// monitor, each window's cursor takes every shape, hides, and is Confined,
 // Locked and moved as asked, and the mouse is read: motion, crossings,
 // buttons and scrolls. The rest of their windows, macOS's keys and text,
 // Windows' input, and the other systems' windows and input, are not built

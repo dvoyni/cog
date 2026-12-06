@@ -174,7 +174,6 @@ func TestPostingAndFollowingACrossingAndShowingACursorAllocateNothing(t *testing
 				}
 				SendEvent(event)
 			}
-			window.IsKey()
 			PopPool(pool)
 		})
 	})
