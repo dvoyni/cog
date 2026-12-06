@@ -7,9 +7,11 @@
 // Config.LibraryDir, beside the executable or in a .app's
 // Contents/Frameworks, or else the copy the redist module embeds, checks its
 // version, and binds gfx's backend: the instance, the adapter and the device,
-// submits and polls, and shaders preprocessed by libs/shader. Surfaces,
-// resources, pipelines and encoders answer an error naming the ticket that
-// builds them. Its binding is internal/wgpu.
+// submits and polls, shaders preprocessed by libs/shader, each window's
+// surface, configured, acquired and presented, and render passes that clear,
+// load and store color attachments. Resources, pipelines and the encoders'
+// other commands answer an error naming the ticket that builds them. Its
+// binding is internal/wgpu.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
 // elsewhere the package holds this comment.

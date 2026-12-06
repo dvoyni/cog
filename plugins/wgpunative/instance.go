@@ -106,13 +106,48 @@ var requestAdapter = func(c *wgpu.Caller, instance wgpu.Instance, preference gfx
 	return wgpu.Adapter(answer.handle), nil
 }
 
-// CreateSurface answers an error until the surfaces are built.
-func (instance) CreateSurface(platform.Window, platform.NativeHandle) error {
-	return unbuilt("CreateSurface", surfacesTicket)
+// CreateSurface creates window's surface on wgpu-native's instance from
+// native, by its window system: an HWND on Windows, an Xlib window on X11, a
+// wl_surface on Wayland, and a CAMetalLayer on macOS. Any other system, or
+// wgpu-native creating no surface, answers an error.
+func (i instance) CreateSurface(window platform.Window, native platform.NativeHandle) error {
+	p := i.plugin
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if p.instance == 0 {
+		return fmt.Errorf("wgpunative: creating the surface of %v before the instance", window)
+	}
+	c := &p.caller
+	c.Reset()
+	source, err := surfaceSource(c, native)
+	if err != nil {
+		return fmt.Errorf("wgpunative: creating the surface of %v: %w", window, err)
+	}
+	descriptor := wgpu.New[wgpu.SurfaceDescriptor](c)
+	descriptor.NextInChain = source
+	handle := c.InstanceCreateSurface(p.instance, descriptor)
+	if handle == 0 {
+		return fmt.Errorf("wgpunative: wgpu-native created no surface for %v", window)
+	}
+	p.surfaces[window] = &surface{handle: handle}
+	return nil
 }
 
-// ReleaseSurface does nothing: CreateSurface makes no surface yet.
-func (instance) ReleaseSurface(platform.Window) {}
+// ReleaseSurface releases window's surface, dropping the framebuffer it
+// acquired and did not present, as gfx leaves it for a window closed after
+// its acquire; a window without one is left alone.
+func (i instance) ReleaseSurface(window platform.Window) {
+	p := i.plugin
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	released, found := p.surfaces[window]
+	if !found {
+		return
+	}
+	delete(p.surfaces, window)
+	released.dropFramebuffer(&p.caller)
+	p.caller.SurfaceRelease(released.handle)
+}
 
 // PreprocessShader answers libs/shader's Preprocess of the shader at path in
 // files.

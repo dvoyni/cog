@@ -7,6 +7,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
@@ -21,14 +22,19 @@ type Plugin struct {
 	config Config
 	// logger is the kernel's, which each device's uncaptured errors go to.
 	logger *kernel.Logger
-	// mutex is held by every call the instance and its adapters make, through
-	// caller: the adapter's request, its device's, and their releases.
+	// mutex is held by every call the instance, its adapters and the
+	// windows' surfaces make, through caller: the adapter's request, its
+	// device's, their releases, and each surface's creation, configuration,
+	// acquire, present and release. It guards surfaces too.
 	mutex sync.Mutex
 	// caller makes those calls, freed at the instance's Release.
 	caller wgpu.Caller
 	// instance is wgpu-native's instance, created at the first adapter
 	// request, zero until then and after the instance's Release.
 	instance wgpu.Instance
+	// surfaces holds each window's surface, from its CreateSurface to its
+	// ReleaseSurface.
+	surfaces map[platform.Window]*surface
 }
 
 // Config is the wgpunative plugin's part of the kernel's config, under
@@ -53,10 +59,14 @@ type Config struct {
 	// no hardware: that CPU adapter, or else the one it asks for again, WARP
 	// on DX12; Metal has none.
 	HardwareAdapterOnly bool
+	// FrameLatency is the most frames each window's surface queues ahead of
+	// the display, wgpu's desired maximum frame latency. Zero is 2, wgpu's
+	// default.
+	FrameLatency uint32
 }
 
 // NewPlugin returns the wgpunative plugin.
-func NewPlugin() *Plugin { return &Plugin{} }
+func NewPlugin() *Plugin { return &Plugin{surfaces: map[platform.Window]*surface{}} }
 
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
