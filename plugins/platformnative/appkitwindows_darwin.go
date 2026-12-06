@@ -142,11 +142,12 @@ func (w appKitWindows) MonitorMetrics(window platform.Window) (platform.MonitorM
 
 // Pump reports the windows opened since the last pump, then reads every
 // event pending, keeping the mouse's and the keys' for the input source, and
-// hands it to the application, but a key readKey keeps from it, and reports
-// what the windows' delegates told meanwhile, in order, waiting for nothing.
-// What the delegates tell and the keyboard layout's notification, which
-// arrive as an event is read, the run loop run, are taken after each read,
-// in order with the keys.
+// hands it to the application, but a key readKey keeps from it, which goes
+// to the text input client of its window instead while a field is edited
+// there, and reports what the windows' delegates told meanwhile, in order,
+// waiting for nothing. What the delegates tell, the text committed and the
+// keyboard layout's notification, which arrive as an event is read, the run
+// loop run, are taken after each read, in order with the keys.
 func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	state.releaseLayers()
@@ -157,15 +158,19 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 		event := appkit.NextEvent()
 		state.followLayout()
 		changes = state.takeNotices(changes)
+		state.takeTyped()
 		if event == 0 {
 			break
 		}
 		state.followPointer(event)
 		state.readMouse(event)
-		if !state.readKey(event) {
+		if state.readKey(event) {
+			state.interpret(event)
+		} else {
 			appkit.SendEvent(event)
 		}
 		changes = state.takeNotices(changes)
+		state.takeTyped()
 	}
 	state.holdCursors()
 	appkit.PopPool(pool)

@@ -321,8 +321,13 @@ gives how.
     the same way. The IME context is associated only while a field is edited,
     and placed with `ImmSetCompositionWindow` and `ImmSetCandidateWindow`.
   - **macOS:** keys go to the window's view through `interpretKeyEvents:`
-    only while a field is edited. The view is an `NSTextInputClient`
-    implemented in Go, its `firstRectForCharacterRange:` answering the field.
+    only while a field is edited, the view made the window's first responder
+    meanwhile. The view is an `NSTextInputClient` implemented in Go, its
+    `firstRectForCharacterRange:` answering the field from its cursor to its
+    right edge on the screen. Press-and-hold is registered on, as SDL does.
+    Text that replaces text committed before, as press-and-hold's accent
+    replaces the letter held, is reported after a Backspace pressed and
+    released for each character it takes back, as SDL reports it.
   - **Linux:** see [The Linux keyboard and the IME](#the-linux-keyboard-and-the-ime).
 
 ### The Linux keyboard and the IME
@@ -440,10 +445,11 @@ gives how.
   - It reads each event with `nextEventMatchingMask:` and `distantPast`,
     decodes keys and mouse itself, and passes to `sendEvent:` only what
     AppKit must see.
-  - Keys without ⌘ stay out of `sendEvent:` while no field is edited. ⌘Q
-    and ⌘H still work, and nothing beeps
-    ([measured](https://github.com/dvoyni/cog/issues/1269)). A key with ⌘,
-    and every change of the modifiers, reaches `sendEvent:`.
+  - Keys without ⌘ stay out of `sendEvent:`. ⌘Q and ⌘H still work, and
+    nothing beeps ([measured](https://github.com/dvoyni/cog/issues/1269)).
+    While a field is edited in its window, such a key going down goes to the
+    window's view through `interpretKeyEvents:` instead. A key with ⌘, and
+    every change of the modifiers, reaches `sendEvent:`.
   - Measured: 2.2 µs a pump with no events, 0 allocations.
 - **Keys** are placed by their `keyCode` through SDL's darwin table, the
   codes of the key left of 1 and the key right of left Shift swapped back on
@@ -664,7 +670,8 @@ gives how.
   - macOS window events, the content view's cursor rects as AppKit asks
     for them anew, the keyboard layout's notification, and IME methods
     allocate 1 to 4 times each. A key while a macOS field is edited makes
-    about 27 allocations.
+    about 27 allocations with an input method, and calls one or two of the
+    methods, 1 to 4 allocations, with a keyboard layout.
   - A macOS warp allocates once, and so does a lock as it comes in force,
     since it warps the cursor to the middle of the window.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
@@ -733,20 +740,26 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `deminiaturize:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `deminiaturize:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
      focus is fed, performed on the main thread's run loop with
      `performSelectorOnMainThread:withObject:waitUntilDone:`, so it falls
      after the keys posted before it. A window restored for real takes the
-     focus where the application is active.
+     focus where the application is active. A key the driver posts without
+     ⌘ types nothing, carrying a function key's character no key binding
+     names, and committed text is a key going down of a code no key has,
+     typing the text, which the text input system commits as the pump hands
+     it the key.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump
        through a burst of keys, pointer events and text, and `ProcessInput`
        over them. Benchmarks report ns/op and allocs/op beside them.
-     - The Wayland input gate skips until purego#562 is released.
+     - The Wayland input gate skips until purego#562 is released, and so
+       does the macOS burst, made while a field is edited, where its key and
+       its text call the text input client's Go methods.
    - **What moves into it:** every sdl3 test that asserts only through
      platform's and input's API. Tests about sdl3 itself go with it.
 2. **The Linux start order:** the pure choice function, every case and

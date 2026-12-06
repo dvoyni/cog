@@ -5,11 +5,10 @@ package platformnative
 import "github.com/dvoyni/cog/plugins/input"
 
 // appKitInput is the plugin's input.KeyboardMouseSocket on macOS. It reports
-// the keys, the mouse and the layout's changes the window system's pump
-// reads, and labels the keys by the layout; the methods of the socket it has
-// yet to implement are its unbuiltInput's.
+// the keys, the mouse, the text committed and the layout's changes the
+// window system's pump reads, labels the keys by the layout, and turns the
+// text input system on in a window while a text field is edited there.
 type appKitInput struct {
-	unbuiltInput
 	// plugin holds what the input source shares with the window system.
 	plugin *Plugin
 }
