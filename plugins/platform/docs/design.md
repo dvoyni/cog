@@ -124,7 +124,10 @@ From [Several windows, and which window an event belongs to](https://github.com/
 - **Closing is the application's.** `CloseRequestedEvent` only asks; nothing
   closes until the entry is removed. Quitting is the supervisor's
   ([Quitting](https://github.com/dvoyni/cog/issues/633)), and gogpu's
-  quit-on-last-window-closed is turned off.
+  quit-on-last-window-closed is turned off. A quit the system asks for,
+  such as macOS's ⌘Q or the end of the user's session, is a close request
+  on every open window, which the application cannot tell from the user's
+  close ([quit](https://github.com/dvoyni/cog/issues/1271)).
 
 ## The pump
 

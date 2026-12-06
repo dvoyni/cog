@@ -15,6 +15,9 @@ type WindowClosedEvent struct {
 
 // CloseRequestedEvent is published when the user asks to close Window. It
 // closes nothing: the window closes once the application removes its entry.
+// A quit the system asks for, such as macOS's ⌘Q or the end of the user's
+// session, is a close request of every open window, which the application
+// cannot tell from the user's close.
 type CloseRequestedEvent struct {
 	Window Window
 }

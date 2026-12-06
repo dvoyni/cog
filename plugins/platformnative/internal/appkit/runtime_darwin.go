@@ -21,7 +21,7 @@ const (
 
 // maxWords is the most words a call of the binding passes: a message's
 // receiver and selector, and its arguments.
-const maxWords = 6
+const maxWords = 7
 
 // words is the argument slice every call passes purego.SyscallN, reused, so
 // a call allocates none. A Go method AppKit calls inside a call may use it

@@ -58,8 +58,9 @@ func startKeyMaking() error {
 var errNoKeyEvent = errors.New("appkit: NSEvent made no key's event")
 
 // PostKey posts to the application's queue an event of eventType, a key
-// going down, up, or a change of the modifiers, in w, of the key of code,
-// with flags, typing char unless 0, and repeating a key held where repeat.
+// going down, up, or a change of the modifiers, in w, or in no window where
+// w is the zero Window, of the key of code, with flags, typing char unless
+// 0, and repeating a key held where repeat.
 func PostKey(w Window, eventType EventType, code uint16, flags ModifierFlags, repeat bool, char rune) error {
 	if err := startKeyMaking(); err != nil {
 		return err

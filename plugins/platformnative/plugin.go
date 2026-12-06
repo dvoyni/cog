@@ -46,7 +46,10 @@ type Config struct {
 	// means 200 ms.
 	InputMethodTimeout time.Duration
 	// SessionEndTimeout is how long a logout, restart or shutdown is held for
-	// the game's windows to close on Windows and macOS. Zero means 5 s.
+	// the game's windows to close on Windows and macOS, each asked to close
+	// as the user's close asks it. Zero means 5 s. Once they have closed or
+	// it has passed, the session proceeds, and on macOS AppKit ends the
+	// process.
 	SessionEndTimeout time.Duration
 }
 
