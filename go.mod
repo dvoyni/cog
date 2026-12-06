@@ -21,7 +21,7 @@ require (
 )
 
 require (
-	github.com/dvoyni/goffi v0.6.9-0.20261205072627-ea39576a6ef6 // indirect
+	github.com/dvoyni/goffi v0.6.9-0.20261206085927-6b11e31223de // indirect
 	github.com/go-webgpu/goffi v0.6.3 // indirect
 	github.com/go-webgpu/webgpu v0.5.5 // indirect
 	github.com/jfreymuth/pulse v0.1.3 // indirect

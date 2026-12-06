@@ -67,6 +67,6 @@ once more with `-tags nolibraries`.
 - A commit message is one short lowercase line saying what changed.
 - CI runs the tests on Windows, Ubuntu and macOS once a change is on `main`,
   not on the pull request, and builds everything with `CGO_ENABLED=0` and `1`,
-  so run them yourself.
+  linking the tests without cgo on Ubuntu and macOS too, so run them yourself.
 
 Your contribution is licensed under Cog's [MIT licence](LICENSE).
