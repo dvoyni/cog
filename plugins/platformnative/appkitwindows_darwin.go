@@ -142,8 +142,10 @@ func (w appKitWindows) MonitorMetrics(window platform.Window) (platform.MonitorM
 
 // Pump reports the windows opened since the last pump, then reads every
 // event pending, keeping the mouse's for the input source, and hands it to
-// the application, and reports what the windows' delegates told meanwhile,
-// in order, waiting for nothing.
+// the application, and reports what the windows' delegates and the
+// application's told meanwhile, in order, waiting for nothing. A session end
+// held proceeds at the pump that finds every window closed, or the timeout
+// passed.
 func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	state.releaseLayers()
@@ -159,6 +161,7 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 	}
 	state.holdCursors()
 	appkit.PopPool(pool)
+	state.sessionEnd.endOnceClosed(len(state.windows))
 	return changes
 }
 
@@ -168,14 +171,23 @@ func (state *nativeState) find(window platform.Window) int {
 	return slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.window == window })
 }
 
-// takeNotices takes what the windows' delegates told since the last call,
-// but of windows closed meanwhile, and what they tell as it takes it, as a
-// toggle of fullscreen it makes at an animation's end tells: it appends
-// the changes they report to changes, a window's state as takeStateNotice
-// reports it, clears them, and answers changes.
+// takeNotices takes what the windows' delegates and the application's told
+// since the last call, but of windows closed meanwhile, and what they tell
+// as it takes it, as a toggle of fullscreen it makes at an animation's end
+// tells: it appends the changes they report to changes, a window's state as
+// takeStateNotice reports it and a quit as a close request of every window
+// open, clears them, and answers changes.
 func (state *nativeState) takeNotices(changes []platform.WindowChange) []platform.WindowChange {
 	for next := 0; next < len(appkit.Notices()); next++ {
 		notice := appkit.Notices()[next]
+		switch notice.Kind {
+		case appkit.NoticeSessionEnding:
+			state.sessionEnd.hold()
+			fallthrough
+		case appkit.NoticeQuitRequested:
+			changes = state.requestCloses(changes)
+			continue
+		}
 		index := slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.tag == notice.Tag })
 		if index < 0 {
 			continue

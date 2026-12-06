@@ -269,7 +269,15 @@ gives how.
   `WM_QUERYENDSESSION`. The plugin publishes the close requests and holds
   the system until every window has closed or `SessionEndTimeout` passes,
   then lets the session proceed:
-  - **macOS:** `NSTerminateLater`, then `replyToApplicationShouldTerminate:YES`.
+  - **macOS:** `applicationShouldTerminate:` suspends the quit Apple event
+    with `suspendCurrentAppleEvent` and answers `NSTerminateCancel`, and the
+    system waits on the event's reply. Once every window has closed or the
+    timeout has passed, the pump resumes the event, which replies, and calls
+    `terminate:`, which the delegate answers `NSTerminateNow`, ending the
+    process. `NSTerminateLater` cannot hold it: it runs AppKit's own modal
+    loop inside `terminate:`, inside the pump, until
+    `replyToApplicationShouldTerminate:`, so the pump freezes and the game
+    can close no window (measured, a logout sent from another process).
   - **Windows:** `WM_QUERYENDSESSION` is answered FALSE, with a reason through
     `ShutdownBlockReasonCreate`, until the windows are gone. Then the plugin
     calls `ShutdownBlockReasonDestroy`.
@@ -735,6 +743,10 @@ input publish, never the plugin's own state. The seams, highest first:
 4. **`internal/dbus`:** the client against a real session bus under
    `dbus-run-session` where CI has one, with its own allocation gate.
 5. **gfx's skipped present:** through gfx's own recording-adapter tests.
+6. **A quit on macOS,** outside the suite, whose `Driver` makes no quit:
+   ⌘Q posted with `postEvent:atStart:` for the main menu to take, and a
+   logout's quit Apple event sent with `AESendMessage` to the test binary,
+   run again as a game, which AppKit terminates.
 
 **What needs a person at the keyboard:** an IME's composition and
 candidates, dead keys, Compose, press-and-hold, and ⌘Q and ⌘H. Typing

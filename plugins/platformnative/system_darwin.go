@@ -12,12 +12,14 @@ import (
 // bindSystem loads AppKit, failing the spawn where it cannot, and binds
 // macOS's window system to platform.WindowsSocket and its input source to
 // input.KeyboardMouseSocket, both over p, which runs over
-// platform.WindowSystemMacOS. It ignores config's LinuxWindowSystem.
-func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
+// platform.WindowSystemMacOS, holding a session end for config's
+// SessionEndTimeout. It ignores config's LinuxWindowSystem.
+func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
 	if err := appkit.Load(); err != nil {
 		return err
 	}
 	p.system = platform.WindowSystemMacOS
+	p.native.sessionEnd = newAppKitSessionEnd(config.SessionEndTimeout)
 	configurator.BindSocket[platform.WindowsSocket](appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](appKitInput{plugin: p})
 	return nil
@@ -46,6 +48,8 @@ type nativeState struct {
 	// has run once, before which nothing is kept.
 	inputChanges   []input.Change
 	inputCollected bool
+	// sessionEnd is the end of the user's session the system waits on.
+	sessionEnd appKitSessionEnd
 }
 
 // startSystem starts macOS for p, on the main thread, making the
@@ -56,8 +60,9 @@ func startSystem(*Plugin) error {
 }
 
 // stopSystem stops macOS for p, on the main thread, closing every window it
-// left open and releasing every layer it made. The application stays, for
-// the next kernel of the process.
+// left open and releasing every layer it made, and letting a session end it
+// held proceed, which ends the process. The application stays, for the next
+// kernel of the process.
 func stopSystem(p *Plugin) {
 	state := &p.native
 	for index, open := range state.windows {
@@ -68,6 +73,7 @@ func stopSystem(p *Plugin) {
 	state.windows, state.opened = nil, nil
 	state.releaseLayers()
 	state.releaseLayers()
+	state.sessionEnd.endOnceClosed(0)
 }
 
 // releaseLayers releases the layers of the windows closed before the last

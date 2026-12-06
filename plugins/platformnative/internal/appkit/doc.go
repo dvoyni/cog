@@ -3,8 +3,10 @@
 // run without [NSApp run], its pump, windows hosting a CAMetalLayer the
 // binding makes, titled, sized, shown, hidden, toggled into fullscreen and
 // minimized, which tell their resizes, scale, minimize, focus and screen,
-// their cursors, the mouse's events read as the pump dequeues them, and the
-// mouse's events made for platformnative's tests.
+// their cursors, the mouse's events read as the pump dequeues them, the
+// application's delegate, which keeps a quit as a notice and cancels it,
+// holding a session end's until EndSession, and the mouse's events, ⌘Q and
+// a logout made for platformnative's tests.
 //
 // Every message goes through purego.SyscallN over objc_msgSend, its
 // selectors and classes looked up once by Load and kept in package
