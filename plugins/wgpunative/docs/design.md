@@ -340,10 +340,12 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   at the view's, in the device's tables of textures and views, until the
   present, which releases both.
 - **Present** drops Outdated and Lost; the next acquire reports them.
-- **A framebuffer never presented,** a window's closed after its acquire, is
-  released by the surface's release, and wgpu-native discards it. The
-  device's release does the same for each, and leaves each surface it
-  configured unconfigured, for the next device to configure.
+- **A framebuffer never presented,** a window's closed or hidden after its
+  acquire, is released by `DiscardFramebuffer`, which gfx calls in place of
+  the present, and wgpu-native discards it, so the window's next acquire takes
+  a new one. A lost device's frame skips both: the device's release releases
+  each framebuffer left, and leaves each surface it configured unconfigured,
+  for the next device to configure.
 - **Pacing** stays metronome's: the vsync preset's 1/240 s floor bounds every
   case where a present does not block, such as an occluded window, or X11 under
   WSLg, whose Fifo does not pace.

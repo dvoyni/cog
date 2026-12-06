@@ -176,6 +176,11 @@ type BackendDevice interface {
 	// when its surface no longer matches the window or is gone, an error for
 	// any other failure.
 	Present(window platform.Window) (status PresentStatus, err error)
+	// DiscardFramebuffer drops window's acquired framebuffer unpresented, so
+	// it is the backend's no more, and the window's next acquire takes a new
+	// one: gfx's present calls it in place of Present for a window closed or
+	// hidden since the acquire.
+	DiscardFramebuffer(window platform.Window)
 
 	WaitIdle() error
 	// Release releases the device with every object it still holds, since

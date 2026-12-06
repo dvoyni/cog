@@ -413,8 +413,8 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
 - **`CreateSurface`** attaches to the surface gogpu made for the window;
   `ReleaseSurface` lets it go with the window. A frame begun for a window
-  that closes after its acquire, which gfx does not present, stays begun
-  until the device's `Release` ends it.
+  that closes after its acquire, which gfx discards rather than present,
+  stays begun until the device's `Release` ends it.
 - **`SurfaceCapabilities`** are what gogpu configures the window's surface
   with: the format gogpu chose for it, `Window.SurfaceFormat`, the first of
   BGRA8Unorm and RGBA8Unorm the app's first surface offered, so BGRA8Unorm
@@ -442,6 +442,12 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
   surface again from its own configuration and the window's size before the
   next acquire, rather than keep one gogpu has replaced; a device lost is
   gfx's `ErrDeviceLost`, and any other error is answered, not logged.
+- **`DiscardFramebuffer`** ends the window's frame through `EndFrame`, as
+  `Present` does, while gogpu's window is open, its error dropped:
+  `HostLoop` ends a frame only by presenting it, and a frame left begun keeps
+  it inside that frame while later ones begin. So a gogpu window hidden
+  since its acquire is still presented. A window gogpu has closed keeps its
+  frame begun until the device's `Release`.
 - **A captured frame is drawn offscreen.** When gfx's acquire says the window
   is captured that frame, the plugin still begins it and keeps the surface's
   view, but hands gfx an offscreen texture of the surface's format and size

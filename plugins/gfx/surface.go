@@ -248,7 +248,12 @@ func configureSurfaces(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Read[*pl
 // isWindowDrawable answers whether window is shown, as requested, with a
 // framebuffer of at least one pixel: no other is configured or acquired.
 func isWindowDrawable(manager *platform.WindowManager, window platform.Window) bool {
-	entry, _ := manager.Entry(window)
 	size := manager.FramebufferSize(window)
-	return !entry.Hidden && size.Width > 0 && size.Height > 0
+	return !isWindowHidden(manager, window) && size.Width > 0 && size.Height > 0
+}
+
+// isWindowHidden answers whether window's entry asks it hidden.
+func isWindowHidden(manager *platform.WindowManager, window platform.Window) bool {
+	entry, _ := manager.Entry(window)
+	return entry.Hidden
 }
