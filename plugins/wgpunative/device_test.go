@@ -173,3 +173,40 @@ func TestEveryGfxLimitHasANamesakeInWgpuLimitsAndRoundTrips(t *testing.T) {
 		t.Errorf("MaxImmediateSize, which gfx lacks, was set to %d, want undefined", converted.MaxImmediateSize)
 	}
 }
+
+// TestEveryResourceCallOfALostDeviceAnswersErrDeviceLost latches the loss as
+// the device-lost callback does, since no loss can be caused on every
+// system.
+func TestEveryResourceCallOfALostDeviceAnswersErrDeviceLost(t *testing.T) {
+	d, _ := newDevice(t)
+	var buffer gfx.Buffer
+	var texture gfx.Texture
+	if err := d.CreateBuffer(buffer, gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagMapRead | gfx.BufferUsageFlagCopyDst}); err != nil {
+		t.Fatalf("CreateBuffer answered %v before the loss", err)
+	}
+	descriptor := gfx.TextureDescriptor{Size: gfx.Extent3D{Width: 4, Height: 4}, Format: gfx.TextureFormatRGBA8Unorm, Usage: gfx.TextureUsageFlagCopyDst}
+	if err := d.CreateTexture(texture, descriptor); err != nil {
+		t.Fatalf("CreateTexture answered %v before the loss", err)
+	}
+	d.lost.Store(true)
+
+	_, statusErr := d.MapStatus(buffer)
+	_, rangeErr := d.MappedRange(buffer, 0, 16)
+	for call, err := range map[string]error{
+		"CreateBuffer":      d.CreateBuffer(buffer, gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagCopyDst}),
+		"WriteBuffer":       d.WriteBuffer(buffer, 0, make([]byte, 16)),
+		"MapBuffer":         d.MapBuffer(buffer, gfx.MapModeRead, 0, 16),
+		"MapStatus":         statusErr,
+		"MappedRange":       rangeErr,
+		"UnmapBuffer":       d.UnmapBuffer(buffer),
+		"CreateTexture":     d.CreateTexture(texture, descriptor),
+		"CreateTextureView": d.CreateTextureView(gfx.TextureView{}, texture, gfx.TextureViewDescriptor{}),
+		"WriteTexture":      d.WriteTexture(gfx.ImageCopyTexture{Texture: texture}, make([]byte, 64), gfx.ImageDataLayout{BytesPerRow: 16}, gfx.Extent3D{Width: 4, Height: 1, DepthOrArrayLayers: 1}),
+		"CreateSampler":     d.CreateSampler(gfx.Sampler{}, gfx.SamplerDescriptor{}),
+		"CreateQuerySet":    d.CreateQuerySet(gfx.QuerySet{}, gfx.QuerySetDescriptor{Count: 1}),
+	} {
+		if !errors.Is(err, gfx.ErrDeviceLost) {
+			t.Errorf("%s answered %v on a lost device, want %v", call, err, gfx.ErrDeviceLost)
+		}
+	}
+}

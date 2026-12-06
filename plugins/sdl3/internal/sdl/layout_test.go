@@ -50,6 +50,7 @@ var layouts = []structLayout{
 	{"SDL_MouseMotionEvent", reflect.TypeFor[MouseMotionEvent](), []string{"type", "reserved", "timestamp", "windowID", "which", "state", "x", "y", "xrel", "yrel"}},
 	{"SDL_MouseButtonEvent", reflect.TypeFor[MouseButtonEvent](), []string{"type", "reserved", "timestamp", "windowID", "which", "button", "down", "clicks", "padding", "x", "y"}},
 	{"SDL_MouseWheelEvent", reflect.TypeFor[MouseWheelEvent](), []string{"type", "reserved", "timestamp", "windowID", "which", "x", "y", "direction", "mouse_x", "mouse_y", "integer_x", "integer_y"}},
+	{"SDL_DisplayMode", reflect.TypeFor[DisplayMode](), []string{"displayID", "format", "w", "h", "pixel_density", "refresh_rate", "refresh_rate_numerator", "refresh_rate_denominator", "internal"}},
 }
 
 // constant is an integer constant the binding declares: its C name, its Go
@@ -66,9 +67,18 @@ var constants = []constant{
 	{"SDL_WINDOW_HIDDEN", "WindowHidden", uint64(WindowHidden)},
 	{"SDL_WINDOW_RESIZABLE", "WindowResizable", uint64(WindowResizable)},
 	{"SDL_WINDOW_HIGH_PIXEL_DENSITY", "WindowHighPixelDensity", uint64(WindowHighPixelDensity)},
+	{"SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED", "EventDisplayDesktopModeChanged", uint64(EventDisplayDesktopModeChanged)},
+	{"SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED", "EventDisplayCurrentModeChanged", uint64(EventDisplayCurrentModeChanged)},
+	{"SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED", "EventDisplayContentScaleChanged", uint64(EventDisplayContentScaleChanged)},
+	{"SDL_EVENT_WINDOW_RESIZED", "EventWindowResized", uint64(EventWindowResized)},
+	{"SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED", "EventWindowPixelSizeChanged", uint64(EventWindowPixelSizeChanged)},
+	{"SDL_EVENT_WINDOW_FOCUS_GAINED", "EventWindowFocusGained", uint64(EventWindowFocusGained)},
+	{"SDL_EVENT_WINDOW_FOCUS_LOST", "EventWindowFocusLost", uint64(EventWindowFocusLost)},
+	{"SDL_EVENT_WINDOW_CLOSE_REQUESTED", "EventWindowCloseRequested", uint64(EventWindowCloseRequested)},
+	{"SDL_EVENT_WINDOW_DISPLAY_CHANGED", "EventWindowDisplayChanged", uint64(EventWindowDisplayChanged)},
+	{"SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED", "EventWindowDisplayScaleChanged", uint64(EventWindowDisplayScaleChanged)},
 	{"SDL_EVENT_WINDOW_MOUSE_ENTER", "EventWindowMouseEnter", uint64(EventWindowMouseEnter)},
 	{"SDL_EVENT_WINDOW_MOUSE_LEAVE", "EventWindowMouseLeave", uint64(EventWindowMouseLeave)},
-	{"SDL_EVENT_WINDOW_CLOSE_REQUESTED", "EventWindowCloseRequested", uint64(EventWindowCloseRequested)},
 	{"SDL_EVENT_KEY_DOWN", "EventKeyDown", uint64(EventKeyDown)},
 	{"SDL_EVENT_KEY_UP", "EventKeyUp", uint64(EventKeyUp)},
 	{"SDL_EVENT_KEYMAP_CHANGED", "EventKeymapChanged", uint64(EventKeymapChanged)},

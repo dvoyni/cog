@@ -22,9 +22,9 @@ const maxArguments = 32
 // moves or dies under it.
 //
 // Every pointer a call passes, and every pointer written into a descriptor,
-// points into the Caller's block, through New, Slice and String, or into
-// memory wgpu-native allocated: never at a Go variable, whose stack may move
-// before the C call, nor at other Go memory, which nothing pins. wgpu-native
+// points into the Caller's block, through New, Slice, String and Bytes, or
+// into memory wgpu-native allocated: never at a Go variable, whose stack may
+// move before the C call, nor at other Go memory, which nothing pins. wgpu-native
 // keeps no descriptor pointer after the call, so Reset may hand the block out
 // again once the call returns.
 //
@@ -36,8 +36,8 @@ type Caller struct {
 	block block
 }
 
-// Reset hands the block out from its start again. Whatever New, Slice and
-// String answered before is overwritten by what they answer after. The copy
+// Reset hands the block out from its start again. Whatever New, Slice,
+// String and Bytes answered before is overwritten by what they answer after. The copy
 // of a struct a call passes by value as a pointer takes block memory too, so
 // a Caller is Reset before each descriptor it builds.
 func (c *Caller) Reset() {
@@ -73,6 +73,18 @@ func (c *Caller) String(s string) StringView {
 	data := c.block.alloc(uintptr(len(s)), 1)
 	copy(unsafe.Slice((*byte)(data), len(s)), s)
 	return StringView{Data: data, Length: uintptr(len(s))}
+}
+
+// Bytes answers the address of data copied into c's block, for a call that
+// passes bytes, such as a write; nil for no data. The block grows to hold the
+// largest copies and keeps what it grew to.
+func (c *Caller) Bytes(data []byte) unsafe.Pointer {
+	if len(data) == 0 {
+		return nil
+	}
+	copied := c.block.alloc(uintptr(len(data)), 1)
+	copy(unsafe.Slice((*byte)(copied), len(data)), data)
+	return copied
 }
 
 // copyIn copies size bytes at p into c's block, for a struct a call passes by

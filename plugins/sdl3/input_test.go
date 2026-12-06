@@ -417,3 +417,26 @@ func TestInputIsNotKeptUntilProcessInputFirstRuns(t *testing.T) {
 		}
 	})
 }
+
+func TestAKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+	pressed := input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Label: h.label(input.KeyW)}
+	released := pressed
+	released.Pressed = false
+	released.MadeUp = true
+
+	h.pushed(func() bool {
+		return sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false) && sdl3.ReportFocus(h.plugin, window, false)
+	})
+
+	if published, want := h.takeInput(), []any{pressed, released}; !slices.Equal(published, want) {
+		t.Errorf("a press and a focus loss in one pump published %v, want %v", published, want)
+	}
+	h.readInputState(func(state *input.State) {
+		if state.IsHeld(input.KeyW) {
+			t.Error("KeyW is held after the focus loss")
+		}
+	})
+}

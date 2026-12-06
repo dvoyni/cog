@@ -13,8 +13,10 @@
 // package reuses, so it allocates nothing. Every pointer it passes is into
 // the package's own memory: a variable of the package's, which never moves,
 // or its buffer of C strings, pinned. SDL keeps none of them after the call.
-// The two functions answering a float, and the two answering a C string,
-// which purego copies, go through purego.RegisterFunc. SDL is the process's,
+// The functions answering a float, those answering a C string, which purego
+// copies, and SDL_GetDesktopDisplayMode, answering SDL's own SDL_DisplayMode,
+// which the binding copies at once, go through purego.RegisterFunc, so Go
+// never turns a uintptr back into a pointer. SDL is the process's,
 // and SDL wants every call but Load on the main thread, so the package's
 // memory is used from there alone and needs no lock.
 //

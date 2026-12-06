@@ -64,16 +64,17 @@ func (inputSource) SetEditedArea(platform.Window, platform.Rect, int) {}
 // which SDL gives none; a repeat is a press, which input tells from the keys
 // held. The mouse SDL makes up from touch and a pen is reported as the mouse.
 // The pointer's position as it enters is SDL's mouse state as the event is
-// polled. A scroll counts lines, positive Y down. A button no Key names
-// reports nothing.
+// polled. Window space is at the window's scale as last reported, which a
+// resize and a change of its display or scale read anew. A scroll counts
+// lines, positive Y down. A button no Key names reports nothing.
 func (s inputSource) report(event *sdl.Event) {
 	if event.Type == sdl.EventKeymapChanged {
 		s.plugin.inputChanges = append(s.plugin.inputChanges, input.Change{Kind: input.ChangeLayout})
 		return
 	}
 	// Every event of a window has its ID where SDL_WindowEvent has it.
-	opened, found := windowSystem(s).findID(event.Window().WindowID)
-	if !found {
+	opened := windowSystem(s).findID(event.Window().WindowID)
+	if opened == nil {
 		return
 	}
 	change := input.Change{Window: opened.window}
