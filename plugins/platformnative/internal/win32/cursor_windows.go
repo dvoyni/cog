@@ -34,15 +34,9 @@ const (
 // The messages of the cursor and the pointer the package's callers name, and
 // the hit test of a window's client area, as Win32 gives them.
 const (
-	// MessageActivate is WM_ACTIVATE, sent as a window is activated or
-	// deactivated.
-	MessageActivate = 0x0006
 	// MessageSetCursor is WM_SETCURSOR, sent to the window under the pointer
 	// as the pointer moves there, its lParam's low word the hit test.
 	MessageSetCursor = 0x0020
-	// MessageWindowPositionChanged is WM_WINDOWPOSCHANGED, sent after a
-	// window is moved, resized or reordered.
-	MessageWindowPositionChanged = 0x0047
 	// MessageInput is WM_INPUT, sent with the raw input of a device the
 	// process registered, its lParam the handle ReadRawMouse reads.
 	MessageInput = 0x00FF

@@ -30,6 +30,9 @@ type nativeState struct {
 	// lastTag is the tag the last window opened was given, each window's
 	// delegate telling its notices by its own.
 	lastTag uintptr
+	// pointer is the tag of the window the pointer last entered, 0 while
+	// it is in none.
+	pointer uintptr
 	// opened is the windows opened since the last pump, reported by the
 	// next.
 	opened []platform.WindowChange
@@ -52,7 +55,8 @@ func startSystem(*Plugin) error {
 // the next kernel of the process.
 func stopSystem(p *Plugin) {
 	state := &p.native
-	for _, open := range state.windows {
+	for index, open := range state.windows {
+		state.windows[index].releaseCursor()
 		open.native.Close()
 		state.closedLayers = append(state.closedLayers, open.native.Layer())
 	}

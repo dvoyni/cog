@@ -20,13 +20,14 @@ type appKitWindows struct {
 	plugin *Plugin
 }
 
-// appKitWindow is a window open: platform's, its tag, AppKit's, and its
-// fullscreen as the plugin applies it.
+// appKitWindow is a window open: platform's, its tag, AppKit's, its
+// fullscreen as the plugin applies it, and its cursor.
 type appKitWindow struct {
 	window     platform.Window
 	tag        uintptr
 	native     appkit.Window
 	fullscreen appKitFullscreen
+	cursor     appKitCursor
 }
 
 // Open opens window's NSWindow at entry's size, titled as it asks, shown,
@@ -108,6 +109,7 @@ func (w appKitWindows) Close(window platform.Window) error {
 	if index < 0 {
 		return fmt.Errorf("platformnative: closing %v, which is not open", window)
 	}
+	state.windows[index].releaseCursor()
 	closed := state.windows[index].native
 	closed.Close()
 	state.closedLayers = append(state.closedLayers, closed.Layer())
@@ -127,9 +129,11 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 	pool := appkit.PushPool()
 	changes = state.takeNotices(changes)
 	for event := appkit.NextEvent(); event != 0; event = appkit.NextEvent() {
+		state.followPointer(event)
 		appkit.SendEvent(event)
 		changes = state.takeNotices(changes)
 	}
+	state.holdCursors()
 	appkit.PopPool(pool)
 	return changes
 }

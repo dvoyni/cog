@@ -108,8 +108,8 @@ func (w win32Windows) SetCursorPosition(window platform.Window, position platfor
 // at index in state's windows: it answers WM_SETCURSOR over the client area
 // with the window's cursor, the pointer then in the window, forgets the
 // pointer at its leave, drops a move a warp queued, and keeps for Pump a
-// move, a mouse's raw motion, and the activations, moves and resizes that the
-// cursor's hold follows. It answers what it answers Windows, and false where
+// move and a mouse's raw motion; the focus, moves and resizes the cursor's
+// hold follows receiveMessage keeps already. It answers what it answers Windows, and false where
 // Windows answers by default.
 func (state *nativeState) receiveCursor(index int, message uint32, wParam, lParam uintptr) (answer uintptr, answered bool) {
 	handle := state.windows[index].handle
@@ -132,13 +132,11 @@ func (state *nativeState) receiveCursor(index int, message uint32, wParam, lPara
 			}
 			state.cursor.warped = false
 		}
-		state.keep(index, message, wParam, lParam)
+		state.received = append(state.received, receivedMessage{window: state.windows[index].window, message: message, wParam: wParam, lParam: lParam})
 	case win32.MessageInput:
 		if raw := win32.ReadRawMouse(lParam); raw != nil {
 			state.receiveRawMouse(handle, raw)
 		}
-	case win32.MessageActivate, win32.MessageWindowPositionChanged:
-		state.keep(index, message, wParam, lParam)
 	}
 	return 0, false
 }
@@ -151,16 +149,17 @@ func (state *nativeState) receiveRawMouse(handle win32.Window, raw *win32.RawMou
 	if index < 0 || !relative || x == 0 && y == 0 {
 		return
 	}
-	state.keep(index, win32.MessageInput, uintptr(uint32(x)), uintptr(uint32(y)))
+	state.received = append(state.received, receivedMessage{window: state.windows[index].window, message: win32.MessageInput, wParam: uintptr(uint32(x)), lParam: uintptr(uint32(y))})
 }
 
 // pumpCursor decodes received, a message Pump took, for the cursor: a raw
 // motion of the window the cursor is locked to is its pointer move by that
-// motion, in window space at its scale. It answers whether received is an
-// activation, a move or a resize, after which the hold follows the focus.
+// motion, in window space at its scale. It answers whether received is a
+// change of the focus, a move or a resize, after which the hold follows the
+// focus.
 func (state *nativeState) pumpCursor(received receivedMessage) (refocus bool) {
 	switch received.message {
-	case win32.MessageActivate, win32.MessageWindowPositionChanged:
+	case win32.MessageSetFocus, win32.MessageKillFocus, win32.MessageWindowPositionChanged:
 		return true
 	case win32.MessageInput:
 		index := state.find(received.window)

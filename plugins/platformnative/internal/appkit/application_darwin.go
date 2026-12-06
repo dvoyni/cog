@@ -35,6 +35,8 @@ func StartApplication() {
 		send1(application, selSetMainMenu, newMainMenu())
 	}
 	send(application, selFinishLaunching)
+	canActivate = boolResult(send1(classNSApplication, selInstancesRespondToSelector, selActivate))
+	makeCursors()
 	launched = true
 }
 

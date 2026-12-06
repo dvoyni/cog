@@ -1,7 +1,8 @@
 // Package appkit is platformnative's binding of macOS's AppKit, reached
 // through the Objective-C runtime with purego and no cgo: the application,
 // run without [NSApp run], its pump, and windows hosting a CAMetalLayer the
-// binding makes, titled, sized, shown, hidden and toggled into fullscreen.
+// binding makes, titled, sized, shown, hidden and toggled into fullscreen,
+// and their cursors.
 //
 // Every message goes through purego.SyscallN over objc_msgSend, its
 // selectors and classes looked up once by Load and kept in package
@@ -11,7 +12,8 @@
 // through package storage. The Go methods AppKit calls are registered once
 // per process, and write what they receive into the package's notices, which
 // the plugin's pump drains. None of it allocates once loaded, but the Go
-// methods, through purego's callbacks.
+// methods, through purego's callbacks, and the warp, through a typed
+// function taking a CGPoint.
 //
 // Its memory is used from the main thread alone, with no lock: every call
 // but Load is made there. Elsewhere than on macOS the package holds this
