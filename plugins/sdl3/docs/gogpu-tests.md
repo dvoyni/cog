@@ -23,7 +23,9 @@ why, where there is none. These need more:
   the background and Wayland's compositors to every one of them.
 - **Leaving fullscreen:** sdl3's test skips on Wayland, where a window leaves
   fullscreen only at its next drawn frame, and wgpunative's, whose window
-  draws every beat, runs there alone.
+  draws every beat, runs there alone. sdl3's test also skips on an X server
+  with no window manager, such as a bare Xvfb, since nothing there applies
+  fullscreen; under WSLg's X11 it runs.
 - **A software adapter** (wgpunative's
   `TestForceFallbackAdapterStartsOnTheSoftwareAdapter`,
   `TestAMachineWithNoHardwareAdapterStartsOnTheSoftwareAdapter`, the software
