@@ -14,14 +14,17 @@ import (
 
 // nativeState is what Windows's window system shares with its input source:
 // whether the system is started for the plugin, its windows open, in the
-// order they opened, what Open reported for the next Pump, and the messages
-// the window procedure received for those windows since the last Pump, in
-// the order Windows sent them, for Pump to decode.
+// order they opened, what Open reported for the next Pump, the messages the
+// window procedure received for those windows since the last Pump, in the
+// order Windows sent them, for Pump to decode, what Pump decoded of them for
+// the input source's next AppendChanges, and the cursor.
 type nativeState struct {
-	started  bool
-	windows  []win32Window
-	changes  []platform.WindowChange
-	received []receivedMessage
+	started      bool
+	windows      []win32Window
+	changes      []platform.WindowChange
+	received     []receivedMessage
+	inputChanges []input.Change
+	cursor       cursorState
 }
 
 // find answers the index of window in state's windows, or -1 if it is not
@@ -47,17 +50,20 @@ func (state *nativeState) findHandle(handle win32.Window) int {
 }
 
 // win32Window is one window open: platform's name for it, its handle, what
-// the plugin last reported of it, and where it was as it last went
-// fullscreen.
+// the plugin last reported of it, where it was as it last went fullscreen,
+// and the cursor asked of it.
 type win32Window struct {
 	window   platform.Window
 	handle   win32.Window
 	reported reportedState
 	floating win32.FloatingRectangle
+	cursor   platform.CursorRequest
 }
 
 // receivedMessage is one message the window procedure received for a window
-// open: platform's name for the window, and the message as Windows sent it.
+// open: platform's name for the window, and the message as Windows sent it,
+// but for WM_INPUT, whose wParam and lParam are the mouse's raw motion, X and
+// Y, as int32s, read as it arrived, since its handle lasts no longer.
 type receivedMessage struct {
 	window  platform.Window
 	message uint32
@@ -113,6 +119,7 @@ func stopSystem(p *Plugin) {
 	if !p.native.started {
 		return
 	}
+	p.native.releaseCursor()
 	for _, opened := range p.native.windows {
 		_ = win32.DestroyWindow(opened.handle)
 	}
@@ -127,7 +134,8 @@ func stopSystem(p *Plugin) {
 // a started plugin has open, it writes what Pump decodes into that plugin's
 // received messages, the user's close, the focus, and what moves, resizes
 // and rescales the window, and answers the user's close with 0, which keeps
-// the window. As a window's DPI changes it scales the window's client area
+// the window. It answers the cursor's messages as receiveCursor does. As a
+// window's DPI changes it scales the window's client area
 // with the DPI and takes the rect Windows suggests, as Windows asks a window
 // aware of each monitor's DPI to. Every other message, and every message of
 // a window none has open, as during CreateWindow, Windows answers by
@@ -146,6 +154,14 @@ func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr)
 		bufferMessage(handle, message, wParam, lParam)
 		win32.MoveToSuggestedRect(handle, lParam)
 		return 0
+	}
+	for _, started := range startedPlugins {
+		if index := started.native.findHandle(handle); index >= 0 {
+			if answer, answered := started.native.receiveCursor(index, message, wParam, lParam); answered {
+				return answer
+			}
+			break
+		}
 	}
 	return win32.DefaultWindowProcedure(handle, message, wParam, lParam)
 }

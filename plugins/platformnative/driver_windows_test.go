@@ -23,14 +23,13 @@ const unbuiltWindows = ""
 var unbuiltTests = func() map[string]string {
 	unbuilt := map[string]string{}
 	for ticket, tests := range map[string][]string{
-		"cursors, their modes and the warp (cog#1287)": {
-			"EachWindowsCursorIsShownAsThePointerEntersIt",
-			"ACursorModeReadsNormalInAWindowWithoutTheFocus",
-			"ACursorModeInForceFollowsTheFocus",
-			"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged",
-		},
 		"keys and labels (cog#1288)": {
 			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
+		},
+		"mouse motion, crossings, buttons and the wheel (cog#1289)": {
+			// The locked cursor's raw motion is built (cog#1287), but the
+			// test moves the pointer by WM_MOUSEMOVE before the lock.
+			"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta",
 		},
 	} {
 		for _, test := range tests {
@@ -47,7 +46,6 @@ func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
 // What the driver cannot make or read on Windows yet, each with the ticket
 // building it, and what it answers for a window not open.
 var (
-	errNoCursor  = platformtest.Unsupported("platformnative shows no cursor of its own on Windows yet (cog#1287)")
 	errNoKey     = platformtest.Unsupported("platformnative reports no key on Windows yet (cog#1288)")
 	errNoPointer = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
 	errNoText    = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
@@ -99,8 +97,6 @@ func (d *driver) Minimize(window platform.Window, minimized bool) error {
 
 func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errNoKey }
 
-func (*driver) Cross(platform.Window, bool) error { return errNoPointer }
-
 // getWindowText is GetWindowTextW, which the driver reads a title with.
 var getWindowText = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowTextW")
 
@@ -126,10 +122,6 @@ func (d *driver) Shown(window platform.Window) (bool, error) {
 	}
 	return windows.IsWindowVisible(windows.HWND(handle)), nil
 }
-
-func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, false, errNoCursor }
-
-func (*driver) Motion(platform.Window, platform.Point, platform.Point) error { return errNoPointer }
 
 func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errNoPointer }
 

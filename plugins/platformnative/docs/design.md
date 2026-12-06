@@ -649,6 +649,9 @@ gives how.
   - A macOS warp allocates once, and so does a lock as it comes in force,
     since it warps the cursor to the middle of the window.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
+- **A locked cursor on Windows moves by relative raw input alone:** a mouse
+  that reports where it is rather than how it moved, as under a remote
+  desktop or in some virtual machines, gives a locked window no motion.
 - **X11 and Wayland choice:**
   - Compositors without `fifo-v1` run over XWayland by default: GNOME before
     48 (Ubuntu 24.04), Sway, Weston and WSLg. On GNOME at a fractional scale
