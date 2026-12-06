@@ -440,3 +440,126 @@ func TestAKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased(t *testing.T) {
 		}
 	})
 }
+
+// TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta moves the
+// mouse in a window whose cursor is locked: the pointer stays where it was,
+// and the move carries the mouse's motion. Where it was is read before the
+// move, as the system may move the real pointer, which SDL places a window's
+// enter at, as the window shows and the lock comes in force. It skips where
+// the system gives the window no focus, as Windows to a test process in the
+// background and a Wayland compositor to these windows, or refuses the lock.
+func TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(shownWindow)
+	h.pushed(func() bool {
+		return sdl3.PushMouseCrossing(h.plugin, window, true) &&
+			sdl3.PushMouseMotion(h.plugin, window, 0, platform.Point{X: 50, Y: 60}, platform.Point{})
+	})
+	h.pump(func(manager *platform.WindowManager) { manager.SetCursorMode(window, platform.CursorModeLocked) })
+	locked := func(manager *platform.WindowManager) bool {
+		return manager.EffectiveCursorMode(window) == platform.CursorModeLocked
+	}
+	if !h.pumpUntil(locked) {
+		t.Skip("the shown window never took the focus, or the system refused the lock")
+	}
+	h.takeInput()
+	var position platform.Point
+	h.readInputState(func(state *input.State) { position = state.PointerPosition(window) })
+
+	h.pushed(func() bool {
+		return sdl3.PushMouseMotion(h.plugin, window, 0, platform.Point{X: 160, Y: 120}, platform.Point{X: 3, Y: -4})
+	})
+
+	stillLocked := false
+	h.pump(func(manager *platform.WindowManager) { stillLocked = locked(manager) })
+	if !stillLocked {
+		t.Skip("another window took the focus, and the lock with it, while the move was pumped")
+	}
+	moves := slices.DeleteFunc(h.takeInput(), func(event any) bool {
+		_, isMove := event.(input.PointerMoveEvent)
+		return !isMove
+	})
+	want := []any{input.PointerMoveEvent{Window: window, Position: position, Delta: platform.Point{X: 3, Y: -4}}}
+	if !slices.Equal(moves, want) {
+		t.Errorf("the locked move published %v, want %v", moves, want)
+	}
+}
+
+// TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt closes the
+// focused window while a key is held there: input releases it, made up, and
+// its next press in another window is a press, not a repeat. On the desktop
+// a window goes away only at the application's close, SDL closing none by
+// itself.
+func TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window, next := h.openWindow(testWindow), h.openWindow(testWindow)
+	h.pushed(func() bool {
+		return sdl3.ReportFocus(h.plugin, window, true) && sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false)
+	})
+	h.takeInput()
+	label := h.label(input.KeyW)
+
+	h.pump(func(manager *platform.WindowManager) { manager.Close(window) })
+
+	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowClosedEvent{Window: window}}) {
+		t.Errorf("the close published %v, want the window closed", published)
+	}
+	want := []any{input.KeyEvent{Window: window, Key: input.KeyW, MadeUp: true, Label: label}}
+	if published := h.takeInput(); !slices.Equal(published, want) {
+		t.Errorf("the window going away published %v, want %v", published, want)
+	}
+
+	h.pushed(func() bool { return sdl3.PushKey(h.plugin, next, sdl.ScancodeW, sdl.KmodNone, true, false) })
+	want = []any{input.KeyEvent{Window: next, Key: input.KeyW, Pressed: true, Label: label}}
+	if published := h.takeInput(); !slices.Equal(published, want) {
+		t.Errorf("the press after it published %v, want %v", published, want)
+	}
+}
+
+func TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+	h.pushed(func() bool { return sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false) })
+	h.pushed(func() bool { return sdl3.ReportFocus(h.plugin, window, false) })
+	h.takeInput()
+
+	h.pushed(func() bool { return sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false) })
+
+	want := []any{input.KeyEvent{Window: window, Key: input.KeyW, Pressed: true, Label: h.label(input.KeyW)}}
+	if published := h.takeInput(); !slices.Equal(published, want) {
+		t.Errorf("the press after the focus loss published %v, want %v", published, want)
+	}
+}
+
+// TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys interleaves the
+// keys and the text SDL polls while a text field is edited, a character at a
+// time, as SDL sends them.
+func TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+	h.editTextFields(func(fields input.WriteEditedTextFields) { fields.SetEdited(window, true) })
+	h.takeInput()
+	label := h.label(input.KeyE)
+
+	h.pushed(func() bool {
+		return sdl3.PushKey(h.plugin, window, sdl.ScancodeE, sdl.KmodNone, true, false) &&
+			sdl3.PushText(h.plugin, window, "é") &&
+			sdl3.PushKey(h.plugin, window, sdl.ScancodeE, sdl.KmodNone, false, false) &&
+			sdl3.PushText(h.plugin, window, "a😀")
+	})
+
+	want := []any{
+		input.KeyEvent{Window: window, Key: input.KeyE, Pressed: true, Label: label},
+		input.TextEvent{Window: window, Char: 'é'},
+		input.KeyEvent{Window: window, Key: input.KeyE, Label: label},
+		input.TextEvent{Window: window, Char: 'a'},
+		input.TextEvent{Window: window, Char: '😀'},
+	}
+	if published := h.takeInput(); !slices.Equal(published, want) {
+		t.Errorf("the typing published %v, want %v", published, want)
+	}
+}

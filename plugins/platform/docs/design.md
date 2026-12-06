@@ -60,7 +60,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or sdl3. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -513,7 +513,8 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   keeps and needs no window, so it does not wait for the pump: several jobs
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
-- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, through
+- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, and the
+  sdl3 plugin, which replaces it there, through
   [`libs/desktop`](../../../libs/desktop), which asks the system to open
   the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,

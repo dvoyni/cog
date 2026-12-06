@@ -26,7 +26,10 @@ so a scene drawn reads back through gfx's capture and a dispatch's buffer
 through a copy. A validation error is logged with its message, its call
 answering nil, and after a device loss, caused by a Vulkan layer of the tests'
 own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
-again with its handles kept. The design is in [`docs/design.md`](docs/design.md), and the build
+again with its handles kept. Every behaviour test of the gogpu plugin has its
+counterpart here or in sdl3, or a documented limit, in
+[sdl3's table](../sdl3/docs/gogpu-tests.md). The design is in
+[`docs/design.md`](docs/design.md), and the build
 on the map [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
 ## Shape

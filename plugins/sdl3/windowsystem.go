@@ -31,16 +31,18 @@ var windowSystems = map[string]platform.WindowSystem{
 
 // openedWindow is one window the window system opened: platform's name for
 // it, SDL's window, the ID SDL's events name it by, on macOS the Metal view
-// whose layer is its native handle, its sizes as last reported, what the
-// monitor it is on measures, as last read, the cursor last asked for it, and
-// the area of the text field edited in it, in window space, with its
-// cursor's offset, zero while none is set.
+// whose layer is its native handle, its sizes as last reported, whether SDL
+// reported it minimized and not restored since, what the monitor it is on
+// measures, as last read, the cursor last asked for it, and the area of the
+// text field edited in it, in window space, with its cursor's offset, zero
+// while none is set.
 type openedWindow struct {
 	window       platform.Window
 	handle       sdl.Window
 	id           sdl.WindowID
 	view         sdl.MetalView
 	sizes        windowSizes
+	minimized    bool
 	monitor      platform.MonitorMetrics
 	monitorKnown bool
 	cursor       platform.CursorRequest
@@ -300,7 +302,10 @@ func (w windowSystem) Close(window platform.Window) error {
 // close, its gains and losses of the focus, which the input source's next
 // AppendChanges reports too, in order with the keys, and its sizes, which a
 // resize, a change of its pixel size and a change of its display scale
-// report when they differ from the sizes last reported. A move to another display, a
+// report when they differ from the sizes last reported. A minimized window
+// is reported 0x0, its size and its framebuffer's, until SDL reports it
+// restored or maximized, so that nothing is drawn into it meanwhile, as SDL
+// keeps telling its last size. A move to another display, a
 // change of the window's display scale and a change of a display's mode or
 // content scale have the monitor read anew. As the pointer enters a window
 // open, it shows the cursor last asked for it, and the input source reports
@@ -343,6 +348,11 @@ func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowCha
 			if opened := w.findID(event.Window().WindowID); opened != nil {
 				changes = reportResize(changes, opened)
 			}
+		case sdl.EventWindowMinimized, sdl.EventWindowRestored, sdl.EventWindowMaximized:
+			if opened := w.findID(event.Window().WindowID); opened != nil {
+				opened.minimized = event.Type == sdl.EventWindowMinimized
+				changes = reportResize(changes, opened)
+			}
 		case sdl.EventWindowMouseEnter:
 			if entered := w.findID(event.Window().WindowID); entered != nil {
 				w.plugin.pointerOver = entered.id
@@ -371,11 +381,15 @@ func (w windowSystem) findID(id sdl.WindowID) *openedWindow {
 }
 
 // reportResize appends to changes opened's resize, at the sizes SDL tells
-// now, unless they are the sizes last reported, and answers it. A change of
-// how much window space a unit of SDL's window coordinates covers sets the
-// edited field's area in SDL anew, converted at the new scale.
+// now, or at 0x0 while it is minimized, unless they are the sizes last
+// reported, and answers it. A change of how much window space a unit of SDL's
+// window coordinates covers sets the edited field's area in SDL anew,
+// converted at the new scale.
 func reportResize(changes []platform.WindowChange, opened *openedWindow) []platform.WindowChange {
 	sizes := readSizes(opened.handle)
+	if opened.minimized {
+		sizes.size, sizes.framebuffer = platform.Size{}, platform.Size{}
+	}
 	if sizes == opened.sizes {
 		return changes
 	}

@@ -20,7 +20,10 @@ is read, and the cursor moves
 the keys, their labels and the layout's changes, and the mouse are reported
 ([keys and mouse](https://github.com/dvoyni/cog/issues/1240)); text input is
 on only while a text field is edited, with the input method's area by the
-field ([text input](https://github.com/dvoyni/cog/issues/1241)). The
+field ([text input](https://github.com/dvoyni/cog/issues/1241)); and the
+gogpu plugin's behaviour tests pass ported, a minimized window reported 0x0
+and platform's URL socket bound
+([ported tests](https://github.com/dvoyni/cog/issues/1250)). The
 design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -114,7 +117,9 @@ ships beside the game, and inside every build for development.
     platform's `WindowManager`, as in the gogpu plugin. The zero entry opens none.
 - It binds `platform.WindowsSocket` and `input.KeyboardMouseSocket`, each
   through a private type of its own with a back reference to the plugin, as
-  `AGENT-RULES.md` asks.
+  `AGENT-RULES.md` asks, and `platform.URLSocket` over `libs/desktop`, as the
+  gogpu plugin does, so a game swapping one for the other keeps opening URLs
+  ([ported tests](https://github.com/dvoyni/cog/issues/1250)).
 - The binding is in `internal/sdl`. It moves under `libs/` only if a second
   plugin ever calls SDL.
 
@@ -240,6 +245,14 @@ The embedded copies live in a nested module; see
   `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`, and reported only when the size,
   the framebuffer's or the scale differs from what was last reported, so one
   resize is one `ResizeEvent`. The scale is `SDL_GetWindowDisplayScale`.
+- **A minimized window is 0x0,** its size and its framebuffer's, from
+  `SDL_EVENT_WINDOW_MINIMIZED` until `SDL_EVENT_WINDOW_RESTORED` or
+  `SDL_EVENT_WINDOW_MAXIMIZED`, as the gogpu plugin reports it on Windows,
+  so gfx configures and acquires nothing of it: SDL keeps telling its last
+  size, and a zero-extent surface configured every beat failed and kept a
+  core busy
+  ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139),
+  [ported tests](https://github.com/dvoyni/cog/issues/1250)).
 - **The monitor** is the display holding the window's centre, on Wayland the
   output it entered last. Its size is its desktop mode's times its pixel
   density, and its scale its content scale times that density. It is read as
@@ -433,6 +446,8 @@ The embedded copies live in a nested module; see
   ([its own task](https://github.com/dvoyni/cog/issues/1218)).
 - **On Wayland, the cursor mode in force is an estimate,** and a lock SDL
   refuses only as the window's focus returns reads Locked on every system.
+- **Wayland tells a window no minimize,** so a minimized window keeps its
+  size there.
 - **macOS reports a layout change at the next key press.**
 - **Scrolls are in lines.**
 - **Touch and pen drive the mouse,** with no pointer kind.
@@ -448,8 +463,11 @@ The embedded copies live in a nested module; see
   gfx, platform, input, `sdl3` and `wgpunative`, on a real display. Tests assert
   only through `WindowManager`, input's `State` and their events, and skip where
   there is no display. The bar for "done" is the gogpu plugin's behaviour tests,
-  ported. A good test drives the plugin as a game does and checks what platform
-  and input publish, never the plugin's own state.
+  ported: [the gogpu plugin's tests, ported](gogpu-tests.md) lists each by
+  name with its counterpart, or the documented limit in its place and why,
+  and which tests need which environment. A good test drives the plugin as a
+  game does and checks what platform and input publish, never the plugin's
+  own state.
 - **The binding's own unit tests:** struct sizes and offsets against SDL's
   headers, and `Load`'s version check.
 - **What needs a person at the keyboard:** an IME's composition and

@@ -50,6 +50,14 @@ const (
 	EventWindowResized EventType = 0x206
 	// EventWindowPixelSizeChanged is SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.
 	EventWindowPixelSizeChanged EventType = 0x207
+	// EventWindowMinimized is SDL_EVENT_WINDOW_MINIMIZED.
+	EventWindowMinimized EventType = 0x209
+	// EventWindowMaximized is SDL_EVENT_WINDOW_MAXIMIZED, which also ends a
+	// minimize into a maximized window.
+	EventWindowMaximized EventType = 0x20A
+	// EventWindowRestored is SDL_EVENT_WINDOW_RESTORED, the window back at its
+	// normal size and position from a minimize or a maximize.
+	EventWindowRestored EventType = 0x20B
 	// EventWindowMouseEnter is SDL_EVENT_WINDOW_MOUSE_ENTER, the pointer come
 	// over a window, which takes the mouse's focus.
 	EventWindowMouseEnter EventType = 0x20C

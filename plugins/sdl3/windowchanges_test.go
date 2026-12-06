@@ -267,3 +267,60 @@ func TestSeveralWindowsAreOpenAtOnce(t *testing.T) {
 		t.Errorf("the windows published %v, want %v", published, want)
 	}
 }
+
+// TestAMinimizedWindowIsZeroSizedUntilRestored checks that a window the
+// system minimizes is reported 0x0, its size and its framebuffer's, at its
+// scale, so that nothing is drawn into it, and at its sizes again once
+// restored, though SDL keeps telling its last size meanwhile. wgpunative's
+// test of the same name minimizes a window drawn every beat for real, on
+// Windows.
+func TestAMinimizedWindowIsZeroSizedUntilRestored(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+	var restored platform.ResizeEvent
+	h.pump(func(manager *platform.WindowManager) {
+		restored = platform.ResizeEvent{Window: window, Size: manager.Size(window), FramebufferSize: manager.FramebufferSize(window), Scale: manager.Scale(window)}
+	})
+	h.takeChanged()
+
+	h.pushed(func() bool { return sdl3.ReportMinimized(h.plugin, window, true) })
+
+	h.pump(func(manager *platform.WindowManager) {
+		if size, framebuffer := manager.Size(window), manager.FramebufferSize(window); size != (platform.Size{}) || framebuffer != (platform.Size{}) {
+			t.Errorf("the minimized window is %v with a framebuffer of %v, want both 0x0", size, framebuffer)
+		}
+	})
+	if changed, want := h.takeChanged(), []any{platform.ResizeEvent{Window: window, Scale: restored.Scale}}; !slices.Equal(changed, want) {
+		t.Errorf("the minimize published %v, want %v", changed, want)
+	}
+
+	h.pushed(func() bool { return sdl3.ReportMinimized(h.plugin, window, false) })
+
+	h.pump(func(manager *platform.WindowManager) {
+		if size, framebuffer := manager.Size(window), manager.FramebufferSize(window); size != restored.Size || framebuffer != restored.FramebufferSize {
+			t.Errorf("the restored window is %v with a framebuffer of %v, want %v and %v as before", size, framebuffer, restored.Size, restored.FramebufferSize)
+		}
+	})
+	if changed, want := h.takeChanged(), []any{restored}; !slices.Equal(changed, want) {
+		t.Errorf("the restore published %v, want %v", changed, want)
+	}
+}
+
+// TestADesktopWindowsSafeAreaIsTheWholeWindow checks that a desktop window,
+// which nothing covers, has the whole window as its safe area, which
+// platform answers with no SafeAreaEvent.
+func TestADesktopWindowsSafeAreaIsTheWholeWindow(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+
+	h.pump(func(manager *platform.WindowManager) {
+		if area := manager.SafeArea(window); area != (platform.Rect{Width: 320, Height: 240}) {
+			t.Errorf("SafeArea = %v, want the whole 320x240 window", area)
+		}
+	})
+	if slices.ContainsFunc(h.takeChanged(), func(event any) bool { _, ok := event.(platform.SafeAreaEvent); return ok }) {
+		t.Error("a desktop window published a SafeAreaEvent, want none")
+	}
+}

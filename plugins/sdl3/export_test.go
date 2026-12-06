@@ -28,6 +28,17 @@ func ReportFocus(p *Plugin, window platform.Window, focused bool) bool {
 	return pushWindowEvent(p, window, sdl.EventWindowFocusLost)
 }
 
+// ReportMinimized pushes to SDL's queue window's minimize, or its restore
+// when minimized is false, as the system sends it, for the next Pump to
+// poll, and answers whether SDL took it and window is open. It runs on the
+// main thread.
+func ReportMinimized(p *Plugin, window platform.Window, minimized bool) bool {
+	if minimized {
+		return pushWindowEvent(p, window, sdl.EventWindowMinimized)
+	}
+	return pushWindowEvent(p, window, sdl.EventWindowRestored)
+}
+
 // pushWindowEvent pushes to SDL's queue a window event of kind naming
 // window's SDL window, and answers whether SDL took it and window is open.
 func pushWindowEvent(p *Plugin, window platform.Window, kind sdl.EventType) bool {
