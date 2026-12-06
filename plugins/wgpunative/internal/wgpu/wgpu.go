@@ -204,10 +204,11 @@ type NativeDisplayHandle struct {
 }
 
 // NativeDisplayHandleData is the union of NativeDisplayHandle: the display
-// or connection, and the screen for Xlib and XCB.
+// or connection, an address from C that Go never follows, and the screen for
+// Xlib and XCB.
 type NativeDisplayHandleData struct {
 	_       structs.HostLayout
-	Display unsafe.Pointer
+	Display uintptr
 	Screen  int32
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
@@ -35,7 +34,7 @@ func newAdapter(p *Plugin, handle wgpu.Adapter) *adapter {
 	}
 	supported := wgpu.New[wgpu.SupportedFeatures](c)
 	c.AdapterGetFeatures(handle, supported)
-	a.features = featureFlags(unsafe.Slice(supported.Features, supported.FeatureCount))
+	a.features = featureFlags(wgpu.View[wgpu.FeatureName](supported.Features, supported.FeatureCount))
 	c.SupportedFeaturesFreeMembers(*supported)
 	limits := wgpu.New[wgpu.Limits](c)
 	if c.AdapterGetLimits(handle, limits) == wgpu.StatusSuccess {

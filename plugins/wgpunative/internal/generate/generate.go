@@ -416,8 +416,18 @@ type member struct {
 	goName, goType, cName string
 }
 
+// filledByWgpuNative says whether wgpu-native fills st's members for Go to
+// read: a struct whose arrays it allocates, freed by its FreeMembers, or one
+// a callback receives.
+func filledByWgpuNative(st structure) bool {
+	return st.FreeMembers || st.Type == "extensible_callback_arg"
+}
+
 // members answers the fields of st, in C's order: its chain, then each
-// member, an array as its count and its pointer.
+// member, an array as its count and its pointer. An address from C is a
+// uintptr, never a pointer, until Go has checked it points at something: an
+// array wgpu-native fills, which it may answer empty as Rust's placeholder
+// address, and a void pointer, a window system's handle Go never follows.
 func (g *generator) members(st structure) ([]member, error) {
 	var members []member
 	switch st.Type {
@@ -435,8 +445,8 @@ func (g *generator) members(st structure) ([]member, error) {
 			if err != nil {
 				return nil, fmt.Errorf("struct %s, %s: %w", st.Name, m.Name, err)
 			}
-			if element == "c_void" {
-				t = "unsafe.Pointer"
+			if element == "c_void" || filledByWgpuNative(st) {
+				t = "uintptr"
 			} else {
 				t = "*" + t
 			}
@@ -448,6 +458,9 @@ func (g *generator) members(st structure) ([]member, error) {
 		t, err := g.goType(m.Type, m.Pointer)
 		if err != nil {
 			return nil, fmt.Errorf("struct %s, %s: %w", st.Name, m.Name, err)
+		}
+		if m.Type == "c_void" {
+			t = "uintptr"
 		}
 		members = append(members, member{pascal(m.Name), t, camel(m.Name)})
 	}
@@ -499,7 +512,7 @@ type callbackArg struct {
 
 // callbackArgs answers cb's arguments, on Windows on amd64, which passes a
 // WGPUStringView as a pointer to a copy, or on another target, which passes
-// its two words.
+// its two words, the address as a uintptr, as StringView holds it.
 func (g *generator) callbackArgs(cb callback, windowsAMD64 bool) ([]callbackArg, error) {
 	var args []callbackArg
 	for _, a := range cb.Args {
@@ -509,7 +522,7 @@ func (g *generator) callbackArgs(cb callback, windowsAMD64 bool) ([]callbackArg,
 		case a.Type == "out_string" && a.Pointer == "" && windowsAMD64:
 			args = append(args, callbackArg{name, "StringView", name + " *StringView", "*" + name})
 		case a.Type == "out_string" && a.Pointer == "":
-			args = append(args, callbackArg{name, "StringView", name + "Data unsafe.Pointer, " + name + "Length uintptr",
+			args = append(args, callbackArg{name, "StringView", name + "Data, " + name + "Length uintptr",
 				"StringView{Data: " + name + "Data, Length: " + name + "Length}"})
 		case category == "enum" && a.Pointer == "":
 			t := pascal(typeName)
@@ -558,11 +571,7 @@ func (g *generator) writeTrampolines(w *bytes.Buffer, windowsAMD64 bool) error {
 	if !windowsAMD64 {
 		w.WriteString(otherConstraint)
 	}
-	w.WriteString("package wgpu\n\nimport (\n")
-	if !windowsAMD64 {
-		w.WriteString("\t\"unsafe\"\n\n")
-	}
-	w.WriteString("\t\"github.com/ebitengine/purego\"\n)\n\n")
+	w.WriteString("package wgpu\n\nimport \"github.com/ebitengine/purego\"\n\n")
 	for _, cb := range g.keptCallbacks() {
 		name := pascal(cb.Name)
 		args, err := g.callbackArgs(cb, windowsAMD64)
@@ -762,7 +771,7 @@ func (g *generator) returns(c call) (string, string, error) {
 	category, _, _ := strings.Cut(r.Type, ".")
 	switch {
 	case r.Type == "c_void" && r.Pointer != "":
-		return "unsafe.Pointer", "r := %s\n\treturn *(*unsafe.Pointer)(unsafe.Pointer(&r))", nil
+		return "uintptr", "return %s", nil
 	case r.Pointer != "":
 		return "", "", fmt.Errorf("answers a pointer to %s", r.Type)
 	case r.Type == "bool":

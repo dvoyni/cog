@@ -4,18 +4,14 @@
 
 package wgpu
 
-import (
-	"unsafe"
-
-	"github.com/ebitengine/purego"
-)
+import "github.com/ebitengine/purego"
 
 // NewBufferMapCallback answers a C function that calls f, for a
 // BufferMapCallbackInfo. Each call makes one that is never freed, of the few a
 // process can make: make one for each callback type, and tell the calls apart
 // by userdata.
 func NewBufferMapCallback(f BufferMapCallback) uintptr {
-	return purego.NewCallback(func(status uintptr, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(status uintptr, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(MapAsyncStatus(status), StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})
@@ -26,7 +22,7 @@ func NewBufferMapCallback(f BufferMapCallback) uintptr {
 // process can make: make one for each callback type, and tell the calls apart
 // by userdata.
 func NewDeviceLostCallback(f DeviceLostCallback) uintptr {
-	return purego.NewCallback(func(device *Device, reason uintptr, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(device *Device, reason uintptr, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(device, DeviceLostReason(reason), StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})
@@ -37,7 +33,7 @@ func NewDeviceLostCallback(f DeviceLostCallback) uintptr {
 // few a process can make: make one for each callback type, and tell the calls
 // apart by userdata.
 func NewPopErrorScopeCallback(f PopErrorScopeCallback) uintptr {
-	return purego.NewCallback(func(status uintptr, typeArg uintptr, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(status uintptr, typeArg uintptr, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(PopErrorScopeStatus(status), ErrorType(typeArg), StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})
@@ -48,7 +44,7 @@ func NewPopErrorScopeCallback(f PopErrorScopeCallback) uintptr {
 // few a process can make: make one for each callback type, and tell the calls
 // apart by userdata.
 func NewQueueWorkDoneCallback(f QueueWorkDoneCallback) uintptr {
-	return purego.NewCallback(func(status uintptr, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(status uintptr, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(QueueWorkDoneStatus(status), StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})
@@ -59,7 +55,7 @@ func NewQueueWorkDoneCallback(f QueueWorkDoneCallback) uintptr {
 // few a process can make: make one for each callback type, and tell the calls
 // apart by userdata.
 func NewRequestAdapterCallback(f RequestAdapterCallback) uintptr {
-	return purego.NewCallback(func(status uintptr, adapter Adapter, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(status uintptr, adapter Adapter, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(RequestAdapterStatus(status), adapter, StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})
@@ -70,7 +66,7 @@ func NewRequestAdapterCallback(f RequestAdapterCallback) uintptr {
 // few a process can make: make one for each callback type, and tell the calls
 // apart by userdata.
 func NewRequestDeviceCallback(f RequestDeviceCallback) uintptr {
-	return purego.NewCallback(func(status uintptr, device Device, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(status uintptr, device Device, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(RequestDeviceStatus(status), device, StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})
@@ -81,7 +77,7 @@ func NewRequestDeviceCallback(f RequestDeviceCallback) uintptr {
 // few a process can make: make one for each callback type, and tell the calls
 // apart by userdata.
 func NewUncapturedErrorCallback(f UncapturedErrorCallback) uintptr {
-	return purego.NewCallback(func(device *Device, typeArg uintptr, messageData unsafe.Pointer, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
+	return purego.NewCallback(func(device *Device, typeArg uintptr, messageData, messageLength uintptr, userdata1, userdata2 uintptr) uintptr {
 		f(device, ErrorType(typeArg), StringView{Data: messageData, Length: messageLength}, userdata1, userdata2)
 		return 0
 	})

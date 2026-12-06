@@ -2,9 +2,7 @@
 
 package wgpu
 
-import (
-	"github.com/ebitengine/purego"
-)
+import "github.com/ebitengine/purego"
 
 // NewBufferMapCallback answers a C function that calls f, for a
 // BufferMapCallbackInfo. Each call makes one that is never freed, of the few a

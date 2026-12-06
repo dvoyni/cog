@@ -65,14 +65,15 @@ func Slice[T any](c *Caller, n int) []T {
 	return unsafe.Slice((*T)(c.block.alloc(unsafe.Sizeof(zero)*uintptr(n), unsafe.Alignof(zero))), n)
 }
 
-// String answers a view of s copied into c's block; the empty view for "".
+// String answers a view of s copied into c's block, which is pinned, so its
+// address may be held as an integer; the empty view for "".
 func (c *Caller) String(s string) StringView {
 	if s == "" {
 		return StringView{}
 	}
 	data := c.block.alloc(uintptr(len(s)), 1)
 	copy(unsafe.Slice((*byte)(data), len(s)), s)
-	return StringView{Data: data, Length: uintptr(len(s))}
+	return StringView{Data: uintptr(data), Length: uintptr(len(s))}
 }
 
 // Bytes answers the address of data copied into c's block, for a call that
