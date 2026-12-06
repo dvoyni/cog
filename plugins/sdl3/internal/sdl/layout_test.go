@@ -46,6 +46,7 @@ type structLayout struct {
 var layouts = []structLayout{
 	{"SDL_Event", reflect.TypeFor[Event](), []string{"type"}},
 	{"SDL_WindowEvent", reflect.TypeFor[WindowEvent](), []string{"type", "reserved", "timestamp", "windowID", "data1", "data2"}},
+	{"SDL_DisplayMode", reflect.TypeFor[DisplayMode](), []string{"displayID", "format", "w", "h", "pixel_density", "refresh_rate", "refresh_rate_numerator", "refresh_rate_denominator", "internal"}},
 }
 
 // constant is an integer constant the binding declares: its C name, its Go
@@ -62,7 +63,16 @@ var constants = []constant{
 	{"SDL_WINDOW_HIDDEN", "WindowHidden", uint64(WindowHidden)},
 	{"SDL_WINDOW_RESIZABLE", "WindowResizable", uint64(WindowResizable)},
 	{"SDL_WINDOW_HIGH_PIXEL_DENSITY", "WindowHighPixelDensity", uint64(WindowHighPixelDensity)},
+	{"SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED", "EventDisplayDesktopModeChanged", uint64(EventDisplayDesktopModeChanged)},
+	{"SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED", "EventDisplayCurrentModeChanged", uint64(EventDisplayCurrentModeChanged)},
+	{"SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED", "EventDisplayContentScaleChanged", uint64(EventDisplayContentScaleChanged)},
+	{"SDL_EVENT_WINDOW_RESIZED", "EventWindowResized", uint64(EventWindowResized)},
+	{"SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED", "EventWindowPixelSizeChanged", uint64(EventWindowPixelSizeChanged)},
+	{"SDL_EVENT_WINDOW_FOCUS_GAINED", "EventWindowFocusGained", uint64(EventWindowFocusGained)},
+	{"SDL_EVENT_WINDOW_FOCUS_LOST", "EventWindowFocusLost", uint64(EventWindowFocusLost)},
 	{"SDL_EVENT_WINDOW_CLOSE_REQUESTED", "EventWindowCloseRequested", uint64(EventWindowCloseRequested)},
+	{"SDL_EVENT_WINDOW_DISPLAY_CHANGED", "EventWindowDisplayChanged", uint64(EventWindowDisplayChanged)},
+	{"SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED", "EventWindowDisplayScaleChanged", uint64(EventWindowDisplayScaleChanged)},
 	{"SDL_HINT_OVERRIDE", "HintOverride", uint64(HintOverride)},
 	{"SDL_VERSION", "Version", Version},
 }

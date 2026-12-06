@@ -35,8 +35,8 @@ func versionString(v int32) string {
 }
 
 // procSymbol is one function Load resolves: into address, or, for one that
-// takes or answers a float or answers a string, into function through
-// purego.RegisterFunc.
+// takes or answers a float, or answers a string or a pointer to a struct of
+// SDL's, into function through purego.RegisterFunc.
 type procSymbol struct {
 	name     string
 	address  *uintptr

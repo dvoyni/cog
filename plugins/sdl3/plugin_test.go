@@ -64,8 +64,12 @@ type harness struct {
 	edit       func(manager *platform.WindowManager)
 	mutex      sync.Mutex
 	logged     []error
-	published  []any
-	quitted    bool
+	// published is every window opened, closed and asked to close, and
+	// changed every focus, resize and monitor's metrics, in the order platform
+	// published them.
+	published []any
+	changed   []any
+	quitted   bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -139,13 +143,32 @@ func (h *harness) openWindow(entry platform.WindowEntry) platform.Window {
 	return window
 }
 
-// takePublished answers the events recorded since its last call.
-func (h *harness) takePublished() []any {
+// takePublished answers the windows opened, closed and asked to close since
+// its last call.
+func (h *harness) takePublished() []any { return h.take(&h.published) }
+
+// takeChanged answers the focus, resize and monitor events published since
+// its last call.
+func (h *harness) takeChanged() []any { return h.take(&h.changed) }
+
+// take answers what recorded holds, emptying it.
+func (h *harness) take(recorded *[]any) []any {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	published := h.published
-	h.published = nil
-	return published
+	taken := *recorded
+	*recorded = nil
+	return taken
+}
+
+// pumpUntil pumps until done, which reads the WindowManager before each
+// pump, answers true, and answers false when that takes over 5s.
+func (h *harness) pumpUntil(done func(manager *platform.WindowManager) bool) bool {
+	h.t.Helper()
+	finished := false
+	for deadline := time.Now().Add(5 * time.Second); !finished && time.Now().Before(deadline); {
+		h.pump(func(manager *platform.WindowManager) { finished = done(manager) })
+	}
+	return finished
 }
 
 // quit quits the supervisor, ticking the main thread until it is done, and
@@ -175,11 +198,11 @@ func (h *harness) tickUntil(done <-chan struct{}) bool {
 	return false
 }
 
-// subscribeRecord records every E published.
-func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
+// subscribeRecord records every E published in recorded, under h's mutex.
+func subscribeRecord[E any](c *kernel.Configurator, h *harness, recorded *[]any) {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event E) (E, kernel.JobHandle) {
 		h.mutex.Lock()
-		h.published = append(h.published, event)
+		*recorded = append(*recorded, event)
 		h.mutex.Unlock()
 		return event, in
 	})
@@ -203,9 +226,12 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
 		return event, ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle()).Handle()
 	})
-	subscribeRecord[platform.WindowOpenedEvent](c, h)
-	subscribeRecord[platform.WindowClosedEvent](c, h)
-	subscribeRecord[platform.CloseRequestedEvent](c, h)
+	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published)
+	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published)
+	subscribeRecord[platform.CloseRequestedEvent](c, h, &h.published)
+	subscribeRecord[platform.FocusEvent](c, h, &h.changed)
+	subscribeRecord[platform.ResizeEvent](c, h, &h.changed)
+	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed)
 	return nil
 }
 

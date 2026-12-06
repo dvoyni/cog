@@ -32,9 +32,33 @@ const (
 // EventType is SDL_EventType, an SDL_Event's Type.
 type EventType uint32
 
-// EventWindowCloseRequested is SDL_EVENT_WINDOW_CLOSE_REQUESTED, the user's
-// close of a window, which SDL closes nothing for.
-const EventWindowCloseRequested EventType = 0x210
+const (
+	// EventDisplayDesktopModeChanged is SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED.
+	EventDisplayDesktopModeChanged EventType = 0x155
+	// EventDisplayCurrentModeChanged is SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED.
+	EventDisplayCurrentModeChanged EventType = 0x156
+	// EventDisplayContentScaleChanged is
+	// SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED.
+	EventDisplayContentScaleChanged EventType = 0x157
+	// EventWindowResized is SDL_EVENT_WINDOW_RESIZED.
+	EventWindowResized EventType = 0x206
+	// EventWindowPixelSizeChanged is SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.
+	EventWindowPixelSizeChanged EventType = 0x207
+	// EventWindowFocusGained is SDL_EVENT_WINDOW_FOCUS_GAINED, the keyboard
+	// focus gained.
+	EventWindowFocusGained EventType = 0x20e
+	// EventWindowFocusLost is SDL_EVENT_WINDOW_FOCUS_LOST.
+	EventWindowFocusLost EventType = 0x20f
+	// EventWindowCloseRequested is SDL_EVENT_WINDOW_CLOSE_REQUESTED, the
+	// user's close of a window, which SDL closes nothing for.
+	EventWindowCloseRequested EventType = 0x210
+	// EventWindowDisplayChanged is SDL_EVENT_WINDOW_DISPLAY_CHANGED, the
+	// window moved to another display.
+	EventWindowDisplayChanged EventType = 0x213
+	// EventWindowDisplayScaleChanged is
+	// SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED.
+	EventWindowDisplayScaleChanged EventType = 0x214
+)
 
 // HintPriority is SDL_HintPriority, how a hint set weighs against the same
 // hint set before and against the environment variable of its name.
@@ -76,6 +100,9 @@ type WindowID uint32
 // PropertiesID is SDL_PropertiesID.
 type PropertiesID uint32
 
+// DisplayID is SDL_DisplayID, which names a display; 0 is none.
+type DisplayID uint32
+
 // MetalView is an SDL_MetalView, a handle Go passes and never follows; 0 is
 // none.
 type MetalView uintptr
@@ -105,6 +132,20 @@ type WindowEvent struct {
 	Data2     int32
 }
 
+// DisplayMode is SDL_DisplayMode.
+type DisplayMode struct {
+	_                      structs.HostLayout
+	DisplayID              DisplayID
+	Format                 uint32
+	W                      int32
+	H                      int32
+	PixelDensity           float32
+	RefreshRate            float32
+	RefreshRateNumerator   int32
+	RefreshRateDenominator int32
+	Internal               uintptr
+}
+
 // event is the SDL_Event SDL_PollEvent and SDL_PushEvent are passed, a
 // variable of the package, which never moves.
 var event Event
@@ -115,35 +156,44 @@ var sizes [2]int32
 // The addresses of the functions the binding calls through SyscallN, which
 // Load resolves.
 var (
-	sdlSetHint               uintptr
-	sdlSetHintWithPriority   uintptr
-	sdlInit                  uintptr
-	sdlWasInit               uintptr
-	sdlQuit                  uintptr
-	sdlPollEvent             uintptr
-	sdlPushEvent             uintptr
-	sdlCreateWindow          uintptr
-	sdlDestroyWindow         uintptr
-	sdlGetWindowID           uintptr
-	sdlShowWindow            uintptr
-	sdlSetWindowSize         uintptr
-	sdlGetWindowSize         uintptr
-	sdlGetWindowSizeInPixels uintptr
-	sdlGetWindowProperties   uintptr
-	sdlGetPointerProperty    uintptr
-	sdlGetNumberProperty     uintptr
-	sdlMetalCreateView       uintptr
-	sdlMetalGetLayer         uintptr
-	sdlMetalDestroyView      uintptr
-	sdlGetError              func() string
-	sdlGetCurrentVideoDriver func() string
-	sdlGetWindowDisplayScale func(Window) float32
-	sdlGetWindowPixelDensity func(Window) float32
+	sdlSetHint                uintptr
+	sdlSetHintWithPriority    uintptr
+	sdlInit                   uintptr
+	sdlWasInit                uintptr
+	sdlQuit                   uintptr
+	sdlPollEvent              uintptr
+	sdlPushEvent              uintptr
+	sdlCreateWindow           uintptr
+	sdlDestroyWindow          uintptr
+	sdlGetWindowID            uintptr
+	sdlShowWindow             uintptr
+	sdlHideWindow             uintptr
+	sdlRaiseWindow            uintptr
+	sdlSetWindowTitle         uintptr
+	sdlSetWindowFullscreen    uintptr
+	sdlGetWindowFlags         uintptr
+	sdlGetDisplayForWindow    uintptr
+	sdlSetWindowSize          uintptr
+	sdlGetWindowSize          uintptr
+	sdlGetWindowSizeInPixels  uintptr
+	sdlGetWindowProperties    uintptr
+	sdlGetPointerProperty     uintptr
+	sdlGetNumberProperty      uintptr
+	sdlMetalCreateView        uintptr
+	sdlMetalGetLayer          uintptr
+	sdlMetalDestroyView       uintptr
+	sdlGetError               func() string
+	sdlGetCurrentVideoDriver  func() string
+	sdlGetWindowDisplayScale  func(Window) float32
+	sdlGetWindowPixelDensity  func(Window) float32
+	sdlGetWindowTitle         func(Window) string
+	sdlGetDesktopDisplayMode  func(DisplayID) *DisplayMode
+	sdlGetDisplayContentScale func(DisplayID) float32
 )
 
 // procSymbols is every function Load resolves: its address for SyscallN, or
 // the Go function purego.RegisterFunc makes for one taking or answering a
-// float or answering a string.
+// float, or answering a string or a pointer to a struct of SDL's.
 var procSymbols = []procSymbol{
 	{name: "SDL_SetHint", address: &sdlSetHint},
 	{name: "SDL_SetHintWithPriority", address: &sdlSetHintWithPriority},
@@ -156,6 +206,12 @@ var procSymbols = []procSymbol{
 	{name: "SDL_DestroyWindow", address: &sdlDestroyWindow},
 	{name: "SDL_GetWindowID", address: &sdlGetWindowID},
 	{name: "SDL_ShowWindow", address: &sdlShowWindow},
+	{name: "SDL_HideWindow", address: &sdlHideWindow},
+	{name: "SDL_RaiseWindow", address: &sdlRaiseWindow},
+	{name: "SDL_SetWindowTitle", address: &sdlSetWindowTitle},
+	{name: "SDL_SetWindowFullscreen", address: &sdlSetWindowFullscreen},
+	{name: "SDL_GetWindowFlags", address: &sdlGetWindowFlags},
+	{name: "SDL_GetDisplayForWindow", address: &sdlGetDisplayForWindow},
 	{name: "SDL_SetWindowSize", address: &sdlSetWindowSize},
 	{name: "SDL_GetWindowSize", address: &sdlGetWindowSize},
 	{name: "SDL_GetWindowSizeInPixels", address: &sdlGetWindowSizeInPixels},
@@ -169,6 +225,9 @@ var procSymbols = []procSymbol{
 	{name: "SDL_GetCurrentVideoDriver", function: &sdlGetCurrentVideoDriver},
 	{name: "SDL_GetWindowDisplayScale", function: &sdlGetWindowDisplayScale},
 	{name: "SDL_GetWindowPixelDensity", function: &sdlGetWindowPixelDensity},
+	{name: "SDL_GetWindowTitle", function: &sdlGetWindowTitle},
+	{name: "SDL_GetDesktopDisplayMode", function: &sdlGetDesktopDisplayMode},
+	{name: "SDL_GetDisplayContentScale", function: &sdlGetDisplayContentScale},
 }
 
 // GetError answers SDL's last error on this thread, "" for none.
@@ -264,6 +323,48 @@ func ShowWindow(window Window) bool {
 	return boolResult(call(sdlShowWindow, 1))
 }
 
+// HideWindow hides window, and answers whether it did.
+func HideWindow(window Window) bool {
+	words[0] = uintptr(window)
+	return boolResult(call(sdlHideWindow, 1))
+}
+
+// RaiseWindow brings window above the others and asks the system for the
+// input focus, and answers whether SDL asked; the system may refuse.
+func RaiseWindow(window Window) bool {
+	words[0] = uintptr(window)
+	return boolResult(call(sdlRaiseWindow, 1))
+}
+
+// SetWindowTitle sets window's title, in UTF-8, and answers whether it did.
+func SetWindowTitle(window Window, title string) bool {
+	startText()
+	words[0], words[1] = uintptr(window), cString(title)
+	return boolResult(call(sdlSetWindowTitle, 2))
+}
+
+// GetWindowTitle answers window's title, "" when it fails.
+func GetWindowTitle(window Window) string {
+	return sdlGetWindowTitle(window)
+}
+
+// SetWindowFullscreen asks for window fullscreen, on the desktop's own mode,
+// or out of it, and answers whether SDL took the request, which some systems
+// apply later.
+func SetWindowFullscreen(window Window, fullscreen bool) bool {
+	words[0], words[1] = uintptr(window), 0
+	if fullscreen {
+		words[1] = 1
+	}
+	return boolResult(call(sdlSetWindowFullscreen, 2))
+}
+
+// GetWindowFlags answers window's flags.
+func GetWindowFlags(window Window) WindowFlags {
+	words[0] = uintptr(window)
+	return WindowFlags(call(sdlGetWindowFlags, 1))
+}
+
 // SetWindowSize asks for window's size in SDL's window coordinates, and
 // answers whether SDL took the request, which some systems apply later.
 func SetWindowSize(window Window, width, height int32) bool {
@@ -302,6 +403,29 @@ func GetWindowDisplayScale(window Window) float32 {
 // unit of SDL's window coordinates, or 0 when it fails.
 func GetWindowPixelDensity(window Window) float32 {
 	return sdlGetWindowPixelDensity(window)
+}
+
+// GetDisplayForWindow answers the display window is on, or 0 when it
+// fails.
+func GetDisplayForWindow(window Window) DisplayID {
+	words[0] = uintptr(window)
+	return DisplayID(call(sdlGetDisplayForWindow, 1))
+}
+
+// GetDesktopDisplayMode answers a copy of display's desktop mode, and false
+// when it fails.
+func GetDesktopDisplayMode(display DisplayID) (DisplayMode, bool) {
+	mode := sdlGetDesktopDisplayMode(display)
+	if mode == nil {
+		return DisplayMode{}, false
+	}
+	return *mode, true
+}
+
+// GetDisplayContentScale answers display's content scale, the scale the
+// system's settings give its content, or 0 when it fails.
+func GetDisplayContentScale(display DisplayID) float32 {
+	return sdlGetDisplayContentScale(display)
 }
 
 // GetWindowProperties answers window's properties, or 0 when it fails.
