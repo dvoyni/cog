@@ -28,6 +28,12 @@ func TestTheBlockHandsOutZeroedAlignedMemoryAndGrowsPastAChunk(t *testing.T) {
 	if label.String() != "a label" || !inBlock(c, label.Data) {
 		t.Errorf("String answered %q, in the block %v; want a copy of %q in it", label.String(), inBlock(c, label.Data), "a label")
 	}
+	if data := c.Bytes([]byte("some bytes")); !inBlock(c, data) || string(unsafe.Slice((*byte)(data), 10)) != "some bytes" {
+		t.Errorf("Bytes answered %p, in the block %v; want a copy of %q in it", data, inBlock(c, data), "some bytes")
+	}
+	if none := c.Bytes(nil); none != nil {
+		t.Errorf("Bytes(nil) answered %p, want nil", none)
+	}
 	if empty := c.String(""); empty != (StringView{}) {
 		t.Errorf("String(\"\") answered %+v, want the empty view", empty)
 	}

@@ -10,10 +10,12 @@ our fork, `dvoyni/wgpu-native`. Its partner on the window side is
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
 Status: being built: the binding loads wgpu-native and calls it
-([binding](https://github.com/dvoyni/cog/issues/1242)), and gfx starts on its
+([binding](https://github.com/dvoyni/cog/issues/1242)), gfx starts on its
 adapter and device, submitting and polling
-([adapter and device](https://github.com/dvoyni/cog/issues/1243)). Surfaces,
-resources, pipelines and encoders answer an error naming the ticket that
+([adapter and device](https://github.com/dvoyni/cog/issues/1243)), and it
+creates and releases buffers, textures, views, samplers and query sets, with
+writes and maps ([resources](https://github.com/dvoyni/cog/issues/1245)).
+Surfaces, pipelines and encoders answer an error naming the ticket that
 builds them. The design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -226,12 +228,43 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   or poll.
 - **`WaitIdle`** polls with `wait` true.
 
+## Resources
+
+([resources](https://github.com/dvoyni/cog/issues/1245))
+
+- **Objects are kept by gfx's indexes:** each device holds a table per kind of
+  object, read and written under its mutex, and its `Release` releases what
+  they still hold, views before their textures.
+- **Zero means WebGPU's default,** as gogpu's wgpu takes it: a texture's mip
+  level count, sample count, height and depth are one, a sampler's
+  `LodMaxClamp` 32 and its anisotropy one, and a view's mip level and array
+  layer counts, and a write's strides, undefined.
+- **What wgpu-native aborts on is answered in Go:** a texture of no format, a
+  map neither for reading nor writing, a query type gfx does not name, and a
+  handle holding no object.
+- **Writes copy their bytes into the device's `Caller`,** through
+  `Caller.Bytes`, as every pointer a call passes is into its block. The block
+  grows to hold the largest writes and keeps what it grew to.
+- **Query types** are converted by table: webgpu.h numbers them from one.
+
 ## Mapping
 
 - `MapBuffer` is `wgpuBufferMapAsync`, and `MapStatus` reads what its callback
   recorded: the plugin tracks map state itself, since `GetMapState` aborts.
+  The callback's userdata is a key into a table of the maps pending, never a
+  Go pointer.
 - Sizes are always passed explicitly, since `WGPU_WHOLE_MAP_SIZE` is broken in
   v29.0.1.1.
+- **`MappedRange` is checked in Go,** since `wgpuBufferGetMappedRange` aborts
+  on a range it refuses: the buffer is mapped, the range inside its map, its
+  offset a multiple of 8 and its size of 4. A buffer mapped at its creation
+  is mapped whole unless its creation reported an error, which the device
+  learns by counting its uncaptured errors. These checks go once the fork's
+  release ([#1236](https://github.com/dvoyni/cog/issues/1236)), which reports
+  the refusal instead, replaces upstream's.
+- **A buffer mapped at its creation without `MapWrite`** is mapped through
+  wgpu-core's staging copy, so what is written into it lands at the submit
+  after its unmap, as a write does.
 
 ## Surfaces
 

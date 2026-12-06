@@ -56,23 +56,27 @@ type request struct {
 
 // requests holds the requests in flight, by the key their callback's
 // userdata carries; devices holds the devices alive, by the key their
-// device-lost, uncaptured-error and work-done callbacks carry.
+// device-lost, uncaptured-error and work-done callbacks carry; maps holds
+// the buffer maps pending, by the key their callback carries.
 var (
 	requests registry[*request]
 	devices  registry[*device]
+	maps     registry[*bufferMap]
 )
 
 // callbackFunctions are the C functions of the plugin's callbacks, one per
 // callback type, made once for the process, since a process can make few.
 type callbackFunctions struct {
-	requestAdapter, requestDevice, deviceLost, uncapturedError, workDone uintptr
+	requestAdapter, requestDevice, deviceLost, uncapturedError, workDone, bufferMap uintptr
 }
 
 // callbacks makes the plugin's callbacks the first time it is called, and
 // answers them. Each runs on the thread of the call that caused it, before
 // that call returns or inside a later submit or poll. The device-lost and
 // uncaptured-error callbacks run under wgpu-native's error-sink mutex: they
-// latch a loss or log, and never call into the device.
+// latch a loss, or count and log an error, and never call into the device. A
+// buffer map's callback records how its map ended, inside the map, an unmap,
+// a submit or a poll.
 var callbacks = sync.OnceValue(func() callbackFunctions {
 	return callbackFunctions{
 		requestAdapter: wgpu.NewRequestAdapterCallback(func(status wgpu.RequestAdapterStatus, adapter wgpu.Adapter, message wgpu.StringView, key, _ uintptr) {
@@ -88,12 +92,19 @@ var callbacks = sync.OnceValue(func() callbackFunctions {
 		}),
 		uncapturedError: wgpu.NewUncapturedErrorCallback(func(_ *wgpu.Device, errorType wgpu.ErrorType, message wgpu.StringView, key, _ uintptr) {
 			if failed, found := devices.get(key); found {
+				failed.errors.Add(1)
 				failed.logger.LogErr(fmt.Errorf("wgpunative: %s error: %s", errorTypeName(errorType), message.String()))
 			}
 		}),
 		workDone: wgpu.NewQueueWorkDoneCallback(func(status wgpu.QueueWorkDoneStatus, _ wgpu.StringView, key, index uintptr) {
 			if done, found := devices.get(key); found && status == wgpu.QueueWorkDoneStatusSuccess {
 				done.complete(uint64(index))
+			}
+		}),
+		bufferMap: wgpu.NewBufferMapCallback(func(status wgpu.MapAsyncStatus, message wgpu.StringView, key, _ uintptr) {
+			if resolved, found := maps.get(key); found {
+				maps.remove(key)
+				resolved.resolve(status, message.String())
 			}
 		}),
 	}
