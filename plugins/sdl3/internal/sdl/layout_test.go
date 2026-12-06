@@ -50,6 +50,8 @@ var layouts = []structLayout{
 	{"SDL_MouseMotionEvent", reflect.TypeFor[MouseMotionEvent](), []string{"type", "reserved", "timestamp", "windowID", "which", "state", "x", "y", "xrel", "yrel"}},
 	{"SDL_MouseButtonEvent", reflect.TypeFor[MouseButtonEvent](), []string{"type", "reserved", "timestamp", "windowID", "which", "button", "down", "clicks", "padding", "x", "y"}},
 	{"SDL_MouseWheelEvent", reflect.TypeFor[MouseWheelEvent](), []string{"type", "reserved", "timestamp", "windowID", "which", "x", "y", "direction", "mouse_x", "mouse_y", "integer_x", "integer_y"}},
+	{"SDL_TextInputEvent", reflect.TypeFor[TextInputEvent](), []string{"type", "reserved", "timestamp", "windowID", "text"}},
+	{"SDL_Rect", reflect.TypeFor[Rect](), []string{"x", "y", "w", "h"}},
 	{"SDL_DisplayMode", reflect.TypeFor[DisplayMode](), []string{"displayID", "format", "w", "h", "pixel_density", "refresh_rate", "refresh_rate_numerator", "refresh_rate_denominator", "internal"}},
 }
 
@@ -83,6 +85,7 @@ var constants = []constant{
 	{"SDL_EVENT_WINDOW_MOUSE_LEAVE", "EventWindowMouseLeave", uint64(EventWindowMouseLeave)},
 	{"SDL_EVENT_KEY_DOWN", "EventKeyDown", uint64(EventKeyDown)},
 	{"SDL_EVENT_KEY_UP", "EventKeyUp", uint64(EventKeyUp)},
+	{"SDL_EVENT_TEXT_INPUT", "EventTextInput", uint64(EventTextInput)},
 	{"SDL_EVENT_KEYMAP_CHANGED", "EventKeymapChanged", uint64(EventKeymapChanged)},
 	{"SDL_EVENT_MOUSE_MOTION", "EventMouseMotion", uint64(EventMouseMotion)},
 	{"SDL_EVENT_MOUSE_BUTTON_DOWN", "EventMouseButtonDown", uint64(EventMouseButtonDown)},

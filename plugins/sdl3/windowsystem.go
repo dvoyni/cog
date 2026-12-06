@@ -32,7 +32,9 @@ var windowSystems = map[string]platform.WindowSystem{
 // openedWindow is one window the window system opened: platform's name for
 // it, SDL's window, the ID SDL's events name it by, on macOS the Metal view
 // whose layer is its native handle, its sizes as last reported, what the
-// monitor it is on measures, as last read, and the cursor last asked for it.
+// monitor it is on measures, as last read, the cursor last asked for it, and
+// the area of the text field edited in it, in window space, with its
+// cursor's offset, zero while none is set.
 type openedWindow struct {
 	window       platform.Window
 	handle       sdl.Window
@@ -42,6 +44,8 @@ type openedWindow struct {
 	monitor      platform.MonitorMetrics
 	monitorKnown bool
 	cursor       platform.CursorRequest
+	editedArea   platform.Rect
+	editedCursor int
 }
 
 // toWindowSpace answers x and y, in opened's SDL window coordinates, in its
@@ -367,13 +371,19 @@ func (w windowSystem) findID(id sdl.WindowID) *openedWindow {
 }
 
 // reportResize appends to changes opened's resize, at the sizes SDL tells
-// now, unless they are the sizes last reported, and answers it.
+// now, unless they are the sizes last reported, and answers it. A change of
+// how much window space a unit of SDL's window coordinates covers sets the
+// edited field's area in SDL anew, converted at the new scale.
 func reportResize(changes []platform.WindowChange, opened *openedWindow) []platform.WindowChange {
 	sizes := readSizes(opened.handle)
 	if sizes == opened.sizes {
 		return changes
 	}
+	rescaled := sizes.perUnit != opened.sizes.perUnit
 	opened.sizes = sizes
+	if rescaled && opened.editedArea != (platform.Rect{}) {
+		setTextInputArea(opened)
+	}
 	return append(changes, platform.WindowChange{
 		Kind:            platform.WindowChangeResize,
 		Window:          opened.window,

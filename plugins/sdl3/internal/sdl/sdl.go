@@ -74,6 +74,9 @@ const (
 	EventKeyDown EventType = 0x300
 	// EventKeyUp is SDL_EVENT_KEY_UP, a key released.
 	EventKeyUp EventType = 0x301
+	// EventTextInput is SDL_EVENT_TEXT_INPUT, text typed in a window whose
+	// text input is on, after the layout, dead keys and input method.
+	EventTextInput EventType = 0x303
 	// EventKeymapChanged is SDL_EVENT_KEYMAP_CHANGED, the keyboard's layout
 	// changed.
 	EventKeymapChanged EventType = 0x304
@@ -385,6 +388,37 @@ type KeyboardEvent struct {
 	Repeat    bool
 }
 
+// TextInput answers e as the SDL_TextInputEvent an SDL_EVENT_TEXT_INPUT is.
+func (e *Event) TextInput() *TextInputEvent {
+	return (*TextInputEvent)(unsafe.Pointer(e))
+}
+
+// TextInputEvent is SDL_TextInputEvent: WindowID the window with the
+// keyboard's focus, and Text its UTF-8 text, null-terminated, in SDL's own
+// memory, which SDL frees at the next PollEvent.
+type TextInputEvent struct {
+	_         structs.HostLayout
+	Type      EventType
+	Reserved  uint32
+	Timestamp uint64
+	WindowID  WindowID
+	Text      *byte
+}
+
+// Bytes answers e's text without its null, a view of SDL's memory valid
+// until the next PollEvent, which the caller copies what it keeps from, and
+// nil for none.
+func (e *TextInputEvent) Bytes() []byte {
+	if e.Text == nil {
+		return nil
+	}
+	length := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(e.Text), length)) != 0 {
+		length++
+	}
+	return unsafe.Slice(e.Text, length)
+}
+
 // MouseMotion answers e as the SDL_MouseMotionEvent an
 // SDL_EVENT_MOUSE_MOTION is.
 func (e *Event) MouseMotion() *MouseMotionEvent {
@@ -455,6 +489,13 @@ type MouseWheelEvent struct {
 	IntegerY  int32
 }
 
+// Rect is SDL_Rect, a rectangle in a window's SDL window coordinates.
+type Rect struct {
+	_    structs.HostLayout
+	X, Y int32
+	W, H int32
+}
+
 // DisplayMode is SDL_DisplayMode.
 type DisplayMode struct {
 	_                      structs.HostLayout
@@ -478,6 +519,13 @@ var sizes [2]int32
 
 // mousePosition is what SDL_GetMouseState writes.
 var mousePosition [2]float32
+
+// textInputArea and textInputCursor are what SDL_SetTextInputArea reads and
+// SDL_GetTextInputArea writes.
+var (
+	textInputArea   Rect
+	textInputCursor int32
+)
 
 // The addresses of the functions the binding calls through SyscallN, which
 // Load resolves.
@@ -530,6 +578,11 @@ var (
 	sdlGetWindowMouseGrab         uintptr
 	sdlSetWindowRelativeMouseMode uintptr
 	sdlWarpMouseInWindow          func(Window, float32, float32)
+	sdlStartTextInput             uintptr
+	sdlStopTextInput              uintptr
+	sdlTextInputActive            uintptr
+	sdlSetTextInputArea           uintptr
+	sdlGetTextInputArea           uintptr
 )
 
 // procSymbols is every function Load resolves: its address for SyscallN, or
@@ -576,6 +629,11 @@ var procSymbols = []procSymbol{
 	{name: "SDL_SetWindowMouseGrab", address: &sdlSetWindowMouseGrab},
 	{name: "SDL_GetWindowMouseGrab", address: &sdlGetWindowMouseGrab},
 	{name: "SDL_SetWindowRelativeMouseMode", address: &sdlSetWindowRelativeMouseMode},
+	{name: "SDL_StartTextInput", address: &sdlStartTextInput},
+	{name: "SDL_StopTextInput", address: &sdlStopTextInput},
+	{name: "SDL_TextInputActive", address: &sdlTextInputActive},
+	{name: "SDL_SetTextInputArea", address: &sdlSetTextInputArea},
+	{name: "SDL_GetTextInputArea", address: &sdlGetTextInputArea},
 	{name: "SDL_GetError", function: &sdlGetError},
 	{name: "SDL_GetCurrentVideoDriver", function: &sdlGetCurrentVideoDriver},
 	{name: "SDL_GetWindowDisplayScale", function: &sdlGetWindowDisplayScale},
@@ -922,4 +980,43 @@ func SetWindowRelativeMouseMode(window Window, enabled bool) bool {
 // refuses.
 func WarpMouseInWindow(window Window, x, y float32) {
 	sdlWarpMouseInWindow(window, x, y)
+}
+
+// StartTextInput turns window's text input on, so that SDL sends
+// EventTextInput for the text typed in it, while it has the keyboard's
+// focus and again as it regains it, an input method's commits included, and
+// answers whether it did.
+func StartTextInput(window Window) bool {
+	words[0] = uintptr(window)
+	return boolResult(call(sdlStartTextInput, 1))
+}
+
+// StopTextInput turns window's text input off, and answers whether it did.
+func StopTextInput(window Window) bool {
+	words[0] = uintptr(window)
+	return boolResult(call(sdlStopTextInput, 1))
+}
+
+// TextInputActive answers whether window's text input is on.
+func TextInputActive(window Window) bool {
+	words[0] = uintptr(window)
+	return boolResult(call(sdlTextInputActive, 1))
+}
+
+// SetTextInputArea sets where text is typed in window, area in its SDL
+// window coordinates and cursor the offset of the text's cursor from area's
+// left edge in them, for an input method to place its candidates beside, and
+// answers whether it did. The zero area clears it.
+func SetTextInputArea(window Window, area Rect, cursor int32) bool {
+	textInputArea = area
+	words[0], words[1], words[2] = uintptr(window), uintptr(unsafe.Pointer(&textInputArea)), uintptr(cursor)
+	return boolResult(call(sdlSetTextInputArea, 3))
+}
+
+// GetTextInputArea answers the area and cursor SetTextInputArea last set in
+// window, and whether SDL could tell them.
+func GetTextInputArea(window Window) (area Rect, cursor int32, ok bool) {
+	words[0], words[1], words[2] = uintptr(window), uintptr(unsafe.Pointer(&textInputArea)), uintptr(unsafe.Pointer(&textInputCursor))
+	ok = boolResult(call(sdlGetTextInputArea, 3))
+	return textInputArea, textInputCursor, ok
 }

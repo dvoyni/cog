@@ -197,6 +197,9 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
 - **Text is not keys.** `TextEvent` carries one committed character, after the
   layout, dead keys and the IME, in order with the key events, which no key's
   label need match. The state holds no text. IME composition is out of scope.
+  Text is typed while a text field is edited: a source may keep the system's
+  text input off otherwise, as the SDL3 source does
+  ([Telling the source of editing](#telling-the-source-of-editing)).
 
 ## Made-up releases
 
@@ -350,8 +353,8 @@ gameplay keys, and place the input method's candidates by the field.
   **`KeyboardMouseSocket.SetEditedArea`**: after `SetEdited`'s true where an area
   was set, and again each time it changes. Like the pressable buttons it is the
   window's, forgotten as it is edited no more. ui sets it from the field edited.
-- **What the source does with it** is its own: the SDL3 source is to start and
-  stop SDL's text input and set its area, as
+- **What the source does with it** is its own: the SDL3 source starts and stops
+  SDL's text input and sets its area, as
   [sdl3's design](../../sdl3/docs/design.md) says, and gogpu's does nothing.
 
 ## Hiding the pointer

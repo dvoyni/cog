@@ -15,7 +15,9 @@ resizes, scale, focus and monitor and the user's close are reported; each
 window's cursor takes its shape, visibility and mode, the mode in force is
 read, and the cursor moves; the keys, by their place, and their labels and
 the layout's changes, the mouse's motion, crossings, buttons and scrolls,
-and the focus are reported to input. Text input is to come. The design is in
+and the focus are reported to input; text is reported while a text field is
+edited, SDL's text input on only meanwhile, with the input method's area by
+the field. The design is in
 [`docs/design.md`](docs/design.md), and the build on the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
@@ -29,8 +31,8 @@ and the focus are reported to input. Text input is to come. The design is in
   shipped place and the embedded copy, and `MainWindow`, the window platform
   opens at start.
 - **`internal/sdl`**, the binding: the functions the plugin calls, the
-  `SDL_Event` union with its window, keyboard and mouse views,
-  `SDL_DisplayMode`, and the constants, scancodes, system cursors, property
+  `SDL_Event` union with its window, keyboard, text and mouse views,
+  `SDL_DisplayMode`, `SDL_Rect`, and the constants, scancodes, system cursors, property
   names and hints, written by hand against SDL's headers, with `Load`, which
   opens and checks the library.
 
@@ -63,11 +65,14 @@ and the focus are reported to input. Text input is to come. The design is in
   its `SetCursorPosition` warps the cursor and drops the motion SDL queues
   for it.
   `input.KeyboardMouseSocket`, with an input source of its own over the
-  plugin: its `AppendChanges` reports the keys, the focus, the layout's
-  changes and the mouse's events `Pump` polled, in window space at the
-  window's current scale, the mouse's buttons and scrolls with the
-  modifiers of the last key, and its `Label` reads SDL's layout. Its
-  `SetEdited` and `SetEditedArea` do nothing for now.
+  plugin: its `AppendChanges` reports the keys, the text, character by
+  character, the focus, the layout's changes and the mouse's events `Pump`
+  polled, in window space at the window's current scale, the mouse's
+  buttons and scrolls with the modifiers of the last key, and its `Label`
+  reads SDL's layout. Its `SetEdited` turns SDL's text input on in a window
+  while a text field is edited there, and off otherwise, so an input method
+  never catches gameplay keys, and its `SetEditedArea` sets SDL's text input
+  area, where the input method places its candidates.
 
 It names platform as its dependency, and needs input listed, whose socket it
 binds. It pins its own two tasks to the main thread; every other SDL call is

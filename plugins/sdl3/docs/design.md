@@ -18,7 +18,9 @@ each window's cursor takes its shape, visibility and mode, the mode in force
 is read, and the cursor moves
 ([the cursor](https://github.com/dvoyni/cog/issues/1239));
 the keys, their labels and the layout's changes, and the mouse are reported
-([keys and mouse](https://github.com/dvoyni/cog/issues/1240)). The
+([keys and mouse](https://github.com/dvoyni/cog/issues/1240)); text input is
+on only while a text field is edited, with the input method's area by the
+field ([text input](https://github.com/dvoyni/cog/issues/1241)). The
 design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -135,7 +137,8 @@ ships beside the game, and inside every build for development.
     area, the modifier state.
 
   Beside them it has the `SDL_Event` union with its window, display, keyboard,
-  text, motion, button and wheel views, `SDL_DisplayMode`, and the constants:
+  text, motion, button and wheel views, `SDL_DisplayMode`, `SDL_Rect`, and the
+  constants:
   event types, window flags, key modifiers, system cursors, property names and
   hints. It is written against SDL 3.4's headers and checked against
   Zyko0/go-sdl3's generated layouts. The headers at release-3.4.22 that it
@@ -329,12 +332,29 @@ The embedded copies live in a nested module; see
 - **Touch and pen.** SDL's mouse events made up from touch or a pen are
   reported as the mouse. The pointer's kind is decided on the
   [Android map](https://github.com/dvoyni/cog/issues/1215).
-- **Text input is on only while a text field is edited,** on every system.
-  The socket's new `SetEdited` calls `SDL_StartTextInput` or
-  `SDL_StopTextInput` for the window, and its sibling call for the area
-  calls `SDL_SetTextInputArea`. An IME then never catches gameplay keys, and
-  its candidate window sits by the field. Each `SDL_EVENT_TEXT_INPUT` is split
-  into characters. Dead keys, Compose and IME commits work on every system.
+- **Text input is on only while a text field is edited,** on every system
+  ([text input](https://github.com/dvoyni/cog/issues/1241)).
+  - The socket's `SetEdited` calls `SDL_StartTextInput` or
+    `SDL_StopTextInput` for the window. SDL keeps a window's text input to
+    its keyboard focus, and sends text only while it is on. An IME then never
+    catches gameplay keys.
+  - `SetEditedArea` calls `SDL_SetTextInputArea`, so the IME's candidate
+    window sits by the field. The area is converted from window space as
+    positions are: the least rect of whole SDL window coordinates covering
+    it, the cursor's offset rounded. It is set anew when the window's factor
+    changes, and cleared as editing stops.
+  - Each `SDL_EVENT_TEXT_INPUT` is split into characters, decoded where SDL
+    holds the text, which it frees at the next poll. The IME draws its own
+    composition and candidates, SDL's default, so no
+    `SDL_EVENT_TEXT_EDITING` is read. Dead keys, Compose and IME commits work
+    on every system.
+- **The on-screen keyboard is the
+  [Android map](https://github.com/dvoyni/cog/issues/1215)'s question.** On a
+  phone, `SDL_StartTextInput` also raises the on-screen keyboard, and ui
+  announces editing twice: through platform's `OnScreenKeyboard.Show` and
+  through input's `SetEdited`. That map decides which of the two opens the
+  keyboard. On the desktop SDL shows none, and text input follows
+  `SetEdited` alone.
 
 ## Changes beside the plugin
 
@@ -432,6 +452,13 @@ The embedded copies live in a nested module; see
   and input publish, never the plugin's own state.
 - **The binding's own unit tests:** struct sizes and offsets against SDL's
   headers, and `Load`'s version check.
+- **What needs a person at the keyboard:** an IME's composition and
+  candidates, dead keys and Compose are the system's, which no test drives
+  unattended. The tests check what SDL tells: each window's text input on
+  only while a field is edited there, the area it holds for the IME, and its
+  text events, pushed onto its queue, reaching input character by character.
+  That typing through them commits text, and that the candidates show by the
+  field, is checked by hand.
 - **CI** (`.github/workflows/test.yml`):
   - **Windows:** the runner has an interactive session, so windows open there.
   - **Ubuntu:** the whole suite under `xvfb-run` with `-race`, as today. This

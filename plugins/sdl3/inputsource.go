@@ -3,8 +3,10 @@
 package sdl3
 
 import (
+	"math"
 	"slices"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -12,9 +14,10 @@ import (
 )
 
 // inputSource is the plugin's input.KeyboardMouseSocket: it reports the keys,
-// the mouse and the layout changes the window system's Pump polls from SDL,
-// and labels the keys by SDL's layout. input calls it on the main thread
-// alone.
+// the text, the mouse and the layout changes the window system's Pump polls
+// from SDL, labels the keys by SDL's layout, and turns each window's text
+// input on while a text field is edited there, beside it. input calls it on
+// the main thread alone.
 type inputSource struct {
 	// plugin holds what the next AppendChanges reports, and the modifiers of
 	// the last key event reported.
@@ -49,13 +52,49 @@ func (inputSource) Label(key input.Key) rune {
 	return rune(keycode)
 }
 
-// SetEdited does nothing: following the text fields edited with SDL's text
-// input is not built yet.
-func (inputSource) SetEdited(platform.Window, bool) {}
+// SetEdited turns SDL's text input on in window as a text field starts being
+// edited there, so that SDL sends the text typed in it, after the layout,
+// dead keys and input method, and off as editing stops, clearing the area
+// SetEditedArea set, so that no input method catches a key typed meanwhile.
+// SDL keeps a window's text input to its keyboard focus, and turns it on
+// again as the focus returns. A window not open, as one closed while edited,
+// is left alone, and so is a refusal of SDL's, which the socket has no way to
+// tell.
+func (s inputSource) SetEdited(window platform.Window, edited bool) {
+	opened := windowSystem(s).opened(window)
+	switch {
+	case opened == nil:
+	case edited:
+		sdl.StartTextInput(opened.handle)
+	default:
+		opened.editedArea, opened.editedCursor = platform.Rect{}, 0
+		sdl.SetTextInputArea(opened.handle, sdl.Rect{}, 0)
+		sdl.StopTextInput(opened.handle)
+	}
+}
 
-// SetEditedArea does nothing: placing an input method's candidates is not
-// built yet.
-func (inputSource) SetEditedArea(platform.Window, platform.Rect, int) {}
+// SetEditedArea sets SDL's text input area in window to area, the edited
+// field's in window space, with its cursor's offset, where an input method
+// places its candidates. It is kept, and set anew at each change of the
+// window's scale, which converts it. A window not open is left alone.
+func (s inputSource) SetEditedArea(window platform.Window, area platform.Rect, cursor int) {
+	if opened := windowSystem(s).opened(window); opened != nil {
+		opened.editedArea, opened.editedCursor = area, cursor
+		setTextInputArea(opened)
+	}
+}
+
+// setTextInputArea sets SDL's text input area in opened's window to its
+// edited area, converted to its SDL window coordinates at its scale as last
+// reported: the least rect of whole units covering it, and the cursor's
+// offset rounded.
+func setTextInputArea(opened *openedWindow) {
+	perUnit, area := opened.sizes.perUnit, opened.editedArea
+	left, top := math.Floor(float64(area.X)/perUnit), math.Floor(float64(area.Y)/perUnit)
+	right, bottom := math.Ceil(float64(area.X+area.Width)/perUnit), math.Ceil(float64(area.Y+area.Height)/perUnit)
+	cursor := math.Round(float64(area.X+float32(opened.editedCursor))/perUnit) - left
+	sdl.SetTextInputArea(opened.handle, sdl.Rect{X: int32(left), Y: int32(top), W: int32(right - left), H: int32(bottom - top)}, int32(cursor))
+}
 
 // report reports event from the next AppendChanges when it is SDL's of the
 // keyboard or the mouse in a window open, and drops every other. Positions
@@ -66,7 +105,9 @@ func (inputSource) SetEditedArea(platform.Window, platform.Rect, int) {}
 // The pointer's position as it enters is SDL's mouse state as the event is
 // polled. Window space is at the window's scale as last reported, which a
 // resize and a change of its display or scale read anew. A scroll counts
-// lines, positive Y down. A button no Key names reports nothing. SDL's keymap
+// lines, positive Y down. Text, which SDL sends only while a window's text
+// input is on, is reported character by character, an input method's commit
+// as SDL sends it at once. A button no Key names reports nothing. SDL's keymap
 // change is a layout change, the first one too, which Wayland's keyboard
 // sends once a window opens.
 func (s inputSource) report(event *sdl.Event) {
@@ -110,6 +151,16 @@ func (s inputSource) report(event *sdl.Event) {
 		change.Position = opened.toWindowSpace(sdl.GetMouseState())
 	case sdl.EventWindowMouseLeave:
 		change.Kind = input.ChangePointerLeave
+	case sdl.EventTextInput:
+		// The text is SDL's until the next poll, decoded where it lies.
+		change.Kind = input.ChangeText
+		for text := event.TextInput().Bytes(); len(text) > 0; {
+			var size int
+			change.Char, size = utf8.DecodeRune(text)
+			text = text[size:]
+			s.plugin.inputChanges = append(s.plugin.inputChanges, change)
+		}
+		return
 	default:
 		return
 	}
