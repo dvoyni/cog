@@ -25,7 +25,9 @@ encoders record passes, draws, dispatches, copies, clears and timestamps, so
 gfx's capture runs on it
 ([encoders](https://github.com/dvoyni/cog/issues/1247)), and its validation
 errors are logged and a device loss recovered, tested on Vulkan and DX12
-([device loss](https://github.com/dvoyni/cog/issues/1248)). The design is the
+([device loss](https://github.com/dvoyni/cog/issues/1248)), and the gogpu
+plugin's behaviour tests pass ported, beside sdl3
+([ported tests](https://github.com/dvoyni/cog/issues/1250)). The design is the
 map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -554,9 +556,11 @@ after a run on each system shows it is safe.
 - **The plugin, through gfx's public API,** in a kernel with gfx, platform,
   input, `sdl3` and `wgpunative`. Tests assert only through gfx's `Device` and
   events, and skip where there is no adapter or display. The bar for "done" is
-  the gogpu plugin's behaviour tests, ported. A good test draws a known scene,
-  captures it with `RequestCapture` and checks the image, never the plugin's
-  own state. The draws, dispatches and copies are the gogpu plugin's tests of
+  the gogpu plugin's behaviour tests, ported:
+  [sdl3's table](../../sdl3/docs/gogpu-tests.md) lists each by name with its
+  counterpart in either plugin, or the documented limit in its place. A good
+  test draws a known scene, captures it with `RequestCapture` and checks the
+  image, never the plugin's own state. The draws, dispatches and copies are the gogpu plugin's tests of
   the same names, read back through copies and maps, and the surfaces' and
   a known scene's pixels through gfx's capture. The pipeline tests check what
   wgpu-native logs: a pipeline, layout or bind group it takes logs nothing,

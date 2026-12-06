@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3"
+	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 	redist "github.com/dvoyni/cog/redist/sdl3"
 )
 
@@ -59,10 +61,15 @@ type pumpEvent struct{}
 // lock.
 type readStateEvent struct{}
 
+// useKeyboardEvent runs the harness's useKeyboard under platform's
+// OnScreenKeyboard's write lock.
+type useKeyboardEvent struct{}
+
 // harness spawns a kernel of platform, input, sdl3 and itself from the main
-// thread, edits its WindowManager and pumps, reads input's State, records the
-// window events platform publishes, and apart from them input's, and quits
-// it, failing the test on every error logged.
+// thread, edits its WindowManager and pumps, reads input's State, uses
+// platform's on-screen keyboard, records the window events platform
+// publishes, and apart from them input's, and quits it, failing the test on
+// every error logged.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
@@ -71,13 +78,15 @@ type harness struct {
 	edit       func(manager *platform.WindowManager)
 	editFields func(fields input.WriteEditedTextFields)
 	readState  func(state *input.State)
+	// useKeyboard is what useKeyboardEvent runs.
+	useKeyboard func(keyboard platform.WriteOnScreenKeyboard)
 	// inputSkipped has pump run no ProcessInput.
 	inputSkipped bool
 	mutex        sync.Mutex
 	logged       []error
 	// published is every window opened, closed and asked to close, and
-	// changed every focus, resize and monitor's metrics, in the order platform
-	// published them; inputPublished is input's events, which takeInput takes.
+	// changed every focus, resize, monitor's metrics and safe area, in the
+	// order platform published them; inputPublished is input's events, which takeInput takes.
 	published      []any
 	changed        []any
 	inputPublished []any
@@ -172,8 +181,8 @@ func (h *harness) openWindow(entry platform.WindowEntry) platform.Window {
 // its last call.
 func (h *harness) takePublished() []any { return h.take(&h.published) }
 
-// takeChanged answers the focus, resize and monitor events published since
-// its last call.
+// takeChanged answers the focus, resize, monitor and safe area events
+// published since its last call.
 func (h *harness) takeChanged() []any { return h.take(&h.changed) }
 
 // take answers what recorded holds, emptying it.
@@ -276,12 +285,20 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
 		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
 	})
+	useKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
+		h.useKeyboard(platform.ElevateOnScreenKeyboard(keyboard))
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
+		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
+	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published)
 	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published)
 	subscribeRecord[platform.CloseRequestedEvent](c, h, &h.published)
 	subscribeRecord[platform.FocusEvent](c, h, &h.changed)
 	subscribeRecord[platform.ResizeEvent](c, h, &h.changed)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed)
+	subscribeRecord[platform.SafeAreaEvent](c, h, &h.changed)
 	subscribeRecord[input.KeyEvent](c, h, &h.inputPublished)
 	subscribeRecord[input.TextEvent](c, h, &h.inputPublished)
 	subscribeRecord[input.LayoutChangedEvent](c, h, &h.inputPublished)
@@ -424,16 +441,27 @@ func TestTheUsersCloseIsReportedAndKeepsTheWindow(t *testing.T) {
 	})
 }
 
+// TestWhatAWindowHadYetToReportGoesWithItsClose closes a window whose key,
+// focus and close request SDL still queues: the close is all that is
+// published, platform's and input's.
 func TestWhatAWindowHadYetToReportGoesWithItsClose(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow(testWindow)
+	h.takeChanged()
 
-	onMainThread(func() { sdl3.RequestClose(h.plugin, window) })
+	onMainThread(func() {
+		sdl3.PushKey(h.plugin, window, sdl.ScancodeW, sdl.KmodNone, true, false)
+		sdl3.ReportFocus(h.plugin, window, true)
+		sdl3.RequestClose(h.plugin, window)
+	})
 	h.pump(func(manager *platform.WindowManager) { manager.Close(window) })
 
 	if published := h.takePublished(); !slices.Equal(published, []any{platform.WindowClosedEvent{Window: window}}) {
 		t.Errorf("closing published %v, want the window closed alone", published)
+	}
+	if changed, input := h.takeChanged(), h.takeInput(); len(changed) != 0 || len(input) != 0 {
+		t.Errorf("closing published %v and %v, want nothing of what the window had yet to report", changed, input)
 	}
 }
 
@@ -654,5 +682,56 @@ func TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T) {
 		if !strings.Contains(err.Error(), "sdl3: moving the cursor") {
 			t.Errorf("moving the cursor logged %v, want SDL's refusal", err)
 		}
+	}
+}
+
+// useOnScreenKeyboard runs use over platform's on-screen keyboard under its
+// write lock, ticking the main thread until it has run.
+func (h *harness) useOnScreenKeyboard(use func(keyboard platform.WriteOnScreenKeyboard)) {
+	h.t.Helper()
+	h.useKeyboard = use
+	publishAndWait(h, useKeyboardEvent{})
+}
+
+// TestTheURLSocketIsBoundOnDesktop checks that sdl3 binds platform's URL
+// socket, as the gogpu plugin does, over the system's own command, which no
+// test runs, since it would open a browser.
+func TestTheURLSocketIsBoundOnDesktop(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+
+	sockets := h.kernel.Describe().Sockets
+	index := slices.IndexFunc(sockets, func(socket kernel.SocketDescription) bool {
+		return socket.Type == reflect.TypeFor[platform.URLSocket]()
+	})
+	if index < 0 {
+		t.Fatal("no plugin declares platform.URLSocket")
+	}
+	if binders := sockets[index].Binders; !slices.Equal(binders, []kernel.PluginName{sdl3.PluginName}) {
+		t.Errorf("platform.URLSocket is bound by %v, want sdl3", binders)
+	}
+}
+
+// TestTheOnScreenKeyboardOpensNoneOnADesktop checks platform's on-screen
+// keyboard in a kernel with sdl3, which binds none: on a desktop SDL shows
+// none, so Show opens none and nothing is covered.
+func TestTheOnScreenKeyboardOpensNoneOnADesktop(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow(testWindow)
+	opened := true
+	covered := platform.Rect{X: -1}
+
+	h.useOnScreenKeyboard(func(keyboard platform.WriteOnScreenKeyboard) {
+		opened = keyboard.Show(window, platform.Rect{X: 10, Y: 200, Width: 120, Height: 24})
+		covered = keyboard.CoveredArea(window)
+		keyboard.Hide(window)
+	})
+
+	if opened {
+		t.Error("Show answered true, want no keyboard opened on a desktop")
+	}
+	if covered != (platform.Rect{}) {
+		t.Errorf("CoveredArea = %v, want it empty", covered)
 	}
 }

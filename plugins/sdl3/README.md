@@ -7,7 +7,8 @@ Wayland) and macOS, in place of [the gogpu plugin](../gogpu), beside
 [wgpunative](../wgpunative). It calls SDL through a binding of its own over
 `ebitengine/purego` v0.11.0, with no cgo, and loads the library the nested
 [`redist`](../../redist) module's `sdl3` package finds. It imports
-[kernel](../../kernel), platform, input, purego and that package.
+[kernel](../../kernel), platform, input, purego, that package and
+[`libs/desktop`](../../libs/desktop).
 
 Status: being built. SDL3 3.4.22 loads, its version checked; windows open,
 change and close through platform, each with its native handle, and their
@@ -17,7 +18,10 @@ read, and the cursor moves; the keys, by their place, and their labels and
 the layout's changes, the mouse's motion, crossings, buttons and scrolls,
 and the focus are reported to input; text is reported while a text field is
 edited, SDL's text input on only meanwhile, with the input method's area by
-the field. The design is in
+the field; a minimized window is 0x0 until restored, and URLs open through
+platform. Every behaviour test of the gogpu plugin has its counterpart here or
+in wgpunative, or a documented limit, in
+[`docs/gogpu-tests.md`](docs/gogpu-tests.md). The design is in
 [`docs/design.md`](docs/design.md), and the build on the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
@@ -56,7 +60,8 @@ the field. The design is in
   handle, its `Change` sets its title, size, fullscreen and visibility, its
   `Close` destroys it, its `MonitorMetrics` answers the monitor it is on,
   and its `Pump` drains SDL's events, reports each window's resizes, scale
-  and focus, and the user's close of it, which keeps it open, and shows each
+  and focus, a minimized window as 0x0 until it is restored, and the user's
+  close of it, which keeps it open, and shows each
   window's cursor as the pointer enters it. Its `SetCursor` applies a
   window's cursor mode and keeps its shape and visibility, SDL's being
   process-wide, every shape a system cursor of SDL's, macOS's included; its
@@ -73,6 +78,8 @@ the field. The design is in
   while a text field is edited there, and off otherwise, so an input method
   never catches gameplay keys, and its `SetEditedArea` sets SDL's text input
   area, where the input method places its candidates.
+  `platform.URLSocket`, with a URL opener over `libs/desktop`, the system's
+  own command, as the gogpu plugin's.
 
 It names platform as its dependency, and needs input listed, whose socket it
 binds. It pins its own two tasks to the main thread; every other SDL call is

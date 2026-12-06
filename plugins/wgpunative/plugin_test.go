@@ -180,10 +180,16 @@ func (h *harness) pump(edit func(manager *platform.WindowManager)) {
 // openShownWindows opens count shown windows, and answers them.
 func (h *harness) openShownWindows(count int) []platform.Window {
 	h.t.Helper()
+	return h.openWindows(testWindow, count)
+}
+
+// openWindows opens count windows of entry, and answers them.
+func (h *harness) openWindows(entry platform.WindowEntry, count int) []platform.Window {
+	h.t.Helper()
 	windows := make([]platform.Window, count)
 	h.pump(func(manager *platform.WindowManager) {
 		for index := range windows {
-			windows[index] = manager.Open(testWindow)
+			windows[index] = manager.Open(entry)
 		}
 	})
 	return windows
@@ -1095,6 +1101,43 @@ func TestATextureWrittenWholeAndItsViewsAreCreatedAndReleased(t *testing.T) {
 			}
 			device.ReleaseTextureView(view)
 		}
+		device.ReleaseTexture(texture)
+	})
+}
+
+// TestATextureWrittenAndClearedThroughItsViewSubmits fails on any
+// validation error logged, as of a pass wgpu-native refuses.
+func TestATextureWrittenAndClearedThroughItsViewSubmits(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		texture := createTexture(t, device, 4)
+		if err := writeWholeTexture(device, texture, 4); err != nil {
+			t.Errorf("WriteTexture answered %v", err)
+		}
+		view, err := device.CreateTextureView(texture, gfx.TextureViewDescriptor{})
+		if err != nil {
+			t.Errorf("CreateTextureView answered %v", err)
+			return
+		}
+		encoder, err := device.CreateCommandEncoder(gfx.CommandEncoderDescriptor{})
+		if err != nil {
+			t.Errorf("CreateCommandEncoder answered %v", err)
+			return
+		}
+		encoder.BeginRenderPass(gfx.RenderPassDescriptor{ColorAttachments: []gfx.RenderPassColorAttachment{{
+			View: view, LoadOp: gfx.LoadOpClear, StoreOp: gfx.StoreOpStore,
+		}}}).End()
+		buffer, err := encoder.Finish()
+		if err != nil {
+			t.Errorf("Finish answered %v", err)
+			return
+		}
+		if err := device.Submit(buffer); err != nil {
+			t.Errorf("Submit answered %v", err)
+		}
+		device.ReleaseTextureView(view)
 		device.ReleaseTexture(texture)
 	})
 }

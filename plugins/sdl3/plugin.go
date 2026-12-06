@@ -17,10 +17,11 @@ const PluginName kernel.PluginName = "sdl3"
 
 // Plugin is the sdl3 plugin. Its Init loads SDL3 and binds
 // platform.WindowsSocket to a window system of its own over the plugin,
-// which holds the windows it opened and what its next Pump reports, and
+// which holds the windows it opened and what its next Pump reports,
 // input.KeyboardMouseSocket to an input source over it, which holds what the
-// Pumps polled for it; its Start and Stop start and stop SDL's video on the
-// main thread.
+// Pumps polled for it, and platform.URLSocket to a URL opener of the system's
+// own command; its Start and Stop start and stop SDL's video on the main
+// thread.
 type Plugin struct {
 	// windows is every window the window system opened and has not closed,
 	// in the order they opened.
@@ -75,11 +76,12 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init loads SDL3, once for the process, from where Config.LibraryDir says,
 // and fails the spawn with an error naming the file when it finds none, when
 // the file is an SDL other than 3 or older than 3.4.22, or when another file
-// is already loaded. It binds a window system to platform.WindowsSocket and
-// an input source to input.KeyboardMouseSocket, registers the tasks that start SDL's video and stop SDL, pinned to the main
-// thread, and opens Config.MainWindow in platform's WindowManager, which the
-// first ProcessEvents run applies. A config of another type than *Config is a
-// composition error, and panics.
+// is already loaded. It binds a window system to platform.WindowsSocket, an
+// input source to input.KeyboardMouseSocket and a URL opener to
+// platform.URLSocket, registers the tasks that start SDL's video and stop
+// SDL, pinned to the main thread, and opens Config.MainWindow in platform's
+// WindowManager, which the first ProcessEvents run applies. A config of
+// another type than *Config is a composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	sdl3Config := kernel.PluginConfigOrDefault[Config](config)
 	path, err := redist.Find(sdl3Config.LibraryDir)
@@ -92,6 +94,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	windows := windowSystem{plugin: p}
 	configurator.BindSocket[platform.WindowsSocket](windows)
 	configurator.BindSocket[input.KeyboardMouseSocket](inputSource{plugin: p})
+	configurator.BindSocket[platform.URLSocket](urlOpener{})
 	startTask := configurator.RegisterTask0(startSDL)
 	configurator.PinToMainThread(startTask)
 	quitTask := configurator.RegisterTask0(quitSDL(windows))
