@@ -46,11 +46,13 @@ func (state *nativeState) findHandle(handle win32.Window) int {
 	return -1
 }
 
-// win32Window is one window open: platform's name for it, its handle, and
-// where it was as it last went fullscreen.
+// win32Window is one window open: platform's name for it, its handle, what
+// the plugin last reported of it, and where it was as it last went
+// fullscreen.
 type win32Window struct {
 	window   platform.Window
 	handle   win32.Window
+	reported reportedState
 	floating win32.FloatingRectangle
 }
 
@@ -123,17 +125,40 @@ func stopSystem(p *Plugin) {
 
 // receiveMessage is the procedure of every window of the class: for a window
 // a started plugin has open, it writes what Pump decodes into that plugin's
-// received messages, and answers the user's close with 0, which keeps the
-// window. Every other message, and every message of a window none has open,
-// as during CreateWindow, Windows answers by default.
+// received messages, the user's close, the focus, and what moves, resizes
+// and rescales the window, and answers the user's close with 0, which keeps
+// the window. As a window's DPI changes it scales the window's client area
+// with the DPI and takes the rect Windows suggests, as Windows asks a window
+// aware of each monitor's DPI to. Every other message, and every message of
+// a window none has open, as during CreateWindow, Windows answers by
+// default.
 func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
-	if message == win32.MessageClose {
-		for _, started := range startedPlugins {
-			if index := started.native.findHandle(handle); index >= 0 {
-				started.native.received = append(started.native.received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
-				return 0
-			}
+	switch message {
+	case win32.MessageClose:
+		if bufferMessage(handle, message, wParam, lParam) {
+			return 0
 		}
+	case win32.MessageSetFocus, win32.MessageKillFocus, win32.MessageWindowPositionChanged, win32.MessageDisplayChange:
+		bufferMessage(handle, message, wParam, lParam)
+	case win32.MessageGetDPIScaledSize:
+		return win32.AnswerDPIScaledSize(handle, wParam, lParam)
+	case win32.MessageDPIChanged:
+		bufferMessage(handle, message, wParam, lParam)
+		win32.MoveToSuggestedRect(handle, lParam)
+		return 0
 	}
 	return win32.DefaultWindowProcedure(handle, message, wParam, lParam)
+}
+
+// bufferMessage writes message to handle, with wParam and lParam, into the
+// received messages of the started plugin that has handle's window open, and
+// answers whether one has.
+func bufferMessage(handle win32.Window, message uint32, wParam, lParam uintptr) bool {
+	for _, started := range startedPlugins {
+		if index := started.native.findHandle(handle); index >= 0 {
+			started.native.received = append(started.native.received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
+			return true
+		}
+	}
+	return false
 }

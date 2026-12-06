@@ -12,14 +12,14 @@ the shared suite.
 Status: designed, with its skeleton built: the plugin, its `Config`, its
 sockets and the Linux start order. On Windows the Win32 binding, the window
 class and the pump are built, and windows open and close with the HINSTANCE
-and HWND as their native handle, report the user's close, and take their
-title, size, borderless fullscreen and visibility. On macOS the
+and HWND as their native handle and report the user's close, their focus,
+their resizes and scale, 0x0 while minimized, and their monitor. On macOS the
 AppKit binding, the application and its pump are built, and windows open and
 close with their `CAMetalLayer`, report the user's close, and take their
 title, size, fullscreen with its queue and visibility, coming forward as they
-are shown. The rest of their windows, their input and the other systems are
-not built yet. The
-design is the map
+are shown, and each window's cursor takes every shape, hides, is Confined and
+Locked, and moves as asked. The rest of their windows, their input and the
+other systems are not built yet. The design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
 calls are in its research findings, listed under [Research](#research).
@@ -425,9 +425,9 @@ gives how.
 [floats](https://github.com/dvoyni/cog/issues/1270),
 [confinement](https://github.com/dvoyni/cog/issues/1272))
 
-- **Libraries:** the system's `libobjc`, Foundation, AppKit, and QuartzCore
-  for `CAMetalLayer`, loaded once per process by `Init`, which fails the
-  spawn where one is missing.
+- **Libraries:** the system's `libobjc`, Foundation, AppKit, QuartzCore
+  for `CAMetalLayer`, and CoreGraphics for the warp and the lock, loaded
+  once per process by `Init`, which fails the spawn where one is missing.
 - **The application runs without `[NSApp run]`:** `sharedApplication`,
   Regular activation policy, a main menu with Quit and Hide, then
   `finishLaunching`.
@@ -461,11 +461,22 @@ gives how.
   - macOS 15's public `+[NSCursor frameResizeCursorFromPosition:inDirections:]`
     where it exists.
   - On macOS 13 and 14, HIServices' cursor files, as SDL loads them.
-  - Hidden is an invisible cursor through the view's cursor rect.
+  - Hidden is an invisible cursor through the view's cursor rect, one per
+    shape, so the cursor shown still tells the shape kept while hidden.
+  - The cursor shown is the one asked for the window the pointer last
+    entered: the view's cursor rect shows it as the pointer enters, and the
+    pump shows it at once on the window's crossing and on a change while
+    the pointer is in it.
 - **Confined** is `NSWindow`'s private `mouseConfinementRect`, set to the
   content rect while Confined and focused, and cleared otherwise. It is
   checked with `respondsToSelector:` at start, and present on macOS 26.
-- **Locked** detaches the cursor from the mouse and reads the deltas.
+- **Locked** warps the cursor to the middle of the content, detaches it from
+  the mouse with `CGAssociateMouseAndMouseCursorPosition(false)` and hides
+  it, as SDL's relative mode does; the motion events' deltas carry the
+  mouse's motion.
+- **The mode in force** follows the key window, which the pump reads after
+  each round of events: a mode leaving force is let go before one coming in
+  force is taken, so a lock moves from window to window cleanly.
 - **Coming forward:** `activateIgnoringOtherApps:YES` and `activate`. From
   Terminal.app the window was active and key within 0.5 s.
 - About 3,400 lines.
@@ -618,9 +629,11 @@ gives how.
 - **Allocations:**
   - Wayland input events allocate 3 times each, until purego#562 is
     released.
-  - macOS window events and IME methods allocate 1 to 4 times each. A key
+  - macOS window events, the content view's cursor rects as AppKit asks
+    for them anew, and IME methods allocate 1 to 4 times each. A key
     while a macOS field is edited makes about 27 allocations.
-  - A macOS warp allocates once.
+  - A macOS warp allocates once, and so does a lock as it comes in force,
+    since it warps the cursor to the middle of the window.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
 - **X11 and Wayland choice:**
   - Compositors without `fifo-v1` run over XWayland by default: GNOME before

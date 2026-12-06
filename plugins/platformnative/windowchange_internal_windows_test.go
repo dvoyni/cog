@@ -18,9 +18,8 @@ import (
 // checks, against what Windows shows, that a window fullscreen covers its
 // monitor's rect, keeps it at a size asked meanwhile, and leaves fullscreen
 // where it was, at the size asked; and that a window opened fullscreen
-// covers its monitor from the start, reported at its monitor's size. It
-// stands in for the suite's test of the same behaviour until Windows
-// reports resizes and monitors (cog#1286).
+// covers its monitor from the start, reported at its monitor's size: what
+// the suite's test of fullscreen leaves unchecked.
 func TestAWindowGoesFullscreenOverItsMonitorAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
 	p := NewPlugin()
 	windowSystem := win32Windows{unbuiltWindows: newUnbuiltWindows("Windows"), plugin: p}
@@ -130,12 +129,10 @@ func windowRectangle(handle win32.Window) desktopRectangle {
 	return read
 }
 
-// monitorRectangle answers the rect of the monitor nearest handle, on the
-// desktop.
+// monitorRectangle answers the rect of handle's monitor, the one
+// MonitorMetrics reads, on the desktop.
 func monitorRectangle(handle win32.Window) desktopRectangle {
-	const nearestMonitor = 2
-	user32 := windows.NewLazySystemDLL("user32.dll")
-	monitor, _, _ := user32.NewProc("MonitorFromWindow").Call(uintptr(handle), nearestMonitor)
+	monitor := uintptr(win32.MonitorOf(handle))
 	var information struct {
 		size     uint32
 		monitor  desktopRectangle
@@ -143,6 +140,6 @@ func monitorRectangle(handle win32.Window) desktopRectangle {
 		flags    uint32
 	}
 	information.size = uint32(unsafe.Sizeof(information))
-	_, _, _ = user32.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&information)))
+	_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&information)))
 	return information.monitor
 }

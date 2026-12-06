@@ -5,6 +5,7 @@ package appkit
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -181,6 +182,10 @@ func load() error {
 			return fmt.Errorf("appkit: no class %s", class.name)
 		}
 	}
+	// An autorelease pool is popped on the thread that pushed it, and Load
+	// may run on any goroutine, which may move between threads meanwhile.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := PushPool()
 	defer PopPool(pool)
 	startText()
@@ -202,8 +207,10 @@ func load() error {
 		}
 	}
 	setWindowArguments()
-	canActivate = boolResult(send1(classNSApplication, selInstancesRespondToSelector, selActivate))
-	return registerWindowDelegate()
+	if err := registerWindowDelegate(); err != nil {
+		return err
+	}
+	return loadCursors()
 }
 
 // The runtime's functions Load alone calls.

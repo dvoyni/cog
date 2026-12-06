@@ -21,9 +21,9 @@ const (
 
 // win32Windows is the plugin's platform.WindowsSocket on Windows: it opens,
 // changes and closes Win32 windows and pumps their messages, reporting each
-// window opened and the user's close of it. A window's cursor and its monitor
-// are its unbuiltWindows' still, until they are built. platform calls it on
-// the main thread alone.
+// window opened, the user's close of it, its focus and its resizes, and keeps
+// the monitor each is on. A window's cursor is its unbuiltWindows' still,
+// until it is built. platform calls it on the main thread alone.
 type win32Windows struct {
 	unbuiltWindows
 	// plugin holds what the window system shares with the input source.
@@ -33,13 +33,14 @@ type win32Windows struct {
 // Open opens window as a Win32 window, starting Windows first unless it is
 // started, titled entry's title, its client area at entry's size in window
 // space times the scale of the monitor Windows places it on, at 800x600 for a
-// zero width or height, resizable, fullscreen over that monitor if entry asks
+// zero width or height, resizable, fullscreen over its monitor if entry asks
 // it, and shows and raises it unless entry hides it, where Windows lets the
 // process take the foreground. It reports the window open from the next
 // Pump, at its size in window space, its framebuffer's in pixels, its scale,
-// and its native handle, the HINSTANCE and the HWND. Later Pumps report the
-// user's close of it, which keeps it open. It answers why Windows made,
-// sized or put fullscreen no window.
+// and its native handle, the HINSTANCE and the HWND, and reads the monitor
+// it is on for MonitorMetrics. Later Pumps report the user's close of it,
+// which keeps it open, its focus and its resizes. It answers why Windows
+// made, sized or put fullscreen no window.
 func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) error {
 	if err := startSystem(w.plugin); err != nil {
 		return err
@@ -64,19 +65,20 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 			return fmt.Errorf("platformnative: putting a window fullscreen: %w", err)
 		}
 	}
+	opened.reported.sizes = readSizes(handle)
+	opened.readMonitor(true)
 	state := &w.plugin.native
 	state.windows = append(state.windows, opened)
 	if !entry.Hidden {
 		win32.ShowWindow(handle)
 		win32.SetForegroundWindow(handle)
 	}
-	width, height := win32.ClientSize(handle)
 	state.changes = append(state.changes, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
-		Size:            platform.Size{Width: int(math.Round(float64(width) / scale)), Height: int(math.Round(float64(height) / scale))},
-		FramebufferSize: platform.Size{Width: int(width), Height: int(height)},
-		Scale:           float32(scale),
+		Size:            opened.reported.sizes.size,
+		FramebufferSize: opened.reported.sizes.framebuffer,
+		Scale:           opened.reported.sizes.scale,
 		Native:          platform.NativeHandle{System: platform.WindowSystemWindows, Display: win32.Instance(), Window: uintptr(handle)},
 	})
 	return nil
@@ -85,7 +87,8 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 // Change applies to window what differs between previous and next, in
 // sdl3's order: it shows the window first, titles it, takes it out of
 // fullscreen before resizing it and puts it in after, and hides it last.
-// Fullscreen is borderless, over the rect of the monitor nearest the window,
+// Fullscreen is borderless, over the rect of the monitor holding the
+// window's centre, the one MonitorMetrics answers,
 // and leaving it puts the window back where it was. The size, in window space
 // as Open takes it, is applied only to a window not fullscreen, and again
 // each time it leaves fullscreen, so a size asked while it is fullscreen is
@@ -155,7 +158,9 @@ func (w win32Windows) Close(window platform.Window) error {
 // dispatches every message pending in the main thread's queue, never
 // waiting, and appends what the window procedure received of the windows
 // open meanwhile, in the order Windows sent it: the user's close of a window,
-// which keeps it open. Before Windows is started it dispatches nothing.
+// which keeps it open, its gains and losses of the keyboard's focus, and its
+// sizes, when they differ from the sizes last reported, a minimized window
+// 0x0 until it is restored. Before Windows is started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	changes = append(changes, state.changes...)
@@ -167,7 +172,9 @@ func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowCha
 	for _, received := range state.received {
 		if received.message == win32.MessageClose {
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: received.window})
+			continue
 		}
+		changes = state.windows[state.find(received.window)].reportWindowState(changes, received.message)
 	}
 	state.received = state.received[:0]
 	return changes
