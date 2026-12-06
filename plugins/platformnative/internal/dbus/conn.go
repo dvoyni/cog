@@ -1,11 +1,12 @@
-// Package dbus is platformnative's own D-Bus client, which its IBus layer
-// speaks over. It authenticates with SASL EXTERNAL over a unix socket and
-// says Hello, sends calls whose headers were written once, and reads what
-// comes back in place from a reused buffer: replies told to the call's
-// handler through a ring of pending calls keyed by serial, and signals to the
-// subscriptions they match. Nothing waits: Poll, from the pump, reads what is
-// pending and returns. Sending a call and receiving its reply or a signal
-// allocate nothing once the buffers have grown to the messages' size.
+// Package dbus is platformnative's own D-Bus client, and the IBus layer that
+// speaks over it, InputContext. The client authenticates with SASL EXTERNAL
+// over a unix socket and says Hello, sends calls whose headers were written
+// once, and reads what comes back in place from a reused buffer: replies told
+// to the call's handler through a ring of pending calls keyed by serial, and
+// signals to the subscriptions they match. Nothing waits: Poll, from the
+// pump, reads what is pending and returns. Sending a call and receiving its
+// reply or a signal allocate nothing once the buffers have grown to the
+// messages' size.
 //
 // A Conn is used from one goroutine, the main thread, with no lock.
 package dbus
@@ -79,6 +80,7 @@ type Conn struct {
 
 	pending       []pendingCall // a ring of a power of two, each call at its serial's slot or the next free one
 	subscriptions []subscription
+	calls         Handler // told the method calls made of this connection, set by a test's stand-in service alone
 }
 
 // pendingCall is a call sent whose reply has not come.
@@ -91,12 +93,17 @@ type pendingCall struct {
 // A Match is what a signal is subscribed to by. An empty field matches any.
 type Match struct {
 	// Sender is the name that sends it. The bus filters on it, a well-known
-	// name included; the connection does not, since a signal names its
-	// sender's unique name.
+	// name included. The connection matches it too where it is a unique name
+	// or the bus's own, the names a signal carries as its sender; a
+	// well-known name of another is left to the bus, so two subscriptions
+	// differing only in such a sender are told each other's signals.
 	Sender    string
 	Path      string
 	Interface string
 	Member    string
+	// Arg0 is the signal's first argument, a string, such as the name a
+	// NameOwnerChanged is about.
+	Arg0 string
 }
 
 // A Subscription is a signal subscription that Unsubscribe ends.
@@ -228,6 +235,9 @@ func (c *Conn) Cancel(serial uint32) { c.takePending(serial) }
 // the bus to route them with AddMatch.
 func (c *Conn) Subscribe(match Match, tag uint64, handler Handler) (Subscription, error) {
 	s := subscription{match: match, rule: match.rule(), tag: tag, handler: handler}
+	if !carriedSender(match.Sender) {
+		s.match.Sender = "" // left to the bus
+	}
 	c.Begin(addMatch).String(s.rule)
 	if _, err := c.Send(0); err != nil {
 		return 0, err
@@ -383,6 +393,10 @@ func (c *Conn) readAuthReply() (int, error) {
 // subscription it matches. A call to this connection is left unanswered.
 func (c *Conn) dispatch(m *Message) {
 	switch m.typ {
+	case TypeMethodCall:
+		if c.calls != nil {
+			c.calls(0, m)
+		}
 	case TypeMethodReturn, TypeError:
 		if p, ok := c.takePending(m.replySerial); ok {
 			p.handler(p.tag, m)
@@ -432,12 +446,29 @@ func (c *Conn) takePending(serial uint32) (pendingCall, bool) {
 	return pendingCall{}, false
 }
 
-// matches answers whether the signal m matches the path, interface and
-// member of match.
+// matches answers whether the signal m matches match: its sender, which
+// Subscribe leaves empty where a signal does not carry it, path, interface,
+// member and first argument.
 func (match *Match) matches(m *Message) bool {
-	return (match.Path == "" || string(m.path) == match.Path) &&
+	return (match.Sender == "" || string(m.sender) == match.Sender) &&
+		(match.Path == "" || string(m.path) == match.Path) &&
 		(match.Interface == "" || string(m.iface) == match.Interface) &&
-		(match.Member == "" || string(m.member) == match.Member)
+		(match.Member == "" || string(m.member) == match.Member) &&
+		(match.Arg0 == "" || match.arg0Matches(m))
+}
+
+// carriedSender answers whether a signal sent by name carries name itself as
+// its sender: a unique name, or the bus's own.
+func carriedSender(name string) bool { return strings.HasPrefix(name, ":") || name == busName }
+
+// arg0Matches answers whether m's first argument is the string Arg0.
+func (match *Match) arg0Matches(m *Message) bool {
+	if len(m.signature) == 0 || m.signature[0] != 's' {
+		return false
+	}
+	body := m.Body()
+	arg0 := body.String()
+	return body.Err() == nil && string(arg0) == match.Arg0
 }
 
 // rule answers the bus's match rule for match.
@@ -449,6 +480,7 @@ func (match *Match) rule() string {
 		{"path", match.Path},
 		{"interface", match.Interface},
 		{"member", match.Member},
+		{"arg0", match.Arg0},
 	} {
 		if kv[1] == "" {
 			continue
