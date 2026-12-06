@@ -3,6 +3,7 @@
 package platformnative
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -18,9 +19,9 @@ const (
 	defaultHeight = 600
 )
 
-// win32Windows is the plugin's platform.WindowsSocket on Windows: it opens and
-// closes Win32 windows and pumps their messages, reporting each window opened
-// and the user's close of it. Changing a window, its cursor and its monitor
+// win32Windows is the plugin's platform.WindowsSocket on Windows: it opens,
+// changes and closes Win32 windows and pumps their messages, reporting each
+// window opened and the user's close of it. A window's cursor and its monitor
 // are its unbuiltWindows' still, until they are built. platform calls it on
 // the main thread alone.
 type win32Windows struct {
@@ -32,12 +33,13 @@ type win32Windows struct {
 // Open opens window as a Win32 window, starting Windows first unless it is
 // started, titled entry's title, its client area at entry's size in window
 // space times the scale of the monitor Windows places it on, at 800x600 for a
-// zero width or height, resizable, and shows and raises it unless entry hides
-// it, where Windows lets the process take the foreground. It reports the
-// window open from the next Pump, at its size in window space, its
-// framebuffer's in pixels, its scale, and its native handle, the HINSTANCE
-// and the HWND. Later Pumps report the user's close of it, which keeps it
-// open. It answers why Windows made or sized no window.
+// zero width or height, resizable, fullscreen over that monitor if entry asks
+// it, and shows and raises it unless entry hides it, where Windows lets the
+// process take the foreground. It reports the window open from the next
+// Pump, at its size in window space, its framebuffer's in pixels, its scale,
+// and its native handle, the HINSTANCE and the HWND. Later Pumps report the
+// user's close of it, which keeps it open. It answers why Windows made,
+// sized or put fullscreen no window.
 func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) error {
 	if err := startSystem(w.plugin); err != nil {
 		return err
@@ -55,8 +57,15 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 		_ = win32.DestroyWindow(handle)
 		return fmt.Errorf("platformnative: sizing a window: %w", err)
 	}
+	opened := win32Window{window: window, handle: handle}
+	if entry.Fullscreen {
+		if opened.floating, err = win32.EnterFullscreen(handle); err != nil {
+			_ = win32.DestroyWindow(handle)
+			return fmt.Errorf("platformnative: putting a window fullscreen: %w", err)
+		}
+	}
 	state := &w.plugin.native
-	state.windows = append(state.windows, win32Window{window: window, handle: handle})
+	state.windows = append(state.windows, opened)
 	if !entry.Hidden {
 		win32.ShowWindow(handle)
 		win32.SetForegroundWindow(handle)
@@ -71,6 +80,55 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 		Native:          platform.NativeHandle{System: platform.WindowSystemWindows, Display: win32.Instance(), Window: uintptr(handle)},
 	})
 	return nil
+}
+
+// Change applies to window what differs between previous and next, in
+// sdl3's order: it shows the window first, titles it, takes it out of
+// fullscreen before resizing it and puts it in after, and hides it last.
+// Fullscreen is borderless, over the rect of the monitor nearest the window,
+// and leaving it puts the window back where it was. The size, in window space
+// as Open takes it, is applied only to a window not fullscreen, and again
+// each time it leaves fullscreen, so a size asked while it is fullscreen is
+// applied as it leaves; a zero width or height leaves it as it is. It
+// answers an error for a window not open, and one naming each step Windows
+// refused, having tried the others.
+func (w win32Windows) Change(window platform.Window, previous, next platform.WindowEntry) error {
+	state := &w.plugin.native
+	index := state.find(window)
+	if index < 0 {
+		return fmt.Errorf("platformnative: changing %v, which is not open", window)
+	}
+	changed := &state.windows[index]
+	var refused []error
+	if previous.Hidden && !next.Hidden {
+		win32.ShowWindow(changed.handle)
+	}
+	if previous.Title != next.Title {
+		if err := win32.SetTitle(changed.handle, next.Title); err != nil {
+			refused = append(refused, fmt.Errorf("platformnative: titling a window: %w", err))
+		}
+	}
+	if previous.Fullscreen && !next.Fullscreen {
+		if err := win32.LeaveFullscreen(changed.handle, changed.floating); err != nil {
+			refused = append(refused, fmt.Errorf("platformnative: taking a window out of fullscreen: %w", err))
+		}
+	}
+	if !next.Fullscreen && (previous.Fullscreen || previous.Size != next.Size) && next.Size.Width > 0 && next.Size.Height > 0 {
+		scale := float64(win32.DPI(changed.handle)) / win32.DefaultDPI
+		if err := win32.SetClientSize(changed.handle, int32(math.Round(float64(next.Size.Width)*scale)), int32(math.Round(float64(next.Size.Height)*scale))); err != nil {
+			refused = append(refused, fmt.Errorf("platformnative: resizing a window: %w", err))
+		}
+	}
+	if !previous.Fullscreen && next.Fullscreen {
+		var err error
+		if changed.floating, err = win32.EnterFullscreen(changed.handle); err != nil {
+			refused = append(refused, fmt.Errorf("platformnative: putting a window fullscreen: %w", err))
+		}
+	}
+	if !previous.Hidden && next.Hidden {
+		win32.HideWindow(changed.handle)
+	}
+	return errors.Join(refused...)
 }
 
 // Close destroys window's Win32 window at once, and drops what the next Pump

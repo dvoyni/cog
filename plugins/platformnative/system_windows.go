@@ -46,10 +46,12 @@ func (state *nativeState) findHandle(handle win32.Window) int {
 	return -1
 }
 
-// win32Window is one window open: platform's name for it, and its handle.
+// win32Window is one window open: platform's name for it, its handle, and
+// where it was as it last went fullscreen.
 type win32Window struct {
-	window platform.Window
-	handle win32.Window
+	window   platform.Window
+	handle   win32.Window
+	floating win32.FloatingRectangle
 }
 
 // receivedMessage is one message the window procedure received for a window
