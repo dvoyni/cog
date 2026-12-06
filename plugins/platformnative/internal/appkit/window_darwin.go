@@ -67,7 +67,7 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	send1(window, selSetDelegate, delegate)
 	layer := send(classCAMetalLayer, selNew)
 	invokeSetContentsScale.setFloat(layer, invokeBackingScaleFactor.floatOf(window))
-	view := send(window, selContentView)
+	view := newContentView(window)
 	send1(view, selSetLayer, layer)
 	send1(view, selSetWantsLayer, 1)
 	send(window, selCenter)

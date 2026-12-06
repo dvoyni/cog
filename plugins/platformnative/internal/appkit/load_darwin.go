@@ -179,7 +179,10 @@ func load() error {
 		}
 	}
 	setWindowArguments()
-	return registerWindowDelegate()
+	if err := registerWindowDelegate(); err != nil {
+		return err
+	}
+	return loadCursors()
 }
 
 // The runtime's functions Load alone calls.

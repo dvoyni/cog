@@ -16,9 +16,10 @@
 // package holds this comment. On Windows, windows open and close, with the
 // HINSTANCE and HWND as their native handle, and on macOS each hosting a
 // CAMetalLayer the plugin owns as its native handle; on both the user's close
-// is reported. The rest of their windows and their input, and the other
-// systems' windows and input, are not built yet: those window systems open no
-// window, and the input sources report nothing.
+// is reported. On macOS each window's cursor also takes every shape, hides,
+// and is Confined, Locked and moved as asked. The rest of their windows and
+// their input, and the other systems' windows and input, are not built yet:
+// those window systems open no window, and the input sources report nothing.
 //
 // See docs/design.md for the design.
 package platformnative

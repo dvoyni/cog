@@ -35,6 +35,7 @@ func StartApplication() {
 		send1(application, selSetMainMenu, newMainMenu())
 	}
 	send(application, selFinishLaunching)
+	makeCursors()
 	launched = true
 }
 
