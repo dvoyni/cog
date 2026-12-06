@@ -46,12 +46,17 @@ type nativeState struct {
 	// has run once, before which nothing is kept.
 	inputChanges   []input.Change
 	inputCollected bool
+	// labels are the labels of the current keyboard layout, by key, as the
+	// pump last read them.
+	labels [input.KeyMouseLeft]rune
 }
 
 // startSystem starts macOS for p, on the main thread, making the
-// application, which every kernel of the process shares.
-func startSystem(*Plugin) error {
+// application, which every kernel of the process shares, and reading the
+// keyboard layout's labels.
+func startSystem(p *Plugin) error {
 	appkit.StartApplication()
+	p.native.readLabels()
 	return nil
 }
 

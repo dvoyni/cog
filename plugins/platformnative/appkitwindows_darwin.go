@@ -122,9 +122,11 @@ func (w appKitWindows) Close(window platform.Window) error {
 }
 
 // Pump reports the windows opened since the last pump, then reads every
-// event pending, keeping the mouse's for the input source, and hands it to
-// the application, and reports what the windows' delegates told meanwhile,
-// in order, waiting for nothing.
+// event pending, keeping the mouse's and the keys' for the input source, and
+// hands it to the application, but a key readKey keeps from it, and reports
+// what the windows' delegates told meanwhile, in order, waiting for nothing.
+// A change of the keyboard layout, whose notification arrives as an event is
+// read, is followed in order with the keys.
 func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	state.releaseLayers()
@@ -132,10 +134,17 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 	state.opened = state.opened[:0]
 	pool := appkit.PushPool()
 	changes = state.takeNotices(changes)
-	for event := appkit.NextEvent(); event != 0; event = appkit.NextEvent() {
+	for {
+		event := appkit.NextEvent()
+		state.followLayout()
+		if event == 0 {
+			break
+		}
 		state.followPointer(event)
 		state.readMouse(event)
-		appkit.SendEvent(event)
+		if !state.readKey(event) {
+			appkit.SendEvent(event)
+		}
 		changes = state.takeNotices(changes)
 	}
 	state.holdCursors()
@@ -147,6 +156,12 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 // not open.
 func (state *nativeState) find(window platform.Window) int {
 	return slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.window == window })
+}
+
+// findNative answers the index of the window open whose NSWindow is window,
+// as an event names it, or -1 where none is.
+func (state *nativeState) findNative(window uintptr) int {
+	return slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.native.Is(window) })
 }
 
 // takeNotices takes what the windows' delegates told since the last call,

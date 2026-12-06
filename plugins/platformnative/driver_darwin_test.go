@@ -5,7 +5,6 @@ package platformnative_test
 import (
 	"errors"
 
-	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/platformnative"
@@ -29,9 +28,6 @@ var unbuiltTests = func() map[string]string {
 			"AWindowsMonitorIsKnownAsItOpens",
 			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
 			"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus",
-		},
-		"keys and labels (cog#1296)": {
-			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
 		},
 	} {
 		for _, test := range tests {
@@ -62,8 +58,6 @@ func (d *driver) RequestClose(window platform.Window) error {
 func (*driver) Focus(platform.Window, bool) error { return errUnbuilt }
 
 func (*driver) Minimize(platform.Window, bool) error { return errUnbuilt }
-
-func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errUnbuilt }
 
 // Cross posts the pointer entering the window, or leaving it, as the
 // window server tells it.
@@ -108,15 +102,13 @@ func (*driver) ShownCursor() (platform.CursorShape, bool, error) {
 
 func (*driver) Text(platform.Window, string) error { return errUnbuilt }
 
-func (*driver) SwitchLayout(platform.Window, bool) error { return errUnbuilt }
-
 func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
 	return false, platform.Rect{}, 0, errUnbuilt
 }
 
 // errBurstUnbuilt is what MeetsGate answers for the input burst, which
-// makes keys and text besides the mouse.
-var errBurstUnbuilt = platformtest.Unsupported("the burst makes keys and text, which platformnative has yet to build on macOS (cog#1296, cog#1298)")
+// makes text besides the keys and the mouse.
+var errBurstUnbuilt = platformtest.Unsupported("the burst makes text, which platformnative has yet to build on macOS (cog#1298)")
 
 // MeetsGate answers nil for the idle pump, and errBurstUnbuilt for the input
 // burst.

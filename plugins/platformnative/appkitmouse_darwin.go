@@ -4,7 +4,6 @@ package platformnative
 
 import (
 	"math"
-	"slices"
 
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -38,8 +37,7 @@ func (state *nativeState) readMouse(event uintptr) {
 	if !eventType.IsMouse() {
 		return
 	}
-	window := appkit.WindowOf(event)
-	index := slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.native.Is(window) })
+	index := state.findNative(appkit.WindowOf(event))
 	if index < 0 {
 		return
 	}
