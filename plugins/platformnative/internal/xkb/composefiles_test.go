@@ -17,7 +17,7 @@ const (
 
 // composeText feeds keysyms and answers the text they composed, or "" where
 // they composed none.
-func composeText(table *ComposeTable, keysyms ...uint32) string {
+func composeText(table *ComposeTable, keysyms ...Keysym) string {
 	state := NewComposeState(table)
 	for _, keysym := range keysyms {
 		state.Feed(keysym)
@@ -189,12 +189,12 @@ func TestIncludesExpandHomeLocaleAndSystemFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, check := range []struct {
-		keysyms []uint32
+		keysyms []Keysym
 		want    string
 	}{
-		{[]uint32{testKeysymDeadAcute, testKeysymE}, "locale"},
-		{[]uint32{testKeysymMultiKey, testKeysymA}, "home"},
-		{[]uint32{testKeysymMultiKey, testKeysymB}, "system"},
+		{[]Keysym{testKeysymDeadAcute, testKeysymE}, "locale"},
+		{[]Keysym{testKeysymMultiKey, testKeysymA}, "home"},
+		{[]Keysym{testKeysymMultiKey, testKeysymB}, "system"},
 	} {
 		if got := composeText(table, check.keysyms...); got != check.want {
 			t.Errorf("%#x: got %q, want %q", check.keysyms, got, check.want)

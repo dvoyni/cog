@@ -15,7 +15,7 @@ import (
 // 1.13.2.
 type composeAnswers struct {
 	tables []composeRecordedTable
-	names  []composeKeysymName
+	names  []keysymName
 }
 
 type composeRecordedTable struct {
@@ -29,13 +29,13 @@ type composeRecordedTable struct {
 // table iterator gives it.
 type composeEntry struct {
 	sequence string
-	keysym   uint32
+	keysym   Keysym
 	text     string
 }
 
 type composeRecordedFeed struct {
 	line    int
-	keysyms []uint32
+	keysyms []Keysym
 	steps   []string
 }
 
@@ -79,7 +79,7 @@ func readComposeAnswers(t *testing.T) composeAnswers {
 			if err != nil {
 				fail(err)
 			}
-			answers.names = append(answers.names, composeKeysymName{name, parseComposeKeysym(keysym, fail)})
+			answers.names = append(answers.names, keysymName{name, parseComposeKeysym(keysym, fail)})
 		default:
 			fail(fmt.Errorf("unknown line %q", kind))
 		}
@@ -90,12 +90,12 @@ func readComposeAnswers(t *testing.T) composeAnswers {
 	return answers
 }
 
-func parseComposeKeysym(text string, fail func(error)) uint32 {
+func parseComposeKeysym(text string, fail func(error)) Keysym {
 	keysym, err := strconv.ParseUint(text, 0, 32)
 	if err != nil {
 		fail(err)
 	}
-	return uint32(keysym)
+	return Keysym(keysym)
 }
 
 // composeEntries walks a table's tree in order, as libxkbcommon's table
@@ -111,7 +111,12 @@ func composeEntries(table *ComposeTable) []composeEntry {
 		walk(node.lokid, prefix)
 		sequence := fmt.Sprintf("%s%#x", prefix, node.keysym)
 		if node.leaf {
-			entries = append(entries, composeEntry{sequence, node.result, table.text[node.textStart:node.textEnd]})
+			// The iterator gives a line's string alone, "" for a line with none.
+			text := ""
+			if node.hasText {
+				text = table.text[node.textStart:node.textEnd]
+			}
+			entries = append(entries, composeEntry{sequence, node.result, text})
 		} else {
 			walk(node.eqkid, sequence+" ")
 		}
@@ -163,8 +168,7 @@ func TestComposeTablesMatchLibxkbcommonOnEveryRecordedFile(t *testing.T) {
 			for _, feed := range recorded.feeds {
 				state.Reset()
 				for i, keysym := range feed.keysyms {
-					got, keysymIsText := composeStep(&state, keysym)
-					if got != feed.steps[i] && !(keysymIsText && strings.HasPrefix(feed.steps[i], got)) {
+					if got := composeStep(&state, keysym); got != feed.steps[i] {
 						t.Fatalf("answers.txt:%d: keysym %d, %#x: got %s, libxkbcommon %s", feed.line, i, keysym, got, feed.steps[i])
 					}
 				}
@@ -174,25 +178,20 @@ func TestComposeTablesMatchLibxkbcommonOnEveryRecordedFile(t *testing.T) {
 }
 
 // composeStep feeds a keysym and answers as the recorder writes libxkbcommon's
-// answer. For a sequence whose line gave a keysym and no string,
-// libxkbcommon's text is the keysym's character, which the caller looks up:
-// the reader answers the step without its text then, and keysymIsText.
-func composeStep(state *ComposeState, keysym uint32) (step string, keysymIsText bool) {
+// answer.
+func composeStep(state *ComposeState, keysym Keysym) string {
 	if !state.Feed(keysym) {
-		return "I", false
+		return "I"
 	}
 	switch state.Status() {
 	case ComposeNothing:
-		return "N", false
+		return "N"
 	case ComposeComposing:
-		return "C", false
+		return "C"
 	case ComposeCancelled:
-		return "X", false
+		return "X"
 	}
-	if !state.HasText() && state.Keysym() != 0 {
-		return fmt.Sprintf("D:%#x:", state.Keysym()), true
-	}
-	return fmt.Sprintf("D:%#x:%s", state.Keysym(), strings.ReplaceAll(strconv.Quote(state.Text()), " ", `\x20`)), false
+	return fmt.Sprintf("D:%#x:%s", state.Keysym(), strings.ReplaceAll(strconv.Quote(state.Text()), " ", `\x20`))
 }
 
 func at[T any](values []T, i int) any {
@@ -206,7 +205,7 @@ func at[T any](values []T, i int) any {
 // names the keysym libxkbcommon named.
 func TestComposeKeysymNamesMatchLibxkbcommon(t *testing.T) {
 	for _, recorded := range readComposeAnswers(t).names {
-		if got := composeKeysymFromName(recorded.name); got != recorded.keysym {
+		if got := keysymFromName(recorded.name); got != recorded.keysym {
 			t.Errorf("%q: got %#x, libxkbcommon %#x", recorded.name, got, recorded.keysym)
 		}
 	}
