@@ -15,7 +15,7 @@ var (
 	selWindowDidBecomeKey, selWindowDidResignKey            uintptr
 	selWindowDidMiniaturize, selWindowDidDeminiaturize      uintptr
 	selWindowDidChangeScreen, selScreen                     uintptr
-	selMiniaturize, selDeminiaturize                        uintptr
+	selMiniaturize, selOrderFront                           uintptr
 	selDefaultCenter, selAddObserverSelectorNameObject      uintptr
 	selRemoveObserver, selPerformOnMainThread               uintptr
 )
@@ -30,7 +30,7 @@ var windowStateSelectors = []struct {
 	{&selWindowDidBecomeKey, "windowDidBecomeKey:"}, {&selWindowDidResignKey, "windowDidResignKey:"},
 	{&selWindowDidMiniaturize, "windowDidMiniaturize:"}, {&selWindowDidDeminiaturize, "windowDidDeminiaturize:"},
 	{&selWindowDidChangeScreen, "windowDidChangeScreen:"}, {&selScreen, "screen"},
-	{&selMiniaturize, "miniaturize:"}, {&selDeminiaturize, "deminiaturize:"},
+	{&selMiniaturize, "miniaturize:"}, {&selOrderFront, "orderFront:"},
 	{&selDefaultCenter, "defaultCenter"}, {&selAddObserverSelectorNameObject, "addObserver:selector:name:object:"},
 	{&selRemoveObserver, "removeObserver:"},
 	{&selPerformOnMainThread, "performSelectorOnMainThread:withObject:waitUntilDone:"},
@@ -139,10 +139,13 @@ func (w Window) Minimize() {
 	send1(w.window, selMiniaturize, 0)
 }
 
-// Restore restores w from the Dock, as a click on its tile does, which its
-// delegate tells once done.
+// Restore restores w from the Dock and shows it, with orderFront:, as
+// bringing it forward does, which its delegate tells before the call
+// returns. It does not use deminiaturize:, a click on w's Dock tile, whose
+// restore waits on the Dock's animation, which GitHub's macOS runner never
+// finished in 5s for a window minimized while hidden.
 func (w Window) Restore() {
-	send1(w.window, selDeminiaturize, 0)
+	send1(w.window, selOrderFront, 0)
 }
 
 // TellFocus has w's delegate sent windowDidBecomeKey:, or

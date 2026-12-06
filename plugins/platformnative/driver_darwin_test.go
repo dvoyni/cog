@@ -50,10 +50,12 @@ func (d *driver) Focus(window platform.Window, focused bool) error {
 	return nil
 }
 
-// Minimize minimizes the window into the Dock with miniaturize:, or restores
-// it with deminiaturize: when minimized is false, which shows it, as its
-// title bar's button and its Dock tile do. AppKit animates either, and tells
-// the window's delegate as the animation ends, at a later pump.
+// Minimize minimizes the window into the Dock with miniaturize:, as its
+// title bar's button does, which AppKit may animate, telling the window's
+// delegate as the animation ends, at a later pump. Where minimized is false
+// it restores the window with orderFront:, as bringing it forward does,
+// which shows it at once: a click on its Dock tile, deminiaturize:, waits on
+// the Dock, which GitHub's macOS runner never finished in 5s.
 func (d *driver) Minimize(window platform.Window, minimized bool) error {
 	native, open := platformnative.Native(d.plugin, window)
 	if !open {

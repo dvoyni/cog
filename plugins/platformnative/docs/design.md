@@ -500,7 +500,9 @@ gives how.
   the layer's `contentsScale`, `windowDidMiniaturize:` and
   `windowDidDeminiaturize:`, `windowDidBecomeKey:` and `windowDidResignKey:`.
   Hiding a minimized window closes it, which restores it telling nothing, so
-  the hide keeps the resize notice itself.
+  the hide keeps the resize notice itself. The pump also reads each window's
+  `isMiniaturized` once its notices are taken, and reports a minimize or a
+  restore that no notice told, or one told before the state it reads.
 - **The monitor** is the window's `screen`: its frame times its
   `backingScaleFactor`, the scale windows take there, with no Core Graphics.
   It is read as the window opens, and again at `windowDidChangeScreen:`, at
@@ -751,14 +753,17 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `deminiaturize:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
      focus is fed, performed on the main thread's run loop with
      `performSelectorOnMainThread:withObject:waitUntilDone:`, so it falls
-     after the keys posted before it. A window restored for real takes the
-     focus where the application is active.
+     after the keys posted before it. A restore is `orderFront:`, which
+     restores the window at once, not `deminiaturize:`, whose restore waits on
+     the Dock's animation, which GitHub's macOS runner never finished for a
+     window minimized while hidden. A window restored for real takes the focus
+     where the application is active.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump

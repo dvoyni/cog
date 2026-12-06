@@ -146,9 +146,9 @@ func (w appKitWindows) MonitorMetrics(window platform.Window) (platform.MonitorM
 // what the windows' delegates and the application's told meanwhile, in
 // order, waiting for nothing. What the delegates tell and the keyboard
 // layout's notification, which arrive as an event is read, the run loop run,
-// are taken after each read, in order with the keys. A session end held
-// proceeds at the pump that finds every window closed, or the timeout
-// passed.
+// are taken after each read, in order with the keys, then a minimize or a
+// restore they did not tell. A session end held proceeds at the pump that
+// finds every window closed, or the timeout passed.
 func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	state.releaseLayers()
@@ -169,6 +169,7 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 		}
 		changes = state.takeNotices(changes)
 	}
+	changes = state.followMinimizes(changes)
 	state.holdCursors()
 	appkit.PopPool(pool)
 	state.sessionEnd.endOnceClosed(len(state.windows))
