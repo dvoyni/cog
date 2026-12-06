@@ -2,14 +2,18 @@
 
 package platformnative
 
-import "github.com/dvoyni/cog/plugins/platform"
+import (
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
+)
 
-// PerformClose clicks the close button of window's NSWindow, as the user
-// does, and answers false where window is not open in p.
-func PerformClose(p *Plugin, window platform.Window) bool {
+// Native answers window's NSWindow, for the driver to act on as the user
+// does and to read what AppKit shows, and false where window is not open in
+// p.
+func Native(p *Plugin, window platform.Window) (appkit.Window, bool) {
 	index := p.native.find(window)
-	if index >= 0 {
-		p.native.windows[index].native.PerformClose()
+	if index < 0 {
+		return appkit.Window{}, false
 	}
-	return index >= 0
+	return p.native.windows[index].native, true
 }

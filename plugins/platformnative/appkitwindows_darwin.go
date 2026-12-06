@@ -10,27 +10,31 @@ import (
 	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
 )
 
-// appKitWindows is the plugin's platform.WindowsSocket on macOS. It opens and
-// closes windows, each hosting a CAMetalLayer it owns, and reports their
-// opening and the user's close; the methods of the socket it has yet to
-// implement are its unbuiltWindows'.
+// appKitWindows is the plugin's platform.WindowsSocket on macOS. It opens,
+// changes and closes windows, each hosting a CAMetalLayer it owns, and
+// reports their opening and the user's close; the methods of the socket it
+// has yet to implement are its unbuiltWindows'.
 type appKitWindows struct {
 	unbuiltWindows
 	// plugin holds what the window system shares with the input source.
 	plugin *Plugin
 }
 
-// appKitWindow is a window open: platform's, its tag, and AppKit's.
+// appKitWindow is a window open: platform's, its tag, AppKit's, and its
+// fullscreen as the plugin applies it.
 type appKitWindow struct {
-	window platform.Window
-	tag    uintptr
-	native appkit.Window
+	window     platform.Window
+	tag        uintptr
+	native     appkit.Window
+	fullscreen appKitFullscreen
 }
 
-// Open opens window's NSWindow at entry's size, titled as it asks, shown and
-// made key unless hidden, and reports it at the next pump, with the window's
-// content size, its backing scale and its CAMetalLayer as its native handle.
-// Fullscreen is not applied yet.
+// Open opens window's NSWindow at entry's size, titled as it asks, shown,
+// brought forward and made key unless hidden, and taken into fullscreen as
+// Change takes it if asked, and reports it at the next pump, with the
+// window's content size, its backing scale and its CAMetalLayer as its
+// native handle. It answers an error, the window open all the same, where
+// AppKit began no animation into fullscreen.
 func (w appKitWindows) Open(window platform.Window, entry platform.WindowEntry) error {
 	state := &w.plugin.native
 	state.lastTag++
@@ -38,9 +42,11 @@ func (w appKitWindows) Open(window platform.Window, entry platform.WindowEntry) 
 	if err != nil {
 		return fmt.Errorf("platformnative: opening a window: %w", err)
 	}
-	state.windows = append(state.windows, appKitWindow{window: window, tag: state.lastTag, native: native})
-	width, height := native.ContentSize()
-	size := platform.Size{Width: int(width + 0.5), Height: int(height + 0.5)}
+	state.windows = append(state.windows, appKitWindow{window: window, tag: state.lastTag, native: native, fullscreen: appKitFullscreen{asked: entry.Fullscreen}})
+	if entry.Fullscreen && !state.windows[len(state.windows)-1].applyFullscreen() {
+		err = fmt.Errorf("platformnative: AppKit took %v, opened, into no fullscreen", window)
+	}
+	size := contentSize(native)
 	scale := float32(native.BackingScaleFactor())
 	state.opened = append(state.opened, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
@@ -50,6 +56,47 @@ func (w appKitWindows) Open(window platform.Window, entry platform.WindowEntry) 
 		Scale:           scale,
 		Native:          platform.NativeHandle{System: platform.WindowSystemMacOS, Window: native.Layer()},
 	})
+	return err
+}
+
+// Change applies to window what differs between previous and next, in
+// sdl3's order: shown first, then titled, taken out of fullscreen before a
+// resize and into it after, and hidden last. Showing brings the application
+// forward. A change of fullscreen asked during AppKit's animation waits for
+// its end, and a size asked while the window is fullscreen waits for it to
+// leave, as appKitFullscreen keeps them. It answers an error for a window not
+// open, and where AppKit began no animation into fullscreen or out of it.
+func (w appKitWindows) Change(window platform.Window, previous, next platform.WindowEntry) error {
+	state := &w.plugin.native
+	index := state.find(window)
+	if index < 0 {
+		return fmt.Errorf("platformnative: changing %v, which is not open", window)
+	}
+	changed := &state.windows[index]
+	changed.fullscreen.asked = next.Fullscreen
+	shown := previous.Hidden && !next.Hidden
+	began := true
+	if shown {
+		changed.native.Show()
+	}
+	if previous.Title != next.Title {
+		changed.native.SetTitle(next.Title)
+	}
+	if previous.Fullscreen && !next.Fullscreen {
+		began = changed.applyFullscreen()
+	}
+	if !next.Fullscreen && (previous.Fullscreen || previous.Size != next.Size) && next.Size.Width > 0 && next.Size.Height > 0 {
+		changed.resize(next.Size)
+	}
+	if next.Fullscreen && (!previous.Fullscreen || shown) {
+		began = changed.applyFullscreen()
+	}
+	if !previous.Hidden && next.Hidden {
+		changed.native.Hide()
+	}
+	if !began {
+		return fmt.Errorf("platformnative: AppKit took %v neither into fullscreen nor out of it", window)
+	}
 	return nil
 }
 
@@ -93,25 +140,36 @@ func (state *nativeState) find(window platform.Window) int {
 	return slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.window == window })
 }
 
-// takeNotices appends to changes what the windows' delegates told since the
-// last call, but of windows closed meanwhile, clears it, and answers
-// changes.
+// takeNotices takes what the windows' delegates told since the last call,
+// but of windows closed meanwhile, and what they tell as it takes it, as a
+// toggle of fullscreen it makes at an animation's end tells: it appends
+// the changes they report to changes, clears them, and answers changes.
 func (state *nativeState) takeNotices(changes []platform.WindowChange) []platform.WindowChange {
-	if len(appkit.Notices()) == 0 {
-		return changes
-	}
-	for _, notice := range appkit.Notices() {
+	for next := 0; next < len(appkit.Notices()); next++ {
+		notice := appkit.Notices()[next]
 		index := slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.tag == notice.Tag })
 		if index < 0 {
 			continue
 		}
+		told := &state.windows[index]
 		switch notice.Kind {
 		case appkit.NoticeCloseRequested:
-			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: state.windows[index].window})
+			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: told.window})
+		case appkit.NoticeFullscreenBegan:
+			told.fullscreen.animating = true
+		case appkit.NoticeFullscreenEnded:
+			told.endFullscreenAnimation()
 		}
 	}
 	appkit.ClearNotices()
 	return changes
+}
+
+// contentSize answers the size of native's content in window space, its
+// points rounded.
+func contentSize(native appkit.Window) platform.Size {
+	width, height := native.ContentSize()
+	return platform.Size{Width: int(width + 0.5), Height: int(height + 0.5)}
 }
 
 // framebufferSize answers size in window space times scale, rounded, the

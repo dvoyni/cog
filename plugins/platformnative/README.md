@@ -11,25 +11,30 @@ no cgo, and ships nothing: every library it loads is the system's.
 Status: a skeleton, with the first windows of Windows and macOS. A kernel
 spawns with it on every system, its URL opener works, and on Linux it picks
 X11 or Wayland at start. On Windows windows open and close, with the HINSTANCE
-and HWND as their native handle, and take their title, size, borderless
-fullscreen and visibility, and on macOS each with its `CAMetalLayer`;
-on both the user's close is reported. The rest of their windows, their input
-and the other systems are not built yet. The design is in [`docs/design.md`](docs/design.md),
+and HWND as their native handle, and on macOS each with its `CAMetalLayer`;
+on both the user's close is reported, and windows take their title, size,
+fullscreen and visibility: borderless on Windows, and on macOS coming forward
+as they are shown. The rest of their windows, their input and the other
+systems are not built yet. The design is in [`docs/design.md`](docs/design.md),
 and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 
 ## Kernel surface
 
-- **Resources it installs:** none.
+- **Resources it installs:** `Handlers`, its subscription to
+  `platform.StopWindowSystemEvent`.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, in
   its `Init`, to open `Config.MainWindow`.
 - **Tasks it offers:** none, so it has no `Tasks` resource. It registers two
   of its own, pinned to the main thread: one starting the system, which its
-  `Start` schedules, and one stopping it, which its `Stop` schedules.
-- **Events it publishes:** none others see; its `Start` and `Stop` publish
-  events of its own, which schedule those two tasks.
-- **Events it subscribes to:** its own two alone, so it has no `Handlers`
-  resource.
+  `Start` schedules, and one stopping it, which `Handlers.StopSystem`
+  schedules.
+- **Events it publishes:** none others see; its `Start` publishes one of
+  its own, which schedules the first task.
+- **Events it subscribes to:** its own start event, and
+  `platform.StopWindowSystemEvent`, through `Handlers.StopSystem`, so the
+  system stops after gfx has released its surfaces on
+  `platform.ReleaseNativeHandlesEvent`.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.WindowsSocket` and
   `input.KeyboardMouseSocket`, each with a window system or an input source

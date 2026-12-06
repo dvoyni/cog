@@ -85,9 +85,9 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	p.flushTask = configurator.RegisterTask1(flushFrame)
 	p.releaseCaptureTask = configurator.RegisterTask1(releaseCapture)
 	configurator.Subscribe(p.publishCapture)
-	configurator.Subscribe(p.scheduleRelease)
 	configurator.InitResource(Handlers{
-		Draw: configurator.Subscribe(p.draw),
+		Draw:    configurator.Subscribe(p.draw),
+		Release: configurator.Subscribe(p.scheduleRelease),
 		CreateSurface: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent) (platform.WindowOpenedEvent, kernel.JobHandle) {
 			return event, ex.Schedule(p.tasks.CreateSurface, event.Window, in).Handle()
 		}),
@@ -138,15 +138,10 @@ func (p *Plugin) Start(k *kernel.Kernel) error {
 	return nil
 }
 
-// Stop schedules Tasks.ReleaseOpenSurfaces after the last present, then
-// Tasks.ReleaseDevice, each under the write lock, so the surfaces of the
-// windows still open and then the device are released on the thread a
-// backend pins them to, before any Destroy runs. Frames still in flight
-// finish first, and a beat after the release draws nothing.
-func (*Plugin) Stop(k *kernel.Kernel) error {
-	k.Publish(stopEvent{})
-	return nil
-}
+// Stop does nothing: Handlers.Release schedules the release of the surfaces
+// and the device on platform.ReleaseNativeHandlesEvent, which platform's Stop
+// publishes after it, so they are released before the window system stops.
+func (*Plugin) Stop(*kernel.Kernel) error { return nil }
 
 // Destroy, after the kernel's last job, releases what Tasks.ReleaseDevice
 // did not, as it does, answering the unmaps' errors: the adapter and the

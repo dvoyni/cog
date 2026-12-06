@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 )
 
@@ -40,9 +41,10 @@ func startVideo() error {
 	return nil
 }
 
-// quitSDLOnStop handles stopEvent: after in, it schedules quitTask, and
-// returns its job.
-func quitSDLOnStop(ex *kernel.Executor, in kernel.JobHandle, event stopEvent, quitTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (stopEvent, kernel.JobHandle) {
+// quitSDLOnStop handles platform.StopWindowSystemEvent: after in, which
+// follows the release of what other plugins made over the windows' native
+// handles, it schedules quitTask, and returns its job.
+func quitSDLOnStop(ex *kernel.Executor, in kernel.JobHandle, event platform.StopWindowSystemEvent, quitTask *kernel.Task[kernel.NoArg, kernel.NoResult]) (platform.StopWindowSystemEvent, kernel.JobHandle) {
 	return event, ex.Schedule(quitTask, kernel.NoArg{}, in).Handle()
 }
 

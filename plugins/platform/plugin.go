@@ -45,7 +45,8 @@ func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 // optional socket of the read mounts, installs the FS resource, *Values,
 // *WindowManager, the OnScreenKeyboard resource, URLOpener and Tasks, and
 // subscribes to WindowClosedEvent to flush the
-// values, its Sub kept in the Handlers resource. ProcessEvents is registered
+// values, its Sub kept in the Handlers resource, and to an event of its own
+// that Stop publishes. ProcessEvents is registered
 // pinned to the main thread and scheduled nowhere. A config of another type
 // than *Config is a composition error, and panics; the kernel reports a
 // socket bound wrongly.
@@ -65,6 +66,11 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 		FlushValues: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event WindowClosedEvent) (WindowClosedEvent, kernel.JobHandle) {
 			return event, ex.Schedule(flushOnClose, kernel.NoArg{}, in).Handle()
 		}),
+	})
+	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event stopEvent) (stopEvent, kernel.JobHandle) {
+		_, released := ex.Publish(in, ReleaseNativeHandlesEvent{})
+		_, stopped := ex.Publish(released, StopWindowSystemEvent{})
+		return event, stopped
 	})
 	configurator.InitResource(&WindowManager{})
 	configurator.InitResource(urlOpener{socket: configurator.DeclareExclusiveSocket[URLSocket](true)})
@@ -94,8 +100,15 @@ func (p *Plugin) Start(*kernel.Kernel) error {
 	return nil
 }
 
-// Stop does nothing.
-func (*Plugin) Stop(*kernel.Kernel) error { return nil }
+// Stop publishes ReleaseNativeHandlesEvent and then, after its handlers' jobs,
+// StopWindowSystemEvent, through an event of its own, so what plugins made
+// over windows' native handles is released before the window system's plugin
+// stops, closing the display they were made on, whichever of them is listed
+// first.
+func (*Plugin) Stop(k *kernel.Kernel) error {
+	k.Publish(stopEvent{})
+	return nil
+}
 
 // Destroy does nothing.
 func (*Plugin) Destroy() error { return nil }

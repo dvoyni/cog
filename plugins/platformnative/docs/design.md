@@ -15,8 +15,10 @@ class and the pump are built, and windows open and close with the HINSTANCE
 and HWND as their native handle, report the user's close, and take their
 title, size, borderless fullscreen and visibility. On macOS the
 AppKit binding, the application and its pump are built, and windows open and
-close with their `CAMetalLayer` and report the user's close. The rest of
-their windows, their input and the other systems are not built yet. The
+close with their `CAMetalLayer`, report the user's close, and take their
+title, size, fullscreen with its queue and visibility, coming forward as they
+are shown. The rest of their windows, their input and the other systems are
+not built yet. The
 design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
@@ -168,7 +170,11 @@ From the map's Notes, as the owner set them on 2026-12-06:
 
 - **What is pinned.** The plugin pins its own start and stop tasks, which make
   and close the window class on Windows, the application on macOS and the
-  connection on Linux. Every other call is in platform's `ProcessEvents` and
+  connection on Linux. The stop is scheduled on platform's
+  `StopWindowSystemEvent`, through `Handlers.StopSystem`, so it follows the
+  release of gfx's surfaces on `ReleaseNativeHandlesEvent`: a surface
+  released after the display closed writes to a freed connection. Every
+  other call is in platform's `ProcessEvents` and
   input's `ProcessInput`, which their plugins already pin.
 - **Callbacks only buffer.** What the system calls back with, the `WndProc`,
   AppKit's delegates and libwayland's dispatchers, writes into the plugin's

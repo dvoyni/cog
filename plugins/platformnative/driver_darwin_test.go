@@ -24,13 +24,11 @@ var errUnbuilt = platformtest.Unsupported("platformnative does not make or read 
 var unbuiltTests = func() map[string]string {
 	unbuilt := map[string]string{}
 	for ticket, tests := range map[string][]string{
-		"title, size, fullscreen and visibility (cog#1293)": {
-			"ATitleSetIsTheOneTheSystemShows",
-			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
-		},
 		"resizes, scale, minimize, focus and the monitor (cog#1294)": {
 			"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone",
 			"AWindowsMonitorIsKnownAsItOpens",
+			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
+			"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus",
 		},
 		"cursors, their modes and the warp (cog#1295)": {
 			"EachWindowsCursorIsShownAsThePointerEntersIt",
@@ -59,9 +57,11 @@ var errNotOpen = errors.New("the window is not open")
 // RequestClose clicks the window's close button through performClose:, as
 // the user does, which AppKit tells the window's delegate.
 func (d *driver) RequestClose(window platform.Window) error {
-	if !platformnative.PerformClose(d.plugin, window) {
+	native, open := platformnative.Native(d.plugin, window)
+	if !open {
 		return errNotOpen
 	}
+	native.PerformClose()
 	return nil
 }
 
@@ -73,9 +73,23 @@ func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) erro
 
 func (*driver) Cross(platform.Window, bool) error { return errUnbuilt }
 
-func (*driver) Title(platform.Window) (string, error) { return "", errUnbuilt }
+// Title reads the title of the window's NSWindow.
+func (d *driver) Title(window platform.Window) (string, error) {
+	native, open := platformnative.Native(d.plugin, window)
+	if !open {
+		return "", errNotOpen
+	}
+	return native.Title(), nil
+}
 
-func (*driver) Shown(platform.Window) (bool, error) { return false, errUnbuilt }
+// Shown reads whether the window's NSWindow is visible.
+func (d *driver) Shown(window platform.Window) (bool, error) {
+	native, open := platformnative.Native(d.plugin, window)
+	if !open {
+		return false, errNotOpen
+	}
+	return native.Visible(), nil
+}
 
 func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, false, errUnbuilt }
 

@@ -28,6 +28,13 @@ var (
 	selMakeKeyAndOrderFront, selClose, selPerformClose                            uintptr
 	selSetLayer, selSetWantsLayer, selFrame, selBackingScaleFactor                uintptr
 	selSetContentsScale, selWindowShouldClose                                     uintptr
+	selTitle, selLengthOfBytesUsingEncoding, selGetCStringMaxLengthEncoding       uintptr
+	selOrderOut, selIsVisible, selIsMiniaturized, selStyleMask                    uintptr
+	selActivateIgnoringOtherApps, selActivate, selInstancesRespondToSelector      uintptr
+	selToggleFullScreen, selSetFrameDisplay, selFrameRectForContentRect           uintptr
+	selWindowWillEnterFullScreen, selWindowDidEnterFullScreen                     uintptr
+	selWindowWillExitFullScreen, selWindowDidExitFullScreen                       uintptr
+	selWindowDidFailToEnterFullScreen, selWindowDidFailToExitFullScreen           uintptr
 )
 
 // selectors pairs each selector variable with its name.
@@ -59,6 +66,18 @@ var selectors = []struct {
 	{&selBackingScaleFactor, "backingScaleFactor"},
 	{&selSetContentsScale, "setContentsScale:"},
 	{&selWindowShouldClose, "windowShouldClose:"},
+	{&selTitle, "title"}, {&selLengthOfBytesUsingEncoding, "lengthOfBytesUsingEncoding:"},
+	{&selGetCStringMaxLengthEncoding, "getCString:maxLength:encoding:"},
+	{&selOrderOut, "orderOut:"}, {&selIsVisible, "isVisible"}, {&selIsMiniaturized, "isMiniaturized"},
+	{&selStyleMask, "styleMask"},
+	{&selActivateIgnoringOtherApps, "activateIgnoringOtherApps:"}, {&selActivate, "activate"},
+	{&selInstancesRespondToSelector, "instancesRespondToSelector:"},
+	{&selToggleFullScreen, "toggleFullScreen:"}, {&selSetFrameDisplay, "setFrame:display:"},
+	{&selFrameRectForContentRect, "frameRectForContentRect:"},
+	{&selWindowWillEnterFullScreen, "windowWillEnterFullScreen:"}, {&selWindowDidEnterFullScreen, "windowDidEnterFullScreen:"},
+	{&selWindowWillExitFullScreen, "windowWillExitFullScreen:"}, {&selWindowDidExitFullScreen, "windowDidExitFullScreen:"},
+	{&selWindowDidFailToEnterFullScreen, "windowDidFailToEnterFullScreen:"},
+	{&selWindowDidFailToExitFullScreen, "windowDidFailToExitFullScreen:"},
 }
 
 // The classes the binding uses, looked up by Load.
@@ -86,6 +105,8 @@ var (
 	invokeFrame               invocation
 	invokeBackingScaleFactor  invocation
 	invokeSetContentsScale    invocation
+	invokeSetFrameDisplay     invocation
+	invokeFrameRectForContent invocation
 )
 
 // defaultRunLoopMode is a retained NSString equal to Foundation's
@@ -173,12 +194,15 @@ func load() error {
 		{&invokeFrame, classNSView, selFrame},
 		{&invokeBackingScaleFactor, classNSWindow, selBackingScaleFactor},
 		{&invokeSetContentsScale, classCAMetalLayer, selSetContentsScale},
+		{&invokeSetFrameDisplay, classNSWindow, selSetFrameDisplay},
+		{&invokeFrameRectForContent, classNSWindow, selFrameRectForContentRect},
 	} {
 		if *made.invocation = newInvocation(made.class, made.selector); *made.invocation == 0 {
 			return errors.New("appkit: a method a window needs is missing")
 		}
 	}
 	setWindowArguments()
+	canActivate = boolResult(send1(classNSApplication, selInstancesRespondToSelector, selActivate))
 	return registerWindowDelegate()
 }
 
@@ -202,9 +226,23 @@ func registerWindowDelegate() error {
 	if !boolResult(call(addIvar, 5)) {
 		return fmt.Errorf("appkit: adding %s's tag", windowDelegateClassName)
 	}
-	words[0], words[1], words[2], words[3] = class, selWindowShouldClose, purego.NewCallback(windowShouldClose), cString("c@:@")
-	if !boolResult(call(addMethod, 4)) {
-		return fmt.Errorf("appkit: adding %s's windowShouldClose:", windowDelegateClassName)
+	began, ended := purego.NewCallback(windowFullscreenBegan), purego.NewCallback(windowFullscreenEnded)
+	for _, method := range []struct {
+		selector, implementation uintptr
+		types                    string
+	}{
+		{selWindowShouldClose, purego.NewCallback(windowShouldClose), "c@:@"},
+		{selWindowWillEnterFullScreen, began, "v@:@"},
+		{selWindowWillExitFullScreen, began, "v@:@"},
+		{selWindowDidEnterFullScreen, ended, "v@:@"},
+		{selWindowDidExitFullScreen, ended, "v@:@"},
+		{selWindowDidFailToEnterFullScreen, ended, "v@:@"},
+		{selWindowDidFailToExitFullScreen, ended, "v@:@"},
+	} {
+		words[0], words[1], words[2], words[3] = class, method.selector, method.implementation, cString(method.types)
+		if !boolResult(call(addMethod, 4)) {
+			return fmt.Errorf("appkit: adding %s's methods", windowDelegateClassName)
+		}
 	}
 	words[0] = class
 	call(registerClassPair, 1)
