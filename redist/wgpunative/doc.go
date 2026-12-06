@@ -1,18 +1,17 @@
 // Package wgpunative holds wgpu-native, the C API of Rust's wgpu, at
-// v29.0.1.1, gzipped: wgpu_native.dll for Windows, libwgpu_native.so for Linux
-// and libwgpu_native.dylib for macOS, each for amd64 and arm64. Their names
-// are alike on both architectures, so each system's file is in a folder named
-// for it, windows_amd64/wgpu_native.dll.gz. A build embeds its own system's
-// alone, and none when tagged nolibraries. Find answers where the library is,
-// for wgpunative to load; on any other system the package holds this comment
-// and nothing to call.
+// v29.0.1.1, gzipped: wgpu_native.dll for Windows and libwgpu_native.so for
+// Linux, each for amd64 and arm64, and libwgpu_native.dylib for macOS, one
+// universal file for both. Their names are alike on both architectures, so
+// each system's file is in a folder named for it, windows_amd64/wgpu_native.dll.gz
+// and darwin/libwgpu_native.dylib.gz. A build embeds its own system's alone,
+// and none when tagged nolibraries. Find answers where the library is, for
+// wgpunative to load; on any other system the package holds this comment and
+// nothing to call.
 //
-// The files are upstream's release files, from github.com/gfx-rs/wgpu-native's
-// release v29.0.1.1, until our fork's release of the same version replaces
-// them (cog#1236); the package's test names each asset and the SHA-256 of
-// each file. Until then, the Windows DLLs, upstream's MSVC builds, need the
-// Visual C++ runtime's VCRUNTIME140.dll, which a player who has no Visual C++
-// redistributable installed lacks. The fork's, linked with the static C
-// runtime, need none. The macOS files are one for each architecture, not a
-// universal one, until the fork's.
+// The files are our fork's release files, from github.com/dvoyni/wgpu-native's
+// release v29.0.1.1-cog.2: upstream's v29.0.1.1 with a lost device reported
+// instead of aborting the process and a command buffer never submitted freed.
+// The package's test names each asset and the SHA-256 of each file. The
+// Windows DLLs are linked with the static C runtime, so they need no Visual
+// C++ runtime installed.
 package wgpunative

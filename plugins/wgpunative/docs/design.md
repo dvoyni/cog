@@ -184,12 +184,12 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **`wgpuGetVersion()`** is checked for an exact match. It packs the release
   tag's first four numbers into a `uint32` (v29.0.1.1 is `0x1D000101`), so the
   fork's tags keep upstream's four numbers.
-- **Until the fork's release replaces them**
-  ([#1236](https://github.com/dvoyni/cog/issues/1236)), the `redist` module
-  holds upstream's v29.0.1.1 release files
-  ([#1232](https://github.com/dvoyni/cog/issues/1232)): the Windows DLLs,
-  upstream's MSVC builds, need the Visual C++ runtime's `VCRUNTIME140.dll`,
-  and macOS has a file for each architecture, not a universal one.
+- **The `redist` module holds the fork's release files**
+  ([#1236](https://github.com/dvoyni/cog/issues/1236)), from
+  `v29.0.1.1-cog.2`: the Windows DLLs, linked with the static C runtime, need
+  no Visual C++ runtime, and macOS has one universal file. The embedded
+  copy's `Version` names that release, so its cache folder says which build
+  it holds.
 
 ## The adapter and the device
 
@@ -267,13 +267,14 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   Go pointer.
 - Sizes are always passed explicitly, since `WGPU_WHOLE_MAP_SIZE` is broken in
   v29.0.1.1.
-- **`MappedRange` is checked in Go,** since `wgpuBufferGetMappedRange` aborts
-  on a range it refuses: the buffer is mapped, the range inside its map, its
-  offset a multiple of 8 and its size of 4. A buffer mapped at its creation
-  is mapped whole unless its creation reported an error, which the device
-  learns by counting its uncaptured errors. These checks go once the fork's
-  release ([#1236](https://github.com/dvoyni/cog/issues/1236)), which reports
-  the refusal instead, replaces upstream's.
+- **`MappedRange` answers an error where `wgpuBufferGetMappedRange` answers
+  NULL:** the fork's release answers NULL for every range it refuses, a
+  buffer not mapped, a range outside its map, an offset not a multiple of 8
+  or a size not a multiple of 4, where upstream's aborted
+  ([#1236](https://github.com/dvoyni/cog/issues/1236)). wgpu-native only logs
+  why, so the error names the refusals it may be. A size of
+  `WGPU_WHOLE_MAP_SIZE` is answered in Go, since wgpu-native would take it
+  for the rest of the map, longer than the bytes the plugin answers.
 - **A buffer mapped at its creation without `MapWrite`** is mapped through
   wgpu-core's staging copy, so what is written into it lands at the submit
   after its unmap, as a write does.
@@ -338,7 +339,10 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   fork's error sink, is latched. Every later call answers `ErrDeviceLost`, and
   gfx's recovery runs as it does today: handles survive, and contents are their
   owners'.
-- **The callback's reason is ignored.** It is always Destroyed.
+- **The callback's reason is ignored.** The fork answers Unknown for a loss,
+  and Destroyed after `wgpuDeviceDestroy`, which the plugin never calls: its
+  `Release` releases the device, which runs no callback, and a callback after
+  it finds the device's key gone.
 - **On Metal no loss is reported:** wgpu-hal maps neither a removed device nor
   a GPU timeout to one. That is a documented limit.
 
@@ -413,7 +417,7 @@ after a run on each system shows it is safe.
   plugin and render's tests import them from there. gfx's recording adapter
   imports neither: it answers a file's text unprocessed and only the
   reflections a test queued.
-- **The redist module** carries wgpu-native's release files, as in
+- **The redist module** carries the fork's release files, as in
   [sdl3's redist module](../../sdl3/docs/design.md#the-redist-module).
 
 ## The fork
@@ -430,7 +434,8 @@ after a run on each system shows it is safe.
   - `wgpuSurfaceGetCurrentTexture`, which then answers Error with a null
     texture;
   - `wgpuSurfaceConfigure`;
-  - `wgpuBufferGetMappedRange` and `…GetConstMappedRange`;
+  - `wgpuBufferGetMappedRange` and `…GetConstMappedRange`, which answer NULL
+    for every range they refuse, logging why, as `webgpu.h` says;
   - **`wgpuTextureRelease` of a surface texture never presented,** which gfx
     now does for a closed window;
   - the release paths that wait on a lost device, the last `wgpuDeviceRelease`
@@ -447,7 +452,8 @@ after a run on each system shows it is safe.
     arm64), so no `VCRUNTIME140.dll` ships;
   - publishes a universal macOS `libwgpu_native.dylib`, joined with `lipo`.
 
-  Its release tags keep upstream's four numbers.
+  Its release tags keep upstream's four numbers: the `redist` module holds
+  `v29.0.1.1-cog.2`'s files.
 - **Each fix is offered upstream** as a PR following wgpu-native's
   `CONTRIBUTING.md`, after or beside
   [#641](https://github.com/gfx-rs/wgpu-native/pull/641). If upstream takes them

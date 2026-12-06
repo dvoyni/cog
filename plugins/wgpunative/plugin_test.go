@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -875,6 +876,28 @@ func TestBytesWrittenIntoABufferMappedAtCreationAreReadBackThroughAMap(t *testin
 	}
 }
 
+// TestABufferMappedAtItsFailedCreationAnswersNoRange creates a buffer for
+// both mapped reads and storage, which wgpu-native refuses, leaving it
+// invalid and unmapped: its range answers an error, as wgpu-native answers
+// no bytes for it.
+func TestABufferMappedAtItsFailedCreationAnswersNoRange(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil, nil)
+
+	h.readDevice(func(device gfx.Device) {
+		buffer, err := device.CreateBuffer(gfx.BufferDescriptor{Size: 16, Usage: gfx.BufferUsageFlagMapRead | gfx.BufferUsageFlagStorage, MappedAtCreation: true})
+		if err != nil {
+			t.Fatalf("CreateBuffer answered %v, want its error logged", err)
+		}
+		if _, err := device.MappedRange(buffer, 0, 16); err == nil {
+			t.Error("MappedRange answered no error for a buffer whose creation failed")
+		}
+	})
+	if logged := h.takeLogged(); len(logged) == 0 {
+		t.Error("nothing was logged for the failed creation")
+	}
+}
+
 func TestAMapOfABufferWithoutMapReadIsPublishedFailedWithItsErrorLogged(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
@@ -915,7 +938,8 @@ func TestAMapForNeitherReadingNorWritingAnswersAnError(t *testing.T) {
 }
 
 // TestARangeOutsideTheMapOrUnalignedAnswersAnError asks for ranges
-// wgpu-native would abort the process on.
+// wgpu-native refuses, which the fork's release answers no bytes for where
+// upstream's aborted the process, and for one of its whole-map size.
 func TestARangeOutsideTheMapOrUnalignedAnswersAnError(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
@@ -937,7 +961,7 @@ func TestARangeOutsideTheMapOrUnalignedAnswersAnError(t *testing.T) {
 		t.Fatalf("the map was published %v, want mapped", status)
 	}
 	h.readDevice(func(device gfx.Device) {
-		for _, outside := range []struct{ offset, size uint64 }{{0, 8}, {8, 24}, {16, 16}, {12, 4}, {8, 6}} {
+		for _, outside := range []struct{ offset, size uint64 }{{0, 8}, {8, 24}, {16, 16}, {12, 4}, {8, 6}, {8, math.MaxUint64}} {
 			if _, err := device.MappedRange(buffer, outside.offset, outside.size); err == nil {
 				t.Errorf("MappedRange answered no error for %d bytes at %d, of a map of 16 bytes at 8", outside.size, outside.offset)
 			}

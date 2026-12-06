@@ -43,10 +43,6 @@ type device struct {
 	// lost is latched by the device-lost callback: every later call answering
 	// an error answers gfx.ErrDeviceLost.
 	lost atomic.Bool
-	// errors counts the uncaptured errors wgpu-native has reported, each
-	// inside the call that caused it: a create that counts one made an
-	// invalid object.
-	errors atomic.Uint64
 	// buffers, textures, textureViews, samplers, querySets, shaderModules,
 	// bindGroupLayouts, bindGroups, pipelineLayouts, renderPipelines and
 	// computePipelines hold wgpu-native's objects at their gfx handles'

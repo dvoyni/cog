@@ -92,7 +92,6 @@ var callbacks = sync.OnceValue(func() callbackFunctions {
 		}),
 		uncapturedError: wgpu.NewUncapturedErrorCallback(func(_ *wgpu.Device, errorType wgpu.ErrorType, message wgpu.StringView, key, _ uintptr) {
 			if failed, found := devices.get(key); found {
-				failed.errors.Add(1)
 				failed.logger.LogErr(fmt.Errorf("wgpunative: %s error: %s", errorTypeName(errorType), message.String()))
 			}
 		}),
