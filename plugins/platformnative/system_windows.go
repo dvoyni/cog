@@ -14,17 +14,21 @@ import (
 
 // nativeState is what Windows's window system shares with its input source:
 // whether the system is started for the plugin, its windows open, in the
-// order they opened, what Open reported for the next Pump, the messages the
-// window procedure received for those windows since the last Pump, in the
-// order Windows sent them, for Pump to decode, what Pump decoded of them for
-// the input source's next AppendChanges, and the cursor.
+// order they opened, what Open reported for the next Pump, and the messages
+// the window procedure received for those windows since the last Pump, in
+// the order Windows sent them, for Pump to decode; what Pump decoded for the
+// input source's next AppendChanges, in order, and whether AppendChanges was
+// ever called, and what the input source keeps of the keyboard, and the
+// cursor.
 type nativeState struct {
-	started      bool
-	windows      []win32Window
-	changes      []platform.WindowChange
-	received     []receivedMessage
-	inputChanges []input.Change
-	cursor       cursorState
+	started        bool
+	windows        []win32Window
+	changes        []platform.WindowChange
+	received       []receivedMessage
+	inputChanges   []input.Change
+	inputCollected bool
+	keyboard       win32Keyboard
+	cursor         cursorState
 }
 
 // find answers the index of window in state's windows, or -1 if it is not
@@ -63,12 +67,17 @@ type win32Window struct {
 // receivedMessage is one message the window procedure received for a window
 // open: platform's name for the window, and the message as Windows sent it,
 // but for WM_INPUT, whose wParam and lParam are the mouse's raw motion, X and
-// Y, as int32s, read as it arrived, since its handle lasts no longer.
+// Y, as int32s, read as it arrived, since its handle lasts no longer; a key's
+// also the modifiers in force but the left Control, whether the left Control
+// was down, and the message's time, as bufferKey read them.
 type receivedMessage struct {
-	window  platform.Window
-	message uint32
-	wParam  uintptr
-	lParam  uintptr
+	window      platform.Window
+	message     uint32
+	wParam      uintptr
+	lParam      uintptr
+	modifiers   input.Modifiers
+	leftControl bool
+	time        uint32
 }
 
 // startedPlugins is every plugin Windows is started for, whose windows the
@@ -132,21 +141,29 @@ func stopSystem(p *Plugin) {
 
 // receiveMessage is the procedure of every window of the class: for a window
 // a started plugin has open, it writes what Pump decodes into that plugin's
-// received messages, the user's close, the focus, and what moves, resizes
-// and rescales the window, and answers the user's close with 0, which keeps
-// the window. It answers the cursor's messages as receiveCursor does. As a
-// window's DPI changes it scales the window's client area
-// with the DPI and takes the rect Windows suggests, as Windows asks a window
-// aware of each monitor's DPI to. Every other message, and every message of
-// a window none has open, as during CreateWindow, Windows answers by
-// default.
+// received messages, the user's close, the focus, what moves, resizes and
+// rescales the window, the keys and the layout's change, and answers the
+// user's close with 0, which keeps the window. It answers the cursor's messages as
+// receiveCursor does. As a window's DPI changes it scales the window's
+// client area with the DPI and takes the rect Windows suggests, as Windows
+// asks a window aware of each monitor's DPI to. It answers the window menu's
+// command from the keyboard, as Alt released alone makes, with 0, so that no
+// key waits in the menu's modal loop, as SDL does. Every other message, and
+// every message of a window none has open, as during CreateWindow, Windows
+// answers by default, Alt+F4 a close among them.
 func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
 	case win32.MessageClose:
-		if bufferMessage(handle, message, wParam, lParam) {
+		if bufferMessage(handle, message, wParam, lParam) != nil {
 			return 0
 		}
-	case win32.MessageSetFocus, win32.MessageKillFocus, win32.MessageWindowPositionChanged, win32.MessageDisplayChange:
+	case win32.MessageKeyDown, win32.MessageKeyUp, win32.MessageSystemKeyDown, win32.MessageSystemKeyUp:
+		bufferKey(handle, message, wParam, lParam)
+	case win32.MessageSystemCommand:
+		if wParam&0xFFF0 == win32.SystemCommandKeyMenu {
+			return 0
+		}
+	case win32.MessageSetFocus, win32.MessageKillFocus, win32.MessageWindowPositionChanged, win32.MessageDisplayChange, win32.MessageInputLanguageChange:
 		bufferMessage(handle, message, wParam, lParam)
 	case win32.MessageGetDPIScaledSize:
 		return win32.AnswerDPIScaledSize(handle, wParam, lParam)
@@ -168,13 +185,14 @@ func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr)
 
 // bufferMessage writes message to handle, with wParam and lParam, into the
 // received messages of the started plugin that has handle's window open, and
-// answers whether one has.
-func bufferMessage(handle win32.Window, message uint32, wParam, lParam uintptr) bool {
+// answers where, until the next is written, or nil where none has.
+func bufferMessage(handle win32.Window, message uint32, wParam, lParam uintptr) *receivedMessage {
 	for _, started := range startedPlugins {
 		if index := started.native.findHandle(handle); index >= 0 {
-			started.native.received = append(started.native.received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
-			return true
+			received := &started.native.received
+			*received = append(*received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
+			return &(*received)[len(*received)-1]
 		}
 	}
-	return false
+	return nil
 }

@@ -3,6 +3,7 @@
 package platformnative
 
 import (
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/win32"
 )
@@ -30,4 +31,17 @@ func PointerCursorShape(p *Plugin) platform.CursorShape {
 // handle in WM_INPUT, where its window procedure hands what it reads of one.
 func ReceiveRawMouse(p *Plugin, handle win32.Window, raw *win32.RawMouse) {
 	p.native.receiveRawMouse(handle, raw)
+}
+
+// KeyScancode answers the scancode Windows sends for key, an extended key's
+// prefixed 0xE0, Pause's as Windows sends it, 0x45 unextended, and false for
+// a key Windows has no scancode for.
+func KeyScancode(key input.Key) (uint32, bool) {
+	if key == input.KeyPause {
+		return 0x45, true
+	}
+	if key >= input.KeyMouseLeft || keyScancodes[key] == 0 {
+		return 0, false
+	}
+	return keyScancodes[key], true
 }
