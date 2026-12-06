@@ -7,8 +7,6 @@
 //
 //	go build -o DIRECTORY github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck
 //
-// Linux and macOS build it with CGO_ENABLED=0 and -tags nofakecgo.
-//
 // Usage:
 //
 //	steamcheck [-resetstats]

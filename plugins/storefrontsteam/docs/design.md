@@ -172,7 +172,7 @@ In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchiev
 
 ### Building with gogpu
 
-A build without cgo that links both gogpu and storefrontsteam needs `-tags nofakecgo` on Linux and macOS. goffi, under gogpu, and purego each carry a cgo shim, and the link fails with a duplicate `_cgo_init`; the tag drops goffi's. Cross-building a program that imports both showed the failure on `linux/amd64` and `darwin/arm64`, and that the tag fixes each. purego carries no such shim on Windows. The README says so.
+A build without cgo that links both gogpu and storefrontsteam needs no tag. goffi, under gogpu, and purego each carried a cgo shim on Linux and macOS, and the link failed with a duplicate `_cgo_init` unless `-tags nofakecgo` dropped goffi's; since our goffi fork's change for cog#1254 goffi runs on purego's shim there, so one is linked. purego carries no such shim on Windows.
 
 ## Testing Decisions
 

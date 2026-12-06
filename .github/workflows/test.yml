@@ -122,6 +122,13 @@ jobs:
       - run: go build ./...
         env:
           CGO_ENABLED: 0
+      # The test binaries link without cgo too, where the plugins' goffi and
+      # purego must share one fake cgo runtime: -exec true links each and runs
+      # none. Windows has no fake cgo runtime.
+      - if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: go test -exec true ./...
+        env:
+          CGO_ENABLED: 0
       - if: ${{ !cancelled() }}
         run: go build ./...
         env:

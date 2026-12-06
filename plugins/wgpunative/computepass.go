@@ -40,7 +40,7 @@ func (p computePass) SetPipeline(pipeline gfx.ComputePipeline) {
 func (p computePass) SetBindGroup(index uint32, group gfx.BindGroup, dynamicOffsets []uint32) {
 	if c := p.encoder.lockPass(uintptr(p.handle)); c != nil {
 		defer p.encoder.device.mutex.Unlock()
-		if stored := p.encoder.bindGroup(group); stored != 0 {
+		if stored := recorded(p.encoder, &p.encoder.device.bindGroups, group, "bind group"); stored != 0 {
 			c.ComputePassEncoderSetBindGroup(p.handle, index, stored, offsets(c, dynamicOffsets))
 		}
 	}

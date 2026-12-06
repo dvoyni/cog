@@ -1,4 +1,4 @@
-//go:build nolibraries || !((windows || linux || darwin) && (amd64 || arm64))
+//go:build nolibraries || !(darwin || ((windows || linux) && (amd64 || arm64)))
 
 package wgpunative
 

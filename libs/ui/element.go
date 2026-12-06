@@ -1227,8 +1227,9 @@ func requireStripCount(call string, count int) int32 {
 // requireFinite answers value, which call was given, panicking where it is
 // infinite or NaN. It calls nothing, so that the setters are inlined.
 func requireFinite(call string, value float32) float32 {
-	// Any other number less itself is zero.
-	if value-value != 0 {
+	// Any other number times zero is zero. Not value-value: arm64 fuses an
+	// inlined product into that subtraction, leaving its rounding error.
+	if value*0 != 0 {
 		panic("ui: " + call + " was given a number that is infinite or NaN")
 	}
 	return value

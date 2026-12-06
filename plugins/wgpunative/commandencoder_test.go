@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"runtime"
@@ -444,10 +443,10 @@ func TestWhatWgpuNativeAbortsOnFailsFinishInstead(t *testing.T) {
 	}
 }
 
-// TestACommandBufferWgpuNativeRefusesIsLoggedAndLeftOutOfTheSubmit copies
-// past a buffer's end, which wgpu-native logs at the finish and would abort
-// on at the submit: the submit leaves it out, and the device draws on.
-func TestACommandBufferWgpuNativeRefusesIsLoggedAndLeftOutOfTheSubmit(t *testing.T) {
+// TestACommandBufferWgpuNativeRefusesIsLoggedAndTheDeviceDrawsOn copies past
+// a buffer's end, which wgpu-native logs at the finish and at the submit,
+// where upstream's release aborts and our fork's reports it.
+func TestACommandBufferWgpuNativeRefusesIsLoggedAndTheDeviceDrawsOn(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(pixelConfig(), nil)
 
@@ -470,49 +469,46 @@ func TestACommandBufferWgpuNativeRefusesIsLoggedAndLeftOutOfTheSubmit(t *testing
 	if logged := h.takeLogged(); len(logged) == 0 {
 		t.Error("nothing was logged of a copy past a buffer's end")
 	}
-	var readback gfx.Buffer
-	h.readDevice(func(device gfx.Device) {
-		readback = dispatchSquares(t, device, false, func(pass gfx.ComputePassEncoder, _ gfx.Buffer) { pass.Dispatch(2, 1, 1) })
-	})
-	checkSquares(h, readback)
+	checkDispatchDrawsOn(h)
 }
 
-// TestACommandBufferUsingAMappedBufferIsLoggedAndLeftOutOfTheSubmit uses a
-// buffer mapped at its creation, named by a copy and bound by a bind group,
-// on which wgpu-native aborts at the submit: the submit leaves the command
-// buffer out and logs it, naming the buffer.
-func TestACommandBufferUsingAMappedBufferIsLoggedAndLeftOutOfTheSubmit(t *testing.T) {
-	uses := map[string]func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder, mapped gfx.Buffer){
-		"named by a copy": func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder, mapped gfx.Buffer) {
-			encoder.CopyBufferToBuffer(mapped, 0, createBuffer(t, device, 32, gfx.BufferUsageFlagCopyDst), 0, 32)
+// TestACommandBufferUsingAMappedBufferIsLoggedAtTheSubmit uses a buffer
+// mapped at its creation, named by a copy or bound by a bind group, or one
+// whose map is pending, which wgpu-native logs at the submit, where
+// upstream's release aborts and our fork's reports it.
+func TestACommandBufferUsingAMappedBufferIsLoggedAtTheSubmit(t *testing.T) {
+	uses := map[string]func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder){
+		"mapped at its creation, named by a copy": func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder) {
+			encoder.CopyBufferToBuffer(createMappedBuffer(t, device), 0, createBuffer(t, device, 32, gfx.BufferUsageFlagCopyDst), 0, 32)
 		},
-		"bound by a bind group": func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder, mapped gfx.Buffer) {
-			pipeline, group := createSquaresPipeline(t, device, gfx.PipelineLayout{}, mapped)
+		"mapped at its creation, bound by a bind group": func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder) {
+			pipeline, group := createSquaresPipeline(t, device, gfx.PipelineLayout{}, createMappedBuffer(t, device))
 			pass := encoder.BeginComputePass(gfx.ComputePassDescriptor{})
 			pass.SetPipeline(pipeline)
 			pass.SetBindGroup(0, group, nil)
 			pass.Dispatch(2, 1, 1)
 			pass.End()
 		},
+		"whose map is pending": func(t *testing.T, device gfx.Device, encoder gfx.CommandEncoder) {
+			pending := createBuffer(t, device, 32, gfx.BufferUsageFlagMapRead|gfx.BufferUsageFlagCopyDst)
+			if err := device.MapBuffer(pending, gfx.MapModeRead, 0, 32); err != nil {
+				t.Errorf("MapBuffer answered %v", err)
+			}
+			encoder.CopyBufferToBuffer(createBuffer(t, device, 32, gfx.BufferUsageFlagCopySrc), 0, pending, 0, 32)
+		},
 	}
 	for name, use := range uses {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
-			h.mustSpawn(nil, nil)
+			h.mustSpawn(pixelConfig(), nil)
 
-			var mapped gfx.Buffer
 			h.readDevice(func(device gfx.Device) {
-				var err error
-				mapped, err = device.CreateBuffer(gfx.BufferDescriptor{Size: 32, Usage: gfx.BufferUsageFlagStorage | gfx.BufferUsageFlagCopySrc, MappedAtCreation: true})
-				if err != nil {
-					t.Errorf("CreateBuffer answered %v", err)
-				}
 				encoder, err := device.CreateCommandEncoder(gfx.CommandEncoderDescriptor{})
 				if err != nil {
 					t.Errorf("CreateCommandEncoder answered %v", err)
 					return
 				}
-				use(t, device, encoder, mapped)
+				use(t, device, encoder)
 				buffer, err := encoder.Finish()
 				if err != nil {
 					t.Errorf("Finish answered %v", err)
@@ -523,11 +519,33 @@ func TestACommandBufferUsingAMappedBufferIsLoggedAndLeftOutOfTheSubmit(t *testin
 				}
 			})
 			logged := h.takeLogged()
-			if len(logged) != 1 || !strings.Contains(logged[0].Error(), "mapped") || !strings.Contains(logged[0].Error(), fmt.Sprint(mapped)) {
-				t.Errorf("logged %v, want the command buffer left out, naming %v", logged, mapped)
+			if len(logged) != 1 || !strings.Contains(logged[0].Error(), "still mapped") {
+				t.Errorf("logged %v, want wgpu-native's error that the buffer is still mapped", logged)
 			}
+			checkDispatchDrawsOn(h)
 		})
 	}
+}
+
+// createMappedBuffer creates a 32-byte storage buffer mapped at its
+// creation.
+func createMappedBuffer(t *testing.T, device gfx.Device) gfx.Buffer {
+	buffer, err := device.CreateBuffer(gfx.BufferDescriptor{Size: 32, Usage: gfx.BufferUsageFlagStorage | gfx.BufferUsageFlagCopySrc, MappedAtCreation: true})
+	if err != nil {
+		t.Errorf("CreateBuffer answered %v", err)
+	}
+	return buffer
+}
+
+// checkDispatchDrawsOn checks that a dispatch still writes its squares, after
+// a submit wgpu-native refused.
+func checkDispatchDrawsOn(h *harness) {
+	h.t.Helper()
+	var readback gfx.Buffer
+	h.readDevice(func(device gfx.Device) {
+		readback = dispatchSquares(h.t, device, false, func(pass gfx.ComputePassEncoder, _ gfx.Buffer) { pass.Dispatch(2, 1, 1) })
+	})
+	checkSquares(h, readback)
 }
 
 // paintingWGSL paints white over every pixel of its target.

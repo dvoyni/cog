@@ -39,10 +39,6 @@ type device struct {
 	// lost is latched by the device-lost callback: every later call answering
 	// an error answers gfx.ErrDeviceLost.
 	lost atomic.Bool
-	// errors counts the uncaptured errors wgpu-native has reported, each
-	// inside the call that caused it: a create that counts one made an
-	// invalid object.
-	errors atomic.Uint64
 	// buffers, textures, textureViews, samplers, querySets, shaderModules,
 	// bindGroupLayouts, bindGroups, pipelineLayouts, renderPipelines and
 	// computePipelines hold wgpu-native's objects at their gfx handles'
@@ -59,9 +55,6 @@ type device struct {
 	pipelineLayouts  container.ObjectTable[wgpu.PipelineLayout]
 	renderPipelines  container.ObjectTable[wgpu.RenderPipeline]
 	computePipelines container.ObjectTable[wgpu.ComputePipeline]
-	// bindGroupBuffers holds the buffers each bind group of bindGroups binds,
-	// at its index, under mutex, for Submit to check that none is mapped.
-	bindGroupBuffers container.ObjectTable[[]usedBuffer]
 }
 
 // Submit submits buffers through wgpuQueueSubmit, and answers the submit's
@@ -69,29 +62,17 @@ type device struct {
 // callback has seen it finished. The buffers are the device's no more, and
 // are released, submitted or not. A device lost before or during the submit
 // answers gfx.ErrDeviceLost, and one lost before submits nothing.
-//
-// The submit is kept valid, since wgpu-native aborts on an invalid one: a
-// buffer whose finish wgpu-native reported an error for, its error logged
-// then, is left out, and so is one whose commands use a buffer mapped or
-// whose map is pending, logged naming it. The others are submitted.
 func (d *device) Submit(buffers ...gfx.CommandBuffer) (uint64, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	c := &d.caller
 	c.Reset()
 	handles := wgpu.Slice[wgpu.CommandBuffer](c, len(buffers))
-	submitted := wgpu.Slice[wgpu.CommandBuffer](c, len(buffers))[:0]
 	for index, buffer := range buffers {
-		buffer := buffer.(commandBuffer)
-		handles[index] = buffer.handle
-		if mapped, found := buffer.used.mapped(d); found {
-			d.logger.LogErr(fmt.Errorf("wgpunative: a command buffer using %v, which is mapped, is left out of the submit", mapped))
-		} else if !buffer.invalid {
-			submitted = append(submitted, buffer.handle)
-		}
+		handles[index] = buffer.(commandBuffer).handle
 	}
 	if !d.lost.Load() {
-		c.QueueSubmit(d.queue, submitted)
+		c.QueueSubmit(d.queue, handles)
 		d.submitted++
 		c.QueueOnSubmittedWorkDone(d.queue, wgpu.QueueWorkDoneCallbackInfo{Mode: wgpu.CallbackModeAllowSpontaneous, Callback: callbacks().workDone, Userdata1: d.key, Userdata2: uintptr(d.submitted)})
 	}
@@ -149,9 +130,6 @@ func (d *device) Release() {
 	releaseEvery(&d.renderPipelines, d.caller.RenderPipelineRelease)
 	releaseEvery(&d.computePipelines, d.caller.ComputePipelineRelease)
 	releaseEvery(&d.bindGroups, d.caller.BindGroupRelease)
-	for slot := range d.bindGroupBuffers.Slots() {
-		*slot = nil
-	}
 	releaseEvery(&d.pipelineLayouts, d.caller.PipelineLayoutRelease)
 	releaseEvery(&d.bindGroupLayouts, d.caller.BindGroupLayoutRelease)
 	for slot := range d.shaderModules.Slots() {

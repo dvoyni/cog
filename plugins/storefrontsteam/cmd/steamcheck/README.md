@@ -25,9 +25,7 @@ render. Its plugin is in [`plugin`](plugin).
 Steam's library is the copy the build embeds, written to the user's cache on
 the first run, and `steam_appid.txt` is looked for in the folder the command
 runs in, so the steps build it into a folder of its own with that file and run
-it from there. Building on Linux and macOS takes
-`CGO_ENABLED=0` and `-tags nofakecgo`: gogpu's goffi and purego each carry a
-cgo shim, and without the tag the link fails with a duplicate `_cgo_init`.
+it from there.
 
 ## Steps
 
@@ -55,7 +53,7 @@ names: that is the window's text input, not more than the step says.
 
    ```sh
    mkdir -p ~/steamcheck
-   CGO_ENABLED=0 go build -tags nofakecgo -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
+   CGO_ENABLED=0 go build -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
    echo 480 > ~/steamcheck/steam_appid.txt
    cd ~/steamcheck
    ```
@@ -64,7 +62,7 @@ names: that is the window's text input, not more than the step says.
 
    ```sh
    mkdir -p ~/steamcheck
-   CGO_ENABLED=0 go build -tags nofakecgo -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
+   CGO_ENABLED=0 go build -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
    echo 480 > ~/steamcheck/steam_appid.txt
    cd ~/steamcheck
    ```

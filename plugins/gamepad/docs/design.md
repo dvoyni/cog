@@ -71,9 +71,10 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
 
 ## Building
 
-- A macOS build without cgo that also links gogpu needs `-tags nofakecgo`: the
-  FFI under gogpu and the one under the device code each carry a fakecgo shim,
-  and two fail to link.
+- A macOS build without cgo links beside gogpu with no tag: goffi, the FFI
+  under gogpu, runs on the fakecgo shim of purego, the one under the device
+  code, since our fork's change for cog#1254, so one shim is linked where two
+  failed to.
 
 ## Testing
 

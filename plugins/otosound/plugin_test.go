@@ -97,7 +97,7 @@ func TestAKernelComposingSfxAndOtosoundOpensAPlayerAndReportsAReadyDevice(t *tes
 	h.Step()
 
 	got := waitForReady(t, plugin)
-	want := sfx.Device{Ready: true, Name: "otosound", SampleRate: 48000, Channels: 2, Latency: 10 * time.Millisecond}
+	want := sfx.Device{Ready: true, Name: "otosound", SampleRate: 48000, Channels: 2, Latency: wantDefaultBufferSize}
 	if got != want {
 		t.Errorf("the device is %+v, want %+v", got, want)
 	}

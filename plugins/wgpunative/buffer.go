@@ -16,15 +16,14 @@ import (
 // the map's state itself.
 type buffer struct {
 	handle wgpu.Buffer
-	// mapping is the map begun last, or the one the buffer was created
-	// with, until UnmapBuffer; nil when there is none.
+	// mapping is the map begun last, until UnmapBuffer; nil when there is
+	// none.
 	mapping *bufferMap
 }
 
-// bufferMap is a map of a buffer's range, and how it ended once its callback
+// bufferMap is a map begun on a buffer, and how it ended once its callback
 // ran.
 type bufferMap struct {
-	offset, size uint64
 	// key is the map's in maps while it is pending.
 	key uintptr
 	// status is zero while the map is pending, and then the status its
@@ -39,22 +38,10 @@ func (m *bufferMap) resolve(status wgpu.MapAsyncStatus, message string) {
 	m.status.Store(uint32(status))
 }
 
-// mapped answers whether the map has resolved mapped.
-func (m *bufferMap) mapped() bool {
-	return m.status.Load() == uint32(wgpu.MapAsyncStatusSuccess)
-}
-
-// held answers whether m is a map pending or resolved mapped, which holds
-// its buffer from any submit; false for no map, a nil m.
-func (m *bufferMap) held() bool {
-	return m != nil && (m.status.Load() == 0 || m.mapped())
-}
-
 // CreateBuffer creates wgpu-native's buffer and stores it at buffer's index.
-// A buffer mapped at its creation is mapped whole, unless its creation logged
-// an error, which leaves it invalid and unmapped. One without MapWrite is
-// mapped through a staging copy, so the bytes written into it land at the
-// submit after its unmap, as a write does.
+// A buffer mapped at its creation without MapWrite is mapped through a
+// staging copy, so the bytes written into it land at the submit after its
+// unmap, as a write does.
 func (d *device) CreateBuffer(created gfx.Buffer, descriptor gfx.BufferDescriptor) error {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -70,13 +57,7 @@ func (d *device) CreateBuffer(created gfx.Buffer, descriptor gfx.BufferDescripto
 	if descriptor.MappedAtCreation {
 		native.MappedAtCreation = 1
 	}
-	logged := d.errors.Load()
-	slot := d.buffers.Grow(created.Index())
-	*slot = buffer{handle: c.DeviceCreateBuffer(d.handle, native)}
-	if descriptor.MappedAtCreation && d.errors.Load() == logged {
-		slot.mapping = &bufferMap{size: descriptor.Size}
-		slot.mapping.resolve(wgpu.MapAsyncStatusSuccess, "")
-	}
+	*d.buffers.Grow(created.Index()) = buffer{handle: c.DeviceCreateBuffer(d.handle, native)}
 	return d.lossError()
 }
 
@@ -141,7 +122,7 @@ func (d *device) MapBuffer(mapped gfx.Buffer, mode gfx.MapMode, offset, size uin
 	if err != nil {
 		return err
 	}
-	slot.mapping = &bufferMap{offset: offset, size: size}
+	slot.mapping = &bufferMap{}
 	slot.mapping.key = maps.add(slot.mapping)
 	d.caller.Reset()
 	d.caller.BufferMapAsync(slot.handle, wgpu.MapMode(mode), uintptr(offset), uintptr(size), wgpu.BufferMapCallbackInfo{
@@ -168,18 +149,19 @@ func (d *device) MapStatus(mapped gfx.Buffer) (bool, error) {
 		return false, fmt.Errorf("wgpunative: %v has no map begun", mapped)
 	case m.status.Load() == 0:
 		return false, nil
-	case !m.mapped():
+	case m.status.Load() != uint32(wgpu.MapAsyncStatusSuccess):
 		return false, fmt.Errorf("wgpunative: mapping %v: %s", mapped, m.message)
 	}
 	return true, nil
 }
 
 // MappedRange answers wgpu-native's bytes of the range of the buffer stored
-// at mapped's index, valid until its unmap. wgpu-native aborts the process
-// on a range it refuses, so a buffer not mapped, a range outside its map, an
-// offset not a multiple of 8 or a size not a multiple of 4 answers an error
-// before the call, until the fork's release reports the refusal instead
-// (cog#1236).
+// at mapped's index, valid until its unmap. wgpu-native answers no bytes for
+// a range it refuses, which answers an error: a buffer not mapped, a range
+// outside its map, an offset not a multiple of 8 or a size not a multiple of
+// 4. A size of wgpu-native's whole-map size answers an error before the
+// call, since wgpu-native would take it for the rest of the map, longer than
+// the bytes answered.
 func (d *device) MappedRange(mapped gfx.Buffer, offset, size uint64) ([]byte, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -190,17 +172,12 @@ func (d *device) MappedRange(mapped gfx.Buffer, offset, size uint64) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	switch m := slot.mapping; {
-	case m == nil || !m.mapped():
-		return nil, fmt.Errorf("wgpunative: %v is not mapped", mapped)
-	case offset%8 != 0 || size%4 != 0:
-		return nil, fmt.Errorf("wgpunative: the range of %d bytes at %d of %v is unaligned: its offset is a multiple of 8, and its size of 4", size, offset, mapped)
-	case offset < m.offset || offset-m.offset > m.size || size > m.size-(offset-m.offset):
-		return nil, fmt.Errorf("wgpunative: the range of %d bytes at %d of %v is outside its map of %d bytes at %d", size, offset, mapped, m.size, m.offset)
+	if uintptr(size) == wgpu.WholeMapSize {
+		return nil, fmt.Errorf("wgpunative: the range of %d bytes at %d of %v is wgpu-native's whole-map size", size, offset, mapped)
 	}
 	data := d.caller.BufferGetMappedRange(slot.handle, uintptr(offset), uintptr(size))
 	if data == nil {
-		return nil, fmt.Errorf("wgpunative: wgpu-native answered no range of %d bytes at %d of %v", size, offset, mapped)
+		return nil, fmt.Errorf("wgpunative: wgpu-native refused the range of %d bytes at %d of %v: the buffer is not mapped, the range is outside its map, or its offset is no multiple of 8 or its size of 4", size, offset, mapped)
 	}
 	return unsafe.Slice((*byte)(data), size), nil
 }

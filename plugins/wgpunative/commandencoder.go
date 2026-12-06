@@ -34,9 +34,6 @@ type commandEncoder struct {
 	device *device
 	handle wgpu.CommandEncoder
 	err    error
-	// used is every buffer its commands use, for Submit to leave out the
-	// command buffer while one of them is mapped.
-	used usedBuffers
 }
 
 // fail keeps err, unless nil, as the encoder's error, unless it has one.
@@ -251,9 +248,9 @@ func (e *commandEncoder) ClearBuffer(buffer gfx.Buffer, offset, size uint64) {
 }
 
 // Finish answers the commands recorded as a command buffer, or the first
-// error recorded, releasing the encoder either way. A command buffer whose
-// finish wgpu-native reported an error for is invalid, its error logged:
-// Submit leaves it out, since a submit of it aborts.
+// error recorded, releasing the encoder either way. An error wgpu-native
+// meets in the commands is logged, at the finish or at the submit, which
+// leaves out the command buffer.
 func (e *commandEncoder) Finish() (gfx.CommandBuffer, error) {
 	d := e.device
 	d.mutex.Lock()
@@ -262,9 +259,7 @@ func (e *commandEncoder) Finish() (gfx.CommandBuffer, error) {
 	if e.err != nil {
 		return nil, e.err
 	}
-	logged := d.errors.Load()
-	handle := d.caller.CommandEncoderFinish(e.handle, nil)
-	return commandBuffer{device: d, handle: handle, used: e.used, invalid: d.errors.Load() != logged}, nil
+	return commandBuffer{device: d, handle: d.caller.CommandEncoderFinish(e.handle, nil)}, nil
 }
 
 // DiscardEncoding releases the encoder, its commands unfinished.
@@ -275,10 +270,9 @@ func (e *commandEncoder) DiscardEncoding() {
 	d.caller.CommandEncoderRelease(e.handle)
 }
 
-// buffer answers the buffer stored at handle's index for a command, and adds
-// it to those the encoder uses, or zero once the encoder has an error,
-// recording one when handle is zero or its slot holds none, under the
-// device's mutex.
+// buffer answers the buffer stored at handle's index for a command, or zero
+// once the encoder has an error, recording one when handle is zero or its
+// slot holds none, under the device's mutex.
 func (e *commandEncoder) buffer(handle gfx.Buffer) wgpu.Buffer {
 	if handle == (gfx.Buffer{}) {
 		e.fail(fmt.Errorf("wgpunative: %v holds no buffer", handle))
@@ -291,7 +285,6 @@ func (e *commandEncoder) buffer(handle gfx.Buffer) wgpu.Buffer {
 		e.fail(err)
 		return 0
 	}
-	e.used.add(usedBuffer{handle: handle, native: slot.handle})
 	return slot.handle
 }
 

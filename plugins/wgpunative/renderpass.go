@@ -42,7 +42,7 @@ func (p renderPass) SetPipeline(pipeline gfx.RenderPipeline) {
 func (p renderPass) SetBindGroup(index uint32, group gfx.BindGroup, dynamicOffsets []uint32) {
 	if c := p.encoder.lockPass(uintptr(p.handle)); c != nil {
 		defer p.encoder.device.mutex.Unlock()
-		if stored := p.encoder.bindGroup(group); stored != 0 {
+		if stored := recorded(p.encoder, &p.encoder.device.bindGroups, group, "bind group"); stored != 0 {
 			c.RenderPassEncoderSetBindGroup(p.handle, index, stored, offsets(c, dynamicOffsets))
 		}
 	}
@@ -170,17 +170,6 @@ func (p renderPass) MultiDrawIndexedIndirect(buffer gfx.Buffer, offset uint64, d
 			c.RenderPassEncoderMultiDrawIndexedIndirect(p.handle, stored, offset, drawCount)
 		}
 	}
-}
-
-// bindGroup answers the bind group stored at group's index for a command,
-// and adds its buffers to those the encoder uses, or zero once the encoder
-// has an error, recording one when it holds none, under the device's mutex.
-func (e *commandEncoder) bindGroup(group gfx.BindGroup) wgpu.BindGroup {
-	stored := recorded(e, &e.device.bindGroups, group, "bind group")
-	if stored != 0 {
-		e.used.addGroup(group, *e.device.bindGroupBuffers.At(group.Index()))
-	}
-	return stored
 }
 
 // offsets answers dynamicOffsets copied into c's block.
