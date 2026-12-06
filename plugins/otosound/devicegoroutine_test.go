@@ -175,7 +175,7 @@ func TestADeviceThatAppearsOnAMachineWithNoneIsPickedUpByTheRetry(t *testing.T) 
 	device.installDevice()
 	waitFor(t, "the Device turning ready", func() bool { return isReady(plugin) })
 
-	want := sfx.Device{Ready: true, Name: "otosound", SampleRate: 48000, Channels: 2, Latency: 10 * time.Millisecond}
+	want := sfx.Device{Ready: true, Name: "otosound", SampleRate: 48000, Channels: 2, Latency: wantDefaultBufferSize}
 	if got := (backend{plugin: plugin}).Device(); got != want {
 		t.Errorf("the device that turned up is %+v, want %+v, the one the Config asked for", got, want)
 	}
@@ -268,22 +268,23 @@ func TestAReleaseIsHeldAgainstTheCounterOnceADeviceComesBack(t *testing.T) {
 // The process's context is the first kernel's, so a later kernel asking for
 // another rate shares it on a player of its own: it is audible, at the rate
 // in force, and its ignored settings are logged once, as an error, however
-// often the device is taken again.
+// often the device is taken again. The context in force has the default
+// buffer, as this kernel's zero BufferSize asks, so the rate alone differs.
 func TestASecondKernelRecordsThatItsConfigWasIgnored(t *testing.T) {
-	inForce := deviceSettings{sampleRate: 48000, bufferSize: 10 * time.Millisecond}
+	inForce := deviceSettings{sampleRate: 48000, bufferSize: wantDefaultBufferSize}
 	device := &fakeDevice{settled: inForce}
 	h, plugin := spawnConfiguredOverFake(t, device, &Config{SampleRate: 44100, DeviceRetry: time.Millisecond})
 	h.ExpectError(isConfigIgnored)
 
-	if got := waitForReady(t, plugin); got.SampleRate != 48000 || got.Latency != 10*time.Millisecond {
-		t.Errorf("the device is %+v, want it at the 48000 Hz and 10ms in force", got)
+	if got := waitForReady(t, plugin); got.SampleRate != 48000 || got.Latency != wantDefaultBufferSize {
+		t.Errorf("the device is %+v, want it at the 48000 Hz and default buffer in force", got)
 	}
 	device.unplug(errors.New("the headphones came out"))
 	waitFor(t, "the Device going not ready", func() bool { return !isReady(plugin) })
 	device.plugBackIn()
 	waitForReady(t, plugin)
 
-	want := ErrDeviceConfigIgnored{AskedSampleRate: 44100, SampleRate: 48000, AskedBufferSize: 10 * time.Millisecond, BufferSize: 10 * time.Millisecond}
+	want := ErrDeviceConfigIgnored{AskedSampleRate: 44100, SampleRate: 48000, AskedBufferSize: wantDefaultBufferSize, BufferSize: wantDefaultBufferSize}
 	if reports := h.Reports(); len(reports) != 1 || reports[0] != error(want) {
 		t.Fatalf("the reports are %v, want %v once", reports, want)
 	}

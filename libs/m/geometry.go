@@ -102,10 +102,16 @@ func (sphere Sphere) Union(other Sphere) Sphere {
 	}
 	// Concentric spheres are already answered by the two containment tests -
 	// one radius is the larger - so the divide below always has a direction.
-	radius := (distance + sphere.Radius + other.Radius) / 2
+	//
+	// The centre is the midpoint of the two far sides, exact whenever the
+	// direction is: moving the first centre by (radius-r)/distance of the offset
+	// rounds that fraction, differently where the multiply is fused (arm64).
+	direction := offset.DivS(distance)
+	near := sphere.Center.Sub(direction.MulS(sphere.Radius))
+	far := other.Center.Add(direction.MulS(other.Radius))
 	return Sphere{
-		Center: sphere.Center.Add(offset.MulS((radius - sphere.Radius) / distance)),
-		Radius: radius,
+		Center: near.Add(far).MulS(0.5),
+		Radius: (distance + sphere.Radius + other.Radius) / 2,
 	}
 }
 
