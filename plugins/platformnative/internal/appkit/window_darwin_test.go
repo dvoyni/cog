@@ -5,6 +5,7 @@ package appkit
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 )
@@ -87,5 +88,53 @@ func TestTheUsersCloseIsANoticeOfTheWindowsTagAndKeepsItOpen(t *testing.T) {
 	}
 	if !visible {
 		t.Error("the window closed at the user's close")
+	}
+}
+
+// pumpUntil hands AppKit its events until done answers true, and answers
+// false when that takes over 5s.
+func pumpUntil(done func() bool) bool {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		pool := PushPool()
+		for event := NextEvent(); event != 0; event = NextEvent() {
+			SendEvent(event)
+		}
+		PopPool(pool)
+		if done() {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAMinimizedWindowHiddenIsRestoredWithANoticeOfItsResize(t *testing.T) {
+	var minimized, restored bool
+	var told []Notice
+	onMainThread(t, func() {
+		window, err := OpenWindow(3, "appkit test", 160, 120, false)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer Release(window.Layer())
+		defer window.Close()
+		window.Minimize()
+		if minimized = pumpUntil(window.Minimized); !minimized {
+			return
+		}
+		ClearNotices()
+
+		window.Hide()
+
+		told = slices.Clone(Notices())
+		ClearNotices()
+		restored = !window.Minimized()
+	})
+
+	if !minimized {
+		t.Fatal("the window was not minimized 5s after it was asked")
+	}
+	if want := []Notice{{Kind: NoticeResized, Tag: 3}}; !restored || !slices.Equal(told, want) {
+		t.Errorf("hiding the minimized window left it minimized %v and told %v, want it restored and %v", !restored, told, want)
 	}
 }

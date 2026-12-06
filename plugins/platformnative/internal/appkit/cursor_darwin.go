@@ -29,7 +29,7 @@ var (
 	selSize, selLockFocus, selUnlockFocus, selDrawInRect                              uintptr
 	selDictionaryWithContentsOfFile, selValueForKey, selIntegerValue, selDoubleValue  uintptr
 	selInvalidateCursorRectsForView, selAddCursorRect, selBounds, selResetCursorRects uintptr
-	selSetMouseConfinementRect, selIsKeyWindow, selConvertRectToScreen                uintptr
+	selSetMouseConfinementRect, selConvertRectToScreen                                uintptr
 	selScreens, selFirstObject                                                        uintptr
 )
 
@@ -53,7 +53,7 @@ var cursorSelectors = []struct {
 	{&selIntegerValue, "integerValue"}, {&selDoubleValue, "doubleValue"},
 	{&selInvalidateCursorRectsForView, "invalidateCursorRectsForView:"}, {&selAddCursorRect, "addCursorRect:cursor:"},
 	{&selBounds, "bounds"}, {&selResetCursorRects, "resetCursorRects"},
-	{&selSetMouseConfinementRect, "setMouseConfinementRect:"}, {&selIsKeyWindow, "isKeyWindow"},
+	{&selSetMouseConfinementRect, "setMouseConfinementRect:"},
 	{&selConvertRectToScreen, "convertRectToScreen:"}, {&selScreens, "screens"}, {&selFirstObject, "firstObject"},
 }
 
@@ -417,12 +417,6 @@ func (w Window) SetCursor(c Cursor) {
 	words[0], words[1], words[2] = view, contentViewCursor, uintptr(c)
 	call(objectSetIvar, 3)
 	send1(w.window, selInvalidateCursorRectsForView, view)
-}
-
-// IsKey answers whether w is the key window, the one with the keyboard's
-// focus, which none is while the application is inactive.
-func (w Window) IsKey() bool {
-	return boolResult(send(w.window, selIsKeyWindow))
 }
 
 // CanConfine answers whether NSWindow has the private mouseConfinementRect,

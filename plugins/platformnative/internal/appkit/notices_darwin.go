@@ -17,6 +17,18 @@ const (
 	// told ended, the window in fullscreen or out of it, or left as it was
 	// where AppKit failed.
 	NoticeFullscreenEnded
+	// NoticeResized tells that a window's frame changed size, or that it was
+	// minimized into the Dock or restored from it.
+	NoticeResized
+	// NoticeRescaled tells that a window's backing scale may have changed.
+	NoticeRescaled
+	// NoticeFocused tells that a window became the key window, the one with
+	// the keyboard's focus, and NoticeUnfocused that it stopped being it.
+	NoticeFocused
+	NoticeUnfocused
+	// NoticeScreenChanged tells that a window moved to another screen, or
+	// that the screens changed their modes or arrangement.
+	NoticeScreenChanged
 )
 
 // Notice is what a Go method AppKit called received, kept for the pump: its
