@@ -9,7 +9,9 @@ and ships nothing beside the game. Its partner on the GPU side is
 [sdl3](../../sdl3/docs/design.md), which is removed once this plugin passes
 the shared suite.
 
-Status: designed, not built. The design is the map
+Status: designed, with its skeleton built: the plugin, its `Config`, its
+sockets and the Linux start order, but no system's windows or input. The
+design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
 calls are in its research findings, listed under [Research](#research).

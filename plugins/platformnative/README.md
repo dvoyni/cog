@@ -8,6 +8,32 @@ against each system's own API, beside [wgpunative](../wgpunative), in place of
 its socket, and AppKit and libwayland-client through `ebitengine/purego`, with
 no cgo, and ships nothing: every library it loads is the system's.
 
-Status: designed, not built. The design is in [`docs/design.md`](docs/design.md),
+Status: a skeleton. A kernel spawns with it on every system, its URL opener
+works, and on Linux it picks X11 or Wayland at start, but no system's windows
+or input are built yet. The design is in [`docs/design.md`](docs/design.md),
 and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
+
+## Kernel surface
+
+- **Resources it installs:** none.
+- **Resources it reads from other plugins:** `*platform.WindowManager`, in
+  its `Init`, to open `Config.MainWindow`.
+- **Tasks it offers:** none, so it has no `Tasks` resource. It registers two
+  of its own, pinned to the main thread: one starting the system, which its
+  `Start` schedules, and one stopping it, which its `Stop` schedules.
+- **Events it publishes:** none others see; its `Start` and `Stop` publish
+  events of its own, which schedule those two tasks.
+- **Events it subscribes to:** its own two alone, so it has no `Handlers`
+  resource.
+- **Sockets it declares:** none.
+- **Sockets it binds:** `platform.WindowsSocket` and
+  `input.KeyboardMouseSocket`, each with a window system or an input source
+  of the system it runs over, Win32, AppKit, X11 or Wayland, over the plugin,
+  never the plugin itself; on Linux its `Init` picks X11 or Wayland by
+  `Config.LinuxWindowSystem` or the start order, and a window system forced
+  but missing fails the spawn, naming it. `platform.URLSocket`, with a URL
+  opener over `libs/desktop`, the system's own command, as sdl3's.
+
+It names platform as its dependency, and needs input listed, whose socket it
+binds.
