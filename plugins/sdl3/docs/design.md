@@ -8,9 +8,9 @@ calls SDL through a purego binding of its own, with no cgo. Its partner on the
 GPU side is [wgpunative](../../wgpunative/docs/design.md). Together they replace
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
-Status: being built: the binding loads SDL3, and windows open and close
-with their native handles, the user's close reported
-([binding and windows](https://github.com/dvoyni/cog/issues/1237)); their
+Status: built, every section, by the tickets of the map: the binding loads
+SDL3, and windows open and close with their native handles, the user's
+close reported ([binding and windows](https://github.com/dvoyni/cog/issues/1237)); their
 title, size, fullscreen and visibility change, and their resizes, scale,
 focus and monitor are reported
 ([windows change and report](https://github.com/dvoyni/cog/issues/1238));
@@ -20,10 +20,13 @@ is read, and the cursor moves
 the keys, their labels and the layout's changes, and the mouse are reported
 ([keys and mouse](https://github.com/dvoyni/cog/issues/1240)); text input is
 on only while a text field is edited, with the input method's area by the
-field ([text input](https://github.com/dvoyni/cog/issues/1241)); and the
+field ([text input](https://github.com/dvoyni/cog/issues/1241)); the
 gogpu plugin's behaviour tests pass ported, a minimized window reported 0x0
 and platform's URL socket bound
-([ported tests](https://github.com/dvoyni/cog/issues/1250)). The
+([ported tests](https://github.com/dvoyni/cog/issues/1250)); and the
+READMEs and guides say how a game lists the plugins and ships them, the
+macOS `.app` signed and notarized included
+([READMEs and guides](https://github.com/dvoyni/cog/issues/1251)). The
 design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -428,7 +431,8 @@ The embedded copies live in a nested module; see
 - **macOS:** the libraries go in the `.app`'s `Contents/Frameworks`, since a
   shipped Mac build cannot use the embedded copy: the hardened runtime refuses
   libraries written at run time without the game's signature. The plugins'
-  READMEs document it:
+  READMEs summarise it, and [the guide's Shipping a game](README.md#shipping-a-game)
+  gives each command:
   - the layout;
   - joining the game's own Go binaries into a universal binary with `lipo`;
   - signing from the inside out with Developer ID, `--timestamp` and the

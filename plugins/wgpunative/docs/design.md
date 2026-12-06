@@ -9,7 +9,8 @@ our fork, `dvoyni/wgpu-native`. Its partner on the window side is
 [sdl3](../../sdl3/docs/design.md). Together they replace
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
-Status: being built: the binding loads wgpu-native and calls it
+Status: built, every section, by the tickets of the map: the binding loads
+wgpu-native and calls it
 ([binding](https://github.com/dvoyni/cog/issues/1242)), gfx starts on its
 adapter and device, submitting and polling
 ([adapter and device](https://github.com/dvoyni/cog/issues/1243)), it
@@ -27,8 +28,10 @@ gfx's capture runs on it
 errors are logged and a device loss recovered, tested on Vulkan and DX12
 ([device loss](https://github.com/dvoyni/cog/issues/1248)), and the gogpu
 plugin's behaviour tests pass ported, beside sdl3
-([ported tests](https://github.com/dvoyni/cog/issues/1250)). The design is the
-map
+([ported tests](https://github.com/dvoyni/cog/issues/1250)), and the READMEs
+and guides say how a game lists, configures and ships it
+([READMEs and guides](https://github.com/dvoyni/cog/issues/1251)). The design
+is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
 

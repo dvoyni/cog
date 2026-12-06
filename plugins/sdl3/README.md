@@ -1,6 +1,6 @@
 # sdl3
 
-`github.com/dvoyni/cog/plugins/sdl3` is the plugin that is to implement
+`github.com/dvoyni/cog/plugins/sdl3` is the plugin that implements
 [platform](../platform)'s window seam and [input](../input)'s keyboard and
 mouse seam over [SDL3](https://libsdl.org), on Windows, Linux (X11 and
 Wayland) and macOS, in place of [the gogpu plugin](../gogpu), beside
@@ -10,7 +10,7 @@ Wayland) and macOS, in place of [the gogpu plugin](../gogpu), beside
 [kernel](../../kernel), platform, input, purego, that package and
 [`libs/desktop`](../../libs/desktop).
 
-Status: being built. SDL3 3.4.22 loads, its version checked; windows open,
+Status: built. SDL3 3.4.22 loads, its version checked; windows open,
 change and close through platform, each with its native handle, and their
 resizes, scale, focus and monitor and the user's close are reported; each
 window's cursor takes its shape, visibility and mode, the mode in force is
@@ -21,7 +21,9 @@ edited, SDL's text input on only meanwhile, with the input method's area by
 the field; a minimized window is 0x0 until restored, and URLs open through
 platform. Every behaviour test of the gogpu plugin has its counterpart here or
 in wgpunative, or a documented limit, in
-[`docs/gogpu-tests.md`](docs/gogpu-tests.md). The design is in
+[`docs/gogpu-tests.md`](docs/gogpu-tests.md). The guide in
+[`docs/README.md`](docs/README.md) says how a game lists it and ships it on
+each system, the macOS `.app` signed and notarized included. The design is in
 [`docs/design.md`](docs/design.md), and the build on the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
@@ -86,7 +88,37 @@ binds. It pins its own two tasks to the main thread; every other SDL call is
 in platform's `ProcessEvents` and input's `ProcessInput`, which their plugins
 pin.
 
+## Shipping
+
+`go run` and `go test` load the copy of SDL3 the build embeds, written once to
+the user's cache folder. A shipped game is built with `-tags nolibraries`,
+which leaves the copy out, and carries SDL3 where the plugin looks before it:
+
+- **Windows:** `SDL3.dll` beside the executable.
+- **Linux:** `libSDL3.so.0` beside the executable, built in the Steam sniper
+  SDK, needing glibc 2.31.
+- **macOS:** the whole `SDL3.framework`, from SDL's release `.dmg`, in the
+  `.app`'s `Contents/Frameworks`, the game's two architectures joined with
+  `lipo`, signed from the inside out and notarized.
+
+[The guide's Shipping a game](docs/README.md#shipping-a-game) gives each
+command, with where in the `redist` module each file is.
+
+## Limits
+
+- **A Windows modal loop or a macOS live resize freezes the frame** while a
+  window is dragged or resized ([cog#1218](https://github.com/dvoyni/cog/issues/1218)).
+- **A bare macOS binary started from a terminal may open behind other
+  windows;** a shipped game is an `.app`.
+- **Wayland** gives some windows no focus, and tells no minimize.
+- **Android, iOS and the browser are their own maps.**
+
+[The guide's Limits](docs/README.md#limits) lists every one.
+
 ## Runs on
 
 Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`. Its
 files build for those alone.
+
+See [docs/README.md](docs/README.md) for the guide, and
+[docs/design.md](docs/design.md) for the design and why it is this way.
