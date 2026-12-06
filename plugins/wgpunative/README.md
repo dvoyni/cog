@@ -23,7 +23,10 @@ bind groups, and render and compute pipelines are created over explicit and
 reflected layouts. Command encoders record render and compute passes, draws,
 indexed, indirect and multi-draw, dispatches, copies, clears and timestamps,
 so a scene drawn reads back through gfx's capture and a dispatch's buffer
-through a copy. The design is in [`docs/design.md`](docs/design.md), and the build
+through a copy. A validation error is logged with its message, its call
+answering nil, and after a device loss, caused by a Vulkan layer of the tests'
+own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
+again with its handles kept. The design is in [`docs/design.md`](docs/design.md), and the build
 on the map [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
 ## Shape
@@ -88,6 +91,8 @@ touch a surface or the device's lifetime: `CreateSurface`,
 
 - **Metal reports no device loss,** no software adapter, and no `VendorID` nor
   `DeviceID`, both zero.
+- **A DX12 removal may go unreported until a resource's creation:**
+  `RemoveDevice` signals every fence, so a submit or a poll may pass it by.
 - **A covered macOS window draws nothing:** Metal answers its acquire
   Occluded, and gfx skips its frame. A bare binary started from a terminal
   may open behind other windows, covered, until it is brought forward.
