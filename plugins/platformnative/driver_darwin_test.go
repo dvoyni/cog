@@ -24,12 +24,6 @@ var errUnbuilt = platformtest.Unsupported("platformnative does not make or read 
 var unbuiltTests = func() map[string]string {
 	unbuilt := map[string]string{}
 	for ticket, tests := range map[string][]string{
-		"resizes, scale, minimize, focus and the monitor (cog#1294)": {
-			"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone",
-			"AWindowsMonitorIsKnownAsItOpens",
-			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
-			"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus",
-		},
 		"cursors, their modes and the warp (cog#1295)": {
 			"EachWindowsCursorIsShownAsThePointerEntersIt",
 			"ACursorModeReadsNormalInAWindowWithoutTheFocus",
@@ -65,9 +59,36 @@ func (d *driver) RequestClose(window platform.Window) error {
 	return nil
 }
 
-func (*driver) Focus(platform.Window, bool) error { return errUnbuilt }
+// Focus sends the window's delegate windowDidBecomeKey:, or
+// windowDidResignKey: when focused is false, as AppKit does: AppKit gives the
+// key to no window of an application it does not activate, and it may not
+// activate a binary started unattended, as from a shell with no terminal in
+// front.
+func (d *driver) Focus(window platform.Window, focused bool) error {
+	native, open := platformnative.Native(d.plugin, window)
+	if !open {
+		return errNotOpen
+	}
+	native.TellFocus(focused)
+	return nil
+}
 
-func (*driver) Minimize(platform.Window, bool) error { return errUnbuilt }
+// Minimize minimizes the window into the Dock with miniaturize:, or restores
+// it with deminiaturize: when minimized is false, which shows it, as its
+// title bar's button and its Dock tile do. AppKit animates either, and tells
+// the window's delegate as the animation ends, at a later pump.
+func (d *driver) Minimize(window platform.Window, minimized bool) error {
+	native, open := platformnative.Native(d.plugin, window)
+	if !open {
+		return errNotOpen
+	}
+	if minimized {
+		native.Minimize()
+	} else {
+		native.Restore()
+	}
+	return nil
+}
 
 func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errUnbuilt }
 

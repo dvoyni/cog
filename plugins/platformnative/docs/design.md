@@ -456,6 +456,17 @@ gives how.
 - **The native handle** is a `CAMetalLayer` the plugin makes and owns, hosted
   by the window's content view, its `contentsScale` kept at the window's
   `backingScaleFactor`.
+- **Resizes, scale, minimize and focus** come from the window delegate:
+  `windowDidResize:`, `windowDidChangeBackingProperties:`, which also sets
+  the layer's `contentsScale`, `windowDidMiniaturize:` and
+  `windowDidDeminiaturize:`, `windowDidBecomeKey:` and `windowDidResignKey:`.
+  Hiding a minimized window closes it, which restores it telling nothing, so
+  the hide keeps the resize notice itself.
+- **The monitor** is the window's `screen`: its frame times its
+  `backingScaleFactor`, the scale windows take there, with no Core Graphics.
+  It is read as the window opens, and again at `windowDidChangeScreen:`, at
+  a change of scale, and at `NSApplicationDidChangeScreenParametersNotification`,
+  which each window's delegate observes.
 - **Cursors:**
   - macOS 15's public `+[NSCursor frameResizeCursorFromPosition:inDirections:]`
     where it exists.
@@ -683,7 +694,12 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:` | none |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `deminiaturize:` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+
+     macOS gives the key to no window of an application it does not
+     activate, and may not activate a binary started unattended, so the
+     focus is fed. A window restored for real takes the focus where the
+     application is active.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump
