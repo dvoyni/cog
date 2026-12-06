@@ -15,43 +15,61 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// pumpEvent runs the harness's edit under the WindowManager's write lock,
-// then ProcessEvents and ProcessInput.
+// pumpEvent runs the harness's edit under the WindowManager's write lock and
+// its editFields under input's EditedTextFields', then ProcessEvents and
+// ProcessInput, unless inputSkipped.
 type pumpEvent struct{}
+
+// readStateEvent runs the harness's readState under input's State's read
+// lock.
+type readStateEvent struct{}
 
 // useKeyboardEvent runs the harness's useKeyboard under platform's
 // OnScreenKeyboard's write lock.
 type useKeyboardEvent struct{}
 
 // harness spawns a kernel of platform, input, the driver's plugin and itself
-// from the main thread, edits its WindowManager and pumps, uses platform's
-// on-screen keyboard, records the window events platform publishes, and
-// apart from them input's, calls the driver, and quits the kernel, failing
-// the test on every error logged.
+// from the main thread, edits its WindowManager and input's
+// EditedTextFields and pumps, reads input's State, uses platform's on-screen
+// keyboard, records the window events platform publishes, and apart from
+// them input's, calls the driver, and quits the kernel, failing the test on
+// every error logged.
 type harness struct {
-	t      *testing.T
+	t      testing.TB
 	driver Driver
 	// pluginName is the name of the plugin the driver last answered.
 	pluginName kernel.PluginName
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	edit       func(manager *platform.WindowManager)
+	editFields func(fields input.WriteEditedTextFields)
+	readState  func(state *input.State)
+	// inputSkipped has pump run no ProcessInput.
+	inputSkipped bool
 	// useKeyboard is what useKeyboardEvent runs.
 	useKeyboard func(keyboard platform.WriteOnScreenKeyboard)
-	mutex       sync.Mutex
-	logged      []error
+	// finished is the signal a publication waits for its jobs by, made
+	// once, so that waiting allocates nothing.
+	finished *kernel.Signal
+	mutex    sync.Mutex
+	logged   []error
 	// published is every window opened, closed and asked to close, and
 	// changed every focus, resize, monitor's metrics and safe area, in the
 	// order platform published them; inputPublished is input's events.
 	published      []any
 	changed        []any
 	inputPublished []any
-	quitted        bool
+	// counting has the recorders count input's events in inputCounted,
+	// and record none, so that an allocation gate counts none of their
+	// allocations.
+	counting     bool
+	inputCounted int
+	quitted      bool
 }
 
-func newHarness(t *testing.T, driver Driver) *harness {
+func newHarness(t testing.TB, driver Driver) *harness {
 	t.Helper()
-	h := &harness{t: t, driver: driver}
+	h := &harness{t: t, driver: driver, finished: kernel.NewSignal()}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(func() {
 		if !h.quitted && !h.quit() {
@@ -93,6 +111,13 @@ func (h *harness) call(call func() error) {
 	h.t.Helper()
 	var err error
 	RunOnMainThread(func() { err = call() })
+	h.check(err)
+}
+
+// check skips the test when err is an error of Unsupported's, and fails it
+// on another.
+func (h *harness) check(err error) {
+	h.t.Helper()
 	var unsupportedErr *unsupported
 	switch {
 	case errors.As(err, &unsupportedErr):
@@ -103,12 +128,44 @@ func (h *harness) call(call func() error) {
 }
 
 // pump runs edit, unless nil, over the WindowManager under its write lock,
-// then ProcessEvents and ProcessInput, ticking the main thread until they
-// have run.
+// then ProcessEvents and ProcessInput, unless inputSkipped, ticking the main
+// thread until they have run.
 func (h *harness) pump(edit func(manager *platform.WindowManager)) {
 	h.t.Helper()
 	h.edit = edit
 	publishAndWait(h, pumpEvent{})
+}
+
+// pumpHere pumps as pump does with no edit, from the main thread, which it
+// runs on, allocating nothing, and answers false when the pump took over 5s.
+func (h *harness) pumpHere() bool {
+	h.edit = nil
+	return publishHere(h, pumpEvent{})
+}
+
+// editTextFields runs edit over input's EditedTextFields under its write
+// lock, then pumps, so that ProcessInput tells the plugin what changed.
+func (h *harness) editTextFields(edit func(fields input.WriteEditedTextFields)) {
+	h.t.Helper()
+	h.editFields = edit
+	defer func() { h.editFields = nil }()
+	h.pump(nil)
+}
+
+// readInputState runs read over input's State under its read lock, ticking
+// the main thread until it has run.
+func (h *harness) readInputState(read func(state *input.State)) {
+	h.t.Helper()
+	h.readState = read
+	publishAndWait(h, readStateEvent{})
+}
+
+// label answers input's State's label of key.
+func (h *harness) label(key input.Key) rune {
+	h.t.Helper()
+	var label rune
+	h.readInputState(func(state *input.State) { label = state.Label(key) })
+	return label
 }
 
 // publishAndWait publishes event, ticking the main thread until its jobs have
@@ -116,15 +173,19 @@ func (h *harness) pump(edit func(manager *platform.WindowManager)) {
 func publishAndWait[E any](h *harness, event E) {
 	h.t.Helper()
 	finished := false
-	RunOnMainThread(func() {
-		_, out := h.kernel.Publish(event)
-		signal := kernel.NewSignal()
-		h.kernel.Notify(signal, out)
-		finished = h.tickUntil(signal.C())
-	})
+	RunOnMainThread(func() { finished = publishHere(h, event) })
 	if !finished {
 		h.t.Fatalf("the jobs of %T did not finish in 5s", event)
 	}
+}
+
+// publishHere publishes event from the main thread, which it runs on,
+// ticking it until event's jobs have run, allocating nothing, and answers
+// false when that took over 5s.
+func publishHere[E any](h *harness, event E) bool {
+	_, out := h.kernel.Publish(event)
+	h.kernel.Notify(h.finished, out)
+	return h.tickUntil(h.finished.C())
 }
 
 // openWindow opens entry and pumps, and pumps again, for what the system
@@ -205,26 +266,31 @@ func (h *harness) quit() bool {
 	return finished
 }
 
-// tickUntil ticks the main thread until done is closed, and answers false
-// when that takes over 5s.
+// tickUntil ticks the main thread until done delivers, yielding between
+// ticks, allocating nothing, and answers false when that takes over 5s.
 func (h *harness) tickUntil(done <-chan struct{}) bool {
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); runtime.Gosched() {
 		h.supervisor.TickMainThread()
 		select {
 		case <-done:
 			return true
-		case <-time.After(time.Millisecond):
+		default:
 		}
 	}
 	return false
 }
 
-// subscribeRecord records every E published in recorded, under h's mutex.
-func subscribeRecord[E any](c *kernel.Configurator, h *harness, recorded *[]any) {
+// subscribeRecord records every E published in recorded, under h's mutex,
+// or while h is counting adds it to counted, unless nil, recording none.
+func subscribeRecord[E any](c *kernel.Configurator, h *harness, recorded *[]any, counted *int) {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event E) (E, kernel.JobHandle) {
 		h.mutex.Lock()
-		*recorded = append(*recorded, event)
+		switch {
+		case !h.counting:
+			*recorded = append(*recorded, event)
+		case counted != nil:
+			*counted++
+		}
 		h.mutex.Unlock()
 		return event, in
 	})
@@ -239,16 +305,29 @@ func (*harness) Dependencies() []kernel.PluginName {
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
-	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
+	edit := c.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager], fields kernel.Write[input.EditedTextFields]) kernel.NoResult {
 		if h.edit != nil {
 			h.edit(manager.Get())
+		}
+		if h.editFields != nil {
+			h.editFields(input.ElevateEditedTextFields(fields))
 		}
 		return kernel.NoResult{}
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		edited := ex.Schedule(edit, kernel.NoArg{}, in)
 		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited.Handle())
+		if h.inputSkipped {
+			return event, pump.Handle()
+		}
 		return event, ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle()).Handle()
+	})
+	readState := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, state kernel.Read[*input.State]) kernel.NoResult {
+		h.readState(state.Get())
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readStateEvent) (readStateEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readState, kernel.NoArg{}, in).Handle()
 	})
 	useKeyboard := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard]) kernel.NoResult {
 		h.useKeyboard(platform.ElevateOnScreenKeyboard(keyboard))
@@ -257,20 +336,20 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
 		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
 	})
-	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published)
-	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published)
-	subscribeRecord[platform.CloseRequestedEvent](c, h, &h.published)
-	subscribeRecord[platform.FocusEvent](c, h, &h.changed)
-	subscribeRecord[platform.ResizeEvent](c, h, &h.changed)
-	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed)
-	subscribeRecord[platform.SafeAreaEvent](c, h, &h.changed)
-	subscribeRecord[input.KeyEvent](c, h, &h.inputPublished)
-	subscribeRecord[input.TextEvent](c, h, &h.inputPublished)
-	subscribeRecord[input.LayoutChangedEvent](c, h, &h.inputPublished)
-	subscribeRecord[input.PointerEnterEvent](c, h, &h.inputPublished)
-	subscribeRecord[input.PointerMoveEvent](c, h, &h.inputPublished)
-	subscribeRecord[input.PointerLeaveEvent](c, h, &h.inputPublished)
-	subscribeRecord[input.ScrollEvent](c, h, &h.inputPublished)
+	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published, nil)
+	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published, nil)
+	subscribeRecord[platform.CloseRequestedEvent](c, h, &h.published, nil)
+	subscribeRecord[platform.FocusEvent](c, h, &h.changed, nil)
+	subscribeRecord[platform.ResizeEvent](c, h, &h.changed, nil)
+	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed, nil)
+	subscribeRecord[platform.SafeAreaEvent](c, h, &h.changed, nil)
+	subscribeRecord[input.KeyEvent](c, h, &h.inputPublished, &h.inputCounted)
+	subscribeRecord[input.TextEvent](c, h, &h.inputPublished, &h.inputCounted)
+	subscribeRecord[input.LayoutChangedEvent](c, h, &h.inputPublished, &h.inputCounted)
+	subscribeRecord[input.PointerEnterEvent](c, h, &h.inputPublished, &h.inputCounted)
+	subscribeRecord[input.PointerMoveEvent](c, h, &h.inputPublished, &h.inputCounted)
+	subscribeRecord[input.PointerLeaveEvent](c, h, &h.inputPublished, &h.inputCounted)
+	subscribeRecord[input.ScrollEvent](c, h, &h.inputPublished, &h.inputCounted)
 	return nil
 }
 

@@ -19,14 +19,15 @@ const unbuiltWindows = ""
 // build on Windows, by name, each with the ticket building it, which go test
 // skips until it is built.
 var unbuiltSuiteTests = map[string]string{
-	"ATitleSetIsTheOneTheSystemShows":                          "cog#1285",
-	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone":   "cog#1285",
-	"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile": "cog#1285",
-	"AWindowsMonitorIsKnownAsItOpens":                          "cog#1286",
-	"EachWindowsCursorIsShownAsThePointerEntersIt":             "cog#1287",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":           "cog#1287",
-	"ACursorModeInForceFollowsTheFocus":                        "cog#1287",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":      "cog#1287",
+	"ATitleSetIsTheOneTheSystemShows":                              "cog#1285",
+	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone":       "cog#1285",
+	"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile":     "cog#1285",
+	"AWindowsMonitorIsKnownAsItOpens":                              "cog#1286",
+	"EachWindowsCursorIsShownAsThePointerEntersIt":                 "cog#1287",
+	"ACursorModeReadsNormalInAWindowWithoutTheFocus":               "cog#1287",
+	"ACursorModeInForceFollowsTheFocus":                            "cog#1287",
+	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":          "cog#1287",
+	"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "cog#1288",
 }
 
 // What the driver cannot make or read on Windows yet, each with the ticket
@@ -37,6 +38,7 @@ var (
 	errNoCursor       = platformtest.Unsupported("platformnative shows no cursor of its own on Windows yet (cog#1287)")
 	errNoKey          = platformtest.Unsupported("platformnative reports no key on Windows yet (cog#1288)")
 	errNoPointer      = platformtest.Unsupported("platformnative reports no pointer on Windows yet (cog#1289)")
+	errNoText         = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
 	errNotOpen        = errors.New("the window is not open")
 )
 
@@ -64,3 +66,27 @@ func (*driver) Title(platform.Window) (string, error) { return "", errNoTitleOrS
 func (*driver) Shown(platform.Window) (bool, error) { return false, errNoTitleOrShown }
 
 func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, false, errNoCursor }
+
+func (*driver) Motion(platform.Window, platform.Point, platform.Point) error { return errNoPointer }
+
+func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errNoPointer }
+
+func (*driver) Wheel(platform.Window, platform.Point, platform.Point) error { return errNoPointer }
+
+func (*driver) Text(platform.Window, string) error { return errNoText }
+
+func (*driver) SwitchLayout(platform.Window, bool) error { return errNoKey }
+
+func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
+	return false, platform.Rect{}, 0, errNoText
+}
+
+// MeetsGate answers nil for the idle pump, which allocates nothing on
+// Windows, and unsupported for a burst of input, which Windows's input
+// source does not report yet.
+func (*driver) MeetsGate(gate platformtest.Gate) error {
+	if gate == platformtest.GateIdlePump {
+		return nil
+	}
+	return errNoKey
+}

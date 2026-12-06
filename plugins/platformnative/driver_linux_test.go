@@ -35,3 +35,19 @@ func (*driver) Title(platform.Window) (string, error) { return "", errUnbuilt }
 func (*driver) Shown(platform.Window) (bool, error) { return false, errUnbuilt }
 
 func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, false, errUnbuilt }
+
+func (*driver) Motion(platform.Window, platform.Point, platform.Point) error { return errUnbuilt }
+
+func (*driver) Button(platform.Window, input.Key, bool, platform.Point) error { return errUnbuilt }
+
+func (*driver) Wheel(platform.Window, platform.Point, platform.Point) error { return errUnbuilt }
+
+func (*driver) Text(platform.Window, string) error { return errUnbuilt }
+
+func (*driver) SwitchLayout(platform.Window, bool) error { return errUnbuilt }
+
+func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
+	return false, platform.Rect{}, 0, errUnbuilt
+}
+
+func (*driver) MeetsGate(platformtest.Gate) error { return errUnbuilt }

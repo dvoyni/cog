@@ -5,11 +5,11 @@ package sdl3_test
 import (
 	"slices"
 	"syscall"
-	"testing"
 	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
+	"github.com/dvoyni/cog/plugins/sdl3"
 )
 
 // The calls of user32.dll that switch this thread's layout and tell a window
@@ -35,43 +35,43 @@ const (
 	germanLayout = "00000407"
 )
 
-// onASwitchableLayout answers true: a thread switches its own layout on
-// Windows, the process's alone.
-func onASwitchableLayout(*testing.T) bool { return true }
+// The layouts switchLayout switched from and to, and whether it loaded
+// German's, which switching back unloads.
+var (
+	layoutBefore, germanLoaded uintptr
+	germanLoadedHere           bool
+)
 
-// switchToGermanLayout switches the main thread's layout, which SDL reads, to
-// German, loading it unless the system had it loaded, and sends the window
-// native names WM_INPUTLANGCHANGE, as Windows does at the user's switch. It
-// answers the function that switches back, unloading the layout it loaded.
-// It skips the test where Windows has no German layout.
-func switchToGermanLayout(t *testing.T, native platform.NativeHandle) func() {
-	t.Helper()
-	var original, german uintptr
-	var loadedHere bool
-	platformtest.RunOnMainThread(func() {
-		original, _, _ = getKeyboardLayout.Call(0)
-		loaded := keyboardLayouts()
-		name, _ := syscall.UTF16PtrFromString(germanLayout)
-		german, _, _ = loadKeyboardLayoutW.Call(uintptr(unsafe.Pointer(name)), klfNoTellShell)
-		if german == 0 {
-			return
+// errNoGermanLayout is what switchLayout answers where Windows has no German
+// layout.
+var errNoGermanLayout = platformtest.Unsupported("Windows has no German layout to switch to")
+
+// switchLayout switches the main thread's layout, which SDL reads, to
+// German, loading it unless the system had it loaded, or back to the layout
+// before, unloading German's where it loaded it, and sends window's native
+// window WM_INPUTLANGCHANGE, as Windows does at the user's switch. A thread
+// switches its own layout on Windows, the process's alone.
+func switchLayout(p *sdl3.Plugin, window platform.Window, german bool) error {
+	native := sdl3.NativeWindow(p, window)
+	if !german {
+		activateKeyboardLayout.Call(layoutBefore, 0)
+		sendMessageW.Call(native, wmInputLangChange, 0, layoutBefore)
+		if germanLoadedHere {
+			unloadKeyboardLayout.Call(germanLoaded)
 		}
-		loadedHere = !slices.Contains(loaded, german)
-		activateKeyboardLayout.Call(german, 0)
-		sendMessageW.Call(native.Window, wmInputLangChange, 0, german)
-	})
-	if german == 0 {
-		t.Skip("Windows has no German layout to switch to")
+		return nil
 	}
-	return func() {
-		platformtest.RunOnMainThread(func() {
-			activateKeyboardLayout.Call(original, 0)
-			sendMessageW.Call(native.Window, wmInputLangChange, 0, original)
-			if loadedHere {
-				unloadKeyboardLayout.Call(german)
-			}
-		})
+	layoutBefore, _, _ = getKeyboardLayout.Call(0)
+	loaded := keyboardLayouts()
+	name, _ := syscall.UTF16PtrFromString(germanLayout)
+	germanLoaded, _, _ = loadKeyboardLayoutW.Call(uintptr(unsafe.Pointer(name)), klfNoTellShell)
+	if germanLoaded == 0 {
+		return errNoGermanLayout
 	}
+	germanLoadedHere = !slices.Contains(loaded, germanLoaded)
+	activateKeyboardLayout.Call(germanLoaded, 0)
+	sendMessageW.Call(native, wmInputLangChange, 0, germanLoaded)
+	return nil
 }
 
 // keyboardLayouts answers the layouts the system has loaded.
