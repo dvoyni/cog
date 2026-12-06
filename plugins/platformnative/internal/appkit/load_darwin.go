@@ -249,6 +249,9 @@ func load() error {
 	if err := registerWindowDelegate(); err != nil {
 		return err
 	}
+	if err := registerApplicationDelegate(); err != nil {
+		return err
+	}
 	if err := loadText(); err != nil {
 		return err
 	}

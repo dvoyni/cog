@@ -269,7 +269,15 @@ gives how.
   `WM_QUERYENDSESSION`. The plugin publishes the close requests and holds
   the system until every window has closed or `SessionEndTimeout` passes,
   then lets the session proceed:
-  - **macOS:** `NSTerminateLater`, then `replyToApplicationShouldTerminate:YES`.
+  - **macOS:** `applicationShouldTerminate:` suspends the quit Apple event
+    with `suspendCurrentAppleEvent` and answers `NSTerminateCancel`, and the
+    system waits on the event's reply. Once every window has closed or the
+    timeout has passed, the pump resumes the event, which replies, and calls
+    `terminate:`, which the delegate answers `NSTerminateNow`, ending the
+    process. `NSTerminateLater` cannot hold it: it runs AppKit's own modal
+    loop inside `terminate:`, inside the pump, until
+    `replyToApplicationShouldTerminate:`, so the pump freezes and the game
+    can close no window (measured, a logout sent from another process).
   - **Windows:** `WM_QUERYENDSESSION` is answered FALSE, with a reason through
     `ShutdownBlockReasonCreate`, until the windows are gone. Then the plugin
     calls `ShutdownBlockReasonDestroy`.
@@ -418,6 +426,16 @@ gives how.
   - **Confined:** `ClipCursor`, set again after every move and resize.
   - **Locked:** raw input (`WM_INPUT`), the cursor clipped to the window's
     centre and hidden.
+- **The mouse,** as SDL reads it:
+  - The pointer enters a window at its first `WM_MOUSEMOVE`, which has
+    `TrackMouseEvent(TME_LEAVE)` tell its `WM_MOUSELEAVE`. A hidden window,
+    which the pointer is never over, is not tracked.
+  - A button held captures the mouse to its window with `SetCapture` until
+    the last release, and a leave meanwhile waits for the capture's end.
+  - `WM_MOUSEWHEEL` and `WM_MOUSEHWHEEL` are lines of `WHEEL_DELTA`, and the
+    two halves of a diagonal scroll are joined into one scroll.
+  - Buttons and wheels carry the modifiers of the thread's key state, as the
+    window procedure reads it with each message.
 - **SDL's corrections are kept:**
   - drop AltGr's fake left Control;
   - make up Print Screen's press;
@@ -488,7 +506,9 @@ gives how.
   the layer's `contentsScale`, `windowDidMiniaturize:` and
   `windowDidDeminiaturize:`, `windowDidBecomeKey:` and `windowDidResignKey:`.
   Hiding a minimized window closes it, which restores it telling nothing, so
-  the hide keeps the resize notice itself.
+  the hide keeps the resize notice itself. The pump also reads each window's
+  `isMiniaturized` once its notices are taken, and reports a minimize or a
+  restore that no notice told, or one told before the state it reads.
 - **The monitor** is the window's `screen`: its frame times its
   `backingScaleFactor`, the scale windows take there, with no Core Graphics.
   It is read as the window opens, and again at `windowDidChangeScreen:`, at
@@ -740,18 +760,20 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `deminiaturize:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
      focus is fed, performed on the main thread's run loop with
      `performSelectorOnMainThread:withObject:waitUntilDone:`, so it falls
-     after the keys posted before it. A window restored for real takes the
-     focus where the application is active. A key the driver posts without
-     ⌘ types nothing, carrying a function key's character no key binding
-     names, and committed text is a key going down of a code no key has,
-     typing the text, which the text input system commits as the pump hands
-     it the key.
+     after the keys posted before it. A restore is `orderFront:`, which
+     restores the window at once, not `deminiaturize:`, whose restore waits on
+     the Dock's animation, which GitHub's macOS runner never finished for a
+     window minimized while hidden. A window restored for real takes the focus
+     where the application is active. A key the driver posts without ⌘ types
+     nothing, carrying a function key's character no key binding names, and
+     committed text is a key going down of a code no key has, typing the
+     text, which the text input system commits as the pump hands it the key.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump
@@ -769,6 +791,10 @@ input publish, never the plugin's own state. The seams, highest first:
 4. **`internal/dbus`:** the client against a real session bus under
    `dbus-run-session` where CI has one, with its own allocation gate.
 5. **gfx's skipped present:** through gfx's own recording-adapter tests.
+6. **A quit on macOS,** outside the suite, whose `Driver` makes no quit:
+   ⌘Q posted with `postEvent:atStart:` for the main menu to take, and a
+   logout's quit Apple event sent with `AESendMessage` to the test binary,
+   run again as a game, which AppKit terminates.
 
 **What needs a person at the keyboard:** an IME's composition and
 candidates, dead keys, Compose, press-and-hold, and ⌘Q and ⌘H. Typing

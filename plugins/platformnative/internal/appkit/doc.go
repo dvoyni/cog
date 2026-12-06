@@ -5,9 +5,11 @@
 // minimized, which tell their resizes, scale, minimize, focus and screen,
 // their cursors, the mouse's and the keyboard's events read as the pump
 // dequeues them, the keyboard layout's characters and its change's
-// notification, the windows' content views as the text input system's
-// client while a text field is edited, and the mouse's and the keyboard's
-// events, text and a switch of the layout made for platformnative's tests.
+// notification, the application's delegate, which keeps a quit as a notice
+// and cancels it, holding a session end's until EndSession, the windows'
+// content views as the text input system's client while a text field is
+// edited, and the mouse's and the keyboard's events, text, a switch of the
+// layout, ⌘Q and a logout made for platformnative's tests.
 //
 // Every message goes through purego.SyscallN over objc_msgSend, its
 // selectors and classes looked up once by Load and kept in package

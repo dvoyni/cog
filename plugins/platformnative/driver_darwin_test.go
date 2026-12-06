@@ -36,6 +36,10 @@ func (d *driver) RequestClose(window platform.Window) error {
 	return nil
 }
 
+// releaseMadeKeys forgets the modifier flags the last Key made, so a modifier
+// one test held does not ride on the next test's mouse events.
+func releaseMadeKeys() { madeFlags.plugin, madeFlags.flags = nil, 0 }
+
 // Focus has the window's delegate sent windowDidBecomeKey:, or
 // windowDidResignKey: when focused is false, as AppKit does, in order after
 // the events made before it: AppKit gives the key to no window of an
@@ -50,10 +54,12 @@ func (d *driver) Focus(window platform.Window, focused bool) error {
 	return nil
 }
 
-// Minimize minimizes the window into the Dock with miniaturize:, or restores
-// it with deminiaturize: when minimized is false, which shows it, as its
-// title bar's button and its Dock tile do. AppKit animates either, and tells
-// the window's delegate as the animation ends, at a later pump.
+// Minimize minimizes the window into the Dock with miniaturize:, as its
+// title bar's button does, which AppKit may animate, telling the window's
+// delegate as the animation ends, at a later pump. Where minimized is false
+// it restores the window with orderFront:, as bringing it forward does,
+// which shows it at once: a click on its Dock tile, deminiaturize:, waits on
+// the Dock, which GitHub's macOS runner never finished in 5s.
 func (d *driver) Minimize(window platform.Window, minimized bool) error {
 	native, open := platformnative.Native(d.plugin, window)
 	if !open {

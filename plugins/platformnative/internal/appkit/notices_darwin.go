@@ -29,6 +29,13 @@ const (
 	// NoticeScreenChanged tells that a window moved to another screen, or
 	// that the screens changed their modes or arrangement.
 	NoticeScreenChanged
+	// NoticeQuitRequested tells the user's quit of the application, ⌘Q or a
+	// Quit of a menu, which keeps it running: it is of no window, its tag 0.
+	NoticeQuitRequested
+	// NoticeSessionEnding tells the end of the user's session, a logout, a
+	// restart or a shutdown, which the system waits on until EndSession: it
+	// is of no window, its tag 0.
+	NoticeSessionEnding
 )
 
 // Notice is what a Go method AppKit called received, kept for the pump: its

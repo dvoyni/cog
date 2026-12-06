@@ -19,7 +19,7 @@ import (
 // order Windows sent them, for Pump to decode, what Pump decoded of them for
 // the input source's next AppendChanges, in order, and whether
 // AppendChanges was ever called, what the input source keeps of the
-// keyboard, and the cursor.
+// keyboard, the cursor and the mouse.
 type nativeState struct {
 	started        bool
 	windows        []win32Window
@@ -29,6 +29,7 @@ type nativeState struct {
 	inputCollected bool
 	keyboard       win32Keyboard
 	cursor         cursorState
+	mouse          mouseState
 }
 
 // find answers the index of window in state's windows, or -1 if it is not
@@ -68,8 +69,9 @@ type win32Window struct {
 // open: platform's name for the window, and the message as Windows sent it,
 // but for WM_INPUT, whose wParam and lParam are the mouse's raw motion, X and
 // Y, as int32s, read as it arrived, since its handle lasts no longer; a key's
-// also the modifiers in force but the left Control, whether the left Control
-// was down, and the message's time, as bufferKey read them.
+// and a mouse button's or wheel's also the modifiers in force but the left
+// Control, whether the left Control was down, and the message's time, as
+// bufferKey read them.
 type receivedMessage struct {
 	window      platform.Window
 	message     uint32
@@ -142,15 +144,16 @@ func stopSystem(p *Plugin) {
 // receiveMessage is the procedure of every window of the class: for a window
 // a started plugin has open, it writes what Pump decodes into that plugin's
 // received messages, the user's close, the focus, what moves, resizes and
-// rescales the window, the keys and the layout's change, and answers the
-// user's close with 0, which keeps the window. It answers the cursor's
-// messages as receiveCursor does. As a window's DPI changes it scales the
-// window's client area with the DPI and takes the rect Windows suggests, as
-// Windows asks a window aware of each monitor's DPI to. It answers the window
-// menu's command from the keyboard, as Alt released alone makes, with 0, so
-// that no key waits in the menu's modal loop, as SDL does. Every other
-// message, and every message of a window none has open, as during
-// CreateWindow, Windows answers by default, Alt+F4 a close among them.
+// rescales the window, the keys, the layout's change, and the mouse's
+// buttons, wheels, leave and lost capture, and answers the user's close with
+// 0, which keeps the window. It answers the cursor's messages as
+// receiveCursor does. As a window's DPI changes it scales the window's
+// client area with the DPI and takes the rect Windows suggests, as Windows
+// asks a window aware of each monitor's DPI to. It answers the window menu's
+// command from the keyboard, as Alt released alone makes, with 0, so that no
+// key waits in the menu's modal loop, as SDL does. Every other message, and
+// every message of a window none has open, as during CreateWindow, Windows
+// answers by default, Alt+F4 a close among them.
 func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
 	case win32.MessageClose:
@@ -171,6 +174,10 @@ func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr)
 		bufferMessage(handle, message, wParam, lParam)
 		win32.MoveToSuggestedRect(handle, lParam)
 		return 0
+	default:
+		if isMouseMessage(message) {
+			bufferKey(handle, message, wParam, lParam)
+		}
 	}
 	for _, started := range startedPlugins {
 		if index := started.native.findHandle(handle); index >= 0 {

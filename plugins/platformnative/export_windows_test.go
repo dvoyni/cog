@@ -34,7 +34,7 @@ func KeyScancode(key input.Key) (uint32, bool) {
 // PointerCursorShape answers the cursor shape p keeps for the window the
 // pointer is in, the default where it is in none of p's.
 func PointerCursorShape(p *Plugin) platform.CursorShape {
-	if index := p.native.findHandle(p.native.cursor.pointer); index >= 0 {
+	if index := p.native.findHandle(p.native.mouse.pointer); index >= 0 {
 		return p.native.windows[index].cursor.Shape
 	}
 	return platform.CursorShapeDefault

@@ -74,7 +74,7 @@ func (d *driver) Key(window platform.Window, key input.Key, modifiers input.Modi
 	if key == input.KeyCapsLock && !pressed {
 		return nil
 	}
-	typed := rune(appkit.TypesNothing)
+	var typed rune
 	if flags&appkit.FlagCommand != 0 {
 		typed = platformnative.Label(d.plugin, key)
 	}

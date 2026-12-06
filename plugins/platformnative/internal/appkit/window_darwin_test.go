@@ -63,6 +63,11 @@ func TestAWindowsLayerIsAMetalLayerItsContentViewHostsAtItsBackingScale(t *testi
 	}
 }
 
+// TestTheUsersCloseIsANoticeOfTheWindowsTagAndKeepsItOpen reads the close
+// notices alone, since others may come beside them: performClose: runs the
+// run loop as it highlights the close button, which may deliver what AppKit
+// tells of the window shown meanwhile, as GitHub's macOS runner tells two
+// NoticeScreenChanged, the window landing on its screen.
 func TestTheUsersCloseIsANoticeOfTheWindowsTagAndKeepsItOpen(t *testing.T) {
 	var told []Notice
 	var visible bool
@@ -78,7 +83,7 @@ func TestTheUsersCloseIsANoticeOfTheWindowsTagAndKeepsItOpen(t *testing.T) {
 
 		window.PerformClose()
 
-		told = slices.Clone(Notices())
+		told = slices.DeleteFunc(slices.Clone(Notices()), func(notice Notice) bool { return notice.Kind != NoticeCloseRequested })
 		ClearNotices()
 		visible = boolResult(send(window.window, testSelector("isVisible")))
 	})
