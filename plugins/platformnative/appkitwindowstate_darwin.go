@@ -3,6 +3,7 @@
 package platformnative
 
 import (
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
 )
@@ -28,8 +29,7 @@ type appKitWindowState struct {
 // takeStateNotice takes a notice of kind of open's state, appending the
 // changes it reports to changes, and answers changes: a change of scale sets
 // the layer's to it, a change of scale or screen reads the monitor again,
-// and they and a resize report the window's sizes; a change of focus is
-// reported as it is told.
+// and they and a resize report the window's sizes.
 func (open *appKitWindow) takeStateNotice(kind appkit.NoticeKind, changes []platform.WindowChange) []platform.WindowChange {
 	switch kind {
 	case appkit.NoticeRescaled:
@@ -40,8 +40,6 @@ func (open *appKitWindow) takeStateNotice(kind appkit.NoticeKind, changes []plat
 		fallthrough
 	case appkit.NoticeResized:
 		return open.reportSizes(changes)
-	case appkit.NoticeFocused, appkit.NoticeUnfocused:
-		return open.reportFocus(changes, kind == appkit.NoticeFocused)
 	}
 	return changes
 }
@@ -65,7 +63,14 @@ func (open *appKitWindow) reportSizes(changes []platform.WindowChange) []platfor
 
 // reportFocus appends to changes open's gain of the focus, or its loss when
 // focused is false, unless it had or lacked it already, and answers changes.
-func (open *appKitWindow) reportFocus(changes []platform.WindowChange, focused bool) []platform.WindowChange {
+// It reports each one told from the input source's next AppendChanges too,
+// where AppendChanges has run once, in order with the keys, so a loss
+// releases the keys that went down before it, even in a window whose gain
+// went untold.
+func (state *nativeState) reportFocus(open *appKitWindow, changes []platform.WindowChange, focused bool) []platform.WindowChange {
+	if state.inputCollected {
+		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeFocus, Window: open.window, Focused: focused})
+	}
 	if open.reported.focused == focused {
 		return changes
 	}

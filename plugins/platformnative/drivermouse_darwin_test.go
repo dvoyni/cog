@@ -24,8 +24,9 @@ var (
 // count as one.
 const wholeTolerance = 1e-4
 
-// Motion posts the mouse's move to position by delta, and answers
-// errFractionalDelta for a delta not in whole points.
+// Motion posts the mouse's move to position by delta, with the modifiers
+// the last Key made, and answers errFractionalDelta for a delta not in whole
+// points.
 func (d *driver) Motion(window platform.Window, position, delta platform.Point) error {
 	native, err := d.native(window)
 	if err != nil {
@@ -37,23 +38,23 @@ func (d *driver) Motion(window platform.Window, position, delta platform.Point) 
 		return errFractionalDelta
 	}
 	x, y := locationInWindow(native, position)
-	return appkit.PostMouseMove(native, x, y, dx, dy, 0)
+	return appkit.PostMouseMove(native, x, y, dx, dy, d.flags())
 }
 
 // Button posts the button's down or up at position, numbered as AppKit
-// numbers it from the left button.
+// numbers it from the left button, with the modifiers the last Key made.
 func (d *driver) Button(window platform.Window, button input.Key, pressed bool, position platform.Point) error {
 	native, err := d.native(window)
 	if err != nil {
 		return err
 	}
 	x, y := locationInWindow(native, position)
-	return appkit.PostMouseButton(native, int(button-input.KeyMouseLeft), pressed, x, y, 0)
+	return appkit.PostMouseButton(native, int(button-input.KeyMouseLeft), pressed, x, y, d.flags())
 }
 
 // Wheel posts a trackpad's precise scroll of lines at position, Y up as
-// AppKit counts it, and answers errFractionalPoints for lines not in
-// tenths.
+// AppKit counts it, with the modifiers the last Key made, and answers
+// errFractionalPoints for lines not in tenths.
 func (d *driver) Wheel(window platform.Window, lines, position platform.Point) error {
 	native, err := d.native(window)
 	if err != nil {
@@ -65,7 +66,7 @@ func (d *driver) Wheel(window platform.Window, lines, position platform.Point) e
 		return errFractionalPoints
 	}
 	x, y := locationInWindow(native, position)
-	return appkit.PostScroll(native, x, y, pointsX, pointsY, 0)
+	return appkit.PostScroll(native, x, y, pointsX, pointsY, d.flags())
 }
 
 // native answers window's NSWindow, or errNotOpen.

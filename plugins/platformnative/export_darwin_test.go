@@ -3,6 +3,9 @@
 package platformnative
 
 import (
+	"slices"
+
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
 )
@@ -44,3 +47,37 @@ func ShownCursor() (shape platform.CursorShape, visible, known bool) {
 	}
 	return 0, false, false
 }
+
+// KeyCode answers the code AppKit gives the place of key on the keyboard
+// typed on last, and false for a key AppKit places nowhere.
+func KeyCode(key input.Key) (uint16, bool) {
+	code := slices.Index(appKitKeys[:], key)
+	if key == input.KeyUnknown || code < 0 {
+		return 0, false
+	}
+	return placedCode(uint16(code)), true
+}
+
+// ModifierKeyFlags answers the device flag of key, a modifier key but Caps
+// Lock, and the flag it shares with the other side's, and false for another
+// key.
+func ModifierKeyFlags(key input.Key) (own, either appkit.ModifierFlags, isModifier bool) {
+	modifier, isModifier := modifierKeyOf(key)
+	return modifier.own, modifier.either, isModifier
+}
+
+// Flags answers AppKit's flags of modifiers, and false where AppKit has none
+// for one of them, as for Num Lock.
+func Flags(modifiers input.Modifiers) (appkit.ModifierFlags, bool) {
+	var flags appkit.ModifierFlags
+	for _, pair := range modifierFlags {
+		if modifiers&pair.modifier != 0 {
+			flags |= pair.flag
+			modifiers &^= pair.modifier
+		}
+	}
+	return flags, modifiers == 0
+}
+
+// Label answers p's label of key, as its input source answers it.
+func Label(p *Plugin, key input.Key) rune { return appKitInput{plugin: p}.Label(key) }

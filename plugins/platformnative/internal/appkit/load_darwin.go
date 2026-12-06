@@ -239,6 +239,9 @@ func load() error {
 	}
 	setWindowArguments()
 	setTrackingArguments()
+	if err := loadKeyboard(); err != nil {
+		return err
+	}
 	if err := loadWindowState(); err != nil {
 		return err
 	}

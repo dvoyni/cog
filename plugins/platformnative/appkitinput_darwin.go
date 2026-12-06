@@ -5,7 +5,8 @@ package platformnative
 import "github.com/dvoyni/cog/plugins/input"
 
 // appKitInput is the plugin's input.KeyboardMouseSocket on macOS. It reports
-// the mouse the window system's pump reads; the methods of the socket it has
+// the keys, the mouse and the layout's changes the window system's pump
+// reads, and labels the keys by the layout; the methods of the socket it has
 // yet to implement are its unbuiltInput's.
 type appKitInput struct {
 	unbuiltInput
@@ -21,4 +22,16 @@ func (s appKitInput) AppendChanges(changes []input.Change) []input.Change {
 	changes = append(changes, state.inputChanges...)
 	state.inputChanges, state.inputCollected = state.inputChanges[:0], true
 	return changes
+}
+
+// Label answers the character the current keyboard layout types on key,
+// unshifted, as the pump last read it: at start, and again as the layout's
+// notification arrives. A key whose character no layout decides, as Enter
+// and F1, has none.
+func (s appKitInput) Label(key input.Key) rune {
+	labels := &s.plugin.native.labels
+	if int(key) >= len(labels) {
+		return 0
+	}
+	return labels[key]
 }

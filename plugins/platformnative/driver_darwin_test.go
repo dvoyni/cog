@@ -5,7 +5,6 @@ package platformnative_test
 import (
 	"errors"
 
-	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/platformnative"
@@ -18,26 +17,6 @@ const unbuiltWindows = ""
 // errUnbuilt is what the driver answers for what it cannot make or read on
 // macOS yet.
 var errUnbuilt = platformtest.Unsupported("platformnative does not make or read this on macOS yet")
-
-// unbuiltTests are the suite's tests whose behaviours later tickets build on
-// macOS, each with what Unbuilt answers for it.
-var unbuiltTests = func() map[string]string {
-	unbuilt := map[string]string{}
-	for ticket, tests := range map[string][]string{
-		"keys and labels (cog#1296)": {
-			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
-		},
-	} {
-		for _, test := range tests {
-			unbuilt[test] = "platformnative has yet to build macOS's " + ticket
-		}
-	}
-	return unbuilt
-}()
-
-// Unbuilt answers why unbuiltTests skips test, "" for a test whose
-// behaviours are built.
-func (*driver) Unbuilt(test string) string { return unbuiltTests[test] }
 
 // errNotOpen is what a method answers for a window not open.
 var errNotOpen = errors.New("the window is not open")
@@ -53,11 +32,11 @@ func (d *driver) RequestClose(window platform.Window) error {
 	return nil
 }
 
-// Focus sends the window's delegate windowDidBecomeKey:, or
-// windowDidResignKey: when focused is false, as AppKit does: AppKit gives the
-// key to no window of an application it does not activate, and it may not
-// activate a binary started unattended, as from a shell with no terminal in
-// front.
+// Focus has the window's delegate sent windowDidBecomeKey:, or
+// windowDidResignKey: when focused is false, as AppKit does, in order after
+// the events made before it: AppKit gives the key to no window of an
+// application it does not activate, and it may not activate a binary started
+// unattended, as from a shell with no terminal in front.
 func (d *driver) Focus(window platform.Window, focused bool) error {
 	native, open := platformnative.Native(d.plugin, window)
 	if !open {
@@ -83,8 +62,6 @@ func (d *driver) Minimize(window platform.Window, minimized bool) error {
 	}
 	return nil
 }
-
-func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errUnbuilt }
 
 // Cross posts the pointer entering the window, or leaving it, as the
 // window server tells it.
@@ -129,15 +106,13 @@ func (*driver) ShownCursor() (platform.CursorShape, bool, error) {
 
 func (*driver) Text(platform.Window, string) error { return errUnbuilt }
 
-func (*driver) SwitchLayout(platform.Window, bool) error { return errUnbuilt }
-
 func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
 	return false, platform.Rect{}, 0, errUnbuilt
 }
 
 // errBurstUnbuilt is what MeetsGate answers for the input burst, which
-// makes keys and text besides the mouse.
-var errBurstUnbuilt = platformtest.Unsupported("the burst makes keys and text, which platformnative has yet to build on macOS (cog#1296, cog#1298)")
+// makes text besides the keys and the mouse.
+var errBurstUnbuilt = platformtest.Unsupported("the burst makes text, which platformnative has yet to build on macOS (cog#1298)")
 
 // MeetsGate answers nil for the idle pump, and errBurstUnbuilt for the input
 // burst.

@@ -260,19 +260,38 @@ func testAKeyPressedAgainWhileHeldIsARepeat(t *testing.T, driver Driver) {
 	}
 }
 
+// testEachModifierIsReportedWithTheKeys presses and releases a key with
+// each modifier in force alone, each reported with the key. A modifier the
+// driver answers unsupported for, one the system has not, as macOS has no
+// Num Lock, is left out, and the test skips when it answers so for all.
 func testEachModifierIsReportedWithTheKeys(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
 	window := h.openWindow(testWindow)
 
+	var made int
 	for _, modifier := range []input.Modifiers{input.ModifierShift, input.ModifierControl, input.ModifierAlt, input.ModifierSuper, input.ModifierCapsLock, input.ModifierNumLock} {
-		h.key(window, input.KeyA, modifier, true, false)
-		h.key(window, input.KeyA, modifier, false, false)
+		var err error
+		RunOnMainThread(func() {
+			if err = driver.Key(window, input.KeyA, modifier, true, false); err == nil {
+				err = driver.Key(window, input.KeyA, modifier, false, false)
+			}
+		})
+		var unsupportedErr *unsupported
+		if errors.As(err, &unsupportedErr) {
+			t.Logf("the driver cannot make %v in force, left out: %v", modifier, err)
+			continue
+		}
+		h.check(err)
+		made++
 		h.pump(nil)
 		published := h.takeInput()
 		if len(published) != 2 || published[0].(input.KeyEvent).Modifiers != modifier || published[1].(input.KeyEvent).Modifiers != modifier {
 			t.Errorf("a key with %v in force published %v, want it pressed and released with %v", modifier, published, modifier)
 		}
+	}
+	if made == 0 {
+		t.Skip("the driver can make none of the modifiers in force")
 	}
 }
 

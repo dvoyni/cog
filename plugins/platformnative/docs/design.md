@@ -428,8 +428,11 @@ gives how.
 [confinement](https://github.com/dvoyni/cog/issues/1272))
 
 - **Libraries:** the system's `libobjc`, Foundation, AppKit, QuartzCore
-  for `CAMetalLayer`, and CoreGraphics for the warp and the lock, loaded
-  once per process by `Init`, which fails the spawn where one is missing.
+  for `CAMetalLayer`, CoreGraphics for the warp and the lock, and for the
+  labels and the layout's notification Carbon, whose HIToolbox holds the
+  Text Input Sources, CoreServices for `UCKeyTranslate` and CoreFoundation,
+  loaded once per process by `Init`, which fails the spawn where one is
+  missing.
 - **The application runs without `[NSApp run]`:** `sharedApplication`,
   Regular activation policy, a main menu with Quit and Hide, then
   `finishLaunching`.
@@ -439,8 +442,23 @@ gives how.
     AppKit must see.
   - Keys without ⌘ stay out of `sendEvent:` while no field is edited. ⌘Q
     and ⌘H still work, and nothing beeps
-    ([measured](https://github.com/dvoyni/cog/issues/1269)).
+    ([measured](https://github.com/dvoyni/cog/issues/1269)). A key with ⌘,
+    and every change of the modifiers, reaches `sendEvent:`.
   - Measured: 2.2 µs a pump with no events, 0 allocations.
+- **Keys** are placed by their `keyCode` through SDL's darwin table, the
+  codes of the key left of 1 and the key right of left Shift swapped back on
+  an ISO keyboard (`KBGetLayoutType(LMGetKbdType())`), as SDL does.
+  - A modifier key is pressed or released by a `flagsChanged`, its side told
+    by the device-dependent flags, unless the flag both sides share says
+    otherwise, as SDL reads them. Caps Lock, whose `flagsChanged` macOS sends
+    once a toggle, is pressed and released at once.
+  - A repeat, `isARepeat`, is a press. macOS has no Num Lock.
+- **Labels** are `UCKeyTranslate` of the current keyboard layout's
+  `kTISPropertyUnicodeKeyLayoutData`, with no modifier and no dead key, for
+  the letters, digits, Space and punctuation, read at start and again at
+  each `kTISNotifySelectedKeyboardInputSourceChanged`, observed on
+  `CFNotificationCenterGetDistributedCenter` and followed after each event
+  the pump reads, in order with the keys.
 - **Messages** go through `SyscallN` over `objc_msgSend`. Selectors and
   classes are cached in package variables at start, and one argument array
   is reused. `objc.ID.Send` is never on the event path: it makes 5
@@ -644,8 +662,9 @@ gives how.
   - Wayland input events allocate 3 times each, until purego#562 is
     released.
   - macOS window events, the content view's cursor rects as AppKit asks
-    for them anew, and IME methods allocate 1 to 4 times each. A key
-    while a macOS field is edited makes about 27 allocations.
+    for them anew, the keyboard layout's notification, and IME methods
+    allocate 1 to 4 times each. A key while a macOS field is edited makes
+    about 27 allocations.
   - A macOS warp allocates once, and so does a lock as it comes in force,
     since it warps the cursor to the middle of the window.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
@@ -714,12 +733,14 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `deminiaturize:` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, `performClose:`, `miniaturize:` and `deminiaturize:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
-     focus is fed. A window restored for real takes the focus where the
-     application is active.
+     focus is fed, performed on the main thread's run loop with
+     `performSelectorOnMainThread:withObject:waitUntilDone:`, so it falls
+     after the keys posted before it. A window restored for real takes the
+     focus where the application is active.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump

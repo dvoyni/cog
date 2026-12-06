@@ -3,8 +3,10 @@
 // run without [NSApp run], its pump, windows hosting a CAMetalLayer the
 // binding makes, titled, sized, shown, hidden, toggled into fullscreen and
 // minimized, which tell their resizes, scale, minimize, focus and screen,
-// their cursors, the mouse's events read as the pump dequeues them, and the
-// mouse's events made for platformnative's tests.
+// their cursors, the mouse's and the keyboard's events read as the pump
+// dequeues them, the keyboard layout's characters and its change's
+// notification, and the mouse's and the keyboard's events and a switch of
+// the layout made for platformnative's tests.
 //
 // Every message goes through purego.SyscallN over objc_msgSend, its
 // selectors and classes looked up once by Load and kept in package
@@ -13,9 +15,10 @@
 // NSInvocation made once per selector, its arguments set and its result read
 // through package storage. The Go methods AppKit calls are registered once
 // per process, and write what they receive into the package's notices, which
-// the plugin's pump drains. None of it allocates once loaded, but the Go
-// methods, through purego's callbacks, and the warp, through a typed
-// function taking a CGPoint.
+// the plugin's pump drains, as the layout's notification sets a flag the
+// pump takes. None of it allocates once loaded, but the Go methods and the
+// notification's callback, through purego's callbacks, and the warp, through
+// a typed function taking a CGPoint.
 //
 // Its memory is used from the main thread alone, with no lock: every call
 // but Load is made there. Elsewhere than on macOS the package holds this
