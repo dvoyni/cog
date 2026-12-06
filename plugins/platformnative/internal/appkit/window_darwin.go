@@ -20,14 +20,15 @@ const (
 	windowStyle                 = styleTitled | styleClosable | styleMiniaturizable | styleResizable
 )
 
-// setWindowArguments sets the arguments of initWithContentRect: every window
-// shares, its style, its backing and no deferring, which its invocation
-// keeps.
+// setWindowArguments sets the arguments every window shares, which their
+// invocations keep: initWithContentRect:'s style, backing and no deferring,
+// and setFrame:display:'s display.
 func setWindowArguments() {
-	styleArgument, backingArgument, deferArgument = windowStyle, backingStoreBuffered, 0
+	styleArgument, backingArgument, deferArgument, displayArgument = windowStyle, backingStoreBuffered, 0, 1
 	invokeInitWithContentRect.set(3, unsafe.Pointer(&styleArgument))
 	invokeInitWithContentRect.set(4, unsafe.Pointer(&backingArgument))
 	invokeInitWithContentRect.set(5, unsafe.Pointer(&deferArgument))
+	invokeSetFrameDisplay.set(3, unsafe.Pointer(&displayArgument))
 }
 
 // errNoWindow is what OpenWindow answers where AppKit made no window.
@@ -43,7 +44,7 @@ type Window struct {
 // delegate telling its notices by tag, and its content view hosting a
 // CAMetalLayer at the window's backing scale, which the caller owns from
 // then on and releases with Release once nothing draws into it. The window
-// is centred on the screen, and shown and made key unless hidden.
+// is centred on the screen, and shown as Show shows it unless hidden.
 func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (Window, error) {
 	pool := PushPool()
 	defer PopPool(pool)
@@ -71,10 +72,11 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	send1(view, selSetLayer, layer)
 	send1(view, selSetWantsLayer, 1)
 	send(window, selCenter)
+	opened := Window{window: window, layer: layer, delegate: delegate}
 	if !hidden {
-		send1(window, selMakeKeyAndOrderFront, 0)
+		opened.Show()
 	}
-	return Window{window: window, layer: layer, delegate: delegate}, nil
+	return opened, nil
 }
 
 // Close closes w, its delegate cleared first, so it tells nothing more, and
