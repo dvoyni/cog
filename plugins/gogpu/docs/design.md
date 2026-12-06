@@ -28,7 +28,8 @@ and textures are copied into buffers, a
 captured frame is drawn offscreen, then onto the window, a device lost at acquire,
 present or submit answers gfx's `ErrDeviceLost` and is replaced, its windows
 kept, with every other device call
-or command answering an error naming it, and `plugins/gogpu/shader` preprocesses shaders. The
+or command answering an error naming it, `libs/shader` preprocesses shaders
+and `libs/shaderreflection` reflects them. The
 decisions come from the
 [gogpu map](https://github.com/dvoyni/cog/issues/611); each section links
 the ticket that holds its detail. The loop API it rests on, `HostLoop`, was
@@ -45,8 +46,9 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 - **gfx is not reworked for it.** gfx stays a mirror of wgpu with its own
   frame chain. The plugin adapts gogpu to gfx's seam, not the other way
   round ([where the seam between gfx and gogpu sits](https://github.com/dvoyni/cog/issues/712)).
-- **Imports:** kernel, gfx, platform, input, `libs/desktop`, and our gogpu, wgpu and naga
-  forks at the commits cog's `go.mod` requires. Its own files import the
+- **Imports:** kernel, gfx, platform, input, `libs/desktop`, `libs/shader`,
+  `libs/shaderreflection`, which imports our naga fork, and our gogpu and wgpu
+  forks, at the commits cog's `go.mod` requires. Its own files import the
   fork's `gogpu` package as `host`, for what hosts the windows and the
   device.
 - **Targets:** macOS on Metal, Windows on Vulkan and DX12, Linux on Vulkan
@@ -70,11 +72,12 @@ the fork's `main`. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 | `Plugin` | plugin, `gogpu.NewPlugin()` | Listed after gfx and platform. Implements `kernel.Plugin` alone, and holds what its sockets share: the `HostLoop`, the windows open, and what the next `Pump` and `AppendChanges` report. Its `Init` binds the four sockets to the types below, each over the plugin, and pins gfx's surface tasks. |
 | `instance` | `gfx.BackendSocket` | Starts the `HostLoop` at gfx's adapter request and stops it at its release. |
 | `windowSystem` | `platform.WindowsSocket` | Opens, changes and closes the `HostLoop`'s windows, and pumps their events. |
-| `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. |
+| `inputSource` | `input.KeyboardMouseSocket` | Reports the input and the focus changes the window system's windows report to it. What input tells it of the text fields edited it ignores: the windows keep the system's own text input. |
 | `onScreenKeyboard` | `platform.OnScreenKeyboardSocket` | Opens and closes the fork's keyboard of each window, which Android alone has, under the fork's `GoGPUActivity`, and answers the area it covers, from its insets: on Windows, macOS and Linux `Show` answers false, as it always has, and the area is empty. |
 | `urlOpener` | `platform.URLSocket` | Opens a URL: with the system's own command, through `libs/desktop`, on Windows, macOS and Linux (`urlopener.go`), and with an `Intent.ACTION_VIEW` through JNI on Android built with cgo (`urlopener_android.go`). It shares nothing with the plugin, so it holds no reference to it. |
 | `Config` | config, `*gogpu.Config` | `Backend`, overriding gogpu's choice per OS; `MainWindow`, the window platform opens at start. |
-| `shader` | package `plugins/gogpu/shader` | The WGSL preprocessor: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
+| `shader` | library `libs/shader` | The WGSL preprocessor gfx's backends share: `#include`, `#define`, `#const`, `#if`, and the hoisting of `enable`, `requires` and `diagnostic`. |
+| `shaderreflection` | library `libs/shaderreflection` | The reflection over naga gfx's backends share: a module's entry points, the bindings each uses and the layouts WebGPU's "auto" builds of them, a vertex entry point's inputs, and its bindings by name, as the sections below say. |
 
 The package is `plugins/gogpu`. Cog's `go.mod` requires our forks,
 `dvoyni/gogpu`, `dvoyni/wgpu` and `dvoyni/goffi`, each at a commit pushed to it.
@@ -181,8 +184,13 @@ what `HostLoop` or the OS requires:
 - **`Open`** creates the window and its surface through the fork's one method
   that opens any window, the first included: hidden until shown, its
   fullscreen applied by the fork itself on macOS and Windows, which ignore it
-  at creation. It reports the window open from the next `Pump`. The
-  window's `NativeHandle` is not needed: gfx's surface is gogpu's own.
+  at creation. It reports the window open from the next `Pump`. Its
+  `NativeHandle` names the window system alone: Windows, macOS, or on Linux
+  X11 where `DISPLAY` is set and `WAYLAND_DISPLAY` is not and Wayland
+  otherwise, as the fork chooses, which tells no choice of its own.
+  `Display` and `Window` stay 0, since gfx's surface is gogpu's own. On
+  Android the system is none until platform names Android's
+  ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)).
 - **`Change`** applies what differs between two entries through the fork's
   per-window setters: title, size, fullscreen and visibility. It shows the
   window first and hides it last, and leaves fullscreen before resizing and
@@ -404,7 +412,9 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 [gfx: automatic visual checks from frame captures](https://github.com/dvoyni/cog/issues/717))
 
 - **`CreateSurface`** attaches to the surface gogpu made for the window;
-  `ReleaseSurface` lets it go with the window.
+  `ReleaseSurface` lets it go with the window. A frame begun for a window
+  that closes after its acquire, which gfx does not present, stays begun
+  until the device's `Release` ends it.
 - **`SurfaceCapabilities`** are what gogpu configures the window's surface
   with: the format gogpu chose for it, `Window.SurfaceFormat`, the first of
   BGRA8Unorm and RGBA8Unorm the app's first surface offered, so BGRA8Unorm
@@ -615,11 +625,12 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 ([gfx: move shader preprocessor to implementation](https://github.com/dvoyni/cog/issues/709))
 
 - **Preprocessing is the backend's.** `BackendSocket.PreprocessShader(files,
-  path, defines)` runs `plugins/gogpu/shader`'s engine over the `fs.FS` it is handed;
+  path, defines)` runs `libs/shader`'s engine over the `fs.FS` it is handed;
   gfx exposes it as `Device.PreprocessShader`. The seam types,
   `ShaderDefine`, `ShaderSourceLocation` and `ErrShaderSource`, stay in gfx. A
-  tool with no GPU imports `plugins/gogpu/shader` directly.
-- **Reflection happens once, at `CreateShaderModule`,** with naga: the plugin
+  tool with no GPU imports `libs/shader` directly.
+- **Reflection happens once, at `CreateShaderModule`,** with naga, through
+  `libs/shaderreflection`, which other backends share: the plugin
   keeps the result at the module's index, answers an error for invalid WGSL,
   and answers `ReflectRenderPipelineLayout` and `ReflectComputePipelineLayout`
   with the layouts WebGPU's "auto" builds, `ReflectVertexInputs` with a

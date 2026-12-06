@@ -102,7 +102,9 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   back is `KeyMouse4`. It does nothing on its own: the game reads it as any
   key, and decides what backing out means.
 - **Text is not keys.** A text field reads `TextEvent`, one per character
-  typed, after the layout, dead keys and the input method. Gameplay and
+  typed, after the layout, dead keys and the input method, while a text field
+  is edited: the SDL3 source turns the system's text input on only then, so a
+  game reading text with no ui writes `EditedTextFields` itself. Gameplay and
   shortcuts read keys.
 - **Labels follow the layout.** `Label(KeyQ)` is `'a'` on a French layout.
   The table is filled on the first run and rebuilt on `LayoutChangedEvent`.
@@ -333,6 +335,11 @@ levels, and mapped mouse buttons, are as ever. A window that closes is taken out
 it. With nothing but `SetEdited` called, no key presses anything. A game with ui
 writes none of it: ui does, from its bindings.
 
+`SetArea` says where the field lies in window space, and how far its cursor is
+from its left edge, so that the system can place an input method's candidates
+beside it. It is the window's, as the pressable buttons are, and forgotten
+as the window is edited no more. A game with ui sets none of it either.
+
 ## Implementing the keyboard and mouse seam
 
 A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
@@ -358,6 +365,14 @@ A plugin reporting a keyboard and mouse binds a `KeyboardMouseSocket` in its
   A touch the system cancels is its leave alone, from which input makes up the
   release.
 - **`Label`** answers what the current layout prints on a key.
+- **`SetEdited`** says whether a text field is edited in a window, once as one
+  starts being edited there and once as editing stops or the window closes, so
+  the source may follow it with the system's text input. A window that closed
+  may be one the source knows no more.
+- **`SetEditedArea`** says where the field edited lies in its window and how
+  far its cursor is from the field's left edge, after `SetEdited`'s true where
+  an area was set, and again each time it changes, so the source may place an
+  input method's candidates beside it.
 
 input folds the changes into the state and the events, so an implementation
 reports raw changes and owns no logic of its own.
@@ -427,6 +442,14 @@ opening. A test that moves the focus tells both fakes, since platform learns of
 it from the windows and input, among the keys, from the keyboard. A gamepad
 follows the windows' focus alone. The test reads its `Gamepad` from
 `GamepadConnectedEvent` or `State.Gamepads`.
+
+The headless keyboard and mouse keeps what input told it of the text fields
+edited, as of the last run:
+
+```go
+edited := keyboardMouse.IsEdited(window)         // as SetEdited last said
+area, cursor := keyboardMouse.EditedArea(window) // as SetEditedArea last said, zero for none
+```
 
 ## Rules
 

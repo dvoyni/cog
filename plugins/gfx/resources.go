@@ -26,7 +26,8 @@ type Tasks struct {
 	ConfigureSurfaces *kernel.Task[kernel.NoArg, kernel.NoResult]
 	// AcquireFramebuffers acquires a frame's framebuffers.
 	AcquireFramebuffers *kernel.Task[Frame, kernel.NoResult]
-	// PresentFramebuffers presents a frame's framebuffers.
+	// PresentFramebuffers presents a frame's framebuffers, skipping windows
+	// platform no longer has open.
 	PresentFramebuffers *kernel.Task[Frame, kernel.NoResult]
 	// ReleaseOpenSurfaces releases the surfaces of the windows still open
 	// at teardown, after the last present: Stop schedules it, and the

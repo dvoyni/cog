@@ -25,7 +25,7 @@ The character the current layout prints on a key, unshifted; what a binding or s
 _Avoid_: Key char, key name
 
 **Text**:
-The characters the user typed, after the layout, dead keys and input method, which no single key need match.
+The characters the user typed while a text field is edited, after the layout, dead keys and input method, which no single key need match.
 _Avoid_: Chars, typed keys
 
 **Gamepad**:

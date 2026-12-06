@@ -81,12 +81,12 @@ The actor is a **game developer** shipping a game on Steam.
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, and `libs/desktop`, which opens a link with the system's own command and which the gogpu plugin shares. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, `libs/desktop`, which opens a link with the system's own command and which the gogpu plugin shares, and the `steam` package of the nested `redist` module, which holds Steam's library. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
 - **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
-- **`Config{AppID uint32, ResetStats bool}`,** a plain value given to the constructor.
+- **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** a plain value given to the constructor.
 - **`NewOnScreenKeyboard()` and `NewURLOpener()`** answer a `platform.OnScreenKeyboardSocket` and a `platform.URLSocket`, which the game's plugin gives platform with `OverrideSocket`, under *Overriding platform's keyboard and URL opener*.
-- **The library:** v1's SDK 1.65 redistributables, in `redist/`, for a game's build to copy beside its executable: `steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`. `NewBackend` looks beside the executable first and then lets the system search by name.
+- **The library:** v1's SDK 1.65 redistributables, `steam_api64.dll`, `libsteam_api.so` and `libsteam_api.dylib`, gzipped in the nested `redist` module's `steam` package, which embeds its own system's in a build, as [sdl3's design, The redist module](../../sdl3/docs/design.md#the-redist-module) gives ([shipping SDL3 and wgpu-native](https://github.com/dvoyni/cog/issues/1222)). `NewBackend` loads it by its absolute path, never by name, from the first place that holds it: `Config.LibraryDir`, a folder to which it joins the file name for the system; beside the executable, symlinks resolved, or `Contents/Frameworks` when the executable is in a `.app`, where a shipped game copies it; and the embedded copy, written once to `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash the first 12 hex digits of the SHA-256 of the embedded files. The `nolibraries` build tag leaves the embedded copy out, and a library then found nowhere is a `redist.ErrNotFound` naming the file and every folder looked in.
 
 ### Opening Steam
 
@@ -97,7 +97,7 @@ The actor is a **game developer** shipping a game on Steam.
 | What happens | What `NewBackend` answers |
 |---|---|
 | Steam opens | a backend over it |
-| The library does not load or lacks a function, or the init fails | a backend that accepts everything and sends it nowhere, and no error; its first `Update` answers `ErrUnavailable`, and later ones nil |
+| The library is found nowhere, does not load or lacks a function, or the init fails | a backend that accepts everything and sends it nowhere, and no error; its first `Update` answers `ErrUnavailable`, and later ones nil |
 | Steam starts the game again | `ErrRelaunching` |
 | `AppID` is zero | it panics |
 
@@ -172,7 +172,7 @@ In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchiev
 
 ### Building with gogpu
 
-A build without cgo that links both gogpu and storefrontsteam needs `-tags nofakecgo` on Linux and macOS. goffi, under gogpu, and purego each carry a cgo shim, and the link fails with a duplicate `_cgo_init`; the tag drops goffi's. Cross-building a program that imports both showed the failure on `linux/amd64` and `darwin/arm64`, and that the tag fixes each. purego carries no such shim on Windows. The README says so.
+A build without cgo that links both gogpu and storefrontsteam needs no tag. goffi, under gogpu, and purego each carried a cgo shim on Linux and macOS, and the link failed with a duplicate `_cgo_init` unless `-tags nofakecgo` dropped goffi's; since our goffi fork's change for cog#1254 goffi runs on purego's shim there, so one is linked. purego carries no such shim on Windows.
 
 ## Testing Decisions
 
@@ -187,7 +187,7 @@ No test opens Steam. Opening takes the function that loads the library, a test f
 | Serializing | calls from two kernels' jobs never overlap, under `-race`, seen to fail with the mutex taken out |
 | Calls | each method against the fake `api`, the refusals and `errStoreFailed` among them |
 | Language | a mapped code, and an unknown one answering `""` |
-| Symbols | every name bound is found in all three libraries of `redist/`, on any OS, and the library of the OS running the test loads and binds |
+| Symbols | every name bound is found in all three libraries of `redist/steam`, on any OS, and the library of the OS running the test loads and binds, from `LibraryDir` and from the embedded copy |
 | The keyboard | it opens Steam's floating keyboard beside the field and answers what Steam answers, false outside Big Picture; it hides it, covers nothing, and with no Steam open opens nothing |
 | The URL opener | a web page opens in the overlay when it is enabled; with it off, with Steam not open, or for another scheme, the system opens the URL and its error is answered |
 | Overriding | a game overriding platform's sockets with both, over a system's bindings, composes; the kernel's description shows the overrides, and platform's resources reach Steam |

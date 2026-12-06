@@ -19,6 +19,8 @@ defaults:
     shell: bash
 
 jobs:
+  # The window and pixel tests run on WARP, DX12's software adapter: the
+  # runner has no GPU, and an interactive session where windows open.
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -31,6 +33,10 @@ jobs:
       # -count=1 runs every test each time: setup-go's cache keeps the test
       # results too, and a result taken from it never shows a flake.
       - run: go test -count=1 ./... 2>&1 | tee go-test.log
+      # The nested redist module, which the root's ./... leaves out, with and
+      # without its embedded libraries.
+      - run: go vet ./... && go test -count=1 ./... && go test -count=1 -tags nolibraries ./...
+        working-directory: redist
       # A failing package's whole output is kept, so a flake can be read
       # without running it again.
       - if: failure()
@@ -48,11 +54,82 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # lavapipe, Mesa's software Vulkan driver, is the only adapter on the
+      # runner, which has no GPU. weston is the Wayland compositor.
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers weston
       # The window and pixel tests skip without a display.
       - run: xvfb-run -a go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
+      # sdl3 and wgpunative once more on Wayland, under weston's headless
+      # backend, with its default desktop shell: its kiosk shell stretches
+      # every window. SDL picks X11 wherever DISPLAY is set, so this runs
+      # outside xvfb-run and SDL_VIDEO_DRIVER asks for Wayland.
+      - name: sdl3 and wgpunative on Wayland
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" WAYLAND_DISPLAY=wayland-cog SDL_VIDEO_DRIVER=wayland
+          mkdir -m 0700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket="$WAYLAND_DISPLAY" --idle-time=0 >weston.log 2>&1 &
+          timeout 10 bash -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.1; done' || { cat weston.log; exit 1; }
+          go test -race -count=1 ./plugins/sdl3/... ./plugins/wgpunative/... 2>&1 | tee go-test-wayland.log
+      - run: go vet ./... && go test -race -count=1 ./... && go test -race -count=1 -tags nolibraries ./...
+        working-directory: redist
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: go-test-linux-race
+          path: |
+            go-test.log
+            go-test-wayland.log
+            weston.log
+          if-no-files-found: ignore
+
+  # The window and pixel tests run on Metal, on the runner's paravirtual GPU.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./... 2>&1 | tee go-test.log
+      - run: go vet ./... && go test -count=1 ./... && go test -count=1 -tags nolibraries ./...
+        working-directory: redist
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-test-macos
           path: go-test.log
           if-no-files-found: ignore
+
+  # Every package and command builds with cgo and without, on each system:
+  # the plugins call their libraries through purego and goffi, which work
+  # either way, and a game may build either way.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      # Its own cache would take the key of the test job on the same system,
+      # and save first, without the test job's builds.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go build ./...
+        env:
+          CGO_ENABLED: 0
+      # The test binaries link without cgo too, where the plugins' goffi and
+      # purego must share one fake cgo runtime: -exec true links each and runs
+      # none. Windows has no fake cgo runtime.
+      - if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: go test -exec true ./...
+        env:
+          CGO_ENABLED: 0
+      - if: ${{ !cancelled() }}
+        run: go build ./...
+        env:
+          CGO_ENABLED: 1

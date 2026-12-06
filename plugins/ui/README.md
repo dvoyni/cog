@@ -163,7 +163,7 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
   `platform.WindowManager`, for read, for a window's size and scale, and whether it has the focus and its cursor is locked, and for write, as an
   update ends, to set a cursor's shape; `input.EditedTextFields`, for write, as an update ends, to
   hold the keyboard gamepad off in the windows where a text field is edited, but for what the
-  bindings have end the editing; `platform.OnScreenKeyboard`, for read, as it lays out, for what
+  bindings have end the editing, and to say where the field edited lies; `platform.OnScreenKeyboard`, for read, as it lays out, for what
   the on-screen keyboard covers, and for write, as an update ends, to show it in a window as
   editing starts there and hide it as editing ends;
   `canvas.FontLibrary`,

@@ -46,12 +46,12 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, and labels keys. Bound by gogpu. |
+| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by gogpu. |
 | `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
 | `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game through `ElevateKeyboardGamepad`. |
-| `EditedTextFields` | resource | The windows in which a text field is being edited, and what keys press meanwhile, written by ui through `ElevateEditedTextFields`. |
+| `EditedTextFields` | resource | The windows in which a text field is being edited, what keys press meanwhile and where the field lies, written by ui through `ElevateEditedTextFields`. |
 | `HiddenPointers` | resource | The windows whose pointer the game hides. |
 | `FingerMice` | resource | The windows whose mouse the game makes act as touch. |
 | `PointerKind` | value | Whether a mouse or touch drove a window's pointer. |
@@ -78,9 +78,11 @@ is in [`CONTEXT.md`](../CONTEXT.md).
      the focus, and connect, disconnect and release the keyboard gamepad as its
      map and typing say, releasing no key the agent pressed and leaving the
      agent's gamepad as it is;
-  3. fold the changes in the order they arrived, the sources' before the
+  3. tell the keyboard and mouse source what changed of the text fields edited
+     ([Telling the source of editing](#telling-the-source-of-editing));
+  4. fold the changes in the order they arrived, the sources' before the
      agent's;
-  4. publish the events of all three, in that order.
+  5. publish the events of all three, in that order.
 
   So everything read from the window state comes before the run's changes, and
   what they do counts from it.
@@ -195,6 +197,9 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
 - **Text is not keys.** `TextEvent` carries one committed character, after the
   layout, dead keys and the IME, in order with the key events, which no key's
   label need match. The state holds no text. IME composition is out of scope.
+  Text is typed while a text field is edited: a source may keep the system's
+  text input off otherwise, as the SDL3 source does
+  ([Telling the source of editing](#telling-the-source-of-editing)).
 
 ## Made-up releases
 
@@ -327,6 +332,30 @@ alone.
     two with them, and a game that ends its editing by a button says which one
     stays pressable, and which of its keys edit. It may read `KeyEvent`s instead, as
     the keys' own are published as ever.
+
+## Telling the source of editing
+
+The keyboard source is told, window by window, when a text field starts or stops
+being edited, and where the field is, so that it can follow the editing with the
+system's text input: turn it on only meanwhile, so an input method never catches
+gameplay keys, and place the input method's candidates by the field.
+([the decision](https://github.com/dvoyni/cog/issues/1191))
+
+- **`KeyboardMouseSocket.SetEdited(window, edited)`** is named after the term
+  edited text field. `ProcessInput` calls it on the main thread whenever a window
+  enters or leaves `EditedTextFields`, as it stands at the run, after the windows
+  that closed were taken out of it, so a window closing while edited is told as
+  well, and the source may know it no more. A window edited no more and edited
+  again between two runs is told nothing.
+- **`WriteEditedTextFields.SetArea(window, area, cursor)`** sets where the field
+  lies, its rect in window space and its cursor's distance from the rect's left
+  edge, which `ProcessInput` passes to the source by
+  **`KeyboardMouseSocket.SetEditedArea`**: after `SetEdited`'s true where an area
+  was set, and again each time it changes. Like the pressable buttons it is the
+  window's, forgotten as it is edited no more. ui sets it from the field edited.
+- **What the source does with it** is its own: the SDL3 source starts and stops
+  SDL's text input and sets its area, as
+  [sdl3's design](../../sdl3/docs/design.md) says, and gogpu's does nothing.
 
 ## Hiding the pointer
 
@@ -603,7 +632,8 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 - **`plugins/input/headless.NewKeyboardMouse()`** answers a
   `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
   types, scrolls, and reports a window's gain or loss of the focus among its
-  keys with `SetFocused`. A scroll is where the pointer is, with the modifiers of
+  keys with `SetFocused`. It keeps what input tells it of the text fields
+  edited, which the test reads with `IsEdited` and `EditedArea`. A scroll is where the pointer is, with the modifiers of
   the keys held and those `SetModifiers` set, as of a Shift whose key no window
   was told of. ui's test harness uses both
   ([ui: testing](https://github.com/dvoyni/cog/issues/990)).
@@ -611,9 +641,10 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
   as it opens, and `Windows.SetFocused` moves it. A test that changes the focus
   under a key held tells both, as the operating system's implementation reports
   each change twice.
-- **input's own tests** assert through `State` and the events alone, over a fake
-  of platform's and input's sockets, which reports the raw changes of each run,
-  and over the headless windows, keyboard and mouse.
+- **input's own tests** assert through `State` and the events alone, and what
+  the keyboard and mouse source was told of the text fields edited, over a fake
+  of platform's and input's sockets, which reports the raw changes of each run
+  and records what it is told, and over the headless windows, keyboard and mouse.
 - **The [Agent tools](#agent-tools)** are tested without the broker, through
   `plugins/mcp/capability`'s test helper, which calls a capability bound in a
   kernel by its plugin and name, on input's own kernels with the headless

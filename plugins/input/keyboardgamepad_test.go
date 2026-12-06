@@ -745,6 +745,9 @@ func TestMappingOrEditingWhatCannotBePanics(t *testing.T) {
 		{"editing in a window not edited", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
 			f.SetEditingKeys(platform.Window{}, input.KeyBackspace)
 		}, "a window where no text field is edited"},
+		{"the area in a window not edited", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
+			f.SetArea(window, platform.Rect{Width: 100, Height: 20}, 0)
+		}, "where the text field edited lies in a window where no text field is edited"},
 		{"a keyboard key pressable", func(_ input.WriteKeyboardGamepad, f input.WriteEditedTextFields) {
 			f.SetEdited(window, true)
 			f.SetPressableButtons(window, input.KeyTab)
@@ -786,6 +789,7 @@ func TestASteadyKeyboardGamepadAllocatesNothing(t *testing.T) {
 		if edited {
 			editedTextFields.SetPressableButtons(window, pressable...)
 			editedTextFields.SetEditingKeys(window, editing...)
+			editedTextFields.SetArea(window, platform.Rect{X: 10, Y: 20, Width: 100, Height: 20}, 30)
 		}
 	}
 	held := 0

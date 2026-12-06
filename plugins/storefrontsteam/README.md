@@ -6,8 +6,9 @@ storefront's `BackendSocket` over the Steamworks flat API, which it binds
 through `ebitengine/purego` v0.11.0, without cgo, on Windows, Linux and macOS.
 Beside it, it answers Steam's on-screen keyboard and a URL opener over Steam's
 overlay, which override [platform](../platform)'s. It imports storefront,
-platform, purego and [`libs/desktop`](../../libs/desktop), which opens a link
-with the system's own command, and neither storefront nor platform imports it
+platform, purego, [`libs/desktop`](../../libs/desktop), which opens a link
+with the system's own command, and the nested [`redist`](../../redist)
+module's `steam` package, which holds Steam's library, and neither storefront nor platform imports it
 or purego, so a game on another storefront builds neither. Its words are
 storefront's and platform's, in storefront's
 [CONTEXT.md](../storefront/CONTEXT.md) and platform's
@@ -56,8 +57,9 @@ storefront's and platform's, in storefront's
 - **`ErrRelaunching`**, **`ErrUnavailable`**, **`ErrInitFailed`**,
   **`ErrAchievementRefused`** and **`ErrStatRefused`** are what it answers,
   under *Reports*.
-- **`redist/`** holds Steam's libraries, SDK 1.65's, for a game's build to
-  copy beside its executable.
+- **[`redist/steam`](../../redist/steam)**, in the nested `redist` module,
+  holds Steam's libraries, SDK 1.65's, gzipped, embedded in a build for
+  development, and for a shipped game's build to copy beside its executable.
 - **[`cmd/steamcheck`](cmd/steamcheck/README.md)** checks by hand, against a
   real Steam, what only it shows: the overlay and its popups, the keyboard, the
   store page, the relaunch and real uploads, in numbered steps for each OS.
@@ -71,6 +73,7 @@ of the kernel's config: storefrontsteam is no plugin.
 |---|---|---|
 | `AppID` | `NewBackend` panics | the game's Steam app id, under which Steam opens and a build started outside Steam is started again |
 | `ResetStats` | nothing is cleared | clears every stat and achievement the Steam account holds for the game as Steam opens, for development, beside wiping the game's own records |
+| `LibraryDir` | the shipped places and the embedded copy alone | a folder holding Steam's library, looked in first, to which `NewBackend` joins the file name for the system, so one value serves every system |
 
 A `Config` given after Steam opened is ruled by *Several kernels*.
 
@@ -112,7 +115,9 @@ plugin.
 
 ## Steam's library
 
-Steam's library ships beside the executable, copied from `redist/`:
+A shipped game carries Steam's library beside the executable, or in its
+`.app`'s `Contents/Frameworks` on macOS, unzipped from
+[`redist/steam`](../../redist/steam):
 
 | OS | Library |
 |---|---|
@@ -120,8 +125,22 @@ Steam's library ships beside the executable, copied from `redist/`:
 | Linux | `libsteam_api.so` |
 | macOS | `libsteam_api.dylib` |
 
-`NewBackend` looks for it beside the executable, symlinks resolved, and then
-lets the system search for it by name. A library older than SDK 1.65 may lack a
+`NewBackend` loads it by its absolute path, never by name, from the first
+place that holds it:
+
+1. `Config.LibraryDir`, if set;
+2. beside the executable, symlinks resolved, or `Contents/Frameworks` when the
+   executable is in a `.app`;
+3. the copy embedded in the build, written once to
+   `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash naming the
+   embedded copy, and loaded from there.
+
+So `go run` and `go test` need nothing. The `nolibraries` build tag leaves the
+embedded copy out of a shipped executable; a library then found nowhere is a
+`redist.ErrNotFound` naming the file and every folder looked in, and the game
+runs without Steam, as below. A shipped macOS build must carry it in
+`Contents/Frameworks`: the hardened runtime refuses a library written at run
+time without the game's signature. A library older than SDK 1.65 may lack a
 function storefrontsteam binds, and is then not loaded: the game runs without
 Steam, its warning naming the function.
 
@@ -151,7 +170,8 @@ storefrontsteam never ends the process.
 
 ## Running without Steam
 
-When the library does not load or lacks a function, or Steam does not open, as
+When the library is found nowhere, does not load or lacks a function, or Steam
+does not open, as
 when its client is not running, `NewBackend` answers a backend that accepts
 every call and sends it nowhere, as storefront's headless backend does, and no
 error. Its first `Update` answers `ErrUnavailable`, wrapping why, and later
@@ -190,7 +210,7 @@ give.
 | Error | Answered by | When |
 |---|---|---|
 | `ErrRelaunching{AppID}` | `NewBackend` | Steam starts the game again; not logged, since `main` exits |
-| `ErrUnavailable{Err}` | the first `Update` of a backend Steam was not reached for | the library did not load or lacks a function, or Steam did not open |
+| `ErrUnavailable{Err}` | the first `Update` of a backend Steam was not reached for | the library was found nowhere, a `redist.ErrNotFound`, did not load or lacks a function, or Steam did not open |
 | `ErrInitFailed{Result, Message}` | inside `ErrUnavailable` | `SteamAPI_InitFlat` failed, with Steam's own result code and message |
 | `ErrAchievementRefused{Name}` | `UnlockAchievement` | the name is not in the app's published Steamworks configuration |
 | `ErrStatRefused{Name}` | `SetStat` | the stat is unknown, not an integer, or not settable by the client |
@@ -204,9 +224,7 @@ It builds without cgo for Windows, Linux and macOS. For any other OS the
 package holds its doc comment alone, so a build calling `NewBackend` there
 fails to compile.
 
-A build without cgo that also links gogpu needs `-tags nofakecgo` on Linux and
-macOS: purego and goffi, under gogpu, each carry a cgo shim, and the link fails
-with a duplicate `_cgo_init`. Windows needs no tag. steamcheck's
-[README](cmd/steamcheck/README.md#building) builds it so on each OS.
+A build without cgo links beside gogpu with no tag: goffi, under gogpu, runs on
+purego's cgo shim, so one is linked.
 
 See [docs/design.md](docs/design.md) for the design and why it is this way.

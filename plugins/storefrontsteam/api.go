@@ -77,9 +77,10 @@ func newAPI(library uintptr) (*api, error) {
 	return steam, nil
 }
 
-// loadAPI opens Steam's library and binds api from it.
-func loadAPI() (*api, error) {
-	library, err := openSteamLibrary()
+// loadAPI opens Steam's library, looking in libraryDir first, and binds api
+// from it.
+func loadAPI(libraryDir string) (*api, error) {
+	library, err := openSteamLibrary(libraryDir)
 	if err != nil {
 		return nil, err
 	}

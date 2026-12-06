@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -505,6 +506,36 @@ func TestInputIsToldNothingMoreOfAWindowThatClosed(t *testing.T) {
 	isClosing = false
 	p.Step()
 	p.expectEditedWindows("the window closed")
+}
+
+// The field lies at (100, 50), 100 wide, and the window's points are the screen's units.
+func TestInputIsToldWhereTheFieldEditedLiesAndWhereItsCaretIs(t *testing.T) {
+	p := newKeyboardPlayer(t, nil)
+	source := p.KeyboardMouse()
+	p.startEditing()
+	field, _ := p.Rect(fieldID)
+	carets := p.findCarets()
+	if len(carets) != 1 {
+		t.Fatalf("%d carets are drawn, want 1", len(carets))
+	}
+	// The next update's input passes it on.
+	p.Step()
+	area, cursor := source.EditedArea(p.window)
+	if !source.IsEdited(p.window) || area != platform.Rect(field) || cursor != int(math.Round(float64(carets[0].Rect.X-field.X))) {
+		t.Errorf("the source was told the field edited lies at %v with its cursor at %d (edited: %v), want at %v with it at %v", area, cursor, source.IsEdited(p.window), field, carets[0].Rect.X-field.X)
+	}
+	p.KeyboardMouse().Type(p.window, "QQQ")
+	p.Step()
+	p.Step()
+	if typedArea, typedCursor := source.EditedArea(p.window); typedArea != area || typedCursor <= cursor {
+		t.Errorf("after typing the source was told the field lies at %v with its cursor at %d, want at %v with it past %d", typedArea, typedCursor, area, cursor)
+	}
+	p.Click(2)
+	p.Step()
+	p.Step()
+	if source.IsEdited(p.window) {
+		t.Error("the source is told a field is edited once editing has ended")
+	}
 }
 
 func TestTheOnScreenKeyboardShowsBesideTheCaretWhileAFieldIsEdited(t *testing.T) {

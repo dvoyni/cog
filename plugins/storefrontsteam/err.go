@@ -29,7 +29,8 @@ func (e ErrRelaunching) Error() string {
 }
 
 // ErrUnavailable is what the first Update of a backend Steam could not be
-// reached for answers: the library is missing or lacks a function, or Steam
+// reached for answers: the library is missing, a redist.ErrNotFound naming
+// every folder looked in, or does not load or lacks a function, or Steam
 // would not open, as when its client is not running. The game runs on as if
 // on no storefront, every call accepted and sent nowhere, and later Updates
 // answer nil, so it is said once.

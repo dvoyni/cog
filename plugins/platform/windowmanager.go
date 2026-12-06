@@ -115,7 +115,8 @@ func (m *WindowManager) SetSize(window Window, size Size) bool {
 }
 
 // SetFullscreen requests window fullscreen or not, and answers false if window
-// names no entry.
+// names no entry. On Wayland a window leaves fullscreen only at the next frame
+// it draws: one that draws none stays fullscreen.
 func (m *WindowManager) SetFullscreen(window Window, fullscreen bool) bool {
 	return m.edit(window, func(entry *WindowEntry) { entry.Fullscreen = fullscreen })
 }

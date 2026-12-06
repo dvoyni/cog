@@ -60,7 +60,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or sdl3. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -109,6 +109,15 @@ From [Several windows, and which window an event belongs to](https://github.com/
   and `FirstOpenWindow` the first opened of those open, allocating nothing
   however many are open, for a plugin drawing into one window unless told
   another, as canvas's camera naming no target does.
+- **The native handle names its window system**
+  ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)):
+  `NativeHandle{System, Display, Window}`, `System` a plain `WindowSystem`
+  enum, since SDL picks X11 or Wayland at run time and gfx cannot tell from
+  the build which surface to make. What each system puts in `Display` and
+  `Window` is written on those fields, and an implementation that makes
+  gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
+  for tests and the headless adapter. The Android, iOS and browser maps add
+  theirs without changing the design.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
   native handle is valid, `WindowClosedEvent` once it is gone, including a
   window the OS closed by itself. gfx creates and releases surfaces on them.
@@ -504,7 +513,8 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   keeps and needs no window, so it does not wait for the pump: several jobs
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
-- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, through
+- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, and the
+  sdl3 plugin, which replaces it there, through
   [`libs/desktop`](../../../libs/desktop), which asks the system to open
   the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,

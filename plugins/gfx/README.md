@@ -91,7 +91,7 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   gfx recreates every object in place, and owners refill their contents.
 - **`PreprocessShader`** has the backend handle a WGSL file's directives,
   defined with `ShaderDefine`s; a shader it refuses answers an
-  `ErrShaderSource`. The gogpu plugin's preprocessor is `plugins/gogpu/shader`.
+  `ErrShaderSource`. The gogpu plugin's preprocessor is `libs/shader`.
 
 ## Kernel surface
 
@@ -109,7 +109,8 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   - `Handlers`: `Draw`, `CreateSurface`, `ResizeSurface` and
     `ReleaseSurface`, to order handlers around.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
-  windows' native handles, framebuffer sizes and whether they are hidden;
+  windows' native handles, framebuffer sizes, whether they are hidden, and
+  whether they are still open at the present;
   `metronome.Clock`, in its `Init`, to make the stopwatches `DrawEvent`'s
   timing signals are measured by.
 - **Events it publishes:** `DrawEvent`, inside its `RenderEvent` handler;

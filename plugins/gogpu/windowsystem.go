@@ -23,8 +23,9 @@ type windowSystem struct {
 // Open opens window with its surface through the HostLoop, at entry's title,
 // size and fullscreen, gogpu's default size for a zero width or height, and
 // shows it unless entry hides it. It reports the window open from the next
-// Pump, at its sizes, and from later Pumps each resize, a scale change
-// included, and on Windows a minimize, as a resize to 0x0, and its restore.
+// Pump, at its sizes and a native handle naming its window system alone,
+// since gfx's surface is gogpu's own, and from later Pumps each resize, a
+// scale change included, and on Windows a minimize, as a resize to 0x0, and its restore.
 // On Android, where gogpu has one window, a second answers gogpu's error
 // while the first is open, and the window is resized to 0x0 while Android
 // holds no native window for it. The user's close of the window is reported,
@@ -80,6 +81,7 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 	w.plugin.windowsMutex.Unlock()
 	w.readMonitor(window, opened)
 	w.reportSizes(platform.WindowChangeOpened, window, opened)
+	w.plugin.changes[len(w.plugin.changes)-1].Native = platform.NativeHandle{System: w.plugin.nativeSystem}
 	w.reportInsets(window, opened, opened.Insets())
 	return nil
 }

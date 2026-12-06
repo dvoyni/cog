@@ -141,11 +141,11 @@
 // points or inputs of its own, and a define set none of them is fails the
 // test.
 //
-// The harness preprocesses a shader with the gogpu plugin's preprocessor, as
-// a device does, so its #include, #define and #if directives work and the
-// files it includes are read through the filesystem render hands it. It
-// appends a comment naming the shader and its defines to the text it
-// answers gfx's PreprocessShader with, so it knows each module's shader
-// whichever variants share their text; the recording adapter compiles the
-// text without it.
+// The harness preprocesses a shader with libs/shader, the backends'
+// preprocessor, as a device does, so its #include, #define and #if
+// directives work and the files it includes are read through the filesystem
+// render hands it. It appends a comment naming the shader and its defines to
+// the text it answers gfx's PreprocessShader with, so it knows each module's
+// shader whichever variants share their text; the recording adapter compiles
+// the text without it.
 package rendertest

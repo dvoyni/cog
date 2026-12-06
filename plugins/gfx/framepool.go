@@ -511,11 +511,15 @@ func flushFrame(k *kernel.Kernel, frame Frame, deviceHandle kernel.Read[Device])
 // acquireFramebuffers does: Outdated marks the surface for configuring, and
 // Lost marks it lost and for configuring, so the configure before the next
 // acquire recreates it first. An error goes to LogErr and marks the surface.
-// A lost device presents nothing.
-func presentFramebuffers(k *kernel.Kernel, frame Frame, deviceHandle kernel.Read[Device]) kernel.NoResult {
+// A lost device presents nothing, nor does a window platform no longer has
+// open, under the WindowManager's read lock: presenting after its window's
+// destruction hangs Wayland and stalls DX12, so its framebuffer is released
+// unpresented, and the surface's release drops it.
+func presentFramebuffers(k *kernel.Kernel, frame Frame, manager kernel.Read[*platform.WindowManager], deviceHandle kernel.Read[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)
+	windows := manager.Get()
 	for _, acquired := range d.frames.framebuffers(frame) {
-		if !d.lost.Load() {
+		if !d.lost.Load() && windows.IsOpen(acquired.window) {
 			status, err := d.backend.Present(acquired.window)
 			switch {
 			case err != nil:

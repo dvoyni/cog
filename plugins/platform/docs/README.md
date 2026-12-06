@@ -24,7 +24,7 @@ with [metronome](../../metronome/docs/README.md).
 window implementation ──┐  WindowsSocket       (gogpu)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
 read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
-URL opener ─────────────┘  URLSocket           (gogpu)
+URL opener ─────────────┘  URLSocket           (gogpu, sdl3)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
@@ -41,7 +41,7 @@ URL opener ─────────────┘  URLSocket           (gogp
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
-| `URLSocket` | The seam that opens URLs, which gogpu binds. Optional. |
+| `URLSocket` | The seam that opens URLs, which gogpu or sdl3 binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -214,6 +214,19 @@ manager.Close(window)
 - **`Open` answers the `Window` at once.** The window opens on the next run,
   which publishes `WindowOpenedEvent`; from then its `Native` handle is valid,
   for gfx to make a surface from.
+- **The native handle names its window system.** `NativeHandle.System` says
+  what its `Display` and `Window` hold:
+
+  | `System` | `Display` | `Window` |
+  |---|---|---|
+  | `WindowSystemWindows` | HINSTANCE | HWND |
+  | `WindowSystemX11` | `Display*` | the window's XID |
+  | `WindowSystemWayland` | `wl_display*` | `wl_surface*` |
+  | `WindowSystemMacOS` | 0 | the `CAMetalLayer` of the window's Metal view |
+
+  The zero `WindowSystem` names none, as for the headless adapter's windows.
+  An implementation that makes gfx's surface itself leaves `Display` and
+  `Window` 0.
 - **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`) and
   `Change` answer false for a window that names no entry.
 - **`CloseRequestedEvent` closes nothing.** The user asked; the application
@@ -644,9 +657,9 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 })
 ```
 
-- **The binding opens it.** gogpu's, on Windows, macOS and Linux, asks the
-  system to open the URL with what it has registered for the scheme, the
-  default browser for `https://`, through
+- **The binding opens it.** gogpu's, on Windows, macOS and Linux, and
+  sdl3's ask the system to open the URL with what it has registered for the
+  scheme, the default browser for `https://`, through
   [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
   `xdg-open`. Its error says only that the command could not start: a URL
   the system then fails to open is not told. gogpu's on Android starts the
@@ -665,7 +678,8 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
 
 - **`Open`, `Change`, `Close`** apply the window request. `Open` reports the
   window open with a `WindowChangeOpened` from a later `Pump`, carrying its
-  sizes, scale and `NativeHandle`. `Change` gets the entry as last applied and
+  sizes, scale and `NativeHandle`, its `System` set to the window system the
+  window is in. `Change` gets the entry as last applied and
   as requested.
 - **`SetCursor`, `EffectiveCursorMode`, `SetCursorPosition`** apply the
   cursor request and answer the mode in force, which the pump asks after

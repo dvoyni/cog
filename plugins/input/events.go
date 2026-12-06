@@ -48,15 +48,19 @@ type KeyEvent struct {
 // TextEvent is published for one character the user typed in Window, after
 // the layout, dead keys and the input method, in order with the KeyEvents.
 // Text is not keys: a text field reads TextEvents, gameplay and shortcuts
-// KeyEvents.
+// KeyEvents. The user types text while a text field is edited in Window, as
+// EditedTextFields holds it: a source may keep the system's text input off
+// otherwise, as the SDL3 source does, so a game that reads text with no ui
+// writes EditedTextFields itself.
 type TextEvent struct {
 	Window platform.Window
 	Char   rune
 }
 
 // LayoutChangedEvent is published when the keyboard layout changes, once
-// State holds the new key labels. It names no window: the keyboard is
-// global.
+// State holds the new key labels, and when it becomes known after they were
+// first read, as on Wayland once a window opens. It names no window: the
+// keyboard is global.
 type LayoutChangedEvent struct{}
 
 // PointerMoveEvent is published once per ProcessInput run for each Window the

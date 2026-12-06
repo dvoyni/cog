@@ -27,7 +27,8 @@ lost at acquire, present or submit answers gfx's `ErrDeviceLost` and is
 replaced, its windows kept, with every
 other device call or command answering an error naming it, an Android
 game's stdout and stderr reach logcat under `CogLog`,
-`plugins/gogpu/shader` preprocesses shaders, a URL opens with the
+`libs/shader` preprocesses shaders and `libs/shaderreflection` reflects
+them, a URL opens with the
 system's own command on Windows, macOS and Linux and with an
 `Intent.ACTION_VIEW` on Android, Android's on-screen keyboard opens and
 closes through platform, its typing reported as text and backspaces and the
@@ -49,9 +50,14 @@ design is in
   `MainWindow`, the window platform opens at start, and
   `HardwareAdapterOnly`, which fails the adapter's request on a machine with
   no GPU instead of falling back to wgpu's software adapter.
-- **`plugins/gogpu/shader`:** `Preprocess` over an `fs.FS`, with `#include`,
-  `#define`, `#const` and `#if`. gfx reaches it through
-  `Device.PreprocessShader`; a tool with no GPU imports it directly.
+- **`libs/shader`:** `Preprocess` over an `fs.FS`, with `#include`,
+  `#define`, `#const` and `#if`, the preprocessor gfx's backends share. gfx
+  reaches it through `Device.PreprocessShader`; a tool with no GPU imports it
+  directly.
+- **`libs/shaderreflection`:** `Reflect`, naga's reflection of a module, its
+  entry points, their bindings and inputs and the layouts WebGPU's "auto"
+  builds, which the plugin makes at `CreateShaderModule` and keeps for the
+  pipelines made from it.
 
 ## Kernel surface
 
@@ -73,7 +79,9 @@ design is in
   `HostLoop` and reports a window opened, resized, focused or not, closed by
   gogpu, or asked to close by the user, which keeps it open, its safe area,
   and the application's suspend and resume, which gogpu tells on Android
-  alone. The safe area is the window less the fork's `Window.Insets`' display
+  alone. An opened window's native handle names its window system alone,
+  since gfx's surface is gogpu's own.
+  The safe area is the window less the fork's `Window.Insets`' display
   cutout and system bars shown, reported as the window opens, at each resize
   and at each change of the insets: on Android, the notch's side and the
   navigation bar stay out of it, while a hidden status bar and the gesture

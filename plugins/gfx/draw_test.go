@@ -187,33 +187,6 @@ func TestDrawEventIsPublishedWithNoWindow(t *testing.T) {
 	}
 }
 
-func TestAClosedWindowsSurfaceIsReleasedAfterTheLastPresent(t *testing.T) {
-	h := newHarness(t)
-	release := make(chan struct{})
-	h.holdFrame = func(gfx.DrawEvent) { <-release }
-	h.mustSpawn(nil)
-	window := h.openWindow()
-	h.waitForSurfaces(1)
-	h.clock.Jump(time.Millisecond)
-	h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)
-
-	h.closeWindow(window)
-	close(release)
-	h.settle()
-	h.waitForCalls(recording.CallKindReleaseSurface, 1)
-
-	calls := frameCalls(h.instance.Recording().Calls)
-	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface}
-	if got := kinds(calls); !slices.Equal(got, want) {
-		t.Fatalf("calls = %v, want %v", got, want)
-	}
-	for _, call := range calls {
-		if call.Error != nil {
-			t.Errorf("%v answered %v", call.Kind, call.Error)
-		}
-	}
-}
-
 func TestAWindowClosedDuringAFrameIsNotAcquiredByTheNext(t *testing.T) {
 	h := newHarness(t)
 	h.render.MaxInFlight = 2
@@ -237,7 +210,7 @@ func TestAWindowClosedDuringAFrameIsNotAcquiredByTheNext(t *testing.T) {
 	h.waitForCalls(recording.CallKindReleaseSurface, 1)
 
 	calls := frameCalls(h.instance.Recording().Calls)
-	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface}
+	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindReleaseSurface}
 	if got := kinds(calls); !slices.Equal(got, want) {
 		t.Fatalf("calls = %v, want %v: the second frame acquires nothing of the window closing", got, want)
 	}
@@ -246,6 +219,44 @@ func TestAWindowClosedDuringAFrameIsNotAcquiredByTheNext(t *testing.T) {
 			t.Errorf("%v answered %v", call.Kind, call.Error)
 		}
 	}
+}
+
+func TestAWindowClosedAfterItsAcquireIsReleasedUnpresentedAfterTheOthersPresent(t *testing.T) {
+	h := newHarness(t)
+	release := make(chan struct{})
+	h.holdFrame = func(gfx.DrawEvent) { <-release }
+	h.mustSpawn(nil)
+	closing := h.openWindow()
+	kept := h.openWindow()
+	h.waitForSurfaces(2)
+	h.clock.Jump(time.Millisecond)
+	h.waitForCalls(recording.CallKindAcquireFramebuffer, 2)
+
+	h.closeWindow(closing)
+	close(release)
+	h.settle()
+	h.waitForCalls(recording.CallKindReleaseSurface, 1)
+
+	calls := frameCalls(h.instance.Recording().Calls)
+	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface}
+	if got := kinds(calls); !slices.Equal(got, want) {
+		t.Fatalf("calls = %v, want %v", got, want)
+	}
+	if presented, released := calls[2].Arguments, calls[3].Arguments; presented != kept || released != closing {
+		t.Errorf("presented %v and released the surface of %v, want %v presented and %v released unpresented", presented, released, kept, closing)
+	}
+	for _, call := range calls {
+		if call.Error != nil {
+			t.Errorf("%v of %v answered %v", call.Kind, call.Arguments, call.Error)
+		}
+	}
+	h.readDevice(func(device gfx.Device) {
+		for _, acquired := range acquireArguments(h) {
+			if texture := device.TextureViewTexture(acquired.View); texture != (gfx.Texture{}) {
+				t.Errorf("the framebuffer view acquired for %v is of %v after the frame, want it stale", acquired.Window, texture)
+			}
+		}
+	})
 }
 
 // frameCalls answers the acquires, presents and surface releases among calls,

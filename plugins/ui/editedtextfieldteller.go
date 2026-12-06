@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"slices"
 
 	"github.com/dvoyni/cog/plugins/input"
@@ -19,7 +20,8 @@ type editedTextFieldTeller struct {
 }
 
 // tell tells editedTextFields in which windows a text field is edited, as interactions have it,
-// with the buttons that stay pressable, which keys have bound, and the keys that edit, in place of
+// with the buttons that stay pressable, which keys have bound, the keys that edit, and where the
+// field edited lies with its caret's distance from the field's left edge, rounded, in place of
 // what it told before. It shows keyboard in a window as editing starts there, beside the caret of
 // the field edited, and hides it as editing ends there, so the edit moving from one field to
 // another of the window leaves it shown. Of another window it says nothing, as one whose text
@@ -35,12 +37,14 @@ func (t *editedTextFieldTeller) tell[ID comparable](interactions *interactions[I
 	}
 	t.pressableButtons = keys.appendButtonsOfTyping(t.pressableButtons[:0], inputState)
 	for _, window := range t.editedWindows {
+		id, _ := state.Editing(window)
+		field, caret := interactions.drawing.findEditedField(window, id)
 		editedTextFields.SetEdited(window, true)
 		editedTextFields.SetPressableButtons(window, t.pressableButtons...)
 		editedTextFields.SetEditingKeys(window, keysThatEdit...)
+		editedTextFields.SetArea(window, field, int(math.Round(float64(caret.X-field.X))))
 		if !slices.Contains(t.windows, window) {
-			id, _ := state.Editing(window)
-			keyboard.Show(window, interactions.drawing.findCaretRect(window, id))
+			keyboard.Show(window, caret)
 		}
 	}
 	told := t.windows

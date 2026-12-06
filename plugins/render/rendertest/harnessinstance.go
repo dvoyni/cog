@@ -3,8 +3,8 @@ package rendertest
 import (
 	"io/fs"
 
+	"github.com/dvoyni/cog/libs/shader"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu/shader"
 )
 
 // harnessInstance is gfx's instance as the harness wraps it, the recording
@@ -27,11 +27,10 @@ func (i harnessInstance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.
 
 // PreprocessShader preprocesses on the wrapped instance, the recording one
 // recording the call and answering a failure queued for it, and answers the
-// shader at path preprocessed with
-// defines by the gogpu plugin's preprocessor, reading the files it includes
-// from files as a device does, with a comment appended naming the shader and
-// its defines, so the module made from it answers its reflection from the
-// declaration beside it.
+// shader at path preprocessed with defines by libs/shader, the backends'
+// preprocessor, reading the files it includes from files as a device does,
+// with a comment appended naming the shader and its defines, so the module
+// made from it answers its reflection from the declaration beside it.
 func (i harnessInstance) PreprocessShader(files fs.FS, path string, defines []gfx.ShaderDefine) (string, error) {
 	if _, err := i.BackendSocket.PreprocessShader(files, path, defines); err != nil {
 		return "", err

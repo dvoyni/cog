@@ -212,7 +212,7 @@ device's release and the recovery among them, for a backend to pin.
 - **Preprocessing is the backend's,** since the backend owns the WGSL it
   accepts. `Device.PreprocessShader(files, path, defines)` passes the call to
   `BackendSocket.PreprocessShader`; the gogpu plugin runs v1's preprocessor,
-  `plugins/gogpu/shader` (`#include`, `#define`, `#const`, `#if`), and the recording
+  `libs/shader` (`#include`, `#define`, `#const`, `#if`), and the recording
   adapter answers the file's text as it is. A task calls it holding
   `kernel.Read[Device]` and `kernel.Read[platform.FS]`, then
   `CreateShaderModule`. A refusal is an `ErrShaderSource`, matched with
@@ -223,7 +223,8 @@ device's release and the recovery among them, for a backend to pin.
 - **The backend reflects a module once, at its creation,** and keeps the
   result at the module's index; invalid WGSL fails `CreateShaderModule` with
   its error. gfx parses no WGSL and depends on no shader compiler: the gogpu
-  backend already links naga through wgpu. A pipeline with a zero `Layout`
+  backend already links naga through wgpu, and reflects with it through
+  `libs/shaderreflection`. A pipeline with a zero `Layout`
   gets an "auto" layout: gfx asks the backend's `ReflectRenderPipelineLayout`
   or `ReflectComputePipelineLayout` for its groups' descriptors, as WebGPU
   builds them, and creates them as explicit layouts, the recording adapter
@@ -375,6 +376,18 @@ device's release and the recovery among them, for a backend to pin.
 - **Windows and frames:** `ReleaseSurface` is scheduled after the last
   present, and the window is marked closing at once, so no acquire still to
   run takes its framebuffer; a window opened mid-frame joins the next frame.
+- **A present never presents a window platform has closed**
+  ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)). Platform
+  destroys a window inside `ProcessEvents`, under the write lock on
+  `*platform.WindowManager`, so a frame acquired before the close could
+  present after it, and presenting after a window's destruction hangs
+  Wayland forever and stalls DX12 for a second a frame. The present also
+  takes `kernel.Read[*platform.WindowManager]` and skips any window no
+  longer open: its framebuffer is released unpresented, and the backend's
+  `ReleaseSurface`, after that present, drops it. The frame's other windows
+  present as before. The cost is that a present may wait for the pump's
+  write lock at the start of a beat, and the pump for a present. `WindowClosedEvent` means what it
+  meant, and platform and gfx share no new contract.
 
 ## Writes and transient memory
 
@@ -512,6 +525,22 @@ device's release and the recovery among them, for a backend to pin.
 - **gfx collects no timings.** The per-pass profiler is render's: its pass
   timings put a query set's timestamps on every pass
   ([render: a frame inspection for agents, and per-pass GPU timings](https://github.com/dvoyni/cog/issues/820)).
+
+## Validation errors
+
+([validation errors](https://github.com/dvoyni/cog/issues/1190))
+
+- **A backend's own validation errors are logged through `LogErr`, not
+  answered**, as `BackendDevice`'s doc and its `Create…` calls say. No error
+  scopes are used, so nothing is added to any call's path.
+- **A call answers** only what gfx and naga check in Go, and `ErrDeviceLost`:
+  handles, and descriptors against what gfx keeps; invalid WGSL at
+  `CreateShaderModule`, and pipelines against reflection. gfx adds no checks
+  of its own for them: writes keep the handle check alone, and a bad write is
+  logged by the backend.
+- **A late error only logs.** It marks no handle failed and publishes no
+  event: these errors are bugs in gfx or the game, not conditions to recover
+  from.
 
 ## Device loss
 

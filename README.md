@@ -141,6 +141,16 @@ go mod tidy
 go run .
 ```
 
+Until cog's nested module `github.com/dvoyni/cog/redist`, the native libraries
+its desktop plugins load, has its first tag, `redist/v0.1.0`, a game adds a
+replace to a checkout of cog in its `go.mod`, as cog's own does. The checkout
+must be at the commit of the cog version the game requires: the plugins check
+their libraries' versions exactly, so another commit's may refuse to load.
+
+```
+replace github.com/dvoyni/cog/redist => ../cog/redist
+```
+
 A window opens and says hello. Each frame is an event: `hello` subscribes to it
 and schedules `draw`, a task that takes canvas's command list and so is run
 with the locks it needs.
@@ -172,6 +182,8 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | gamepad | The machine's gamepads, for input | [overview](plugins/gamepad/README.md) |
 | gfx | The GPU, as a thin mirror of wgpu | [overview](plugins/gfx/README.md), [guide](plugins/gfx/docs/README.md) |
 | gogpu | The real GPU, windows, keyboard and mouse | [overview](plugins/gogpu/README.md), [guide](plugins/gogpu/docs/README.md) |
+| sdl3 | Windows, keyboard and mouse on the desktop over SDL3, and shipping a desktop game | [overview](plugins/sdl3/README.md), [guide](plugins/sdl3/docs/README.md) |
+| wgpunative | The real GPU on the desktop over wgpu-native, beside sdl3 | [overview](plugins/wgpunative/README.md), [guide](plugins/wgpunative/docs/README.md) |
 | render | Meshes, materials and passes | [overview](plugins/render/README.md), [guide](plugins/render/docs/README.md) |
 | canvas | 2D: sprites, shapes, text and meshes | [overview](plugins/canvas/README.md), [guide](plugins/canvas/docs/README.md) |
 | ui | A game's interface | [overview](plugins/ui/README.md), [guide](plugins/ui/docs/README.md) |

@@ -9,10 +9,10 @@ import (
 // through the bound KeyboardMouseSocket and then the gamepads' through the
 // GamepadSocket, brings the state in step with platform's window state, the
 // pointers the game hides and the finger mice it makes, the keyboard gamepad it maps and the text fields being
-// edited, folds the changes into it, the sources' and then the steps of the
+// edited, tells the KeyboardMouseSocket what changed of those text fields, folds the changes into the state, the sources' and then the steps of the
 // agent's calls that are due, answering each call whose last steps it folded,
 // then publishes the events in order. From a socket not bound it collects
-// nothing.
+// nothing, and it tells one not bound nothing.
 func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*changeProcessor], stateHandle kernel.Write[*State], managerHandle kernel.Read[*platform.WindowManager], hiddenPointersHandle kernel.Write[*HiddenPointers], fingerMiceHandle kernel.Write[*FingerMice], keyboardGamepadHandle kernel.Read[KeyboardGamepad], editedTextFieldsHandle kernel.Write[EditedTextFields], queueHandle kernel.Write[*agentQueue]) kernel.NoResult {
 	processor := processorHandle.Get()
 	state := stateHandle.Get()
@@ -21,7 +21,8 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 	editedTextFields := editedTextFieldsHandle.Get().(*editedTextFields)
 	processor.changes = processor.changes[:0]
 	processor.events = processor.events[:0]
-	if keyboardMouse := processor.keyboardMouse.Get(); keyboardMouse != nil {
+	keyboardMouse := processor.keyboardMouse.Get()
+	if keyboardMouse != nil {
 		processor.changes = keyboardMouse.AppendChanges(processor.changes)
 		if !processor.labelled {
 			state.rebuildLabels(keyboardMouse)
@@ -37,6 +38,9 @@ func processInput(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write
 	}
 	state.startRun()
 	processor.followWindows(state, manager, hiddenPointersHandle.Get(), fingerMiceHandle.Get(), keyboardGamepad, editedTextFields)
+	if keyboardMouse != nil {
+		processor.tellEdited(keyboardMouse, editedTextFields)
+	}
 	for _, change := range processor.changes {
 		processor.fold(state, manager, keyboardGamepad, editedTextFields, change)
 	}

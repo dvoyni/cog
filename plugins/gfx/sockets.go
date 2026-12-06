@@ -8,10 +8,11 @@ import (
 
 // BackendSocket is the backend seam, wgpu's instance mirrored: exactly one
 // plugin binds it in its Init with configurator.BindSocket[gfx.BackendSocket],
-// gogpu or the headless recording adapter, and a kernel with none panics in
-// Spawn. gfx calls it from Start on, from whichever worker runs the job: it
-// pins nothing, and a backend whose platform wants the surface calls, or the
-// device's replacement, on the main thread pins the tasks in Tasks.
+// gogpu, wgpunative or the headless recording adapter, and a kernel with
+// none panics in Spawn. gfx calls it from Start on, from whichever worker
+// runs the job: it pins nothing, and a backend whose platform wants the
+// surface calls, or the device's replacement, on the main thread pins the
+// tasks in Tasks.
 //
 // The backend keeps its native objects by gfx's handles: gfx allocates each
 // handle, checks its generation and keeps its descriptor, and hands the
@@ -25,7 +26,8 @@ type BackendSocket interface {
 	// job holding the write lock.
 	CreateSurface(window platform.Window, native platform.NativeHandle) error
 	// ReleaseSurface releases window's surface, from a job holding the write
-	// lock.
+	// lock, dropping a framebuffer acquired and not presented, which gfx
+	// leaves for a window closed after its acquire.
 	ReleaseSurface(window platform.Window)
 	// PreprocessShader answers the final WGSL of the shader at path in
 	// files, after the directives the backend handles, defined with defines.
@@ -50,27 +52,48 @@ type BackendAdapter interface {
 // before making it. Any call answering an error answers ErrDeviceLost, as
 // such, for a device loss, mapped from the backend's own errors: Vulkan's
 // device-lost result, DX12's removed or reset device.
+//
+// A backend's own validation errors are logged through LogErr, not
+// answered; a call answers only what gfx and naga check in Go, and
+// ErrDeviceLost.
 type BackendDevice interface {
+	// CreateBuffer: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateBuffer(buffer Buffer, descriptor BufferDescriptor) error
 	ReleaseBuffer(buffer Buffer)
+	// CreateTexture: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateTexture(texture Texture, descriptor TextureDescriptor) error
 	ReleaseTexture(texture Texture)
+	// CreateTextureView: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateTextureView(view TextureView, texture Texture, descriptor TextureViewDescriptor) error
 	ReleaseTextureView(view TextureView)
+	// CreateSampler: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateSampler(sampler Sampler, descriptor SamplerDescriptor) error
 	ReleaseSampler(sampler Sampler)
+	// CreateQuerySet: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateQuerySet(querySet QuerySet, descriptor QuerySetDescriptor) error
 	ReleaseQuerySet(querySet QuerySet)
 	TimestampPeriod() float32
 	// CreateShaderModule parses the module's WGSL and reflects it once,
 	// keeping the result at the module's index for the reflections of the
-	// pipelines made from it; invalid WGSL answers an error.
+	// pipelines made from it; invalid WGSL answers an error. Validation
+	// errors are logged, not answered, as BackendDevice says.
 	CreateShaderModule(module ShaderModule, descriptor ShaderModuleDescriptor) error
 	ReleaseShaderModule(module ShaderModule)
+	// CreateBindGroupLayout: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateBindGroupLayout(layout BindGroupLayout, descriptor BindGroupLayoutDescriptor) error
 	ReleaseBindGroupLayout(layout BindGroupLayout)
+	// CreateBindGroup: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateBindGroup(group BindGroup, descriptor BindGroupDescriptor) error
 	ReleaseBindGroup(group BindGroup)
+	// CreatePipelineLayout: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreatePipelineLayout(layout PipelineLayout, descriptor PipelineLayoutDescriptor) error
 	ReleasePipelineLayout(layout PipelineLayout)
 	// ReflectRenderPipelineLayout answers the bind-group layouts WebGPU's
@@ -103,8 +126,11 @@ type BackendDevice interface {
 	ReflectEntryPoints(module ShaderModule) ([]ShaderEntryPoint, error)
 	// CreateRenderPipeline gets an explicit layout: for an "auto" one, gfx
 	// creates what ReflectRenderPipelineLayout answered before calling it.
+	// Validation errors are logged, not answered, as BackendDevice says.
 	CreateRenderPipeline(pipeline RenderPipeline, descriptor RenderPipelineDescriptor) error
 	ReleaseRenderPipeline(pipeline RenderPipeline)
+	// CreateComputePipeline: validation errors are logged, not answered, as
+	// BackendDevice says.
 	CreateComputePipeline(pipeline ComputePipeline, descriptor ComputePipelineDescriptor) error
 	ReleaseComputePipeline(pipeline ComputePipeline)
 
@@ -125,6 +151,7 @@ type BackendDevice interface {
 
 	// CreateCommandEncoder answers an encoder; gfx wraps it to check the
 	// handles recorded, and finishes it itself for a frame encoder.
+	// Validation errors are logged, not answered, as BackendDevice says.
 	CreateCommandEncoder(descriptor CommandEncoderDescriptor) (StandaloneCommandEncoder, error)
 	// Submit answers the submission's index, counting from one on each
 	// device, for Poll to say when it has finished.

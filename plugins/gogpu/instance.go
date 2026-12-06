@@ -4,10 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"runtime"
 
+	"github.com/dvoyni/cog/libs/shader"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu/shader"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/dvoyni/gogpu"
 	"github.com/dvoyni/wgpu"
@@ -71,6 +72,7 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 	}
 	i.plugin.loop = loop
 	i.plugin.app = app
+	i.plugin.nativeSystem = loopWindowSystem()
 	i.plugin.windowsMutex.Lock()
 	i.plugin.windows = map[platform.Window]*host.Window{}
 	i.plugin.coveredAreas = map[platform.Window]platform.Rect{}
@@ -104,14 +106,37 @@ var startHostLoop = func(app *host.App) (*host.HostLoop, error) {
 	return loop, loop.Start()
 }
 
+// loopWindowSystem answers the window system a HostLoop opens its windows
+// in, which the fork tells no choice of: Windows and macOS on theirs, and on
+// Linux X11 where DISPLAY is set and WAYLAND_DISPLAY is not, and Wayland
+// otherwise, as the fork's internal/platform/platform_linux.go
+// newPlatformManager chooses. On Android, which platform names no system of
+// yet, it answers none.
+func loopWindowSystem() platform.WindowSystem {
+	switch runtime.GOOS {
+	case "windows":
+		return platform.WindowSystemWindows
+	case "darwin":
+		return platform.WindowSystemMacOS
+	case "linux":
+		if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("DISPLAY") != "" {
+			return platform.WindowSystemX11
+		}
+		return platform.WindowSystemWayland
+	}
+	return 0
+}
+
 // CreateSurface does nothing: gogpu made the window's surface when it opened
 // it.
 func (instance) CreateSurface(platform.Window, platform.NativeHandle) error { return nil }
 
-// ReleaseSurface does nothing: the window's surface goes with it.
+// ReleaseSurface does nothing: the window's surface goes with it. A frame
+// begun for the window and not presented, which gfx leaves when the window
+// closes after its acquire, stays begun until the device's Release ends it.
 func (instance) ReleaseSurface(platform.Window) {}
 
-// PreprocessShader answers gogpu/shader's Preprocess of the shader at path in
+// PreprocessShader answers libs/shader's Preprocess of the shader at path in
 // files.
 func (instance) PreprocessShader(files fs.FS, path string, defines []gfx.ShaderDefine) (string, error) {
 	return shader.Preprocess(files, path, defines)

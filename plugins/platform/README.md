@@ -17,6 +17,11 @@ and an on-screen keyboard whose covered area the test sets.
   no window request. **`WindowChange`** is what it reports.
 - **`Window`** is an opaque, pointer-free handle from a counter that is never
   reused. A handle kept past its window's close names nothing.
+- **`NativeHandle`** is what the operating system names an open window by,
+  which gfx makes its surface from: its **`WindowSystem`**,
+  `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland` or
+  `WindowSystemMacOS`, the zero one naming none, and the `Display` and
+  `Window` that system puts there.
 - **`*WindowManager`** holds every window: what the application wants it to
   be, set whole with `Change` or a field at a time with `SetTitle`,
   `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
@@ -92,7 +97,8 @@ and an on-screen keyboard whose covered area the test sets.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
   gogpu's, which opens a URL with the system's own command on Windows, macOS
   and Linux, through [`libs/desktop`](../../libs/desktop), and with an
-  `Intent.ACTION_VIEW` on Android. **`URLOpener`**
+  `Intent.ACTION_VIEW` on Android, or sdl3's, which opens it through
+  `libs/desktop` alike. **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
   error, or **`ErrNoURLOpener`** when nothing is bound.

@@ -7,10 +7,10 @@ import (
 	"sync/atomic"
 
 	"github.com/dvoyni/cog/kernel/container"
+	"github.com/dvoyni/cog/libs/shaderreflection"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 	host "github.com/dvoyni/gogpu"
-	"github.com/dvoyni/naga/ir"
 	"github.com/dvoyni/wgpu"
 	"github.com/gogpu/gputypes"
 )
@@ -202,7 +202,7 @@ func (d *device) CreateShaderModule(module gfx.ShaderModule, descriptor gfx.Shad
 	if err != nil {
 		return err
 	}
-	reflection, err := reflectModule(descriptor.WGSL)
+	reflection, err := shaderreflection.Reflect(descriptor.WGSL)
 	if err != nil {
 		created.Release()
 		return err
@@ -331,39 +331,39 @@ func (d *device) ReleasePipelineLayout(layout gfx.PipelineLayout) {
 // the bindings the vertex entry point and the fragment one, when there is a
 // fragment module, use, from their modules' reflections.
 func (d *device) ReflectRenderPipelineLayout(descriptor gfx.RenderPipelineDescriptor) ([]gfx.BindGroupLayoutDescriptor, error) {
-	vertex, err := d.reflectedEntryPoint(descriptor.Vertex.Module, ir.StageVertex, descriptor.Vertex.EntryPoint)
+	vertex, err := d.reflectedEntryPoint(descriptor.Vertex.Module, gfx.ShaderStageFlagVertex, descriptor.Vertex.EntryPoint)
 	if err != nil {
 		return nil, err
 	}
 	if descriptor.Fragment.Module == (gfx.ShaderModule{}) {
-		return reflectedGroupLayouts(vertex), nil
+		return shaderreflection.GroupLayouts(vertex), nil
 	}
-	fragment, err := d.reflectedEntryPoint(descriptor.Fragment.Module, ir.StageFragment, descriptor.Fragment.EntryPoint)
+	fragment, err := d.reflectedEntryPoint(descriptor.Fragment.Module, gfx.ShaderStageFlagFragment, descriptor.Fragment.EntryPoint)
 	if err != nil {
 		return nil, err
 	}
-	return reflectedGroupLayouts(vertex, fragment), nil
+	return shaderreflection.GroupLayouts(vertex, fragment), nil
 }
 
 // ReflectComputePipelineLayout answers the layouts WebGPU's "auto" builds of
 // the bindings the compute entry point uses, from its module's reflection.
 func (d *device) ReflectComputePipelineLayout(descriptor gfx.ComputePipelineDescriptor) ([]gfx.BindGroupLayoutDescriptor, error) {
-	compute, err := d.reflectedEntryPoint(descriptor.Module, ir.StageCompute, descriptor.EntryPoint)
+	compute, err := d.reflectedEntryPoint(descriptor.Module, gfx.ShaderStageFlagCompute, descriptor.EntryPoint)
 	if err != nil {
 		return nil, err
 	}
-	return reflectedGroupLayouts(compute), nil
+	return shaderreflection.GroupLayouts(compute), nil
 }
 
 // ReflectVertexInputs answers the inputs module's vertex entry point named
 // entryPoint, or its one vertex entry point when entryPoint is empty, reads
 // at a location, from its reflection.
 func (d *device) ReflectVertexInputs(module gfx.ShaderModule, entryPoint string) ([]gfx.VertexInput, error) {
-	vertex, err := d.reflectedEntryPoint(module, ir.StageVertex, entryPoint)
+	vertex, err := d.reflectedEntryPoint(module, gfx.ShaderStageFlagVertex, entryPoint)
 	if err != nil {
 		return nil, err
 	}
-	return vertex.vertexInputs, nil
+	return vertex.VertexInputs, nil
 }
 
 // ReflectBindings answers a copy of the bindings module's reflection keeps,
@@ -373,11 +373,7 @@ func (d *device) ReflectBindings(module gfx.ShaderModule) ([]gfx.ShaderBinding, 
 	if err != nil {
 		return nil, err
 	}
-	bindings := slices.Clone(stored.reflection.bindings)
-	for index := range bindings {
-		bindings[index] = bindings[index].Clone()
-	}
-	return bindings, nil
+	return stored.reflection.Bindings(), nil
 }
 
 // ReflectEntryPoints answers the name and stage of each entry point module's
@@ -387,11 +383,7 @@ func (d *device) ReflectEntryPoints(module gfx.ShaderModule) ([]gfx.ShaderEntryP
 	if err != nil {
 		return nil, err
 	}
-	entryPoints := make([]gfx.ShaderEntryPoint, len(stored.reflection.entryPoints))
-	for index, entryPoint := range stored.reflection.entryPoints {
-		entryPoints[index] = gfx.ShaderEntryPoint{Name: entryPoint.name, Stage: stageVisibilities[entryPoint.stage]}
-	}
-	return entryPoints, nil
+	return stored.reflection.ShaderEntryPoints(), nil
 }
 
 // CreateRenderPipeline creates wgpu's pipeline over the layout and modules
@@ -409,7 +401,7 @@ func (d *device) CreateRenderPipeline(pipeline gfx.RenderPipeline, descriptor gf
 	if err != nil {
 		return err
 	}
-	vertexEntryPoint, err := vertexModule.reflection.entryPoint(ir.StageVertex, descriptor.Vertex.EntryPoint)
+	vertexEntryPoint, err := vertexModule.reflection.EntryPoint(gfx.ShaderStageFlagVertex, descriptor.Vertex.EntryPoint)
 	if err != nil {
 		return err
 	}
@@ -426,7 +418,7 @@ func (d *device) CreateRenderPipeline(pipeline gfx.RenderPipeline, descriptor gf
 	created := &wgpu.RenderPipelineDescriptor{
 		Label:  descriptor.Label,
 		Layout: layout,
-		Vertex: wgpu.VertexState{Module: vertexModule.ShaderModule, EntryPoint: vertexEntryPoint.name, Buffers: buffers},
+		Vertex: wgpu.VertexState{Module: vertexModule.ShaderModule, EntryPoint: vertexEntryPoint.Name, Buffers: buffers},
 		Primitive: gputypes.PrimitiveState{
 			Topology:       gputypes.PrimitiveTopology(primitive.Topology),
 			FrontFace:      gputypes.FrontFace(primitive.FrontFace),
@@ -458,7 +450,7 @@ func (d *device) CreateRenderPipeline(pipeline gfx.RenderPipeline, descriptor gf
 		if err != nil {
 			return err
 		}
-		fragmentEntryPoint, err := fragmentModule.reflection.entryPoint(ir.StageFragment, fragment.EntryPoint)
+		fragmentEntryPoint, err := fragmentModule.reflection.EntryPoint(gfx.ShaderStageFlagFragment, fragment.EntryPoint)
 		if err != nil {
 			return err
 		}
@@ -469,7 +461,7 @@ func (d *device) CreateRenderPipeline(pipeline gfx.RenderPipeline, descriptor gf
 				targets[index].Blend = &gputypes.BlendState{Color: blendComponent(target.Blend.Color), Alpha: blendComponent(target.Blend.Alpha)}
 			}
 		}
-		created.Fragment = &wgpu.FragmentState{Module: fragmentModule.ShaderModule, EntryPoint: fragmentEntryPoint.name, Targets: targets}
+		created.Fragment = &wgpu.FragmentState{Module: fragmentModule.ShaderModule, EntryPoint: fragmentEntryPoint.Name, Targets: targets}
 	}
 	renderPipeline, err := d.device.CreateRenderPipeline(created)
 	if err != nil {
@@ -497,7 +489,7 @@ func (d *device) CreateComputePipeline(pipeline gfx.ComputePipeline, descriptor 
 	if err != nil {
 		return err
 	}
-	entryPoint, err := module.reflection.entryPoint(ir.StageCompute, descriptor.EntryPoint)
+	entryPoint, err := module.reflection.EntryPoint(gfx.ShaderStageFlagCompute, descriptor.EntryPoint)
 	if err != nil {
 		return err
 	}
@@ -505,7 +497,7 @@ func (d *device) CreateComputePipeline(pipeline gfx.ComputePipeline, descriptor 
 		Label:      descriptor.Label,
 		Layout:     layout,
 		Module:     module.ShaderModule,
-		EntryPoint: entryPoint.name,
+		EntryPoint: entryPoint.Name,
 		Constants:  descriptor.Constants,
 	})
 	if err != nil {
@@ -719,9 +711,10 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 func (*device) WaitIdle() error { return unbuilt("WaitIdle") }
 
 // Release presents each frame still acquired, which a lost device's skipped
-// present leaves begun, its error dropped, so the HostLoop is outside a
-// frame. It then releases every object the device holds, since gfx releases
-// none on a lost device, those using others first, and the pipeline drawing
+// present, or gfx's skipped present of a window closed after its acquire,
+// leaves begun, its error dropped, so the HostLoop is outside a frame. It
+// then releases every object the device holds, since gfx releases none on a
+// lost device, those using others first, and the pipeline drawing
 // captured frames onto windows, and its layouts, when a capture made them.
 // gogpu's device itself goes with the HostLoop, or with the replacement the
 // adapter's next RequestDevice makes.
@@ -763,12 +756,12 @@ func (d *device) storedBuffer(buffer gfx.Buffer) (*wgpu.Buffer, error) {
 
 // reflectedEntryPoint answers the reflection of module's entry point of stage
 // named name, or of its one entry point of stage when name is empty.
-func (d *device) reflectedEntryPoint(module gfx.ShaderModule, stage ir.ShaderStage, name string) (*entryPointReflection, error) {
+func (d *device) reflectedEntryPoint(module gfx.ShaderModule, stage gfx.ShaderStageFlags, name string) (*shaderreflection.EntryPoint, error) {
 	stored, err := storedObject(&d.shaderModules, module, "shader module")
 	if err != nil {
 		return nil, err
 	}
-	return stored.reflection.entryPoint(stage, name)
+	return stored.reflection.EntryPoint(stage, name)
 }
 
 // storedObject answers the object stored in objects at handle's index, or an
@@ -892,7 +885,7 @@ func markDeviceLoss(err error) error {
 // the module's gfx index.
 type shaderModule struct {
 	*wgpu.ShaderModule
-	reflection moduleReflection
+	reflection shaderreflection.Module
 }
 
 // acquiredFrame is a window's frame begun and not yet ended.

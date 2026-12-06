@@ -718,8 +718,8 @@ module, err := device.Get().CreateShaderModule(gfx.ShaderModuleDescriptor{Label:
 ```
 
 The backend handles the directives: gfx passes the call to
-`BackendSocket.PreprocessShader`. On gogpu they are those of
-[`plugins/gogpu/shader`](../../gogpu/shader):
+`BackendSocket.PreprocessShader`. On gogpu and wgpunative they are those of
+[`libs/shader`](../../../libs/shader):
 
 ```wgsl
 //#include ./common.wgsl
@@ -766,7 +766,7 @@ if errors.As(err, &refused) {
 Its `Error()` reads as one line: `shader: "shaders/lit.wgsl [SKINNED]":
 … (at shaders/lit.wgsl:12)`. Preprocessing is the instance's work, so it
 goes on through a device loss. A tool with no GPU, a shader linter or an
-asset baker, calls `gogpu/shader.Preprocess` directly.
+asset baker, calls `libs/shader`'s `Preprocess` directly.
 
 **`CreateShaderModule`** compiles the WGSL, and the backend reflects the
 module once for the pipelines made from it. Invalid WGSL answers the
@@ -1564,7 +1564,9 @@ What a backend owes gfx:
 - **Errors map onto gfx's.** A device loss answers `ErrDeviceLost`, as
   `errors.Is` sees it, from any call that answers an error: Vulkan's
   device-lost result, DX12's removed or reset device. An acquire answers an
-  `AcquireStatus`.
+  `AcquireStatus`. The backend's own validation errors are logged through
+  `LogErr`, not answered: a call answers only what gfx and naga check in Go,
+  and `ErrDeviceLost`.
 - **Reflection at module creation.** `CreateShaderModule` parses and
   reflects the WGSL once, keeping the result at the module's index for
   `ReflectRenderPipelineLayout`, `ReflectComputePipelineLayout`,
@@ -1580,7 +1582,9 @@ What a backend owes gfx:
 - **Surfaces** answer their `SurfaceCapabilities`, are configured opaque by
   `ConfigureSurface` under the write lock, between a present and the next
   acquire, and `AcquireFramebuffer` stores the framebuffer's texture and
-  view at the indices gfx hands it, until `Present`. A captured acquire's
+  view at the indices gfx hands it, until `Present`. gfx presents no window
+  platform has closed, so `ReleaseSurface` drops a framebuffer acquired and
+  not presented. A captured acquire's
   texture is a copy source: a backend whose surface textures cannot be copied
   stores an offscreen texture of the surface's format and draws it onto the
   surface at the present.

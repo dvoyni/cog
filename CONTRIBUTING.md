@@ -51,16 +51,22 @@ go test ./...
 ```
 
 `go test -short ./...` skips the slow tests while you work. On Linux, without a
-display the window and pixel tests skip too: run them with `xvfb-run -a`. A
-change to concurrent code also runs under `go test -race`. With a `go.work`, run
-them with `GOWORK=off` too: that is what CI builds.
+display the window and pixel tests skip too: run them with `xvfb-run -a`, with
+Mesa's lavapipe (`mesa-vulkan-drivers`) where there is no GPU. A change to sdl3
+or wgpunative also runs their tests on Wayland, under weston's headless backend,
+as the Wayland step of [test.yml](.github/workflows/test.yml) does. A change to
+concurrent code also runs under `go test -race`. With a `go.work`, run
+them with `GOWORK=off` too: that is what CI builds. The nested `redist` module,
+which `./...` leaves out, runs its own from `redist/`, and its library packages
+once more with `-tags nolibraries`.
 
 ## Send it
 
 - Open a pull request against `main`, saying what changed, why, and how you
   checked it, and naming its issue.
 - A commit message is one short lowercase line saying what changed.
-- CI runs the tests once a change is on `main`, not on the pull request, so run
-  them yourself.
+- CI runs the tests on Windows, Ubuntu and macOS once a change is on `main`,
+  not on the pull request, and builds everything with `CGO_ENABLED=0` and `1`,
+  linking the tests without cgo on Ubuntu and macOS too, so run them yourself.
 
 Your contribution is licensed under Cog's [MIT licence](LICENSE).

@@ -9,7 +9,8 @@ import (
 
 // KeyboardMouse is an input.KeyboardMouseSocket whose keyboard and mouse are
 // the test's calls: each queues what it reports, in order, for the next
-// ProcessInput run, and needs no window of the operating system's. A window it
+// ProcessInput run, and needs no window of the operating system's. It keeps
+// what input tells it of the text fields edited, for IsEdited and EditedArea. A window it
 // names is one platform's window state knows by that run, or what it queued is
 // dropped, as input says. input calls it on the main thread; a test calls it
 // from any goroutine.
@@ -26,13 +27,22 @@ type KeyboardMouse struct {
 	// in, and pointerWindow the one it is in, zero for none.
 	positions     map[platform.Window]platform.Point
 	pointerWindow platform.Window
+	// edited holds each window input said a text field is edited in, with
+	// the area it last said.
+	edited map[platform.Window]editedArea
+}
+
+// editedArea is where input said a window's edited text field lies.
+type editedArea struct {
+	rect   platform.Rect
+	cursor int
 }
 
 // NewKeyboardMouse answers a keyboard and mouse with no key held and the
 // pointer in no window, for a test's plugin to bind to
 // input.KeyboardMouseSocket.
 func NewKeyboardMouse() *KeyboardMouse {
-	return &KeyboardMouse{held: map[input.Key]bool{}, positions: map[platform.Window]platform.Point{}}
+	return &KeyboardMouse{held: map[input.Key]bool{}, positions: map[platform.Window]platform.Point{}, edited: map[platform.Window]editedArea{}}
 }
 
 // AppendChanges appends what the test's calls queued since its last call to
@@ -47,6 +57,44 @@ func (k *KeyboardMouse) AppendChanges(changes []input.Change) []input.Change {
 
 // Label answers 0: a headless keyboard has no layout.
 func (*KeyboardMouse) Label(input.Key) rune { return 0 }
+
+// SetEdited keeps whether a text field is edited in window, for IsEdited and
+// EditedArea to answer. One newly edited has no area.
+func (k *KeyboardMouse) SetEdited(window platform.Window, edited bool) {
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	if edited {
+		k.edited[window] = editedArea{}
+	} else {
+		delete(k.edited, window)
+	}
+}
+
+// SetEditedArea keeps where the text field edited in window lies, for
+// EditedArea to answer.
+func (k *KeyboardMouse) SetEditedArea(window platform.Window, area platform.Rect, cursor int) {
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	k.edited[window] = editedArea{rect: area, cursor: cursor}
+}
+
+// IsEdited answers whether input last said a text field is edited in window.
+func (k *KeyboardMouse) IsEdited(window platform.Window) bool {
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	_, edited := k.edited[window]
+	return edited
+}
+
+// EditedArea answers where input last said the text field edited in window
+// lies, in window space, and its cursor's distance from area's left edge: the
+// zero Rect and 0 where it said none, or no area.
+func (k *KeyboardMouse) EditedArea(window platform.Window) (area platform.Rect, cursor int) {
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	edited := k.edited[window]
+	return edited.rect, edited.cursor
+}
 
 // MovePointer moves the pointer to position in window, in its window space,
 // leaving the window it was in and entering this one first when it is another.
