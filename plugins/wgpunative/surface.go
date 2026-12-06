@@ -31,29 +31,30 @@ type surface struct {
 	frame framebuffer
 }
 
-// framebuffer is a surface's texture acquired for a frame and the view of it
-// the frame draws into, stored in device's tables at the indexes of gfx's
-// texture and view from the acquire to the present.
+// framebuffer is where a surface's texture acquired for a frame, and the view
+// of it the frame draws into, are stored from the acquire to the present:
+// device's tables of textures and views, at the indexes of gfx's texture and
+// view.
 type framebuffer struct {
 	device                  *device
-	texture                 wgpu.Texture
-	view                    wgpu.TextureView
 	textureIndex, viewIndex uint32
 }
 
-// dropFramebuffer releases the framebuffer s acquired, through c, emptying
-// its device's slots, after its present or in its place: wgpu-native discards
-// a surface texture released unpresented. A surface with none is left alone.
-func (s *surface) dropFramebuffer(c *wgpu.Caller) {
+// dropFramebuffer releases the framebuffer s acquired, through its device's
+// caller under its mutex, emptying the device's slots, after its present or
+// in its place: wgpu-native discards a surface texture released unpresented.
+// A surface with none is left alone.
+func (s *surface) dropFramebuffer() {
 	frame := s.frame
 	if frame.device == nil {
 		return
 	}
 	s.frame = framebuffer{}
-	frame.device.textureViews.At(frame.viewIndex).Store(0)
-	frame.device.textures.At(frame.textureIndex).Store(0)
-	c.TextureViewRelease(frame.view)
-	c.TextureRelease(frame.texture)
+	d := frame.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	releaseAt(&d.textureViews, frame.viewIndex, d.caller.TextureViewRelease)
+	releaseAt(&d.textures, frame.textureIndex, d.caller.TextureRelease)
 }
 
 // capabilities answers what s can be configured with on adapter, through c,
@@ -217,9 +218,11 @@ func (d *device) AcquireFramebuffer(window platform.Window, texture gfx.Texture,
 		return status, err
 	}
 	frameView := c.TextureCreateView(answered.Texture, nil)
-	acquired.frame = framebuffer{device: d, texture: answered.Texture, view: frameView, textureIndex: texture.Index(), viewIndex: view.Index()}
-	d.textures.Grow(texture.Index()).Store(uintptr(answered.Texture))
-	d.textureViews.Grow(view.Index()).Store(uintptr(frameView))
+	acquired.frame = framebuffer{device: d, textureIndex: texture.Index(), viewIndex: view.Index()}
+	d.mutex.Lock()
+	*d.textures.Grow(texture.Index()) = answered.Texture
+	*d.textureViews.Grow(view.Index()) = frameView
+	d.mutex.Unlock()
 	return status, nil
 }
 
@@ -258,7 +261,7 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 		return 0, fmt.Errorf("wgpunative: presenting %v, whose framebuffer was not acquired", window)
 	}
 	status := presentSurface(&p.caller, presented)
-	presented.dropFramebuffer(&p.caller)
+	presented.dropFramebuffer()
 	switch {
 	case status == wgpu.StatusSuccess:
 		return gfx.PresentStatusPresented, nil
@@ -270,7 +273,7 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 
 // presentSurface presents the framebuffer s acquired, through c. The
 // plugin's tests replace it to read the framebuffer back first, before
-// gfx's capture can (cog#1245, cog#1247).
+// gfx's capture can, which needs the copies of cog#1247.
 var presentSurface = func(c *wgpu.Caller, s *surface) wgpu.Status {
 	return c.SurfacePresent(s.handle)
 }
@@ -284,7 +287,7 @@ func (d *device) releaseSurfaces() {
 	defer p.mutex.Unlock()
 	for _, released := range p.surfaces {
 		if released.frame.device == d {
-			released.dropFramebuffer(&p.caller)
+			released.dropFramebuffer()
 		}
 		if released.configured == d {
 			p.caller.SurfaceUnconfigure(released.handle)

@@ -145,7 +145,7 @@ func (i instance) ReleaseSurface(window platform.Window) {
 		return
 	}
 	delete(p.surfaces, window)
-	released.dropFramebuffer(&p.caller)
+	released.dropFramebuffer()
 	p.caller.SurfaceRelease(released.handle)
 }
 

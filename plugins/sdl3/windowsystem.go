@@ -29,18 +29,30 @@ var windowSystems = map[string]platform.WindowSystem{
 }
 
 // openedWindow is one window the window system opened: platform's name for
-// it, SDL's window, the ID SDL's events name it by, and on macOS the Metal
-// view whose layer is its native handle.
+// it, SDL's window, the ID SDL's events name it by, on macOS the Metal view
+// whose layer is its native handle, its sizes as last reported, and what the
+// monitor it is on measures, as last read.
 type openedWindow struct {
-	window platform.Window
-	handle sdl.Window
-	id     sdl.WindowID
-	view   sdl.MetalView
+	window       platform.Window
+	handle       sdl.Window
+	id           sdl.WindowID
+	view         sdl.MetalView
+	sizes        windowSizes
+	monitor      platform.MonitorMetrics
+	monitorKnown bool
 }
 
-// windowSystem is the plugin's platform.WindowsSocket: it opens and closes
-// SDL's windows and pumps SDL's events, reporting each window opened and the
-// user's close of each. platform calls it on the main thread alone.
+// windowSizes is a window's size in window space, its framebuffer's in
+// pixels, and its scale.
+type windowSizes struct {
+	size, framebuffer platform.Size
+	scale             float32
+}
+
+// windowSystem is the plugin's platform.WindowsSocket: it opens, changes and
+// closes SDL's windows, keeps the monitor each is on, and pumps SDL's events,
+// reporting each window opened, its resizes and focus, and the user's close
+// of it. platform calls it on the main thread alone.
 type windowSystem struct {
 	// plugin holds the windows open and what the next Pump reports.
 	plugin *Plugin
@@ -49,69 +61,106 @@ type windowSystem struct {
 // Open opens window through SDL, starting SDL's video first unless it is
 // started, at entry's title, size and fullscreen, at 800x600 for a zero width
 // or height, resizable, its framebuffer at the display's density, and shows
-// it unless entry hides it. The size is asked in window space: SDL's window
-// coordinates times the window's pixel density, over its display scale,
-// which is an identity on macOS and Wayland and a division by the scale on
-// Windows and X11. It reports the window open from the next Pump, at its size
-// in window space, its framebuffer's in pixels, its display scale, and its
-// native handle: the HINSTANCE and HWND on Windows, the Display* and the
-// window's XID on X11, the wl_display* and wl_surface* on Wayland, and on
-// macOS 0 and the CAMetalLayer of a Metal view Open adds to the window, which
-// Close destroys. SDL's video driver says which system it is; a driver of
-// none, as SDL's dummy and offscreen ones, names none, with Display and
-// Window 0. The user's close of the window is reported from a later Pump,
-// and keeps it open.
+// and raises it unless entry hides it; the system may still keep it behind
+// others, as macOS does a bare binary started from a terminal. The size is
+// asked in window space: SDL's window coordinates times the window's pixel
+// density, over its display scale, which is an identity on macOS and Wayland
+// and a division by the scale on Windows and X11. It reports the window open
+// from the next Pump, at its size in window space, its framebuffer's in
+// pixels, its display scale, and its native handle: the HINSTANCE and HWND on
+// Windows, the Display* and the window's XID on X11, the wl_display* and
+// wl_surface* on Wayland, and on macOS 0 and the CAMetalLayer of a Metal view
+// Open adds to the window, which Close destroys. SDL's video driver says
+// which system it is; a driver of none, as SDL's dummy and offscreen ones,
+// names none, with Display and Window 0. Later Pumps report its resizes, its
+// scale's changes, its gains and losses of the focus, and the user's close of
+// it, which keeps it open. The monitor it is on is read as it opens, for
+// MonitorMetrics to answer.
 func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) error {
 	if err := startVideo(); err != nil {
 		return err
 	}
-	width, height := entry.Size.Width, entry.Size.Height
-	if width <= 0 || height <= 0 {
-		width, height = defaultWidth, defaultHeight
+	size := entry.Size
+	if size.Width <= 0 || size.Height <= 0 {
+		size = platform.Size{Width: defaultWidth, Height: defaultHeight}
 	}
 	flags := sdl.WindowHidden | sdl.WindowResizable | sdl.WindowHighPixelDensity
 	if entry.Fullscreen {
 		flags |= sdl.WindowFullscreen
 	}
-	handle := sdl.CreateWindow(entry.Title, int32(width), int32(height), flags)
+	handle := sdl.CreateWindow(entry.Title, int32(size.Width), int32(size.Height), flags)
 	if handle == 0 {
 		return fmt.Errorf("sdl3: opening a window: %s", sdl.GetError())
 	}
-	scale := sdl.GetWindowDisplayScale(handle)
-	perUnit := windowSpacePerUnit(sdl.GetWindowPixelDensity(handle), scale)
-	if !entry.Fullscreen && perUnit != 1 {
-		sdl.SetWindowSize(handle, int32(math.Round(float64(width)/perUnit)), int32(math.Round(float64(height)/perUnit)))
+	if !entry.Fullscreen {
+		setSize(handle, size)
 	}
 	opened := openedWindow{window: window, handle: handle, id: sdl.GetWindowID(handle)}
 	native, err := nativeHandle(&opened)
-	if err == nil && !entry.Hidden && !sdl.ShowWindow(handle) {
-		err = fmt.Errorf("sdl3: showing a window: %s", sdl.GetError())
+	if err == nil && !entry.Hidden {
+		if !sdl.ShowWindow(handle) {
+			err = fmt.Errorf("sdl3: showing a window: %s", sdl.GetError())
+		} else {
+			sdl.RaiseWindow(handle)
+		}
 	}
 	if err != nil {
 		destroy(opened)
 		return err
 	}
+	opened.sizes = readSizes(handle)
+	opened.monitor, opened.monitorKnown = readMonitor(handle)
 	w.plugin.windows = append(w.plugin.windows, opened)
-	widthInUnits, heightInUnits, _ := sdl.GetWindowSize(handle)
-	framebufferWidth, framebufferHeight, _ := sdl.GetWindowSizeInPixels(handle)
 	w.plugin.changes = append(w.plugin.changes, platform.WindowChange{
-		Kind:   platform.WindowChangeOpened,
-		Window: window,
-		Size: platform.Size{
-			Width:  int(math.Round(float64(widthInUnits) * perUnit)),
-			Height: int(math.Round(float64(heightInUnits) * perUnit)),
-		},
-		FramebufferSize: platform.Size{Width: int(framebufferWidth), Height: int(framebufferHeight)},
-		Scale:           scale,
+		Kind:            platform.WindowChangeOpened,
+		Window:          window,
+		Size:            opened.sizes.size,
+		FramebufferSize: opened.sizes.framebuffer,
+		Scale:           opened.sizes.scale,
 		Native:          native,
 	})
 	return nil
 }
 
-// Change answers an error: changing an open window's title, size,
-// fullscreen or visibility is not built yet.
-func (windowSystem) Change(window platform.Window, _, _ platform.WindowEntry) error {
-	return fmt.Errorf("sdl3: changing %v after it opened is not built yet", window)
+// Change applies to window's SDL window what differs between previous and
+// next: it shows the window first, sets its title, leaves fullscreen before
+// resizing and enters it after, and hides the window last. The size, asked
+// in window space as Open asks it, is applied only to a window not
+// fullscreen, and again each time it leaves fullscreen; a zero width or
+// height leaves it as it is. SDL applies a size or fullscreen later on some
+// systems, and a later Pump reports the resize. It answers an error for a
+// window not open, and one naming each step SDL refused, having tried the
+// rest.
+func (w windowSystem) Change(window platform.Window, previous, next platform.WindowEntry) error {
+	index := w.find(window)
+	if index < 0 {
+		return fmt.Errorf("sdl3: changing %v, which is not open", window)
+	}
+	handle := w.plugin.windows[index].handle
+	var refused []error
+	refuse := func(step string) {
+		refused = append(refused, fmt.Errorf("sdl3: %s %v: %s", step, window, sdl.GetError()))
+	}
+	if previous.Hidden && !next.Hidden && !sdl.ShowWindow(handle) {
+		refuse("showing")
+	}
+	if previous.Title != next.Title && !sdl.SetWindowTitle(handle, next.Title) {
+		refuse("setting the title of")
+	}
+	if previous.Fullscreen && !next.Fullscreen && !sdl.SetWindowFullscreen(handle, false) {
+		refuse("leaving fullscreen in")
+	}
+	resize := !next.Fullscreen && (previous.Fullscreen || previous.Size != next.Size) && next.Size.Width > 0 && next.Size.Height > 0
+	if resize && !setSize(handle, next.Size) {
+		refuse("resizing")
+	}
+	if !previous.Fullscreen && next.Fullscreen && !sdl.SetWindowFullscreen(handle, true) {
+		refuse("entering fullscreen in")
+	}
+	if !previous.Hidden && next.Hidden && !sdl.HideWindow(handle) {
+		refuse("hiding")
+	}
+	return errors.Join(refused...)
 }
 
 // SetCursor answers an error: setting a window's cursor is not built yet.
@@ -125,9 +174,21 @@ func (windowSystem) EffectiveCursorMode(platform.Window) platform.CursorMode {
 	return platform.CursorModeNormal
 }
 
-// MonitorMetrics answers false: reading a window's monitor is not built yet.
-func (windowSystem) MonitorMetrics(platform.Window) (platform.MonitorMetrics, bool) {
-	return platform.MonitorMetrics{}, false
+// MonitorMetrics answers what the monitor window is on measures, as last
+// read: as the window opened, and again each time SDL reported it moved to
+// another display, its display scale changed, or a display's mode or content
+// scale changed, not at each call. The monitor is the display holding the
+// window's centre, on Wayland the output the window entered last; its size
+// is its desktop mode's in pixels, and its scale its content scale times its
+// pixel density. X11 gives every monitor of a screen one content scale. It
+// answers false while SDL cannot tell, and for a window not open.
+func (w windowSystem) MonitorMetrics(window platform.Window) (platform.MonitorMetrics, bool) {
+	index := w.find(window)
+	if index < 0 {
+		return platform.MonitorMetrics{}, false
+	}
+	opened := &w.plugin.windows[index]
+	return opened.monitor, opened.monitorKnown
 }
 
 // SetCursorPosition answers an error: moving the cursor is not built yet.
@@ -152,24 +213,72 @@ func (w windowSystem) Close(window platform.Window) error {
 }
 
 // Pump appends to changes what Open reported since the last Pump, then
-// drains SDL's events with SDL_PollEvent, which never waits, appending the
-// user's close of each window open, and answers it. An event of no window
-// open, one closed since SDL queued it, is dropped, as is every event it does
-// not report yet.
+// drains SDL's events with SDL_PollEvent, which never waits, appending what
+// they change of each window open, in the order SDL sent them: the user's
+// close, its gains and losses of the focus, and its sizes, which a resize, a
+// change of its pixel size and a change of its display scale report when
+// they differ from the sizes last reported. A move to another display, a
+// change of the window's display scale and a change of a display's mode or
+// content scale have the monitor read anew. An event of no window open, one
+// closed since SDL queued it, is dropped, as is every event it does not
+// report yet.
 func (w windowSystem) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	changes = append(changes, w.plugin.changes...)
 	w.plugin.changes = w.plugin.changes[:0]
 	var event sdl.Event
 	for sdl.PollEvent(&event) {
-		if event.Type != sdl.EventWindowCloseRequested {
-			continue
-		}
-		id := event.Window().WindowID
-		if index := slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.id == id }); index >= 0 {
-			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: w.plugin.windows[index].window})
+		switch event.Type {
+		case sdl.EventDisplayDesktopModeChanged, sdl.EventDisplayCurrentModeChanged, sdl.EventDisplayContentScaleChanged:
+			for index := range w.plugin.windows {
+				opened := &w.plugin.windows[index]
+				opened.monitor, opened.monitorKnown = readMonitor(opened.handle)
+			}
+		case sdl.EventWindowCloseRequested:
+			if opened := w.findID(event.Window().WindowID); opened != nil {
+				changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: opened.window})
+			}
+		case sdl.EventWindowFocusGained, sdl.EventWindowFocusLost:
+			if opened := w.findID(event.Window().WindowID); opened != nil {
+				changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: opened.window, Focused: event.Type == sdl.EventWindowFocusGained})
+			}
+		case sdl.EventWindowDisplayChanged, sdl.EventWindowDisplayScaleChanged:
+			if opened := w.findID(event.Window().WindowID); opened != nil {
+				opened.monitor, opened.monitorKnown = readMonitor(opened.handle)
+				changes = reportResize(changes, opened)
+			}
+		case sdl.EventWindowResized, sdl.EventWindowPixelSizeChanged:
+			if opened := w.findID(event.Window().WindowID); opened != nil {
+				changes = reportResize(changes, opened)
+			}
 		}
 	}
 	return changes
+}
+
+// findID answers the window open that SDL's events name by id, or nil.
+func (w windowSystem) findID(id sdl.WindowID) *openedWindow {
+	index := slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.id == id })
+	if index < 0 {
+		return nil
+	}
+	return &w.plugin.windows[index]
+}
+
+// reportResize appends to changes opened's resize, at the sizes SDL tells
+// now, unless they are the sizes last reported, and answers it.
+func reportResize(changes []platform.WindowChange, opened *openedWindow) []platform.WindowChange {
+	sizes := readSizes(opened.handle)
+	if sizes == opened.sizes {
+		return changes
+	}
+	opened.sizes = sizes
+	return append(changes, platform.WindowChange{
+		Kind:            platform.WindowChangeResize,
+		Window:          opened.window,
+		Size:            sizes.size,
+		FramebufferSize: sizes.framebuffer,
+		Scale:           sizes.scale,
+	})
 }
 
 // find answers the index of window among the windows open, or -1.
@@ -177,14 +286,63 @@ func (w windowSystem) find(window platform.Window) int {
 	return slices.IndexFunc(w.plugin.windows, func(opened openedWindow) bool { return opened.window == window })
 }
 
-// windowSpacePerUnit answers how many points of window space one unit of a
-// window's SDL window coordinates covers: its pixel density over its display
-// scale, or 1 where SDL could not tell them.
-func windowSpacePerUnit(density, scale float32) float64 {
+// windowSpacePerUnit answers how many points of window space one unit of
+// handle's SDL window coordinates covers, its scale being scale: its pixel
+// density over its display scale, or 1 where SDL could not tell them.
+func windowSpacePerUnit(handle sdl.Window, scale float32) float64 {
+	density := sdl.GetWindowPixelDensity(handle)
 	if density <= 0 || scale <= 0 {
 		return 1
 	}
 	return float64(density) / float64(scale)
+}
+
+// readSizes answers handle's size in window space, its framebuffer's in
+// pixels, and its display scale, as SDL tells them now.
+func readSizes(handle sdl.Window) windowSizes {
+	scale := sdl.GetWindowDisplayScale(handle)
+	perUnit := windowSpacePerUnit(handle, scale)
+	width, height, _ := sdl.GetWindowSize(handle)
+	framebufferWidth, framebufferHeight, _ := sdl.GetWindowSizeInPixels(handle)
+	return windowSizes{
+		size: platform.Size{
+			Width:  int(math.Round(float64(width) * perUnit)),
+			Height: int(math.Round(float64(height) * perUnit)),
+		},
+		framebuffer: platform.Size{Width: int(framebufferWidth), Height: int(framebufferHeight)},
+		scale:       scale,
+	}
+}
+
+// setSize asks SDL for handle's size, given in window space, and answers
+// whether SDL took the request.
+func setSize(handle sdl.Window, size platform.Size) bool {
+	perUnit := windowSpacePerUnit(handle, sdl.GetWindowDisplayScale(handle))
+	return sdl.SetWindowSize(handle, int32(math.Round(float64(size.Width)/perUnit)), int32(math.Round(float64(size.Height)/perUnit)))
+}
+
+// readMonitor answers what the monitor handle is on measures: its desktop
+// mode's size times its pixel density, and its content scale times that
+// density, and false while SDL cannot tell the display, its mode or its
+// content scale.
+func readMonitor(handle sdl.Window) (platform.MonitorMetrics, bool) {
+	display := sdl.GetDisplayForWindow(handle)
+	if display == 0 {
+		return platform.MonitorMetrics{}, false
+	}
+	mode, ok := sdl.GetDesktopDisplayMode(display)
+	contentScale := sdl.GetDisplayContentScale(display)
+	if !ok || contentScale <= 0 {
+		return platform.MonitorMetrics{}, false
+	}
+	density := float64(mode.PixelDensity)
+	if density <= 0 {
+		density = 1
+	}
+	return platform.MonitorMetrics{
+		Size:  platform.Size{Width: int(math.Round(float64(mode.W) * density)), Height: int(math.Round(float64(mode.H) * density))},
+		Scale: contentScale * float32(density),
+	}, true
 }
 
 // nativeHandle answers opened's native handle for the window system of SDL's

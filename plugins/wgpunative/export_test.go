@@ -61,8 +61,8 @@ func countFallbackRequests(t *testing.T, hide bool) func() int {
 // function taking the pictures read since its last call, in the order they
 // were presented, as straight-alpha pixels. A framebuffer that cannot be
 // copied, its surface offering no CopySrc, or failing to read back fails
-// the test. It stands in for gfx's capture, which needs the buffers and
-// copies of cog#1245 and cog#1247.
+// the test. It stands in for gfx's capture, which needs the copies of
+// cog#1247.
 func ReadBackPresents(t *testing.T) (taken func() []*image.NRGBA) {
 	present := presentSurface
 	t.Cleanup(func() { presentSurface = present })
@@ -109,9 +109,10 @@ func readBack(frame framebuffer) (*image.NRGBA, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	c := &d.caller
-	width, height := c.TextureGetWidth(frame.texture), c.TextureGetHeight(frame.texture)
-	format := c.TextureGetFormat(frame.texture)
-	if c.TextureGetUsage(frame.texture)&wgpu.TextureUsageCopySrc == 0 {
+	texture := *d.textures.At(frame.textureIndex)
+	width, height := c.TextureGetWidth(texture), c.TextureGetHeight(texture)
+	format := c.TextureGetFormat(texture)
+	if c.TextureGetUsage(texture)&wgpu.TextureUsageCopySrc == 0 {
 		return nil, errors.New("the surface's texture is no copy source")
 	}
 	if format != wgpu.TextureFormatBGRA8Unorm && format != wgpu.TextureFormatRGBA8Unorm {
@@ -128,7 +129,7 @@ func readBack(frame framebuffer) (*image.NRGBA, error) {
 	encoder := c.DeviceCreateCommandEncoder(d.handle, nil)
 	c.Reset()
 	source := wgpu.New[wgpu.TexelCopyTextureInfo](c)
-	source.Texture = frame.texture
+	source.Texture = texture
 	source.Aspect = wgpu.TextureAspectAll
 	destination := wgpu.New[wgpu.TexelCopyBufferInfo](c)
 	destination.Buffer = buffer

@@ -16,7 +16,6 @@ import (
 // The tickets of cog that build the methods of gfx's backend this plugin does
 // not build yet, which unbuilt names.
 const (
-	resourcesTicket = 1245
 	pipelinesTicket = 1246
 	encodersTicket  = 1247
 )
@@ -49,13 +48,19 @@ type device struct {
 	// lost is latched by the device-lost callback: every later call answering
 	// an error answers gfx.ErrDeviceLost.
 	lost atomic.Bool
-	// textures holds each of the device's textures at its gfx index, a
-	// framebuffer's surface texture among them from its acquire to its
-	// present.
-	textures container.ObjectTable[atomic.Uintptr]
-	// textureViews holds each of the device's texture views at its gfx index,
-	// a framebuffer's among them from its acquire to its present.
-	textureViews container.ObjectTable[atomic.Uintptr]
+	// errors counts the uncaptured errors wgpu-native has reported, each
+	// inside the call that caused it: a create that counts one made an
+	// invalid object.
+	errors atomic.Uint64
+	// buffers, textures, textureViews, samplers and querySets hold
+	// wgpu-native's objects at their gfx handles' indexes, zero where none
+	// is, under mutex: a framebuffer's surface texture and its view among
+	// them, from its acquire to its present.
+	buffers      container.ObjectTable[buffer]
+	textures     container.ObjectTable[wgpu.Texture]
+	textureViews container.ObjectTable[wgpu.TextureView]
+	samplers     container.ObjectTable[wgpu.Sampler]
+	querySets    container.ObjectTable[wgpu.QuerySet]
 }
 
 // Submit submits buffers through wgpuQueueSubmit, and answers the submit's
@@ -107,10 +112,7 @@ func (d *device) WaitIdle() error {
 	d.mutex.Lock()
 	d.caller.DevicePoll(d.handle, true, nil)
 	d.mutex.Unlock()
-	if d.lost.Load() {
-		return gfx.ErrDeviceLost
-	}
-	return nil
+	return d.lossError()
 }
 
 // TimestampPeriod answers the nanoseconds a timestamp query's tick lasts.
@@ -122,13 +124,22 @@ func (d *device) TimestampPeriod() float32 {
 
 // Release drops each framebuffer the device acquired and did not present,
 // and leaves each surface it configured unconfigured, for gfx to configure
-// again on the next device. It then releases the queue and the device, which
-// wgpu-native keeps until the work submitted finishes, and forgets the
-// device's callbacks. The device is not used again.
+// again on the next device. It then releases every object the device still
+// holds, since gfx releases none on a lost device, views before their
+// textures, then the queue and the device, which wgpu-native keeps until the
+// work submitted finishes, and forgets the device's callbacks. The device is
+// not used again.
 func (d *device) Release() {
 	d.releaseSurfaces()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	for slot := range d.buffers.Slots() {
+		d.releaseBuffer(slot)
+	}
+	releaseEvery(&d.textureViews, d.caller.TextureViewRelease)
+	releaseEvery(&d.textures, d.caller.TextureRelease)
+	releaseEvery(&d.samplers, d.caller.SamplerRelease)
+	releaseEvery(&d.querySets, d.caller.QuerySetRelease)
 	d.caller.QueueRelease(d.queue)
 	d.caller.DeviceRelease(d.handle)
 	devices.remove(d.key)
@@ -146,48 +157,53 @@ func (d *device) complete(index uint64) {
 	}
 }
 
+// lossError answers gfx.ErrDeviceLost once the device is lost, and nil
+// before.
+func (d *device) lossError() error {
+	if d.lost.Load() {
+		return gfx.ErrDeviceLost
+	}
+	return nil
+}
+
+// stored answers the object stored in objects at handle's index, or an error
+// naming the object when it holds none.
+func stored[T ~uintptr](objects *container.ObjectTable[T], handle interface{ Index() uint32 }, object string) (T, error) {
+	if slot := objects.At(handle.Index()); slot != nil && *slot != 0 {
+		return *slot, nil
+	}
+	return 0, fmt.Errorf("wgpunative: %v holds no %s", handle, object)
+}
+
+// releaseAt releases the object stored at index in objects, if one is, and
+// empties its slot.
+func releaseAt[T ~uintptr](objects *container.ObjectTable[T], index uint32, release func(T)) {
+	if slot := objects.At(index); slot != nil {
+		releaseSlot(slot, release)
+	}
+}
+
+// releaseEvery releases every object stored in objects, and empties its
+// slot.
+func releaseEvery[T ~uintptr](objects *container.ObjectTable[T], release func(T)) {
+	for slot := range objects.Slots() {
+		releaseSlot(slot, release)
+	}
+}
+
+// releaseSlot releases the object in slot, if one is, and empties it.
+func releaseSlot[T ~uintptr](slot *T, release func(T)) {
+	if *slot != 0 {
+		release(*slot)
+		*slot = 0
+	}
+}
+
 // unbuilt answers the error of a backend method not built yet, naming the
 // ticket of cog that builds it.
 func unbuilt(method string, ticket int) error {
 	return fmt.Errorf("wgpunative: %s is not built yet: cog#%d builds it", method, ticket)
 }
-
-func (*device) CreateBuffer(gfx.Buffer, gfx.BufferDescriptor) error {
-	return unbuilt("CreateBuffer", resourcesTicket)
-}
-func (*device) ReleaseBuffer(gfx.Buffer) {}
-func (*device) CreateTexture(gfx.Texture, gfx.TextureDescriptor) error {
-	return unbuilt("CreateTexture", resourcesTicket)
-}
-func (*device) ReleaseTexture(gfx.Texture) {}
-func (*device) CreateTextureView(gfx.TextureView, gfx.Texture, gfx.TextureViewDescriptor) error {
-	return unbuilt("CreateTextureView", resourcesTicket)
-}
-func (*device) ReleaseTextureView(gfx.TextureView) {}
-func (*device) CreateSampler(gfx.Sampler, gfx.SamplerDescriptor) error {
-	return unbuilt("CreateSampler", resourcesTicket)
-}
-func (*device) ReleaseSampler(gfx.Sampler) {}
-func (*device) CreateQuerySet(gfx.QuerySet, gfx.QuerySetDescriptor) error {
-	return unbuilt("CreateQuerySet", resourcesTicket)
-}
-func (*device) ReleaseQuerySet(gfx.QuerySet) {}
-func (*device) WriteBuffer(gfx.Buffer, uint64, []byte) error {
-	return unbuilt("WriteBuffer", resourcesTicket)
-}
-func (*device) WriteTexture(gfx.ImageCopyTexture, []byte, gfx.ImageDataLayout, gfx.Extent3D) error {
-	return unbuilt("WriteTexture", resourcesTicket)
-}
-func (*device) MapBuffer(gfx.Buffer, gfx.MapMode, uint64, uint64) error {
-	return unbuilt("MapBuffer", resourcesTicket)
-}
-func (*device) MapStatus(gfx.Buffer) (bool, error) {
-	return false, unbuilt("MapStatus", resourcesTicket)
-}
-func (*device) MappedRange(gfx.Buffer, uint64, uint64) ([]byte, error) {
-	return nil, unbuilt("MappedRange", resourcesTicket)
-}
-func (*device) UnmapBuffer(gfx.Buffer) error { return unbuilt("UnmapBuffer", resourcesTicket) }
 
 func (*device) CreateShaderModule(gfx.ShaderModule, gfx.ShaderModuleDescriptor) error {
 	return unbuilt("CreateShaderModule", pipelinesTicket)

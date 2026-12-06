@@ -3,8 +3,6 @@
 package wgpunative
 
 import (
-	"fmt"
-
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
@@ -70,12 +68,9 @@ func (e *commandEncoder) BeginRenderPass(descriptor gfx.RenderPassDescriptor) gf
 		if attachment.ResolveTarget != (gfx.TextureView{}) {
 			e.unbuilt("a color attachment's ResolveTarget")
 		}
-		var view wgpu.TextureView
-		if slot := d.textureViews.At(attachment.View.Index()); slot != nil {
-			view = wgpu.TextureView(slot.Load())
-		}
-		if view == 0 {
-			e.fail(fmt.Errorf("wgpunative: the color attachment %v holds no texture view", attachment.View))
+		view, err := stored(&d.textureViews, attachment.View, "texture view")
+		if err != nil {
+			e.fail(err)
 		}
 		attachments[index] = wgpu.RenderPassColorAttachment{
 			View:       view,

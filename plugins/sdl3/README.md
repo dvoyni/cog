@@ -9,10 +9,10 @@ Wayland) and macOS, in place of [the gogpu plugin](../gogpu), beside
 [`redist`](../../redist) module's `sdl3` package finds. It imports
 [kernel](../../kernel), platform, purego and that package.
 
-Status: being built. SDL3 3.4.22 loads, its version checked; windows open
-and close through platform, each with its native handle, and the user's
-close is reported. Changing a window, its resizes, scale, focus and monitor,
-the cursor, and the keyboard and mouse are to come. The design is in
+Status: being built. SDL3 3.4.22 loads, its version checked; windows open,
+change and close through platform, each with its native handle, and their
+resizes, scale, focus and monitor and the user's close are reported. The
+cursor, and the keyboard and mouse, are to come. The design is in
 [`docs/design.md`](docs/design.md), and the build on the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 
@@ -26,9 +26,9 @@ the cursor, and the keyboard and mouse are to come. The design is in
   shipped place and the embedded copy, and `MainWindow`, the window platform
   opens at start.
 - **`internal/sdl`**, the binding: the functions the plugin calls, the
-  `SDL_Event` union with its window view, and the constants, property names
-  and hints, written by hand against SDL's headers, with `Load`, which opens
-  and checks the library.
+  `SDL_Event` union with its window view, `SDL_DisplayMode`, and the
+  constants, property names and hints, written by hand against SDL's
+  headers, with `Load`, which opens and checks the library.
 
 ## Kernel surface
 
@@ -45,13 +45,15 @@ the cursor, and the keyboard and mouse are to come. The design is in
   resource.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `platform.WindowsSocket`, with a window system of its
-  own over the plugin, never the plugin itself: its `Open` opens an SDL
-  window and reports it opened with its sizes, scale and native handle, its
-  `Close` destroys it, and its `Pump` drains SDL's events and reports the
-  user's close of a window, which keeps it open. Its `Change`, `SetCursor`
-  and `SetCursorPosition` answer an error for now, its `MonitorMetrics`
-  false, and its `EffectiveCursorMode` Normal. It is to bind
-  `input.KeyboardMouseSocket` too.
+  own over the plugin, never the plugin itself: its `Open` opens and raises
+  an SDL window and reports it opened with its sizes, scale and native
+  handle, its `Change` sets its title, size, fullscreen and visibility, its
+  `Close` destroys it, its `MonitorMetrics` answers the monitor it is on,
+  and its `Pump` drains SDL's events and reports each window's resizes,
+  scale and focus, and the user's close of it, which keeps it open. Its
+  `SetCursor` and `SetCursorPosition` answer an error for now, and its
+  `EffectiveCursorMode` Normal. It is to bind `input.KeyboardMouseSocket`
+  too.
 
 It names platform as its dependency, and pins its own two tasks to the main
 thread; every other SDL call is in platform's `ProcessEvents`, which
