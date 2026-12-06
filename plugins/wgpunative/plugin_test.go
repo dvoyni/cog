@@ -89,12 +89,23 @@ type harness struct {
 	frameEdit func(manager *platform.WindowManager)
 	quitted   bool
 	// mutex guards logged, the errors the kernel logged, drawn, how many
-	// DrawEvents gfx published, and mapped, the BufferMappedEvents it
-	// published not yet awaited.
-	mutex  sync.Mutex
-	logged []error
-	drawn  int
-	mapped []gfx.BufferMappedEvent
+	// DrawEvents gfx published, mapped, the BufferMappedEvents it published
+	// not yet awaited, and captured, the CapturedEvents it published not yet
+	// taken.
+	mutex    sync.Mutex
+	logged   []error
+	drawn    int
+	mapped   []gfx.BufferMappedEvent
+	captured []capturedPicture
+}
+
+// capturedPicture is a CapturedEvent's status and what gfx.ReadCapture
+// answered for it, read in a task its publication joins, before gfx releases
+// its buffer.
+type capturedPicture struct {
+	status  gfx.CaptureStatus
+	picture *image.NRGBA
+	err     error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -315,6 +326,44 @@ func (h *harness) readBack(buffer gfx.Buffer, size uint64) []byte {
 	return read
 }
 
+// capture requests window's capture and draws beats, running draw over each
+// beat that has window's framebuffer, until its picture is read, failing the
+// test when none is in 5s, or the capture holds none. A capture whose beat
+// did not acquire the window is requested again.
+func (h *harness) capture(window platform.Window, draw func(event gfx.DrawEvent, device gfx.Device)) *image.NRGBA {
+	h.t.Helper()
+	request := func(device gfx.Device) {
+		if err := device.RequestCapture(window); err != nil {
+			h.t.Errorf("RequestCapture answered %v", err)
+		}
+	}
+	h.readDevice(request)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		h.pump(nil)
+		h.draw(func(event gfx.DrawEvent, device gfx.Device) {
+			if device.Framebuffer(event.Frame, window) != (gfx.TextureView{}) {
+				draw(event, device)
+			}
+		}, nil)
+		h.mutex.Lock()
+		captured := h.captured
+		h.captured = nil
+		h.mutex.Unlock()
+		for _, picture := range captured {
+			if picture.status == gfx.CaptureStatusNotAcquired {
+				h.readDevice(request)
+				continue
+			}
+			if picture.err != nil {
+				h.t.Fatalf("reading %v's capture answered %v", window, picture.err)
+			}
+			return picture.picture
+		}
+	}
+	h.t.Fatalf("no beat in 5s published %v's capture", window)
+	return nil
+}
+
 // quit quits the supervisor, ticking the main thread until it is done, and
 // answers whether that took 5s or less.
 func (h *harness) quit() bool {
@@ -402,6 +451,16 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 		h.mapped = append(h.mapped, event)
 		h.mutex.Unlock()
 		return event, in
+	})
+	readCapture := c.RegisterTask1(func(k *kernel.Kernel, event gfx.CapturedEvent, device kernel.Read[gfx.Device]) kernel.NoResult {
+		picture, err := gfx.ReadCapture(device.Get(), event)
+		h.mutex.Lock()
+		h.captured = append(h.captured, capturedPicture{status: event.Status, picture: picture, err: err})
+		h.mutex.Unlock()
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.CapturedEvent) (gfx.CapturedEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readCapture, event, in).Handle()
 	})
 	return nil
 }
@@ -659,35 +718,43 @@ func clearFramebuffer(t *testing.T, event gfx.DrawEvent, device gfx.Device, wind
 	}}}).End()
 }
 
-// TestAShownWindowIsClearedToThePassColourAndPresented reads each present
-// back before it presents, as gfx's capture is to read it.
-func TestAShownWindowIsClearedToThePassColourAndPresented(t *testing.T) {
-	h := newHarness(t)
-	h.mustSpawnWithWindows(nil, nil)
-	presents := wgpunative.ReadBackPresents(t)
-	windows := h.openShownWindows(1)
-	h.mustDrawUntilFramed(windows, nil)
-	var framebuffer platform.Size
-	h.pump(func(manager *platform.WindowManager) { framebuffer = manager.FramebufferSize(windows[0]) })
+// TestEachCaptureHoldsTheColourItsFrameClearedTo captures through gfx's
+// RequestCapture, on the default adapter and on the software one, which
+// skips where there is none, as on macOS.
+func TestEachCaptureHoldsTheColourItsFrameClearedTo(t *testing.T) {
+	for _, adapter := range []struct {
+		name   string
+		config *gfx.Config
+	}{{"default", nil}, {"software", &gfx.Config{ForceFallbackAdapter: true}}} {
+		t.Run(adapter.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawnWithWindows(adapter.config, nil)
+			windows := h.openShownWindows(1)
+			h.mustDrawUntilFramed(windows, nil)
+			var framebuffer platform.Size
+			h.pump(func(manager *platform.WindowManager) { framebuffer = manager.FramebufferSize(windows[0]) })
 
-	for _, want := range []color.NRGBA{{R: 0xFF, A: 0xFF}, {B: 0xFF, A: 0xFF}} {
-		presents()
-		h.mustDrawUntilFramed(windows, func(event gfx.DrawEvent, device gfx.Device) {
-			clearFramebuffer(t, event, device, windows[0], gfx.Color{R: float64(want.R) / 0xFF, B: float64(want.B) / 0xFF, A: 1})
-		})
-		pictures := presents()
-		if len(pictures) == 0 {
-			t.Fatal("the frame cleared presented nothing")
-		}
-		picture := pictures[len(pictures)-1]
-		if size := picture.Bounds().Size(); size != image.Pt(framebuffer.Width, framebuffer.Height) {
-			t.Errorf("the framebuffer presented is %v, want the window's, %v", size, framebuffer)
-		}
-		for y := range picture.Bounds().Dy() {
-			for x := range picture.Bounds().Dx() {
-				if got := picture.NRGBAAt(x, y); got != want {
-					t.Fatalf("the presented pixel at %d,%d is %v, want %v", x, y, got, want)
+			for _, want := range []color.NRGBA{{R: 0xFF, A: 0xFF}, {B: 0xFF, A: 0xFF}} {
+				picture := h.capture(windows[0], func(event gfx.DrawEvent, device gfx.Device) {
+					clearFramebuffer(t, event, device, windows[0], gfx.Color{R: float64(want.R) / 0xFF, B: float64(want.B) / 0xFF, A: 1})
+				})
+				if size := picture.Bounds().Size(); size != image.Pt(framebuffer.Width, framebuffer.Height) {
+					t.Errorf("the capture is %v, want the window's framebuffer, %v", size, framebuffer)
 				}
+				checkPicture(t, picture, func(int, int) color.NRGBA { return want })
+			}
+		})
+	}
+}
+
+// checkPicture checks that each pixel of picture is what want answers for
+// it, failing the test at the first that is not.
+func checkPicture(t *testing.T, picture *image.NRGBA, want func(x, y int) color.NRGBA) {
+	t.Helper()
+	for y := range picture.Bounds().Dy() {
+		for x := range picture.Bounds().Dx() {
+			if got, wanted := picture.NRGBAAt(x, y), want(x, y); got != wanted {
+				t.Fatalf("the capture's pixel at %d,%d is %v, want %v", x, y, got, wanted)
 			}
 		}
 	}

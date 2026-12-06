@@ -145,9 +145,13 @@ func (d *device) CreateBindGroup(group gfx.BindGroup, descriptor gfx.BindGroupDe
 	c := &d.caller
 	c.Reset()
 	entries := wgpu.Slice[wgpu.BindGroupEntry](c, len(descriptor.Entries))
+	var buffers []usedBuffer
 	for index, entry := range descriptor.Entries {
 		if entries[index], err = d.bindGroupEntry(entry); err != nil {
 			return err
+		}
+		if entries[index].Buffer != 0 {
+			buffers = append(buffers, usedBuffer{handle: entry.Buffer, native: entries[index].Buffer})
 		}
 	}
 	native := wgpu.New[wgpu.BindGroupDescriptor](c)
@@ -156,6 +160,7 @@ func (d *device) CreateBindGroup(group gfx.BindGroup, descriptor gfx.BindGroupDe
 	native.EntryCount = uintptr(len(entries))
 	native.Entries = addressOf(entries)
 	*d.bindGroups.Grow(group.Index()) = c.DeviceCreateBindGroup(d.handle, native)
+	*d.bindGroupBuffers.Grow(group.Index()) = buffers
 	return d.lossError()
 }
 
@@ -189,6 +194,9 @@ func (d *device) ReleaseBindGroup(group gfx.BindGroup) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	releaseAt(&d.bindGroups, group.Index(), d.caller.BindGroupRelease)
+	if slot := d.bindGroupBuffers.At(group.Index()); slot != nil {
+		*slot = nil
+	}
 }
 
 // CreatePipelineLayout creates wgpu-native's layout of the bind group layouts

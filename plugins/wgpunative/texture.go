@@ -104,7 +104,8 @@ func (d *device) ReleaseTextureView(view gfx.TextureView) {
 // WriteTexture writes data into the texture stored at destination's index
 // through wgpu-native's queue, which lands it before the next submit's
 // commands, data copied into the device's Caller's block as WriteBuffer
-// copies it. A zero bytes per row or rows per image is none given.
+// copies it. A zero bytes per row or rows per image is none given, and an
+// aspect naming none answers an error: wgpu-native aborts on one.
 func (d *device) WriteTexture(destination gfx.ImageCopyTexture, data []byte, layout gfx.ImageDataLayout, size gfx.Extent3D) error {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -117,25 +118,44 @@ func (d *device) WriteTexture(destination gfx.ImageCopyTexture, data []byte, lay
 	}
 	c := &d.caller
 	c.Reset()
-	native := wgpu.New[wgpu.TexelCopyTextureInfo](c)
-	*native = texelCopyTexture(written, destination)
+	cv := conversion{}
+	native := texelCopyTexture(c, &cv, written, destination)
+	if cv.err != nil {
+		return cv.err
+	}
 	nativeLayout := wgpu.New[wgpu.TexelCopyBufferLayout](c)
 	*nativeLayout = texelCopyBufferLayout(layout)
-	extent := wgpu.New[wgpu.Extent3D](c)
-	*extent = wgpu.Extent3D{Width: size.Width, Height: size.Height, DepthOrArrayLayers: size.DepthOrArrayLayers}
-	c.QueueWriteTexture(d.queue, native, c.Bytes(data), uintptr(len(data)), nativeLayout, extent)
+	c.QueueWriteTexture(d.queue, native, c.Bytes(data), uintptr(len(data)), nativeLayout, extent(c, size))
 	return d.lossError()
 }
 
-// texelCopyTexture answers gfx's image copy texture as wgpu-native's, of the
-// texture stored at its index.
-func texelCopyTexture(texture wgpu.Texture, copied gfx.ImageCopyTexture) wgpu.TexelCopyTextureInfo {
-	return wgpu.TexelCopyTextureInfo{
+// texelCopyTexture answers gfx's image copy texture as wgpu-native's, in c's
+// block, of the texture stored at its index. An aspect naming none fails cv:
+// wgpu-native aborts on one.
+func texelCopyTexture(c *wgpu.Caller, cv *conversion, texture wgpu.Texture, copied gfx.ImageCopyTexture) *wgpu.TexelCopyTextureInfo {
+	native := wgpu.New[wgpu.TexelCopyTextureInfo](c)
+	*native = wgpu.TexelCopyTextureInfo{
 		Texture:  texture,
 		MipLevel: copied.MipLevel,
 		Origin:   wgpu.Origin3D{X: copied.Origin.X, Y: copied.Origin.Y, Z: copied.Origin.Z},
-		Aspect:   wgpu.TextureAspect(copied.Aspect),
+		Aspect:   numbered[wgpu.TextureAspect](cv, copied.Aspect, gfx.TextureAspectDepthOnly, "texture aspect"),
 	}
+	return native
+}
+
+// texelCopyBuffer answers a region of buffer as wgpu-native's, in c's block,
+// a zero stride undefined.
+func texelCopyBuffer(c *wgpu.Caller, buffer wgpu.Buffer, layout gfx.ImageDataLayout) *wgpu.TexelCopyBufferInfo {
+	native := wgpu.New[wgpu.TexelCopyBufferInfo](c)
+	*native = wgpu.TexelCopyBufferInfo{Layout: texelCopyBufferLayout(layout), Buffer: buffer}
+	return native
+}
+
+// extent answers size as wgpu-native's, in c's block.
+func extent(c *wgpu.Caller, size gfx.Extent3D) *wgpu.Extent3D {
+	native := wgpu.New[wgpu.Extent3D](c)
+	*native = wgpu.Extent3D{Width: size.Width, Height: size.Height, DepthOrArrayLayers: size.DepthOrArrayLayers}
+	return native
 }
 
 // texelCopyBufferLayout answers gfx's image data layout as wgpu-native's, a

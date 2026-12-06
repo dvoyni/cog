@@ -13,10 +13,6 @@ import (
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
-// encodersTicket is the ticket of cog that builds the encoders' commands this
-// plugin does not build yet, which unbuilt names.
-const encodersTicket = 1247
-
 // device is wgpu-native's device and queue as gfx's backend device.
 type device struct {
 	handle wgpu.Device
@@ -63,6 +59,9 @@ type device struct {
 	pipelineLayouts  container.ObjectTable[wgpu.PipelineLayout]
 	renderPipelines  container.ObjectTable[wgpu.RenderPipeline]
 	computePipelines container.ObjectTable[wgpu.ComputePipeline]
+	// bindGroupBuffers holds the buffers each bind group of bindGroups binds,
+	// at its index, under mutex, for Submit to check that none is mapped.
+	bindGroupBuffers container.ObjectTable[[]usedBuffer]
 }
 
 // Submit submits buffers through wgpuQueueSubmit, and answers the submit's
@@ -70,17 +69,29 @@ type device struct {
 // callback has seen it finished. The buffers are the device's no more, and
 // are released, submitted or not. A device lost before or during the submit
 // answers gfx.ErrDeviceLost, and one lost before submits nothing.
+//
+// The submit is kept valid, since wgpu-native aborts on an invalid one: a
+// buffer whose finish wgpu-native reported an error for, its error logged
+// then, is left out, and so is one whose commands use a buffer mapped or
+// whose map is pending, logged naming it. The others are submitted.
 func (d *device) Submit(buffers ...gfx.CommandBuffer) (uint64, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	c := &d.caller
 	c.Reset()
 	handles := wgpu.Slice[wgpu.CommandBuffer](c, len(buffers))
+	submitted := wgpu.Slice[wgpu.CommandBuffer](c, len(buffers))[:0]
 	for index, buffer := range buffers {
-		handles[index] = buffer.(commandBuffer).handle
+		buffer := buffer.(commandBuffer)
+		handles[index] = buffer.handle
+		if mapped, found := buffer.used.mapped(d); found {
+			d.logger.LogErr(fmt.Errorf("wgpunative: a command buffer using %v, which is mapped, is left out of the submit", mapped))
+		} else if !buffer.invalid {
+			submitted = append(submitted, buffer.handle)
+		}
 	}
 	if !d.lost.Load() {
-		c.QueueSubmit(d.queue, handles)
+		c.QueueSubmit(d.queue, submitted)
 		d.submitted++
 		c.QueueOnSubmittedWorkDone(d.queue, wgpu.QueueWorkDoneCallbackInfo{Mode: wgpu.CallbackModeAllowSpontaneous, Callback: callbacks().workDone, Userdata1: d.key, Userdata2: uintptr(d.submitted)})
 	}
@@ -138,6 +149,9 @@ func (d *device) Release() {
 	releaseEvery(&d.renderPipelines, d.caller.RenderPipelineRelease)
 	releaseEvery(&d.computePipelines, d.caller.ComputePipelineRelease)
 	releaseEvery(&d.bindGroups, d.caller.BindGroupRelease)
+	for slot := range d.bindGroupBuffers.Slots() {
+		*slot = nil
+	}
 	releaseEvery(&d.pipelineLayouts, d.caller.PipelineLayoutRelease)
 	releaseEvery(&d.bindGroupLayouts, d.caller.BindGroupLayoutRelease)
 	for slot := range d.shaderModules.Slots() {
@@ -178,7 +192,7 @@ func (d *device) lossError() error {
 
 // stored answers the object stored in objects at handle's index, or an error
 // naming the object when it holds none.
-func stored[T ~uintptr](objects *container.ObjectTable[T], handle interface{ Index() uint32 }, object string) (T, error) {
+func stored[T ~uintptr, H interface{ Index() uint32 }](objects *container.ObjectTable[T], handle H, object string) (T, error) {
 	if slot := objects.At(handle.Index()); slot != nil && *slot != 0 {
 		return *slot, nil
 	}
@@ -207,10 +221,4 @@ func releaseSlot[T ~uintptr](slot *T, release func(T)) {
 		release(*slot)
 		*slot = 0
 	}
-}
-
-// unbuilt answers the error of a backend method not built yet, naming the
-// ticket of cog that builds it.
-func unbuilt(method string, ticket int) error {
-	return fmt.Errorf("wgpunative: %s is not built yet: cog#%d builds it", method, ticket)
 }

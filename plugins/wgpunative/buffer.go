@@ -44,6 +44,12 @@ func (m *bufferMap) mapped() bool {
 	return m.status.Load() == uint32(wgpu.MapAsyncStatusSuccess)
 }
 
+// held answers whether m is a map pending or resolved mapped, which holds
+// its buffer from any submit; false for no map, a nil m.
+func (m *bufferMap) held() bool {
+	return m != nil && (m.status.Load() == 0 || m.mapped())
+}
+
 // CreateBuffer creates wgpu-native's buffer and stores it at buffer's index.
 // A buffer mapped at its creation is mapped whole, unless its creation logged
 // an error, which leaves it invalid and unmapped. One without MapWrite is

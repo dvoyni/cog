@@ -260,7 +260,7 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 	if !found || presented.frame.device != d {
 		return 0, fmt.Errorf("wgpunative: presenting %v, whose framebuffer was not acquired", window)
 	}
-	status := presentSurface(&p.caller, presented)
+	status := p.caller.SurfacePresent(presented.handle)
 	presented.dropFramebuffer()
 	switch {
 	case status == wgpu.StatusSuccess:
@@ -269,13 +269,6 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 		return 0, gfx.ErrDeviceLost
 	}
 	return 0, fmt.Errorf("wgpunative: wgpu-native refused the present of %v", window)
-}
-
-// presentSurface presents the framebuffer s acquired, through c. The
-// plugin's tests replace it to read the framebuffer back first, before
-// gfx's capture can, which needs the copies of cog#1247.
-var presentSurface = func(c *wgpu.Caller, s *surface) wgpu.Status {
-	return c.SurfacePresent(s.handle)
 }
 
 // releaseSurfaces drops the framebuffer each surface acquired for d and did
