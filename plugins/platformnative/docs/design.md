@@ -482,10 +482,21 @@ gives how.
   - a raw non-blocking Unix socket, the abstract name first and then the
     path;
   - `MIT-MAGIC-COOKIE-1` from `$XAUTHORITY`;
-  - the extensions XKB, XInput 2, RandR 1.5, XFixes and RENDER;
+  - the extensions XKB, XInput 2, RandR 1.5, XFixes and RENDER, with XTEST
+    for the tests and XWAYLAND's presence, their queries sent together and
+    then their versions together;
+  - atoms interned in a batch, and requests written into a reused buffer;
   - replies matched by sequence number at a later pump, so the pump never
     waits;
   - measured at 113 to 132 ns per event, 0 allocations.
+  - What its user can trip over, written on its calls too:
+    - A reply, an event or an error aliases the read buffer, valid only
+      while its handler runs.
+    - A request is `Begin`, its body, then `Send` or `Call`, and is written
+      at the next `Poll`. A reply is told to the handler `Call` was given,
+      and the error of a request with no reply to the event handler.
+    - `Sync` and `InternAtoms` wait, and are made at start alone. Neither
+      `Poll` nor `Sync` is called from a handler.
 - **The surface's `Display*`** is one Xlib connection per process, opened
   through purego with `XInitThreads` and `XOpenDisplay`, for wgpu-native's
   Xlib surface alone. Nothing else calls Xlib, and its queue stays empty.
