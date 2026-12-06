@@ -385,7 +385,12 @@ func TestAHiddenWindowIsNeitherConfiguredNorAcquiredUntilShown(t *testing.T) {
 	}
 }
 
-func TestAWindowHiddenAfterItsConfigureIsNotAcquired(t *testing.T) {
+// TestAWindowHiddenAfterItsConfigureIsNotAcquiredAndIsConfiguredAgainOnceShown
+// hides a window between two frames: no frame acquires it, and once shown its
+// surface is configured again before its acquire, since a Wayland Fifo
+// swapchain may wait forever for a frame callback its last present asked of
+// a surface hidden since.
+func TestAWindowHiddenAfterItsConfigureIsNotAcquiredAndIsConfiguredAgainOnceShown(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	window := h.openWindow()
@@ -399,6 +404,17 @@ func TestAWindowHiddenAfterItsConfigureIsNotAcquired(t *testing.T) {
 
 	if calls := surfaceCalls(h.instance.Recording().Calls)[before:]; len(calls) != 0 {
 		t.Errorf("surface calls once hidden = %v, want none", kinds(calls))
+	}
+
+	h.editWindows(func(manager *platform.WindowManager) { manager.SetHidden(window, false) })
+	h.pump()
+	h.advance(time.Millisecond)
+
+	if got := kinds(surfaceCalls(h.instance.Recording().Calls)[before:]); !slices.Equal(got, []recording.CallKind{
+		recording.CallKindSurfaceCapabilities, recording.CallKindConfigureSurface,
+		recording.CallKindAcquireFramebuffer, recording.CallKindPresent,
+	}) {
+		t.Errorf("surface calls once shown = %v, want the configure before the acquire", got)
 	}
 }
 

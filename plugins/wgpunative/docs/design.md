@@ -343,9 +343,13 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **A framebuffer never presented,** a window's closed or hidden after its
   acquire, is released by `DiscardFramebuffer`, which gfx calls in place of
   the present, and wgpu-native discards it, so the window's next acquire takes
-  a new one. A lost device's frame skips both: the device's release releases
-  each framebuffer left, and leaves each surface it configured unconfigured,
-  for the next device to configure.
+  a new one. gfx configures a hidden window's surface again before that
+  acquire, whether or not a frame was discarded: on Wayland, Mesa's Fifo waits
+  at a present for the frame callback of the present before, which weston
+  never sends a surface hidden before it repainted, and a swapchain a
+  configure recreates starts without that wait. A lost device's frame skips
+  both: the device's release releases each framebuffer left, and leaves each
+  surface it configured unconfigured, for the next device to configure.
 - **Pacing** stays metronome's: the vsync preset's 1/240 s floor bounds every
   case where a present does not block, such as an occluded window, or X11 under
   WSLg, whose Fifo does not pace.

@@ -179,7 +179,8 @@ type BackendDevice interface {
 	// DiscardFramebuffer drops window's acquired framebuffer unpresented, so
 	// it is the backend's no more, and the window's next acquire takes a new
 	// one: gfx's present calls it in place of Present for a window closed or
-	// hidden since the acquire.
+	// hidden since the acquire, and configures a hidden one's surface again
+	// before its next acquire.
 	DiscardFramebuffer(window platform.Window)
 
 	WaitIdle() error

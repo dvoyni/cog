@@ -280,10 +280,20 @@ func TestAWindowHiddenAfterItsAcquireIsDiscardedAndAcquiredAfreshOnceShown(t *te
 	}
 	checkFramebuffersStale(t, h)
 
+	countConfiguresOfHidden := func() int {
+		return len(slices.DeleteFunc(slices.Clone(h.instance.Recording().Calls), func(call recording.Call) bool {
+			arguments, configure := call.Arguments.(recording.ConfigureSurfaceArguments)
+			return !configure || arguments.Window != hidden
+		}))
+	}
+	configuresBefore := countConfiguresOfHidden()
 	h.editWindows(func(manager *platform.WindowManager) { manager.SetHidden(hidden, false) })
 	h.pump()
 	h.advance(time.Millisecond)
 
+	if configures := countConfiguresOfHidden() - configuresBefore; configures != 1 {
+		t.Errorf("the shown window was configured %d times, want once, before its acquire: a Wayland Fifo swapchain waits forever at its next present otherwise", configures)
+	}
 	calls = frameCalls(h.instance.Recording().Calls)
 	if got := kinds(calls[len(want):]); !slices.Equal(got, []recording.CallKind{
 		recording.CallKindAcquireFramebuffer, recording.CallKindAcquireFramebuffer,

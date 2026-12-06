@@ -395,10 +395,15 @@ device's release and the recovery among them, for a backend to pin.
   frame's acquire and its present. The present skips a window hidden, as its
   entry requests, as it skips one closed: `DiscardFramebuffer` drops its
   framebuffer unpresented, so the surface holds none, and the first acquire
-  after the window is shown takes a new one. So no present follows a hide the
-  pump has applied, on every system whose backend can discard: gogpu's
-  `HostLoop` ends a frame only by presenting it, so the gogpu plugin still
-  presents a window of its own hidden since the acquire.
+  after the window is shown takes a new one, after a configure: a window
+  hidden is marked for configuring by that discard, or by an acquire that
+  skips it, since Mesa's Wayland Fifo waits at a present for the frame
+  callback of the present before, which the compositor never sends a surface
+  hidden before it repainted, until a configure recreates the swapchain. A
+  hide and a show both applied between two beats are not seen. So no present
+  follows a hide the pump has applied, on every system whose backend can
+  discard: gogpu's `HostLoop` ends a frame only by presenting it, so the gogpu
+  plugin still presents a window of its own hidden since the acquire.
 
 ## Writes and transient memory
 
@@ -427,7 +432,7 @@ device's release and the recovery among them, for a backend to pin.
 - **Configured in the frame chain, between frames.** A surface is marked for
   configuring when it is new, resized (`ResizeSurface` on `ResizeEvent` only
   marks it), reported suboptimal, outdated or lost at an acquire, outdated or
-  lost at a present, or the request changes.
+  lost at a present, hidden after it was configured, or the request changes.
   `Draw` schedules the configure under the write lock, after the last
   present and before the acquire. A window that is hidden, as its entry
   requests, or has a zero framebuffer is neither configured nor acquired; it
