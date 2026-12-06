@@ -168,6 +168,7 @@ var featureNames = []struct {
 	{gfx.FeatureFlagRG11B10UfloatRenderable, wgpu.FeatureNameRG11B10UfloatRenderable},
 	{gfx.FeatureFlagBGRA8UnormStorage, wgpu.FeatureNameBGRA8UnormStorage},
 	{gfx.FeatureFlagFloat32Filterable, wgpu.FeatureNameFloat32Filterable},
+	{gfx.FeatureFlagTimestampQuery, wgpu.FeatureNameTimestampQuery},
 	{gfx.FeatureFlagShaderFloat64, wgpu.NativeFeatureShaderF64},
 	{gfx.FeatureFlagVertexAttribute64bit, wgpu.NativeFeatureVertexAttribute64bit},
 	{gfx.FeatureFlagSubgroupOperations, wgpu.NativeFeatureSubgroup},

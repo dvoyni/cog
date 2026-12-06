@@ -11,9 +11,9 @@
 // writes and maps, shaders preprocessed by libs/shader and reflected by
 // libs/shaderreflection, bind group and pipeline layouts, bind groups, render
 // and compute pipelines, each window's surface, configured, acquired and
-// presented, and render passes that clear, load and store color attachments.
-// The encoders' other commands answer an error naming the ticket that builds
-// them. Its binding is internal/wgpu.
+// presented, and command encoders: render and compute passes with their
+// state, draws, dispatches and timestamps, copies, clears and query
+// resolves, so gfx's capture runs on it. Its binding is internal/wgpu.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
 // elsewhere the package holds this comment.

@@ -3,6 +3,9 @@
 package wgpunative
 
 import (
+	"fmt"
+
+	"github.com/dvoyni/cog/kernel/container"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
@@ -23,102 +26,231 @@ func (d *device) CreateCommandEncoder(descriptor gfx.CommandEncoderDescriptor) (
 }
 
 // commandEncoder is wgpu-native's command encoder of device, as gfx's. It
-// records render passes that clear, load and store color attachments; every
-// other command is not built yet, and records an error naming the ticket
-// that builds it. It keeps the first error recorded, which Finish answers;
-// once it has one, no pass it begins reaches wgpu-native. Its calls go
-// through the device's caller, under the device's mutex.
+// keeps the first error a command met in Go, which Finish answers: a handle
+// holding no object, or a value wgpu-native aborts on. Once it has one, it
+// records nothing more, and no pass it begins reaches wgpu-native. Its calls
+// go through the device's caller, under the device's mutex.
 type commandEncoder struct {
 	device *device
 	handle wgpu.CommandEncoder
 	err    error
 }
 
-// unbuilt keeps as the encoder's error, unless it has one, that command is
-// not built yet.
-func (e *commandEncoder) unbuilt(command string) {
-	e.fail(unbuilt(command, encodersTicket))
-}
-
-// fail keeps err as the encoder's error, unless it has one.
+// fail keeps err, unless nil, as the encoder's error, unless it has one.
 func (e *commandEncoder) fail(err error) {
 	if e.err == nil {
 		e.err = err
 	}
 }
 
-// BeginRenderPass begins wgpu-native's render pass on the color attachments'
-// views, stored at their indexes. A view holding nothing is an error, and so
-// are a resolve target, a depth-stencil attachment and timestamp writes, not
-// built yet.
+// BeginRenderPass begins wgpu-native's render pass on the attachments' views
+// stored at their indexes, writing its timestamps into the query set stored
+// at its TimestampWrites' index. An attachment's view holding nothing, the
+// zero color view among them, is an error, and so are what wgpu-native
+// aborts on: a color attachment's load or store op undefined, and an op
+// naming none.
 func (e *commandEncoder) BeginRenderPass(descriptor gfx.RenderPassDescriptor) gfx.RenderPassEncoder {
-	if descriptor.DepthStencilAttachment.View != (gfx.TextureView{}) {
-		e.unbuilt("a render pass's DepthStencilAttachment")
-	}
-	if descriptor.TimestampWrites != (gfx.PassTimestampWrites{}) {
-		e.unbuilt("a render pass's TimestampWrites")
-	}
 	d := e.device
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	c := &d.caller
 	c.Reset()
+	cv := conversion{}
 	attachments := wgpu.Slice[wgpu.RenderPassColorAttachment](c, len(descriptor.ColorAttachments))
 	for index, attachment := range descriptor.ColorAttachments {
-		if attachment.ResolveTarget != (gfx.TextureView{}) {
-			e.unbuilt("a color attachment's ResolveTarget")
-		}
-		view, err := stored(&d.textureViews, attachment.View, "texture view")
-		if err != nil {
-			e.fail(err)
+		if attachment.LoadOp == gfx.LoadOpUndefined || attachment.StoreOp == gfx.StoreOpUndefined {
+			cv.failf("color attachment %d's load op %d or store op %d is undefined", index, attachment.LoadOp, attachment.StoreOp)
 		}
 		attachments[index] = wgpu.RenderPassColorAttachment{
-			View:       view,
+			View:       recorded(e, &d.textureViews, attachment.View, "texture view"),
 			DepthSlice: wgpu.DepthSliceUndefined,
-			LoadOp:     wgpu.LoadOp(attachment.LoadOp),
-			StoreOp:    wgpu.StoreOp(attachment.StoreOp),
+			LoadOp:     numbered[wgpu.LoadOp](&cv, attachment.LoadOp, gfx.LoadOpClear, "load op"),
+			StoreOp:    numbered[wgpu.StoreOp](&cv, attachment.StoreOp, gfx.StoreOpDiscard, "store op"),
 			ClearValue: wgpu.Color{R: attachment.ClearValue.R, G: attachment.ClearValue.G, B: attachment.ClearValue.B, A: attachment.ClearValue.A},
 		}
-	}
-	if e.err != nil {
-		return renderPass{encoder: e}
+		if attachment.ResolveTarget != (gfx.TextureView{}) {
+			attachments[index].ResolveTarget = recorded(e, &d.textureViews, attachment.ResolveTarget, "texture view")
+		}
 	}
 	native := wgpu.New[wgpu.RenderPassDescriptor](c)
 	native.Label = c.String(descriptor.Label)
 	native.ColorAttachmentCount = uintptr(len(attachments))
-	if len(attachments) > 0 {
-		native.ColorAttachments = &attachments[0]
+	native.ColorAttachments = addressOf(attachments)
+	if attachment := descriptor.DepthStencilAttachment; attachment.View != (gfx.TextureView{}) {
+		native.DepthStencilAttachment = wgpu.New[wgpu.RenderPassDepthStencilAttachment](c)
+		*native.DepthStencilAttachment = wgpu.RenderPassDepthStencilAttachment{
+			View:              recorded(e, &d.textureViews, attachment.View, "texture view"),
+			DepthLoadOp:       numbered[wgpu.LoadOp](&cv, attachment.DepthLoadOp, gfx.LoadOpClear, "load op"),
+			DepthStoreOp:      numbered[wgpu.StoreOp](&cv, attachment.DepthStoreOp, gfx.StoreOpDiscard, "store op"),
+			DepthClearValue:   attachment.DepthClearValue,
+			DepthReadOnly:     boolean[wgpu.Bool](attachment.DepthReadOnly),
+			StencilLoadOp:     numbered[wgpu.LoadOp](&cv, attachment.StencilLoadOp, gfx.LoadOpClear, "load op"),
+			StencilStoreOp:    numbered[wgpu.StoreOp](&cv, attachment.StencilStoreOp, gfx.StoreOpDiscard, "store op"),
+			StencilClearValue: attachment.StencilClearValue,
+			StencilReadOnly:   boolean[wgpu.Bool](attachment.StencilReadOnly),
+		}
+	}
+	native.TimestampWrites = e.timestampWrites(descriptor.TimestampWrites)
+	e.fail(cv.err)
+	if e.err != nil {
+		return renderPass{encoder: e}
 	}
 	return renderPass{encoder: e, handle: c.CommandEncoderBeginRenderPass(e.handle, native)}
 }
 
-// BeginComputePass records an error: compute passes are not built yet.
-func (e *commandEncoder) BeginComputePass(gfx.ComputePassDescriptor) gfx.ComputePassEncoder {
-	e.unbuilt("BeginComputePass")
-	return computePass{}
+// BeginComputePass begins wgpu-native's compute pass, writing its timestamps
+// into the query set stored at its TimestampWrites' index.
+func (e *commandEncoder) BeginComputePass(descriptor gfx.ComputePassDescriptor) gfx.ComputePassEncoder {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	c := &d.caller
+	c.Reset()
+	native := wgpu.New[wgpu.ComputePassDescriptor](c)
+	native.Label = c.String(descriptor.Label)
+	native.TimestampWrites = e.timestampWrites(descriptor.TimestampWrites)
+	if e.err != nil {
+		return computePass{encoder: e}
+	}
+	return computePass{encoder: e, handle: c.CommandEncoderBeginComputePass(e.handle, native)}
 }
 
-func (e *commandEncoder) ResolveQuerySet(gfx.QuerySet, uint32, uint32, gfx.Buffer, uint64) {
-	e.unbuilt("ResolveQuerySet")
+// lockPass locks the encoder's device and answers its caller, for a command
+// of the pass of handle, unless handle is zero, a pass that did not begin,
+// for which it answers nil; the caller unlocks the device after the command.
+func (e *commandEncoder) lockPass(handle uintptr) *wgpu.Caller {
+	if handle == 0 {
+		return nil
+	}
+	e.device.mutex.Lock()
+	return &e.device.caller
 }
-func (e *commandEncoder) CopyBufferToBuffer(gfx.Buffer, uint64, gfx.Buffer, uint64, uint64) {
-	e.unbuilt("CopyBufferToBuffer")
+
+// timestampWrites answers writes as wgpu-native's, in the caller's block, of
+// the query set stored at its index; nil for none, a zero query set.
+func (e *commandEncoder) timestampWrites(writes gfx.PassTimestampWrites) *wgpu.PassTimestampWrites {
+	if writes.QuerySet == (gfx.QuerySet{}) {
+		return nil
+	}
+	native := wgpu.New[wgpu.PassTimestampWrites](&e.device.caller)
+	*native = wgpu.PassTimestampWrites{
+		QuerySet:                  recorded(e, &e.device.querySets, writes.QuerySet, "query set"),
+		BeginningOfPassWriteIndex: writes.BeginningOfPassWriteIndex,
+		EndOfPassWriteIndex:       writes.EndOfPassWriteIndex,
+	}
+	return native
 }
-func (e *commandEncoder) CopyBufferToTexture(gfx.Buffer, gfx.Texture, []gfx.BufferTextureCopy) {
-	e.unbuilt("CopyBufferToTexture")
+
+// ResolveQuerySet records wgpu-native's resolve of the query set stored at
+// querySet's index into the buffer stored at destination's.
+func (e *commandEncoder) ResolveQuerySet(querySet gfx.QuerySet, firstQuery, queryCount uint32, destination gfx.Buffer, destinationOffset uint64) {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	resolved := recorded(e, &d.querySets, querySet, "query set")
+	written := e.buffer(destination)
+	if e.err == nil {
+		d.caller.CommandEncoderResolveQuerySet(e.handle, resolved, firstQuery, queryCount, written, destinationOffset)
+	}
 }
-func (e *commandEncoder) CopyTextureToBuffer(gfx.Texture, gfx.Buffer, []gfx.BufferTextureCopy) {
-	e.unbuilt("CopyTextureToBuffer")
+
+// CopyBufferToBuffer records wgpu-native's copy between the buffers stored at
+// source's and destination's indexes.
+func (e *commandEncoder) CopyBufferToBuffer(source gfx.Buffer, sourceOffset uint64, destination gfx.Buffer, destinationOffset uint64, size uint64) {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	copied := e.buffer(source)
+	written := e.buffer(destination)
+	if e.err == nil {
+		d.caller.CommandEncoderCopyBufferToBuffer(e.handle, copied, sourceOffset, written, destinationOffset, size)
+	}
 }
-func (e *commandEncoder) CopyTextureToTexture(gfx.Texture, gfx.Texture, []gfx.TextureCopy) {
-	e.unbuilt("CopyTextureToTexture")
+
+// CopyBufferToTexture records wgpu-native's copy of each region of the buffer
+// stored at source's index into the texture stored at destination's,
+// whatever texture its TextureBase names. A zero bytes per row or rows per
+// image is none given, and an aspect naming none is an error: wgpu-native
+// aborts on one.
+func (e *commandEncoder) CopyBufferToTexture(source gfx.Buffer, destination gfx.Texture, regions []gfx.BufferTextureCopy) {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	copied := e.buffer(source)
+	written := recorded(e, &d.textures, destination, "texture")
+	c := &d.caller
+	for _, region := range regions {
+		c.Reset()
+		cv := conversion{}
+		to := texelCopyTexture(c, &cv, written, region.TextureBase)
+		if e.fail(cv.err); e.err != nil {
+			return
+		}
+		c.CommandEncoderCopyBufferToTexture(e.handle, texelCopyBuffer(c, copied, region.BufferLayout), to, extent(c, region.Size))
+	}
 }
-func (e *commandEncoder) ClearBuffer(gfx.Buffer, uint64, uint64) {
-	e.unbuilt("ClearBuffer")
+
+// CopyTextureToBuffer records wgpu-native's copy of each region of the
+// texture stored at source's index, whatever texture its TextureBase names,
+// into the buffer stored at destination's, as CopyBufferToTexture does.
+func (e *commandEncoder) CopyTextureToBuffer(source gfx.Texture, destination gfx.Buffer, regions []gfx.BufferTextureCopy) {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	copied := recorded(e, &d.textures, source, "texture")
+	written := e.buffer(destination)
+	c := &d.caller
+	for _, region := range regions {
+		c.Reset()
+		cv := conversion{}
+		from := texelCopyTexture(c, &cv, copied, region.TextureBase)
+		if e.fail(cv.err); e.err != nil {
+			return
+		}
+		c.CommandEncoderCopyTextureToBuffer(e.handle, from, texelCopyBuffer(c, written, region.BufferLayout), extent(c, region.Size))
+	}
+}
+
+// CopyTextureToTexture records wgpu-native's copy of each region from the
+// texture stored at source's index into the one at destination's, whatever
+// textures it names. An aspect naming none is an error: wgpu-native aborts
+// on one.
+func (e *commandEncoder) CopyTextureToTexture(source, destination gfx.Texture, regions []gfx.TextureCopy) {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	copied := recorded(e, &d.textures, source, "texture")
+	written := recorded(e, &d.textures, destination, "texture")
+	c := &d.caller
+	for _, region := range regions {
+		c.Reset()
+		cv := conversion{}
+		from := texelCopyTexture(c, &cv, copied, region.Source)
+		to := texelCopyTexture(c, &cv, written, region.Destination)
+		if e.fail(cv.err); e.err != nil {
+			return
+		}
+		c.CommandEncoderCopyTextureToTexture(e.handle, from, to, extent(c, region.Size))
+	}
+}
+
+// ClearBuffer records wgpu-native's clear of size bytes from offset of the
+// buffer stored at buffer's index. A zero size clears nothing, and records
+// nothing: wgpu-native aborts on one.
+func (e *commandEncoder) ClearBuffer(buffer gfx.Buffer, offset, size uint64) {
+	d := e.device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	cleared := e.buffer(buffer)
+	if e.err == nil && size != 0 {
+		d.caller.CommandEncoderClearBuffer(e.handle, cleared, offset, size)
+	}
 }
 
 // Finish answers the commands recorded as a command buffer, or the first
-// error recorded, releasing the encoder either way.
+// error recorded, releasing the encoder either way. An error wgpu-native
+// meets in the commands is logged, at the finish or at the submit, which
+// leaves out the command buffer.
 func (e *commandEncoder) Finish() (gfx.CommandBuffer, error) {
 	d := e.device
 	d.mutex.Lock()
@@ -138,74 +270,40 @@ func (e *commandEncoder) DiscardEncoding() {
 	d.caller.CommandEncoderRelease(e.handle)
 }
 
-// renderPass is wgpu-native's render pass of encoder, as gfx's; its handle
-// is zero for a pass that reached no render pass, its encoder's error
-// recorded. Only its End is built: every other command records an error
-// naming the ticket that builds it.
-type renderPass struct {
-	encoder *commandEncoder
-	handle  wgpu.RenderPassEncoder
-}
-
-// End ends and releases wgpu-native's render pass.
-func (p renderPass) End() {
-	if p.handle == 0 {
-		return
+// buffer answers the buffer stored at handle's index for a command, or zero
+// once the encoder has an error, recording one when handle is zero or its
+// slot holds none, under the device's mutex.
+func (e *commandEncoder) buffer(handle gfx.Buffer) wgpu.Buffer {
+	if handle == (gfx.Buffer{}) {
+		e.fail(fmt.Errorf("wgpunative: %v holds no buffer", handle))
 	}
-	d := p.encoder.device
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
-	d.caller.RenderPassEncoderEnd(p.handle)
-	d.caller.RenderPassEncoderRelease(p.handle)
+	if e.err != nil {
+		return 0
+	}
+	slot, err := e.device.storedBuffer(handle)
+	if err != nil {
+		e.fail(err)
+		return 0
+	}
+	return slot.handle
 }
 
-func (p renderPass) SetPipeline(gfx.RenderPipeline) {
-	p.encoder.unbuilt("SetPipeline")
+// recorded answers the object stored in objects at handle's index for a
+// command, or zero once the encoder has an error, recording one naming the
+// object when handle is zero or its slot holds none, under the device's
+// mutex.
+func recorded[T ~uintptr, H interface {
+	comparable
+	Index() uint32
+}](e *commandEncoder, objects *container.ObjectTable[T], handle H, object string) T {
+	var zero H
+	if handle == zero {
+		e.fail(fmt.Errorf("wgpunative: %v holds no %s", handle, object))
+	}
+	if e.err != nil {
+		return 0
+	}
+	stored, err := stored(objects, handle, object)
+	e.fail(err)
+	return stored
 }
-func (p renderPass) SetBindGroup(uint32, gfx.BindGroup, []uint32) {
-	p.encoder.unbuilt("SetBindGroup")
-}
-func (p renderPass) SetVertexBuffer(uint32, gfx.Buffer, uint64) {
-	p.encoder.unbuilt("SetVertexBuffer")
-}
-func (p renderPass) SetIndexBuffer(gfx.Buffer, gfx.IndexFormat, uint64) {
-	p.encoder.unbuilt("SetIndexBuffer")
-}
-func (p renderPass) SetViewport(gfx.Viewport) {
-	p.encoder.unbuilt("SetViewport")
-}
-func (p renderPass) SetScissorRect(gfx.ScissorRect) {
-	p.encoder.unbuilt("SetScissorRect")
-}
-func (p renderPass) SetBlendConstant(gfx.Color) {
-	p.encoder.unbuilt("SetBlendConstant")
-}
-func (p renderPass) SetStencilReference(uint32) {
-	p.encoder.unbuilt("SetStencilReference")
-}
-func (p renderPass) Draw(gfx.DrawArgs) { p.encoder.unbuilt("Draw") }
-func (p renderPass) DrawIndexed(gfx.DrawIndexedArgs) {
-	p.encoder.unbuilt("DrawIndexed")
-}
-func (p renderPass) DrawIndirect(gfx.Buffer, uint64) {
-	p.encoder.unbuilt("DrawIndirect")
-}
-func (p renderPass) DrawIndexedIndirect(gfx.Buffer, uint64) {
-	p.encoder.unbuilt("DrawIndexedIndirect")
-}
-func (p renderPass) MultiDrawIndirect(gfx.Buffer, uint64, uint32) {
-	p.encoder.unbuilt("MultiDrawIndirect")
-}
-func (p renderPass) MultiDrawIndexedIndirect(gfx.Buffer, uint64, uint32) {
-	p.encoder.unbuilt("MultiDrawIndexedIndirect")
-}
-
-// computePass is the compute pass BeginComputePass answers, recording
-// nothing: compute passes are not built yet.
-type computePass struct{}
-
-func (computePass) SetPipeline(gfx.ComputePipeline)              {}
-func (computePass) SetBindGroup(uint32, gfx.BindGroup, []uint32) {}
-func (computePass) Dispatch(uint32, uint32, uint32)              {}
-func (computePass) DispatchIndirect(gfx.Buffer, uint64)          {}
-func (computePass) End()                                         {}

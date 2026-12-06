@@ -20,9 +20,10 @@ frame cleared by a render pass
 ([surfaces](https://github.com/dvoyni/cog/issues/1244)), and it creates shader
 modules, reflected through `libs/shaderreflection`, bind group and pipeline
 layouts, bind groups, and render and compute pipelines
-([pipelines](https://github.com/dvoyni/cog/issues/1246)). Every encoder
-command but a render pass on color attachments that clear, load and store
-answers an error naming the ticket that builds it. The design is the
+([pipelines](https://github.com/dvoyni/cog/issues/1246)), and its command
+encoders record passes, draws, dispatches, copies, clears and timestamps, so
+gfx's capture runs on it
+([encoders](https://github.com/dvoyni/cog/issues/1247)). The design is the
 map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -216,7 +217,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **Features and limits** map to `WGPUFeatureName` and `WGPULimits`, with
   wgpu.h's native features for 64-bit floats, 64-bit vertex attributes and
   subgroups. gfx's `MultiDrawIndirect` maps to none: wgpu offers multi-draw on
-  every adapter, so every adapter answers it.
+  every adapter, so every adapter answers it. `TimestampQuery` is
+  `WGPUFeatureName_TimestampQuery`, which allows timestamps at pass
+  boundaries only.
 - **The device's limits** are gfx's, each `WGPULimits` field gfx lacks left
   undefined, which wgpu-native takes as its base for the adapter. A feature or
   limit beyond the adapter's is answered in Go, naming it, before the request.
@@ -252,8 +255,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   `LodMaxClamp` 32 and its anisotropy one, and a view's mip level and array
   layer counts, and a write's strides, undefined.
 - **What wgpu-native aborts on is answered in Go:** a texture of no format, a
-  map neither for reading nor writing, a query type gfx does not name, and a
-  handle holding no object.
+  map neither for reading nor writing, a query type gfx does not name, a
+  write's or a copy's texture aspect naming none, and a handle holding no
+  object.
 - **Writes copy their bytes into the device's `Caller`,** through
   `Caller.Bytes`, as every pointer a call passes is into its block. The block
   grows to hold the largest writes and keeps what it grew to.
@@ -327,8 +331,12 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   that caused the error, under wgpu-native's error-sink mutex, so a
   `LogHandler` must not call into gfx's `Device`.
 - **A call answers** only what gfx and naga check in Go, and `ErrDeviceLost`.
-- **A submit is kept valid by the backend.** For example, a buffer that is
-  mapped is never used by the commands submitted.
+- **A submit's errors are logged too.** The fork reports what a submit meets
+  through the device's error sink, where upstream's v29.0.1.1 aborts: a
+  command buffer wgpu-native refused at its `Finish`, or using a buffer that
+  is mapped or whose map is pending, is left out of the submit by wgpu-core,
+  its error logged, and the device works on. The backend adds no check of
+  its own, as [Encoders](#encoders) says.
 
 ## Device loss
 
@@ -383,6 +391,34 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   state of no format, a minimum binding size of `WGPU_WHOLE_SIZE`, a depth
   write to `Stencil8`, and a handle holding no object.
 - **A compute pipeline's constants** are its override constants, by name.
+
+## Encoders
+
+([encoders](https://github.com/dvoyni/cog/issues/1247))
+
+- **Each command finds its objects by gfx's indexes,** in the device's
+  tables, under its mutex. A handle holding no object, the zero one among
+  them, is the encoder's error: `Finish` answers the first, and nothing is
+  recorded after it, no pass begun included.
+- **What wgpu-native aborts on is answered in Go,** as that error: a color
+  attachment's load or store op undefined, a load op, store op, index format
+  or texture aspect naming none. A clear of zero bytes records nothing.
+- **Vertex and index buffers are bound to the rest of the buffer,**
+  `WGPU_WHOLE_SIZE`, as gfx gives no size.
+- **Multi-draws are `wgpu.h`'s** `MultiDrawIndirect` and
+  `MultiDrawIndexedIndirect`.
+- **Timestamps are written at pass boundaries,** through webgpu.h's
+  `timestampWrites` on each pass's descriptor, both indexes written; a zero
+  query set is none. `ResolveQuerySet` resolves them, and `TimestampPeriod`
+  is `wgpuQueueGetTimestampPeriod`. Metal writes none for an empty compute
+  pass.
+- **A command buffer wgpu-native refuses is its to report:** an error met in
+  its commands is logged at its `Finish`, and the buffer is still answered;
+  its submit, and the submit of one using a buffer mapped or whose map is
+  pending, are logged by the fork's `wgpuQueueSubmit`
+  ([#1236](https://github.com/dvoyni/cog/issues/1236)), which upstream's
+  release aborts on. The backend tracks neither, so recording costs no
+  bookkeeping beyond the handle lookups.
 
 ## The main thread
 
@@ -480,13 +516,11 @@ after a run on each system shows it is safe.
   events, and skip where there is no adapter or display. The bar for "done" is
   the gogpu plugin's behaviour tests, ported. A good test draws a known scene,
   captures it with `RequestCapture` and checks the image, never the plugin's
-  own state. Until gfx's capture can run on the plugin, which needs the
-  encoders' copies ([encoders](https://github.com/dvoyni/cog/issues/1247)),
-  the surface tests read each framebuffer back just before its present,
-  through the binding, from `export_test.go`. Until the encoders draw and
-  dispatch, the pipeline tests check what wgpu-native logs: a pipeline,
-  layout or bind group it takes logs nothing, and one it refuses logs its
-  error. The vertex inputs reflected, through gfx, and the layouts, through
+  own state. The draws, dispatches and copies are the gogpu plugin's tests of
+  the same names, read back through copies and maps, and the surfaces' and
+  a known scene's pixels through gfx's capture. The pipeline tests check what
+  wgpu-native logs: a pipeline, layout or bind group it takes logs nothing,
+  and one it refuses logs its error. The vertex inputs reflected, through gfx, and the layouts, through
   the backend device, as gfx keeps an "auto" layout's descriptors to itself,
   are compared with those the gogpu plugin's tests hold for the same shaders.
 - **Pixel tests force the fallback adapter** where one exists: WARP on Windows,

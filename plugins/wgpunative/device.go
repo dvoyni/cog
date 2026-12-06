@@ -13,10 +13,6 @@ import (
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
-// encodersTicket is the ticket of cog that builds the encoders' commands this
-// plugin does not build yet, which unbuilt names.
-const encodersTicket = 1247
-
 // device is wgpu-native's device and queue as gfx's backend device.
 type device struct {
 	handle wgpu.Device
@@ -174,7 +170,7 @@ func (d *device) lossError() error {
 
 // stored answers the object stored in objects at handle's index, or an error
 // naming the object when it holds none.
-func stored[T ~uintptr](objects *container.ObjectTable[T], handle interface{ Index() uint32 }, object string) (T, error) {
+func stored[T ~uintptr, H interface{ Index() uint32 }](objects *container.ObjectTable[T], handle H, object string) (T, error) {
 	if slot := objects.At(handle.Index()); slot != nil && *slot != 0 {
 		return *slot, nil
 	}
@@ -203,10 +199,4 @@ func releaseSlot[T ~uintptr](slot *T, release func(T)) {
 		release(*slot)
 		*slot = 0
 	}
-}
-
-// unbuilt answers the error of a backend method not built yet, naming the
-// ticket of cog that builds it.
-func unbuilt(method string, ticket int) error {
-	return fmt.Errorf("wgpunative: %s is not built yet: cog#%d builds it", method, ticket)
 }
