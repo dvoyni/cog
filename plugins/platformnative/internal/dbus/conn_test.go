@@ -43,7 +43,7 @@ func reply(serial uint32, sig string, body func(e *Encoder)) []byte {
 // member names another.
 func signal(member, text string) []byte {
 	return encodeMessage(TypeSignal, 77, headerFields{
-		path: inputContextPath, iface: inputContextInterface, member: member,
+		path: inputContextPath, iface: ibusInputContext, member: member,
 		destination: ":1.42", sender: ":1.7", signature: "v",
 	}, func(e *Encoder) { commitText(e, text) })
 }
@@ -81,17 +81,10 @@ func pollDrained(t *testing.T, c *Conn, transport *memoryTransport) {
 	}
 }
 
-// keyEvent writes the body of ProcessKeyEvent.
-func keyEvent(e *Encoder, keyval, keycode, state uint32) {
-	e.Uint32(keyval)
-	e.Uint32(keycode)
-	e.Uint32(state)
-}
-
 // processKeyEvent prepares IBus's call, its handler counting the answers by
 // tag and whether the key was consumed.
 func processKeyEvent(answers map[uint64]bool) *Method {
-	return NewMethod(":1.7", inputContextPath, inputContextInterface, "ProcessKeyEvent", "uuu", func(tag uint64, m *Message) {
+	return NewMethod(":1.7", inputContextPath, ibusInputContext, "ProcessKeyEvent", "uuu", func(tag uint64, m *Message) {
 		body := m.Body()
 		answers[tag] = m.Type() == TypeMethodReturn && body.Bool()
 	})
@@ -194,7 +187,7 @@ func TestRepliesReachTheirCallsHandlerInAnyOrder(t *testing.T) {
 func TestPendingCallsPastTheRingsSizeAreAnswered(t *testing.T) {
 	c, transport := connected(t)
 	answered := map[uint64]int{}
-	method := NewMethod(":1.7", inputContextPath, inputContextInterface, "FocusIn", "", func(tag uint64, _ *Message) {
+	method := NewMethod(":1.7", inputContextPath, ibusInputContext, "FocusIn", "", func(tag uint64, _ *Message) {
 		answered[tag]++
 	})
 	const calls = 5*initialPendingSize + 3
@@ -223,7 +216,7 @@ func TestPendingCallsPastTheRingsSizeAreAnswered(t *testing.T) {
 func TestACallNeverAnsweredKeepsOneSlotAndACancelledOneIsToldNothing(t *testing.T) {
 	c, transport := connected(t)
 	answered := map[uint64]int{}
-	method := NewMethod(":1.7", inputContextPath, inputContextInterface, "FocusIn", "", func(tag uint64, _ *Message) {
+	method := NewMethod(":1.7", inputContextPath, ibusInputContext, "FocusIn", "", func(tag uint64, _ *Message) {
 		answered[tag]++
 	})
 	c.Begin(method)
@@ -259,12 +252,12 @@ func TestSignalsReachTheSubscriptionsTheyMatch(t *testing.T) {
 	c, transport := connected(t)
 	var commits []string
 	var forwards int
-	commit, err := c.Subscribe(Match{Sender: ":1.7", Path: inputContextPath, Interface: inputContextInterface, Member: "CommitText"}, 5,
+	commit, err := c.Subscribe(Match{Sender: ":1.7", Path: inputContextPath, Interface: ibusInputContext, Member: "CommitText"}, 5,
 		func(tag uint64, m *Message) {
 			if tag != 5 {
 				t.Errorf("tag = %d, want 5", tag)
 			}
-			commits = append(commits, string(readCommitText(m)))
+			commits = append(commits, string(ibusText(m)))
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +270,7 @@ func TestSignalsReachTheSubscriptionsTheyMatch(t *testing.T) {
 		t.Fatalf("sent %d messages, want 2 AddMatch", len(sent))
 	}
 	body := sent[0].Body()
-	want := "type='signal',sender=':1.7',path='" + inputContextPath + "',interface='" + inputContextInterface + "',member='CommitText'"
+	want := "type='signal',sender=':1.7',path='" + inputContextPath + "',interface='" + ibusInputContext + "',member='CommitText'"
 	if got := string(body.String()); got != want {
 		t.Errorf("rule = %q, want %q", got, want)
 	}
@@ -307,11 +300,54 @@ func TestSignalsReachTheSubscriptionsTheyMatch(t *testing.T) {
 	}
 }
 
+// nameOwnerChanged answers NameOwnerChanged about name, from sender.
+func nameOwnerChanged(sender, name, oldOwner, newOwner string) []byte {
+	return encodeMessage(TypeSignal, 78, headerFields{
+		path: busPath, iface: busInterface, member: "NameOwnerChanged",
+		destination: ":1.42", sender: sender, signature: "sss",
+	}, func(e *Encoder) {
+		e.String(name)
+		e.String(oldOwner)
+		e.String(newOwner)
+	})
+}
+
+func TestASubscriptionMatchesItsFirstArgumentAndTheSenderASignalCarries(t *testing.T) {
+	c, transport := connected(t)
+	owners, from7, from8 := 0, 0, 0
+	if _, err := c.Subscribe(Match{Sender: busName, Interface: busInterface, Member: "NameOwnerChanged", Arg0: ibusPortalService}, 0,
+		func(uint64, *Message) { owners++ }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Subscribe(Match{Sender: ":1.7", Path: inputContextPath}, 0, func(uint64, *Message) { from7++ }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Subscribe(Match{Sender: ":1.8", Path: inputContextPath}, 0, func(uint64, *Message) { from8++ }); err != nil {
+		t.Fatal(err)
+	}
+	body := sentMessages(t, transport.written)[0].Body()
+	want := "type='signal',sender='" + busName + "',interface='" + busInterface + "',member='NameOwnerChanged',arg0='" + ibusPortalService + "'"
+	if got := string(body.String()); got != want {
+		t.Errorf("rule = %q, want %q", got, want)
+	}
+
+	transport.incoming = nameOwnerChanged(busName, ibusPortalService, ":1.7", "")
+	transport.incoming = append(transport.incoming, nameOwnerChanged(busName, "org.cogtest.Other", ":1.9", "")...)
+	transport.incoming = append(transport.incoming, nameOwnerChanged(":1.9", ibusPortalService, ":1.7", "")...)
+	transport.incoming = append(transport.incoming, signal("CommitText", "日本")...)
+	if err := c.Poll(); err != nil {
+		t.Fatal(err)
+	}
+	if owners != 1 || from7 != 1 || from8 != 0 {
+		t.Errorf("told %d NameOwnerChanged, %d signals from :1.7 and %d from :1.8, want 1, 1 and 0", owners, from7, from8)
+	}
+}
+
 func TestMessagesSplitAcrossReadsAndLargerThanTheBufferAreRead(t *testing.T) {
 	c, transport := connected(t)
 	var commits []string
 	if _, err := c.Subscribe(Match{Member: "CommitText"}, 0, func(_ uint64, m *Message) {
-		commits = append(commits, string(readCommitText(m)))
+		commits = append(commits, string(ibusText(m)))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -383,13 +419,13 @@ func TestPollFromAHandlerIsRefused(t *testing.T) {
 func TestACallItsReplyAndASignalAllocateNothing(t *testing.T) {
 	c, transport := connected(t)
 	var consumed, committed int
-	method := NewMethod(":1.7", inputContextPath, inputContextInterface, "ProcessKeyEvent", "uuu", func(_ uint64, m *Message) {
+	method := NewMethod(":1.7", inputContextPath, ibusInputContext, "ProcessKeyEvent", "uuu", func(_ uint64, m *Message) {
 		if body := m.Body(); body.Bool() {
 			consumed++
 		}
 	})
-	if _, err := c.Subscribe(Match{Path: inputContextPath, Interface: inputContextInterface, Member: "CommitText"}, 0, func(_ uint64, m *Message) {
-		if string(readCommitText(m)) == "日本" {
+	if _, err := c.Subscribe(Match{Path: inputContextPath, Interface: ibusInputContext, Member: "CommitText"}, 0, func(_ uint64, m *Message) {
+		if string(ibusText(m)) == "日本" {
 			committed++
 		}
 	}); err != nil {

@@ -5,11 +5,9 @@ import (
 	"io"
 )
 
-// The input context a test's signals come from, shaped as IBus's.
-const (
-	inputContextPath      = "/org/freedesktop/IBus/InputContext_7"
-	inputContextInterface = "org.freedesktop.IBus.InputContext"
-)
+// inputContextPath is the input context a test's signals come from, shaped
+// as IBus's.
+const inputContextPath = "/org/freedesktop/IBus/InputContext_7"
 
 // newSignal prepares a signal as a peer such as IBus sends it, sent with
 // Conn.Begin and Conn.Send.
@@ -49,20 +47,6 @@ func commitText(e *Encoder, text string) {
 	e.String("IBusAttrList")
 	e.EndArray(e.BeginArray('{'))
 	e.EndArray(e.BeginArray('v'))
-}
-
-// readCommitText reads the text of a CommitText signal's body, in place.
-func readCommitText(m *Message) []byte {
-	d := m.Body()
-	d.Variant()
-	d.Struct()
-	d.String()
-	d.Skip("a{sv}")
-	text := d.String()
-	if d.Err() != nil {
-		return nil
-	}
-	return text
 }
 
 // memoryTransport is a socket in memory: a test writes what the peer sends

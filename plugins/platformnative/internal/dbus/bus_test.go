@@ -100,8 +100,8 @@ func TestACallIsAnsweredAndASignalReceivedOverARealSessionBus(t *testing.T) {
 			t.Fatal(err)
 		}
 		committed := 0
-		if _, err := caller.Subscribe(Match{Path: inputContextPath, Interface: inputContextInterface, Member: "CommitText"}, 2, func(tag uint64, m *Message) {
-			if tag == 2 && string(readCommitText(m)) == "日本" {
+		if _, err := caller.Subscribe(Match{Path: inputContextPath, Interface: ibusInputContext, Member: "CommitText"}, 2, func(tag uint64, m *Message) {
+			if tag == 2 && string(ibusText(m)) == "日本" {
 				committed++
 			}
 		}); err != nil {
@@ -150,7 +150,7 @@ func TestACallIsAnsweredAndASignalReceivedOverARealSessionBus(t *testing.T) {
 			t.Fatalf("GetNameOwner answered %q with tag %d, want %q and 9", answeredOwner, answeredTag, emitter.UniqueName())
 		}
 
-		commitSignal := newSignal(caller.UniqueName(), inputContextPath, inputContextInterface, "CommitText", "v")
+		commitSignal := newSignal(caller.UniqueName(), inputContextPath, ibusInputContext, "CommitText", "v")
 		round := func() {
 			caller.Begin(getNameOwner).String(emitterName)
 			if _, err := caller.Send(9); err != nil {

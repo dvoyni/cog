@@ -341,6 +341,9 @@ gives how.
   - With no answer within `InputMethodTimeout`, the held keys go through as
     not consumed, and the IME counts as gone until the next field.
   - `ForwardKeyEvent` is reported as the keys it names, with their text.
+  - A commit or a forwarded key is reported before the first key still held
+    as it arrives, since the IME sends what a key makes before it answers
+    the key.
 - **Candidates:** on X11 at `SetCursorLocation` in root coordinates, and on
   Wayland at `SetCursorLocationRelative`.
 - **Dead keys and Compose** are the IME's while it holds the keys, so nothing
@@ -360,8 +363,16 @@ gives how.
       call was given, so a call allocates nothing. A call given up on, such
       as a key past `InputMethodTimeout`, is `Cancel`led, and its late reply
       is told to no one.
-    - A subscription's sender is filtered by the bus alone, since a signal
-      carries its sender's unique name, not the well-known one.
+    - A subscription's sender is matched by the connection only where it is
+      a unique name or the bus's own, the names a signal carries as its
+      sender. A well-known name of another is filtered by the bus alone, so
+      two subscriptions differing only in it are told each other's signals.
+  - What the IBus layer's user can trip over, written on its calls too:
+    - A key `ProcessKeyEvent` does not hold, while no field is edited or the
+      IME is gone and nothing is held, is the caller's to report at once.
+    - What the IME made of the keys is told from the input context's `Poll`,
+      to a handler that may not call it back. A commit's text aliases the
+      context's buffer, valid only while the handler runs.
   - About 1,000 to 1,400 lines with the IBus layer. godbus allocates 64 to 155
     times a message.
 
