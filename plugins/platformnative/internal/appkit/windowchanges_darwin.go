@@ -11,8 +11,8 @@ const styleFullScreen = 1 << 14
 // utf8Encoding is NSUTF8StringEncoding.
 const utf8Encoding = 4
 
-// canActivate is set by Load where NSApp answers activate, macOS 14's
-// cooperative activation.
+// canActivate is set by StartApplication where NSApp answers activate,
+// macOS 14's cooperative activation.
 var canActivate bool
 
 // displayArgument is setFrame:display:'s second argument, YES, set once by

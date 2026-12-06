@@ -17,10 +17,11 @@
 // HINSTANCE and HWND as their native handle, and on macOS each hosting a
 // CAMetalLayer the plugin owns as its native handle; on both the user's close
 // is reported. On macOS windows also take their title, size, fullscreen and
-// visibility, and come forward as they are shown. The rest of their windows
-// and their input, and the other systems' windows and input, are not built
-// yet: those window systems open no window, and the input sources report
-// nothing.
+// visibility, and come forward as they are shown, and each window's cursor
+// takes every shape, hides, and is Confined, Locked and moved as asked. The
+// rest of their windows and their input, and the other systems' windows and
+// input, are not built yet: those window systems open no window, and the
+// input sources report nothing.
 //
 // See docs/design.md for the design.
 package platformnative

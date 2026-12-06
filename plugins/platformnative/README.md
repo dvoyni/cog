@@ -13,8 +13,10 @@ spawns with it on every system, its URL opener works, and on Linux it picks
 X11 or Wayland at start. On Windows windows open and close, with the HINSTANCE
 and HWND as their native handle, and on macOS each with its `CAMetalLayer`;
 on both the user's close is reported. On macOS windows also take their title,
-size, fullscreen and visibility, and come forward as they are shown. The rest
-of their windows, their input and the other systems are not built yet. The design is in [`docs/design.md`](docs/design.md),
+size, fullscreen and visibility, and come forward as they are shown, and each
+window's cursor takes every shape, hides, is Confined and Locked, and moves as
+asked. The rest of their windows, their input and the other systems are not
+built yet. The design is in [`docs/design.md`](docs/design.md),
 and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 

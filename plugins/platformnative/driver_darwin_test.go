@@ -30,12 +30,6 @@ var unbuiltTests = func() map[string]string {
 			"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile",
 			"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus",
 		},
-		"cursors, their modes and the warp (cog#1295)": {
-			"EachWindowsCursorIsShownAsThePointerEntersIt",
-			"ACursorModeReadsNormalInAWindowWithoutTheFocus",
-			"ACursorModeInForceFollowsTheFocus",
-			"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged",
-		},
 		"keys and labels (cog#1296)": {
 			"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot",
 		},
@@ -71,7 +65,14 @@ func (*driver) Minimize(platform.Window, bool) error { return errUnbuilt }
 
 func (*driver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error { return errUnbuilt }
 
-func (*driver) Cross(platform.Window, bool) error { return errUnbuilt }
+// Cross posts the pointer entering the window, or leaving it, as the
+// window server tells it.
+func (d *driver) Cross(window platform.Window, entered bool) error {
+	if !platformnative.PostCrossing(d.plugin, window, entered) {
+		return errNotOpen
+	}
+	return nil
+}
 
 // Title reads the title of the window's NSWindow.
 func (d *driver) Title(window platform.Window) (string, error) {
@@ -91,7 +92,19 @@ func (d *driver) Shown(window platform.Window) (bool, error) {
 	return native.Visible(), nil
 }
 
-func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, false, errUnbuilt }
+// errUnknownCursor is what ShownCursor answers where the application shows
+// a cursor platformnative did not make.
+var errUnknownCursor = errors.New("the application shows a cursor platformnative did not make")
+
+// ShownCursor reads the cursor the application shows, NSCursor's current
+// one, which tells its shape and whether it is visible.
+func (*driver) ShownCursor() (platform.CursorShape, bool, error) {
+	shape, visible, known := platformnative.ShownCursor()
+	if !known {
+		return 0, false, errUnknownCursor
+	}
+	return shape, visible, nil
+}
 
 func (*driver) Motion(platform.Window, platform.Point, platform.Point) error { return errUnbuilt }
 
