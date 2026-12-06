@@ -11,8 +11,9 @@
 // resizes, scale, focus and monitor and the user's close, and sets each
 // window's cursor, its shape, visibility and mode, reads the mode in force
 // and moves the cursor; its input source reports the keys, their labels and
-// the layout's changes, the focus, and the mouse. Text input is to come. Its
-// binding is internal/sdl.
+// the layout's changes, the focus, the mouse, and the text typed while a text
+// field is edited, SDL's text input on in a window only meanwhile, with the
+// input method's area by the field. Its binding is internal/sdl.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
 // elsewhere the package holds this comment.

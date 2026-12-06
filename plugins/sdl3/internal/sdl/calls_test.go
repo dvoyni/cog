@@ -208,3 +208,61 @@ func TestFlushEventDropsOneTypeAndClearErrorClears(t *testing.T) {
 		}
 	})
 }
+
+// TestTextInputFollowsItsWindowAndATextEventIsPolledAsPushed drives the
+// binding through SDL's dummy video driver: a window's text input is off
+// until started and off again once stopped, the area set is the area SDL
+// answers, and a text event pushed is polled back with its text.
+func TestTextInputFollowsItsWindowAndATextEventIsPolledAsPushed(t *testing.T) {
+	mustLoad(t)
+	onMainThread(func() {
+		if !SetHintWithPriority(HintVideoDriver, "dummy", HintOverride) || !Init(InitVideo) {
+			t.Errorf("SDL's video did not start on the dummy driver: %s", GetError())
+			return
+		}
+		defer Quit()
+		window := CreateWindow("binding test", 64, 48, WindowHidden)
+		if window == 0 {
+			t.Errorf("CreateWindow answered none: %s", GetError())
+			return
+		}
+		defer DestroyWindow(window)
+		if TextInputActive(window) {
+			t.Error("a window's text input is on before it was started")
+		}
+		if !StartTextInput(window) || !TextInputActive(window) {
+			t.Errorf("a window's text input is off after it was started: %s", GetError())
+		}
+		area := Rect{X: 10, Y: 20, W: 30, H: 40}
+		if !SetTextInputArea(window, area, 5) {
+			t.Errorf("SetTextInputArea answered false: %s", GetError())
+		}
+		if got, cursor, ok := GetTextInputArea(window); !ok || got != area || cursor != 5 {
+			t.Errorf("the text input area is %+v with its cursor at %d (%v), want %+v at 5", got, cursor, ok, area)
+		}
+		if !StopTextInput(window) || TextInputActive(window) {
+			t.Errorf("a window's text input is on after it was stopped: %s", GetError())
+		}
+
+		typed := []byte("é日本\x00")
+		var pinner runtime.Pinner
+		pinner.Pin(&typed[0])
+		defer pinner.Unpin()
+		var pushed Event
+		textInput := pushed.TextInput()
+		textInput.Type, textInput.WindowID, textInput.Text = EventTextInput, GetWindowID(window), &typed[0]
+		if !PushEvent(&pushed) {
+			t.Errorf("PushEvent answered false: %s", GetError())
+		}
+		var polledText string
+		var polled Event
+		for PollEvent(&polled) {
+			if polled.Type == EventTextInput && polled.TextInput().WindowID == GetWindowID(window) {
+				polledText = string(polled.TextInput().Bytes())
+			}
+		}
+		if polledText != "é日本" {
+			t.Errorf("the text pushed was polled back as %q, want %q", polledText, "é日本")
+		}
+	})
+}

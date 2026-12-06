@@ -50,8 +50,9 @@ func onMainThread(run func()) {
 	<-finished
 }
 
-// pumpEvent runs the harness's edit under the WindowManager's write lock,
-// then ProcessEvents and ProcessInput.
+// pumpEvent runs the harness's edit under the WindowManager's write lock and
+// its editFields under EditedTextFields', then ProcessEvents and
+// ProcessInput.
 type pumpEvent struct{}
 
 // readStateEvent runs the harness's readState under input's State's read
@@ -68,6 +69,7 @@ type harness struct {
 	kernel     *kernel.Kernel
 	plugin     *sdl3.Plugin
 	edit       func(manager *platform.WindowManager)
+	editFields func(fields input.WriteEditedTextFields)
 	readState  func(state *input.State)
 	// inputSkipped has pump run no ProcessInput.
 	inputSkipped bool
@@ -250,9 +252,12 @@ func (*harness) Dependencies() []kernel.PluginName {
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
-	edit := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
+	edit := c.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Write[*platform.WindowManager], fields kernel.Write[input.EditedTextFields]) kernel.NoResult {
 		if h.edit != nil {
 			h.edit(manager.Get())
+		}
+		if h.editFields != nil {
+			h.editFields(input.ElevateEditedTextFields(fields))
 		}
 		return kernel.NoResult{}
 	})
@@ -278,6 +283,7 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	subscribeRecord[platform.ResizeEvent](c, h, &h.changed)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h, &h.changed)
 	subscribeRecord[input.KeyEvent](c, h, &h.inputPublished)
+	subscribeRecord[input.TextEvent](c, h, &h.inputPublished)
 	subscribeRecord[input.LayoutChangedEvent](c, h, &h.inputPublished)
 	subscribeRecord[input.PointerEnterEvent](c, h, &h.inputPublished)
 	subscribeRecord[input.PointerMoveEvent](c, h, &h.inputPublished)

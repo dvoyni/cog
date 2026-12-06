@@ -3,6 +3,8 @@
 package sdl3
 
 import (
+	"runtime"
+
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 )
@@ -136,6 +138,50 @@ func PushMouseWheel(p *Plugin, window platform.Window, x, y float32, position pl
 		wheel.Type, wheel.X, wheel.Y = sdl.EventMouseWheel, x, y
 		wheel.MouseX, wheel.MouseY = position.X/perUnit, position.Y/perUnit
 	})
+}
+
+// PushText pushes to SDL's queue the event SDL sends as text is typed in
+// window, the window with the keyboard's focus, or as an input method
+// commits it there, and answers whether SDL took it and window is open. The
+// text is kept, pinned, for the test process, since SDL keeps its address
+// alone. It runs on the main thread.
+func PushText(p *Plugin, window platform.Window, text string) bool {
+	typed := append([]byte(text), 0)
+	pushedTexts.Pin(&typed[0])
+	return push(p, window, func(event *sdl.Event, _ float32) {
+		textInput := event.TextInput()
+		textInput.Type, textInput.Text = sdl.EventTextInput, &typed[0]
+	})
+}
+
+// pushedTexts pins the text of each event PushText pushed.
+var pushedTexts runtime.Pinner
+
+// TextInputActive answers whether SDL's text input is on in window, as SDL
+// tells it, false for a window not open. It runs on the main thread.
+func TextInputActive(p *Plugin, window platform.Window) bool {
+	opened := windowSystem{plugin: p}.opened(window)
+	return opened != nil && sdl.TextInputActive(opened.handle)
+}
+
+// TextInputArea answers the area SDL holds for an input method in window,
+// and the offset of the text's cursor from its left edge, in window space,
+// which SDL tells in the window's SDL window coordinates; zero for none, and
+// for a window not open. It runs on the main thread.
+func TextInputArea(p *Plugin, window platform.Window) (platform.Rect, int) {
+	opened := windowSystem{plugin: p}.opened(window)
+	if opened == nil {
+		return platform.Rect{}, 0
+	}
+	handle := opened.handle
+	area, cursor, _ := sdl.GetTextInputArea(handle)
+	perUnit := float32(windowSpacePerUnit(handle, sdl.GetWindowDisplayScale(handle)))
+	return platform.Rect{
+		X:      float32(area.X) * perUnit,
+		Y:      float32(area.Y) * perUnit,
+		Width:  float32(area.W) * perUnit,
+		Height: float32(area.H) * perUnit,
+	}, int(float32(cursor)*perUnit + 0.5)
 }
 
 // push pushes to SDL's queue the event fill makes, given how many points of

@@ -60,6 +60,17 @@ member SDL_MouseWheelEvent mouse_x 36
 member SDL_MouseWheelEvent mouse_y 40
 member SDL_MouseWheelEvent integer_x 44
 member SDL_MouseWheelEvent integer_y 48
+struct SDL_TextInputEvent 32 8
+member SDL_TextInputEvent type 0
+member SDL_TextInputEvent reserved 4
+member SDL_TextInputEvent timestamp 8
+member SDL_TextInputEvent windowID 16
+member SDL_TextInputEvent text 24
+struct SDL_Rect 16 4
+member SDL_Rect x 0
+member SDL_Rect y 4
+member SDL_Rect w 8
+member SDL_Rect h 12
 struct SDL_DisplayMode 40 8
 member SDL_DisplayMode displayID 0
 member SDL_DisplayMode format 4
@@ -91,6 +102,7 @@ const SDL_EVENT_WINDOW_MOUSE_ENTER 524
 const SDL_EVENT_WINDOW_MOUSE_LEAVE 525
 const SDL_EVENT_KEY_DOWN 768
 const SDL_EVENT_KEY_UP 769
+const SDL_EVENT_TEXT_INPUT 771
 const SDL_EVENT_KEYMAP_CHANGED 772
 const SDL_EVENT_MOUSE_MOTION 1024
 const SDL_EVENT_MOUSE_BUTTON_DOWN 1025
