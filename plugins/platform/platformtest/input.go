@@ -370,12 +370,12 @@ func testAWheelScrollsInLinesWhereThePointerIsWithTheModifiersInForce(t *testing
 	h.takeInput()
 
 	h.wheel(window, platform.Point{Y: 1}, platform.Point{X: 10, Y: 20.5})
-	h.wheel(window, platform.Point{X: 2.5, Y: -0.25}, platform.Point{})
+	h.wheel(window, platform.Point{X: 2.5, Y: -0.2}, platform.Point{})
 	h.pump(nil)
 
 	want := []any{
 		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true, Position: platform.Point{X: 10, Y: 20.5}, Modifiers: modifiers},
-		input.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -0.25}, Lines: true, Modifiers: modifiers},
+		input.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -0.2}, Lines: true, Modifiers: modifiers},
 	}
 	if published := h.takeInput(); !slices.Equal(published, want) {
 		t.Errorf("the scrolls published %v, want %v", published, want)

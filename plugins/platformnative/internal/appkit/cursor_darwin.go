@@ -30,8 +30,7 @@ var (
 	selDictionaryWithContentsOfFile, selValueForKey, selIntegerValue, selDoubleValue  uintptr
 	selInvalidateCursorRectsForView, selAddCursorRect, selBounds, selResetCursorRects uintptr
 	selSetMouseConfinementRect, selIsKeyWindow, selConvertRectToScreen                uintptr
-	selScreens, selFirstObject, selWindowNumber, selType, selWindow                   uintptr
-	selMethodSignatureForSelector, selPostEventAtStart, selEnterExitEvent             uintptr
+	selScreens, selFirstObject                                                        uintptr
 )
 
 // cursorSelectors pairs each selector variable of the cursor with its name.
@@ -56,13 +55,10 @@ var cursorSelectors = []struct {
 	{&selBounds, "bounds"}, {&selResetCursorRects, "resetCursorRects"},
 	{&selSetMouseConfinementRect, "setMouseConfinementRect:"}, {&selIsKeyWindow, "isKeyWindow"},
 	{&selConvertRectToScreen, "convertRectToScreen:"}, {&selScreens, "screens"}, {&selFirstObject, "firstObject"},
-	{&selWindowNumber, "windowNumber"}, {&selType, "type"}, {&selWindow, "window"},
-	{&selMethodSignatureForSelector, "methodSignatureForSelector:"}, {&selPostEventAtStart, "postEvent:atStart:"},
-	{&selEnterExitEvent, "enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"},
 }
 
 // The classes of the cursor, looked up by loadCursors.
-var classNSCursor, classNSImage, classNSDictionary, classNSNumber, classNSScreen, classNSEvent uintptr
+var classNSCursor, classNSImage, classNSDictionary, classNSNumber, classNSScreen uintptr
 
 // cursorClasses pairs each class variable of the cursor with its name.
 var cursorClasses = []struct {
@@ -70,7 +66,7 @@ var cursorClasses = []struct {
 	name  string
 }{
 	{&classNSCursor, "NSCursor"}, {&classNSImage, "NSImage"}, {&classNSDictionary, "NSDictionary"},
-	{&classNSNumber, "NSNumber"}, {&classNSScreen, "NSScreen"}, {&classNSEvent, "NSEvent"},
+	{&classNSNumber, "NSNumber"}, {&classNSScreen, "NSScreen"},
 }
 
 // The invocations of the cursor's messages with a float argument or result,
@@ -156,14 +152,7 @@ func loadCursors() error {
 // newClassInvocation answers a retained invocation of selector, the class
 // method of class, or 0 where class has no such method.
 func newClassInvocation(class, selector uintptr) invocation {
-	signature := send1(class, selMethodSignatureForSelector, selector)
-	if signature == 0 {
-		return 0
-	}
-	made := send1(classNSInvocation, selInvocationWithMethodSignature, signature)
-	send(made, selRetain)
-	send1(made, selSetSelector, selector)
-	return invocation(made)
+	return invocationOf(send1(class, selMethodSignatureForSelector, selector), selector)
 }
 
 // registerContentView registers the content views' class, of NSView with a
@@ -299,7 +288,7 @@ func makeCursors() {
 	if boolResult(send1(classNSWindow, selInstancesRespondToSelector, selSetMouseConfinementRect)) {
 		invokeSetMouseConfinementRect = newInvocation(classNSWindow, selSetMouseConfinementRect)
 	}
-	invokeEnterExitEvent = newClassInvocation(classNSEvent, selEnterExitEvent)
+	invokeEnterExitEvent = newClassInvocation(classNSEvent, selEnterExitEventWithType)
 	setCrossingArguments()
 	for _, own := range []struct {
 		shape    CursorShape
@@ -436,12 +425,6 @@ func (w Window) IsKey() bool {
 	return boolResult(send(w.window, selIsKeyWindow))
 }
 
-// Is answers whether w is window, an NSWindow, such as EventCrossing
-// answers.
-func (w Window) Is(window uintptr) bool {
-	return w.window == window
-}
-
 // CanConfine answers whether NSWindow has the private mouseConfinementRect,
 // which Confine sets, as macOS 26 does.
 func CanConfine() bool {
@@ -523,20 +506,13 @@ func (w Window) contentOnScreen() cgRect {
 	return invokeConvertRectToScreen.rectOf(w.window)
 }
 
-// The types of the events the pointer's crossing makes, NSEventType's
-// NSEventTypeMouseEntered and NSEventTypeMouseExited.
-const (
-	eventTypeMouseEntered = 8
-	eventTypeMouseExited  = 9
-)
-
 // EventCrossing answers, where event, which NextEvent answered, is the
 // pointer entering or leaving a window, that window and whether it entered.
 func EventCrossing(event uintptr) (window uintptr, entered, isCrossing bool) {
 	switch send(event, selType) {
-	case eventTypeMouseEntered:
+	case uintptr(EventMouseEntered):
 		return send(event, selWindow), true, true
-	case eventTypeMouseExited:
+	case uintptr(EventMouseExited):
 		return send(event, selWindow), false, true
 	}
 	return 0, false, false
@@ -562,9 +538,9 @@ func setCrossingArguments() {
 func (w Window) PostCrossing(entered bool) {
 	pool := PushPool()
 	defer PopPool(pool)
-	eventTypeArgument = eventTypeMouseExited
+	eventTypeArgument = uintptr(EventMouseExited)
 	if entered {
-		eventTypeArgument = eventTypeMouseEntered
+		eventTypeArgument = uintptr(EventMouseEntered)
 	}
 	windowNumberArgument = send(w.window, selWindowNumber)
 	invokeEnterExitEvent.set(2, unsafe.Pointer(&eventTypeArgument))
