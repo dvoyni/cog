@@ -95,7 +95,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
     CI's Windows runner.
   - `HardwareAdapterOnly bool`, with the gogpu plugin's meaning. Unset, the
     request falls back to the software adapter (WARP, lavapipe) where there is
-    no hardware.
+    no hardware. An adapter whose type is CPU counts as no hardware, as the
+    adapter request below says.
 - It binds `gfx.BackendSocket` through a private type of its own.
 - **The binding is in `internal/wgpu`:**
   - Types, enums, structs and the function list are generated from the
@@ -186,6 +187,15 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   a request that finds no hardware adapter is made again with the fallback.
   A request wgpu-native answers Unavailable, as Metal answers a forced
   fallback, wraps `ErrNoAdapter`, with wgpu-native's message.
+- **A CPU adapter is no hardware adapter.** Vulkan lists lavapipe as an
+  ordinary device, and wgpu-native answers it to the request for a hardware
+  adapter where it is the only one, as under WSL; DX12 answers WARP only to
+  a forced fallback. Where an unforced request is answered an adapter whose
+  type is CPU, the plugin takes it as the software adapter without asking
+  again, since the fallback's request would answer the same one, as gogpu
+  takes the CPU adapter wgpu ranks after a backend's GPUs. With
+  `HardwareAdapterOnly` set, it releases the adapter and fails with
+  `ErrNoAdapter`, naming it.
 - **`AdapterInfo`:** wgpu-native fills `vendor` with the driver's name or
   version, so gfx's `Vendor` has no source, and that name is `Driver`.
   `VendorID` and `DeviceID` are reliable on Vulkan and DX12; Metal answers

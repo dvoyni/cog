@@ -186,6 +186,8 @@ var hardwareBackends = map[string][]gfx.Backend{
 	"windows": {gfx.BackendVulkan, gfx.BackendDX12},
 }[runtime.GOOS]
 
+// TestAKernelWithGfxAndWgpunativeStartsOnAHardwareAdapter skips where there
+// is none, as where the only adapter is a CPU one, lavapipe under WSL.
 func TestAKernelWithGfxAndWgpunativeStartsOnAHardwareAdapter(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, &wgpunative.Config{HardwareAdapterOnly: true})
@@ -285,6 +287,35 @@ func TestConfigHardwareAdapterOnlyFailsSpawnOnAMachineWithNoHardwareAdapter(t *t
 	if fallbackRequests() != 0 {
 		t.Errorf("the software adapter was asked for %d times, want never", fallbackRequests())
 	}
+}
+
+func TestConfigHardwareAdapterOnlyFailsSpawnWhereTheOnlyAdapterIsACPUOne(t *testing.T) {
+	h := newHarness(t)
+	fallbackRequests := wgpunative.AnswerCPUAdapters(t)
+
+	if err := h.spawn(nil, &wgpunative.Config{HardwareAdapterOnly: true}); !errors.Is(err, wgpunative.ErrNoAdapter) {
+		t.Errorf("Spawn answered %v, want %v", err, wgpunative.ErrNoAdapter)
+	}
+	if fallbackRequests() != 0 {
+		t.Errorf("the software adapter was asked for %d times, want never", fallbackRequests())
+	}
+}
+
+// TestACPUAdapterAnsweredFirstIsTheSoftwareAdapter skips where wgpu-native
+// finds no adapter.
+func TestACPUAdapterAnsweredFirstIsTheSoftwareAdapter(t *testing.T) {
+	h := newHarness(t)
+	fallbackRequests := wgpunative.AnswerCPUAdapters(t)
+	h.mustSpawn(nil, nil)
+
+	if fallbackRequests() != 0 {
+		t.Errorf("the software adapter was asked for %d times, want never", fallbackRequests())
+	}
+	h.readDevice(func(device gfx.Device) {
+		if info := device.AdapterInfo(); info.DeviceType != gfx.DeviceTypeCPU {
+			t.Errorf("AdapterInfo answered %+v, want the CPU adapter", info)
+		}
+	})
 }
 
 func TestALimitBeyondTheAdaptersFailsSpawnNamingIt(t *testing.T) {

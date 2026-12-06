@@ -29,7 +29,8 @@ on the map [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issu
   API the adapter is requested on, Vulkan, Metal or DX12, zero being
   wgpu-native's choice, and `HardwareAdapterOnly`, which fails the request
   where there is no hardware adapter instead of falling back to the software
-  one, WARP on DX12 or lavapipe on Vulkan. Metal has no software adapter.
+  one, WARP on DX12 or lavapipe on Vulkan, a CPU adapter counting as none.
+  Metal has no software adapter.
 - **`wgpunative.ErrNoAdapter`**, wrapped by the adapter's request, and so by
   the spawn, when wgpu-native finds no adapter, with its message.
 - **The backend:** the instance, created once on `Backend`; the adapter, its
