@@ -1,0 +1,14 @@
+# platformnative rules
+
+## Code
+
+- Every window, input and IME call is made on the main thread: in platform's `ProcessEvents` and input's `ProcessInput`, which their plugins pin, and in the plugin's own start and stop tasks, which it pins. The bindings' memory is their package's, used from there alone, with no lock. (`docs/design.md`, *The main thread and the pump*)
+- A callback the system makes (the `WndProc`, an AppKit delegate or view method, a libwayland dispatcher, libdecor's callbacks) writes what it receives into the plugin's buffers and returns; `Pump` decodes and reports. (`docs/design.md`, *The main thread and the pump*)
+- The pump and the input path allocate nothing: calls through `SyscallN` over a reused package-level argument array, every pointer handed to the system into package storage, selectors and classes cached at start, a float through a reused `NSInvocation` on macOS, never `objc.ID.Send` or `LazyProc.Call` there. An exception is one `docs/design.md`'s *Documented limits* names.
+- A system library is loaded only where `docs/design.md` names it, and nothing is shipped: a library some systems lack has the fallback the design gives.
+- The plugin and its `internal/` packages build without cgo for windows, linux and darwin on amd64 and arm64, and a change is checked with `go vet` for each of the six at `CGO_ENABLED=0`.
+
+## Tests
+
+- The plugin is tested through `platform/platformtest`, the shared suite, by its `Driver` in this package's tests: a real system event where the system makes one unattended, otherwise an event shaped as the system's fed into the plugin's own decoder, never a change to the plugin's state. The `Driver`'s "make" methods allocate nothing.
+- The keymap and Compose readers are tested against the keymaps and Compose files libxkbcommon was compared with, and the D-Bus client against a real session bus, skipping without one.

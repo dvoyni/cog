@@ -1,0 +1,720 @@
+# platformnative: design
+
+`github.com/dvoyni/cog/plugins/platformnative` is the plugin that implements
+[platform](../../platform/docs/design.md)'s window seam and URL seam and
+[input](../../input/docs/design.md)'s keyboard and mouse seam on Windows, Linux
+(X11 and Wayland) and macOS. It is written in Go against each system's own API
+and ships nothing beside the game. Its partner on the GPU side is
+[wgpunative](../../wgpunative/docs/design.md). It replaces
+[sdl3](../../sdl3/docs/design.md), which is removed once this plugin passes
+the shared suite.
+
+Status: designed, not built. The design is the map
+[cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
+Each decision below links the ticket that holds its detail, and each system's
+calls are in its research findings, listed under [Research](#research).
+
+## Problem
+
+sdl3 runs cog's windows, keys and mouse on the desktop through SDL3:
+
+- **SDL ships beside every game:** `SDL3.dll`, `libSDL3.so.0` or
+  `SDL3.framework`, embedded for development. On Linux cog builds it itself
+  in the Steam Runtime's SDK.
+- **cog takes about 55 of SDL's functions,** a narrow window and input
+  surface, behind a library tens of thousands of lines wide.
+- **SDL does things cog cannot change:**
+  - It allocates and copies per event behind cog's back.
+  - Its quit event is never read, so ⌘Q does nothing in a cog game and a
+    logout waits on it.
+  - It reports a macOS layout change only at the next key press.
+  - It estimates the Wayland cursor mode.
+
+## Solution
+
+One plugin, `platformnative`, binds platform's and input's seams directly
+over each system's API:
+
+| System | API | Reached through |
+|---|---|---|
+| Windows | Win32 | `syscall.SyscallN` |
+| macOS | AppKit | the Objective-C runtime, through purego |
+| Linux, X11 | the X11 wire protocol | Go, over its socket, with one Xlib `Display*` for the surface |
+| Linux, Wayland | `libwayland-client` | purego, with the protocols in Go |
+
+A game lists it in place of sdl3 and changes nothing else. Nothing is
+shipped: every library it loads is the system's own.
+
+## User stories
+
+1. As a game developer, I want to list `platformnative` in place of `sdl3`, so that my game runs on Windows, Linux and macOS with no other change.
+2. As a game developer, I want my shipped game to carry no window library, so that only wgpu-native ships beside it.
+3. As a game developer, I want `go run` and `go test` to work with no library to find, so that I can start at once.
+4. As a player on Linux, I want the game to run under X11 or Wayland, whichever suits my session, so that I need not choose.
+5. As a player on GNOME under Wayland, I want my game window to have a title bar, borders and a close button in the desktop's own style, so that I can move, resize and close it with the mouse.
+6. As a game developer, I want to force X11 or Wayland through `Config`, so that I can test either and work around a broken compositor.
+7. As a player on Linux with an IME, I want IBus or Fcitx 5 to commit text into a text field on X11 and Wayland, so that I can type Chinese, Japanese or Korean.
+8. As a player with an IME, I want the letters I am composing drawn by the IME, so that I see what I type before I pick a candidate.
+9. As a player with an IME, I want gameplay keys never to reach the IME while I play, so that WASD moves my unit.
+10. As a player on macOS with a Japanese IME, I want the candidates beside the field, so that I can see what I pick.
+11. As a player on macOS, I want press-and-hold to offer accented letters in a text field, so that I can type them as in any app.
+12. As a player on Linux, I want dead keys and Compose to work without an IME, so that I can type accented letters.
+13. As a player, I want key hints to show my layout's labels, and to change as soon as I switch layout on every system, macOS included, so that they stay right.
+14. As a player, I want a held key to repeat on every system, Wayland included, so that a held Backspace deletes and held arrows move the focus.
+15. As a player on macOS, I want ⌘Q to quit the game, so that it behaves as every Mac app.
+16. As a player, I want logging out or shutting down never to be blocked by the game, while it still gets a moment to save, so that my session ends cleanly.
+17. As a game developer, I want a quit the system asks for to arrive as a close request on each window, so that the code I wrote for the close box handles it.
+18. As a game developer, I want every cursor shape on every system, so that my UI looks the same everywhere.
+19. As a game developer, I want Confined and Locked cursor modes, and the mode in force read exactly, so that my camera controls work.
+20. As a game developer, I want each window's size, framebuffer, scale and monitor reported in window space, so that my layout needs no per-system code.
+21. As a game developer, I want several windows on every system, Wayland included, so that my tools and editors work.
+22. As a game developer, I want gfx to get each window's native handle and window system, so that wgpunative builds the right surface.
+23. As a game developer, I want a hidden window never to be drawn into, and a shown one always drawable, so that hiding and showing never breaks the window.
+24. As a game developer, I want the pump and the input path to allocate nothing, so that a game holds its frame time.
+25. As a game developer on macOS, I want a development run started from a terminal to come forward, so that I see my game draw.
+26. As a game developer, I want every limit of the plugin written down, so that I know what freezes, what allocates and where the IME's candidates are misplaced.
+27. As a maintainer, I want one shared suite that every window plugin runs, so that platformnative meets exactly sdl3's bar.
+28. As a maintainer, I want CI to run the plugin on Windows, macOS, X11 with a window manager, weston, and GNOME, on amd64 and arm64, so that no system breaks unseen.
+29. As a maintainer, I want sdl3, redist's `sdl3` package and SDL's Linux build removed once the plugin passes the suite, so that nothing of SDL remains to keep in step.
+
+## Constraints
+
+From the map's Notes, as the owner set them on 2026-12-06:
+
+- **Everything in Go** where a system's API is reached without a C library.
+- **Nothing of ours is shipped for windows and input.** The system's own
+  libraries are used through purego wherever they give the proper behaviour,
+  with a fallback where some systems lack one.
+- **No cgo:** every build works at `CGO_ENABLED=0` for windows, linux and
+  darwin on amd64 and arm64.
+- **No allocations per event:**
+  - The pump in steady state, and the input path, allocate nothing. Buffers
+    and argument arrays are reused.
+  - The exceptions are written down under
+    [Documented limits](#documented-limits). Each is temporary or happens off
+    the input path.
+- **The seams stay as they are.** Every behaviour of sdl3's is kept, or
+  written down as a limit with its reason.
+- **Every window and input call is on the main thread,** in platform's
+  `ProcessEvents` and input's `ProcessInput`, and in the plugin's own start
+  and stop tasks.
+
+## Shape
+
+([shape](https://github.com/dvoyni/cog/issues/1264))
+
+- **One plugin,** `NewPlugin()`, named `PluginName`, `"platformnative"`,
+  listed after platform, with input listed too. Its files are split by OS.
+  On Linux it picks X11 or Wayland at start
+  ([the start order](#linux-wayland-or-x11-at-start)).
+- **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
+  `input.KeyboardMouseSocket`, each through a private type of its own with a
+  back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
+  served over `libs/desktop` on every system, as sdl3 serves it.
+- **Its bindings** are subpackages of its own `internal/`:
+
+  | Package | Holds |
+  |---|---|
+  | `win32` | the Win32 calls |
+  | `appkit` | the Objective-C runtime, the reused `NSInvocation`s and AppKit |
+  | `x11` | the Go wire client, and the Xlib `Display*` for the surface |
+  | `wayland` | the libwayland binding, the protocol tables in Go, and libdecor |
+  | `xkb` | the keymap readers of X11 and Wayland, and Compose |
+  | `dbus` | the D-Bus client and its IBus layer |
+
+  Each stays internal while this plugin alone uses it. The D-Bus client
+  moves under `libs/` the day a second plugin needs it.
+- **`Config`:**
+
+  ```go
+  // LinuxWindowSystem is the window system the plugin runs over on Linux.
+  type LinuxWindowSystem uint8
+
+  const (
+      LinuxWindowSystemAuto    LinuxWindowSystem = iota // zero: the start order
+      LinuxWindowSystemX11
+      LinuxWindowSystemWayland
+  )
+
+  type Config struct {
+      MainWindow            platform.WindowEntry // the window opened at start; the zero entry opens none
+      LinuxWindowSystem     LinuxWindowSystem    // ignored on Windows and macOS
+      PlainLinuxDecorations bool                 // libdecor's Cairo plugin, GTK kept out
+      InputMethodTimeout    time.Duration        // zero: 200 ms, the wait for an IME's answer
+      SessionEndTimeout     time.Duration        // zero: 5 s, the hold on a session end
+  }
+  ```
+
+  - `LinuxWindowSystem` is the plugin's own type, not `platform.WindowSystem`.
+    That type names a native handle's kind, which gfx reads, while this
+    choice means something only in this plugin, on Linux.
+  - A forced window system that is not available fails the spawn, naming it.
+  - No environment variable overrides any of it. Overriding config from the
+    command line is
+    [its own feature](https://github.com/dvoyni/cog/issues/1276).
+
+## The main thread and the pump
+
+([shape](https://github.com/dvoyni/cog/issues/1264),
+[modal loops](https://github.com/dvoyni/cog/issues/1268))
+
+- **What is pinned.** The plugin pins its own start and stop tasks, which make
+  and close the window class on Windows, the application on macOS and the
+  connection on Linux. Every other call is in platform's `ProcessEvents` and
+  input's `ProcessInput`, which their plugins already pin.
+- **Callbacks only buffer.** What the system calls back with, the `WndProc`,
+  AppKit's delegates and libwayland's dispatchers, writes into the plugin's
+  own buffers, and `Pump` drains them. This keeps the pump allocation-free,
+  and lets [drawing through a modal loop](https://github.com/dvoyni/cog/issues/1218)
+  be added later without changing how the plugin decodes.
+- **The pump never waits while idle.** It reads what is pending and returns.
+  The one exception is an open or a show on Wayland, which waits for the
+  first configure ([hidden windows](#hidden-and-shown-windows)).
+- **A Windows modal loop or a macOS live resize freezes the frame.** On
+  Windows that is a move, a size, or the window menu's loop. The kernel's
+  beats stop until the drag ends, and keys held as the loop begins are
+  released, as SDL does.
+  - A title-bar drag does not block the pump on macOS 26
+    ([measured](https://github.com/dvoyni/cog/issues/1269)).
+  - Linux has no such loop.
+
+## Windows
+
+The behaviours are the same on every system. Each system's section below
+gives how.
+
+- **Every behaviour of `WindowsSocket`:**
+  - opening and closing, title, size, fullscreen and visibility;
+  - resizes, scale, focus and the monitor's metrics;
+  - the cursor's shape, its hidden, Confined and Locked modes, the mode in
+    force, and moving it.
+- **Coordinates are in window space,** platform's logical points. Each
+  system's pixels are converted at the window's scale as last reported.
+- **Changing a window** goes in sdl3's order:
+  1. shown first;
+  2. titled;
+  3. taken out of fullscreen before a resize, and put into it after;
+  4. hidden last.
+
+  A size asked while a window is fullscreen is kept, and applied once it
+  leaves fullscreen. The plugin applies it itself, since macOS applies such
+  a size at once and loses it on exit
+  ([measured](https://github.com/dvoyni/cog/issues/1269)). A fullscreen
+  toggle asked during macOS's animation is kept until the animation ends.
+- **Resizes** are reported only when the size, the framebuffer's or the scale
+  differs from what was last reported.
+- **A minimized window is 0x0,** its size and its framebuffer's, until it is
+  restored, on every system that reports a minimize. Wayland reports none.
+- **The cursor is per window:** each window keeps its request, and the shape
+  and visibility of the window under the pointer apply.
+- **The mode in force** is Normal while the window lacks the focus or the
+  system refused the mode, and the mode asked otherwise.
+- **The native handle** is the one sdl3 gives:
+
+  | System | `Display` | `Window` |
+  |---|---|---|
+  | `WindowSystemWindows` | HINSTANCE | HWND |
+  | `WindowSystemX11` | the one Xlib `Display*` | the window's XID |
+  | `WindowSystemWayland` | `wl_display*` | `wl_surface*` |
+  | `WindowSystemMacOS` | 0 | the `CAMetalLayer` the plugin owns |
+
+- **Each window is raised as it opens,** unless it opens hidden.
+
+### Hidden and shown windows
+
+([hidden windows](https://github.com/dvoyni/cog/issues/1277))
+
+- **gfx never presents into a hidden window:** a framebuffer whose window is
+  hidden by present time is discarded, not presented. See
+  [Changes beside the plugin](#changes-beside-the-plugin).
+- **On Wayland, hiding** attaches a null buffer and commits, then destroys the
+  `xdg_toplevel` and `xdg_surface`.
+- **On Wayland, an open or a show:**
+  1. makes the role and commits with no buffer;
+  2. waits inside the apply, dispatching, until the first `configure` arrives;
+  3. acknowledges it.
+
+  That is one round trip, about 1 ms. No buffer is committed before the first
+  configure, and a shown window is always drawable.
+
+### A quit the system asks for
+
+([quit](https://github.com/dvoyni/cog/issues/1271))
+
+- **A quit the system asks for is a close request on every open window:**
+  platform's existing `CloseRequestedEvent`, each one. The seam does not
+  change.
+- **A user's quit can be refused.** On ⌘Q or the Dock's Quit, the plugin
+  answers `applicationShouldTerminate:` with `NSTerminateCancel` and
+  publishes the close requests. The game quits by closing its windows, or
+  refuses by ignoring them.
+- **A session end cannot be refused.** That is a logout, restart or shutdown:
+  on macOS told apart by the quit Apple event's `kAEQuitReason`, on Windows
+  `WM_QUERYENDSESSION`. The plugin publishes the close requests and holds
+  the system until every window has closed or `SessionEndTimeout` passes,
+  then lets the session proceed:
+  - **macOS:** `NSTerminateLater`, then `replyToApplicationShouldTerminate:YES`.
+  - **Windows:** `WM_QUERYENDSESSION` is answered FALSE, with a reason through
+    `ShutdownBlockReasonCreate`, until the windows are gone. Then the plugin
+    calls `ShutdownBlockReasonDestroy`.
+- **X11 and Wayland send no quit:** a session end there closes each window,
+  and those closes are already close requests.
+- **Signals are left to Go and the game.**
+
+## Input
+
+- **Keys** are reported by their place, mapped to input's `Key` from each
+  system's scancode or keycode. Focus gains and losses are reported in order
+  with the keys.
+- **Repeats** ([repeats](https://github.com/dvoyni/cog/issues/1273)) are the
+  system's, reported as presses, and input marks them `Repeat`:
+
+  | System | Where a repeat comes from |
+  |---|---|
+  | Windows | `WM_KEYDOWN` with the previous-state bit |
+  | macOS | `isARepeat` |
+  | X11 | XKB's detectable autorepeat, set on the Go wire connection. Where a server lacks it, a release and a press of the same key with the same timestamp fold into one press |
+  | Wayland | counted at each pump from `repeat_info` (see below) |
+
+  On Wayland:
+  - The pump counts how many repeats fell due since the last one, by
+    `repeat_info`'s delay and rate, and reports each as a press.
+  - A repeat stops on the release, on the focus leaving, or on another key's
+    press, after which the newest key repeats.
+  - A rate of 0 means none, and only keys the keymap marks as repeating
+    repeat.
+  - A `wl_keyboard` at v10 that sends `repeated` takes the counting's place.
+- **Labels** are each layout's unshifted character for the key.
+  - **The layout change** is reported as it happens on every system: Windows'
+    `WM_INPUTLANGCHANGE`, macOS's
+    `com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged` while
+    polling ([measured](https://github.com/dvoyni/cog/issues/1269)), XKB's
+    notifies on X11, and Wayland's `wl_keyboard.keymap`.
+  - A layout change is reported only when the labels change.
+- **The mouse:** motion, crossings, buttons and scrolls.
+  - Scrolls are in lines, as the system reports them, natural scrolling
+    applied.
+  - Mouse events carry the modifiers in force.
+  - Touch and pen drive the mouse.
+- **Text** ([Linux IME](https://github.com/dvoyni/cog/issues/1266),
+  [the Linux keyboard](https://github.com/dvoyni/cog/issues/1259)) is
+  reported a character at a time.
+  - **Text input is on only while a text field is edited**, by `SetEdited`.
+    `SetEditedArea` places the input method's candidates beside the field.
+  - **Windows:** `TranslateMessage`'s `WM_CHAR`, the IME's commits arriving
+    the same way. The IME context is associated only while a field is edited,
+    and placed with `ImmSetCompositionWindow` and `ImmSetCandidateWindow`.
+  - **macOS:** keys go to the window's view through `interpretKeyEvents:`
+    only while a field is edited. The view is an `NSTextInputClient`
+    implemented in Go, its `firstRectForCharacterRange:` answering the field.
+  - **Linux:** see [The Linux keyboard and the IME](#the-linux-keyboard-and-the-ime).
+
+### The Linux keyboard and the IME
+
+([the Linux keyboard](https://github.com/dvoyni/cog/issues/1259),
+[Linux IME](https://github.com/dvoyni/cog/issues/1266))
+
+- **Keymaps are read in Go,** with no libxkbcommon.
+  - On X11: `XkbGetMap` over the wire. A probe matched libxkbcommon on all
+    248 keycodes.
+  - On Wayland: a reader of the compositor's text keymap. It matched
+    libxkbcommon on 120,000 lookups across six keymaps, using libxkbcommon's
+    case tables.
+- **Compose** is a Go reader of the locale's Compose file and `~/.XCompose`,
+  at 14 ns per feed with no allocation.
+- **The IME, in this order:**
+  1. **IBus's D-Bus protocol** wherever IBus or Fcitx 5 answers on the session
+     bus or its portal, on X11 and Wayland alike. With
+     `IBUS_CAP_PREEDIT_TEXT` off, the IME draws its own preedit, and Fcitx 5's
+     fake repeats never happen.
+  2. **text-input-v3** on Wayland where nothing answers on the bus.
+  3. **Keys and the plugin's own Compose** where nothing commits.
+- **Finding the IME.** It is looked for each time a field starts being
+  edited. The connection and the input context are kept while the IME's name
+  keeps its owner, watched through `NameOwnerChanged`. The order: IBus's
+  portal, then `$IBUS_ADDRESS`, then the address file named after
+  `WAYLAND_DISPLAY` and then `DISPLAY`.
+- **Keys while a field is edited:**
+  - Each press and release, repeats included, goes out as `ProcessKeyEvent`
+    without waiting, and is held, keys keeping their order, until the answer
+    says whether the IME consumed it.
+  - With no answer within `InputMethodTimeout`, the held keys go through as
+    not consumed, and the IME counts as gone until the next field.
+  - `ForwardKeyEvent` is reported as the keys it names, with their text.
+- **Candidates:** on X11 at `SetCursorLocation` in root coordinates, and on
+  Wayland at `SetCursorLocationRelative`.
+- **Dead keys and Compose** are the IME's while it holds the keys, so nothing
+  is applied twice.
+- **The D-Bus client is cog's own:**
+  - SASL EXTERNAL over the session socket, and `Hello`.
+  - A header written once per input context, header fields read in place
+    from a reused buffer, and pending calls in a ring keyed by serial.
+  - Its socket is polled from the pump.
+  - About 1,000 to 1,400 lines with the IBus layer. godbus allocates 64 to 155
+    times a message.
+
+## Windows (Win32)
+
+([Win32 research](https://github.com/dvoyni/cog/issues/1260))
+
+- **About 50 functions** from `user32`, `imm32`, `shcore`, `kernel32`,
+  `shell32` and `ole32`, called through `syscall.SyscallN`, never
+  `LazyProc.Call`, which allocates.
+- **Per-monitor v2 DPI awareness** before the first window. One window class
+  and one `WndProc` from `syscall.NewCallback`.
+- **The pump:**
+  - It runs `PeekMessageW`, `TranslateMessage` and `DispatchMessageW`, with
+    one `MSG` per nesting depth.
+  - Every pointer handed to Windows is into package storage, since a
+    callback can move the goroutine's stack.
+  - The `WndProc` finds its window by scanning a short slice.
+  - Measured: 36 ns empty, about 1.2 µs a message, 0 allocations.
+- **Fullscreen** is borderless, at the monitor's rect.
+- **The cursor modes:**
+  - **Confined:** `ClipCursor`, set again after every move and resize.
+  - **Locked:** raw input (`WM_INPUT`), the cursor clipped to the window's
+    centre and hidden.
+- **SDL's corrections are kept:**
+  - drop AltGr's fake left Control;
+  - make up Print Screen's press;
+  - release a Shift whose key-up was lost;
+  - drop the motion a warp queues.
+- About 2,000 to 2,400 lines, written anew against SDL's driver.
+
+## macOS (AppKit)
+
+([AppKit research](https://github.com/dvoyni/cog/issues/1261),
+[measured on a Mac](https://github.com/dvoyni/cog/issues/1269),
+[floats](https://github.com/dvoyni/cog/issues/1270),
+[confinement](https://github.com/dvoyni/cog/issues/1272))
+
+- **The application runs without `[NSApp run]`:** `sharedApplication`,
+  Regular activation policy, a main menu with Quit and Hide, then
+  `finishLaunching`.
+- **The pump:**
+  - It reads each event with `nextEventMatchingMask:` and `distantPast`,
+    decodes keys and mouse itself, and passes to `sendEvent:` only what
+    AppKit must see.
+  - Keys without ⌘ stay out of `sendEvent:` while no field is edited. ⌘Q
+    and ⌘H still work, and nothing beeps
+    ([measured](https://github.com/dvoyni/cog/issues/1269)).
+  - Measured: 2.2 µs a pump with no events, 0 allocations.
+- **Messages** go through `SyscallN` over `objc_msgSend`. Selectors and
+  classes are cached in package variables at start, and one argument array
+  is reused. `objc.ID.Send` is never on the event path: it makes 5
+  allocations a call.
+- **Floats:**
+  - Every Objective-C message with a float argument or result goes through a
+    reused `NSInvocation` per selector: `invokeWithTarget:`, then
+    `getReturnValue:`, arguments set with `setArgument:atIndex:`. Measured:
+    0 allocations and 322 to 362 ns a read on arm64.
+  - C functions taking a `CGPoint`, such as `CGWarpMouseCursorPosition`, use
+    a typed `RegisterFunc`.
+- **Methods implemented in Go:** the window delegate, the view's
+  `NSTextInputClient` and cursor methods, and the app delegate's
+  termination. They are registered once per process, behind a `sync.Once`,
+  and find their Go window through an ivar.
+- **The native handle** is a `CAMetalLayer` the plugin makes and owns, hosted
+  by the window's content view, its `contentsScale` kept at the window's
+  `backingScaleFactor`.
+- **Cursors:**
+  - macOS 15's public `+[NSCursor frameResizeCursorFromPosition:inDirections:]`
+    where it exists.
+  - On macOS 13 and 14, HIServices' cursor files, as SDL loads them.
+  - Hidden is an invisible cursor through the view's cursor rect.
+- **Confined** is `NSWindow`'s private `mouseConfinementRect`, set to the
+  content rect while Confined and focused, and cleared otherwise. It is
+  checked with `respondsToSelector:` at start, and present on macOS 26.
+- **Locked** detaches the cursor from the mouse and reads the deltas.
+- **Coming forward:** `activateIgnoringOtherApps:YES` and `activate`. From
+  Terminal.app the window was active and key within 0.5 s.
+- About 3,400 lines.
+
+## Linux: Wayland or X11 at start
+
+([the start order](https://github.com/dvoyni/cog/issues/1275),
+[decorations](https://github.com/dvoyni/cog/issues/1265))
+
+- **The order, unless `LinuxWindowSystem` forces one:**
+  1. **Wayland** when `WAYLAND_DISPLAY` is set, the compositor offers
+     `fifo-v1`, and it either offers `xdg-decoration` or the system's libdecor
+     loads.
+  2. Otherwise **X11** through `DISPLAY`, XWayland included.
+  3. Otherwise whichever of the two exists.
+
+  This is SDL's order, plus the decorations condition. So GNOME before 48,
+  Sway, Weston and WSLg run over XWayland, as sdl3 does today, and Wayland
+  without `fifo-v1` is never chosen by default.
+- **The choice is a pure function** of the globals the compositor offers,
+  whether libdecor loads, `WAYLAND_DISPLAY`, `DISPLAY` and
+  `LinuxWindowSystem`. It is unit-tested.
+
+## Linux: X11
+
+([X11 research](https://github.com/dvoyni/cog/issues/1262))
+
+- **The connection** is cog's own Go client:
+  - a raw non-blocking Unix socket, the abstract name first and then the
+    path;
+  - `MIT-MAGIC-COOKIE-1` from `$XAUTHORITY`;
+  - the extensions XKB, XInput 2, RandR 1.5, XFixes and RENDER;
+  - replies matched by sequence number at a later pump, so the pump never
+    waits;
+  - measured at 113 to 132 ns per event, 0 allocations.
+- **The surface's `Display*`** is one Xlib connection per process, opened
+  through purego with `XInitThreads` and `XOpenDisplay`, for wgpu-native's
+  Xlib surface alone. Nothing else calls Xlib, and its queue stays empty.
+  `libX11.so.6` is the only library a player needs.
+- **Behaviours:**
+  - Windows follow EWMH: `_NET_WM_NAME`, `_NET_WM_STATE` for fullscreen and
+    for minimize (`_NET_WM_STATE_HIDDEN`), `_NET_ACTIVE_WINDOW`, and
+    `WM_DELETE_WINDOW` for the user's close.
+  - Scale comes from XSETTINGS and `RESOURCE_MANAGER`.
+  - Monitors come from RandR's `GetMonitors`.
+- **Cursors:**
+  - Themed cursors are read in Go from the theme's files and uploaded with
+    RENDER, with no libXcursor. The core cursor font is the fallback.
+  - Hidden uses XFixes.
+  - Locked is a confining grab with XInput 2 raw motion, selected only while
+    the lock is in force.
+- **Ported from the gogpu fork:** authorization, the setup parser,
+  constants, property encodings and RandR monitor code. Its core is written
+  anew.
+- About 3,600 lines, keys and text apart.
+
+## Linux: Wayland
+
+([Wayland research](https://github.com/dvoyni/cog/issues/1263),
+[purego#562](https://github.com/dvoyni/cog/issues/1274))
+
+- **libwayland-client through purego, with no cgo and no variadic call:**
+  - Requests go through libwayland 1.10's array calls
+    (`wl_proxy_marshal_array_constructor_versioned`) from one `wl_argument`
+    array, since the Steam Runtime's sniper has 1.18. Measured: 124 to
+    148 ns, 0 allocations.
+  - Events go through one `wl_proxy_add_dispatcher` callback, which writes
+    into the plugin's buffers.
+  - The extension protocols' `wl_interface` tables are package variables in
+    Go.
+- **The protocols are the ones SDL uses:** xdg-shell, xdg-activation,
+  fractional-scale with viewporter, xdg-output, cursor-shape,
+  pointer-constraints, relative-pointer, pointer-warp, xdg-decoration and
+  text-input-v3. Each has a fallback where it is missing.
+- **Scale:** fractional with a viewport, `preferred_buffer_scale`, or the
+  largest integer scale of the outputs entered.
+- **The cursor mode in force is exact:** pointer-constraints reports each
+  lock and confinement as it takes and leaves effect.
+- **A warp** uses pointer-warp, or a one-shot lock with a position hint.
+- **Cursors:** `cursor-shape-v1` where offered. Otherwise the theme's
+  cursors through the system's `libwayland-cursor.so.0`
+  ([hidden windows](https://github.com/dvoyni/cog/issues/1277)).
+- **Decorations**
+  ([decorations](https://github.com/dvoyni/cog/issues/1265)):
+  - Server-side through `xdg-decoration` where the compositor grants it
+    (KWin, Sway).
+  - Where the protocol is missing (GNOME, Weston, WSLg), the system's
+    `libdecor-0.so.0` through purego:
+    - It requires only libdecor 0.1's functions, and looks up 0.2's as
+      optional.
+    - Its GTK plugin is allowed, for Adwaita on GNOME.
+    - `PlainLinuxDecorations` keeps GTK out, by making libdecor's context on
+      an OS thread other than the main one, so libdecor falls back to its
+      Cairo plugin.
+    - `libdecor_dispatch(ctx, 0)` runs in the pump.
+  - The decorations lie outside the window's size, and fullscreen has none.
+- **Allocations:** each event's dispatcher callback allocates 3 times with
+  purego v0.11, until purego#562 is released. When it is, the dispatcher,
+  already a `NewCallback` of plain `uintptr` arguments, takes the fast path
+  with no change.
+- **Libraries a player needs:** `libwayland-client.so.0`, and optionally
+  `libdecor-0.so.0` and `libwayland-cursor.so.0`. None is shipped.
+- **Ported from the gogpu fork:** the interface tables and opcodes as data,
+  the configure, acknowledge, geometry, damage and commit order, the output
+  tracking, and the `axis_value120` handling. Its core is written anew.
+- About 3,500 lines, keys, text and decorations apart.
+
+## Changes beside the plugin
+
+- **gfx** ([hidden windows](https://github.com/dvoyni/cog/issues/1277)):
+  `presentFramebuffers` presents a framebuffer only if its window is open and
+  not hidden as its entry requests, and otherwise discards it. Present takes
+  `Read[*WindowManager]` and the pump `Write`, so no present follows an
+  applied hide, on every system. gfx's design and its tests say so.
+- **platform:**
+  - `CloseRequestedEvent`'s doc says a quit the system asks for is a close
+    request on every open window
+    ([quit](https://github.com/dvoyni/cog/issues/1271)). Its glossary gains
+    **Close request** and **Decorations**.
+  - The shared suite, `platformtest`
+    ([the suite](https://github.com/dvoyni/cog/issues/1267)), described
+    under [Testing](#testing).
+- **input:** its glossary gains **Input method**, with its candidates and
+  preedit.
+- **wgpunative:** its window tests list platformnative in place of sdl3.
+- **sdl3 is removed** ([removing sdl3](https://github.com/dvoyni/cog/issues/1279))
+  in the change where platformnative passes `platformtest` on Windows,
+  macOS, X11 and Wayland in CI, with no deprecation, since no release
+  carries sdl3. Until then sdl3 runs the suite as the reference. With it go:
+  - `redist/sdl3` and its embedded libraries, before redist's first tag, so
+    `redist/v0.1.0` ships wgpu-native alone;
+  - `sdl3-linux.yml`;
+  - `SDL_VIDEO_DRIVER`.
+- **Docs:**
+  - platformnative gets a guide: listing it, its `Config`, that it ships
+    nothing, and the Linux system libraries a player needs.
+  - wgpunative's guide and readme are rewritten for shipping wgpu-native
+    alone. They keep the `libraries` and `nolibraries` tags and signing and
+    notarizing, and the `.app` packaging carries only wgpu-native's dylib in
+    `Contents/Frameworks`.
+  - platform's, input's, storefrontsteam's and the root's docs, and
+    `libs/desktop/AGENTS.md`, name platformnative where they name sdl3.
+  - sdl3's `gogpu-tests.md` becomes `platformtest`'s coverage doc.
+
+## Documented limits
+
+- **Frozen frames:** a Windows modal loop or a macOS live resize freezes the
+  frame while a window is dragged or resized
+  ([its own task](https://github.com/dvoyni/cog/issues/1218)).
+- **Allocations:**
+  - Wayland input events allocate 3 times each, until purego#562 is
+    released.
+  - macOS window events and IME methods allocate 1 to 4 times each. A key
+    while a macOS field is edited makes about 27 allocations.
+  - A macOS warp allocates once.
+- **Wayland tells no minimize,** so a minimized window keeps its size there.
+- **X11 and Wayland choice:**
+  - Compositors without `fifo-v1` run over XWayland by default: GNOME before
+    48 (Ubuntu 24.04), Sway, Weston and WSLg. On GNOME at a fractional scale
+    such a window is drawn at 1x and stretched.
+  - A forced Wayland without `fifo-v1` may stall a hidden or covered window's
+    frames, which is unverified.
+- **Bare windows on Wayland:** a compositor that offers `xdg-decoration` but
+  answers `client_side` while libdecor is missing, and a session with neither
+  XWayland nor libdecor, leave the window without decorations.
+- **The Linux IME:**
+  - Candidates on Wayland sit by the field only under GNOME Shell or Fcitx's
+    kimpanel.
+  - Over text-input-v3, the preedit goes undrawn.
+  - IMEs that speak only XIM, Fcitx 4 among them, are not reached.
+  - Under WSLg only a Linux IME commits.
+- **macOS:**
+  - Where a macOS lacks `mouseConfinementRect`, a Confined request reads
+    Normal in force.
+  - The HIServices cursors on macOS 13 and 14 are unverified.
+  - A binary started by a process with no terminal in front may stay behind
+    other windows.
+- **Wayland repeats** land up to one beat late, since they are counted at
+  the pump.
+- **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
+  pointer kind.
+- **A session end is held for at most `SessionEndTimeout`.**
+
+## Testing
+
+([the suite](https://github.com/dvoyni/cog/issues/1267),
+[CI](https://github.com/dvoyni/cog/issues/1278))
+
+A good test drives the plugin as a game does and checks what platform and
+input publish, never the plugin's own state. The seams, highest first:
+
+1. **`platformtest`, the shared suite**, in `plugins/platform/platformtest`:
+   - **What it covers:** platform's window and URL seams and input's keyboard
+     and mouse socket. It owns what the tests need of the main thread.
+   - **How a plugin runs it:** each window plugin's own test runs it through
+     a `Driver` it implements. sdl3 runs it until removed, and platformnative
+     after.
+   - **The `Driver`** speaks cog's types (`platform.Window`, `input.Key`,
+     window-space points) and has three parts:
+     - **start:** the plugin and its `Config`;
+     - **making what the system sends:** the user's close, focus, minimize
+       and restore, keys with their modifiers and repeats, pointer motion,
+       crossings, buttons and the wheel, committed text, and a layout change;
+     - **reading what the system shows:** title, shown, the cursor shown,
+       whether text input is on and its area, and the expected window system.
+   - **Unsupported events:** a "make" method may answer unsupported with a
+     reason, and the test then skips saying why.
+   - **Allocation-free making:** the driver's "make" methods build events
+     into buffers prepared beforehand.
+   - **platformnative's driver** makes a real event where the system makes
+     one unattended, and otherwise feeds an event shaped as the system's
+     into the plugin's own decoder:
+
+     | System | Real events | Events fed to the decoder |
+     |---|---|---|
+     | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
+     | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
+     | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:` | none |
+
+   - **The allocation gates:**
+     - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump
+       through a burst of keys, pointer events and text, and `ProcessInput`
+       over them. Benchmarks report ns/op and allocs/op beside them.
+     - The Wayland input gate skips until purego#562 is released.
+   - **What moves into it:** every sdl3 test that asserts only through
+     platform's and input's API. Tests about sdl3 itself go with it.
+2. **The Linux start order:** the pure choice function, every case and
+   fallback.
+3. **`internal/xkb`:** the keymap and Compose readers against the keymaps
+   and Compose files the research compared with libxkbcommon.
+4. **`internal/dbus`:** the client against a real session bus under
+   `dbus-run-session` where CI has one, with its own allocation gate.
+5. **gfx's skipped present:** through gfx's own recording-adapter tests.
+
+**What needs a person at the keyboard:** an IME's composition and
+candidates, dead keys, Compose, press-and-hold, and ⌘Q and ⌘H. Typing
+through them is checked by hand.
+
+**CI** (`.github/workflows/test.yml`):
+
+- **windows-latest and macos-latest:** the whole module. Focus and a real
+  minimize run there where the system allows them.
+- **ubuntu-latest:**
+  - the main run under `xvfb-run`, with X11 picked since `DISPLAY` is set;
+  - a step running `platformnative` and `platformtest` under Xvfb with
+    openbox, so minimize, fullscreen and focus run on X11;
+  - a headless weston step, outside `xvfb-run`, so Wayland is picked
+    unforced, with libdecor and its Cairo plugin installed. It runs
+    `platformnative`, `platformtest` and wgpunative;
+  - a `mutter --headless --wayland --virtual-monitor 1280x720` step running
+    `platformnative` and `platformtest`, for libdecor's GTK plugin,
+    `cursor-shape`, fractional scale and text-input-v3.
+- **arm64:** `ubuntu-24.04-arm` (Xvfb and weston) and `windows-11-arm` jobs
+  run `platformnative`, `platformtest` and wgpunative.
+- **amd64 on macOS:** the same packages run as `GOARCH=amd64` under Rosetta
+  on the macOS runner.
+- **Builds** are checked at `CGO_ENABLED=0` and `1`.
+
+## Research
+
+Each system's calls, measurements and sources:
+
+- [Win32](https://github.com/dvoyni/cog/blob/research/native-windows/plugins/platform/docs/research/native-windows.md)
+- [AppKit](https://github.com/dvoyni/cog/blob/research/native-macos/plugins/platform/docs/research/native-macos.md), with its section *Measured on a Mac* and the probes beside it
+- [X11](https://github.com/dvoyni/cog/blob/research/native-x11/plugins/platform/docs/research/native-x11.md)
+- [Wayland](https://github.com/dvoyni/cog/blob/research/native-wayland/plugins/platform/docs/research/native-wayland.md)
+- [The Linux keyboard and the IME](https://github.com/dvoyni/cog/blob/research/native-linux-keyboard/plugins/platform/docs/research/native-linux-keyboard.md)
+- SDL3's own drivers, `src/video/windows`, `cocoa`, `x11` and `wayland`, at
+  [release-3.4.22](https://github.com/libsdl-org/SDL/tree/release-3.4.22),
+  as the reference for each behaviour.
+
+## Out of scope
+
+- **Android, iOS and the browser:** their own maps
+  ([Android](https://github.com/dvoyni/cog/issues/1215),
+  [iOS](https://github.com/dvoyni/cog/issues/1216),
+  [the browser](https://github.com/dvoyni/cog/issues/1217)).
+- **What sdl3 never took from SDL:** clipboard, dialogs, menus beyond what a
+  macOS app must have, drag and drop, printing, gamepads.
+- **cgo on the desktop,** GLES and 32-bit targets. **The GPU side:**
+  wgpunative stays as it is.
+- **Scrolls in points:** input's seam carries lines.
+- **Preedit drawn by ui:** it would need input's seam to carry the preedit.
+- **Drawing through a modal loop or a live resize:**
+  [its own task](https://github.com/dvoyni/cog/issues/1218).
+- **Overriding config from the command line:**
+  [its own feature](https://github.com/dvoyni/cog/issues/1276).
+- **Replacing purego:** possible if
+  [golang/go#81450](https://github.com/golang/go/issues/81450), cgo without
+  a C toolchain, is accepted and released.
+- **Retiring the gogpu plugin.**
