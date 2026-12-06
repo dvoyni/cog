@@ -13,13 +13,17 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/sdl3"
+	"github.com/dvoyni/cog/plugins/sdl3/internal/sdl"
 )
 
 func TestPlatformSuite(t *testing.T) { platformtest.Run(t, &driver{}) }
 
+func BenchmarkPlatformSuite(b *testing.B) { platformtest.Benchmark(b, &driver{}) }
+
 // driver runs platformtest's suite against sdl3: it pushes what only the
 // system sends onto SDL's own queue, through export_test.go, and reads what
-// the system shows as SDL tells it.
+// the system shows as SDL tells it. A layout switch is the system's own, in
+// layoutswitch_*_test.go.
 type driver struct {
 	// plugin is the plugin Plugin last answered.
 	plugin *sdl3.Plugin
@@ -69,6 +73,41 @@ func (d *driver) Cross(window platform.Window, entered bool) error {
 	return pushed(sdl3.PushMouseCrossing(d.plugin, window, entered))
 }
 
+func (d *driver) Motion(window platform.Window, position, delta platform.Point) error {
+	return pushed(sdl3.PushMouseMotion(d.plugin, window, 0, position, delta))
+}
+
+// sdlButtons is SDL's button of each of the mouse's keys, indexed from
+// KeyMouseLeft.
+var sdlButtons = [...]uint8{
+	input.KeyMouseLeft - input.KeyMouseLeft:   sdl.ButtonLeft,
+	input.KeyMouseRight - input.KeyMouseLeft:  sdl.ButtonRight,
+	input.KeyMouseMiddle - input.KeyMouseLeft: sdl.ButtonMiddle,
+	input.KeyMouse4 - input.KeyMouseLeft:      sdl.ButtonX1,
+	input.KeyMouse5 - input.KeyMouseLeft:      sdl.ButtonX2,
+}
+
+func (d *driver) Button(window platform.Window, button input.Key, pressed bool, position platform.Point) error {
+	index := int(button) - int(input.KeyMouseLeft)
+	if index < 0 || index >= len(sdlButtons) {
+		return errNotTaken
+	}
+	return pushed(sdl3.PushMouseButton(d.plugin, window, 0, sdlButtons[index], pressed, position))
+}
+
+// Wheel pushes SDL's wheel event, whose Y counts away from the user.
+func (d *driver) Wheel(window platform.Window, lines, position platform.Point) error {
+	return pushed(sdl3.PushMouseWheel(d.plugin, window, lines.X, -lines.Y, position))
+}
+
+func (d *driver) Text(window platform.Window, text string) error {
+	return pushed(sdl3.PushText(d.plugin, window, text))
+}
+
+func (d *driver) SwitchLayout(window platform.Window, german bool) error {
+	return switchLayout(d.plugin, window, german)
+}
+
 func (d *driver) Title(window platform.Window) (string, error) {
 	return sdl3.Title(d.plugin, window), nil
 }
@@ -84,6 +123,14 @@ func (d *driver) ShownCursor() (platform.CursorShape, bool, error) {
 	}
 	return shape, visible, nil
 }
+
+func (d *driver) TextInput(window platform.Window) (bool, platform.Rect, int, error) {
+	area, cursor := sdl3.TextInputArea(d.plugin, window)
+	return sdl3.TextInputActive(d.plugin, window), area, cursor, nil
+}
+
+// MeetsGate answers nil: sdl3's pump and input path allocate nothing.
+func (*driver) MeetsGate(platformtest.Gate) error { return nil }
 
 // WindowSystem answers the window system SDL started its video on: on Linux
 // the one of the driver SDL picked, X11 or Wayland, which the environment
