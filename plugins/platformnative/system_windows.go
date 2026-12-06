@@ -26,3 +26,7 @@ func startSystem(*Plugin) error { return nil }
 // stopSystem stops Windows for p, on the main thread, closing the window
 // class. Nothing is closed yet, until Windows's windows are built.
 func stopSystem(*Plugin) {}
+
+// nativeState is what Windows's window system and input source share, nothing
+// until Windows's windows are built.
+type nativeState struct{}

@@ -13,8 +13,11 @@
 //
 // Its files are split by system, _windows.go, _darwin.go and _linux.go, and
 // build for Windows, Linux and macOS on amd64 and arm64 alone; elsewhere the
-// package holds this comment. No system's windows or input are built yet: its
-// window systems open no window, and its input sources report nothing.
+// package holds this comment. On macOS, windows open and close, each hosting
+// a CAMetalLayer the plugin owns as its native handle, and the user's close
+// is reported; the rest of macOS's windows and its input, and the other
+// systems' windows and input, are not built yet: those window systems open no
+// window, and the input sources report nothing.
 //
 // See docs/design.md for the design.
 package platformnative

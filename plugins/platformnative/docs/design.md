@@ -10,7 +10,10 @@ and ships nothing beside the game. Its partner on the GPU side is
 the shared suite.
 
 Status: designed, with its skeleton built: the plugin, its `Config`, its
-sockets and the Linux start order, but no system's windows or input. The
+sockets and the Linux start order. On macOS the AppKit binding, the
+application and its pump are built, and windows open and close with their
+`CAMetalLayer` and report the user's close; the rest of macOS's windows, its
+input and the other systems are not built yet. The
 design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
@@ -413,6 +416,9 @@ gives how.
 [floats](https://github.com/dvoyni/cog/issues/1270),
 [confinement](https://github.com/dvoyni/cog/issues/1272))
 
+- **Libraries:** the system's `libobjc`, Foundation, AppKit, and QuartzCore
+  for `CAMetalLayer`, loaded once per process by `Init`, which fails the
+  spawn where one is missing.
 - **The application runs without `[NSApp run]`:** `sharedApplication`,
   Regular activation policy, a main menu with Quit and Hide, then
   `finishLaunching`.
