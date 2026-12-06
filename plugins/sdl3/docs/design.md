@@ -10,7 +10,10 @@ GPU side is [wgpunative](../../wgpunative/docs/design.md). Together they replace
 
 Status: being built: the binding loads SDL3, and windows open and close
 with their native handles, the user's close reported
-([binding and windows](https://github.com/dvoyni/cog/issues/1237)). The
+([binding and windows](https://github.com/dvoyni/cog/issues/1237)); their
+title, size, fullscreen and visibility change, and their resizes, scale,
+focus and monitor are reported
+([windows change and report](https://github.com/dvoyni/cog/issues/1238)). The
 design is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -148,9 +151,11 @@ ships beside the game, and inside every build for development.
 - **`RegisterFunc`** serves the four calls with float arguments or results:
   `SDL_GetWindowDisplayScale`, `SDL_GetWindowPixelDensity`,
   `SDL_GetDisplayContentScale` and `SDL_WarpMouseInWindow`, and the two
-  answering a C string, `SDL_GetError` and `SDL_GetCurrentVideoDriver`, which
-  purego copies, so Go never turns a `uintptr` back into a pointer. They run
-  rarely.
+  answering a C string, `SDL_GetError`, `SDL_GetCurrentVideoDriver` and
+  `SDL_GetWindowTitle`, which purego copies, and `SDL_GetDesktopDisplayMode`,
+  answering SDL's own `SDL_DisplayMode`, which the binding copies at once, so
+  Go never turns a `uintptr` back into a pointer. They run rarely: at an
+  open, a resize, a change of scale or display, or a warp.
 - **`Load(path) error`** opens the library and resolves every symbol once. A
   missing symbol, or a version below the binding's, is an error naming it.
   There is no panic, and nothing happens in `init`. The plugin's `Init` finds
@@ -210,6 +215,23 @@ The embedded copies live in a nested module; see
   an identity on macOS and Wayland, and a division by the scale on Windows and
   X11. Sizes asked for go the other way. It applies to sizes, positions and
   relative motion.
+- **Changing a window** goes in the gogpu plugin's order: it is shown first,
+  titled, taken out of fullscreen before it is resized and into it after, and
+  hidden last. A size asked while it is fullscreen waits until it leaves
+  fullscreen. SDL applies a size or fullscreen later on some systems, macOS's
+  animated fullscreen among them, and the resize is reported once it does.
+- **Resizes** are read at `SDL_EVENT_WINDOW_RESIZED`,
+  `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` and
+  `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`, and reported only when the size,
+  the framebuffer's or the scale differs from what was last reported, so one
+  resize is one `ResizeEvent`. The scale is `SDL_GetWindowDisplayScale`.
+- **The monitor** is the display holding the window's centre, on Wayland the
+  output it entered last. Its size is its desktop mode's times its pixel
+  density, and its scale its content scale times that density. It is read as
+  the window opens and again at `SDL_EVENT_WINDOW_DISPLAY_CHANGED`, at the
+  window's display scale change, and at a display's change of mode or content
+  scale, and kept for `MonitorMetrics`.
+- **Focus** is `SDL_EVENT_WINDOW_FOCUS_GAINED` and `SDL_EVENT_WINDOW_FOCUS_LOST`.
 - **The cursor is per window.** SDL's cursor shape and visibility are
   process-wide, so the plugin keeps each window's request and sets the shape
   and visibility of the window the pointer enters.
@@ -237,7 +259,8 @@ The embedded copies live in a nested module; see
   `Close` has destroyed the window. That order is safe on every system, provided
   nothing presents in between, so gfx never presents a window platform has
   closed ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)).
-- **Each window is raised as it opens** (`SDL_RaiseWindow`). A bare binary
+- **Each window is raised as it opens** (`SDL_RaiseWindow`), unless it opens
+  hidden. A bare binary
   started from a macOS terminal may still open behind other windows, under
   macOS's cooperative activation, and draws once uncovered
   ([pacing](https://github.com/dvoyni/cog/issues/1199)).
