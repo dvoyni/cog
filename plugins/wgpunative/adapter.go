@@ -117,8 +117,9 @@ func (a *adapter) Release() {
 
 // adapterInfo answers wgpu-native's adapter information as gfx's.
 // wgpu-native fills vendor with the driver's name and description with the
-// driver's information, and gives no vendor's name.
-func adapterInfo(info *wgpu.AdapterInfo) gfx.AdapterInfo {
+// driver's information, and gives no vendor's name. The plugin's tests
+// replace it to stand for a machine whose only adapter is a CPU one.
+var adapterInfo = func(info *wgpu.AdapterInfo) gfx.AdapterInfo {
 	return gfx.AdapterInfo{
 		Name:       info.Device.String(),
 		VendorID:   info.VendorID,

@@ -15,8 +15,9 @@ import (
 
 // ErrNoAdapter is wrapped by the adapter's request when wgpu-native finds no
 // adapter on the backend asked for: no hardware adapter with
-// Config.HardwareAdapterOnly set, or neither a hardware nor a software one,
-// as on Metal, which has no software adapter, when gfx forces the fallback.
+// Config.HardwareAdapterOnly set, a CPU one such as lavapipe counting as
+// none, or neither a hardware nor a software one, as on Metal, which has no
+// software adapter, when gfx forces the fallback.
 var ErrNoAdapter = errors.New("wgpunative: no adapter")
 
 // instance is the plugin's gfx.BackendSocket, over wgpu-native's instance.
@@ -28,10 +29,13 @@ type instance struct {
 // RequestAdapter creates wgpu-native's instance on Config.Backend, the first
 // time, and answers its adapter for options: of options' power preference,
 // and the software adapter when options force the fallback. Where Backend
-// finds no hardware adapter, it asks again for the software adapter, WARP
-// on DX12 or lavapipe on Vulkan, unless Config.HardwareAdapterOnly is set.
-// Finding none answers an error wrapping ErrNoAdapter, with wgpu-native's
-// message. A later request, a recovery's, asks the same instance again.
+// finds no hardware adapter, it asks again for the software adapter, WARP on
+// DX12, unless Config.HardwareAdapterOnly is set. An adapter whose type is
+// CPU is no hardware adapter: Vulkan answers lavapipe where it is the only
+// device, which is taken as the software adapter, or with
+// Config.HardwareAdapterOnly set released and answered as none. Finding none
+// answers an error wrapping ErrNoAdapter, with wgpu-native's message. A
+// later request, a recovery's, asks the same instance again.
 func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.BackendAdapter, error) {
 	p := i.plugin
 	backends, backendType, err := nativeBackend(p.config.Backend)
@@ -62,7 +66,12 @@ func (i instance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.Backend
 	if err != nil {
 		return nil, err
 	}
-	return newAdapter(p, handle), nil
+	found := newAdapter(p, handle)
+	if p.config.HardwareAdapterOnly && !options.ForceFallbackAdapter && found.info.DeviceType == gfx.DeviceTypeCPU {
+		c.AdapterRelease(handle)
+		return nil, fmt.Errorf("%w: no hardware adapter on %s, only the CPU adapter %s", ErrNoAdapter, backendTypeName(backendType), found.info.Name)
+	}
+	return found, nil
 }
 
 // requestAdapter asks wgpu-native's instance for an adapter, the software

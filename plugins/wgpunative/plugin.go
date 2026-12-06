@@ -47,9 +47,11 @@ type Config struct {
 	// the adapter's request.
 	Backend gfx.Backend
 	// HardwareAdapterOnly fails the adapter's request where Backend finds no
-	// hardware adapter. Unset, the request falls back to the software adapter,
-	// WARP on DX12 or lavapipe on Vulkan, where there is no hardware; Metal
-	// has none.
+	// hardware adapter, an adapter whose type is CPU counting as none: Vulkan
+	// lists lavapipe beside the GPUs, and answers it where it is the only
+	// device. Unset, the request answers the software adapter where there is
+	// no hardware: that CPU adapter, or else the one it asks for again, WARP
+	// on DX12; Metal has none.
 	HardwareAdapterOnly bool
 }
 
