@@ -12,6 +12,10 @@ import (
 // macOS's windows are built.
 const unbuiltWindows = "platformnative opens no window on macOS yet (cog#1292)"
 
+// unbuiltSuiteTests names none of the suite's tests: the suite is skipped
+// whole on macOS while unbuiltWindows says why.
+var unbuiltSuiteTests map[string]string
+
 // errUnbuilt is what the driver answers for what it cannot make or read on
 // macOS yet.
 var errUnbuilt = platformtest.Unsupported(unbuiltWindows)

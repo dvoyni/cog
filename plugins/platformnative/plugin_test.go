@@ -20,8 +20,12 @@ import (
 )
 
 // TestMain keeps the main thread for platformtest's suite and this
-// package's own tests: the system is started, called and stopped there.
-func TestMain(m *testing.M) { platformtest.RunMain(m) }
+// package's own tests: the system is started, called and stopped there. It
+// skips the suite's tests of what this system has yet to build.
+func TestMain(m *testing.M) {
+	skipUnbuiltSuiteTests()
+	platformtest.RunMain(m)
+}
 
 // logRecorder records the errors a kernel logs.
 type logRecorder struct {

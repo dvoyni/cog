@@ -9,8 +9,9 @@ its socket, and AppKit and libwayland-client through `ebitengine/purego`, with
 no cgo, and ships nothing: every library it loads is the system's.
 
 Status: a skeleton. A kernel spawns with it on every system, its URL opener
-works, and on Linux it picks X11 or Wayland at start, but no system's windows
-or input are built yet. The design is in [`docs/design.md`](docs/design.md),
+works, and on Linux it picks X11 or Wayland at start. On Windows its windows
+open and close, with their native handles, and the user's close of one is
+reported; nothing else of any system's windows or input is built yet. The design is in [`docs/design.md`](docs/design.md),
 and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 

@@ -22,6 +22,9 @@ type Plugin struct {
 	// system is the window system the plugin runs over, which every native
 	// handle it gives names.
 	system platform.WindowSystem
+	// state is what the system's window system shares with its input
+	// source, of a type each system's file declares.
+	state systemState
 }
 
 // Config is the platformnative plugin's part of the kernel's config, under

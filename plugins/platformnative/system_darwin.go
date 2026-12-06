@@ -26,3 +26,7 @@ func startSystem(*Plugin) error { return nil }
 // stopSystem stops macOS for p, on the main thread, closing the application.
 // Nothing is closed yet, until macOS's windows are built.
 func stopSystem(*Plugin) {}
+
+// systemState is what macOS's window system shares with its input source:
+// nothing yet, until its windows are built.
+type systemState struct{}

@@ -13,8 +13,10 @@
 //
 // Its files are split by system, _windows.go, _darwin.go and _linux.go, and
 // build for Windows, Linux and macOS on amd64 and arm64 alone; elsewhere the
-// package holds this comment. No system's windows or input are built yet: its
-// window systems open no window, and its input sources report nothing.
+// package holds this comment. On Windows its windows open and close, with
+// their native handles, and the user's close of one is reported; changing a
+// window, its cursor and its monitor are not built yet there, nor any window
+// on Linux and macOS, and no system's input source reports anything yet.
 //
 // See docs/design.md for the design.
 package platformnative

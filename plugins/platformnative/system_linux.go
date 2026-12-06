@@ -51,3 +51,7 @@ func startSystem(*Plugin) error { return nil }
 // closing its connection. Nothing is closed yet, until their windows are
 // built.
 func stopSystem(*Plugin) {}
+
+// systemState is what X11 or Wayland's window system shares with its input source:
+// nothing yet, until its windows are built.
+type systemState struct{}

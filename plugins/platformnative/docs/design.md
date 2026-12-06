@@ -10,7 +10,9 @@ and ships nothing beside the game. Its partner on the GPU side is
 the shared suite.
 
 Status: designed, with its skeleton built: the plugin, its `Config`, its
-sockets and the Linux start order, but no system's windows or input. The
+sockets and the Linux start order. On Windows windows open and close, with
+their native handles, and the user's close is reported; nothing else of any
+system's windows or input is built yet. The
 design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
