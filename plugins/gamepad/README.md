@@ -66,9 +66,8 @@ A test lists none of it, and binds
 
 ## Building
 
-A macOS build without cgo that also links gogpu needs `-tags nofakecgo`: the FFI
-under gogpu and the one under the device code each carry a fakecgo shim, and two
-fail to link.
+A macOS build without cgo links beside gogpu with no tag: the FFI under gogpu
+runs on the fakecgo shim of the one under the device code, purego's.
 
 `go vet` for macOS reports possible misuses of `unsafe.Pointer` in the vendored
 code, as it does upstream.

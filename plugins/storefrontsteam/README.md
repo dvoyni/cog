@@ -224,9 +224,7 @@ It builds without cgo for Windows, Linux and macOS. For any other OS the
 package holds its doc comment alone, so a build calling `NewBackend` there
 fails to compile.
 
-A build without cgo that also links gogpu needs `-tags nofakecgo` on Linux and
-macOS: purego and goffi, under gogpu, each carry a cgo shim, and the link fails
-with a duplicate `_cgo_init`. Windows needs no tag. steamcheck's
-[README](cmd/steamcheck/README.md#building) builds it so on each OS.
+A build without cgo links beside gogpu with no tag: goffi, under gogpu, runs on
+purego's cgo shim, so one is linked.
 
 See [docs/design.md](docs/design.md) for the design and why it is this way.

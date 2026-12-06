@@ -136,8 +136,7 @@ first.
 
 ## Focus
 
-A gamepad, where there is one, does the steps' arrows with its d-pad. On macOS without cgo
-add `-tags nofakecgo` to the command.
+A gamepad, where there is one, does the steps' arrows with its d-pad.
 
 1. Run `go run github.com/dvoyni/cog/plugins/ui/cmd/uidemo -screen focus`. The window holds
    a grid of blue cells in three columns, `cell 1` to `cell 8`, the fifth grey and the last
