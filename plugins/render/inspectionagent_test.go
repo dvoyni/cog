@@ -101,17 +101,25 @@ func (a *inspectionAgent) armCall(t *testing.T, request render.InspectionRequest
 	return answers
 }
 
-// inspection answers the inspection delivered of the frame of tick, failing
-// the test when none was.
+// inspection answers the inspection delivered of the frame of tick, waiting
+// for it, and fails the test when none is within rendertest.Timeout. render
+// answers a call beside InspectedEvent's jobs, not after them, so the
+// inspection may be kept only after the call's answer arrives.
 func (a *inspectionAgent) inspection(t *testing.T, tick uint64) deliveredInspection {
 	t.Helper()
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
-	delivered, ok := a.delivered[tick]
-	if !ok {
-		t.Fatalf("no inspection of beat %d was delivered", tick)
+	deadline := time.Now().Add(rendertest.Timeout)
+	for {
+		a.mutex.Lock()
+		delivered, ok := a.delivered[tick]
+		a.mutex.Unlock()
+		if ok {
+			return delivered
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no inspection of beat %d was delivered within %v", tick, rendertest.Timeout)
+		}
+		time.Sleep(time.Millisecond)
 	}
-	return delivered
 }
 
 // deliveredInspection is an inspection InspectedEvent delivered: its beat and
