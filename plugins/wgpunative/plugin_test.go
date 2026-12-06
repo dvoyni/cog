@@ -769,6 +769,63 @@ func TestACoveredMacOSWindowIsSkippedWithoutLogging(t *testing.T) {
 	}
 }
 
+// TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile is sdl3's
+// round trip of the same name over a window cleared and presented every
+// beat, on Wayland alone: there a window leaves fullscreen only at the next
+// frame drawn in it, so sdl3's test, whose window draws none, skips there and
+// covers every other system. The test skips where the compositor applies no
+// fullscreen.
+func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawnWithWindows(nil, nil)
+	window := h.openShownWindows(1)[0]
+	var system platform.WindowSystem
+	h.pump(func(manager *platform.WindowManager) { system = manager.Native(window).System })
+	if system != platform.WindowSystemWayland {
+		t.Skip("sdl3's test of the same name covers leaving fullscreen off Wayland")
+	}
+	h.mustDrawUntilFramed([]platform.Window{window}, nil)
+	var size platform.Size
+	// drawUntil pumps and draws a beat until done answers true of the
+	// window's size read before the beat, and answers false when that takes
+	// over 5s.
+	drawUntil := func(done func(size platform.Size) bool) bool {
+		finished := false
+		for deadline := time.Now().Add(5 * time.Second); !finished && time.Now().Before(deadline); {
+			h.pump(func(manager *platform.WindowManager) {
+				size = manager.Size(window)
+				finished = done(size)
+			})
+			h.draw(func(event gfx.DrawEvent, device gfx.Device) {
+				if device.Framebuffer(event.Frame, window) != (gfx.TextureView{}) {
+					clearFramebuffer(t, event, device, window, gfx.Color{G: 1, A: 1})
+				}
+			}, nil)
+		}
+		return finished
+	}
+
+	h.pump(func(manager *platform.WindowManager) { manager.SetFullscreen(window, true) })
+	if !drawUntil(func(size platform.Size) bool {
+		return size.Width > testWindow.Size.Width && size.Height > testWindow.Size.Height
+	}) {
+		t.Skipf("the window stayed at %v in 5s after it was set fullscreen: the compositor applies none", size)
+	}
+
+	fullscreen, asked := size, platform.Size{Width: 400, Height: 300}
+	h.pump(func(manager *platform.WindowManager) { manager.SetSize(window, asked) })
+	h.pump(func(manager *platform.WindowManager) {
+		if got := manager.Size(window); got != fullscreen {
+			t.Errorf("the fullscreen window went from %v to %v at a size asked, want it kept", fullscreen, got)
+		}
+		manager.SetFullscreen(window, false)
+	})
+
+	if !drawUntil(func(size platform.Size) bool { return size == asked }) {
+		t.Errorf("the window is %v 5s after it left fullscreen, want the size asked while fullscreen, %v", size, asked)
+	}
+}
+
 func TestBytesWrittenToABufferAreReadBackThroughItsMap(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)

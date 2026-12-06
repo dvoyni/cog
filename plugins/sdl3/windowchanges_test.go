@@ -103,13 +103,19 @@ func TestAResizeIsReportedInWindowSpaceForTheWindowResizedAlone(t *testing.T) {
 // TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile checks that a
 // window fullscreen covers its monitor, keeps the size asked meanwhile for
 // later, and takes it as it leaves fullscreen. On Linux the window manager
-// applies fullscreen, and the test skips where none does.
+// applies fullscreen, and the test skips where none does. It skips on
+// Wayland, where a window leaves fullscreen only at its next drawn frame,
+// which this test's never draws: wgpunative's test of the same name, over a
+// window drawing every beat, covers it.
 func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil)
 	entry := testWindow
 	entry.Hidden = false
 	window := h.openWindow(entry)
+	if wantWindowSystem(t) == platform.WindowSystemWayland {
+		t.Skip("on Wayland a window leaves fullscreen only at its next drawn frame, and this one never draws: wgpunative's test of the same name covers it")
+	}
 
 	h.pump(func(manager *platform.WindowManager) { manager.SetFullscreen(window, true) })
 	var monitor platform.MonitorMetrics

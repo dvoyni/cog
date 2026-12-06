@@ -139,7 +139,8 @@ func (w windowSystem) Open(window platform.Window, entry platform.WindowEntry) e
 // in window space as Open asks it, is applied only to a window not
 // fullscreen, and again each time it leaves fullscreen; a zero width or
 // height leaves it as it is. SDL applies a size or fullscreen later on some
-// systems, and a later Pump reports the resize. It answers an error for a
+// systems, and a later Pump reports the resize; on Wayland a window leaves
+// fullscreen only at the next frame drawn in it. It answers an error for a
 // window not open, and one naming each step SDL refused, having tried the
 // rest.
 func (w windowSystem) Change(window platform.Window, previous, next platform.WindowEntry) error {

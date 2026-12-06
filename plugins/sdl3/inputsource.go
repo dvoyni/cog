@@ -66,7 +66,9 @@ func (inputSource) SetEditedArea(platform.Window, platform.Rect, int) {}
 // The pointer's position as it enters is SDL's mouse state as the event is
 // polled. Window space is at the window's scale as last reported, which a
 // resize and a change of its display or scale read anew. A scroll counts
-// lines, positive Y down. A button no Key names reports nothing.
+// lines, positive Y down. A button no Key names reports nothing. SDL's keymap
+// change is a layout change, the first one too, which Wayland's keyboard
+// sends once a window opens.
 func (s inputSource) report(event *sdl.Event) {
 	if event.Type == sdl.EventKeymapChanged {
 		s.plugin.inputChanges = append(s.plugin.inputChanges, input.Change{Kind: input.ChangeLayout})

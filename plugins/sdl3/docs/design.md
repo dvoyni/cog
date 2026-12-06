@@ -227,7 +227,11 @@ The embedded copies live in a nested module; see
   titled, taken out of fullscreen before it is resized and into it after, and
   hidden last. A size asked while it is fullscreen waits until it leaves
   fullscreen. SDL applies a size or fullscreen later on some systems, macOS's
-  animated fullscreen among them, and the resize is reported once it does.
+  animated fullscreen among them, and the resize is reported once it does. On
+  Wayland a window leaves fullscreen only at the next frame drawn in it, so
+  one that draws none stays fullscreen at the screen's size: the plugin's own
+  test of leaving fullscreen skips there, and wgpunative's, whose window draws
+  every beat, covers it.
 - **Resizes** are read at `SDL_EVENT_WINDOW_RESIZED`,
   `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` and
   `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`, and reported only when the size,
@@ -309,7 +313,10 @@ The embedded copies live in a nested module; see
 - **Labels** are `SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false)`, or
   0 for a control character or a keycode with `SDLK_SCANCODE_MASK`. A layout
   change is reported as input's layout change. macOS reports it only at the
-  next key press.
+  next key press. SDL's first keymap is reported as a change too: on Wayland
+  the keyboard delivers it once a window opens, after input may have read the
+  labels, so a game sees one layout change at start, as with the gogpu
+  plugin on Linux, and labels the system's layout from then.
 - **The mouse:** motion, enter and leave, buttons, and scroll.
   - The position on entering is read with `SDL_GetMouseState` at
     `SDL_EVENT_WINDOW_MOUSE_ENTER`.
