@@ -209,7 +209,7 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   fork's tags keep upstream's four numbers.
 - **The `redist` module holds the fork's release files**
   ([#1236](https://github.com/dvoyni/cog/issues/1236)), from
-  `v29.0.1.1-cog.2`: the Windows DLLs, linked with the static C runtime, need
+  `v29.0.1.1-cog.3`: the Windows DLLs, linked with the static C runtime, need
   no Visual C++ runtime, and macOS has one universal file. The embedded
   copy's `Version` names that release, so its cache folder says which build
   it holds.
@@ -520,8 +520,14 @@ after a run on each system shows it is safe.
     arm64), so no `VCRUNTIME140.dll` ships;
   - publishes a universal macOS `libwgpu_native.dylib`, joined with `lipo`.
 
+  - makes `wgpuSurfaceUnconfigure` unconfigure wgpu-core's surface too
+    ([#1248](https://github.com/dvoyni/cog/issues/1248)), through
+    `Global::surface_unconfigure` in dvoyni/wgpu-rs: a configured surface kept
+    the lost device alive, and on DX12, which gives one device per adapter,
+    every new device then came back removed, so gfx could not recover.
+
   Its release tags keep upstream's four numbers: the `redist` module holds
-  `v29.0.1.1-cog.2`'s files.
+  `v29.0.1.1-cog.3`'s files.
 - **Each fix is offered upstream** as a PR following wgpu-native's
   `CONTRIBUTING.md`, after or beside
   [#641](https://github.com/gfx-rs/wgpu-native/pull/641). If upstream takes them

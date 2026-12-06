@@ -9,8 +9,10 @@
 // nothing to call.
 //
 // The files are our fork's release files, from github.com/dvoyni/wgpu-native's
-// release v29.0.1.1-cog.2: upstream's v29.0.1.1 with a lost device reported
-// instead of aborting the process and a command buffer never submitted freed.
+// release v29.0.1.1-cog.3: upstream's v29.0.1.1 with a lost device reported
+// instead of aborting the process, a command buffer never submitted freed, and
+// wgpuSurfaceUnconfigure releasing the surface's device, so a lost DX12 device
+// can be replaced.
 // The package's test names each asset and the SHA-256 of each file. The
 // Windows DLLs are linked with the static C runtime, so they need no Visual
 // C++ runtime installed.

@@ -21,31 +21,31 @@ import (
 	"github.com/dvoyni/cog/redist"
 )
 
-// release is what the package holds of wgpu-native's release v29.0.1.1-cog.2
+// release is what the package holds of wgpu-native's release v29.0.1.1-cog.3
 // at github.com/dvoyni/wgpu-native, our fork's: each file's path in the
 // package, the release asset it was taken from and its SHA-256, as the release
 // lists it, and the file's SHA-256, unzipped, so that a later swap of the
 // files is checked against it.
 var release = map[string]struct{ asset, assetSHA256, sha256 string }{
 	"windows_amd64/wgpu_native.dll.gz": {
-		"wgpu-windows-x86_64-msvc-release.zip", "6d3a3bb19aa5e3e1fbcc8bc2d836304a9bee4aa149fab05e05f20b896ac18ef0",
-		"2786f1d1d408e6e6a68e86f8fd68fa3b66853a91c6e28f81f8bca3de7fc280df",
+		"wgpu-windows-x86_64-msvc-release.zip", "778ed0d6ecb59d98a1871b0eeb740c839d935946e4a2a466874162c89d771ba0",
+		"881b55fe75091b8180b26d4bd935718702819ea378852532a38012dd41ca56a1",
 	},
 	"windows_arm64/wgpu_native.dll.gz": {
-		"wgpu-windows-aarch64-msvc-release.zip", "39f811bbdba11be9573b5779e43d1c971df3a545a1e8b3e152577c5569a89f14",
-		"77cc5f54c9ed370a6a88526510db7d5ccb26ed6bd7fcd52b5cfc7023e349580d",
+		"wgpu-windows-aarch64-msvc-release.zip", "8d42d389a7e73c11546b9d0b0310a8346955927697d7de85ad9f555c415d09a0",
+		"e0bf3591923334dac47fb2e55b7de79f3a6651ff39a9f6152ddfdcd1cdc5ac47",
 	},
 	"linux_amd64/libwgpu_native.so.gz": {
-		"wgpu-linux-x86_64-release.zip", "7bca510dd8ba35f3290ee18de188032aa8a498cef3e4d5bd43fd39a1b0bf7fc6",
-		"4e055485267ecb844c9f755ad1532c88615b13e1cf4fcb48b9f4c4346a8aa107",
+		"wgpu-linux-x86_64-release.zip", "8761cccff5e5c5ffb122ecccec6089c8f3487cfd850472aa6de8fbb176f66079",
+		"e874402212bbf5354e3438423aa47ae7ee8983c28b3443aa85ed68540eda7c82",
 	},
 	"linux_arm64/libwgpu_native.so.gz": {
-		"wgpu-linux-aarch64-release.zip", "02caa4e65143b560beddfd6906a63b681a223d2ca55b9c0afcb7c7eecc2988bd",
-		"45a66b193136e747bc5d45a007087bae53a3c7670ac82a673fde39e56ccb4064",
+		"wgpu-linux-aarch64-release.zip", "1141895980e74e3250e84106dc110e2faab75b87004324b1dbca26f08436b4b2",
+		"fdf101b0f6e22d3a1e4a59275e7878339ef2a45a201883463f946224162639ce",
 	},
 	"darwin/libwgpu_native.dylib.gz": {
-		"wgpu-macos-universal-release.zip", "f48f779c1a4add7a725e11b24f1de3fdf1c07b1ec61daca97bd89c21719c0e3a",
-		"c5f7f130bdad0971c1b95f0f801fea11cb4eb4811b6cff177fd532214999fb2d",
+		"wgpu-macos-universal-release.zip", "5fab062e575a4dc58e82a80266228989228dc0b32c18d75f28dcd91c9c922942",
+		"6e942af086b0955e985d0cc037af1500a1bface73d1fb7d75d139870fb1f7d23",
 	},
 }
 
