@@ -3,10 +3,69 @@
 package platformnative
 
 import (
+	"fmt"
+	"slices"
+
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative/internal/win32"
 )
+
+// nativeState is what Windows's window system shares with its input source:
+// whether the system is started for the plugin, its windows open, in the
+// order they opened, what Open reported for the next Pump, and the messages
+// the window procedure received for those windows since the last Pump, in
+// the order Windows sent them, for Pump to decode.
+type nativeState struct {
+	started  bool
+	windows  []win32Window
+	changes  []platform.WindowChange
+	received []receivedMessage
+}
+
+// find answers the index of window in state's windows, or -1 if it is not
+// open.
+func (state *nativeState) find(window platform.Window) int {
+	for index := range state.windows {
+		if state.windows[index].window == window {
+			return index
+		}
+	}
+	return -1
+}
+
+// findHandle answers the index of the window whose handle is handle in
+// state's windows, or -1 if none is.
+func (state *nativeState) findHandle(handle win32.Window) int {
+	for index := range state.windows {
+		if state.windows[index].handle == handle {
+			return index
+		}
+	}
+	return -1
+}
+
+// win32Window is one window open: platform's name for it, and its handle.
+type win32Window struct {
+	window platform.Window
+	handle win32.Window
+}
+
+// receivedMessage is one message the window procedure received for a window
+// open: platform's name for the window, and the message as Windows sent it.
+type receivedMessage struct {
+	window  platform.Window
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+}
+
+// startedPlugins is every plugin Windows is started for, whose windows the
+// window procedure scans for the one a message is for: the window procedure
+// is one per process, and every window of the process's class is one of
+// theirs. It is used on the main thread alone.
+var startedPlugins []*Plugin
 
 // bindSystem binds Windows's window system to platform.WindowsSocket and its
 // input source to input.KeyboardMouseSocket, both over p, which runs over
@@ -19,14 +78,60 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
 	return nil
 }
 
-// startSystem starts Windows for p, on the main thread, making the window
-// class. Nothing is made yet, until Windows's windows are built.
-func startSystem(*Plugin) error { return nil }
+// startSystem starts Windows for p, on the main thread, unless it is
+// started: it resolves the Win32 calls, and for the first plugin started
+// makes the process aware of each monitor's DPI, per-monitor v2, and
+// registers the window class, whose procedure is receiveMessage. It answers
+// why it could not.
+func startSystem(p *Plugin) error {
+	if p.native.started {
+		return nil
+	}
+	if err := win32.Load(); err != nil {
+		return fmt.Errorf("platformnative: %w", err)
+	}
+	if len(startedPlugins) == 0 {
+		win32.SetPerMonitorDPIAwareness()
+		if err := win32.RegisterWindowClass(receiveMessage); err != nil {
+			return fmt.Errorf("platformnative: registering the window class: %w", err)
+		}
+	}
+	startedPlugins = append(startedPlugins, p)
+	p.native.started = true
+	return nil
+}
 
-// stopSystem stops Windows for p, on the main thread, closing the window
-// class. Nothing is closed yet, until Windows's windows are built.
-func stopSystem(*Plugin) {}
+// stopSystem stops Windows for p, on the main thread, unless it is stopped:
+// it destroys every window p has open, forgetting them and what the next Pump
+// would have reported, and for the last plugin started unregisters the
+// window class.
+func stopSystem(p *Plugin) {
+	if !p.native.started {
+		return
+	}
+	for _, opened := range p.native.windows {
+		_ = win32.DestroyWindow(opened.handle)
+	}
+	p.native = nativeState{}
+	startedPlugins = slices.DeleteFunc(startedPlugins, func(started *Plugin) bool { return started == p })
+	if len(startedPlugins) == 0 {
+		_ = win32.UnregisterWindowClass()
+	}
+}
 
-// nativeState is what Windows's window system and input source share, nothing
-// until Windows's windows are built.
-type nativeState struct{}
+// receiveMessage is the procedure of every window of the class: for a window
+// a started plugin has open, it writes what Pump decodes into that plugin's
+// received messages, and answers the user's close with 0, which keeps the
+// window. Every other message, and every message of a window none has open,
+// as during CreateWindow, Windows answers by default.
+func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
+	if message == win32.MessageClose {
+		for _, started := range startedPlugins {
+			if index := started.native.findHandle(handle); index >= 0 {
+				started.native.received = append(started.native.received, receivedMessage{window: started.native.windows[index].window, message: message, wParam: wParam, lParam: lParam})
+				return 0
+			}
+		}
+	}
+	return win32.DefaultWindowProcedure(handle, message, wParam, lParam)
+}

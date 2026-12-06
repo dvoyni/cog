@@ -13,9 +13,10 @@
 //
 // Its files are split by system, _windows.go, _darwin.go and _linux.go, and
 // build for Windows, Linux and macOS on amd64 and arm64 alone; elsewhere the
-// package holds this comment. On macOS, windows open and close, each hosting
-// a CAMetalLayer the plugin owns as its native handle, and the user's close
-// is reported; the rest of macOS's windows and its input, and the other
+// package holds this comment. On Windows, windows open and close, with the
+// HINSTANCE and HWND as their native handle, and on macOS each hosting a
+// CAMetalLayer the plugin owns as its native handle; on both the user's close
+// is reported. The rest of their windows and their input, and the other
 // systems' windows and input, are not built yet: those window systems open no
 // window, and the input sources report nothing.
 //

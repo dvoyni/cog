@@ -10,10 +10,12 @@ and ships nothing beside the game. Its partner on the GPU side is
 the shared suite.
 
 Status: designed, with its skeleton built: the plugin, its `Config`, its
-sockets and the Linux start order. On macOS the AppKit binding, the
-application and its pump are built, and windows open and close with their
-`CAMetalLayer` and report the user's close; the rest of macOS's windows, its
-input and the other systems are not built yet. The
+sockets and the Linux start order. On Windows the Win32 binding, the window
+class and the pump are built, and windows open and close with the HINSTANCE
+and HWND as their native handle and report the user's close. On macOS the
+AppKit binding, the application and its pump are built, and windows open and
+close with their `CAMetalLayer` and report the user's close. The rest of
+their windows, their input and the other systems are not built yet. The
 design is the map
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 Each decision below links the ticket that holds its detail, and each system's
