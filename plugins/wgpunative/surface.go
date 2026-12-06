@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -68,9 +67,9 @@ func (s *surface) capabilities(c *wgpu.Caller, adapter wgpu.Adapter) (gfx.Surfac
 	}
 	defer c.SurfaceCapabilitiesFreeMembers(*native)
 	return gfx.SurfaceCapabilities{
-		Formats:      converted[gfx.TextureFormat](unsafe.Slice(native.Formats, native.FormatCount)),
-		PresentModes: converted[gfx.PresentMode](unsafe.Slice(native.PresentModes, native.PresentModeCount)),
-		AlphaModes:   converted[gfx.CompositeAlphaMode](unsafe.Slice(native.AlphaModes, native.AlphaModeCount)),
+		Formats:      converted[gfx.TextureFormat](wgpu.View[wgpu.TextureFormat](native.Formats, native.FormatCount)),
+		PresentModes: converted[gfx.PresentMode](wgpu.View[wgpu.PresentMode](native.PresentModes, native.PresentModeCount)),
+		AlphaModes:   converted[gfx.CompositeAlphaMode](wgpu.View[wgpu.CompositeAlphaMode](native.AlphaModes, native.AlphaModeCount)),
 	}, native.Usages
 }
 
@@ -95,35 +94,28 @@ func surfaceSource(c *wgpu.Caller, native platform.NativeHandle) (*wgpu.ChainedS
 	case platform.WindowSystemWindows:
 		source := wgpu.New[wgpu.SurfaceSourceWindowsHWND](c)
 		source.Chain.SType = wgpu.STypeSurfaceSourceWindowsHWND
-		setAddress(&source.Hinstance, native.Display)
-		setAddress(&source.Hwnd, native.Window)
+		source.Hinstance = native.Display
+		source.Hwnd = native.Window
 		return &source.Chain, nil
 	case platform.WindowSystemX11:
 		source := wgpu.New[wgpu.SurfaceSourceXlibWindow](c)
 		source.Chain.SType = wgpu.STypeSurfaceSourceXlibWindow
-		setAddress(&source.Display, native.Display)
+		source.Display = native.Display
 		source.Window = uint64(native.Window)
 		return &source.Chain, nil
 	case platform.WindowSystemWayland:
 		source := wgpu.New[wgpu.SurfaceSourceWaylandSurface](c)
 		source.Chain.SType = wgpu.STypeSurfaceSourceWaylandSurface
-		setAddress(&source.Display, native.Display)
-		setAddress(&source.Surface, native.Window)
+		source.Display = native.Display
+		source.Surface = native.Window
 		return &source.Chain, nil
 	case platform.WindowSystemMacOS:
 		source := wgpu.New[wgpu.SurfaceSourceMetalLayer](c)
 		source.Chain.SType = wgpu.STypeSurfaceSourceMetalLayer
-		setAddress(&source.Layer, native.Window)
+		source.Layer = native.Window
 		return &source.Chain, nil
 	}
 	return nil, fmt.Errorf("window system %d has no surface source", native.System)
-}
-
-// setAddress writes address, a C pointer platform's native handle carries
-// as an integer, into field, which a C struct in a Caller's block declares
-// as a pointer.
-func setAddress(field *unsafe.Pointer, address uintptr) {
-	*(*uintptr)(unsafe.Pointer(field)) = address
 }
 
 // SurfaceCapabilities answers what window's surface can be configured with

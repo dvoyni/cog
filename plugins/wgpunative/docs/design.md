@@ -148,9 +148,28 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   a `Caller` at a time, and `Free` unpins its block before it is dropped.
   Every pointer a call passes or a descriptor holds is into its block or into
   C memory.
-- **The code passes `go vet`:** C pointers Go reads through are held as
-  `unsafe.Pointer` from the start, not turned back from `uintptr`. Object
-  handles, which Go passes and never follows, are integers.
+- **A pointer from C is a `uintptr` until checked.** wgpu-native passes an
+  empty string or array as Rust's placeholder address, `0x1` or the
+  element's alignment, with a length of zero. The runtime aborts with
+  "invalid pointer found on stack" when it finds such an address where a
+  pointer is declared while it copies a goroutine's stack, as a buffer map's
+  callback did inside `wgpuQueueSubmit` on Windows
+  ([#1247](https://github.com/dvoyni/cog/issues/1247)). So every address C
+  hands Go is held as a `uintptr`:
+  - `WGPUStringView`'s data, in callbacks, the log, and structs such as the
+    adapter's information;
+  - the arrays of a struct wgpu-native fills: one its `FreeMembers` frees, or
+    one a callback receives;
+  - the mapped range;
+  - a void pointer member, a window system's handle Go never follows.
+
+  It becomes a pointer only where its length says it points at something:
+  `StringView.String` for a length above zero, and `View` for a count above
+  zero, which answers nil otherwise. A pointer webgpu.h promises null or
+  valid, such as the device the device-lost callback names, keeps its type.
+- **The code passes `go vet`:** an address from C becomes a pointer through
+  `*(*unsafe.Pointer)(unsafe.Pointer(&address))`, not `unsafe.Pointer(address)`.
+  Object handles, which Go passes and never follows, are integers.
 - **Structs passed by value:** `WGPUStringView` and the 40-byte
   `…CallbackInfo`s are lowered to integer arguments per target. That is a
   pointer to a copy for structs over 16 bytes on Windows x64, Windows arm64 and
@@ -162,7 +181,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   apart by userdata, which is an integer key into a Go table, never a Go
   pointer.
   - A callback's `WGPUStringView` is declared per target: a pointer on Windows
-    x64, two words on Windows arm64, and the struct or its two words elsewhere.
+    x64, two words on Windows arm64, and the struct or its two words elsewhere,
+    its data a `uintptr` on every target.
   - Every callback runs on the calling thread, before or during the call that
     caused it.
   - The device-lost and uncaptured-error callbacks run under wgpu-native's
@@ -527,7 +547,9 @@ after a run on each system shows it is safe.
   lavapipe on Linux. On macOS they run on Metal, the paravirtual device in CI or
   the real GPU locally, with the tolerance the capture tests allow.
 - **The binding's own unit tests:** struct sizes and offsets against the
-  headers, the enum tables, and `Load`'s version check.
+  headers, the enum tables, `Load`'s version check, and the trampolines
+  called through purego with an empty message at `0x1` while the handler
+  grows the stack.
 - **gfx's recording harness,** unchanged, for gfx's own changes: present
   skipping a closed window.
 - **Device loss:**

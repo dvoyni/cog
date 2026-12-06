@@ -5,7 +5,6 @@ package wgpunative
 import (
 	"fmt"
 	"sync/atomic"
-	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
@@ -176,10 +175,10 @@ func (d *device) MappedRange(mapped gfx.Buffer, offset, size uint64) ([]byte, er
 		return nil, fmt.Errorf("wgpunative: the range of %d bytes at %d of %v is wgpu-native's whole-map size", size, offset, mapped)
 	}
 	data := d.caller.BufferGetMappedRange(slot.handle, uintptr(offset), uintptr(size))
-	if data == nil {
+	if data == 0 {
 		return nil, fmt.Errorf("wgpunative: wgpu-native refused the range of %d bytes at %d of %v: the buffer is not mapped, the range is outside its map, or its offset is no multiple of 8 or its size of 4", size, offset, mapped)
 	}
-	return unsafe.Slice((*byte)(data), size), nil
+	return wgpu.View[byte](data, uintptr(size)), nil
 }
 
 // UnmapBuffer ends wgpu-native's map of the buffer stored at mapped's index,

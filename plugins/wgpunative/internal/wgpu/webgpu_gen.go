@@ -1073,7 +1073,7 @@ type CompilationInfo struct {
 	_            structs.HostLayout
 	NextInChain  *ChainedStruct
 	MessageCount uintptr
-	Messages     *CompilationMessage
+	Messages     uintptr
 }
 
 // CompilationMessage is WGPUCompilationMessage.
@@ -1490,21 +1490,21 @@ type StorageTextureBindingLayout struct {
 type SupportedFeatures struct {
 	_            structs.HostLayout
 	FeatureCount uintptr
-	Features     *FeatureName
+	Features     uintptr
 }
 
 // SupportedInstanceFeatures is WGPUSupportedInstanceFeatures.
 type SupportedInstanceFeatures struct {
 	_            structs.HostLayout
 	FeatureCount uintptr
-	Features     *InstanceFeatureName
+	Features     uintptr
 }
 
 // SupportedWGSLLanguageFeatures is WGPUSupportedWGSLLanguageFeatures.
 type SupportedWGSLLanguageFeatures struct {
 	_            structs.HostLayout
 	FeatureCount uintptr
-	Features     *WGSLLanguageFeatureName
+	Features     uintptr
 }
 
 // SurfaceCapabilities is WGPUSurfaceCapabilities.
@@ -1515,11 +1515,11 @@ type SurfaceCapabilities struct {
 	NextInChain      *ChainedStruct
 	Usages           TextureUsage
 	FormatCount      uintptr
-	Formats          *TextureFormat
+	Formats          uintptr
 	PresentModeCount uintptr
-	PresentModes     *PresentMode
+	PresentModes     uintptr
 	AlphaModeCount   uintptr
-	AlphaModes       *CompositeAlphaMode
+	AlphaModes       uintptr
 }
 
 // SurfaceColorManagement is WGPUSurfaceColorManagement.
@@ -1567,7 +1567,7 @@ type SurfaceDescriptor struct {
 type SurfaceSourceAndroidNativeWindow struct {
 	_      structs.HostLayout
 	Chain  ChainedStruct
-	Window unsafe.Pointer
+	Window uintptr
 }
 
 // SurfaceSourceMetalLayer is WGPUSurfaceSourceMetalLayer.
@@ -1576,7 +1576,7 @@ type SurfaceSourceAndroidNativeWindow struct {
 type SurfaceSourceMetalLayer struct {
 	_     structs.HostLayout
 	Chain ChainedStruct
-	Layer unsafe.Pointer
+	Layer uintptr
 }
 
 // SurfaceSourceWaylandSurface is WGPUSurfaceSourceWaylandSurface.
@@ -1585,8 +1585,8 @@ type SurfaceSourceMetalLayer struct {
 type SurfaceSourceWaylandSurface struct {
 	_       structs.HostLayout
 	Chain   ChainedStruct
-	Display unsafe.Pointer
-	Surface unsafe.Pointer
+	Display uintptr
+	Surface uintptr
 }
 
 // SurfaceSourceWindowsHWND is WGPUSurfaceSourceWindowsHWND.
@@ -1595,8 +1595,8 @@ type SurfaceSourceWaylandSurface struct {
 type SurfaceSourceWindowsHWND struct {
 	_         structs.HostLayout
 	Chain     ChainedStruct
-	Hinstance unsafe.Pointer
-	Hwnd      unsafe.Pointer
+	Hinstance uintptr
+	Hwnd      uintptr
 }
 
 // SurfaceSourceXCBWindow is WGPUSurfaceSourceXCBWindow.
@@ -1605,7 +1605,7 @@ type SurfaceSourceWindowsHWND struct {
 type SurfaceSourceXCBWindow struct {
 	_          structs.HostLayout
 	Chain      ChainedStruct
-	Connection unsafe.Pointer
+	Connection uintptr
 	Window     uint32
 }
 
@@ -1615,7 +1615,7 @@ type SurfaceSourceXCBWindow struct {
 type SurfaceSourceXlibWindow struct {
 	_       structs.HostLayout
 	Chain   ChainedStruct
-	Display unsafe.Pointer
+	Display uintptr
 	Window  uint64
 }
 
@@ -2324,12 +2324,11 @@ func (c *Caller) BufferDestroy(buffer Buffer) {
 //
 // In Wasm, if `memcpy`ing from this range, prefer using @ref wgpuBufferReadMappedRange
 // instead for better performance.
-func (c *Caller) BufferGetConstMappedRange(buffer Buffer, offset uintptr, size uintptr) unsafe.Pointer {
+func (c *Caller) BufferGetConstMappedRange(buffer Buffer, offset uintptr, size uintptr) uintptr {
 	c.word(uintptr(buffer))
 	c.word(offset)
 	c.word(size)
-	r := c.call(procs.bufferGetConstMappedRange)
-	return *(*unsafe.Pointer)(unsafe.Pointer(&r))
+	return c.call(procs.bufferGetConstMappedRange)
 }
 
 // BufferGetMappedRange calls wgpuBufferGetMappedRange.
@@ -2340,12 +2339,11 @@ func (c *Caller) BufferGetConstMappedRange(buffer Buffer, offset uintptr, size u
 //
 // In Wasm, if `memcpy`ing into this range, prefer using @ref wgpuBufferWriteMappedRange
 // instead for better performance.
-func (c *Caller) BufferGetMappedRange(buffer Buffer, offset uintptr, size uintptr) unsafe.Pointer {
+func (c *Caller) BufferGetMappedRange(buffer Buffer, offset uintptr, size uintptr) uintptr {
 	c.word(uintptr(buffer))
 	c.word(offset)
 	c.word(size)
-	r := c.call(procs.bufferGetMappedRange)
-	return *(*unsafe.Pointer)(unsafe.Pointer(&r))
+	return c.call(procs.bufferGetMappedRange)
 }
 
 // BufferGetSize calls wgpuBufferGetSize.
