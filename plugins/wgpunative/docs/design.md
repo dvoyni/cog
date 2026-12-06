@@ -17,9 +17,12 @@ creates and releases buffers, textures, views, samplers and query sets, with
 writes and maps ([resources](https://github.com/dvoyni/cog/issues/1245)), and
 each window's surface is created, configured, acquired and presented, its
 frame cleared by a render pass
-([surfaces](https://github.com/dvoyni/cog/issues/1244)). Pipelines, and every
-encoder command but a render pass on color attachments that clear, load and
-store, answer an error naming the ticket that builds them. The design is the
+([surfaces](https://github.com/dvoyni/cog/issues/1244)), and it creates shader
+modules, reflected through `libs/shaderreflection`, bind group and pipeline
+layouts, bind groups, and render and compute pipelines
+([pipelines](https://github.com/dvoyni/cog/issues/1246)). Every encoder
+command but a render pass on color attachments that clear, load and store
+answers an error naming the ticket that builds it. The design is the
 map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -121,9 +124,11 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   - Functions wgpu-native leaves unimplemented abort when called, so they are
     left out: `SetLabel`, `WaitAny`, `GetLostFuture`, and the async pipeline
     calls.
-  - About a dozen of gfx's enums take other values than `webgpu.h`'s, such as
-    `VertexFormat`, `QueryType` and the binding types, and are converted by
-    table.
+  - About a dozen of gfx's enums take other values than `webgpu.h`'s, and are
+    converted by table: `QueryType`, the four binding types, whose zero is
+    `webgpu.h`'s BindingNotUsed, `VertexFormat`, `VertexStepMode`,
+    `PrimitiveTopology`, `FrontFace` and `CullMode`. The others are numbered
+    alike, and are checked against their last value.
 
 ## Calling wgpu-native
 
@@ -347,7 +352,33 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **Reflection** is `libs/shaderreflection`, gogpu's reflection over our naga
   fork, moved from the gogpu plugin. wgpu-native has no reflection beyond an
   auto layout's `GetBindGroupLayout`.
-- **Invalid WGSL** answers an error from `CreateShaderModule`, through naga.
+- **Invalid WGSL** answers an error from `CreateShaderModule`, through naga:
+  the module is reflected before wgpu-native is called, and reaches it only
+  once naga takes it. The module and its reflection are stored together at
+  its index.
+- **The reflections are the gogpu plugin's:** the "auto" layouts are
+  `GroupLayouts` of the entry points' reflections, and a pipeline's empty
+  entry point is its module's one of the stage, handed to wgpu-native by the
+  name reflected.
+
+## Layouts, bind groups and pipelines
+
+([pipelines](https://github.com/dvoyni/cog/issues/1246))
+
+- **Each is kept by gfx's index,** in the device's tables, as the resources
+  are, and released before what it was made of at the device's release.
+- **Zero means WebGPU's default,** where gfx's zero is not `webgpu.h`'s: a
+  binding's view dimension is 2D, a bind group buffer's size the rest of the
+  buffer, a render pipeline's sample count one and its sample mask every
+  sample, and every buffer but an instance one steps per vertex, as in the
+  gogpu plugin, since wgpu-native aborts on an unused one. wgpu-native takes
+  the defaults for zero stencil faces and blend components.
+- **What wgpu-native aborts on is answered in Go:** a value of an enum that
+  names none, a layout entry or bind group entry binding nothing, a
+  visibility or write mask beyond its bits, a storage texture or depth-stencil
+  state of no format, a minimum binding size of `WGPU_WHOLE_SIZE`, a depth
+  write to `Stencil8`, and a handle holding no object.
+- **A compute pipeline's constants** are its override constants, by name.
 
 ## The main thread
 
@@ -446,7 +477,12 @@ after a run on each system shows it is safe.
   own state. Until gfx's capture can run on the plugin, which needs the
   encoders' copies ([encoders](https://github.com/dvoyni/cog/issues/1247)),
   the surface tests read each framebuffer back just before its present,
-  through the binding, from `export_test.go`.
+  through the binding, from `export_test.go`. Until the encoders draw and
+  dispatch, the pipeline tests check what wgpu-native logs: a pipeline,
+  layout or bind group it takes logs nothing, and one it refuses logs its
+  error. The vertex inputs reflected, through gfx, and the layouts, through
+  the backend device, as gfx keeps an "auto" layout's descriptors to itself,
+  are compared with those the gogpu plugin's tests hold for the same shaders.
 - **Pixel tests force the fallback adapter** where one exists: WARP on Windows,
   lavapipe on Linux. On macOS they run on Metal, the paravirtual device in CI or
   the real GPU locally, with the tolerance the capture tests allow.

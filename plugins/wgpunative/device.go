@@ -13,16 +13,11 @@ import (
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
-// The tickets of cog that build the methods of gfx's backend this plugin does
-// not build yet, which unbuilt names.
-const (
-	pipelinesTicket = 1246
-	encodersTicket  = 1247
-)
+// encodersTicket is the ticket of cog that builds the encoders' commands this
+// plugin does not build yet, which unbuilt names.
+const encodersTicket = 1247
 
-// device is wgpu-native's device and queue as gfx's backend device. A method
-// not built yet answers an error naming the ticket that builds it, and does
-// nothing where it answers no error.
+// device is wgpu-native's device and queue as gfx's backend device.
 type device struct {
 	handle wgpu.Device
 	queue  wgpu.Queue
@@ -52,15 +47,22 @@ type device struct {
 	// inside the call that caused it: a create that counts one made an
 	// invalid object.
 	errors atomic.Uint64
-	// buffers, textures, textureViews, samplers and querySets hold
-	// wgpu-native's objects at their gfx handles' indexes, zero where none
-	// is, under mutex: a framebuffer's surface texture and its view among
-	// them, from its acquire to its present.
-	buffers      container.ObjectTable[buffer]
-	textures     container.ObjectTable[wgpu.Texture]
-	textureViews container.ObjectTable[wgpu.TextureView]
-	samplers     container.ObjectTable[wgpu.Sampler]
-	querySets    container.ObjectTable[wgpu.QuerySet]
+	// buffers, textures, textureViews, samplers, querySets, shaderModules,
+	// bindGroupLayouts, bindGroups, pipelineLayouts, renderPipelines and
+	// computePipelines hold wgpu-native's objects at their gfx handles'
+	// indexes, zero where none is, under mutex: a framebuffer's surface
+	// texture and its view among them, from its acquire to its present.
+	buffers          container.ObjectTable[buffer]
+	textures         container.ObjectTable[wgpu.Texture]
+	textureViews     container.ObjectTable[wgpu.TextureView]
+	samplers         container.ObjectTable[wgpu.Sampler]
+	querySets        container.ObjectTable[wgpu.QuerySet]
+	shaderModules    container.ObjectTable[shaderModule]
+	bindGroupLayouts container.ObjectTable[wgpu.BindGroupLayout]
+	bindGroups       container.ObjectTable[wgpu.BindGroup]
+	pipelineLayouts  container.ObjectTable[wgpu.PipelineLayout]
+	renderPipelines  container.ObjectTable[wgpu.RenderPipeline]
+	computePipelines container.ObjectTable[wgpu.ComputePipeline]
 }
 
 // Submit submits buffers through wgpuQueueSubmit, and answers the submit's
@@ -125,14 +127,22 @@ func (d *device) TimestampPeriod() float32 {
 // Release drops each framebuffer the device acquired and did not present,
 // and leaves each surface it configured unconfigured, for gfx to configure
 // again on the next device. It then releases every object the device still
-// holds, since gfx releases none on a lost device, views before their
-// textures, then the queue and the device, which wgpu-native keeps until the
+// holds, since gfx releases none on a lost device, each object before those
+// it was made of, views before their textures, then the queue and the device, which wgpu-native keeps until the
 // work submitted finishes, and forgets the device's callbacks. The device is
 // not used again.
 func (d *device) Release() {
 	d.releaseSurfaces()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	releaseEvery(&d.renderPipelines, d.caller.RenderPipelineRelease)
+	releaseEvery(&d.computePipelines, d.caller.ComputePipelineRelease)
+	releaseEvery(&d.bindGroups, d.caller.BindGroupRelease)
+	releaseEvery(&d.pipelineLayouts, d.caller.PipelineLayoutRelease)
+	releaseEvery(&d.bindGroupLayouts, d.caller.BindGroupLayoutRelease)
+	for slot := range d.shaderModules.Slots() {
+		d.releaseShaderModule(slot)
+	}
 	for slot := range d.buffers.Slots() {
 		d.releaseBuffer(slot)
 	}
@@ -204,43 +214,3 @@ func releaseSlot[T ~uintptr](slot *T, release func(T)) {
 func unbuilt(method string, ticket int) error {
 	return fmt.Errorf("wgpunative: %s is not built yet: cog#%d builds it", method, ticket)
 }
-
-func (*device) CreateShaderModule(gfx.ShaderModule, gfx.ShaderModuleDescriptor) error {
-	return unbuilt("CreateShaderModule", pipelinesTicket)
-}
-func (*device) ReleaseShaderModule(gfx.ShaderModule) {}
-func (*device) CreateBindGroupLayout(gfx.BindGroupLayout, gfx.BindGroupLayoutDescriptor) error {
-	return unbuilt("CreateBindGroupLayout", pipelinesTicket)
-}
-func (*device) ReleaseBindGroupLayout(gfx.BindGroupLayout) {}
-func (*device) CreateBindGroup(gfx.BindGroup, gfx.BindGroupDescriptor) error {
-	return unbuilt("CreateBindGroup", pipelinesTicket)
-}
-func (*device) ReleaseBindGroup(gfx.BindGroup) {}
-func (*device) CreatePipelineLayout(gfx.PipelineLayout, gfx.PipelineLayoutDescriptor) error {
-	return unbuilt("CreatePipelineLayout", pipelinesTicket)
-}
-func (*device) ReleasePipelineLayout(gfx.PipelineLayout) {}
-func (*device) ReflectRenderPipelineLayout(gfx.RenderPipelineDescriptor) ([]gfx.BindGroupLayoutDescriptor, error) {
-	return nil, unbuilt("ReflectRenderPipelineLayout", pipelinesTicket)
-}
-func (*device) ReflectComputePipelineLayout(gfx.ComputePipelineDescriptor) ([]gfx.BindGroupLayoutDescriptor, error) {
-	return nil, unbuilt("ReflectComputePipelineLayout", pipelinesTicket)
-}
-func (*device) ReflectVertexInputs(gfx.ShaderModule, string) ([]gfx.VertexInput, error) {
-	return nil, unbuilt("ReflectVertexInputs", pipelinesTicket)
-}
-func (*device) ReflectBindings(gfx.ShaderModule) ([]gfx.ShaderBinding, error) {
-	return nil, unbuilt("ReflectBindings", pipelinesTicket)
-}
-func (*device) ReflectEntryPoints(gfx.ShaderModule) ([]gfx.ShaderEntryPoint, error) {
-	return nil, unbuilt("ReflectEntryPoints", pipelinesTicket)
-}
-func (*device) CreateRenderPipeline(gfx.RenderPipeline, gfx.RenderPipelineDescriptor) error {
-	return unbuilt("CreateRenderPipeline", pipelinesTicket)
-}
-func (*device) ReleaseRenderPipeline(gfx.RenderPipeline) {}
-func (*device) CreateComputePipeline(gfx.ComputePipeline, gfx.ComputePipelineDescriptor) error {
-	return unbuilt("CreateComputePipeline", pipelinesTicket)
-}
-func (*device) ReleaseComputePipeline(gfx.ComputePipeline) {}
