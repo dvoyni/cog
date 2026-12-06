@@ -8,9 +8,11 @@
 // Contents/Frameworks, or else the copy the redist module embeds, checks its
 // version, and binds gfx's backend: the instance, the adapter and the device,
 // submits and polls, buffers, textures, views, samplers and query sets, with
-// writes and maps, and shaders preprocessed by libs/shader. Surfaces,
-// pipelines and encoders answer an error naming the ticket that builds them.
-// Its binding is internal/wgpu.
+// writes and maps, shaders preprocessed by libs/shader, each window's
+// surface, configured, acquired and presented, and render passes that clear,
+// load and store color attachments. Pipelines and the encoders' other
+// commands answer an error naming the ticket that builds them. Its binding is
+// internal/wgpu.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
 // elsewhere the package holds this comment.

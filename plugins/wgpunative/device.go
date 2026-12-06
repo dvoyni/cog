@@ -10,14 +10,12 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/kernel/container"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
 // The tickets of cog that build the methods of gfx's backend this plugin does
 // not build yet, which unbuilt names.
 const (
-	surfacesTicket  = 1244
 	pipelinesTicket = 1246
 	encodersTicket  = 1247
 )
@@ -28,6 +26,12 @@ const (
 type device struct {
 	handle wgpu.Device
 	queue  wgpu.Queue
+	// plugin holds the windows' surfaces the device configures, acquires and
+	// presents, under its mutex.
+	plugin *Plugin
+	// adapter is the adapter the device was requested from, whose surface
+	// capabilities it answers.
+	adapter wgpu.Adapter
 	// key is the device's in devices, which its callbacks' userdata carries.
 	key uintptr
 	// logger is the kernel's, which the device's uncaptured errors go to.
@@ -50,7 +54,8 @@ type device struct {
 	errors atomic.Uint64
 	// buffers, textures, textureViews, samplers and querySets hold
 	// wgpu-native's objects at their gfx handles' indexes, zero where none
-	// is, under mutex.
+	// is, under mutex: a framebuffer's surface texture and its view among
+	// them, from its acquire to its present.
 	buffers      container.ObjectTable[buffer]
 	textures     container.ObjectTable[wgpu.Texture]
 	textureViews container.ObjectTable[wgpu.TextureView]
@@ -117,11 +122,15 @@ func (d *device) TimestampPeriod() float32 {
 	return d.caller.QueueGetTimestampPeriod(d.queue)
 }
 
-// Release releases every object the device still holds, since gfx releases
-// none on a lost device, views before their textures, then the queue and the
-// device, which wgpu-native keeps until the work submitted finishes, and
-// forgets the device's callbacks. The device is not used again.
+// Release drops each framebuffer the device acquired and did not present,
+// and leaves each surface it configured unconfigured, for gfx to configure
+// again on the next device. It then releases every object the device still
+// holds, since gfx releases none on a lost device, views before their
+// textures, then the queue and the device, which wgpu-native keeps until the
+// work submitted finishes, and forgets the device's callbacks. The device is
+// not used again.
 func (d *device) Release() {
+	d.releaseSurfaces()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	for slot := range d.buffers.Slots() {
@@ -235,21 +244,3 @@ func (*device) CreateComputePipeline(gfx.ComputePipeline, gfx.ComputePipelineDes
 	return unbuilt("CreateComputePipeline", pipelinesTicket)
 }
 func (*device) ReleaseComputePipeline(gfx.ComputePipeline) {}
-
-func (*device) CreateCommandEncoder(gfx.CommandEncoderDescriptor) (gfx.StandaloneCommandEncoder, error) {
-	return nil, unbuilt("CreateCommandEncoder", encodersTicket)
-}
-
-// SurfaceCapabilities answers none until the surfaces are built.
-func (*device) SurfaceCapabilities(platform.Window) gfx.SurfaceCapabilities {
-	return gfx.SurfaceCapabilities{}
-}
-func (*device) ConfigureSurface(platform.Window, gfx.SurfaceConfiguration) error {
-	return unbuilt("ConfigureSurface", surfacesTicket)
-}
-func (*device) AcquireFramebuffer(platform.Window, gfx.Texture, gfx.TextureView, bool) (gfx.AcquireStatus, error) {
-	return 0, unbuilt("AcquireFramebuffer", surfacesTicket)
-}
-func (*device) Present(platform.Window) (gfx.PresentStatus, error) {
-	return 0, unbuilt("Present", surfacesTicket)
-}

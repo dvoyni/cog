@@ -74,7 +74,7 @@ func (a *adapter) RequestDevice(descriptor gfx.DeviceDescriptor) (gfx.BackendDev
 	defer p.mutex.Unlock()
 	c := &p.caller
 	c.Reset()
-	created := &device{logger: p.logger}
+	created := &device{plugin: p, adapter: a.handle, logger: p.logger}
 	created.key = devices.add(created)
 	features := nativeFeatures(descriptor.RequiredFeatures)
 	required := wgpu.Slice[wgpu.FeatureName](c, len(features))

@@ -12,11 +12,15 @@ our fork, `dvoyni/wgpu-native`. Its partner on the window side is
 Status: being built: the binding loads wgpu-native and calls it
 ([binding](https://github.com/dvoyni/cog/issues/1242)), gfx starts on its
 adapter and device, submitting and polling
-([adapter and device](https://github.com/dvoyni/cog/issues/1243)), and it
+([adapter and device](https://github.com/dvoyni/cog/issues/1243)), it
 creates and releases buffers, textures, views, samplers and query sets, with
-writes and maps ([resources](https://github.com/dvoyni/cog/issues/1245)).
-Surfaces, pipelines and encoders answer an error naming the ticket that
-builds them. The design is the map
+writes and maps ([resources](https://github.com/dvoyni/cog/issues/1245)), and
+each window's surface is created, configured, acquired and presented, its
+frame cleared by a render pass
+([surfaces](https://github.com/dvoyni/cog/issues/1244)). Pipelines, and every
+encoder command but a render pass on color attachments that clear, load and
+store, answer an error naming the ticket that builds them. The design is the
+map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
 
@@ -99,6 +103,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
     request falls back to the software adapter (WARP, lavapipe) where there is
     no hardware. An adapter whose type is CPU counts as no hardware, as the
     adapter request below says.
+  - `FrameLatency uint32`: the most frames each window's surface queues ahead
+    of the display, chained to its configuration. Zero is 2, wgpu's default.
 - It binds `gfx.BackendSocket` through a private type of its own.
 - **The binding is in `internal/wgpu`:**
   - Types, enums, structs and the function list are generated from the
@@ -214,9 +220,10 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **The device descriptor** always sets the device-lost callback and the
   uncaptured-error callback, whose default panics. Their userdata, and the
   work-done callbacks', is the device's key in a table of the plugin's.
-- **Calls are serialised:** the instance's and its adapters' through one
-  `Caller` under the plugin's mutex, each device's through its own under the
-  device's, since gfx calls the device from any worker.
+- **Calls are serialised:** the instance's, its adapters' and the windows'
+  surfaces' through one `Caller` under the plugin's mutex, each device's
+  through its own under the device's, since gfx calls the device from any
+  worker. A command encoder's calls go through its device's.
 
 ## Submit and poll
 
@@ -276,15 +283,30 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   - X11: `WGPUSurfaceSourceXlibWindow`;
   - Wayland: `WGPUSurfaceSourceWaylandSurface`;
   - macOS: `WGPUSurfaceSourceMetalLayer`.
+- **The surfaces are the plugin's,** by window, created on the instance and
+  kept across a recovery: each device configures, acquires and presents them
+  through the plugin's `Caller`, under its mutex, never the device's, so an
+  acquire that waits on the display holds up no worker's call.
 - **Capabilities** are freed with `wgpuSurfaceCapabilitiesFreeMembers`.
-  **Configure** chains `WGPUSurfaceConfigurationExtras` for the frame latency.
+  gfx numbers formats, present modes and alpha modes as `webgpu.h` does.
+- **Configure** chains `WGPUSurfaceConfigurationExtras` for
+  `Config.FrameLatency`. It configures the frames as render attachments and,
+  where the surface offers it, copy sources, for gfx's capture; opaque where
+  the surface offers it, else wgpu-native's automatic alpha mode.
 - **Acquire statuses** map to gfx's:
   - SuccessOptimal is Acquired, and SuccessSuboptimal is Suboptimal.
   - Outdated, Lost and Timeout map to gfx's statuses of the same names.
   - **Occluded** (`0x30001`, which macOS answers while a window is fully covered)
     is `AcquireStatusTimeout`: nothing is drawn that frame, nothing is
     configured, and nothing is logged.
+- **The texture acquired** is stored at gfx's texture index, and a view of it
+  at the view's, in the device's tables of textures and views, until the
+  present, which releases both.
 - **Present** drops Outdated and Lost; the next acquire reports them.
+- **A framebuffer never presented,** a window's closed after its acquire, is
+  released by the surface's release, and wgpu-native discards it. The
+  device's release does the same for each, and leaves each surface it
+  configured unconfigured, for the next device to configure.
 - **Pacing** stays metronome's: the vsync preset's 1/240 s floor bounds every
   case where a present does not block, such as an occluded window, or X11 under
   WSLg, whose Fifo does not pace.
@@ -421,7 +443,10 @@ after a run on each system shows it is safe.
   events, and skip where there is no adapter or display. The bar for "done" is
   the gogpu plugin's behaviour tests, ported. A good test draws a known scene,
   captures it with `RequestCapture` and checks the image, never the plugin's
-  own state.
+  own state. Until gfx's capture can run on the plugin, which needs the
+  encoders' copies ([encoders](https://github.com/dvoyni/cog/issues/1247)),
+  the surface tests read each framebuffer back just before its present,
+  through the binding, from `export_test.go`.
 - **Pixel tests force the fallback adapter** where one exists: WARP on Windows,
   lavapipe on Linux. On macOS they run on Metal, the paravirtual device in CI or
   the real GPU locally, with the tolerance the capture tests allow.
