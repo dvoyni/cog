@@ -140,16 +140,14 @@ func TestAnEmptySubmitIsCountedAndWaitIdleFinishesEverySubmit(t *testing.T) {
 	}
 }
 
-func TestAValidationErrorIsLoggedWithItsMessage(t *testing.T) {
+func TestAValidationErrorIsLoggedWithItsMessageAndTheCallAnswersNil(t *testing.T) {
 	d, log := newDevice(t)
 
-	d.mutex.Lock()
-	d.caller.Reset()
-	invalid := wgpu.New[wgpu.BufferDescriptor](&d.caller)
-	invalid.Usage = wgpu.BufferUsageMapRead | wgpu.BufferUsageStorage
-	invalid.Size = 256
-	d.caller.BufferRelease(d.caller.DeviceCreateBuffer(d.handle, invalid))
-	d.mutex.Unlock()
+	var invalid gfx.Buffer
+	if err := d.CreateBuffer(invalid, gfx.BufferDescriptor{Size: 256, Usage: gfx.BufferUsageFlagMapRead | gfx.BufferUsageFlagStorage}); err != nil {
+		t.Errorf("CreateBuffer answered %v, want nil, its error logged", err)
+	}
+	d.ReleaseBuffer(invalid)
 
 	logged := log.takeLogged()
 	if len(logged) != 1 || !strings.HasPrefix(logged[0].Error(), "wgpunative: validation error: ") || len(logged[0].Error()) == len("wgpunative: validation error: ") {

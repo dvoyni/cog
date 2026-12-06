@@ -61,7 +61,9 @@ type device struct {
 // index, counted by the device from one, for Poll to answer once a work-done
 // callback has seen it finished. The buffers are the device's no more, and
 // are released, submitted or not. A device lost before or during the submit
-// answers gfx.ErrDeviceLost, and one lost before submits nothing.
+// answers gfx.ErrDeviceLost, and one lost before submits nothing. A DX12
+// removal may pass a submit by, since RemoveDevice signals every fence: the
+// next creation of a resource reports it.
 func (d *device) Submit(buffers ...gfx.CommandBuffer) (uint64, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -87,7 +89,7 @@ func (d *device) Submit(buffers ...gfx.CommandBuffer) (uint64, error) {
 
 // Poll has wgpu-native run the callbacks of the work finished, without
 // waiting, and answers the largest submit index seen finished; zero when
-// none has.
+// none has. A DX12 removal may pass it by, as it may a submit.
 func (d *device) Poll() uint64 {
 	if !d.lost.Load() {
 		d.mutex.Lock()

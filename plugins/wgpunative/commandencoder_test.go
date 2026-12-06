@@ -39,12 +39,7 @@ func TestAKnownSceneOnTheFallbackAdapterMatchesItsExpectedImageThroughRequestCap
 	var framebuffer platform.Size
 	h.pump(func(manager *platform.WindowManager) { framebuffer = manager.FramebufferSize(window) })
 	var pipeline gfx.RenderPipeline
-	h.readDevice(func(device gfx.Device) {
-		configuration, _ := device.SurfaceConfiguration(window)
-		pipeline = createRenderPipeline(t, device, paintingWGSL, nil, nil, func(descriptor *gfx.RenderPipelineDescriptor) {
-			descriptor.Fragment.Targets[0].Format = configuration.Format
-		})
-	})
+	h.readDevice(func(device gfx.Device) { pipeline = createPaintingPipeline(t, device, window) })
 	width, height := uint32(framebuffer.Width), uint32(framebuffer.Height)
 	scissor := image.Rect(int(width/8), int(height/8), int(width/8+width/4), int(height/8+height/4))
 	viewport := image.Rect(int(width/2), int(height/2), int(width/2+width/3), int(height/2+height/4))
@@ -579,6 +574,15 @@ fn paint() -> @location(0) vec4f {
 	return vec4f(1);
 }
 `
+
+// createPaintingPipeline creates a pipeline of paintingWGSL drawing into
+// window's framebuffers, in its surface's format.
+func createPaintingPipeline(t *testing.T, device gfx.Device, window platform.Window) gfx.RenderPipeline {
+	configuration, _ := device.SurfaceConfiguration(window)
+	return createRenderPipeline(t, device, paintingWGSL, nil, nil, func(descriptor *gfx.RenderPipelineDescriptor) {
+		descriptor.Fragment.Targets[0].Format = configuration.Format
+	})
+}
 
 // sampledSide is the side, in texels, of the texture drawSampledTexture
 // samples and of the target it draws.

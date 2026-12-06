@@ -90,14 +90,15 @@ type harness struct {
 	frameEdit func(manager *platform.WindowManager)
 	quitted   bool
 	// mutex guards logged, the errors the kernel logged, drawn, how many
-	// DrawEvents gfx published, mapped, the BufferMappedEvents it published
-	// not yet awaited, and captured, the CapturedEvents it published not yet
-	// taken.
-	mutex    sync.Mutex
-	logged   []error
-	drawn    int
-	mapped   []gfx.BufferMappedEvent
-	captured []capturedPicture
+	// DrawEvents gfx published, recovered, whether it published a
+	// DeviceRecoveredEvent, mapped, the BufferMappedEvents it published not yet awaited, and
+	// captured, the CapturedEvents it published not yet taken.
+	mutex     sync.Mutex
+	logged    []error
+	drawn     int
+	recovered bool
+	mapped    []gfx.BufferMappedEvent
+	captured  []capturedPicture
 }
 
 // capturedPicture is a CapturedEvent's status and what gfx.ReadCapture
@@ -446,6 +447,12 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 		}
 		edited := ex.Schedule(frameEdit, kernel.NoArg{}, read).Handle()
 		return event, ex.Join(in, ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, edited).Handle())
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.DeviceRecoveredEvent) (gfx.DeviceRecoveredEvent, kernel.JobHandle) {
+		h.mutex.Lock()
+		h.recovered = true
+		h.mutex.Unlock()
+		return event, in
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event gfx.BufferMappedEvent) (gfx.BufferMappedEvent, kernel.JobHandle) {
 		h.mutex.Lock()

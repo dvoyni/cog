@@ -23,7 +23,9 @@ layouts, bind groups, and render and compute pipelines
 ([pipelines](https://github.com/dvoyni/cog/issues/1246)), and its command
 encoders record passes, draws, dispatches, copies, clears and timestamps, so
 gfx's capture runs on it
-([encoders](https://github.com/dvoyni/cog/issues/1247)). The design is the
+([encoders](https://github.com/dvoyni/cog/issues/1247)), and its validation
+errors are logged and a device loss recovered, tested on Vulkan and DX12
+([device loss](https://github.com/dvoyni/cog/issues/1248)). The design is the
 map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -371,6 +373,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   and Destroyed after `wgpuDeviceDestroy`, which the plugin never calls: its
   `Release` releases the device, which runs no callback, and a callback after
   it finds the device's key gone.
+- **On DX12 a removal may be met late:** `RemoveDevice` signals every fence,
+  so a submit or a poll may not report the loss, while the next creation of
+  a resource does ([#1248](https://github.com/dvoyni/cog/issues/1248)).
 - **On Metal no loss is reported:** wgpu-hal maps neither a removed device nor
   a GPU timeout to one. That is a documented limit.
 
@@ -527,6 +532,8 @@ after a run on each system shows it is safe.
 - **Metal reports no device loss:** wgpu-hal maps neither a removed device nor
   a GPU timeout to one, and a command buffer the watchdog kills loses that
   frame's work.
+- **A DX12 removal may go unreported until a resource's creation:** a submit
+  or a poll may pass it by.
 - **`AdapterInfo.Vendor` is empty,** and Metal's `VendorID` and `DeviceID`
   are zero.
 - **Metal has no software adapter:** a forced fallback fails the spawn with
@@ -559,18 +566,34 @@ after a run on each system shows it is safe.
   grows the stack.
 - **gfx's recording harness,** unchanged, for gfx's own changes: present
   skipping a closed window.
-- **Device loss:**
+- **Device loss**
+  ([device loss](https://github.com/dvoyni/cog/issues/1248)): one test, on
+  the software adapter, draws a scene through a pipeline and captures it,
+  loses the device, and checks that gfx logs the loss alone, recovers, and
+  draws the same scene through the same pipeline handle. Until gfx publishes
+  its recovery, each beat is preceded by a buffer's creation: DX12's
+  `RemoveDevice` signals every fence, so a submit or a poll may pass the loss
+  by, while a creation meets it.
   - **Vulkan:**
-    - a C layer of our own, about 145 lines, answers `VK_ERROR_DEVICE_LOST` on
-      demand. Its source and manifest are in the plugin's
-      `testdata/losslayer`, with a prebuilt Linux x64 `.so` committed beside
-      them and a script that rebuilds it;
-    - the test loads it with `VK_ADD_LAYER_PATH` and `VK_INSTANCE_LAYERS`, and
-      triggers it through a function it exports, called with purego;
-    - it runs on Linux, and skips elsewhere or where the layer cannot load.
-  - **DX12:** the test gets wgpu-native's device on WARP, and calls
+    - a C layer of our own, `VK_LAYER_COG_device_loss`, adapted from the
+      fork's `tests/device_lost` layer, answers `VK_ERROR_DEVICE_LOST` from
+      every call of the devices alive when its `losslayer_lose` is called that
+      can report a loss, after waiting for their work; a device created
+      later, gfx's recovered one, is passed through. Its source and manifest
+      are in the plugin's `testdata/losslayer`, with a prebuilt Linux x64 `.so`
+      committed beside them and `build.sh`, which fetches the Vulkan headers
+      it names, checking their SHA-256, and rebuilds it with
+      `zig cc -target x86_64-linux-gnu.2.17`;
+    - the test sets `VK_ADD_LAYER_PATH` and `VK_INSTANCE_LAYERS` before its
+      spawn, so the loader enables the layer in that kernel's instance alone,
+      and calls `losslayer_lose` with purego;
+    - it runs on Linux x64, and skips on arm64 or where the loader did not
+      enable the layer.
+  - **DX12:** the test gets wgpu-native's device on WARP, D3D12 answering every
+    `D3D12CreateDevice` of an adapter its one device, and calls
     `ID3D12Device5::RemoveDevice` through `syscall`.
-  - **Metal:** none, since no loss can be caused there.
+  - **Metal:** none, since no loss can be caused there: the test skips, naming
+    the documented limit.
   - Both are the fork's acceptance too: on upstream, a loss aborts.
 - **CI:**
   - Windows: WARP on DX12.
