@@ -434,10 +434,11 @@ The embedded copies live in a nested module; see
   headers, and `Load`'s version check.
 - **CI** (`.github/workflows/test.yml`):
   - **Windows:** the runner has an interactive session, so windows open there.
-  - **Ubuntu:** the whole suite under `xvfb-run` with `-race`, as today. This
-    plugin's package also runs under weston's headless backend, installed with
-    `weston`, with `XDG_RUNTIME_DIR` and `SDL_VIDEO_DRIVER=wayland`.
-  - **macOS, new:** `macos-latest`.
+  - **Ubuntu:** the whole suite under `xvfb-run` with `-race`. This plugin's
+    package, and wgpunative's, also run under weston's headless backend,
+    installed with `weston`, with `XDG_RUNTIME_DIR` and
+    `SDL_VIDEO_DRIVER=wayland`, outside `xvfb-run`.
+  - **macOS:** `macos-latest`.
 
   Builds are checked at `CGO_ENABLED=0` and `1`.
 - The gogpu plugin's own tests keep running, untouched.
