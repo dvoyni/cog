@@ -135,19 +135,25 @@ func startText() {
 	text.used = 0
 }
 
-// cString answers the address of a null-terminated copy of s in the buffer.
-func cString(s string) uintptr {
-	if text.used+len(s)+1 > len(text.buffer) {
-		grown := make([]byte, max(256, 2*len(text.buffer), len(s)+1))
+// reserveText hands out the next n bytes of the buffer, n at least 1, for a
+// call to pass or to copy into.
+func reserveText(n int) []byte {
+	if text.used+n > len(text.buffer) {
+		grown := make([]byte, max(256, 2*len(text.buffer), n))
 		text.pinner.Pin(&grown[0])
 		text.grown = text.buffer != nil
 		text.buffer, text.used = grown, 0
 	}
 	start := text.used
-	copy(text.buffer[start:], s)
-	text.buffer[start+len(s)] = 0
-	text.used += len(s) + 1
-	return uintptr(unsafe.Pointer(&text.buffer[start]))
+	text.used += n
+	return text.buffer[start:text.used:text.used]
+}
+
+// cString answers the address of a null-terminated copy of s in the buffer.
+func cString(s string) uintptr {
+	reserved := reserveText(len(s) + 1)
+	reserved[copy(reserved, s)] = 0
+	return uintptr(unsafe.Pointer(&reserved[0]))
 }
 
 // nsString answers an autoreleased NSString of s, made through the text
