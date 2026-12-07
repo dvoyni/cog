@@ -656,6 +656,27 @@ gives how.
   - Detectable autorepeat is set at start. Only where it did not take is a
     release and a press of the same key at the same time folded into a
     press, the press peeked among the events read.
+- **The mouse,** as SDL reads it, from XInput 2's events, which each window
+  selects for every master pointer as it is made, the core ones of the same
+  kinds then stopping:
+  - Enters, leaves, motion and buttons carry their position in the window's
+    pixels, taken to window space. A crossing a grab makes, as it takes the
+    pointer or gives it back, is none, and is dropped.
+  - Motion in the window the pointer is locked in is dropped, its raw
+    motion moving it instead, and so is the motion a warp makes (see
+    *Cursors*).
+  - Buttons 1 to 3 are left, middle and right, and 8 and 9 back and
+    forward.
+  - A scroll is in lines: a scroll valuator's change over its increment,
+    each master pointer's read with `XIQueryDevice` at start and from each
+    `XI_DeviceChanged` after, as the server switches it to another device.
+    Since the valuators may move over other clients' windows, the first
+    value after an enter, or after a switch, is only where the next ones
+    scroll from. A device with no scroll valuators scrolls a line by each
+    press of buttons 4 to 7, up, down, left and right. Of the two, the one
+    the server emulated from the other, marked `XIPointerEmulated`, is
+    dropped.
+  - Buttons and scrolls carry the modifiers the event tells in force.
 - **Cursors** ([measured](https://github.com/dvoyni/cog/issues/1308)):
   - Each window's cursor is its own on the server, `ChangeWindowAttributes`'
     cursor, shown while the pointer is in it.

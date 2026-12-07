@@ -474,8 +474,16 @@ func TestShowingCursorsMadeAndALockedPointersMotionAllocateNothing(t *testing.T)
 		}
 		connection.read()
 		connection.holdCursor()
-		if len(connection.inputChanges) != burst {
-			t.Fatalf("the pump reported %d input changes, want the %d moves", len(connection.inputChanges), burst)
+		// The crossing the server sends as the window shown comes under the
+		// pointer is reported beside them.
+		moves := 0
+		for _, change := range connection.inputChanges {
+			if change.Kind == input.ChangePointerMove {
+				moves++
+			}
+		}
+		if moves != burst {
+			t.Fatalf("the pump reported %+v, want the %d moves", connection.inputChanges, burst)
 		}
 		connection.inputChanges = connection.inputChanges[:0]
 	}
