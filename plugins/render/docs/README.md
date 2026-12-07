@@ -1658,10 +1658,10 @@ render's parameters.
 ### The harness
 
 `rendertest.NewHarness(t)` runs render in a real kernel on a fake GPU.
-`Spawn(config, plugins...)` spawns platform on headless windows, metronome
-with a render track on a `ManualClock`, gfx on its recording adapter, the
-plugin `gfx/recording`, render with `config`, and the test's own plugins
-after render. `Step` draws one
+`Spawn(config, plugins...)` spawns platform on `platform/headless`'s windows
+and on-screen keyboard, metronome with a render track on a `ManualClock`, gfx
+on its recording adapter, the plugin `gfx/recording`, render with `config`,
+and the test's own plugins after render. `Step` draws one
 beat and returns once it has finished, its frame presented. The fake GPU is
 a frame behind: it finishes the work submitted in one beat when the next
 `Step` begins, so a readback lands a beat after its submit.
@@ -1744,6 +1744,11 @@ func TestAMissingTextureIsReportedOnceAndTheQuadStillDraws(t *testing.T) {
 it is given, and returns once gfx has made its surface.
 `SetFocused(window, focused)` gives it the focus or takes it away, as the next
 pump reports.
+`Windows()` answers `platform/headless`'s windows, for a test to resize one,
+give it a safe area or move it to another monitor, and `OnScreenKeyboard()`
+its on-screen keyboard, which every kernel the harness spawns binds and which
+always opens: a test reads the field it is shown beside and sets the area it
+covers. Neither serves on the software adapter.
 `LengthenNextAcquire(d)` makes the next acquire take `d` longer by the
 clock, for a test of `AcquireWait`, and `LengthenNext(stopwatch, d)` does
 so for the next measurement of any stopwatch a plugin made from metronome's

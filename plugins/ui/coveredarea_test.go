@@ -17,11 +17,10 @@ const coveredPageID gameID = 10
 // lies below 140 covered while the on-screen keyboard is shown there, which scrolls at once.
 func newCoveredHarness(t *testing.T, declare func(tree tree)) (*uitest.Harness[gameID], platform.Window) {
 	t.Helper()
-	plugin, keyboard := makeKeyboardPlugin()
 	h := uitest.NewHarness[gameID](t)
-	h.Spawn(nil, nil, &ui.Config{InstantScroll: true}, plugin)
+	h.Spawn(nil, nil, &ui.Config{InstantScroll: true})
 	window := h.OpenWindow(windowSize)
-	keyboard.SetCoveredArea(window, platform.Rect{Y: 140, Width: 320, Height: 100})
+	h.OnScreenKeyboard().SetCoveredArea(window, platform.Rect{Y: 140, Width: 320, Height: 100})
 	h.Declare(declare)
 	h.Step()
 	return h, window

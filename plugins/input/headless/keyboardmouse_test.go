@@ -16,10 +16,11 @@ import (
 // pumpEvent asks the harness to run ProcessEvents and then ProcessInput.
 type pumpEvent struct{}
 
-// harness is a kernel of platform, input, the plugin, handing the harness its
-// keyboard and mouse and gamepads, and a test plugin binding headless windows,
-// with two windows open, the second focused, which records the input events
-// published, and the focus changes and closes of windows.
+// harness is a kernel of platform, input, platform/headless, handing the
+// harness its windows, the plugin, handing it its keyboard and mouse and
+// gamepads, and a test plugin, with two windows open, the second focused,
+// which records the input events published, and the focus changes and closes
+// of windows.
 type harness struct {
 	t             *testing.T
 	supervisor    *kernel.Supervisor
@@ -37,14 +38,17 @@ type harness struct {
 // newHarness spawns the harness and pumps its two windows open.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, windows: headlesswindows.NewWindows(headlesswindows.WindowsOptions{})}
+	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(nil)
 	t.Cleanup(h.supervisor.Quit)
-	config := map[kernel.PluginName]any{headless.PluginName: &headless.Config{
-		TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },
-		TakeGamepads:      func(gamepads *headless.Gamepads) { h.gamepads = gamepads },
-	}}
-	id, err := h.supervisor.Spawn(config, 1, platform.NewPlugin(), input.NewPlugin(), headless.NewPlugin(), h)
+	configs := map[kernel.PluginName]any{
+		headless.PluginName: &headless.Config{
+			TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },
+			TakeGamepads:      func(gamepads *headless.Gamepads) { h.gamepads = gamepads },
+		},
+		headlesswindows.PluginName: &headlesswindows.Config{TakeWindows: func(windows *headlesswindows.Windows) { h.windows = windows }},
+	}
+	id, err := h.supervisor.Spawn(configs, 1, platform.NewPlugin(), input.NewPlugin(), headlesswindows.NewPlugin(), headless.NewPlugin(), h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +65,6 @@ func (*harness) Dependencies() []kernel.PluginName {
 }
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
 	h.state, _ = c.Resource[*input.State]()

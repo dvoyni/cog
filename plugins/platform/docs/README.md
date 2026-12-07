@@ -51,7 +51,7 @@ URL opener ─────────────┘  URLSocket           (host
 | `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
-| `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an on-screen keyboard, `NewOnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. |
+| `headless` | The plugin `platform/headless`, for tests: it binds `Windows`, without an operating system, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an `OnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. Its `Config` hands both to the test, through `TakeWindows` and `TakeOnScreenKeyboard`. |
 
 platform holds no platform code. The window implementation is another plugin,
 [host](../../host/docs/README.md) on the desktop, and the
@@ -225,7 +225,7 @@ manager.Close(window)
   | `WindowSystemWayland` | `wl_display*` | `wl_surface*` |
   | `WindowSystemMacOS` | 0 | the `CAMetalLayer` of the window's Metal view |
 
-  The zero `WindowSystem` names none, as for the headless adapter's windows.
+  The zero `WindowSystem` names none, as for the headless plugin's windows.
   An implementation that makes gfx's surface itself leaves `Display` and
   `Window` 0.
 - **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`) and
@@ -382,9 +382,10 @@ showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg
   keyboard does not tell, so a game keeps the field it edits clear of it.
 - **Its calls reach the binding on the spot,** not through the pump.
 
-A test binds `headless.NewOnScreenKeyboard()`, which always opens: its
-`ShownField(window)` answers the field it was last shown beside, and
-`SetCoveredArea(window, area)` sets what it covers while shown.
+A test lists `platform/headless`, whose keyboard always opens and which
+hands it to `Config.TakeOnScreenKeyboard`: its `ShownField(window)` answers
+the field it was last shown beside, and `SetCoveredArea(window, area)` sets
+what it covers while shown.
 
 ## Files
 

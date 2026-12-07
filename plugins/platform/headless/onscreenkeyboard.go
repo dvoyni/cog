@@ -22,10 +22,10 @@ type OnScreenKeyboard struct {
 	coveredAreas map[platform.Window]platform.Rect
 }
 
-// NewOnScreenKeyboard answers a headless on-screen keyboard, shown in no
-// window and covering nothing, for a test's plugin to bind to
+// newOnScreenKeyboard answers a headless on-screen keyboard, shown in no
+// window and covering nothing, for the plugin to bind to
 // platform.OnScreenKeyboardSocket.
-func NewOnScreenKeyboard() *OnScreenKeyboard {
+func newOnScreenKeyboard() *OnScreenKeyboard {
 	return &OnScreenKeyboard{
 		shownFields:  map[platform.Window]platform.Rect{},
 		coveredAreas: map[platform.Window]platform.Rect{},

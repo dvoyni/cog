@@ -21,21 +21,20 @@ func (s *recordingURLSocket) Open(url string) error {
 	return s.err
 }
 
-// spawnOverHeadlessWindows spawns platform and the harness beside a game's
-// plugin binding headless windows and, unless it is nil, socket. The
-// supervisor quits when the test ends.
+// spawnOverHeadlessWindows spawns the headless plugin, a game's plugin
+// binding socket unless it is nil, platform and the harness. The supervisor
+// quits when the test ends.
 func spawnOverHeadlessWindows(t *testing.T, socket platform.URLSocket) *harness {
 	t.Helper()
 	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
 	game := &secondInstaller{func(c *kernel.Configurator) {
-		c.BindSocket(kernel.Fill[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{})))
 		if socket != nil {
 			c.BindSocket(kernel.Fill(socket))
 		}
 	}}
-	id, err := h.supervisor.Spawn(nil, 2, game, platform.NewPlugin(), h)
+	id, err := h.supervisor.Spawn(nil, 2, headless.NewPlugin(), game, platform.NewPlugin(), h)
 	if err != nil {
 		t.Fatal(err)
 	}

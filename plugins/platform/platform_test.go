@@ -38,8 +38,6 @@ type fake struct {
 	// monitors is what MonitorMetrics answers for each window, and unknown
 	// for a window missing.
 	monitors map[platform.Window]platform.MonitorMetrics
-	// keyboard is bound as the on-screen keyboard, unless nil.
-	keyboard platform.OnScreenKeyboardSocket
 }
 
 func newFake() *fake {
@@ -65,9 +63,6 @@ func (f *fake) Init(c *kernel.Configurator, config any) error {
 	}
 	for _, mount := range f.mounts {
 		c.AttachSocket(mount)
-	}
-	if f.keyboard != nil {
-		c.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](f.keyboard))
 	}
 	return nil
 }
@@ -281,10 +276,17 @@ func spawn(t *testing.T, f *fake) *harness {
 // spawnConfigured spawns as spawn does, platform configured with config.
 func spawnConfigured(t *testing.T, f *fake, config platform.Config) *harness {
 	t.Helper()
+	return spawnWith(t, f, map[kernel.PluginName]any{platform.PluginName: &config})
+}
+
+// spawnWith spawns the fake, platform, plugins and the harness, configured
+// with configs. The supervisor quits when the test ends.
+func spawnWith(t *testing.T, f *fake, configs map[kernel.PluginName]any, plugins ...kernel.Plugin) *harness {
+	t.Helper()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(map[kernel.PluginName]any{platform.PluginName: &config}, 2, f, platform.NewPlugin(), h)
+	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{f, platform.NewPlugin()}, append(plugins, h)...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
