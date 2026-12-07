@@ -352,7 +352,10 @@ socket in plugin order, and the declaring plugin gets the last answer:
 c.BindSocket(kernel.Fill[platform.WindowsSocket](win32Windows{plugin: p}))
 
 // steamworkshop's URL opener, listed after host, falling back to host's:
-c.BindSocket[platform.URLSocket](steamworkshop.NewURLOpener)
+c.BindSocket(func(replaced platform.URLSocket, _, _ bool) platform.URLSocket {
+	p.replacedURLOpener = replaced
+	return urlOpener{plugin: p}
+})
 
 // rendertest's harness, which checks every shader gfx compiles:
 c.BindSocket(func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {

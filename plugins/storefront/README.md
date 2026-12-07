@@ -8,7 +8,7 @@ binds its socket, [steamworkshop](../steamworkshop) on Steam, or the
 [`storefront/headless`](headless) plugin for a game that ships on none and
 for tests. It imports [kernel](../../kernel) alone, and knows nothing of
 windows or input. A storefront's on-screen keyboard is
-[platform's](../platform), which steamworkshop's binds in place of the system's.
+[platform's](../platform), which steamworkshop binds in place of the system's.
 
 ## Features
 
@@ -77,9 +77,8 @@ another type than `*Config` panics.
 - **Events it publishes:** none.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** `BackendSocket`, exclusive and not optional, so a
-  kernel no backend binds panics in `Spawn`: bound by the game's plugin with
-  `steamworkshop.NewBackend`, or by the `storefront/headless` plugin the game
-  lists.
+  kernel no backend binds panics in `Spawn`: bound by the steamworkshop
+  plugin or the `storefront/headless` plugin, whichever the game lists.
 - **Sockets it binds:** none.
 
 storefront names no dependencies, and a plugin that uses it is listed after
@@ -104,25 +103,26 @@ A refused name marks nothing pending, and the calls after it go on.
 
 ## Wiring
 
-On Steam, the game's plugin, listed after storefront, makes steamworkshop's
-backend in its `Init` and binds it. steamworkshop opens Steam in
-`NewBackend`, so that Steam is open before any plugin's `Start` creates the
-graphics device:
+On Steam, the game lists the steamworkshop plugin, after host, and binds no
+backend itself. steamworkshop opens Steam in its `Init`, so that Steam is
+open before any plugin's `Start` creates the graphics device:
 
 ```go
-func (p *game) Init(c *kernel.Configurator, _ any) error {
-	backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: steamAppID})
-	if err != nil {
-		return err // steamworkshop.ErrRelaunching: main exits quietly
-	}
-	c.BindSocket(kernel.Fill(backend))
-	// ...
-	return nil
+config := map[kernel.PluginName]any{
+	steamworkshop.PluginName: &steamworkshop.Config{AppID: steamAppID},
+}
+if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
+	platform.NewPlugin(),
+	host.NewPlugin(),
+	steamworkshop.NewPlugin(), // the backend, over Steam
+	storefront.NewPlugin(),
+	&game{},
+); err != nil {
+	return err // steamworkshop.ErrRelaunching: main exits quietly
 }
 ```
 
-A build on no storefront, or a test, lists the headless plugin instead, and
-binds no backend itself:
+A build on no storefront, or a test, lists the headless plugin instead:
 
 ```go
 if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
