@@ -178,7 +178,9 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 	changes = state.followMinimizes(changes)
 	state.holdCursors()
 	appkit.PopPool(pool)
-	state.sessionEnd.endOnceClosed(len(state.windows))
+	if state.sessionEnd.proceed(len(state.windows)) {
+		appkit.EndSession()
+	}
 	return changes
 }
 

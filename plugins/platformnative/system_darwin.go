@@ -19,7 +19,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 		return err
 	}
 	p.system = platform.WindowSystemMacOS
-	p.native.sessionEnd = newAppKitSessionEnd(config.SessionEndTimeout)
+	p.native.sessionEnd = sessionEnd{timeout: config.SessionEndTimeout}
 	configurator.BindSocket[platform.WindowsSocket](appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](appKitInput{plugin: p})
 	return nil
@@ -52,7 +52,7 @@ type nativeState struct {
 	// pump last read them.
 	labels [input.KeyMouseLeft]rune
 	// sessionEnd is the end of the user's session the system waits on.
-	sessionEnd appKitSessionEnd
+	sessionEnd sessionEnd
 }
 
 // startSystem starts macOS for p, on the main thread, making the
@@ -78,7 +78,9 @@ func stopSystem(p *Plugin) {
 	state.windows, state.opened = nil, nil
 	state.releaseLayers()
 	state.releaseLayers()
-	state.sessionEnd.endOnceClosed(0)
+	if state.sessionEnd.proceed(0) {
+		appkit.EndSession()
+	}
 }
 
 // releaseLayers releases the layers of the windows closed before the last

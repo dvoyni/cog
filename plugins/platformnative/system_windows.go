@@ -30,6 +30,7 @@ type nativeState struct {
 	keyboard       win32Keyboard
 	cursor         cursorState
 	mouse          mouseState
+	sessionEnd     sessionEnd
 }
 
 // find answers the index of window in state's windows, or -1 if it is not
@@ -90,10 +91,12 @@ var startedPlugins []*Plugin
 
 // bindSystem binds Windows's window system to platform.WindowsSocket and its
 // input source to input.KeyboardMouseSocket, both over p, which runs over
-// platform.WindowSystemWindows. It ignores config's LinuxWindowSystem, and
-// fails no spawn.
-func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
+// platform.WindowSystemWindows, holding a session end for config's
+// SessionEndTimeout. It ignores config's LinuxWindowSystem, and fails no
+// spawn.
+func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
 	p.system = platform.WindowSystemWindows
+	p.native.sessionEnd = sessionEnd{timeout: config.SessionEndTimeout}
 	configurator.BindSocket[platform.WindowsSocket](win32Windows{unbuiltWindows: newUnbuiltWindows("Windows"), plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](win32Input{plugin: p})
 	return nil
@@ -123,9 +126,10 @@ func startSystem(p *Plugin) error {
 }
 
 // stopSystem stops Windows for p, on the main thread, unless it is stopped:
-// it destroys every window p has open, forgetting them and what the next Pump
-// would have reported, and for the last plugin started unregisters the
-// window class.
+// it destroys every window p has open, and their reasons for holding a
+// session end with them, forgetting them, what the next Pump would have
+// reported and a session end held, and for the last plugin started
+// unregisters the window class.
 func stopSystem(p *Plugin) {
 	if !p.native.started {
 		return
@@ -134,7 +138,7 @@ func stopSystem(p *Plugin) {
 	for _, opened := range p.native.windows {
 		_ = win32.DestroyWindow(opened.handle)
 	}
-	p.native = nativeState{}
+	p.native = nativeState{sessionEnd: sessionEnd{timeout: p.native.sessionEnd.timeout}}
 	startedPlugins = slices.DeleteFunc(startedPlugins, func(started *Plugin) bool { return started == p })
 	if len(startedPlugins) == 0 {
 		_ = win32.UnregisterWindowClass()
@@ -146,7 +150,9 @@ func stopSystem(p *Plugin) {
 // received messages, the user's close, the focus, what moves, resizes and
 // rescales the window, the keys, the layout's change, and the mouse's
 // buttons, wheels, leave and lost capture, and answers the user's close with
-// 0, which keeps the window. It answers the cursor's messages as
+// 0, which keeps the window. It answers a session end's WM_QUERYENDSESSION
+// FALSE, holding the session, as blockSessionEnd gives each of the plugin's
+// windows a reason. It answers the cursor's messages as
 // receiveCursor does. As a window's DPI changes it scales the window's
 // client area with the DPI and takes the rect Windows suggests, as Windows
 // asks a window aware of each monitor's DPI to. It answers the window menu's
@@ -158,6 +164,11 @@ func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr)
 	switch message {
 	case win32.MessageClose:
 		if bufferMessage(handle, message, wParam, lParam) != nil {
+			return 0
+		}
+	case win32.MessageQueryEndSession:
+		if bufferMessage(handle, message, wParam, lParam) != nil {
+			blockSessionEnd(handle)
 			return 0
 		}
 	case win32.MessageKeyDown, win32.MessageKeyUp, win32.MessageSystemKeyDown, win32.MessageSystemKeyUp:

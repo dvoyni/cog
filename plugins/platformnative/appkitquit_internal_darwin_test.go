@@ -199,7 +199,7 @@ func TestAGameWhoseSessionEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := NewPlugin()
-	p.native.sessionEnd = newAppKitSessionEnd(gameSessionEndTimeout[answer])
+	p.native.sessionEnd = sessionEnd{timeout: gameSessionEndTimeout[answer]}
 	windows := appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p}
 	var manager platform.WindowManager
 	shown := platform.WindowEntry{Title: "platformnative session end", Size: platform.Size{Width: 320, Height: 200}}

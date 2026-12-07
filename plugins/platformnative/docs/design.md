@@ -279,8 +279,11 @@ gives how.
     `replyToApplicationShouldTerminate:`, so the pump freezes and the game
     can close no window (measured, a logout sent from another process).
   - **Windows:** `WM_QUERYENDSESSION` is answered FALSE, with a reason through
-    `ShutdownBlockReasonCreate`, until the windows are gone. Then the plugin
-    calls `ShutdownBlockReasonDestroy`.
+    `ShutdownBlockReasonCreate` on every window open, until the windows are
+    gone, each window's reason going with it. Where the timeout passes first,
+    the pump calls `ShutdownBlockReasonDestroy` on the windows still open.
+    Windows asks each top-level window in turn: the close requests are
+    published once for each session end held.
 - **X11 and Wayland send no quit:** a session end there closes each window,
   and those closes are already close requests.
 - **Signals are left to Go and the game.**
