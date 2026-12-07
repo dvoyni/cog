@@ -7,7 +7,8 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 )
 
-// Gamepads is an input.GamepadSocket whose gamepads are the test's calls: each
+// Gamepads is the input.GamepadSocket the plugin binds and hands to
+// Config.TakeGamepads, whose gamepads are the test's calls: each
 // queues what it reports, in order, for the next ProcessInput run. input gives
 // each connection its input.Gamepad, which a test reads from
 // input.GamepadConnectedEvent or State.Gamepads. input calls it on the main
@@ -20,9 +21,9 @@ type Gamepads struct {
 	names map[int]string
 }
 
-// NewGamepads answers gamepads, none connected, for a test's plugin to bind to
+// newGamepads answers gamepads, none connected, for the plugin to bind to
 // input.GamepadSocket.
-func NewGamepads() *Gamepads { return &Gamepads{names: map[int]string{}} }
+func newGamepads() *Gamepads { return &Gamepads{names: map[int]string{}} }
 
 // AppendChanges appends what the test's calls queued since its last call to
 // changes, and answers it.

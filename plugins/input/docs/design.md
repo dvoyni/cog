@@ -7,7 +7,7 @@ host plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
-Status: built, with `headless.NewKeyboardMouse` and `headless.NewGamepads`.
+Status: built, with the `input/headless` plugin.
 Decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
 gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
@@ -46,8 +46,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by host, or in a test by `headless.NewKeyboardMouse`. |
-| `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
+| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by host, or in a test by `input/headless`. |
+| `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `input/headless`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
 | `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game through `ElevateKeyboardGamepad`. |
@@ -626,12 +626,16 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 
 ## Testing
 
-- **`plugins/input/headless.NewGamepads()`** answers a `GamepadSocket` without a
-  device, an adapter the test's own plugin binds: the test connects gamepads,
-  presses buttons and moves sticks, each call naming the slot its connection
-  answered.
-- **`plugins/input/headless.NewKeyboardMouse()`** answers a
-  `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
+- **`plugins/input/headless`** is a plugin, `input/headless`, that a test
+  lists in place of host and gamepad: it binds both sockets with
+  `kernel.Fill`, so listed beside either it fails the spawn naming both, and
+  hands the test the devices it binds through its `Config`'s
+  `TakeKeyboardMouse` and `TakeGamepads`
+  ([#1330](https://github.com/dvoyni/cog/issues/1330)).
+- **Its `Gamepads`** is a `GamepadSocket` without a device: the test connects
+  gamepads, presses buttons and moves sticks, each call naming the slot its
+  connection answered.
+- **Its `KeyboardMouse`** is a `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
   types, scrolls, and reports a window's gain or loss of the focus among its
   keys with `SetFocused`. It keeps what input tells it of the text fields
   edited, which the test reads with `IsEdited` and `EditedArea`. A scroll is where the pointer is, with the modifiers of

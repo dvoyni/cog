@@ -63,8 +63,8 @@ supervisor.Spawn(config, workerCount,
 )
 ```
 
-A test lists none of it, and binds
-[input's headless gamepads](../input/README.md) instead.
+A test lists none of it, and lists
+[input's headless plugin](../input/headless/README.md) instead.
 
 ## Building
 
