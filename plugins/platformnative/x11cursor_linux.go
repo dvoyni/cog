@@ -125,7 +125,7 @@ func (c *x11Connection) setCursor(window platform.Window, request platform.Curso
 // focus, and while the server refused the grab or has yet to answer it.
 func (c *x11Connection) effectiveCursorMode(window platform.Window) platform.CursorMode {
 	index := c.findWindow(window)
-	if index < 0 || c.cursor.held == 0 || c.windows[index].id != c.cursor.held {
+	if index < 0 || c.windows[index].id != c.cursor.held {
 		return platform.CursorModeNormal
 	}
 	return c.windows[index].cursor.Mode
@@ -381,19 +381,18 @@ func (c *x11Connection) makeFramesCursor(frames []xcursorFrame) uint32 {
 		cursor.frameCursors = append(cursor.frameCursors, made)
 		cursor.frameDelays = append(cursor.frameDelays, frame.delay)
 	}
-	animated, err := c.conn.NewID()
-	if err == nil && len(cursor.frameCursors) == len(frames) {
-		err = c.conn.CreateAnimatedCursor(animated, cursor.frameCursors, cursor.frameDelays)
+	var animated [1]uint32
+	if len(cursor.frameCursors) == len(frames) && c.newIDs(animated[:]) {
+		// It fails only where the connection has, which the next Poll
+		// reports.
+		_ = c.conn.CreateAnimatedCursor(animated[0], cursor.frameCursors, cursor.frameDelays)
 	}
 	// The animated cursor keeps the frames it shows.
 	for _, made := range cursor.frameCursors {
 		_ = c.conn.FreeCursor(made)
 		c.conn.FreeID(made)
 	}
-	if err != nil || len(cursor.frameCursors) != len(frames) {
-		return 0
-	}
-	return animated
+	return animated[0]
 }
 
 // makeFrameCursor answers a cursor of frame, made with RENDER: its pixels
@@ -403,15 +402,8 @@ func (c *x11Connection) makeFramesCursor(frames []xcursorFrame) uint32 {
 // little-endian, as on every machine Linux runs a desktop on.
 func (c *x11Connection) makeFrameCursor(frame xcursorFrame) uint32 {
 	var ids [4]uint32
-	for i := range ids {
-		id, err := c.conn.NewID()
-		if err != nil {
-			for _, made := range ids[:i] {
-				c.conn.FreeID(made)
-			}
-			return 0
-		}
-		ids[i] = id
+	if !c.newIDs(ids[:]) {
+		return 0
 	}
 	pixmap := ids[0]
 	gc := ids[1]
@@ -463,15 +455,8 @@ func (c *x11Connection) makeBlankCursor() uint32 {
 		return cursor.blank
 	}
 	var ids [3]uint32
-	for i := range ids {
-		id, err := c.conn.NewID()
-		if err != nil {
-			for _, made := range ids[:i] {
-				c.conn.FreeID(made)
-			}
-			return 0
-		}
-		ids[i] = id
+	if !c.newIDs(ids[:]) {
+		return 0
 	}
 	bitmap := ids[0]
 	gc := ids[1]
@@ -487,4 +472,20 @@ func (c *x11Connection) makeBlankCursor() uint32 {
 	c.conn.FreeID(bitmap)
 	cursor.blank = blank
 	return blank
+}
+
+// newIDs fills ids with resource IDs NewID answers, and answers whether it
+// could, giving back the IDs it took where one ran out.
+func (c *x11Connection) newIDs(ids []uint32) bool {
+	for i := range ids {
+		id, err := c.conn.NewID()
+		if err != nil {
+			for _, taken := range ids[:i] {
+				c.conn.FreeID(taken)
+			}
+			return false
+		}
+		ids[i] = id
+	}
+	return true
 }
