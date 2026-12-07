@@ -615,7 +615,7 @@ Every operation is a `Device` method, one pair per type:
 
 The descriptors answered back are copies, and the zero descriptor once the
 resource is released. `CreateQuerySet` answers `ErrQuerySetsUnavailable`
-today; see [Query sets and timestamps](#query-sets-and-timestamps).
+on the recording adapter; see [Query sets and timestamps](#query-sets-and-timestamps).
 
 **Descriptors mirror wgpu's**, with handles in place of objects. An optional
 part is a value whose zero means none, never a pointer:
@@ -1226,8 +1226,7 @@ are deterministic, and a test makes the next acquire take 3 ms with
 
 ## Query sets and timestamps
 
-WebGPU's query sets are declared and wait on the wgpu fork, which exposes
-none yet:
+WebGPU's query sets are mirrored:
 
 - `QuerySet`, `QuerySetDescriptor`, `QueryTypeOcclusion` and
   `QueryTypeTimestamp`;
@@ -1238,11 +1237,12 @@ none yet:
 - `Device.TimestampPeriod()`, the nanoseconds of one tick;
 - `FeatureFlagTimestampQuery`, reported only where timestamps work.
 
-Until then `CreateQuerySet` answers `ErrQuerySetsUnavailable` and the zero
-query set on every backend, and no backend reports
-`FeatureFlagTimestampQuery`, but the recording adapter once a test calls
-`EnableTimestamps`, so the code that reads timestamps is tested before the
-fork has them. gfx collects no timings itself: a per-pass profiler is a
+wgpunative creates query sets, and reports `FeatureFlagTimestampQuery`
+where the adapter has timestamps. The recording adapter answers
+`CreateQuerySet` with `ErrQuerySetsUnavailable` and the zero query set, and
+reports no `FeatureFlagTimestampQuery`, until a test calls
+`EnableTimestamps`, so the code that reads timestamps is tested without a
+GPU. gfx collects no timings itself: a per-pass profiler is a
 plugin's, render's pass timings.
 
 ## Device loss
@@ -1298,7 +1298,7 @@ Errors mirror wgpu's. The `Create*` methods, writes, maps, `MappedRange`,
 | `ErrLimitExceeded` | Both pipeline creations. | A layout or vertex buffers past the device's limits. |
 | `ErrCaptureBusy` | `RequestCapture`. | A capture of that window is in flight. |
 | `ErrCaptureUnsupported` | `RequestCapture`. | The window is not yet configured, or not 8-bit BGRA or RGBA. |
-| `ErrQuerySetsUnavailable` | `CreateQuerySet`. | The wgpu fork exposes no query sets yet. |
+| `ErrQuerySetsUnavailable` | `CreateQuerySet`. | The backend keeps no query sets, as the recording adapter until a test enables timestamps. |
 | `ErrShaderSource` | `PreprocessShader`. | The backend refused a shader; it names the file and line. |
 
 **What happens inside a frame goes to `LogErr`**, and gfx carries on: a
@@ -1499,8 +1499,7 @@ if allocations := testing.AllocsPerRun(100, drawFrame); allocations != 0 {
 ```
 
 **Timestamps.** `instance.EnableTimestamps()`, called before gfx requests
-the adapter, gives it timestamp queries, which no other backend has until
-the wgpu fork exposes them: the adapter reports
+the adapter, gives it timestamp queries: the adapter reports
 `FeatureFlagTimestampQuery`, so a `Config` may require it, the device keeps
 timestamp query sets of up to 4096 queries, and a pass's `TimestampWrites`
 and a `ResolveQuerySet` apply at the submit, in order with its copies and

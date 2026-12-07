@@ -38,9 +38,10 @@ var ErrVertexMismatch = errors.New("gfx: the vertex buffers do not match the sha
 // the device's limits: its layout, or a render pipeline's vertex buffers.
 var ErrLimitExceeded = errors.New("gfx: past the device's limits")
 
-// ErrQuerySetsUnavailable is answered by Device.CreateQuerySet on every
-// backend until the wgpu fork exposes query sets.
-var ErrQuerySetsUnavailable = errors.New("gfx: query sets are unavailable until the wgpu fork exposes them")
+// ErrQuerySetsUnavailable is answered by Device.CreateQuerySet on a backend
+// that keeps no query sets, as gfx's recording adapter, unless its
+// timestamps are enabled.
+var ErrQuerySetsUnavailable = errors.New("gfx: the backend keeps no query sets")
 
 // ShaderSourceLocation names one line of one shader source: its path in the
 // filesystem preprocessed, and its line, from 1. The zero location is the

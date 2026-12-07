@@ -59,9 +59,8 @@
 // place, which serves on Windows and Linux, and skips a pixel test on macOS.
 //
 // A test of pass timings calls EnableTimestamps before Spawn: the fake GPU
-// then has timestamp queries, which no real backend has until the wgpu fork
-// exposes them, and a pass's timings are a nanosecond for each command it
-// recorded, its beginning among them.
+// then has timestamp queries, and a pass's timings are a nanosecond for each
+// command it recorded, its beginning among them.
 //
 // # Binding declarations
 //

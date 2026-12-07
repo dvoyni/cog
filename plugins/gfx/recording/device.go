@@ -105,8 +105,8 @@ func (d *device) ReleaseSampler(sampler gfx.Sampler) {
 }
 
 // CreateQuerySet records the creation and answers gfx.ErrQuerySetsUnavailable:
-// query sets wait on the wgpu fork, so the device keeps none, unless
-// Instance.EnableTimestamps has enabled timestamps, when it keeps a set of
+// the device keeps no query set, unless Instance.EnableTimestamps has
+// enabled timestamps, when it keeps a set of
 // timestamp queries at its index, its results zeroed, of no more queries
 // than WebGPU allows, on a device requested with
 // gfx.FeatureFlagTimestampQuery, as wgpu requires.
