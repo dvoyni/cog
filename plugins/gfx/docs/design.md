@@ -19,8 +19,8 @@ ticket that holds its detail. Every type, method and descriptor is declared
 in this module, from the listing in
 [`docs/prototype-listing`](prototype-listing).
 The device comes up and is released, every resource is
-created and released, `CreateQuerySet` answering `ErrQuerySetsUnavailable`
-until the wgpu fork exposes query sets, a pipeline with a zero `Layout` getting the layouts
+created and released, query sets on wgpunative, a pipeline with a zero
+`Layout` getting the layouts
 the backend reflects created as explicit ones and released with it, and
 pipeline creation checks the vertex buffers against the shader's inputs and
 the pipeline against the device's limits, surfaces
@@ -522,14 +522,15 @@ device's release and the recovery among them, for a backend to pin.
 
 ([Timestamps and GPU profiling](https://github.com/dvoyni/cog/issues/667))
 
-- **WebGPU's query sets are mirrored and declared, waiting on the wgpu
-  fork:** a `QuerySet` handle, `TimestampWrites` on pass descriptors,
-  `CommandEncoder.ResolveQuerySet`, `BufferUsageFlagQueryResolve`,
-  `Device.TimestampPeriod()`, and `FeatureFlagTimestampQuery` reported only
-  where it works. Until the fork exposes them, `CreateQuerySet` answers
-  `ErrQuerySetsUnavailable` on every backend, and `ReleaseQuerySet` is
-  handed only the zero query set it answered, logging `ErrReleased`; a
-  pass's `TimestampWrites` naming no query set write nothing. Results come
+- **WebGPU's query sets are mirrored:** a `QuerySet` handle,
+  `TimestampWrites` on pass descriptors, `CommandEncoder.ResolveQuerySet`,
+  `BufferUsageFlagQueryResolve`, `Device.TimestampPeriod()`, and
+  `FeatureFlagTimestampQuery` reported only where it works. wgpunative
+  creates them; a backend that keeps none, as the recording adapter,
+  answers `CreateQuerySet` with `ErrQuerySetsUnavailable`, and
+  `ReleaseQuerySet` is handed only the zero query set it answered, logging
+  `ErrReleased`; a pass's `TimestampWrites` naming no query set write
+  nothing. Results come
   back through the asynchronous maps.
 - **gfx collects no timings.** The per-pass profiler is render's: its pass
   timings put a query set's timestamps on every pass
@@ -615,8 +616,8 @@ device's release and the recovery among them, for a backend to pin.
 - **Timestamps on request**
   ([render: pass timings](https://github.com/dvoyni/cog/issues/847)):
   `instance.EnableTimestamps()`, before the adapter is requested, gives it
-  `FeatureFlagTimestampQuery`, so render's pass timings are tested before
-  the fork exposes query sets. The device keeps timestamp query sets of up
+  `FeatureFlagTimestampQuery`, so render's pass timings are tested without
+  a GPU. The device keeps timestamp query sets of up
   to 4096 queries; a pass's timestamp writes and a resolve apply at the
   submit, in order with its copies and clears, checked as wgpu checks them:
   a kept timestamp set, indices below its count and different, a resolve
@@ -649,8 +650,7 @@ device's release and the recovery among them, for a backend to pin.
 gfx fixes only the ends of the frame. Everything between is passes the user
 declares, run on the GPU in submit order, so post effects and deferred need
 nothing from gfx beyond a correct barrier when a target is sampled after it
-was rendered, which the backend records
-([wgpu fork: a texture sampled after its use as an attachment gets its barrier on Vulkan](https://github.com/dvoyni/cog/issues/764)).
+was rendered, which the backend records.
 
 ## Testing
 

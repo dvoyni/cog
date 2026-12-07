@@ -1,9 +1,9 @@
 package gfx
 
-// Query sets wait on the wgpu fork: v0.34.2 has no public query sets or
-// timestamps, so until the fork exposes them every backend answers
-// CreateQuerySet with an error and reports no FeatureFlagTimestampQuery. The
-// declarations fix the mirror's shape, WebGPU's.
+// Query sets are WebGPU's: wgpunative creates them, and reports
+// FeatureFlagTimestampQuery where the adapter has timestamps, while the
+// recording adapter answers CreateQuerySet with ErrQuerySetsUnavailable
+// unless its timestamps are enabled.
 
 // FeatureFlagTimestampQuery is timestamp queries: query sets of
 // QueryTypeTimestamp and pass timestamp writes. A backend reports it only

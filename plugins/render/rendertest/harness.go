@@ -244,11 +244,10 @@ func (h *Harness) SetFocused(window platform.Window, focused bool) {
 	h.windows.SetFocused(window, focused)
 }
 
-// EnableTimestamps gives the fake GPU timestamp queries, which no real
-// backend has until the wgpu fork exposes them, so a test turns render's
-// pass timings on: gfx requires FeatureFlagTimestampQuery, and gfx's
-// recording adapter writes each pass's timestamps a nanosecond apart for
-// each command the pass records, its beginning among them. It is called
+// EnableTimestamps gives the fake GPU timestamp queries, so a test turns
+// render's pass timings on: gfx requires FeatureFlagTimestampQuery, and
+// gfx's recording adapter writes each pass's timestamps a nanosecond apart
+// for each command the pass records, its beginning among them. It is called
 // before Spawn, and fails the test after, or on the software adapter.
 func (h *Harness) EnableTimestamps() {
 	h.t.Helper()

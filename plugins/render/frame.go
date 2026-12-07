@@ -154,9 +154,9 @@ func (f Frame) ReadInspection(event InspectedEvent) (Inspection, error) {
 // for them, and holds them. A frame's passes after its 2048th get no
 // timings, and are reported with ReportKindPassUntimed. Timings need
 // timestamp queries: gfx's Config requiring FeatureFlagTimestampQuery, on a
-// backend that has them, which none but render/rendertest's fake GPU has
-// until the wgpu fork exposes them. Turning them on without is reported
-// once, with ReportKindPassTimingsUnavailable, and leaves them off.
+// backend that has them, as wgpunative where the adapter does and
+// render/rendertest's fake GPU once enabled. Turning them on without is
+// reported once, with ReportKindPassTimingsUnavailable, and leaves them off.
 func (f Frame) SetPassTimings(on bool) {
 	state := f.state.Get()
 	state.passTimer.setEnabled(on, f.device.Get(), state.reporter)

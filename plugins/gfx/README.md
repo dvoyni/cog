@@ -10,8 +10,8 @@ materials, scenes or the ECS.
 
 Status: being built. Every declaration is in this module. The device comes
 up in `Start` and is released by a task scheduled as platform stops, every resource
-is created and released, `CreateQuerySet` answering
-`ErrQuerySetsUnavailable` until the wgpu fork exposes query sets, a pipeline with a zero layout getting the
+is created and released, query sets on wgpunative, a pipeline with a zero
+layout getting the
 layouts the backend reflects created as explicit ones, pipeline
 creation checking the vertex buffers against the shader's inputs and the
 pipeline against the device's limits, `ShaderModuleBindings` answering a
