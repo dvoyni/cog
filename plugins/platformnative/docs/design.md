@@ -604,6 +604,10 @@ gives how.
     for minimize (`_NET_WM_STATE_HIDDEN`), `_NET_ACTIVE_WINDOW`, and
     `WM_DELETE_WINDOW` for the user's close. `_NET_WM_PING` is answered
     back to the root as the pump reads it, and `_NET_WM_PID` is set.
+  - Fullscreen and a minimize are the window manager's: without one, a
+    window asked fullscreen keeps its size, and none is minimized. A
+    minimize is read from `WM_STATE` and `_NET_WM_STATE` without waiting,
+    so it is reported a pump or two after the window manager makes it.
   - A window's XID is given again only after its `DestroyNotify`, the last
     event of it. A window another client destroys is reported closed, and
     a connection the server breaks reports every window closed.

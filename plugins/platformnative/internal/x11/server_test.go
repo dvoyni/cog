@@ -10,7 +10,6 @@ import (
 
 // Core requests and events the tests send and read.
 const (
-	opcodeGetProperty = 20
 	opcodeNoOperation = 127
 	badWindow         = 3
 )

@@ -3,7 +3,11 @@
 package platformnative
 
 import (
+	"encoding/binary"
+	"errors"
+	"os"
 	"slices"
+	"time"
 	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/input"
@@ -190,4 +194,225 @@ func WaylandShown(p *Plugin, window platform.Window) (shown, open bool) {
 		return false, false
 	}
 	return connection.windows[index].toplevel != 0, true
+}
+
+// ErrNoX11WindowManager is what MinimizeX11 answers where no window manager
+// runs on the X server, so that nothing minimizes a window or restores it.
+var ErrNoX11WindowManager = errors.New("no window manager runs on the X server")
+
+// The atoms the driver uses that the plugin interns none of, interned as
+// the driver first needs them, by index in x11DriverAtoms.
+const (
+	x11DriverAtomWMChangeState = iota
+	x11DriverAtomNetSupportingWMCheck
+	x11DriverAtomNetRequestFrameExtents
+	x11DriverAtomNetFrameExtents
+	x11DriverAtomCount
+)
+
+// x11DriverAtoms are the driver's atoms, interned once for the test
+// process, which talks to one X server, and x11WindowManager whether a
+// window manager runs on it, once x11DriverAtomsInterned.
+var (
+	x11DriverAtoms         [x11DriverAtomCount]x11.Atom
+	x11DriverAtomsInterned bool
+	x11WindowManager       bool
+)
+
+// The core request the driver makes that the plugin does not, and what its
+// reply tells of a window unmapped.
+const (
+	opcodeGetWindowAttributes = 3
+	mapStateUnmapped          = 0
+)
+
+// ReadX11Title answers window's title as the server holds it for the window
+// manager to show, its _NET_WM_NAME, after a round trip of p's connection,
+// and whether window is open in p.
+func ReadX11Title(p *Plugin, window platform.Window) (string, bool, error) {
+	connection := &p.native.x11
+	index := connection.findWindow(window)
+	if index < 0 {
+		return "", false, nil
+	}
+	value, err := readX11Property(connection.conn, connection.windows[index].id, connection.atoms[x11AtomNetWMName])
+	return string(value), true, err
+}
+
+// ReadX11Shown answers whether window is mapped on the server, after a
+// round trip of p's connection, and whether window is open in p. Where a
+// window manager runs it maps the window as the plugin's request reaches
+// it, after p's round trip, so a window found unmapped is read again for up
+// to 250ms.
+func ReadX11Shown(p *Plugin, window platform.Window) (bool, bool, error) {
+	connection := &p.native.x11
+	index := connection.findWindow(window)
+	if index < 0 {
+		return false, false, nil
+	}
+	if err := checkX11WindowManager(connection.conn); err != nil {
+		return false, true, err
+	}
+	id := connection.windows[index].id
+	for deadline := time.Now().Add(250 * time.Millisecond); ; time.Sleep(5 * time.Millisecond) {
+		var mapState byte
+		failed := error(nil)
+		connection.conn.Begin(opcodeGetWindowAttributes, 0).Uint32(id)
+		if _, err := connection.conn.Call(func(_ uint64, reply []byte) {
+			if reply[0] == x11.KindError {
+				failed = x11.ErrorOf(reply)
+				return
+			}
+			mapState = reply[26]
+		}, 0); err != nil {
+			return false, true, err
+		}
+		if err := connection.conn.Sync(); err != nil {
+			return false, true, err
+		}
+		shown := mapState != mapStateUnmapped
+		if failed != nil || shown || !x11WindowManager || time.Now().After(deadline) {
+			return shown, true, failed
+		}
+	}
+}
+
+// MinimizeX11 has the window manager minimize window, or restore it where
+// minimized is false, as a user does: a minimize is ICCCM's WM_CHANGE_STATE
+// to IconicState, sent to the root as a client's minimize button sends it,
+// and a restore _NET_ACTIVE_WINDOW from a pager, as a taskbar's click sends
+// it. A window hidden is shown minimized. It waits one round trip of p's
+// connection, and answers whether window is open in p, and
+// ErrNoX11WindowManager where none runs. Once a first
+// call has interned the atoms it needs, it allocates nothing.
+func MinimizeX11(p *Plugin, window platform.Window, minimized bool) (bool, error) {
+	connection := &p.native.x11
+	index := connection.findWindow(window)
+	if index < 0 {
+		return false, nil
+	}
+	if err := checkX11WindowManager(connection.conn); err != nil {
+		return true, err
+	}
+	if !x11WindowManager {
+		return true, ErrNoX11WindowManager
+	}
+	id := connection.windows[index].id
+	message := x11.ClientMessage{Window: id, Type: x11DriverAtoms[x11DriverAtomWMChangeState], Data: [5]uint32{x11IconicState}}
+	if minimized {
+		// A window manager minimizes only a window it manages, mapped: one
+		// hidden is mapped first, as Windows' SW_MINIMIZE shows a hidden
+		// window minimized. Mapping a window mapped does nothing.
+		if err := connection.conn.MapWindow(id); err != nil {
+			return true, err
+		}
+	} else {
+		message = x11.ClientMessage{Window: id, Type: connection.atoms[x11AtomNetActiveWindow], Data: [5]uint32{x11SourcePager}}
+	}
+	if err := connection.conn.SendClientMessage(connection.conn.Setup().Screen.Root, x11.EventMaskSubstructureNotify|x11.EventMaskSubstructureRedirect, message); err != nil {
+		return true, err
+	}
+	return true, connection.conn.Roundtrip()
+}
+
+// x11SourcePager is the source a _NET_ACTIVE_WINDOW names for a pager or a
+// taskbar, as a user's click there sends it.
+const x11SourcePager = 2
+
+// SettleX11WindowManager waits until the window manager running on the X
+// server DISPLAY names, where one does, has handled every event the server
+// sent it before: it asks the frame extents of a window of its own with
+// _NET_REQUEST_FRAME_EXTENTS, and waits for the window manager to write
+// them, which it does in the order of its events. A new connection is given
+// the XIDs of one just closed, so that a window manager behind on the
+// closed connection's windows would take the new one's for them. It
+// answers why it could not, and where the window manager answered nothing
+// in 2s.
+func SettleX11WindowManager() error {
+	conn, err := x11.Dial(os.Getenv("DISPLAY"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := checkX11WindowManager(conn); err != nil || !x11WindowManager {
+		return err
+	}
+	settled := false
+	conn.SetEventHandler(func(packet []byte) {
+		settled = settled || x11.EventCode(packet) == x11.KindPropertyNotify && x11.PropertyNotifyOf(packet).Atom == x11DriverAtoms[x11DriverAtomNetFrameExtents]
+	})
+	window, err := conn.NewID()
+	if err != nil {
+		return err
+	}
+	root := conn.Setup().Screen.Root
+	if err := conn.CreateWindow(window, root, 1, 1, x11.EventMaskPropertyChange); err != nil {
+		return err
+	}
+	request := x11.ClientMessage{Window: window, Type: x11DriverAtoms[x11DriverAtomNetRequestFrameExtents]}
+	if err := conn.SendClientMessage(root, x11.EventMaskSubstructureNotify|x11.EventMaskSubstructureRedirect, request); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(2 * time.Second); !settled; time.Sleep(time.Millisecond) {
+		if err := conn.Poll(); err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return errors.New("the window manager wrote no _NET_FRAME_EXTENTS asked in 2s")
+		}
+	}
+	return nil
+}
+
+// checkX11WindowManager interns the driver's atoms over conn and reads
+// whether a window manager runs, as EWMH tells it: the root's
+// _NET_SUPPORTING_WM_CHECK names a window whose own names itself. It does
+// so once for the test process.
+func checkX11WindowManager(conn *x11.Conn) error {
+	if x11DriverAtomsInterned {
+		return nil
+	}
+	if err := conn.InternAtoms([]string{
+		x11DriverAtomWMChangeState:          "WM_CHANGE_STATE",
+		x11DriverAtomNetSupportingWMCheck:   "_NET_SUPPORTING_WM_CHECK",
+		x11DriverAtomNetRequestFrameExtents: "_NET_REQUEST_FRAME_EXTENTS",
+		x11DriverAtomNetFrameExtents:        "_NET_FRAME_EXTENTS",
+	}, x11DriverAtoms[:]); err != nil {
+		return err
+	}
+	check := x11DriverAtoms[x11DriverAtomNetSupportingWMCheck]
+	named, err := readX11Property(conn, conn.Setup().Screen.Root, check)
+	if err != nil {
+		return err
+	}
+	if len(named) == 4 {
+		supporting := binary.LittleEndian.Uint32(named)
+		// A window manager gone leaves the root's property naming a
+		// window destroyed, which the read fails on.
+		self, err := readX11Property(conn, supporting, check)
+		x11WindowManager = err == nil && len(self) == 4 && binary.LittleEndian.Uint32(self) == supporting
+	}
+	x11DriverAtomsInterned = true
+	return nil
+}
+
+// readX11Property answers window's property as conn reads it, waiting for
+// the reply, or why it could not.
+func readX11Property(conn *x11.Conn, window uint32, property x11.Atom) ([]byte, error) {
+	var value []byte
+	var failed error
+	if err := conn.GetProperty(window, property, 1024, func(_ uint64, reply []byte) {
+		if reply[0] == x11.KindError {
+			failed = x11.ErrorOf(reply)
+			return
+		}
+		_, _, read := x11.PropertyValue(reply)
+		value = slices.Clone(read)
+	}, 0); err != nil {
+		return nil, err
+	}
+	if err := conn.Sync(); err != nil {
+		return nil, err
+	}
+	return value, failed
 }
