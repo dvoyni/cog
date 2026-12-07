@@ -7,8 +7,8 @@ the C API of Rust's wgpu, on Windows, Linux and macOS, beside
 own over `ebitengine/purego` v0.11.0, with no cgo, and loads the library the
 nested [`redist`](../../redist) module's `wgpunative` package finds. It
 imports [kernel](../../kernel), gfx, [platform](../platform),
-[`libs/shader`](../../libs/shader),
-[`libs/shaderreflection`](../../libs/shaderreflection) and through it our naga
+[`libs/wgsl/preprocessor`](../../libs/wgsl/preprocessor),
+[`libs/wgsl/reflection`](../../libs/wgsl/reflection) and through it our naga
 fork, purego and that package; its generator imports `go.yaml.in/yaml/v3`
 too.
 
@@ -18,7 +18,7 @@ once finished. Buffers, textures, views, samplers and query sets are created
 and released, buffers and textures written, and buffers mapped, so a buffer
 written reads back through its map. Each window its window plugin opens is acquired,
 cleared by a render pass and presented every beat. Shader modules,
-reflected through `libs/shaderreflection`, bind group and pipeline layouts,
+reflected through `libs/wgsl/reflection`, bind group and pipeline layouts,
 bind groups, and render and compute pipelines are created over explicit and
 reflected layouts. Command encoders record render and compute passes, draws,
 indexed, indirect and multi-draw, dispatches, copies, clears and timestamps,
@@ -60,8 +60,8 @@ on the map [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issu
   answering the largest finished; `WaitIdle`; buffers, textures, views,
   samplers and query sets, kept by gfx's indexes and released with the
   device; writes; maps, whose state the plugin keeps, a mapped range checked
-  in Go; shaders preprocessed by `libs/shader`, and reflected by
-  `libs/shaderreflection` at their modules' creation, invalid WGSL answered
+  in Go; shaders preprocessed by `libs/wgsl/preprocessor`, and reflected by
+  `libs/wgsl/reflection` at their modules' creation, invalid WGSL answered
   by naga; bind group and pipeline layouts, bind groups, and render and
   compute pipelines, gfx's enums converted by table, and what wgpu-native
   would abort the process on answered as an error; each window's surface,

@@ -1,8 +1,8 @@
-// Package shader is the WGSL preprocessor of gfx's backends, v1's ported
+// Package preprocessor is the WGSL preprocessor of gfx's backends, v1's ported
 // whole, which gfx's Device.PreprocessShader reaches through the backend's
 // BackendSocket.PreprocessShader. It works on text over an fs.FS and knows
 // nothing of the device, so a tool with no GPU calls Preprocess itself.
-package shader
+package preprocessor
 
 import (
 	"fmt"

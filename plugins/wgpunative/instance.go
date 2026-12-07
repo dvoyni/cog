@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/dvoyni/cog/libs/shader"
+	"github.com/dvoyni/cog/libs/wgsl/preprocessor"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
@@ -149,10 +149,10 @@ func (i instance) ReleaseSurface(window platform.Window) {
 	p.caller.SurfaceRelease(released.handle)
 }
 
-// PreprocessShader answers libs/shader's Preprocess of the shader at path in
+// PreprocessShader answers libs/wgsl/preprocessor's Preprocess of the shader at path in
 // files.
 func (instance) PreprocessShader(files fs.FS, path string, defines []gfx.ShaderDefine) (string, error) {
-	return shader.Preprocess(files, path, defines)
+	return preprocessor.Preprocess(files, path, defines)
 }
 
 // Release releases wgpu-native's instance, from gfx's Destroy, once its

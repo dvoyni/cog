@@ -3,7 +3,7 @@ package rendertest
 import (
 	"io/fs"
 
-	"github.com/dvoyni/cog/libs/shader"
+	"github.com/dvoyni/cog/libs/wgsl/preprocessor"
 	"github.com/dvoyni/cog/plugins/gfx"
 )
 
@@ -27,7 +27,7 @@ func (i harnessInstance) RequestAdapter(options gfx.RequestAdapterOptions) (gfx.
 
 // PreprocessShader preprocesses on the wrapped instance, the recording one
 // recording the call and answering a failure queued for it, and answers the
-// shader at path preprocessed with defines by libs/shader, the backends'
+// shader at path preprocessed with defines by libs/wgsl/preprocessor, the backends'
 // preprocessor, reading the files it includes from files as a device does,
 // with a comment appended naming the shader and its defines, so the module
 // made from it answers its reflection from the declaration beside it.
@@ -35,7 +35,7 @@ func (i harnessInstance) PreprocessShader(files fs.FS, path string, defines []gf
 	if _, err := i.BackendSocket.PreprocessShader(files, path, defines); err != nil {
 		return "", err
 	}
-	text, err := shader.Preprocess(files, path, defines)
+	text, err := preprocessor.Preprocess(files, path, defines)
 	if err != nil {
 		return "", err
 	}

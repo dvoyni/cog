@@ -1,9 +1,9 @@
-// Package shaderreflection is what gfx's backends reflect of a WGSL shader
+// Package reflection is what gfx's backends reflect of a WGSL shader
 // module, over our naga fork: its entry points, the bindings each uses and the
 // layouts WebGPU's "auto" builds of them, a vertex entry point's inputs, and
 // every binding the module declares, by name. A backend reflects a module once,
 // at its creation, and keeps the answer for the pipelines made from it.
-package shaderreflection
+package reflection
 
 import (
 	"fmt"
@@ -100,12 +100,12 @@ func (m Module) EntryPoint(stage gfx.ShaderStageFlags, name string) (*EntryPoint
 			continue
 		}
 		if found != nil {
-			return nil, fmt.Errorf("shaderreflection: the module has more than one %s entry point, and none is named", stageNames[stage])
+			return nil, fmt.Errorf("reflection: the module has more than one %s entry point, and none is named", stageNames[stage])
 		}
 		found = entryPoint
 	}
 	if found == nil {
-		return nil, fmt.Errorf("shaderreflection: the module has no %s entry point %q", stageNames[stage], name)
+		return nil, fmt.Errorf("reflection: the module has no %s entry point %q", stageNames[stage], name)
 	}
 	return found, nil
 }
