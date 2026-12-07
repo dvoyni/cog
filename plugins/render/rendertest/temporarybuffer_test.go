@@ -121,7 +121,7 @@ func TestAListTakesTheChunksItTookTheFrameBeforeWhicheverListTakesBlocksFirst(t 
 	// takes two, of 1024 bytes, with five blocks of 256.
 	var chunks [frameCount][2][2]render.Buffer
 	block := make([]uint32, 64)
-	spawnDeclaredHarness(t, h, &render.Config{TemporaryChunkSize: 1024}, nil, frameCount, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
+	spawnShaderHarness(t, h, &render.Config{TemporaryChunkSize: 1024}, nil, frameCount, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		for _, index := range [2][2]int{{0, 1}, {1, 0}}[frameIndex%2] {
 			list := frame.BeginCommandList("list", drawOrder+render.Order(index))
 			for range 4 {

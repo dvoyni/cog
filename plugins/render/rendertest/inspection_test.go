@@ -118,17 +118,13 @@ func recordEveryCall(scene everyCallScene, inventory render.Inventory, frame ren
 }
 
 // spawnInspectionHarness spawns h with the draw tests' shaders,
-// parameters.wgsl, material.wgsl and cull.wgsl beside their declarations, a
+// parameters.wgsl, material.wgsl and cull.wgsl, a
 // PNG with Mipmaps to load and a buffer's file, running duringFrame in each
 // frame's recording task and sending each inspection delivered on
 // inspections, and opens a window.
 func spawnInspectionHarness(t *testing.T, h *rendertest.Harness, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame), inspections chan<- render.Inspection) {
 	t.Helper()
-	files := makeDrawFiles(t)
-	for name, declaration := range map[string]string{"parameters.wgsl": parametersDeclaration, "material.wgsl": materialDeclaration, "cull.wgsl": cullDeclaration} {
-		putFile(t, files, name, []byte("// "+name))
-		putFile(t, files, name+".json", []byte(declaration))
-	}
+	files := newShaderFiles(t, map[string]string{"parameters.wgsl": parametersWGSL, "material.wgsl": materialWGSL, "cull.wgsl": cullWGSL})
 	mask, _ := makePNG(t, 6, 4, 255)
 	putFile(t, files, "mask.png", mask)
 	putFile(t, files, "data.bin", make([]byte, 16))

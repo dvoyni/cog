@@ -23,29 +23,31 @@ import (
 // a camera's uniform block; and blur.wgsl's one, blur, samples a source
 // texture and writes an output storage texture.
 const (
-	cullDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 16, "members": [{"name": "position", "offset": 0, "size": 16}]}, "entryPoints": ["cull"]},
-			{"group": 1, "binding": 0, "name": "objects", "buffer": {"type": "read-only-storage", "size": 16}, "entryPoints": ["cull"]},
-			{"group": 2, "binding": 0, "name": "visible", "buffer": {"type": "storage", "size": 4}, "entryPoints": ["cull"]},
-			{"group": 2, "binding": 1, "name": "limits", "buffer": {"type": "uniform", "size": 16}}
-		],
-		"entryPoints": [{"name": "cull", "stage": "compute"}]
-	}`
-	kernelsDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 16, "members": [{"name": "position", "offset": 0, "size": 16}]}, "entryPoints": ["count"]},
-			{"group": 0, "binding": 1, "name": "counts", "buffer": {"type": "storage", "size": 16}, "entryPoints": ["clear_counts", "count"]}
-		],
-		"entryPoints": [{"name": "clear_counts", "stage": "compute"}, {"name": "count", "stage": "compute"}]
-	}`
-	blurDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "source", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["blur"]},
-			{"group": 0, "binding": 1, "name": "output", "storageTexture": {"access": "write-only", "format": "rgba8unorm", "viewDimension": "2d"}, "entryPoints": ["blur"]}
-		],
-		"entryPoints": [{"name": "blur", "stage": "compute"}]
-	}`
+	cullWGSL = `struct Camera { position: vec4f }
+@group(0) @binding(0) var<uniform> camera: Camera;
+@group(1) @binding(0) var<storage, read> objects: array<vec4f>;
+@group(2) @binding(0) var<storage, read_write> visible: array<u32>;
+@group(2) @binding(1) var<uniform> limits: vec4f;
+@compute @workgroup_size(64) fn cull(@builtin(global_invocation_id) id: vec3u) {
+	visible[id.x] = u32(dot(objects[id.x], camera.position) > 0.0);
+}
+`
+	kernelsWGSL = `struct Camera { position: vec4f }
+@group(0) @binding(0) var<uniform> camera: Camera;
+@group(0) @binding(1) var<storage, read_write> counts: array<vec4u>;
+@compute @workgroup_size(64) fn clear_counts(@builtin(global_invocation_id) id: vec3u) {
+	counts[id.x] = vec4u();
+}
+@compute @workgroup_size(64) fn count(@builtin(global_invocation_id) id: vec3u) {
+	counts[id.x] += vec4u(u32(camera.position.x));
+}
+`
+	blurWGSL = `@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var output: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(8, 8) fn blur(@builtin(global_invocation_id) id: vec3u) {
+	textureStore(output, id.xy, textureLoad(source, id.xy, 0));
+}
+`
 )
 
 // cameraBlock is cull.wgsl's and kernels.wgsl's camera uniform block.
@@ -53,11 +55,11 @@ type cameraBlock struct {
 	Position [4]float32
 }
 
-// spawnComputeHarness spawns h as spawnDeclaredHarness does, with the
+// spawnComputeHarness spawns h as spawnShaderHarness does, with the
 // compute pass tests' shaders.
 func spawnComputeHarness(t *testing.T, h *rendertest.Harness, frameCount int, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) {
 	t.Helper()
-	spawnDeclaredHarness(t, h, nil, map[string]string{"cull.wgsl": cullDeclaration, "kernels.wgsl": kernelsDeclaration, "blur.wgsl": blurDeclaration}, frameCount, duringFrame)
+	spawnShaderHarness(t, h, nil, map[string]string{"cull.wgsl": cullWGSL, "kernels.wgsl": kernelsWGSL, "blur.wgsl": blurWGSL}, frameCount, duringFrame)
 }
 
 // recordComputePass records into frame, in a command list at drawOrder, a
@@ -357,11 +359,7 @@ func TestListsDispatchingAndCopyingAtOnceMakeAndShareComputePipelinesAndBindThei
 	var objects, visible [listCount]render.Buffer
 	// nextOrder hands each recording task an order of its own.
 	var nextOrder atomic.Int32
-	files := makeDrawFiles(t)
-	for name, declaration := range map[string]string{"cull.wgsl": cullDeclaration, "kernels.wgsl": kernelsDeclaration} {
-		putFile(t, files, name, []byte("// "+name))
-		putFile(t, files, name+".json", []byte(declaration))
-	}
+	files := newShaderFiles(t, map[string]string{"cull.wgsl": cullWGSL, "kernels.wgsl": kernelsWGSL})
 	h.Spawn(nil, &loaderPlugin{files: files, recordingTaskCount: listCount, duringFrame: func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		made.Do(func() {
 			kernels = inventory.AcquireShader("kernels.wgsl")

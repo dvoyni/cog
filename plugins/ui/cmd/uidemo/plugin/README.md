@@ -13,8 +13,7 @@ last wrote in a tree of its own.
 Each screen shows one feature and is a function of `ui.Tree` in a file of its own, listed
 in `screen.go`. It is given the demo's own materials and what the player did on it too, which
 its `react` notes. The pictures are painted in
-`pictures.go`, and a material's shader is in `assets/shaders`, its binding declaration
-beside it made with `go generate`.
+`pictures.go`, and a material's shader is in `assets/shaders`.
 
 ## Kernel surface
 

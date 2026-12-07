@@ -95,8 +95,7 @@ by host, steamworkshop`, and a socket's attachments by plugin, as now.
 
 Each double stays in its package, which becomes a plugin named for its path,
 built with `NewPlugin()`. A test reaches the double through its `Config`,
-which hands it back from `Init`, as `cmd/declarebindings`' plugin hands its
-declarations back through `Config.TakeDeclaration`.
+which hands it back from `Init`.
 
 | Plugin | Binds | Its `Config` | Listed by |
 |---|---|---|---|

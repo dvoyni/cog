@@ -6,7 +6,9 @@
 //
 // It checks a fixed subset of what wgpu rejects (a handle missing at its
 // index, usage flags, write and copy alignment, pass state) and answers what
-// a real backend would. Buffers hold bytes, which writes, buffer copies and
+// a real backend would. It reflects each shader module's WGSL through
+// libs/wgsl/reflection, as wgpunative does, refusing invalid WGSL with
+// naga's error. Buffers hold bytes, which writes, buffer copies and
 // clears apply to; textures hold no texels, and captures complete
 // zero-filled. Real pixels without a GPU come from wgpunative on its software
 // adapter, not from here. Instance.DisableRecording keeps no call, for
@@ -84,9 +86,9 @@ func (instance *Instance) EnableTimestamps() {
 }
 
 // AnswerNext makes the next call of kind answer answer instead of what it
-// would: an AcquireStatus for an acquire, a failure for a map, an error,
-// gfx.ErrDeviceLost included, for any call. Answers given for one kind are
-// used in the order given.
+// would: an AcquireStatus for an acquire, a failure for a map, a module's
+// reflection in place of its WGSL's, an error, gfx.ErrDeviceLost included,
+// for any call. Answers given for one kind are used in the order given.
 func (instance *Instance) AnswerNext(kind CallKind, answer Answer) {
 	instance.mutex.Lock()
 	defer instance.mutex.Unlock()
@@ -151,7 +153,7 @@ func (instance *Instance) Release() { instance.record[any](CallKindReleaseInstan
 // Unless that answer is an error, apply, when given, makes the call's effect
 // under the mutex, and its error is the one recorded and answered.
 func (instance *Instance) record[A any](kind CallKind, arguments A, apply func() error) Answer {
-	return instance.recordAnswered(kind, arguments, func(Answer) error {
+	return instance.recordAnswered(kind, arguments, func(Answer, bool) error {
 		if apply == nil {
 			return nil
 		}
@@ -159,15 +161,16 @@ func (instance *Instance) record[A any](kind CallKind, arguments A, apply func()
 	})
 }
 
-// recordAnswered records as record does, handing apply the answer queued, so
-// the call's effect can follow its status. arguments are made an interface
-// only when kept, so a call recording nothing allocates nothing.
-func (instance *Instance) recordAnswered[A any](kind CallKind, arguments A, apply func(answer Answer) error) Answer {
+// recordAnswered records as record does, handing apply the answer queued and
+// whether one was, so the call's effect can follow its status, or a
+// reflection answer what was queued in place of its own. arguments are made
+// an interface only when kept, so a call recording nothing allocates nothing.
+func (instance *Instance) recordAnswered[A any](kind CallKind, arguments A, apply func(answer Answer, queued bool) error) Answer {
 	instance.mutex.Lock()
 	defer instance.mutex.Unlock()
-	answer := instance.takeAnswer(kind)
+	answer, queued := instance.takeAnswer(kind)
 	if answer.Error == nil {
-		answer.Error = apply(answer)
+		answer.Error = apply(answer, queued)
 	}
 	if instance.keepsCalls() {
 		instance.recording.Calls = append(instance.recording.Calls, Call{Kind: kind, Arguments: arguments, Status: answer.Status, Error: answer.Error})
@@ -189,14 +192,15 @@ func (instance *Instance) cloneKept[E any](values []E) []E {
 }
 
 // takeAnswer answers the next answer AnswerNext queued for kind, taking it,
-// or the zero Answer; the caller holds the mutex.
-func (instance *Instance) takeAnswer(kind CallKind) Answer {
+// and true, or the zero Answer and false when none is; the caller holds the
+// mutex.
+func (instance *Instance) takeAnswer(kind CallKind) (Answer, bool) {
 	queued := instance.answers[kind]
 	if len(queued) == 0 {
-		return Answer{}
+		return Answer{}, false
 	}
 	instance.answers[kind] = queued[1:]
-	return queued[0]
+	return queued[0], true
 }
 
 // holdsFramebuffer answers whether view is a framebuffer acquired and not yet

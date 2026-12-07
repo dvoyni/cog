@@ -211,7 +211,7 @@ func TestReloadChangedReloadsAChanged2DMaterialsShaderThroughRender(t *testing.T
 	// calls ReloadChanged: render reloads it, swapped in at the third
 	// frame's start, which makes its pipeline again.
 	memory := filesystems.NewMemoryFS()
-	for _, path := range []string{tintShaderPath, tintShaderPath + ".json", "assets/canvas.wgsl"} {
+	for _, path := range []string{tintShaderPath, "assets/canvas.wgsl"} {
 		putModuleFile(t, memory, path)
 	}
 	tool := &inspectionTool{duringFrame: func(frameIndex int, _ metronome.Beat, assets canvas.Assets, _ render.Frame) {
