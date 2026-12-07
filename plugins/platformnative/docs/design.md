@@ -182,7 +182,10 @@ From the map's Notes, as the owner set them on 2026-12-06:
   AppKit's delegates and libwayland's dispatchers, writes into the plugin's
   own buffers, and `Pump` drains them. This keeps the pump allocation-free,
   and lets [drawing through a modal loop](https://github.com/dvoyni/cog/issues/1218)
-  be added later without changing how the plugin decodes.
+  be added later without changing how the plugin decodes. libdecor's
+  configure callback is the one that also acts: it acknowledges the
+  configure it buffered, which libdecor frees as it returns
+  ([Wayland](#linux-wayland)).
 - **The pump never waits while idle.** It reads what is pending and returns.
   The exceptions are an open or a show on Wayland, which waits for the
   first configure ([hidden windows](#hidden-and-shown-windows)), and an open
@@ -760,13 +763,29 @@ gives how.
     (KWin, Sway).
   - Where the protocol is missing (GNOME, Weston, WSLg), the system's
     `libdecor-0.so.0` through purego:
-    - It requires only libdecor 0.1's functions, and looks up 0.2's as
-      optional.
+    - It requires only libdecor 0.1's functions. None of 0.2's is needed
+      yet, and one needed later is looked up as optional.
     - Its GTK plugin is allowed, for Adwaita on GNOME.
     - `PlainLinuxDecorations` keeps GTK out, by making libdecor's context on
       an OS thread other than the main one, so libdecor falls back to its
       Cairo plugin.
-    - `libdecor_dispatch(ctx, 0)` runs in the pump.
+    - Its context is made at connect, two round trips before the first
+      window, and a window's libdecor frame is its role, in place of its
+      own `xdg_surface` and toplevel: every xdg-shell call has its libdecor
+      form, and the window geometry is the frame's commit of its content
+      size.
+    - The libdecor frame's configure callback reads the content size and the window
+      state into the pump's buffer, and acknowledges the configure at once,
+      since libdecor frees it as the callback returns: at the size it
+      configures, or where it leaves the size to the window, at the frame's
+      own, which the window's content size was committed as before its
+      first commit. The pump then applies it as a toplevel's, and commits
+      the frame at the size it chose.
+    - The commit libdecor asks for as it redraws the decorations is left
+      to gfx's next present, as is every commit after an acknowledgement.
+    - `libdecor_dispatch(ctx, 0)` runs in the pump, in place of the plain
+      read.
+    - A window libdecor makes no frame of, after its error, is bare.
   - The decorations lie outside the window's size, and fullscreen has none.
 - **Allocations:** each event's dispatcher callback allocates 3 times with
   purego v0.11, until purego#562 is released. When it is, the dispatcher,
@@ -855,8 +874,9 @@ gives how.
   - A forced Wayland without `fifo-v1` may stall a hidden or covered window's
     frames, which is unverified.
 - **Bare windows on Wayland:** a compositor that offers `xdg-decoration` but
-  answers `client_side` while libdecor is missing, and a session with neither
-  XWayland nor libdecor, leave the window without decorations.
+  answers `client_side` leaves the window without decorations, libdecor
+  installed or not, since libdecor runs only where `xdg-decoration` is
+  missing; so does a session with neither XWayland nor libdecor.
 - **The Linux IME:**
   - Candidates on Wayland sit by the field only under GNOME Shell or Fcitx's
     kimpanel.

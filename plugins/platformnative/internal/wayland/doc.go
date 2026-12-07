@@ -14,10 +14,19 @@
 // exported tables; xdg-shell's are package variables built in Go, which
 // libwayland may keep the addresses of, since Go moves no package variable.
 //
+// LoadLibdecor opens the system's libdecor-0.so.0, which makes a toplevel
+// with decorations where the compositor draws none, through the plugin it
+// loads, GTK's or Cairo's. Its callbacks, made once, buffer a frame's
+// configure and close as the dispatcher buffers an event, with the tag the
+// frame was made with, and its configure callback acknowledges the
+// configure too, which libdecor frees as the callback returns.
+//
 // The package's memory is used from one goroutine, the main thread, with no
 // lock: every call is made there, and libwayland dispatches the default
-// queue, where every proxy of the package's stays, only from Read and
-// Roundtrip, on the thread that calls them.
+// queue, where every proxy of the package's and libdecor's stays, only from
+// Read, Roundtrip and LibdecorContext.Dispatch, on the thread that calls
+// them. NewLibdecorContextOffMainThread alone makes its call on another OS
+// thread, while the calling one waits.
 //
 // The package builds for Linux on amd64 and arm64 alone; elsewhere it holds
 // this comment.

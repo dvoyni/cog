@@ -203,12 +203,14 @@ func TestAnOutputsScaleIsItsModesRatioToItsLogicalSizeWhereScalesAreFractional(t
 	}
 }
 
-// lastToplevelSize answers the size the last xdg_toplevel.configure the
-// dispatcher buffered asks, leaving the buffer as it is.
-func lastToplevelSize() platform.Size {
+// lastConfiguredSize answers the size the last xdg_toplevel.configure the
+// dispatcher buffered asks, or the last libdecor frame's configure, its
+// content's, leaving the buffer as it is.
+func lastConfiguredSize() platform.Size {
 	events := wayland.Events()
 	for index := len(events) - 1; index >= 0; index-- {
-		if events[index].Tag&0xFF == waylandToplevelTag && events[index].Opcode == wayland.ToplevelConfigure {
+		kind := events[index].Tag & 0xFF
+		if kind == waylandToplevelTag && events[index].Opcode == wayland.ToplevelConfigure || kind == waylandLibdecorFrameTag && events[index].Opcode == wayland.LibdecorFrameConfigure {
 			return platform.Size{Width: int(events[index].Int(0)), Height: int(events[index].Int(1))}
 		}
 	}
@@ -254,7 +256,7 @@ func TestAWaylandWindowTakesEachConfiguresSizeButKeepsTheSizeAskedOutOfFullscree
 		t.Fatal(err)
 	}
 	roundtripForTest(t, &c)
-	configured := lastToplevelSize()
+	configured := lastConfiguredSize()
 	c.decode()
 	if configured.Width <= windowed.Size.Width || configured.Height <= windowed.Size.Height {
 		t.Fatalf("the compositor answered the fullscreen asked with a configure of %v, want one of its output's size", configured)

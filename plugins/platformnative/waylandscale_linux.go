@@ -94,6 +94,19 @@ func (w *waylandWindow) keepConfigure(width, height int32, states []byte) {
 	w.configuring = configure
 }
 
+// keepLibdecorConfigure keeps the window's libdecor frame's configure, of a
+// content size of width by height in state, a libdecor_window_state, until
+// it is applied, as keepConfigure keeps a toplevel's.
+func (w *waylandWindow) keepLibdecorConfigure(width, height int32, state uint32) {
+	const demandingStates = wayland.LibdecorWindowStateMaximized | wayland.LibdecorWindowStateFullscreen |
+		wayland.LibdecorWindowStateTiledLeft | wayland.LibdecorWindowStateTiledRight | wayland.LibdecorWindowStateTiledTop | wayland.LibdecorWindowStateTiledBottom
+	w.configuring = waylandConfigure{
+		size:       platform.Size{Width: int(width), Height: int(height)},
+		fullscreen: state&wayland.LibdecorWindowStateFullscreen != 0,
+		demanding:  state&demandingStates != 0,
+	}
+}
+
 // applyConfigure applies the toplevel configure the window at index was
 // given last, once its xdg_surface's configure was acknowledged: the
 // window takes the size it asks, each dimension it leaves 0 at the
@@ -124,12 +137,16 @@ func (c *waylandConnection) applyConfigure(index int) {
 
 // resizeTo makes size the size of the window at index, reported as resize
 // reports it, and its window geometry from its next commit, where it has
-// its role.
+// its role: through its libdecor frame, which commits its content size
+// and its decorations', where it has one.
 func (c *waylandConnection) resizeTo(index int, size platform.Size) {
 	w := &c.windows[index]
 	w.size = size
 	c.resize(index)
-	if w.xdgSurface != 0 {
+	switch {
+	case w.libdecorFrame != 0:
+		w.libdecorFrame.Commit(int32(size.Width), int32(size.Height))
+	case w.xdgSurface != 0:
 		wayland.SetWindowGeometry(w.xdgSurface, int32(size.Width), int32(size.Height))
 	}
 }
