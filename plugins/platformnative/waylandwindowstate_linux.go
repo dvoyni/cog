@@ -44,17 +44,25 @@ func (c *waylandConnection) changeWindow(window platform.Window, previous, next 
 	}
 	changed := &c.windows[index]
 	changed.title, changed.fullscreen = next.Title, next.Fullscreen
-	hadRole := changed.toplevel != 0
+	hadRole := changed.toplevel != 0 || changed.libdecorFrame != 0
 	if !hadRole && !next.Hidden {
 		if err := c.showWindow(index); err != nil {
 			c.hideWindow(index)
 			return err
 		}
 	}
-	if hadRole && previous.Title != next.Title {
+	switch {
+	case !hadRole || previous.Title == next.Title:
+	case changed.libdecorFrame != 0:
+		changed.libdecorFrame.SetTitle(next.Title)
+	default:
 		wayland.SetTitle(changed.toplevel, next.Title)
 	}
-	if hadRole && previous.Fullscreen && !next.Fullscreen {
+	switch {
+	case !hadRole || !previous.Fullscreen || next.Fullscreen:
+	case changed.libdecorFrame != 0:
+		changed.libdecorFrame.UnsetFullscreen()
+	default:
 		wayland.UnsetFullscreen(changed.toplevel)
 	}
 	if previous.Size != next.Size && next.Size.Width > 0 && next.Size.Height > 0 {
@@ -63,7 +71,11 @@ func (c *waylandConnection) changeWindow(window platform.Window, previous, next 
 	if !next.Fullscreen && !changed.applied.demanding && changed.size != changed.floating {
 		c.resizeTo(index, changed.floating)
 	}
-	if hadRole && !previous.Fullscreen && next.Fullscreen {
+	switch {
+	case !hadRole || previous.Fullscreen || !next.Fullscreen:
+	case changed.libdecorFrame != 0:
+		changed.libdecorFrame.SetFullscreen()
+	default:
 		wayland.SetFullscreen(changed.toplevel)
 	}
 	if hadRole && next.Hidden {
@@ -124,14 +136,17 @@ func (c *waylandConnection) activateWithToken(tag uintptr, proxy wayland.Proxy, 
 }
 
 // destroyRole destroys the window's activation token asked, its
-// toplevel's decoration, its toplevel and its xdg_surface, where it has
-// them, leaving its wl_surface.
+// toplevel's decoration, its toplevel and its xdg_surface, or its libdecor
+// frame, where it has them, leaving its wl_surface.
 func (w *waylandWindow) destroyRole() {
 	if w.activationToken != 0 {
 		wayland.DestroyActivationToken(w.activationToken)
 	}
 	if w.decoration != 0 {
 		wayland.DestroyToplevelDecoration(w.decoration)
+	}
+	if w.libdecorFrame != 0 {
+		w.libdecorFrame.Unref()
 	}
 	if w.toplevel != 0 {
 		wayland.DestroyToplevel(w.toplevel)
@@ -141,6 +156,7 @@ func (w *waylandWindow) destroyRole() {
 	}
 	w.activationToken = 0
 	w.decoration = 0
+	w.libdecorFrame = 0
 	w.toplevel = 0
 	w.xdgSurface = 0
 	w.configured = false

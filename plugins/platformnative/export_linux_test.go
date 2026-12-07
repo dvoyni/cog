@@ -31,8 +31,9 @@ func WaylandOffersSeat() bool {
 }
 
 // RequestWaylandClose feeds p's dispatcher xdg_toplevel.close for window, as
-// libwayland calls it as the compositor sends the close, and answers whether
-// window is open in p. It allocates nothing.
+// libwayland calls it as the compositor sends the close, or where libdecor
+// holds window's role, feeds libdecor's close callback, as libdecor calls it
+// then, and answers whether window is open in p. It allocates nothing.
 func RequestWaylandClose(p *Plugin, window platform.Window) bool {
 	connection := &p.native.wayland
 	index := connection.findWindow(window)
@@ -40,6 +41,10 @@ func RequestWaylandClose(p *Plugin, window platform.Window) bool {
 		return false
 	}
 	opened := &connection.windows[index]
+	if opened.libdecorFrame != 0 {
+		wayland.BufferLibdecorFrameClose(uintptr(opened.libdecorFrame), makeWaylandTag(waylandLibdecorFrameTag, opened.id))
+		return true
+	}
 	wayland.Dispatch(makeWaylandTag(waylandToplevelTag, opened.id), uintptr(opened.toplevel), wayland.ToplevelClose, wayland.ToplevelInterface.Event(wayland.ToplevelClose), 0)
 	return true
 }
@@ -185,15 +190,16 @@ func WaylandTitle(p *Plugin, window platform.Window) (string, bool) {
 	return connection.windows[index].title, true
 }
 
-// WaylandShown answers whether window has its toplevel role in p, which a
-// shown window has and a hidden one lacks, and whether window is open in p.
+// WaylandShown answers whether window has its toplevel role in p, its own
+// or libdecor's, which a shown window has and a hidden one lacks, and
+// whether window is open in p.
 func WaylandShown(p *Plugin, window platform.Window) (shown, open bool) {
 	connection := &p.native.wayland
 	index := connection.findWindow(window)
 	if index < 0 {
 		return false, false
 	}
-	return connection.windows[index].toplevel != 0, true
+	return connection.windows[index].toplevel != 0 || connection.windows[index].libdecorFrame != 0, true
 }
 
 // ErrNoX11WindowManager is what MinimizeX11 answers where no window manager

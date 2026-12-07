@@ -29,6 +29,22 @@ func TestTheProbeFindsTheCompositorAndTheGlobalsItOffers(t *testing.T) {
 	}
 }
 
+// TestTheProbeFindsWhetherLibdecorLoadsWhereTheCompositorDrawsNoDecorations
+// checks that the start order is told libdecor loads where the compositor
+// offers no xdg-decoration and the system's libdecor loads, and is told it
+// does not where the compositor offers xdg-decoration, whose decorations
+// need no libdecor.
+func TestTheProbeFindsWhetherLibdecorLoadsWhereTheCompositorDrawsNoDecorations(t *testing.T) {
+	skipWithoutWayland(t)
+
+	session := probeSession()
+
+	want := !slices.Contains(session.globals, decorationGlobal) && wayland.LoadLibdecor() == nil
+	if session.libdecorLoads != want {
+		t.Errorf("the probe found libdecor loading %v under a compositor offering %v, want %v", session.libdecorLoads, session.globals, want)
+	}
+}
+
 // TestAWaylandConnectionThatBreaksReportsEveryWindowClosed breaks the
 // connection with a protocol error, an acknowledgement of a configure the
 // compositor never sent, and waits for the compositor's answer: the next
@@ -46,7 +62,11 @@ func TestAWaylandConnectionThatBreaksReportsEveryWindowClosed(t *testing.T) {
 	}
 	connection.changes = connection.changes[:0]
 
-	wayland.AckConfigure(connection.windows[0].xdgSurface, 0x7FFFFFFF)
+	xdgSurface := connection.windows[0].xdgSurface
+	if frame := connection.windows[0].libdecorFrame; frame != 0 {
+		xdgSurface = frame.XDGSurface()
+	}
+	wayland.AckConfigure(xdgSurface, 0x7FFFFFFF)
 	if err := connection.display.Roundtrip(); err == nil {
 		t.Fatal("the compositor took an acknowledgement of a configure it never sent")
 	}

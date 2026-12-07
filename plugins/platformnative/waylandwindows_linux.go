@@ -21,8 +21,9 @@ type waylandWindows struct {
 }
 
 // Open makes window's wl_surface, and its toplevel role unless entry is
-// hidden, decorated by the compositor where it offers xdg-decoration,
-// waiting for the role's first configure, so that a window shown is
+// hidden, decorated by the compositor where it offers xdg-decoration and
+// otherwise made and decorated by libdecor where it loads, waiting for the
+// role's first configure, so that a window shown is
 // drawable at once. The next Pump reports it open, with its wl_display and
 // wl_surface as its native handle.
 func (w waylandWindows) Open(window platform.Window, entry platform.WindowEntry) error {

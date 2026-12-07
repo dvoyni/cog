@@ -48,6 +48,8 @@ const (
 	waylandSurfaceTag
 	waylandFractionalScaleTag
 	waylandDecorationTag
+	// waylandLibdecorFrameTag is a window's libdecor frame's.
+	waylandLibdecorFrameTag
 	// The objects of an output carry its global's name above the kind.
 	waylandOutputTag
 	waylandXDGOutputTag
@@ -79,6 +81,13 @@ type waylandConnection struct {
 	// zxdg_decoration_manager_v1, where the compositor offers them.
 	activation        wayland.Proxy
 	decorationManager wayland.Proxy
+	// libdecor is libdecor's context, where the compositor offers no
+	// xdg-decoration and the system's libdecor loads, which then makes the
+	// windows' toplevels; plainDecorations is Config.PlainLinuxDecorations,
+	// which makes it on an OS thread other than the main one, so that
+	// libdecor draws with its Cairo plugin, not GTK's.
+	libdecor         wayland.LibdecorContext
+	plainDecorations bool
 	// viewporter, fractionalScaleManager and xdgOutputManager are the
 	// globals of the windows' scale and the outputs', where the compositor
 	// offers them, and outputs the outputs it announced, in order.
@@ -140,14 +149,48 @@ func (c *waylandConnection) connect() error {
 		}
 		c.decode()
 	}
+	if c.decorationManager == 0 && wayland.LoadLibdecor() == nil {
+		if err := c.startLibdecor(); err != nil {
+			c.disconnect()
+			return fmt.Errorf("platformnative: %w", err)
+		}
+	}
 	return nil
 }
 
-// disconnect destroys every window left open and the globals, and closes
-// the connection, on the main thread.
+// startLibdecor makes libdecor's context, which makes the toplevels where
+// the compositor draws no decorations, with GTK's plugin unless
+// plainDecorations keeps it out, and waits the two round trips over which
+// libdecor and its plugin bind their globals, so that the first window is
+// decorated. Where libdecor makes no context, the windows are bare. It
+// answers the connection's error where it broke.
+func (c *waylandConnection) startLibdecor() error {
+	if c.plainDecorations {
+		c.libdecor = wayland.NewLibdecorContextOffMainThread(c.display)
+	} else {
+		c.libdecor = wayland.NewLibdecorContext(c.display)
+	}
+	if c.libdecor == 0 {
+		return nil
+	}
+	for range 2 {
+		if err := c.display.Roundtrip(); err != nil {
+			return err
+		}
+	}
+	c.decode()
+	return nil
+}
+
+// disconnect destroys every window left open, libdecor's context and the
+// globals, and closes the connection, on the main thread. It keeps
+// plainDecorations, which is the plugin's config.
 func (c *waylandConnection) disconnect() {
 	for index := range c.windows {
 		c.windows[index].destroy()
+	}
+	if c.libdecor != 0 {
+		c.libdecor.Unref()
 	}
 	if c.keyboard.proxy != 0 {
 		wayland.ReleaseKeyboard(c.keyboard.proxy)
@@ -189,13 +232,20 @@ func (c *waylandConnection) disconnect() {
 		c.display.Disconnect()
 	}
 	wayland.ClearEvents()
-	*c = waylandConnection{}
+	*c = waylandConnection{plainDecorations: c.plainDecorations}
 }
 
-// read reads what the compositor sent without waiting and decodes it. Where
-// the connection broke, it reports every window closed and disconnects.
+// read reads what the compositor sent without waiting and decodes it,
+// through libdecor where it makes the toplevels, so that its plugin reads
+// its own events too. Where the connection broke, it reports every window
+// closed and disconnects.
 func (c *waylandConnection) read() {
-	err := c.display.Read()
+	var err error
+	if c.libdecor != 0 {
+		err = c.libdecor.Dispatch(c.display)
+	} else {
+		err = c.display.Read()
+	}
 	c.decode()
 	if err == nil {
 		return
@@ -243,6 +293,12 @@ func (c *waylandConnection) decode() {
 			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].toplevel == event.Proxy {
 				c.windows[index].keepConfigure(event.Int(0), event.Int(1), event.Bytes(2))
 			}
+		case kind == waylandLibdecorFrameTag && event.Opcode == wayland.LibdecorFrameConfigure:
+			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].libdecorFrame == wayland.LibdecorFrame(event.Proxy) {
+				c.windows[index].keepLibdecorConfigure(event.Int(0), event.Int(1), event.Uint(2))
+				c.windows[index].configured = true
+				c.applyConfigure(index)
+			}
 		case kind == waylandDecorationTag && event.Opcode == wayland.ToplevelDecorationConfigure:
 			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].decoration == event.Proxy {
 				c.windows[index].configuring.decoration = event.Uint(0)
@@ -256,7 +312,7 @@ func (c *waylandConnection) decode() {
 				c.windows[index].fractionalScale = event.Uint(0)
 				c.resize(index)
 			}
-		case kind == waylandToplevelTag && event.Opcode == wayland.ToplevelClose:
+		case kind == waylandToplevelTag && event.Opcode == wayland.ToplevelClose, kind == waylandLibdecorFrameTag && event.Opcode == wayland.LibdecorFrameClose:
 			if index := c.findWindowByTag(event.Tag); index >= 0 {
 				c.changes = append(c.changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: c.windows[index].window})
 			}
@@ -347,25 +403,34 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 }
 
 // showWindow gives the window at index its toplevel role, with the app ID,
-// its title, fullscreen where it is, and its decorations asked, and commits
-// it with no buffer, then waits, dispatching, until the compositor's first
+// its title, fullscreen where it is, and its decorations, and commits it
+// with no buffer, then waits, dispatching, until the compositor's first
 // configure is acknowledged, so that a shown window is always drawable:
-// about one round trip. Then it asks for the window raised. Decoding adds no window and
-// closes none, so the window stays at index meanwhile. It answers why it
-// could not.
+// about one round trip. Then it asks for the window raised. Where libdecor
+// runs, the window's libdecor frame is its role, in place of an xdg_surface
+// and a toplevel of the plugin's own. Decoding adds no window and closes
+// none, so the window stays at index meanwhile. It answers why it could
+// not.
 func (c *waylandConnection) showWindow(index int) error {
 	shown := &c.windows[index]
-	shown.xdgSurface = wayland.GetXDGSurface(c.wmBase, shown.surface)
-	wayland.Listen(shown.xdgSurface, makeWaylandTag(waylandXDGSurfaceTag, shown.id))
-	shown.toplevel = wayland.GetToplevel(shown.xdgSurface)
-	wayland.Listen(shown.toplevel, makeWaylandTag(waylandToplevelTag, shown.id))
-	wayland.SetAppID(shown.toplevel, c.appID)
-	wayland.SetTitle(shown.toplevel, shown.title)
-	if shown.fullscreen {
-		wayland.SetFullscreen(shown.toplevel)
+	if c.libdecor != 0 {
+		shown.libdecorFrame = c.libdecor.Decorate(shown.surface, makeWaylandTag(waylandLibdecorFrameTag, shown.id))
 	}
-	c.decorate(shown)
-	wayland.Commit(shown.surface)
+	if shown.libdecorFrame != 0 {
+		c.mapLibdecorFrame(shown)
+	} else {
+		shown.xdgSurface = wayland.GetXDGSurface(c.wmBase, shown.surface)
+		wayland.Listen(shown.xdgSurface, makeWaylandTag(waylandXDGSurfaceTag, shown.id))
+		shown.toplevel = wayland.GetToplevel(shown.xdgSurface)
+		wayland.Listen(shown.toplevel, makeWaylandTag(waylandToplevelTag, shown.id))
+		wayland.SetAppID(shown.toplevel, c.appID)
+		wayland.SetTitle(shown.toplevel, shown.title)
+		if shown.fullscreen {
+			wayland.SetFullscreen(shown.toplevel)
+		}
+		c.decorate(shown)
+		wayland.Commit(shown.surface)
+	}
 	for deadline := time.Now().Add(waylandFirstConfigureTimeout); !shown.configured; {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("platformnative: the Wayland compositor sent no configure of a window in %v", waylandFirstConfigureTimeout)
@@ -383,11 +448,11 @@ func (c *waylandConnection) showWindow(index int) error {
 // whose toplevel was just made and has had nothing committed, where it
 // offers xdg-decoration, as KWin and Sway do: the window asks for the
 // server-side mode, and the mode the compositor grants comes with the
-// window's next configure, which applies it. A window the compositor
-// offers no xdg-decoration, as GNOME, weston and WSLg, or configures in
-// the client-side mode, is bare: libdecor draws those (cog#1316), making
-// the role itself where xdg-decoration is missing, in place of showWindow's
-// xdg_surface and toplevel.
+// window's next configure, which applies it. Where the compositor offers no
+// xdg-decoration, as GNOME, weston and WSLg, libdecor makes the window's
+// role and draws its decorations, and a window there that libdecor made no
+// frame of, or one the compositor configures in the client-side mode, is
+// bare.
 func (c *waylandConnection) decorate(w *waylandWindow) {
 	if c.decorationManager == 0 {
 		return
@@ -395,6 +460,20 @@ func (c *waylandConnection) decorate(w *waylandWindow) {
 	w.decoration = wayland.GetToplevelDecoration(c.decorationManager, w.toplevel)
 	wayland.Listen(w.decoration, makeWaylandTag(waylandDecorationTag, w.id))
 	wayland.SetDecorationMode(w.decoration, wayland.DecorationModeServerSide)
+}
+
+// mapLibdecorFrame gives the window w its toplevel role through its libdecor frame,
+// just made: with the app ID, its title and fullscreen where it is, and its
+// content size, so that libdecor acknowledges a first configure leaving
+// the size to the window at that size, and commits it with no buffer.
+func (c *waylandConnection) mapLibdecorFrame(w *waylandWindow) {
+	w.libdecorFrame.SetAppID(c.appID)
+	w.libdecorFrame.SetTitle(w.title)
+	if w.fullscreen {
+		w.libdecorFrame.SetFullscreen()
+	}
+	w.libdecorFrame.Commit(int32(w.size.Width), int32(w.size.Height))
+	w.libdecorFrame.Map()
 }
 
 // closeWindow destroys window's objects, and drops the changes it had yet
@@ -436,8 +515,8 @@ func (c *waylandConnection) findWindowByTag(tag uintptr) int {
 }
 
 // waylandWindow is one window open over the connection: its surface, and
-// its role, its xdg_surface, xdg_toplevel and their decoration, while it is
-// shown.
+// its role, its xdg_surface, xdg_toplevel and their decoration, or its
+// libdecor frame, while it is shown.
 type waylandWindow struct {
 	window     platform.Window
 	id         uint32
@@ -447,6 +526,9 @@ type waylandWindow struct {
 	// decoration is its toplevel's zxdg_toplevel_decoration_v1, where the
 	// compositor offers xdg-decoration.
 	decoration wayland.Proxy
+	// frame is its libdecor frame, which holds its role in place of
+	// xdgSurface and toplevel, where libdecor runs.
+	libdecorFrame wayland.LibdecorFrame
 	// configured is whether its role's first configure was acknowledged.
 	configured bool
 	// title and fullscreen are what its toplevel was given, or is given at
