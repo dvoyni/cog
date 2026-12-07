@@ -656,12 +656,34 @@ gives how.
   - Detectable autorepeat is set at start. Only where it did not take is a
     release and a press of the same key at the same time folded into a
     press, the press peeked among the events read.
-- **Cursors:**
+- **Cursors** ([measured](https://github.com/dvoyni/cog/issues/1308)):
+  - Each window's cursor is its own on the server, `ChangeWindowAttributes`'
+    cursor, shown while the pointer is in it.
   - Themed cursors are read in Go from the theme's files and uploaded with
-    RENDER, with no libXcursor. The core cursor font is the fallback.
-  - Hidden uses XFixes.
-  - Locked is a confining grab with XInput 2 raw motion, selected only while
-    the lock is in force.
+    RENDER, with no libXcursor, an animated one with `CreateAnimCursor`, and
+    named their CSS name with XFixes, as libXcursor names them. The theme
+    and its size are libXcursor's: `XCURSOR_THEME`, `XCURSOR_PATH` and
+    `XCURSOR_SIZE`, then `RESOURCE_MANAGER`'s `Xcursor.theme`,
+    `Xcursor.size` and `Xft.dpi`, a theme's `Inherits=` followed. A shape a
+    theme lacks under its CSS name is looked for under its older name, as
+    `xterm` for text, and the core cursor font's glyph is the fallback, as
+    SDL's.
+  - Hidden is a blank cursor on the window, as SDL's: XFixes' `HideCursor`
+    hides the cursor over the whole screen on X.org, not over the window
+    alone (measured on Xvfb).
+  - Confined is a pointer grab confining it to the window while it has the
+    focus, its events reported as without the grab, so that XInput 2's
+    still come. The mode in force is the grab's answer: Normal until it
+    comes and while it is refused, and a refused grab is asked again at
+    each pump.
+  - Locked is the same grab, the window's cursor blank and XFixes' hide
+    too, by which XWayland locks its pointer, with XInput 2 raw motion,
+    selected only while the lock is in force, reported as the window's
+    move by the motion alone. As the lock ends, the pointer is put back
+    where it was as it came in force.
+  - A warp is `WarpPointer` in the window's pixels, with XFixes' hide around
+    it on XWayland, as SDL's, and the motion it makes is dropped by its
+    position.
 - **Ported from the gogpu fork:** authorization, the setup parser,
   constants, property encodings and RandR monitor code. Its core is written
   anew.
@@ -815,10 +837,17 @@ gives how.
     methods, 1 to 4 allocations, with a keyboard layout.
   - A macOS warp allocates once, and so does a lock as it comes in force,
     since it warps the cursor to the middle of the window.
+  - An X11 cursor shape allocates the first time it is shown, as its theme
+    file is read, and the theme is made again, allocating, as the root's
+    `RESOURCE_MANAGER` changes.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
-- **A locked cursor on Windows moves by relative raw input alone:** a mouse
-  that reports where it is rather than how it moved, as under a remote
-  desktop or in some virtual machines, gives a locked window no motion.
+- **A locked cursor on Windows and X11 moves by relative motion alone:** a
+  mouse that reports where it is rather than how it moved, as under a remote
+  desktop or in some virtual machines, or a tablet, gives a locked window no
+  motion. On X11 which pointers report where they are is read as the lock
+  comes in force, so a device switched to during a lock is taken as it was.
+- **X11 cursor themes** changed while the game runs show for the shapes not
+  shown yet: a shape's cursor is made once.
 - **X11 and Wayland choice:**
   - Compositors without `fifo-v1` run over XWayland by default: GNOME before
     48 (Ubuntu 24.04), Sway, Weston and WSLg. On GNOME at a fractional scale
