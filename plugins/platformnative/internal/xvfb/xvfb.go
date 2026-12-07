@@ -17,8 +17,11 @@ import (
 // Start starts Xvfb on a display it finds free, stopped as tb ends, and
 // answers the display's name, such as ":3". It listens on Linux's abstract
 // socket alone, which every client tries first, and on neither TCP nor a
-// socket file: WSLg mounts the directory of those read-only. It skips tb on
-// a system other than Linux and where Xvfb is not installed.
+// socket file: WSLg mounts the directory of those read-only. It never
+// resets as its last client leaves, which would refuse a client connecting
+// meanwhile, as a test's next connection does after the one that checked
+// for a window manager. It skips tb on a system other than Linux and where
+// Xvfb is not installed.
 func Start(tb testing.TB) string {
 	tb.Helper()
 	if runtime.GOOS != "linux" {
@@ -33,7 +36,7 @@ func Start(tb testing.TB) string {
 		tb.Fatal(err)
 	}
 	defer displayNumber.Close()
-	server := exec.Command(xvfb, "-displayfd", "3", "-nolisten", "tcp", "-nolisten", "unix", "-screen", "0", "1024x768x24")
+	server := exec.Command(xvfb, "-displayfd", "3", "-nolisten", "tcp", "-nolisten", "unix", "-noreset", "-screen", "0", "1024x768x24")
 	server.ExtraFiles = []*os.File{displayWriter}
 	if err := server.Start(); err != nil {
 		tb.Fatal(err)
