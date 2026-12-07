@@ -213,7 +213,7 @@ device's release and the recovery among them, for a backend to pin.
 - **Preprocessing is the backend's,** since the backend owns the WGSL it
   accepts. `Device.PreprocessShader(files, path, defines)` passes the call to
   `BackendSocket.PreprocessShader`; wgpunative runs v1's preprocessor,
-  `libs/shader` (`#include`, `#define`, `#const`, `#if`), and the recording
+  `libs/wgsl/preprocessor` (`#include`, `#define`, `#const`, `#if`), and the recording
   adapter answers the file's text as it is. A task calls it holding
   `kernel.Read[Device]` and `kernel.Read[platform.FS]`, then
   `CreateShaderModule`. A refusal is an `ErrShaderSource`, matched with
@@ -224,7 +224,7 @@ device's release and the recovery among them, for a backend to pin.
 - **The backend reflects a module once, at its creation,** and keeps the
   result at the module's index; invalid WGSL fails `CreateShaderModule` with
   its error. gfx parses no WGSL and depends on no shader compiler: wgpunative
-  reflects through `libs/shaderreflection`, over our naga fork. A pipeline with a zero `Layout`
+  reflects through `libs/wgsl/reflection`, over our naga fork. A pipeline with a zero `Layout`
   gets an "auto" layout: gfx asks the backend's `ReflectRenderPipelineLayout`
   or `ReflectComputePipelineLayout` for its groups' descriptors, as WebGPU
   builds them, and creates them as explicit layouts, the recording adapter

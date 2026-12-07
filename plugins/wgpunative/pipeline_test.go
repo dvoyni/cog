@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dvoyni/cog/libs/shaderreflection"
+	"github.com/dvoyni/cog/libs/wgsl/reflection"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
@@ -191,7 +191,7 @@ func TestAnF32TextureIsReflectedFilterableOnlyWhenSampled(t *testing.T) {
 }
 
 func TestEveryBindingAModuleDeclaresIsAnsweredByNameWithTheEntryPointsThatUseIt(t *testing.T) {
-	reflected, err := shaderreflection.Reflect(namedBindingsWGSL)
+	reflected, err := reflection.Reflect(namedBindingsWGSL)
 	if err != nil {
 		t.Fatalf("Reflect answered %v", err)
 	}
@@ -211,7 +211,7 @@ func TestEveryBindingAModuleDeclaresIsAnsweredByNameWithTheEntryPointsThatUseIt(
 			t.Errorf("ShaderModuleBindings answered %v", err)
 		}
 		if !reflect.DeepEqual(bindings, want) {
-			t.Errorf("the bindings are\n%+v\nwant libs/shaderreflection's\n%+v", bindings, want)
+			t.Errorf("the bindings are\n%+v\nwant libs/wgsl/reflection's\n%+v", bindings, want)
 		}
 		bindings[0].Type.Members[0].Name = "changed"
 		bindings[0].EntryPoints[0] = "changed"

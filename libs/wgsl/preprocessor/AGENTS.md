@@ -1,4 +1,4 @@
-# libs/shader
+# libs/wgsl/preprocessor
 
 Read and follow `AGENT-RULES.md`, beside this file: this folder's rules.
 

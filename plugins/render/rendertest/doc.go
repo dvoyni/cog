@@ -141,7 +141,7 @@
 // points or inputs of its own, and a define set none of them is fails the
 // test.
 //
-// The harness preprocesses a shader with libs/shader, the backends'
+// The harness preprocesses a shader with libs/wgsl/preprocessor, the backends'
 // preprocessor, as a device does, so its #include, #define and #if
 // directives work and the files it includes are read through the filesystem
 // render hands it. It appends a comment naming the shader and its defines to
