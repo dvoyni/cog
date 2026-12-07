@@ -329,7 +329,7 @@ harnesses above, and the allocation gates of canvas and ecs.
 
 - **Stdio,** and any transport but streamable HTTP.
 - **Tools v1 did not have,** among them any for platform, mux, render beyond
-  capture and inspection, storefront, gamepad and gogpu.
+  capture and inspection, storefront, gamepad, platformnative and wgpunative.
 - **What v1 ruled out:** sessions, authentication and exposure in a shipped
   build, an enable flag, pushing anything to a connected agent, tools listed or
   withdrawn while running, dispatching a command by its name, a generic batch

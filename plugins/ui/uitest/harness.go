@@ -37,7 +37,7 @@ import (
 // canvas.Report of a kind named with the embedded harness's ExpectReport, or an
 // error a match given ExpectError answers true of.
 //
-// It runs on gfx's recording adapter alone: on the software adapter gogpu binds the
+// It runs on gfx's recording adapter alone: on the software adapter platformnative binds the
 // keyboard and mouse the harness binds.
 type Harness[ID comparable] struct {
 	*canvastest.Harness

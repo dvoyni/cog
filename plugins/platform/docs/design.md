@@ -2,8 +2,8 @@
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
 kernel: **windows**, **filesystems** and **opening URLs**. It declares them as
-interfaces, and implementing plugins fill them: the gogpu plugin implements
-windows and opens URLs, and the application's own plugin binds the filesystems,
+interfaces, and implementing plugins fill them: the platformnative plugin
+implements windows and opens URLs, and the application's own plugin binds the filesystems,
 through the adapters of `plugins/platform/filesystems`. platform itself holds no
 platform code. It owns the logic that is the same
 for every implementation: the window request and window state, folding window
@@ -47,7 +47,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 
 | Type | Kind | What it is |
 |---|---|---|
-| `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by gogpu, or in a test by `headless.NewWindows`. |
+| `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by platformnative, or in a test by `headless.NewWindows`. |
 | `Window` | handle | An opaque, pointer-free handle naming one window, from a counter that is never reused. |
 | `WindowManager` | resource | Every window: its entry in the window request, what the application wants it to be, and its window state, what it currently is. |
 | `Tasks` | resource | Every task platform offers others to schedule: `ProcessEvents`. |
@@ -55,12 +55,12 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `ProcessEvents` | pinned task | The pump. |
 | `FS` | alias of `fs.FS`, resource | Read access to files: the overlay, which only reads. |
 | `WriteFS`, `ElevateFileAccess` | interface, function | Write access to files: the overlay that writes, which `ElevateFileAccess` gives from the write handle on `FS` alone. |
-| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS`, on Android over `filesystemsandroid.InternalDataPath`, or `filesystems.NewLocalStorageWriteFS`. |
-| `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` and, on Android, `filesystemsandroid.NewAssetFS` among them. |
+| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
+| `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
-| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
+| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by storefrontsteam's Steam keyboard, or in a test by `headless.NewOnScreenKeyboard`; platformnative binds none. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or platformnative. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by platformnative. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -124,8 +124,8 @@ From [Several windows, and which window an event belongs to](https://github.com/
   window the OS closed by itself. gfx creates and releases surfaces on them.
 - **Closing is the application's.** `CloseRequestedEvent` only asks; nothing
   closes until the entry is removed. Quitting is the supervisor's
-  ([Quitting](https://github.com/dvoyni/cog/issues/633)), and gogpu's
-  quit-on-last-window-closed is turned off. A quit the system asks for,
+  ([Quitting](https://github.com/dvoyni/cog/issues/633)): no window plugin
+  quits as the last window closes. A quit the system asks for,
   such as macOS's ⌘Q or the end of the user's session, is a close request
   on every open window, which the application cannot tell from the user's
   close ([quit](https://github.com/dvoyni/cog/issues/1271)).
@@ -193,7 +193,7 @@ which are no window's.
 ## Coordinates
 
 - **Window space.** Every pointer position is in a window's logical points,
-  as `float32`, matching gogpu's pointer events on every platform.
+  as `float32`.
 - **Framebuffer space** is window space times the window's scale; the window
   state holds both sizes and the scale. Picking against a render target
   converts at that one point.
@@ -247,15 +247,12 @@ window and fullscreen by the display: fullscreen on Full HD or smaller.
   should be cheap, since it is asked at every pump.
 - **Unknown is no guess:** nothing is published, and a game keeps its own
   default, a window for one that goes fullscreen on small displays.
-- **gogpu** answers the size and the monitor's own scale its fork's
-  `Window.MonitorMetrics` finds, kept from the window's open and from each
-  call of the fork's `Window.SetOnMonitorChange`, so the pump's question
-  reads no system: the monitor holding most of the window on Windows, macOS
-  and X11 with RandR 1.5, and the output the window entered last on Wayland,
-  unknown until the compositor tells
-  ([gogpu fork: correct monitor metrics on every platform](https://github.com/dvoyni/cog/issues/1132)).
-  X11 without RandR 1.5 answers the default screen, which spans every monitor
-  of a multi-head desktop, and X11's scale is the process-wide one.
+- **platformnative** answers what each system tells, as
+  [its design](../../platformnative/docs/design.md) says: on macOS the
+  window's `screen`; on X11 the RandR monitor holding the window's centre,
+  the screen being the one monitor without RandR 1.5; and on Wayland the
+  output the window's surface entered last, or before it entered any, the
+  one it took its scale from.
 - **headless** puts every window on the monitor its `WindowsOptions` names,
   Full HD at scale 1 by default, and a test moves one with
   `SetMonitorMetrics`.
@@ -332,9 +329,9 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
 - **Who calls it:** a game editing text calls it itself, as it writes
   input's `EditedTextFields`; ui is to show and hide it as a text field
   starts and ends being edited.
-- **Who binds it:** the gogpu plugin, whose keyboard is Android's, through
-  the fork, and opens none on Windows, macOS and Linux
-  ([the gogpu plugin: Android's keyboard fills platform's](https://github.com/dvoyni/cog/issues/1211)).
+- **Who binds it:** no plugin on Windows, macOS and Linux, where
+  platformnative binds none; Android's keyboard waits on
+  [the Android map](https://github.com/dvoyni/cog/issues/1215).
   storefrontsteam's `NewOnScreenKeyboard`, Steam's floating keyboard, is
   what a game on Steam overrides it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206)).
@@ -479,39 +476,12 @@ is.
     ([render: hot reload of shaders and loaded assets](https://github.com/dvoyni/cog/issues/821)).
   - Nothing in it is persisted. The overlay and the `FS` API stay as they
     are.
-- **Android's are `filesystemsandroid`, a package beside the plugins**
-  ([platform: an Android game reads the APK's assets as a mount and writes under the app's data path](https://github.com/dvoyni/cog/issues/1173)).
-  `NewAssetFS()` reads the APK's assets, a read mount, and
-  `InternalDataPath()` answers the app's private files directory, which the
-  game gives `NewDiskWriteFS`, so Android needs no writable filesystem of its
-  own.
-  - **It reaches the activity through the gogpu fork itself,**
-    `gogpu.CurrentAndroidActivity`, not through the gogpu plugin. platform
-    imports no fork, and the activity is the fork's bootstrap's, no window's,
-    so none of platform's seams carries it. An adapter that brings
-    dependencies of its own, cgo and the fork, is a package beside the
-    plugins. A game on Android runs through the fork's bootstrap whatever it
-    binds, so the import costs it nothing.
-  - **The assets outlive the activity.** The activity can be destroyed and
-    created again while `main.main` runs, and the asset manager it hands out
-    is its own. So the first `NewAssetFS` keeps the activity's Java
-    `AssetManager` for the process, through a JNI global reference never
-    deleted: the assets, a file held open included, read on through every
-    recreation, and need no activity after.
-  - **The APK's zip directory says what is there.** The first `NewAssetFS`
-    reads it once, from the path `getPackageResourcePath()` gives, and keeps
-    every asset's name and size. Names, sizes, folders and listings come from
-    it, and only a file's bytes are read through `AAssetManager`. Android's own
-    listings would not do: `AAssetDir` lists files alone, never folders, and
-    Java's `AssetManager.list` adds the framework's assets, such as `images`,
-    `webkit` and `geoid_map` at the root on the moto g06, which the asset
-    manager also opens. So a name the APK lacks is missing, even one the asset
-    manager would open, and a listing, a stat or a walk opens no asset. An app
-    installed as split APKs would read its base APK's assets alone; Android
-    games here are one APK.
-  - **Off Android, or on Android without cgo,** the constructors answer
-    `ErrNotAndroid`. Every cgo file is built for Android alone, so desktop
-    builds don't change.
+- **Android has none** until [the Android map](https://github.com/dvoyni/cog/issues/1215)
+  builds them. `filesystemsandroid`, which read the APK's assets and answered
+  the app's data path through the gogpu fork
+  ([#1173](https://github.com/dvoyni/cog/issues/1173)), went with the gogpu
+  plugin; what it found of Android's asset manager and the APK's zip
+  directory is in that issue and in this file's history.
 
 ## URLs
 
@@ -530,15 +500,12 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   keeps and needs no window, so it does not wait for the pump: several jobs
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
-- **Who binds it:** the gogpu plugin on Windows, macOS and Linux, and the
-  platformnative plugin, which replaces it there, through
-  [`libs/desktop`](../../../libs/desktop), which asks the system to open
-  the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
+- **Who binds it:** the platformnative plugin on Windows, macOS and Linux,
+  through [`libs/desktop`](../../../libs/desktop), which asks the system to
+  open the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,
   moved out so both share it. Its error says only that the command did not
-  start. On Android, the gogpu plugin starts an `Intent.ACTION_VIEW` of the
-  URL through JNI, answering an error when no app takes it. platform keeps
-  holding no OS code. storefrontsteam's `NewURLOpener`, Steam's overlay
+  start. platform keeps holding no OS code. storefrontsteam's `NewURLOpener`, Steam's overlay
   falling back to the library, is what a game on Steam overrides it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
@@ -550,7 +517,7 @@ built on the [gfx map](https://github.com/dvoyni/cog/issues/608).
 system, for tests: **`NewWindows(WindowsOptions)`** answers a `WindowsSocket`
 the test's own plugin binds, an adapter, not a plugin. A window opens from the
 next pump at its requested size, at scale 1, with the zero native handle, from
-which gfx's gogpu backend makes a headless surface, on the monitor the options
+which gfx's recording adapter makes its surface, on the monitor the options
 name, a zero size being 1920×1080 and a zero scale 1; closing it reports it
 gone. **`SetSafeArea(window, area)`**, the test's call, reports an open
 window's safe area from the next pump, so platform publishes `SafeAreaEvent`
@@ -594,9 +561,10 @@ there alone, as macOS requires. **`RunOnMainThread`** runs the plugin's own
 tests' work there too. Each test drives the plugin as a game does and asserts
 only through the `WindowManager`, input's `State` and their events, never the
 plugin's state, so every window plugin passes the same assertions.
-[Its coverage](../platformtest/docs/coverage.md) lists each of the gogpu
-plugin's behaviour tests with the test of the suite, platformnative or
-wgpunative that covers it, or the documented limit in its place.
+[Its coverage](../platformtest/docs/coverage.md) lists each behaviour
+test of the gogpu plugin, cog's window plugin before platformnative, since
+removed, with the test of the suite, platformnative or wgpunative that
+covers it, or the documented limit in its place.
 
 The `Driver` speaks cog's types, `Window`, `input.Key` and points in window
 space, and maps them to its system's. It has three parts:
@@ -648,27 +616,6 @@ Under `-race`, whose runtime allocates on its own, the gates pump and count
 nothing. **`platformtest.Benchmark(b, driver)`**, from the plugin's own
 benchmark, reports ns/op and allocs/op for each gate's path.
 
-## The gogpu fork
-
-Three fork changes, each its own build ticket proposed upstream as a PR:
-
-- [Positional keys on Windows in the gogpu fork](https://github.com/dvoyni/cog/issues/646):
-  Windows maps keys from the layout-dependent virtual-key code; every other
-  platform already reports positions.
-- [Cursor lock and confine on macOS in the gogpu fork](https://github.com/dvoyni/cog/issues/647):
-  done in the fork and proposed as [gogpu#519](https://github.com/gogpu/gogpu/pull/519).
-  Both modes detach the cursor from the mouse; Confined moves the visible
-  cursor itself, clamped to the content area. While the window is unfocused
-  the effective mode reads Normal.
-- [Cursor position in the gogpu fork](https://github.com/dvoyni/cog/issues/648):
-  done in the fork as `App.SetCursorPosition` and proposed as
-  [gogpu#521](https://github.com/gogpu/gogpu/pull/521), stacked on gogpu#519.
-  Wayland supports it only while locked, through the locked pointer's position
-  hint; elsewhere it reports unsupported.
-
-gogpu's implementation of `WindowsSocket` is built on the
-[gogpu](https://github.com/dvoyni/cog/issues/611) map.
-
 ## Testing
 
 Three seams, each through the interfaces an implementation installs:
@@ -676,9 +623,9 @@ Three seams, each through the interfaces an implementation installs:
 - **Windows.** A kernel spawned with platform and a fake that binds
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
   through the `WindowManager` and the published events: window open and close,
-  focus, resizes, the cursor and its positions. gogpu's implementation reuses
-  the same seam. A window plugin over an operating system passes
-  `platformtest`, the shared suite, through its `Driver`
+  focus, resizes, the cursor and its positions. A window plugin over an
+  operating system passes `platformtest`, the shared suite, through its
+  `Driver`
   ([the shared window suite](#the-shared-window-suite)).
 - **Filesystems.** The overlay over in-memory read mounts and an in-memory
   writable filesystem, checked with `fstest.TestFS` and with tests of merged

@@ -6,7 +6,7 @@
 // index, usage flags, write and copy alignment, pass state) and answers what
 // a real backend would. Buffers hold bytes, which writes, buffer copies and
 // clears apply to; textures hold no texels, and captures complete
-// zero-filled. Real pixels without a GPU come from gogpu on wgpu's software
+// zero-filled. Real pixels without a GPU come from wgpunative on its software
 // adapter, not from here. Instance.DisableRecording keeps no call, for
 // benchmarks and allocation gates, and Instance.EnableTimestamps writes
 // timestamps, which wait on the wgpu fork for every other backend.

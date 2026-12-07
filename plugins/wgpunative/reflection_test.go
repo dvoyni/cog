@@ -10,8 +10,8 @@ import (
 	"github.com/dvoyni/cog/plugins/gfx"
 )
 
-// The shaders and layouts below are the gogpu plugin's tests', whose
-// reflected layouts this plugin's are to match.
+// The shaders below, and the layouts WebGPU's "auto" builds of them, which
+// this plugin's reflected layouts are to match.
 
 // bindingsWGSL uses a binding of each kind WebGPU's "auto" layout tells
 // apart, all in group 1, group 0 skipped.
@@ -32,8 +32,7 @@ fn mix() {
 `
 
 // bindingsLayout is the layout WebGPU's "auto" builds of bindingsWGSL's
-// group 1, each binding at its type's minimum size, as the gogpu plugin's
-// tests hold it.
+// group 1, each binding at its type's minimum size.
 var bindingsLayout = []gfx.BindGroupLayoutEntry{
 	{Binding: 0, Visibility: gfx.ShaderStageFlagCompute, Buffer: gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform, MinBindingSize: 16}},
 	{Binding: 1, Visibility: gfx.ShaderStageFlagCompute, Buffer: gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeReadOnlyStorage, MinBindingSize: 4}},
@@ -100,10 +99,10 @@ fn paint(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 `
 
-// TestTheLayoutsReflectedAreTheGogpuPluginsForItsShaders reflects each
+// TestTheLayoutsReflectedAreTheAutoLayoutsOfEachShader reflects each
 // shader as the module at index 0, through a handle the test makes, as only
 // gfx makes its handles, and the zero one is no fragment module.
-func TestTheLayoutsReflectedAreTheGogpuPluginsForItsShaders(t *testing.T) {
+func TestTheLayoutsReflectedAreTheAutoLayoutsOfEachShader(t *testing.T) {
 	d, _ := newDevice(t)
 	// module is the handle of index 0 and generation 1, as gfx's first.
 	module := *(*gfx.ShaderModule)(unsafe.Pointer(&[2]uint32{0, 1}))
@@ -153,7 +152,7 @@ func TestTheLayoutsReflectedAreTheGogpuPluginsForItsShaders(t *testing.T) {
 		}
 		d.ReleaseShaderModule(module)
 		if err != nil || !reflect.DeepEqual(groups, test.want) {
-			t.Errorf("%s: the layouts reflected are\n%+v, %v\nwant the gogpu plugin's\n%+v", name, groups, err, test.want)
+			t.Errorf("%s: the layouts reflected are\n%+v, %v\nwant\n%+v", name, groups, err, test.want)
 		}
 	}
 }

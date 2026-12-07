@@ -81,7 +81,7 @@ The actor is a **game developer** shipping a game on Steam.
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, `libs/desktop`, which opens a link with the system's own command and which the gogpu plugin shares, and the `steam` package of the nested `redist` module, which holds Steam's library. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, `libs/desktop`, which opens a link with the system's own command and which platformnative shares, and the `steam` package of the nested `redist` module, which holds Steam's library. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
 - **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
 - **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** a plain value given to the constructor.
@@ -114,7 +114,7 @@ The actor is a **game developer** shipping a game on Steam.
   ```
 
   - The process exits with no message and status 0. A `steam_appid.txt` beside the executable turns the check off, as in development. Both are documented on `ErrRelaunching{AppID}`.
-  - Nothing is visible by then: gogpu opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
+  - Nothing is visible by then: platformnative opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
   - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to construct the backend in the first kernel spawned. storefrontsteam never ends the process.
 - **A spawn that fails** before storefront's `Start` leaves Steam open, and the next construction uses it.
 
@@ -149,7 +149,7 @@ These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, an
 
 ([storefront and storefrontsteam: Steam's keyboard and overlay override platform's](https://github.com/dvoyni/cog/issues/1206), decided in [text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
-The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. storefrontsteam answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in place of what the system's plugin, gogpu on the desktop, binds. An override is not handed what it replaces, so the URL opener carries the system's opening itself, through `libs/desktop`.
+The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. storefrontsteam answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in place of what the system's plugin, platformnative on the desktop, binds. An override is not handed what it replaces, so the URL opener carries the system's opening itself, through `libs/desktop`.
 
 | Call | Steam | Answers |
 |---|---|---|
@@ -170,9 +170,9 @@ The on-screen keyboard and the URL opener are platform's, one seam for the syste
 
 In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchievementRefused{Name}`, `ErrStatRefused{Name}` and `ErrRelaunching{AppID}` are exported, and `errStoreFailed` is private. storefrontsteam never logs: storefront tells each, at the levels its design gives. v1's `ErrInvalidConfig` and `ErrNoAppID` go.
 
-### Building with gogpu
+### Building without cgo
 
-A build without cgo that links both gogpu and storefrontsteam needs no tag. goffi, under gogpu, and purego each carried a cgo shim on Linux and macOS, and the link failed with a duplicate `_cgo_init` unless `-tags nofakecgo` dropped goffi's; since our goffi fork's change for cog#1254 goffi runs on purego's shim there, so one is linked. purego carries no such shim on Windows.
+A build without cgo that links storefrontsteam beside the desktop plugins needs no tag: platformnative and wgpunative call their systems through purego too, so one cgo shim is linked on Linux and macOS. purego carries no such shim on Windows. goffi, under the removed gogpu plugin, once carried a second shim, whose duplicate `_cgo_init` needed `-tags nofakecgo` until our goffi fork's change for cog#1254.
 
 ## Testing Decisions
 
@@ -196,7 +196,7 @@ A search of v1's libraries for v1's 16 names found every one in each.
 
 ### By hand
 
-The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through gogpu on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that storefrontsteam imports neither gogpu nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through platformnative and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that storefrontsteam imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
 
 ## Out of Scope
 

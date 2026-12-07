@@ -122,7 +122,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
-  served over `libs/desktop` on every system, as the gogpu plugin serves it.
+  served over `libs/desktop` on every system.
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |
@@ -1137,4 +1137,4 @@ Each system's calls, measurements and sources:
 - **Replacing purego:** possible if
   [golang/go#81450](https://github.com/golang/go/issues/81450), cgo without
   a C toolchain, is accepted and released.
-- **Retiring the gogpu plugin.**
+- **Retiring the gogpu plugin:** its own change, which removed it after.

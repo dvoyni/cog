@@ -188,8 +188,8 @@ jobs:
           if-no-files-found: ignore
 
   # Every package and command builds with cgo and without, on each system:
-  # the plugins call their libraries through purego and goffi, which work
-  # either way, and a game may build either way.
+  # the plugins call their libraries through purego, which works either way,
+  # and a game may build either way.
   build:
     strategy:
       fail-fast: false
@@ -208,9 +208,8 @@ jobs:
       - run: go build ./...
         env:
           CGO_ENABLED: 0
-      # The test binaries link without cgo too, where the plugins' goffi and
-      # purego must share one fake cgo runtime: -exec true links each and runs
-      # none. Windows has no fake cgo runtime.
+      # The test binaries link without cgo too, on purego's fake cgo runtime:
+      # -exec true links each and runs none. Windows has no fake cgo runtime.
       - if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: go test -exec true ./...
         env:

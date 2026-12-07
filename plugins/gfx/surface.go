@@ -55,12 +55,10 @@ type SurfaceRequest struct {
 	// Android's TextureFormatRGBA8Unorm, with no LogErr; either leaves sRGB
 	// encoding to the last pass. A format the surface lacks falls back to
 	// zero's. TextureFormatBGRA8UnormSrgb is honoured where the backend's
-	// surfaces offer it; gogpu's offer the one format gogpu chose for the
-	// window.
+	// surfaces offer it.
 	Format TextureFormat
 	// PresentMode is the present mode; zero is PresentModeFifo, the fallback
-	// when the surface lacks the one asked for. gogpu's surfaces offer Fifo
-	// alone.
+	// when the surface lacks the one asked for.
 	PresentMode PresentMode
 }
 
@@ -180,9 +178,8 @@ func releaseOpenSurfaces(k *kernel.Kernel, _ kernel.NoArg, deviceHandle kernel.W
 // surface an acquire answered lost is released and created again from its
 // window's native handle first; a creation that fails goes to LogErr, and
 // the window stays without a surface. A window hidden, or whose framebuffer
-// is zero, or whose surface offers no format yet, as gogpu's Android window
-// before its native window comes, is skipped and stays marked, to be
-// configured once it is drawable.
+// is zero, or whose surface offers no format yet, is skipped and stays
+// marked, to be configured once it is drawable.
 // A lost device configures nothing, and its surfaces stay marked.
 func configureSurfaces(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Read[*platform.WindowManager], deviceHandle kernel.Write[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)

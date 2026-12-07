@@ -2,8 +2,8 @@
 
 `github.com/dvoyni/cog/plugins/wgpunative` is the plugin that implements
 [gfx](../gfx)'s backend over [wgpu-native](https://github.com/gfx-rs/wgpu-native),
-the C API of Rust's wgpu, on Windows, Linux and macOS, in place of
-[the gogpu plugin](../gogpu). It calls wgpu-native through a binding of its
+the C API of Rust's wgpu, on Windows, Linux and macOS, beside
+[platformnative](../platformnative). It calls wgpu-native through a binding of its
 own over `ebitengine/purego` v0.11.0, with no cgo, and loads the library the
 nested [`redist`](../../redist) module's `wgpunative` package finds. It
 imports [kernel](../../kernel), gfx, [platform](../platform),
@@ -18,7 +18,7 @@ once finished. Buffers, textures, views, samplers and query sets are created
 and released, buffers and textures written, and buffers mapped, so a buffer
 written reads back through its map. Each window its window plugin opens is acquired,
 cleared by a render pass and presented every beat. Shader modules,
-reflected as the gogpu plugin reflects them, bind group and pipeline layouts,
+reflected through `libs/shaderreflection`, bind group and pipeline layouts,
 bind groups, and render and compute pipelines are created over explicit and
 reflected layouts. Command encoders record render and compute passes, draws,
 indexed, indirect and multi-draw, dispatches, copies, clears and timestamps,
@@ -26,8 +26,8 @@ so a scene drawn reads back through gfx's capture and a dispatch's buffer
 through a copy. A validation error is logged with its message, its call
 answering nil, and after a device loss, caused by a Vulkan layer of the tests'
 own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
-again with its handles kept. Every behaviour test of the gogpu plugin has its
-counterpart here, in [`platformtest`](../platform/platformtest), the window
+again with its handles kept. Every behaviour test of the gogpu plugin, since
+removed, had its counterpart here, in [`platformtest`](../platform/platformtest), the window
 plugins' shared suite, or in platformnative, or a documented limit, as
 [platformtest's coverage](../platform/platformtest/docs/coverage.md) lists
 by name. The guide in
@@ -127,8 +127,8 @@ where in the `redist` module each file is.
   its place, which is `Driver`.
 - **`MaxBindGroupsPlusVertexBuffers`** is neither reported nor enforced by
   wgpu-native; gfx checks it in Go.
-- **A vertex buffer gfx calls unused** is a buffer stepping per vertex, as in
-  the gogpu plugin: wgpu-native does not support unused vertex buffers.
+- **A vertex buffer gfx calls unused** is a buffer stepping per vertex:
+  wgpu-native does not support unused vertex buffers.
 - **A write copies its bytes** into the device's block, which grows to hold
   the largest writes and keeps what it grew to.
 - **A command buffer wgpu-native refused, or using a buffer mapped or whose

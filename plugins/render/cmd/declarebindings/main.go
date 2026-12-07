@@ -1,8 +1,9 @@
 // Command declarebindings writes the binding declaration beside each shader
 // named on its command line, the shader's path with .json appended, which
 // rendertest's harness answers the shader's reflection from. It acquires each
-// shader through render, with no defines and with each -variant's, on wgpu's
-// software adapter, with no window and no GPU, and writes what gfx reflects of
+// shader through render, with no defines and with each -variant's, through
+// wgpunative on wgpu-native's software adapter, with no window and no GPU, or
+// on macOS, which has none, on Metal's adapter, and writes what gfx reflects of
 // each: the bindings, and each vertex entry point's inputs, with a section of
 // its own for each -variant. Its paths are relative to the folder it runs in,
 // or to the one -directory names, and a shader's includes are read from
@@ -45,16 +46,15 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
-	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/cmd/declarebindings/plugin"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
-// init keeps the main goroutine on the main thread, where gogpu's HostLoop
-// starts and stops.
+// init keeps the main goroutine on the main thread, where wgpunative's pinned
+// tasks run.
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -89,10 +89,10 @@ func declareBindings(config plugin.Config) error {
 	declarations := map[string][]byte{}
 	config.TakeDeclaration = func(shaderPath string, declaration []byte) { declarations[shaderPath] = declaration }
 	configs := map[kernel.PluginName]any{
-		gfx.PluginName:    &gfx.Config{ForceFallbackAdapter: true},
+		gfx.PluginName:    &gfx.Config{ForceFallbackAdapter: runtime.GOOS != "darwin"},
 		plugin.PluginName: &config,
 	}
-	id, err := supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), gfx.NewPlugin(), input.NewPlugin(), gogpu.NewPlugin(), render.NewPlugin(), plugin.NewPlugin())
+	id, err := supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), gfx.NewPlugin(), wgpunative.NewPlugin(), render.NewPlugin(), plugin.NewPlugin())
 	if err != nil {
 		return err
 	}

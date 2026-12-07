@@ -1,4 +1,4 @@
-// Code generated from gputypes v0.9.2 for the listing; the numbering is gputypes', so the gogpu backend converts by cast. DO NOT EDIT.
+// Code generated from gputypes v0.9.2 for the listing; the numbering is gputypes'. DO NOT EDIT.
 
 package gfx
 

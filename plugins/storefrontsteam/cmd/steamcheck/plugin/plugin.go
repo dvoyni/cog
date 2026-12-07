@@ -1,10 +1,10 @@
 // Package plugin is cmd/steamcheck's own plugin, listed after storefront and
-// gogpu: it binds storefrontsteam's backend on Steam's test app 480, overrides
-// platform's on-screen keyboard and URL opener with Steam's, and, once gogpu
-// has opened the window, prints the language and the player's name, and on a
-// button each unlocks an achievement, sets a stat, shows and hides Steam's
-// keyboard through platform, shows a store page, and opens a web page through
-// platform.
+// platformnative: it binds storefrontsteam's backend on Steam's test app 480,
+// overrides platform's on-screen keyboard and URL opener with Steam's, and,
+// once platformnative has opened the window, prints the language and the
+// player's name, and on a button each unlocks an achievement, sets a stat,
+// shows and hides Steam's keyboard through platform, shows a store page, and
+// opens a web page through platform.
 package plugin
 
 import (
@@ -56,9 +56,10 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init opens Steam on app 480 with storefrontsteam.NewBackend and binds the
 // backend to storefront.BackendSocket, answering NewBackend's error, which is
 // storefrontsteam.ErrRelaunching when Steam starts the app again; overrides
-// platform.OnScreenKeyboardSocket and platform.URLSocket, which gogpu binds,
-// with storefrontsteam's NewOnScreenKeyboard and NewURLOpener; installs the
-// check's state and Handlers; and subscribes the handlers Handlers holds. A
+// platform.OnScreenKeyboardSocket, which nothing on the desktop binds, and
+// platform.URLSocket, which platformnative binds, with storefrontsteam's
+// NewOnScreenKeyboard and NewURLOpener; installs the check's state and
+// Handlers; and subscribes the handlers Handlers holds. A
 // config of another type than *Config, or a nil Config.Supervisor, is a
 // composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {

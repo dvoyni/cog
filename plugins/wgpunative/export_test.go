@@ -11,8 +11,8 @@ import (
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
 )
 
-// The gogpu plugin's test shaders reflection_test.go holds, and the layout
-// WebGPU's "auto" builds of BindingsWGSL's group 1.
+// The test shaders reflection_test.go holds, and the layout WebGPU's "auto"
+// builds of BindingsWGSL's group 1.
 const (
 	BindingsWGSL = bindingsWGSL
 	CoveringWGSL = coveringWGSL

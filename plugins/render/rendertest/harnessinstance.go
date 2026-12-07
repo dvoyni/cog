@@ -8,7 +8,7 @@ import (
 )
 
 // harnessInstance is gfx's instance as the harness wraps it, the recording
-// one or, on the software adapter, gogpu's: each adapter it answers is a
+// one or, on the software adapter, wgpunative's: each adapter it answers is a
 // harnessAdapter, and each shader it preprocesses is noted with the binding
 // declaration beside it.
 type harnessInstance struct {

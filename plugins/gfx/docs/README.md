@@ -8,7 +8,7 @@ uses, [CONTEXT.md](../CONTEXT.md). It assumes the
 [kernel guide](../../../kernel/docs/README.md), the
 [metronome guide](../../metronome/docs/README.md) and the
 [platform guide](../../platform/docs/README.md). The
-[gogpu guide](../../gogpu/docs/README.md) covers running on a real GPU.
+[wgpunative guide](../../wgpunative/docs/README.md) covers running on a real GPU.
 
 gfx follows WebGPU, and wgpu's Go API, one to one in its own types, so
 WebGPU's documentation answers what a descriptor field or a command does.
@@ -39,7 +39,7 @@ parallel jobs.
 ## Concepts
 
 ```
- gogpu.NewPlugin(), or recording.NewInstance() ──► BackendSocket
+ wgpunative.NewPlugin() or recording.NewInstance() ──► BackendSocket
                                                         │
  metronome: RenderEvent, each render beat ───────►     gfx     ◄─── platform: windows,
                                                         │            native handles, sizes
@@ -72,8 +72,8 @@ parallel jobs.
 | `recording` | The recording adapter: a backend for tests that records every call instead of drawing. |
 
 gfx draws one frame per render beat and knows nothing of meshes, materials,
-scenes or the ECS. A backend does the GPU work: the gogpu plugin over our
-wgpu fork, or the recording adapter. gfx owns what is the same on every
+scenes or the ECS. A backend does the GPU work: the wgpunative plugin over
+wgpu-native, or the recording adapter. gfx owns what is the same on every
 backend: the handle tables, the frame chain, submit order, surfaces that
 follow platform's windows, "auto" layouts, readback, capture, and recovery
 from a device loss.
@@ -100,11 +100,12 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 const gameName kernel.PluginName = "game"
@@ -291,7 +292,8 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
+		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		wgpunative.NewPlugin(),     // the backend
 		&game{supervisor: s},
 	); err != nil {
 		panic(err)
@@ -395,8 +397,8 @@ paced, and pair with a present mode:
 | limit(fps) | `MinInterval` 1/fps, plus a `MaxInFlight`. | `PresentModeMailbox` or `PresentModeImmediate`, where the backend offers them. |
 | uncapped | A `MaxInFlight` alone. | `PresentModeMailbox` or `PresentModeImmediate`, where the backend offers them. |
 
-Nothing enforces the pairing. gogpu's surfaces offer Fifo alone, so on gogpu
-every preset is held to the display's refresh. On Metal, Immediate and
+Nothing enforces the pairing. wgpunative's surfaces offer the present modes
+the system's driver does. On Metal, Immediate and
 Mailbox are the same, and FifoRelaxed turns vsync off.
 
 **A render track needs a `MaxInFlight`.** gfx keeps a pool of frame slots
@@ -693,12 +695,11 @@ is held, leaves that object working, through a device loss too. The handle
 released is stale to its caller at once; gfx keeps its descriptor for the
 object, and hands its slot out again once the last such object is released.
 **A buffer a bind group binds is the exception:** release it after the bind
-group, since gogpu's wgpu does not keep it for the group.
+group.
 
 **The device itself** answers `Features()`, `Limits()` and `AdapterInfo()`:
 the features and limits it was created with, and the GPU it runs on. On
-wgpu's software adapter its `Backend` is `BackendSoftware` and its
-`DeviceType` `DeviceTypeCPU`.
+a software adapter, WARP or lavapipe, its `DeviceType` is `DeviceTypeCPU`.
 
 ## Shaders
 
@@ -718,7 +719,7 @@ module, err := device.Get().CreateShaderModule(gfx.ShaderModuleDescriptor{Label:
 ```
 
 The backend handles the directives: gfx passes the call to
-`BackendSocket.PreprocessShader`. On gogpu and wgpunative they are those of
+`BackendSocket.PreprocessShader`. On wgpunative they are those of
 [`libs/shader`](../../../libs/shader):
 
 ```wgsl
@@ -931,9 +932,7 @@ frame's recording, and bound how many such tasks run at once:
   takes the write lock, and the frame behind it wait for it;
 - a burst of compiles can take every worker from a frame's recording.
 
-gfx has no pipeline cache. The backend's own disk caches persist on Vulkan
-and DX12, under `os.UserCacheDir()/gogpu/`, outside platform's `FS`; Metal
-has none. Each create answers its own handle: sharing the pipelines of one
+gfx has no pipeline cache. Each create answers its own handle: sharing the pipelines of one
 descriptor is the caller's.
 
 ## Writes
@@ -1018,11 +1017,8 @@ func useMailbox(k *kernel.Kernel, _ kernel.NoArg, device kernel.Write[gfx.Device
 Every surface is configured again, between frames, from the next frame on.
 
 - **A part the surface cannot honour falls back**, to zero's format or to
-  Fifo, with a `LogErr` at each configure. gogpu's surfaces offer the one
-  format gogpu chose for the window, `BGRA8Unorm` on the desktop and
-  `RGBA8Unorm` on Android, and Fifo alone, so on gogpu sRGB encoding is
-  always your last pass's, and every frame waits for the display. Ask only
-  for what the backend offers: under the default `StdLogger`, `LogErr`
+  Fifo, with a `LogErr` at each configure. Ask only for what the backend
+  offers: under the default `StdLogger`, `LogErr`
   panics.
 - **sRGB** is the last pass's to encode with `BGRA8Unorm` or `RGBA8Unorm`.
   `BGRA8UnormSrgb` is honoured where the backend's surfaces offer it.
@@ -1055,8 +1051,7 @@ from its own errors, and every backend's are handled alike:
 
 **Windows and frames.** A window opened mid-frame joins the next frame. A
 window closing is kept from every acquire still to run, and its surface is
-released after the last present. gogpu runs one window on Wayland, and wgpu's
-Vulkan backend is not yet safe with two swapchains in one frame.
+released after the last present.
 
 ## Readback
 
@@ -1450,7 +1445,7 @@ flags, write, copy and clear alignment, and the pass sequence.
   answers `ErrQuerySetsUnavailable`, and timestamp writes or a resolve
   naming a query set fail the encoder, until the test enables timestamps.
 - **Surfaces** offer `recording.SurfaceCapabilities`: the 8-bit BGRA and
-  RGBA formats, sRGB or not, and every present mode, more than gogpu's.
+  RGBA formats, sRGB or not, and every present mode.
 - **Reflection** answers no layouts, no vertex inputs and no bindings,
   unless a test queues them, so an "auto" layout is empty, no vertex check
   fails and a module declares no binding.
@@ -1468,7 +1463,7 @@ instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Statu
 instance.AnswerNext(recording.CallKindSubmit, recording.Answer{Error: gfx.ErrDeviceLost})
 // The next map fails: MapStatus is never recorded, only answered.
 instance.AnswerNext(recording.CallKindMapStatus, recording.Answer{Error: errors.New("refused")})
-// The next surface offers what gogpu's do on the desktop.
+// The next surface offers one format and Fifo alone.
 instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
 	Formats:      []gfx.TextureFormat{gfx.TextureFormatBGRA8Unorm},
 	PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
@@ -1522,14 +1517,15 @@ config := map[kernel.PluginName]any{gfx.PluginName: &gfx.Config{RequiredFeatures
 // A compute pass with two bind groups set writes timestamps 3 ticks apart.
 ```
 
-**Real pixels** come from gogpu on wgpu's software adapter, with
-`gfx.Config{ForceFallbackAdapter: true}`, not from the recording adapter.
+**Real pixels** come from wgpunative on its software adapter, with
+`gfx.Config{ForceFallbackAdapter: true}`, or on macOS, which has none, on
+Metal's, not from the recording adapter.
 Test what records in parallel under `go test -race`.
 
 ## Implementing a backend
 
 A backend is a plugin that binds `BackendSocket` in its `Init`, listed after
-gfx, as gogpu does. Exactly one binding is allowed. gfx calls it from `Start`
+gfx, as wgpunative does. Exactly one binding is allowed. gfx calls it from `Start`
 on, from whichever worker runs the job.
 
 ```go

@@ -1,7 +1,7 @@
 // Package input is what a player does with a keyboard, a mouse and gamepads, as
-// levels and as events. It holds no device code: implementing plugins, gogpu's
-// or a test's among them, bind KeyboardMouseSocket and GamepadSocket, and input
-// folds what they report, the same way for every one.
+// levels and as events. It holds no device code: implementing plugins,
+// platformnative's or a test's among them, bind KeyboardMouseSocket and
+// GamepadSocket, and input folds what they report, the same way for every one.
 //
 // The *State resource holds the keys held, which gameplay polls with IsHeld
 // under the read lock, the key labels of the current layout, Label, each

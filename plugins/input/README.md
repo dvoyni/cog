@@ -4,7 +4,7 @@
 mouse and gamepads, as levels a game polls and as events it reads in order. It
 imports [kernel](../../kernel), [platform](../platform), mcp's
 [capability](../mcp/capability) contract and the standard library only. It holds no device code: it declares sockets that implementing
-plugins bind, [gogpu](../gogpu) the keyboard and mouse's and
+plugins bind, [platformnative](../platformnative) the keyboard and mouse's and
 [gamepad](../gamepad) the gamepads', and owns the rules that are the same for
 every one. Its [`headless`](headless) package holds the keyboard, mouse and
 gamepads a test plays.
@@ -132,8 +132,8 @@ gamepads a test plays.
   publishes and whose handler schedules the task queueing the call.
 - **Sockets it declares:**
   - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse,
-    which is also told where text fields are edited: bound by gogpu, or by a
-    test's plugin with `headless.NewKeyboardMouse`.
+    which is also told where text fields are edited: bound by platformnative,
+    or by a test's plugin with `headless.NewKeyboardMouse`.
   - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
     or by a test's plugin with `headless.NewGamepads`.
 - **Sockets it binds:** mcp's `capability.Socket`, with `input_state` and
@@ -141,9 +141,9 @@ gamepads a test plays.
   without them.
 
 input is listed after platform, and a plugin that reads `Tasks` in its `Init`
-after input. Plugins binding its sockets go anywhere. gogpu binds it always, so
-a kernel that lists gogpu lists input too, whether or not it schedules
-`ProcessInput`.
+after input. Plugins binding its sockets go anywhere. platformnative binds it
+always, so a kernel that lists platformnative lists input too, whether or not
+it schedules `ProcessInput`.
 
 ## Wiring
 
@@ -153,9 +153,10 @@ supervisor.Spawn(config, workerCount,
 	platform.NewPlugin(),
 	input.NewPlugin(),
 	gfx.NewPlugin(),
-	gogpu.NewPlugin(),   // binds the window implementation and the keyboard and mouse
-	gamepad.NewPlugin(), // binds the machine's gamepads
-	game.NewPlugin(),    // schedules platform's pump and ProcessInput after it
+	platformnative.NewPlugin(), // binds the window implementation and the keyboard and mouse
+	wgpunative.NewPlugin(),
+	gamepad.NewPlugin(),        // binds the machine's gamepads
+	game.NewPlugin(),           // schedules platform's pump and ProcessInput after it
 )
 ```
 

@@ -10,10 +10,8 @@ type SurfaceRequest struct {
 	// where the surface offers it, else the first format it offers, as
 	// Android's TextureFormatRGBA8Unorm; either leaves sRGB encoding to the
 	// last pass. TextureFormatBGRA8UnormSrgb is honoured where the backend's
-	// surfaces offer it; gogpu's offer the one format gogpu chose for the
-	// window.
+	// surfaces offer it.
 	Format TextureFormat
-	// PresentMode is the present mode; zero is PresentModeFifo. gogpu's
-	// surfaces offer Fifo alone.
+	// PresentMode is the present mode; zero is PresentModeFifo.
 	PresentMode PresentMode
 }

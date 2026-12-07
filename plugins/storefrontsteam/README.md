@@ -83,8 +83,8 @@ None of its own: an adapter has no `NewPlugin`, `PluginName` or lifecycle. Its
 values are what the game's plugin binds to storefront's
 [`BackendSocket`](../storefront/docs/design.md#the-seam), and overrides
 platform's `OnScreenKeyboardSocket` and `URLSocket` with. The overrides replace
-what a plugin listed before the game's binds, such as gogpu, and fill the
-sockets when none does, so the game's plugin is listed after it; a plugin
+what a plugin listed before the game's binds, such as platformnative, and fill
+the sockets when none does, so the game's plugin is listed after it; a plugin
 listed after the game's that binds either is a composition error.
 
 ## Binding
@@ -110,8 +110,8 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 
 The game then shows the keyboard and opens links through platform's
 `OnScreenKeyboard` and `URLOpener` resources, as it does on any OS. The kernel's
-description shows each socket bound by gogpu and overridden by the game's
-plugin.
+description shows each socket bound by platformnative and overridden by the
+game's plugin.
 
 ## Steam's library
 
@@ -224,7 +224,7 @@ It builds without cgo for Windows, Linux and macOS. For any other OS the
 package holds its doc comment alone, so a build calling `NewBackend` there
 fails to compile.
 
-A build without cgo links beside gogpu with no tag: goffi, under gogpu, runs on
-purego's cgo shim, so one is linked.
+A build without cgo needs no tag: platformnative and wgpunative call their
+systems through purego too, so one cgo shim is linked.
 
 See [docs/design.md](docs/design.md) for the design and why it is this way.

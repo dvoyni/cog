@@ -71,10 +71,9 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
 
 ## Building
 
-- A macOS build without cgo links beside gogpu with no tag: goffi, the FFI
-  under gogpu, runs on the fakecgo shim of purego, the one under the device
-  code, since our fork's change for cog#1254, so one shim is linked where two
-  failed to.
+- A macOS build without cgo needs no tag: the device code calls the system
+  through purego, as platformnative and wgpunative do, so one fakecgo shim is
+  linked.
 
 ## Testing
 

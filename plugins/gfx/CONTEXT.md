@@ -7,7 +7,7 @@ Gfx is the GPU as a kernel sees it: a thin mirror of wgpu, implemented by a back
 ### The device
 
 **Backend**:
-A plugin that implements gfx over a real or recorded GPU: gogpu, or the headless recording adapter.
+A plugin that implements gfx over a real or recorded GPU: wgpunative, or the headless recording adapter.
 _Avoid_: Driver, renderer, implementation
 
 **Recording adapter**:
