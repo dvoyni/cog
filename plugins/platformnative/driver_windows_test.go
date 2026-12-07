@@ -4,7 +4,10 @@ package platformnative_test
 
 import (
 	"errors"
+	"math"
 	"slices"
+	"unicode"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/input"
@@ -18,18 +21,18 @@ import (
 // unbuiltWindows is empty: Windows's windows open, and the suite runs.
 const unbuiltWindows = ""
 
-// Unbuilt answers "" for every test: each behaviour the suite tests before
-// it calls the driver is built on Windows, and a test of text, which is not
-// yet, skips as Text answers Unsupported.
+// Unbuilt answers "" for every test: each behaviour the suite tests is
+// built on Windows.
 func (*driver) Unbuilt(string) string { return "" }
 
-// What the driver cannot make or read on Windows yet, each with the ticket
-// building it, and what it answers for a window not open.
+// What the driver cannot make on Windows, what it answers for a window not
+// open, and where the input method's composition and candidates are not
+// placed over the same rect from the same cursor.
 var (
-	errNoScancode = platformtest.Unsupported("Windows has no scancode for the key")
-	errNoGerman   = platformtest.Unsupported("Windows has no German layout to switch to")
-	errNoText     = platformtest.Unsupported("platformnative reports no text on Windows yet (cog#1290)")
-	errNotOpen    = errors.New("the window is not open")
+	errNoScancode   = platformtest.Unsupported("Windows has no scancode for the key")
+	errNoGerman     = platformtest.Unsupported("Windows has no German layout to switch to")
+	errNotOpen      = errors.New("the window is not open")
+	errPlacesDiffer = errors.New("the input method's composition and candidates are placed over different rects or cursors")
 )
 
 // RequestClose posts the close button's WM_SYSCOMMAND to window, as Windows
@@ -103,23 +106,58 @@ func (d *driver) Shown(window platform.Window) (bool, error) {
 	return windows.IsWindowVisible(windows.HWND(handle)), nil
 }
 
-func (*driver) Text(platform.Window, string) error { return errNoText }
-
-func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
-	return false, platform.Rect{}, 0, errNoText
-}
-
-// MeetsGate answers nil for the idle pump, which allocates nothing on
-// Windows, and unsupported for a burst of input, which types text, which
-// Windows's input source does not report yet: keys alone are gated by
-// TestAPumpThroughKeysAndALayoutChangeAllocatesNothing, and the mouse by
-// TestAPumpThroughTheMouseAllocatesNothing.
-func (*driver) MeetsGate(gate platformtest.Gate) error {
-	if gate == platformtest.GateIdlePump {
-		return nil
+// Text sends window WM_CHAR for each UTF-16 unit of text, a character past
+// the Basic Multilingual Plane as its two surrogates, through the window
+// procedure at once, as TranslateMessage posts them for a key typed and
+// as an input method commits, so that each keeps its place among the keys
+// Key sends.
+func (d *driver) Text(window platform.Window, text string) error {
+	handle, open := platformnative.WindowHandle(d.plugin, window)
+	if !open {
+		return errNotOpen
 	}
-	return errNoText
+	for _, char := range text {
+		if high, low := utf16.EncodeRune(char); high != unicode.ReplacementChar {
+			win32.SendMessage(handle, win32.MessageCharacter, uintptr(high), 1)
+			char = low
+		}
+		win32.SendMessage(handle, win32.MessageCharacter, uintptr(char), 1)
+	}
+	return nil
 }
+
+// TextInput reads whether window has an input context, which the plugin
+// associates only while a text field is edited, and where its input method
+// composes, in client pixels, read back into window space at the window's
+// DPI, the cursor its offset from the rect's left edge: it answers an error
+// where the candidates are kept clear of another rect or from another
+// cursor.
+func (d *driver) TextInput(window platform.Window) (bool, platform.Rect, int, error) {
+	handle, open := platformnative.WindowHandle(d.plugin, window)
+	if !open {
+		return false, platform.Rect{}, 0, errNotOpen
+	}
+	on, composed, excluded := win32.ReadInputMethodPlace(handle)
+	if composed != excluded {
+		return false, platform.Rect{}, 0, errPlacesDiffer
+	}
+	if composed == (win32.InputMethodPlace{}) {
+		return on, platform.Rect{}, 0, nil
+	}
+	scale := float64(win32.DPI(handle)) / win32.DefaultDPI
+	pixels := composed.Area
+	area := platform.Rect{
+		X:      float32(float64(pixels.Left) / scale),
+		Y:      float32(float64(pixels.Top) / scale),
+		Width:  float32(float64(pixels.Right-pixels.Left) / scale),
+		Height: float32(float64(pixels.Bottom-pixels.Top) / scale),
+	}
+	return on, area, int(math.Round(float64(composed.CursorX-pixels.Left) / scale)), nil
+}
+
+// MeetsGate answers nil for the idle pump and a burst of input, which
+// allocate nothing on Windows.
+func (*driver) MeetsGate(platformtest.Gate) error { return nil }
 
 // keyboard is the thread's keyboard state Key sets, kept here so that
 // setting it allocates nothing.
