@@ -16,7 +16,7 @@ Status: built. wgpu-native v29.0.1.1, from our fork's release, loads,
 its version checked, and gfx starts on its adapter and device: a submit's index is answered by `Poll`
 once finished. Buffers, textures, views, samplers and query sets are created
 and released, buffers and textures written, and buffers mapped, so a buffer
-written reads back through its map. Each window sdl3 opens is acquired,
+written reads back through its map. Each window its window plugin opens is acquired,
 cleared by a render pass and presented every beat. Shader modules,
 reflected as the gogpu plugin reflects them, bind group and pipeline layouts,
 bind groups, and render and compute pipelines are created over explicit and
@@ -27,8 +27,8 @@ through a copy. A validation error is logged with its message, its call
 answering nil, and after a device loss, caused by a Vulkan layer of the tests'
 own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
 again with its handles kept. Every behaviour test of the gogpu plugin has its
-counterpart here or in sdl3, or a documented limit, in
-[sdl3's table](../sdl3/docs/gogpu-tests.md). The guide in
+counterpart here or in [`platformtest`](../platform/platformtest), the window
+plugins' shared suite, or a documented limit. The guide in
 [`docs/README.md`](docs/README.md) says how a game lists it, configures it
 and ships it. The design is in
 [`docs/design.md`](docs/design.md), and the build
@@ -94,11 +94,23 @@ touch a surface or the device's lifetime: `CreateSurface`,
 
 ## Shipping
 
-`go run` and `go test` load the copy of wgpu-native the build embeds. A
-shipped game is built with `-tags nolibraries` and carries the fork's file
-beside its executable, or in its `.app`'s `Contents/Frameworks`:
-[the guide's Shipping](docs/README.md#shipping) lists the files, and
-[sdl3's guide](../sdl3/docs/README.md#shipping-a-game) gives each command.
+`go run` and `go test` load the copy of wgpu-native the build embeds, written
+once to the user's cache folder. A shipped game is built with
+`-tags nolibraries`, which leaves the copy out, and carries the fork's file
+instead. It is the one library a game ships:
+[platformnative](../platformnative), its windows, keys and mouse, loads only
+the system's own.
+
+- **Windows:** `wgpu_native.dll` beside the executable, needing no Visual
+  C++ runtime.
+- **Linux:** `libwgpu_native.so` beside the executable, needing glibc 2.28
+  and a Vulkan driver.
+- **macOS:** `libwgpu_native.dylib`, one universal file, alone in the
+  `.app`'s `Contents/Frameworks`, the game's two architectures joined with
+  `lipo`, signed from the inside out and notarized.
+
+[The guide's Shipping](docs/README.md#shipping) gives each command, with
+where in the `redist` module each file is.
 
 ## Limits
 
@@ -125,8 +137,9 @@ beside its executable, or in its `.app`'s `Contents/Frameworks`:
   wgpu-native call that caused them, under its error-sink mutex: a
   `kernel.LogHandler` must not call into gfx's `Device` from `LogErr`.
 
-- **The window side's limits are sdl3's,** a frame frozen while a window is
-  dragged among them: [sdl3's limits](../sdl3/README.md#limits).
+- **The window side's limits are platformnative's,** a frame frozen while a
+  window is dragged among them:
+  [platformnative's limits](../platformnative/docs/README.md#limits).
 
 ## Runs on
 

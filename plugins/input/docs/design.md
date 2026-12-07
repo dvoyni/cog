@@ -167,7 +167,7 @@ and [Scripted input for tests and agents](https://github.com/dvoyni/cog/issues/6
 From [Key codes and text input: physical keys, the layout and the IME](https://github.com/dvoyni/cog/issues/641).
 
 - **A `Key` names a physical position,** with US-layout names, as web `code`
-  and SDL scancodes do: `KeyW` is above `KeyS` on every keyboard. Keyboard
+  does: `KeyW` is above `KeyS` on every keyboard. Keyboard
   keys and mouse buttons share the one `Key` space, so a binding is a single
   lookup. A `Key` prints as its name and parses back (`"KeyW"`).
 - **Back is a key,** `KeyBrowserBack`, web `code`'s `BrowserBack`: Android's
@@ -198,7 +198,7 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   layout, dead keys and the IME, in order with the key events, which no key's
   label need match. The state holds no text. IME composition is out of scope.
   Text is typed while a text field is edited: a source may keep the system's
-  text input off otherwise, as the SDL3 source does
+  text input off otherwise, as platformnative's does
   ([Telling the source of editing](#telling-the-source-of-editing)).
 
 ## Made-up releases
@@ -353,9 +353,10 @@ gameplay keys, and place the input method's candidates by the field.
   **`KeyboardMouseSocket.SetEditedArea`**: after `SetEdited`'s true where an area
   was set, and again each time it changes. Like the pressable buttons it is the
   window's, forgotten as it is edited no more. ui sets it from the field edited.
-- **What the source does with it** is its own: the SDL3 source starts and stops
-  SDL's text input and sets its area, as
-  [sdl3's design](../../sdl3/docs/design.md) says, and gogpu's does nothing.
+- **What the source does with it** is its own: platformnative's turns the
+  system's text input on and off and places the input method's candidates by
+  the area, as [platformnative's design](../../platformnative/docs/design.md#input)
+  says, and gogpu's does nothing.
 
 ## Hiding the pointer
 

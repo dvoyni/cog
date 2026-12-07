@@ -2,7 +2,7 @@
 // URL seams and input's keyboard and mouse seam on Windows, Linux (X11 and
 // Wayland) and macOS, in Go against each system's own API, with no cgo and
 // nothing shipped. A game lists it, with wgpunative, after platform and with
-// input, in place of sdl3, configured with a *Config under PluginName.
+// input, configured with a *Config under PluginName.
 //
 // Its Init picks the window system it runs over: on Linux X11 or Wayland, by
 // Config.LinuxWindowSystem or else the start order, Wayland where the
@@ -27,5 +27,5 @@
 // yet: those window systems open no window, and the input sources report
 // nothing.
 //
-// See docs/design.md for the design.
+// See docs/README.md for the guide and docs/design.md for the design.
 package platformnative

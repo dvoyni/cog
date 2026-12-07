@@ -103,9 +103,9 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   key, and decides what backing out means.
 - **Text is not keys.** A text field reads `TextEvent`, one per character
   typed, after the layout, dead keys and the input method, while a text field
-  is edited: the SDL3 source turns the system's text input on only then, so a
-  game reading text with no ui writes `EditedTextFields` itself. Gameplay and
-  shortcuts read keys.
+  is edited: platformnative's source turns the system's text input on only
+  then, so a game reading text with no ui writes `EditedTextFields` itself.
+  Gameplay and shortcuts read keys.
 - **Labels follow the layout.** `Label(KeyQ)` is `'a'` on a French layout.
   The table is filled on the first run and rebuilt on `LayoutChangedEvent`.
 - **Losing the focus releases every held key** of the keyboard and mouse, each
