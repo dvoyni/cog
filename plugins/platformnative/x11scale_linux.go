@@ -132,15 +132,17 @@ func (c *x11Connection) askMonitorsAgain() {
 
 // receiveResources handles reply, to a read of the root's RESOURCE_MANAGER:
 // it keeps the Xft.dpi it holds, none where the read failed or the
-// property holds none, and reports each window at the scale that makes.
+// property holds none, and reports each window at the scale that makes, and
+// keeps the cursor theme they name, which a shape is read from as it is
+// first shown. It allocates, as the theme is made.
 func (c *x11Connection) receiveResources(reply []byte) {
-	c.scale.resourceDPI = 0
+	var resources []byte
 	if reply[0] == x11.KindReply {
-		_, _, value := x11.PropertyValue(reply)
-		if dpi, ok := x11.ResourceInteger(value, "Xft.dpi"); ok {
-			c.scale.resourceDPI = dpi
-		}
+		_, _, resources = x11.PropertyValue(reply)
 	}
+	c.scale.resourceDPI, _ = x11.ResourceInteger(resources, "Xft.dpi")
+	screen := c.conn.Setup().Screen
+	c.cursor.theme = makeX11CursorTheme(resources, screen.Width, screen.Height)
 	c.rescale()
 }
 

@@ -35,7 +35,6 @@ func (d x11Driver) Plugin(mainWindow *platform.WindowEntry) (kernel.Plugin, any)
 // nothing.
 var (
 	errX11NoWindowManager = platformtest.Unsupported("no window manager runs on the X server to minimize a window and restore it, as CI's openbox step runs one")
-	errX11UnbuiltCursor   = platformtest.Unsupported("platformnative sets no cursor on X11 yet (cog#1308)")
 	errX11UnbuiltMouse    = platformtest.Unsupported("platformnative reports no pointer on X11 yet (cog#1310)")
 	errX11UnbuiltText     = platformtest.Unsupported("platformnative reports no text on X11 yet (cog#1311)")
 	errX11Unmade          = platformtest.Unsupported("the key has no evdev code, or a modifier no real modifier in the server's keymap")
@@ -46,12 +45,7 @@ var (
 // pass on X11 yet, the ticket that builds what it checks. A test that calls
 // a "make" or "read" method of the driver's first needs none: the method's
 // answer skips it.
-var unbuiltOnX11 = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":        "platformnative sets no cursor on X11 yet (cog#1308)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":      "platformnative sets no cursor mode on X11 yet (cog#1308)",
-	"ACursorModeInForceFollowsTheFocus":                   "platformnative sets no cursor mode on X11 yet (cog#1308)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged": "platformnative moves no cursor on X11 yet (cog#1308)",
-}
+var unbuiltOnX11 = map[string]string{}
 
 // Unbuilt answers why platformnative cannot pass test on X11 yet, "" for a
 // test it passes or one a method's answer skips.
@@ -118,7 +112,22 @@ func (d x11Driver) Key(window platform.Window, key input.Key, modifiers input.Mo
 	return err
 }
 
-func (x11Driver) Cross(platform.Window, bool) error { return errX11UnbuiltMouse }
+// x11Pointer is where the driver last made the pointer: the window it
+// entered, and whether it is still in it, which ShownCursor reads the
+// cursor of.
+var x11Pointer struct {
+	window platform.Window
+	in     bool
+}
+
+// Cross keeps where it makes the pointer, for ShownCursor: in window, or in
+// none of the plugin's where entered is false. The plugin reports no
+// pointer on X11 yet (cog#1310), so it makes no event.
+func (x11Driver) Cross(window platform.Window, entered bool) error {
+	x11Pointer.window = window
+	x11Pointer.in = entered
+	return errX11UnbuiltMouse
+}
 
 // Title reads window's title as the server holds it for the window manager
 // to show, its _NET_WM_NAME.
@@ -140,11 +149,32 @@ func (d x11Driver) Shown(window platform.Window) (bool, error) {
 	return shown, err
 }
 
-func (x11Driver) ShownCursor() (platform.CursorShape, bool, error) {
-	return 0, false, errX11UnbuiltCursor
+// ShownCursor reads the cursor the server shows where the driver last made
+// the pointer: in a window of the plugin's, the cursor the plugin set on
+// it, as the server names it, the blank one hidden, with the shape the
+// window asks; in none, the root's, the default arrow, visible. A cursor is
+// the window's on X11, shown while the pointer is in it, so the window's is
+// what shows there, though the windows the suite crosses are hidden, which
+// no real pointer enters.
+func (d x11Driver) ShownCursor() (platform.CursorShape, bool, error) {
+	if !x11Pointer.in {
+		return platform.CursorShapeDefault, true, nil
+	}
+	shape, visible, open, err := platformnative.ReadX11Cursor(d.plugin, x11Pointer.window)
+	if !open {
+		return 0, false, errNotOpen
+	}
+	return shape, visible, err
 }
 
-func (x11Driver) Motion(platform.Window, platform.Point, platform.Point) error {
+// Motion feeds the plugin's decoder the mouse's raw motion by delta, which
+// the server sends while the plugin selects it, as a locked window's moves
+// by. The plugin reports no other motion on X11 yet (cog#1310), so it makes
+// none to position.
+func (d x11Driver) Motion(window platform.Window, _, delta platform.Point) error {
+	if !platformnative.MakeX11RawMotion(d.plugin, window, delta) {
+		return errNotOpen
+	}
 	return errX11UnbuiltMouse
 }
 
