@@ -111,7 +111,7 @@ type Device interface {
 	ReleaseSampler(sampler Sampler)
 
 	// CreateQuerySet creates a query set; it answers ErrQuerySetsUnavailable
-	// and the zero query set until the wgpu fork exposes query sets.
+	// and the zero query set on a backend that keeps none.
 	CreateQuerySet(descriptor QuerySetDescriptor) (QuerySet, error)
 	ReleaseQuerySet(querySet QuerySet)
 	// TimestampPeriod answers the nanoseconds of one timestamp tick.

@@ -14,8 +14,8 @@ type adapter struct {
 // Info answers AdapterInfo.
 func (*adapter) Info() gfx.AdapterInfo { return AdapterInfo }
 
-// Features answers every feature but timestamp queries, which wait on the
-// wgpu fork, unless Instance.EnableTimestamps has enabled them.
+// Features answers every feature but timestamp queries, unless
+// Instance.EnableTimestamps has enabled them.
 func (a *adapter) Features() gfx.FeatureFlags {
 	if a.instance.timestampsEnabled.Load() {
 		return ^gfx.FeatureFlags(0)

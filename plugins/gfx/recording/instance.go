@@ -9,7 +9,7 @@
 // zero-filled. Real pixels without a GPU come from wgpunative on its software
 // adapter, not from here. Instance.DisableRecording keeps no call, for
 // benchmarks and allocation gates, and Instance.EnableTimestamps writes
-// timestamps, which wait on the wgpu fork for every other backend.
+// timestamps a nanosecond apart.
 package recording
 
 import (
