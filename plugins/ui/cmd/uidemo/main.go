@@ -15,10 +15,10 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
@@ -41,7 +41,7 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", vsync),
 		}},
-		platformnative.PluginName: &platformnative.Config{
+		host.PluginName: &host.Config{
 			MainWindow: platform.WindowEntry{Title: "uidemo", Size: platform.Size{Width: 960, Height: 640}},
 		},
 		plugin.PluginName: &plugin.Config{Supervisor: supervisor, Screen: *screen},
@@ -52,7 +52,7 @@ func main() {
 		input.NewPlugin(),
 		gamepad.NewPlugin(),
 		gfx.NewPlugin(),
-		platformnative.NewPlugin(),
+		host.NewPlugin(),
 		wgpunative.NewPlugin(),
 		render.NewPlugin(),
 		canvas.NewPlugin(),

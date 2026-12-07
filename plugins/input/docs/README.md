@@ -40,7 +40,7 @@ the gamepads did, brings the `*State` in step with platform's window state, fold
 its write lock, and publishes every event in the order the changes happened.
 
 A kernel that binds no `KeyboardMouseSocket` reads no keyboard and mouse, and one
-that binds no `GamepadSocket` no gamepad. One that lists platformnative, which binds it, lists input too, and may leave `ProcessInput` out.
+that binds no `GamepadSocket` no gamepad. One that lists host, which binds it, lists input too, and may leave `ProcessInput` out.
 
 ## Levels
 
@@ -103,7 +103,7 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
   key, and decides what backing out means.
 - **Text is not keys.** A text field reads `TextEvent`, one per character
   typed, after the layout, dead keys and the input method, while a text field
-  is edited: platformnative's source turns the system's text input on only
+  is edited: host's source turns the system's text input on only
   then, so a game reading text with no ui writes `EditedTextFields` itself.
   Gameplay and shortcuts read keys.
 - **Labels follow the layout.** `Label(KeyQ)` is `'a'` on a French layout.
@@ -461,7 +461,7 @@ area, cursor := keyboardMouse.EditedArea(window) // as SetEditedArea last said, 
   them.
 - **A `Gamepad` is one connection.** Plugged back in, it is a new one.
 - **Composition errors panic** at `Spawn`: two bindings of the
-  `KeyboardMouseSocket` or of the `GamepadSocket`, or platformnative listed without input. Hiding the pointer of
+  `KeyboardMouseSocket` or of the `GamepadSocket`, or host listed without input. Hiding the pointer of
   the zero `Window`, making its mouse a finger mouse, and setting its text field
   edited, panic too.
 - **Mapping wrongly panics:** a key that is not the keyboard's or mouse's, OK or

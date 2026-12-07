@@ -1,7 +1,7 @@
 // Package plugin is cmd/steamcheck's own plugin, listed after storefront and
-// platformnative: it binds steamworkshop's backend on Steam's test app 480,
+// host: it binds steamworkshop's backend on Steam's test app 480,
 // overrides platform's on-screen keyboard and URL opener with Steam's, and,
-// once platformnative has opened the window, prints the language and the
+// once host has opened the window, prints the language and the
 // player's name, and on a button each unlocks an achievement, sets a stat,
 // shows and hides Steam's keyboard through platform, shows a store page, and
 // opens a web page through platform.
@@ -57,7 +57,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // backend to storefront.BackendSocket, answering NewBackend's error, which is
 // steamworkshop.ErrRelaunching when Steam starts the app again; overrides
 // platform.OnScreenKeyboardSocket, which nothing on the desktop binds, and
-// platform.URLSocket, which platformnative binds, with steamworkshop's
+// platform.URLSocket, which host binds, with steamworkshop's
 // NewOnScreenKeyboard and NewURLOpener; installs the check's state and
 // Handlers; and subscribes the handlers Handlers holds. A
 // config of another type than *Config, or a nil Config.Supervisor, is a

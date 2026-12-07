@@ -89,7 +89,7 @@ One analog input of a gamepad: where a stick is along one direction, or how far 
 _Avoid_: Analog button
 
 **Input source**:
-What produces input: a plugin, for the operating system's keyboard and mouse through platformnative, the machine's gamepads, or a test's scripted ones, or an agent, whose synthetic input input takes into a queue of its own and folds as it folds a plugin's.
+What produces input: a plugin, for the operating system's keyboard and mouse through host, the machine's gamepads, or a test's scripted ones, or an agent, whose synthetic input input takes into a queue of its own and folds as it folds a plugin's.
 _Avoid_: Driver, input backend
 
 **Input change**:

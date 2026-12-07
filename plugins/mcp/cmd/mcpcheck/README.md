@@ -1,7 +1,7 @@
 # mcpcheck
 
 `github.com/dvoyni/cog/plugins/mcp/cmd/mcpcheck` checks [mcp](../..)'s tools
-against a real game, by hand. It opens a window through platformnative and
+against a real game, by hand. It opens a window through host and
 wgpunative with ui, canvas, sfx over otosound, an ecs world, input and
 metronome with the tracks `update` and `render`, and lists mcp last, at its default address. The game is its plugin,
 in [`plugin`](plugin): a counter that each update counts up by one, a line in the
@@ -55,7 +55,7 @@ overwritten.
 
 4. Call `mcp_architecture` with no arguments. Its `text` opens with `plugins, in
    the order given to Spawn:` and lists `metronome`, `platform`, `input`,
-   `gamepad`, `gfx`, `platformnative`, `wgpunative`, `render`, `canvas`, `ui`,
+   `gamepad`, `gfx`, `host`, `wgpunative`, `render`, `canvas`, `ui`,
    `sfx`, `otosound`, `ecs`, `mcpcheck` and `mcp`, then the resources, sockets, tasks with their
    locks, events with their handlers, and which tasks never run together.
 5. Call `metronome_time` with `action` `status`. It answers two tracks:

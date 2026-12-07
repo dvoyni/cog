@@ -217,7 +217,7 @@ silently.
     fall back on it, drop it, or fill a socket nothing binds. One mechanism
     serves adapters and tests alike: steamworkshop's URL opener shows web
     pages in Steam's overlay and hands every other URL to the opener the
-    platformnative plugin binds, and rendertest's harness puts itself in
+    host plugin binds, and rendertest's harness puts itself in
     front of gfx's instance, the recording one or wgpunative's, to answer and check what
     each shader reflects
     ([an override is handed what it replaces](https://github.com/dvoyni/cog/issues/1255)).
@@ -443,7 +443,7 @@ func main() {
 - **`Supervisor.WaitMainThread()`** blocks until a pinned job may be pending
   or `Done` closes, and answers false once `Done` has closed, so main idles
   without spinning a core between ticks. It may wake with nothing pending.
-- **Platform loops become pinned tasks.** platformnative's window work,
+- **Platform loops become pinned tasks.** host's window work,
   event polling included, runs in platform's and input's pinned tasks and in
   pinned tasks of its own, and wgpunative's surface and device-lifetime work
   in the gfx tasks it pins. A pinned job must return: one that never does

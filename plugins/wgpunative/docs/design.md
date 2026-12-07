@@ -6,7 +6,7 @@
 Windows (Vulkan and DX12), Linux (Vulkan) and macOS (Metal). It calls
 wgpu-native through a purego binding of its own, with no cgo, and loads it from
 our fork, `dvoyni/wgpu-native`. Its partner on the window side is
-[platformnative](../../platformnative/docs/design.md). Together they replaced
+[host](../../host/docs/design.md). Together they replaced
 the gogpu plugin on the desktop, which has since been removed.
 
 Status: built, every section, by the tickets of the map: the binding loads
@@ -621,12 +621,12 @@ after a run on each system shows it is safe.
 [CI research](https://github.com/dvoyni/cog/issues/1220))
 
 - **The plugin, through gfx's public API,** in a kernel with gfx, platform,
-  input, `platformnative` and `wgpunative`. Tests assert only through gfx's `Device` and
+  input, `host` and `wgpunative`. Tests assert only through gfx's `Device` and
   events, and skip where there is no adapter or display. The bar for "done" is
   the gogpu plugin's behaviour tests, ported before its removal:
   [platformtest's coverage](../../platform/platformtest/docs/coverage.md)
   lists each by name with its counterpart here, in the shared suite or in
-  platformnative, or the documented limit in its place. A good
+  host, or the documented limit in its place. A good
   test draws a known scene, captures it with `RequestCapture` and checks the
   image, never the plugin's own state. The draws, dispatches and copies are those the gogpu
   plugin tested, read back through copies and maps, and the surfaces' and

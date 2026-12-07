@@ -106,12 +106,12 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
@@ -294,7 +294,7 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		host.NewPlugin(), // windows, and keyboard and mouse
 		wgpunative.NewPlugin(),     // the backend
 		render.NewPlugin(),
 		&game{supervisor: supervisor, files: assets},
@@ -1801,7 +1801,7 @@ wgpu-native's software adapter, real rendering on the CPU with no GPU, or on
 Metal's on macOS, which has none, and reads its
 texels back through render's readback; it also fails on a stale binding
 declaration. Its package's `TestMain` calls `rendertest.RunMain`, which
-keeps the process's main thread for platformnative's window calls, as macOS
+keeps the process's main thread for host's window calls, as macOS
 requires. rendertest's
 package documentation says where a pixel test is skipped.
 

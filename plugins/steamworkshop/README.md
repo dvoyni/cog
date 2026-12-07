@@ -87,7 +87,7 @@ None of its own: an adapter has no `NewPlugin`, `PluginName` or lifecycle. Its
 values are what the game's plugin binds to storefront's
 [`BackendSocket`](../storefront/docs/design.md#the-seam), and overrides
 platform's `OnScreenKeyboardSocket` and `URLSocket` with. The overrides are
-put in front of what the system's plugin binds, such as platformnative,
+put in front of what the system's plugin binds, such as host,
 wherever it is listed, and fill the sockets when none does: the URL opener hands what the
 overlay does not take to the one it replaces, and the keyboard drops it.
 
@@ -113,7 +113,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 
 The game then shows the keyboard and opens links through platform's
 `OnScreenKeyboard` and `URLOpener` resources, as it does on any OS. The kernel's
-description shows each socket bound by platformnative and overridden by the
+description shows each socket bound by host and overridden by the
 game's plugin.
 
 ## Steam's library
@@ -227,7 +227,7 @@ It builds without cgo for Windows, Linux and macOS. For any other OS the
 package holds its doc comment alone, so a build calling `NewBackend` there
 fails to compile.
 
-A build without cgo needs no tag: platformnative and wgpunative call their
+A build without cgo needs no tag: host and wgpunative call their
 systems through purego too, so one cgo shim is linked.
 
 See [docs/design.md](docs/design.md) for the design and why it is this way.

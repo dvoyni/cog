@@ -1,6 +1,6 @@
 // Package platformtest is the suite every window plugin passes: the plugin
 // that binds platform's WindowsSocket and URLSocket and input's
-// KeyboardMouseSocket over an operating system's windows, as platformnative
+// KeyboardMouseSocket over an operating system's windows, as host
 // does. Each test spawns a kernel of platform, input, the plugin and the
 // suite's own plugin from the process's main thread, drives it as a game
 // does, and asserts only through platform's WindowManager, input's State and
