@@ -2,16 +2,17 @@
 
 `github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck` checks
 [storefrontsteam](../..) against a real Steam, by hand, on Steam's test app 480,
-Spacewar. It opens a window through gogpu, prints the language and the player's
-name, and on a button each unlocks an achievement, sets a stat, shows and
-hides Steam's keyboard, shows a store page, and opens a web page. The keyboard
+Spacewar. It opens a window through platformnative and wgpunative, prints the
+language and the player's name, and on a button each unlocks an achievement,
+sets a stat, shows and hides Steam's keyboard, shows a store page, and opens a
+web page. The keyboard
 and the web page go through platform, whose on-screen keyboard and URL opener
 it overrides with storefrontsteam's. It checks what no test without Steam can:
 the overlay and its achievement popup, the keyboard, the store page, the web
 page, the relaunch, and real uploads.
 
-It is a command of its own, so that storefrontsteam imports neither gogpu nor
-render. Its plugin is in [`plugin`](plugin).
+It is a command of its own, so that storefrontsteam imports neither the window
+and GPU plugins nor render. Its plugin is in [`plugin`](plugin).
 
 | Button | Key | What it does |
 |---|---|---|

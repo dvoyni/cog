@@ -1,12 +1,13 @@
 # steamcheck plugin
 
-`cmd/steamcheck`' own plugin, listed after storefront and gogpu. Its `Init`
-opens Steam on app 480 with `storefrontsteam.NewBackend` and binds the backend,
-answering `storefrontsteam.ErrRelaunching` when Steam starts the app again, and
-overrides platform's on-screen keyboard and URL opener, which gogpu binds, with
+`cmd/steamcheck`' own plugin, listed after storefront and platformnative. Its
+`Init` opens Steam on app 480 with `storefrontsteam.NewBackend` and binds the
+backend, answering `storefrontsteam.ErrRelaunching` when Steam starts the app
+again, and overrides platform's on-screen keyboard, which nothing binds on the
+desktop, and URL opener, which platformnative binds, with
 `storefrontsteam.NewOnScreenKeyboard` and `storefrontsteam.NewURLOpener`. Once
-gogpu has opened the window, it prints the language and the player's name, and
-on each update beat it does what the buttons pressed ask: unlock
+platformnative has opened the window, it prints the language and the player's
+name, and on each update beat it does what the buttons pressed ask: unlock
 `ACH_WIN_ONE_GAME`, set `NumGames`, show Steam's keyboard and hide it through
 platform's `OnScreenKeyboard`, show Portal 2's store page, and open a web page
 through platform's `URLOpener`, a keyboard pressing them through the keyboard
@@ -49,4 +50,5 @@ configs := map[kernel.PluginName]any{
   `storefrontsteam.NewBackend` answers.
 - **Sockets it overrides:** `platform.OnScreenKeyboardSocket`, with
   `storefrontsteam.NewOnScreenKeyboard()`, and `platform.URLSocket`, with
-  `storefrontsteam.NewURLOpener()`, both in place of gogpu's.
+  `storefrontsteam.NewURLOpener()`, the URL opener in place of
+  platformnative's.

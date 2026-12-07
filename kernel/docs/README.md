@@ -309,7 +309,7 @@ that implement it bind to it in theirs:
 windows := c.DeclareExclusiveSocket[platform.WindowsSocket](true) // optional, at most one
 mounts := c.DeclareSocket[platform.ReadMountSocket](true)         // optional, any number
 
-// gogpu, which implements the windows:
+// platformnative, which implements the windows:
 c.BindSocket[platform.WindowsSocket](implementation)
 // a game, which ships its assets:
 c.BindSocket(platform.ReadMountSocket{FS: assets})
@@ -354,7 +354,7 @@ socket. The declaring plugin gets the override in place of the bindings of
 the plugins listed before it, or alone when nothing else binds the socket:
 
 ```go
-// an adapter's plugin, listed after the gogpu plugin, replacing its windows:
+// an adapter's plugin, listed after platformnative, replacing its windows:
 c.OverrideSocket[platform.WindowsSocket](windows)
 ```
 
@@ -365,7 +365,7 @@ c.OverrideSocket[platform.WindowsSocket](windows)
   an override of a socket taking any number of bindings or of one nobody
   declares, and a nil override. Swapping two plugins in the list never
   silently changes the binding a game runs on.
-- **The description shows it**: `bound by gogpu, overridden by adapter`.
+- **The description shows it**: `bound by platformnative, overridden by adapter`.
 - **Wraps apply to the override** as to any binding.
 
 ### Wraps

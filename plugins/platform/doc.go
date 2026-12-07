@@ -63,8 +63,8 @@
 // and by platform itself when a window closes.
 //
 // A job opens a URL under kernel.Read[platform.URLOpener], whose Open hands
-// it at once to the URLSocket bound, gogpu's on Windows, macOS, Linux and
-// Android, and answers ErrNoURLOpener when none is.
+// it at once to the URLSocket bound, platformnative's on Windows, macOS and
+// Linux, and answers ErrNoURLOpener when none is.
 //
 // See docs/design.md.
 package platform

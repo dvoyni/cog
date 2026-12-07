@@ -1,7 +1,8 @@
 // Command mcpcheck checks mcp's tools against a real game, by hand: it opens a
-// window through gogpu with ui, canvas, sfx, an ecs world, input and metronome
-// with the tracks update and render, lists mcp last, and keeps the window open
-// until it is closed. The steps in its README run it:
+// window through platformnative and wgpunative with ui, canvas, sfx, an ecs
+// world, input and metronome with the tracks update and render, lists mcp
+// last, and keeps the window open until it is closed. The steps in its README
+// run it:
 //
 //	go run github.com/dvoyni/cog/plugins/mcp/cmd/mcpcheck
 //
@@ -22,16 +23,17 @@ import (
 	"github.com/dvoyni/cog/plugins/ecs"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/mcp"
 	"github.com/dvoyni/cog/plugins/mcp/cmd/mcpcheck/plugin"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/otosound"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/ui"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // init keeps the main goroutine on the main thread, where windows are.
@@ -51,7 +53,7 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", vsync),
 		}},
-		gogpu.PluginName: &gogpu.Config{
+		platformnative.PluginName: &platformnative.Config{
 			MainWindow: platform.WindowEntry{Title: "mcpcheck", Size: platform.Size{Width: 640, Height: 360}},
 		},
 		plugin.PluginName: &plugin.Config{Supervisor: supervisor},
@@ -62,7 +64,8 @@ func main() {
 		input.NewPlugin(),
 		gamepad.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(),
+		platformnative.NewPlugin(),
+		wgpunative.NewPlugin(),
 		render.NewPlugin(),
 		canvas.NewPlugin(),
 		ui.NewPlugin[plugin.ElementID](),

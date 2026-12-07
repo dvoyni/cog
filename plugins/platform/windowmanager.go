@@ -206,9 +206,10 @@ func (m *WindowManager) Scale(window Window) float32 { return m.state(window).sc
 // fullscreen covers and its scale, and false before the window opens and
 // while the window system cannot tell. Once known, it stays what the window
 // system last told. Which monitor counts is the window system's to find:
-// gogpu's finds the one holding most of the window, except on X11 without
-// RandR 1.5, which answers every monitor together, and on Wayland, where it is
-// the output the window entered last, unknown until the compositor tells.
+// platformnative's finds the one holding the window's centre on X11, where
+// without RandR 1.5 the screen is the one monitor, and on Wayland the output
+// the window entered last, or the one it took its scale from before it
+// entered any.
 func (m *WindowManager) MonitorMetrics(window Window) (MonitorMetrics, bool) {
 	state := m.state(window)
 	return state.monitor, state.monitorKnown

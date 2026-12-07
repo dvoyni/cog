@@ -3,12 +3,14 @@
 The bar for "done" of the desktop's window plugin,
 [platformnative](../../../platformnative/docs/design.md#testing), and of its
 GPU partner, [wgpunative](../../../wgpunative/docs/design.md#testing), is the
-gogpu plugin's behaviour tests, ported to a kernel with them
+behaviour tests of the gogpu plugin, cog's window and GPU plugin before them,
+since removed, ported to a kernel with them
 ([testing](https://github.com/dvoyni/cog/issues/1223),
 [ported](https://github.com/dvoyni/cog/issues/1250),
-[the suite](https://github.com/dvoyni/cog/issues/1267)). Each test of
-`plugins/gogpu/*_test.go` is listed below by name, with the test that covers
-its behaviour, or the documented limit in its place and why:
+[the suite](https://github.com/dvoyni/cog/issues/1267)). Each of its tests,
+in `plugins/gogpu/*_test.go` before its removal, is listed below by name,
+with the test that covers its behaviour, or the documented limit in its place
+and why:
 
 - **platformtest's,** the shared suite every window plugin runs, which
   platformnative runs through its `Driver` as `TestPlatformSuite`, each test
@@ -82,7 +84,7 @@ why, where there is none. These need more:
 | `TestConfigBackendPicksTheBackend` | wgpunative's test of the same name, Vulkan and DX12 on Windows. |
 | `TestGLIsNeverChosen` | wgpunative's `TestGLAndSoftwareAreNeverChosen` |
 | `TestTheKernelQuitsCleanly` | wgpunative's `TestTheKernelQuitsCleanlyAndSpawnsAgain`, and platformtest's `AKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain` |
-| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: platformnative binds platform's URL socket over `libs/desktop`, as gogpu does. |
+| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: platformnative binds platform's URL socket over `libs/desktop`, as gogpu did. |
 | `TestShadersArePreprocessedByLibsShader` | wgpunative's test of the same name. |
 | `TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestForceFallbackAdapterStartsOnTheSoftwareAdapter`. Limit: Metal has no software adapter (wgpunative's design, *Documented limits*), so it skips on macOS. |
 | `TestAMachineWithNoHardwareAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestAMachineWithNoHardwareAdapterStartsOnTheSoftwareAdapter`, with the same limit on macOS. |
@@ -143,11 +145,11 @@ why, where there is none. These need more:
 | `TestEachPassStateReachesTheDrawAfterIt` | wgpunative's test of the same name. |
 | `TestAPipelineOfAZeroLayoutRunsOverTheLayoutsReflected` | wgpunative's test of the same name. |
 | `TestAnF32TextureIsReflectedFilterableOnlyWhenSampled` | wgpunative's test of the same name. |
-| `TestEachBindingIsReflectedAsTheEntryWebGPUsAutoLayoutHolds` | wgpunative's `TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverGogpusExplicitOne` and `TestTheLayoutsReflectedAreTheGogpuPluginsForItsShaders` |
+| `TestEachBindingIsReflectedAsTheEntryWebGPUsAutoLayoutHolds` | wgpunative's `TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverAnExplicitOne` and `TestTheLayoutsReflectedAreTheAutoLayoutsOfEachShader` |
 | `TestEveryBindingAModuleDeclaresIsAnsweredByNameWithTheEntryPointsThatUseIt` | wgpunative's test of the same name. |
 | `TestEveryEntryPointAModuleDeclaresIsAnsweredWithItsStage` | wgpunative's test of the same name. |
 | `TestAVertexEntryPointsInputsAreAnsweredByNameOrAsTheOnlyOne` | wgpunative's test of the same name. |
-| `TestABindingBothStagesUseIsVisibleToBoth` | wgpunative's `TestARenderPipelineIsCreatedOverAnExplicitLayoutAndOverTheOneReflected`, and `TestTheLayoutsReflectedAreTheGogpuPluginsForItsShaders` for the visibility reflected. |
+| `TestABindingBothStagesUseIsVisibleToBoth` | wgpunative's `TestARenderPipelineIsCreatedOverAnExplicitLayoutAndOverTheOneReflected`, and `TestTheLayoutsReflectedAreTheAutoLayoutsOfEachShader` for the visibility reflected. |
 | `TestAnEmptyEntryPointIsTheModulesOneOfItsStage` | wgpunative's test of the same name. |
 | `TestAPipelinesVertexBuffersAreCheckedAgainstTheInputsReflected` | wgpunative's test of the same name. |
 | `TestAPassCommandOnAHandleHoldingNothingFailsFinishNamingIt` | wgpunative's `TestWhatWgpuNativeAbortsOnFailsFinishInstead`, its copy from the zero buffer and its zero bind group. |
@@ -166,10 +168,12 @@ why, where there is none. These need more:
 | `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | Limit: a phone's cutout and system bars; no desktop covers a window with either, and Android is its own map (platformnative's design, *Out of scope*). |
 | `TestTheKeyboardsInsetsAreItsCoveredAreaAndLeaveTheSafeArea` (`insets_test.go`) | Limit: a phone's on-screen keyboard, which no desktop shows; Android's map. |
 | `TestThePluginBuildsForAndroid` (`androidbuild_test.go`) | Limit: platformnative and wgpunative are desktop plugins, built for Windows, Linux and macOS on amd64 and arm64 alone, which their rules check with `go vet` for each target; Android is its own map. |
-| `TestACapturedFrameOfAnRGBA8UnormSurfaceIsDrawnOntoItTexelForTexel` (`offscreentexture_test.go`) | gogpu's own offscreen texture, which wgpunative has none of: it captures the surface's frame itself, configured as a copy source (wgpunative's design, *Surfaces*). wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo` checks that red stays red and blue blue through it. |
+| `TestACapturedFrameOfAnRGBA8UnormSurfaceIsDrawnOntoItTexelForTexel` (`offscreentexture_test.go`) | The gogpu plugin's own offscreen texture, which wgpunative has none of: it captures the surface's frame itself, configured as a copy source (wgpunative's design, *Surfaces*). wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo` checks that red stays red and blue blue through it. |
 
 ## History
 
 The table was first the sdl3 plugin's, which ran the suite as the reference
 until platformnative passed it on every system and sdl3 was removed
-([removing sdl3](https://github.com/dvoyni/cog/issues/1279)).
+([removing sdl3](https://github.com/dvoyni/cog/issues/1279)). The gogpu
+plugin was removed after, platformnative and wgpunative being cog's desktop,
+so the table stays as the record of what took each of its tests' place.

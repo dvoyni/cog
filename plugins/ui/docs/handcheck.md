@@ -621,27 +621,3 @@ focus on and back.
 5. Drag the window's right edge to the left and back. The numbers of the box's line follow its
    width as it changes, and `screen` follows the window's.
 6. Close the window. The command ends by itself within a second, having logged no error.
-
-## On Android: the safe area and the keyboard
-
-This part needs an Android phone with a notch, such as the moto g06, its keyboard Gboard. Build
-`cmd/uidemo` for it as [the gogpu plugin's guide](../../gogpu/docs/README.md#building-for-android)
-says, its activity the fork's `org.gogpu.GoGPUActivity`, `sensorLandscape`, and install it. A phone
-passes it no flag, so it shows the panels screen; for the last two steps, build it again with the
-`-screen` flag's default `textfields`.
-
-1. Start it, holding the phone with the notch at the left. The dark blue-grey background reaches
-   every edge of the screen, the notch's strip included, while the panels start 12 points clear of
-   that strip and end 12 points from the right edge.
-2. Look at the top: the bar is 12 points from the screen's top edge, as the hidden status bar takes
-   no room. Swipe down from the top edge: the status bar shows over the game for a moment, and the
-   panels stay where they are.
-3. Look at the bottom: the column, the grid and the box end 12 points above the navigation bar's
-   strip, and the bar's handle lies over the background alone.
-4. Turn the phone over, the notch at the right. Within a second the panels start 12 points from the
-   left edge and end 12 points clear of the notch. Turn it back: they follow the notch again.
-5. Start the `textfields` build and tap the field that reads `right to left`. The keyboard opens,
-   and a few frames later the screen moves up until the field lies just above the keyboard's top,
-   its caret showing. Type `hi`: it shows in the field as you type.
-6. Tap the box at the right that lists what the game was told. The keyboard closes, and the screen
-   comes back down to where it was, the field reading `right to lefthi`.

@@ -40,7 +40,7 @@ the gamepads did, brings the `*State` in step with platform's window state, fold
 its write lock, and publishes every event in the order the changes happened.
 
 A kernel that binds no `KeyboardMouseSocket` reads no keyboard and mouse, and one
-that binds no `GamepadSocket` no gamepad. One that lists gogpu, which binds it, lists input too, and may leave `ProcessInput` out.
+that binds no `GamepadSocket` no gamepad. One that lists platformnative, which binds it, lists input too, and may leave `ProcessInput` out.
 
 ## Levels
 
@@ -461,7 +461,7 @@ area, cursor := keyboardMouse.EditedArea(window) // as SetEditedArea last said, 
   them.
 - **A `Gamepad` is one connection.** Plugged back in, it is a new one.
 - **Composition errors panic** at `Spawn`: two bindings of the
-  `KeyboardMouseSocket` or of the `GamepadSocket`, or gogpu listed without input. Hiding the pointer of
+  `KeyboardMouseSocket` or of the `GamepadSocket`, or platformnative listed without input. Hiding the pointer of
   the zero `Window`, making its mouse a finger mouse, and setting its text field
   edited, panic too.
 - **Mapping wrongly panics:** a key that is not the keyboard's or mouse's, OK or

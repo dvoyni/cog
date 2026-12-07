@@ -15,13 +15,14 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // init keeps the main goroutine on the main thread, where windows are.
@@ -40,7 +41,7 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", vsync),
 		}},
-		gogpu.PluginName: &gogpu.Config{
+		platformnative.PluginName: &platformnative.Config{
 			MainWindow: platform.WindowEntry{Title: "uidemo", Size: platform.Size{Width: 960, Height: 640}},
 		},
 		plugin.PluginName: &plugin.Config{Supervisor: supervisor, Screen: *screen},
@@ -51,7 +52,8 @@ func main() {
 		input.NewPlugin(),
 		gamepad.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(),
+		platformnative.NewPlugin(),
+		wgpunative.NewPlugin(),
 		render.NewPlugin(),
 		canvas.NewPlugin(),
 		ui.NewPlugin[plugin.ElementID](),

@@ -21,10 +21,10 @@ with [metronome](../../metronome/docs/README.md).
 ## Concepts
 
 ```
-window implementation ──┐  WindowsSocket       (gogpu, platformnative)
+window implementation ──┐  WindowsSocket       (platformnative)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
 read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
-URL opener ─────────────┘  URLSocket           (gogpu, platformnative)
+URL opener ─────────────┘  URLSocket           (platformnative)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
@@ -41,7 +41,7 @@ URL opener ─────────────┘  URLSocket           (gogp
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
-| `URLSocket` | The seam that opens URLs, which gogpu or platformnative binds. Optional. |
+| `URLSocket` | The seam that opens URLs, which platformnative binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -51,12 +51,10 @@ URL opener ─────────────┘  URLSocket           (gogp
 | `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
 | `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
-| `filesystemsandroid` | Android's, a package beside the plugins: the APK's assets, `NewAssetFS`, and the app's private files directory for `NewDiskWriteFS`, `InternalDataPath`. |
 | `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an on-screen keyboard, `NewOnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. |
 
-platform holds no platform code. The window implementation is another plugin
-(gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611), or
-[platformnative](../../platformnative/docs/README.md)'s on the desktop), and the
+platform holds no platform code. The window implementation is another plugin,
+[platformnative](../../platformnative/docs/README.md) on the desktop, and the
 keyboard and mouse are [input](../../input/docs/README.md)'s. The filesystems
 are adapters the application's own plugin binds.
 
@@ -64,9 +62,9 @@ are adapters the application's own plugin binds.
 
 A game plugin binds its files, schedules the pump and input's `ProcessInput`
 after it on every update beat, opens its window on the first, moves a player
-while W or S is held, and quits once its window closes. gogpu's plugin, the
-window implementation and the keyboard and mouse, is listed after platform and
-gfx.
+while W or S is held, and quits once its window closes. platformnative, the
+window implementation and the keyboard and mouse, and wgpunative, the GPU,
+are listed after platform and gfx.
 
 ```go
 package main
@@ -79,12 +77,13 @@ import (
 	"runtime"
 
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/filesystems"
+	"github.com/dvoyni/cog/plugins/platformnative"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 const gameName kernel.PluginName = "game"
@@ -186,7 +185,8 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the window implementation, and the keyboard and mouse
+		platformnative.NewPlugin(), // the window implementation, and the keyboard and mouse
+		wgpunative.NewPlugin(),     // the GPU
 		game,
 	); err != nil {
 		panic(err)
@@ -306,16 +306,12 @@ another monitor or the monitor's size or scale changes.
 - **Unknown is no guess.** Where the window implementation cannot tell,
   `MonitorMetrics` answers false and nothing is published, so a game keeps
   its own default. Once known, it stays what the implementation last told.
-- **Which monitor is the implementation's.** gogpu's finds:
-
-  | System | The monitor |
-  |---|---|
-  | Windows, macOS | the one holding most of the window |
-  | X11 | the RandR 1.5 monitor holding most of the window; without RandR 1.5, the default screen, every monitor together on a desktop of several |
-  | Wayland | the output the window entered last, unknown until the compositor tells, after the window is first drawn |
-
-  Its `Scale` is the monitor's own, except on X11, where it is the
-  process-wide scale every window has.
+- **Which monitor is the implementation's.** platformnative's
+  [design](../../platformnative/docs/design.md) says which it finds on each
+  system: on X11 the RandR monitor holding the window's centre, the screen
+  being the one monitor without RandR 1.5, and on Wayland the output the
+  window entered last, or before it entered any, the one it took its scale
+  from.
 
 ## The safe area
 
@@ -378,8 +374,7 @@ showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg
 ```
 
 - **`Show` answers whether a keyboard opened.** It answers false with none
-  bound and on a desktop, where gogpu's keyboard opens none; gogpu's
-  opens Android's.
+  bound, as on a desktop, where platformnative binds none.
 - **What is typed arrives as ordinary input,** input's `TextEvent`s and
   key presses: the keyboard only shows and hides.
 - **`CoveredArea(window)`**, under the read lock, answers the `Rect` the
@@ -403,12 +398,9 @@ adapters, not plugins, so one application mixes them freely:
 writable, err := filesystems.NewDiskWriteFS(userDirectory) // created when missing
 // in a browser (js)
 writable, err := filesystems.NewLocalStorageWriteFS("mygame")
-// on Android, in the app's private files directory
-dataPath, err := filesystemsandroid.InternalDataPath()
-writable, err := filesystems.NewDiskWriteFS(dataPath)
 
 c.BindSocket[platform.WriteFSSocket](writable)
-c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS, or on Android filesystemsandroid.NewAssetFS()
+c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
 c.BindSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
 ```
 
@@ -458,13 +450,13 @@ need no adapter: any `fs.FS` binds as it is.
 
 | Constructor | Where the files are | Builds | Close |
 |---|---|---|---|
-| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop and on Android. | `Close`, in the binding plugin's `Destroy`. |
+| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop. | `Close`, in the binding plugin's `Destroy`. |
 | `NewLocalStorageWriteFS(key) (*LocalStorageWriteFS, error)` | The page's `localStorage`, under `key`. | `js` only. | Nothing to close. |
 
 A game picks one by build target, with a file per tag:
 
 ```go
-//go:build !js && !android
+//go:build !js
 
 func newWriteFS() (platform.WriteFSSocket, func() error, error) {
 	configDirectory, err := os.UserConfigDir()
@@ -488,22 +480,6 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
 		return nil, nil, err
 	}
 	return writable, func() error { return nil }, nil
-}
-```
-
-```go
-//go:build android
-
-func newWriteFS() (platform.WriteFSSocket, func() error, error) {
-	dataPath, err := filesystemsandroid.InternalDataPath()
-	if err != nil {
-		return nil, nil, err
-	}
-	writable, err := filesystems.NewDiskWriteFS(dataPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	return writable, writable.Close, nil
 }
 ```
 
@@ -579,21 +555,9 @@ c.InitResource(memory)
 
 ### On Android
 
-[`filesystemsandroid`](../../filesystemsandroid/README.md), a package beside
-the plugins, holds Android's: `NewAssetFS()`, the APK's assets as a read
-mount, and `InternalDataPath()`, the app's private files directory, which the
-game gives `NewDiskWriteFS`. It reaches the activity through the gogpu fork,
-and the assets through cgo, so it builds everywhere and answers
-`ErrNotAndroid` off Android.
-
-- **The assets** are the files under the APK's `assets/`, read through
-  `AAssetManager`: a file opened reads and seeks in place, and they read on
-  while the activity is destroyed and created again.
-- **Its files and folders are the APK's alone**, from its zip directory: the
-  framework's assets, which Android's asset manager also opens, are missing,
-  and `fs.WalkDir` and `fs.Glob` reach every asset of the APK.
-- **The data path** survives the app's restarts and updates, and goes with
-  the app.
+cog has no filesystems for Android, the APK's assets and the app's private
+files directory, until [the Android map](https://github.com/dvoyni/cog/issues/1215)
+builds them: cog runs on no Android until then.
 
 ### Testing with them
 
@@ -658,14 +622,12 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 })
 ```
 
-- **The binding opens it.** gogpu's, on Windows, macOS and Linux, and
-  platformnative's ask the system to open the URL with what it has registered for the
+- **The binding opens it.** platformnative's, on Windows, macOS and Linux,
+  asks the system to open the URL with what it has registered for the
   scheme, the default browser for `https://`, through
   [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
   `xdg-open`. Its error says only that the command could not start: a URL
-  the system then fails to open is not told. gogpu's on Android starts the
-  browser or the app that takes the URL, and answers an error when no app
-  takes it.
+  the system then fails to open is not told.
 - **Nothing bound is an error.** A kernel with no `URLSocket` bound, such as
   a test's or a headless server's, answers `ErrNoURLOpener`.
 - **Any job, at once.** It needs no window and no pump: `Open` reaches the

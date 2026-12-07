@@ -5,7 +5,7 @@ import (
 	"github.com/dvoyni/cog/plugins/render/internal/bindingdeclaration"
 )
 
-// harnessDevice is a recording device, or gogpu's on the software adapter,
+// harnessDevice is a recording device, or wgpunative's on the software adapter,
 // as the harness wraps it. Its GPU finishes the work submitted to it only
 // when the harness's next Step begins, as a GPU a frame behind would, or
 // later on the software adapter: a frame submitted in one beat is seen

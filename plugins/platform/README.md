@@ -12,13 +12,14 @@ and an on-screen keyboard whose covered area the test sets. Its
 [`platformtest`](platformtest) package is the suite every window plugin
 passes, run from the plugin's own test through a `Driver` it implements; it
 alone imports input, whose keyboard and mouse seam the plugin binds too. Its
-[coverage](platformtest/docs/coverage.md) lists what covers each of the gogpu
-plugin's behaviour tests.
+[coverage](platformtest/docs/coverage.md) lists what covers each behaviour
+test of the gogpu plugin, cog's window plugin before platformnative, since
+removed.
 
 ## Shape
 
 - **`WindowsSocket`** is the window seam, which the implementing plugin binds,
-  gogpu's among them. It takes at most one binding; a kernel without it applies
+  platformnative's among them. It takes at most one binding; a kernel without it applies
   no window request. **`WindowChange`** is what it reports.
 - **`Window`** is an opaque, pointer-free handle from a counter that is never
   reused. A handle kept past its window's close names nothing.
@@ -41,7 +42,7 @@ plugin's behaviour tests.
   `FirstOpenWindow` the first opened of those open, allocating nothing.
 - **`MonitorMetrics`** is what the monitor a window is on measures: its
   size in pixels, the area fullscreen covers, and its scale. It is unknown
-  where the window implementation cannot tell, as gogpu cannot on Wayland.
+  where the window implementation cannot tell.
 - **The safe area** is the part of a window the system leaves uncovered, a
   **`Rect`** in window space: the window less its display cutout and its
   visible system bars, as the window implementation reports it with a
@@ -66,8 +67,8 @@ plugin's behaviour tests.
   desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
 - **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
-  one binding: gogpu's, which opens Android's keyboard and none on the
-  desktop. Every plugin reaches it
+  one binding, such as storefrontsteam's, Steam's keyboard; platformnative
+  binds none, a desktop having none. Every plugin reaches it
   through the **`OnScreenKeyboard`** resource, whose `CoveredArea(window)`
   answers the **`Rect`** it covers in window space, empty while it is
   closed. Under its write lock, **`ElevateOnScreenKeyboard`** gives the
@@ -77,13 +78,12 @@ plugin's behaviour tests.
   `Show` answers false and nothing is covered.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
-  `NewDiskWriteFS(directory)` on desktop and on Android, there over
-  [`filesystemsandroid`](../filesystemsandroid)'s `InternalDataPath()`, or
-  `NewLocalStorageWriteFS(key)` in a browser. Without one, every write fails with **`ErrNoWriteFS`**. Any
-  plugin binds read-only **`ReadMountSocket`**s, each any `fs.FS` at a
-  priority, such as an `embed.FS`, an `os.Root`'s `FS` or, on Android, the
-  APK's assets, `filesystemsandroid.NewAssetFS()`, and optionally
-  under a prefix, a folder its files appear in alone: render's built-in
+  `NewDiskWriteFS(directory)` on desktop, or `NewLocalStorageWriteFS(key)` in
+  a browser; Android's data path and assets wait on
+  [the Android map](https://github.com/dvoyni/cog/issues/1215). Without one,
+  every write fails with **`ErrNoWriteFS`**. Any plugin binds read-only
+  **`ReadMountSocket`**s, each any `fs.FS` at a priority, such as an
+  `embed.FS` or an `os.Root`'s `FS`, and optionally under a prefix, a folder its files appear in alone: render's built-in
   assets are bound under `cog.render`. A memory mount,
   `filesystems.NewMemoryFS()`, is one held in memory, for bytes that are not
   files: its owner keeps it as a resource of its own, and puts files in and
@@ -100,10 +100,9 @@ plugin's behaviour tests.
   temporary file renamed over it, so a write cut off midway leaves the old
   file.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
-  gogpu's, which opens a URL with the system's own command on Windows, macOS
-  and Linux, through [`libs/desktop`](../../libs/desktop), and with an
-  `Intent.ACTION_VIEW` on Android, or platformnative's, which opens it through
-  `libs/desktop` alike. **`URLOpener`**
+  platformnative's, which opens a URL with the system's own command on
+  Windows, macOS and Linux, through [`libs/desktop`](../../libs/desktop).
+  **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
   error, or **`ErrNoURLOpener`** when nothing is bound.
@@ -152,10 +151,11 @@ platform:
 ```go
 supervisor.Spawn(config, workerCount,
 	platform.NewPlugin(),
-	input.NewPlugin(),    // gogpu binds its keyboard and mouse too
+	input.NewPlugin(),          // platformnative binds its keyboard and mouse too
 	gfx.NewPlugin(),
-	gogpu.NewPlugin(),    // binds the window implementation
-	game.NewPlugin(),     // the game's own: binds its filesystems, reads platform.Tasks
+	platformnative.NewPlugin(), // binds the window implementation
+	wgpunative.NewPlugin(),
+	game.NewPlugin(),           // the game's own: binds its filesystems, reads platform.Tasks
 )
 ```
 

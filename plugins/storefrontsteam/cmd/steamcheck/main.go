@@ -1,9 +1,9 @@
 // Command steamcheck checks storefrontsteam against a real Steam, by hand, on
-// Steam's test app 480: it opens a window through gogpu, prints the language
-// and the player's name, and on a button each unlocks an achievement, sets a
-// stat, shows and hides Steam's keyboard through platform, shows a store page,
-// and opens a web page through platform. The steps in its README run it,
-// built beside Steam's library:
+// Steam's test app 480: it opens a window through platformnative and
+// wgpunative, prints the language and the player's name, and on a button each
+// unlocks an achievement, sets a stat, shows and hides Steam's keyboard
+// through platform, shows a store page, and opens a web page through
+// platform. The steps in its README run it, built beside Steam's library:
 //
 //	go build -o DIRECTORY github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck
 //
@@ -28,21 +28,22 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/storefront"
 	"github.com/dvoyni/cog/plugins/storefrontsteam"
 	"github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck/plugin"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // workerCount is how many workers the kernel runs.
 const workerCount = 2
 
-// init keeps the main goroutine on the main thread, where gogpu's HostLoop
-// starts and stops and the pinned jobs run.
+// init keeps the main goroutine on the main thread, where windows are and
+// the pinned jobs run.
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -56,7 +57,7 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", frames),
 		}},
-		gogpu.PluginName:  &gogpu.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
+		platformnative.PluginName: &platformnative.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
 		plugin.PluginName: &plugin.Config{Supervisor: supervisor, ResetStats: *resetStats},
 	}
 	_, err := supervisor.Spawn(configs, workerCount,
@@ -64,7 +65,8 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(),
+		platformnative.NewPlugin(),
+		wgpunative.NewPlugin(),
 		gamepad.NewPlugin(),
 		render.NewPlugin(),
 		storefront.NewPlugin(),

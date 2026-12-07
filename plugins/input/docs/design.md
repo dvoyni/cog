@@ -3,7 +3,7 @@
 `github.com/dvoyni/cog/plugins/input` is what a player does with a keyboard, a
 mouse and gamepads. It declares two sockets that implementing plugins fill,
 folds what they report into state and events, and holds no device code: the
-gogpu plugin fills the keyboard and mouse, and the
+platformnative plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
@@ -46,7 +46,7 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by gogpu. |
+| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by platformnative, or in a test by `headless.NewKeyboardMouse`. |
 | `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
@@ -64,8 +64,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 - **The application schedules `ProcessInput`** right after
   `platform.Tasks.ProcessEvents`, in the same handler, and returns it in the out
   dependency with the pump. input schedules nothing itself, and a kernel that
-  wants no input leaves it out. gogpu binds the keyboard and mouse always, so a
-  kernel that lists gogpu lists input all the same.
+  wants no input leaves it out. platformnative binds the keyboard and mouse
+  always, so a kernel that lists platformnative lists input all the same.
 - **One run:**
   1. collect the keyboard and mouse changes, then the gamepads', then what the
      agent queued ([Synthetic input](#synthetic-input));
@@ -356,7 +356,7 @@ gameplay keys, and place the input method's candidates by the field.
 - **What the source does with it** is its own: platformnative's turns the
   system's text input on and off and places the input method's candidates by
   the area, as [platformnative's design](../../platformnative/docs/design.md#input)
-  says, and gogpu's does nothing.
+  says.
 
 ## Hiding the pointer
 
@@ -397,7 +397,7 @@ as [feuds-26#209](https://github.com/dvoyni/feuds-26/issues/209) decided.
   so ui loses the hold without a click and ends any drag; a mouse's leave with
   its button held releases nothing.
 - **A mouse is a mouse,** a USB or Bluetooth one on a phone, with its hover
-  moves, among them. Gestures gogpu derives, as pinch and pan, stay unused.
+  moves, among them. Gestures a source derives, as pinch and pan, stay unused.
 
 ## A finger mouse
 
@@ -504,7 +504,7 @@ From [mcp: input's, ecs's and sfx's capabilities on v2](https://github.com/dvoyn
   player's input and the agent's arrive together.
 - **No socket carries it.** Wrapping the sockets was rejected, since a game with
   no gamepad plugin would have no gamepad to wrap, and so was this design's
-  earlier plan of a plugin binding `KeyboardMouseSocket` in gogpu's place, which
+  earlier plan of a plugin binding `KeyboardMouseSocket` in the window plugin's place, which
   would shut the player out.
 - **A key or button the agent pressed outlasts the focus.** input makes up no
   release for it as the focus goes, and only the agent's own release ends it, as
@@ -660,5 +660,5 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 - **Rumble:** later.
 - **IME composition:** preedit text, its cursor and the candidate window's
   position. Committed text works; composition returns as its own effort once
-  the gogpu fork implements it, beside `TextEvent`, which does not change.
+  a source reports it, beside `TextEvent`, which does not change.
 - **The clipboard:** later.

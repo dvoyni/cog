@@ -56,7 +56,8 @@ supervisor.Spawn(config, workerCount,
 	input.NewPlugin(),
 	gamepad.NewPlugin(), // binds the machine's gamepads
 	gfx.NewPlugin(),
-	gogpu.NewPlugin(),
+	platformnative.NewPlugin(),
+	wgpunative.NewPlugin(),
 	game.NewPlugin(),
 )
 ```
@@ -66,8 +67,9 @@ A test lists none of it, and binds
 
 ## Building
 
-A macOS build without cgo links beside gogpu with no tag: the FFI under gogpu
-runs on the fakecgo shim of the one under the device code, purego's.
+A macOS build without cgo needs no tag: the device code calls the system
+through purego, as platformnative and wgpunative do, so one fakecgo shim is
+linked.
 
 `go vet` for macOS reports possible misuses of `unsafe.Pointer` in the vendored
 code, as it does upstream.

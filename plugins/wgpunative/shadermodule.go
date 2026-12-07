@@ -4,6 +4,7 @@ package wgpunative
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/dvoyni/cog/libs/shaderreflection"
 	"github.com/dvoyni/cog/plugins/gfx"
@@ -20,7 +21,9 @@ type shaderModule struct {
 // CreateShaderModule reflects the module's WGSL through libs/shaderreflection,
 // whose naga parses and validates it, and creates wgpu-native's module of it,
 // stored at module's index with its reflection. Invalid WGSL answers naga's
-// error, naming the problem, and reaches no wgpu-native call.
+// error, naming the problem, and reaches no wgpu-native call. wgpu-native's
+// module is labelled with descriptor's label, each colon a semicolon, as
+// its own errors name it.
 func (d *device) CreateShaderModule(module gfx.ShaderModule, descriptor gfx.ShaderModuleDescriptor) error {
 	if d.lost.Load() {
 		return gfx.ErrDeviceLost
@@ -41,7 +44,10 @@ func (d *device) CreateShaderModule(module gfx.ShaderModule, descriptor gfx.Shad
 	source.Code = c.String(descriptor.WGSL)
 	native := wgpu.New[wgpu.ShaderModuleDescriptor](c)
 	native.NextInChain = &source.Chain
-	native.Label = c.String(descriptor.Label)
+	// DX12's DXC takes the label as the source's file name, and fails to
+	// compile a module whose label holds a colon and no slash, such as
+	// render's "render shader 0.1: lit.wgsl", "error reading" it.
+	native.Label = c.String(strings.ReplaceAll(descriptor.Label, ":", ";"))
 	*d.shaderModules.Grow(module.Index()) = shaderModule{handle: c.DeviceCreateShaderModule(d.handle, native), reflection: reflection}
 	return d.lossError()
 }
@@ -109,8 +115,7 @@ func (d *device) reflectedEntryPoint(module gfx.ShaderModule, stage gfx.ShaderSt
 
 // ReflectRenderPipelineLayout answers the layouts WebGPU's "auto" builds of
 // the bindings the vertex entry point and the fragment one, when there is a
-// fragment module, use, from their modules' reflections, as the gogpu plugin
-// answers them.
+// fragment module, use, from their modules' reflections.
 func (d *device) ReflectRenderPipelineLayout(descriptor gfx.RenderPipelineDescriptor) ([]gfx.BindGroupLayoutDescriptor, error) {
 	vertex, err := d.reflectedEntryPoint(descriptor.Vertex.Module, gfx.ShaderStageFlagVertex, descriptor.Vertex.EntryPoint)
 	if err != nil {

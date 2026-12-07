@@ -13,12 +13,13 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gfx/recording"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/headless"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // FrameInterval is the clock time Step advances by, to one beat of the render
@@ -78,8 +79,8 @@ type Harness struct {
 	// require them.
 	timestampsEnabled bool
 	// softwareAdapter is set by UseSoftwareAdapter, for Spawn to list
-	// gogpu's plugin on wgpu's software adapter in place of the recording
-	// instance and the headless windows.
+	// platformnative and wgpunative, on wgpu-native's software adapter, in
+	// place of the recording instance and the headless windows.
 	softwareAdapter bool
 	// mainThread is RunMain's, which UseSoftwareAdapter takes for the
 	// harness to run the kernel's main thread on the process's; nil without
@@ -149,7 +150,9 @@ func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 		render.PluginName:    config,
 		metronome.PluginName: &metronome.Config{Clock: h.clock, Tracks: h.tracks},
 	}
-	gfxConfig := &gfx.Config{ForceFallbackAdapter: h.softwareAdapter}
+	// Metal has no software adapter, so on macOS the harness draws on
+	// Metal's own.
+	gfxConfig := &gfx.Config{ForceFallbackAdapter: h.softwareAdapter && runtime.GOOS != "darwin"}
 	if h.timestampsEnabled {
 		gfxConfig.RequiredFeatures = gfx.FeatureFlagTimestampQuery
 	}
@@ -157,12 +160,13 @@ func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 	renderStack := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin()}
 	if h.softwareAdapter {
 		if h.mainThread == nil {
-			// gogpu's HostLoop runs every call on the thread that started
-			// it: gfx's Start, in Spawn, and the pinned jobs, which the
-			// harness ticks, each on this goroutine without RunMain.
+			// platformnative makes every window call on the kernel's main
+			// thread: its start and stop, in Spawn and the quit, and the
+			// pinned jobs, which the harness ticks, each on this goroutine
+			// without RunMain.
 			runtime.LockOSThread()
 		}
-		renderStack = append(renderStack, input.NewPlugin(), gogpu.NewPlugin())
+		renderStack = append(renderStack, input.NewPlugin(), platformnative.NewPlugin(), wgpunative.NewPlugin())
 	}
 	renderStack = append(renderStack, render.NewPlugin(), harnessPlugin{harness: h})
 	var id kernel.KernelID
@@ -258,13 +262,14 @@ func (h *Harness) EnableTimestamps() {
 	h.timestampsEnabled = true
 }
 
-// UseSoftwareAdapter has Spawn run render on wgpu's software adapter, real
-// rendering on the CPU, in place of gfx's recording adapter, for pixel
-// tests: it lists input and gogpu's plugin after gfx, with gfx's
+// UseSoftwareAdapter has Spawn run render on wgpu-native's software adapter,
+// real rendering on the CPU, in place of gfx's recording adapter, for pixel
+// tests: it lists input, platformnative and wgpunative after gfx, with gfx's
 // ForceFallbackAdapter, and binds neither the recording instance nor the
-// headless windows, which gogpu's instance and window system replace. A
-// test draws into textures and reads them back through render's readback;
-// nothing is recorded, so Frames answers no frame.
+// headless windows, which wgpunative's instance and platformnative's window
+// system replace. macOS has no software adapter, Metal having none, so there
+// render runs on Metal's own. A test draws into textures and reads them back
+// through render's readback; nothing is recorded, so Frames answers no frame.
 //
 // The harness still wraps gfx's instance: a shader compiled answers what
 // the adapter reflects of it, and a binding declaration that differs from
@@ -272,15 +277,15 @@ func (h *Harness) EnableTimestamps() {
 // differs, so a stale declaration is caught. A shader compiled with no
 // declaration fails the test as on the recording adapter.
 //
-// gogpu's HostLoop runs every call on one thread, the kernel's main thread.
-// When the test binary's TestMain calls RunMain, that is the process's main
+// platformnative makes every window call on the kernel's main thread. When
+// the test binary's TestMain calls RunMain, that is the process's main
 // thread, which runs the harness's Spawn, each tick and its quit. Without
 // it, it is the test's goroutine, which Spawn locks to its OS thread until
 // the harness quits, which serves on Windows and Linux.
 //
 // It is called before Spawn, and fails the test after, or with timestamps
-// enabled. It skips the test under -short; on macOS without RunMain, whose
-// HostLoop must run on the process's main thread; and on Linux with no
+// enabled. It skips the test under -short; on macOS without RunMain, where
+// AppKit must be called on the process's main thread; and on Linux with no
 // display.
 func (h *Harness) UseSoftwareAdapter() {
 	h.t.Helper()
@@ -288,9 +293,9 @@ func (h *Harness) UseSoftwareAdapter() {
 	case testing.Short():
 		h.t.Skip("rendertest: a test on the software adapter is skipped under -short")
 	case runtime.GOOS == "darwin" && mainThreadWork == nil:
-		h.t.Skip("rendertest: gogpu's HostLoop must run on the process's main thread on macOS: call rendertest.RunMain from TestMain")
+		h.t.Skip("rendertest: AppKit must be called on the process's main thread on macOS: call rendertest.RunMain from TestMain")
 	case runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "":
-		h.t.Skip("rendertest: no display for gogpu")
+		h.t.Skip("rendertest: no display for platformnative")
 	case h.kernel != nil:
 		h.t.Fatal("rendertest: choosing the software adapter after Spawn")
 	case h.timestampsEnabled:

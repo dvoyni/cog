@@ -4,9 +4,9 @@
 super-thin mirror of wgpu, in its own types, that draws one frame per beat of
 the render track. It depends on nothing but [kernel](../../kernel),
 [metronome](../metronome) and [platform](../platform). A backend implements
-it: the gogpu plugin over our wgpu fork, or the recording adapter in its
-`recording` package for tests. It knows nothing of materials, scenes or the
-ECS.
+it: the [wgpunative](../wgpunative) plugin over wgpu-native, or the
+recording adapter in its `recording` package for tests. It knows nothing of
+materials, scenes or the ECS.
 
 Status: being built. Every declaration is in this module. The device comes
 up in `Start` and is released by a task scheduled as platform stops, every resource
@@ -91,7 +91,7 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   gfx recreates every object in place, and owners refill their contents.
 - **`PreprocessShader`** has the backend handle a WGSL file's directives,
   defined with `ShaderDefine`s; a shader it refuses answers an
-  `ErrShaderSource`. The gogpu plugin's preprocessor is `libs/shader`.
+  `ErrShaderSource`. wgpunative's preprocessor is `libs/shader`.
 
 ## Kernel surface
 
@@ -145,7 +145,8 @@ supervisor.Spawn(map[kernel.PluginName]any{
 	metronome.NewPlugin(),
 	input.NewPlugin(),
 	gfx.NewPlugin(),
-	gogpu.NewPlugin(), // binds gfx.BackendSocket and platform's and input's seams, pins gfx.Tasks
+	platformnative.NewPlugin(), // binds platform's and input's seams
+	wgpunative.NewPlugin(),     // binds gfx.BackendSocket, pins gfx.Tasks
 	game.NewPlugin(), // subscribes to gfx.DrawEvent
 )
 ```

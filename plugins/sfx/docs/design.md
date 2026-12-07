@@ -208,7 +208,7 @@ backend or a game's sound.
   - Its `sfxtest` package also imports metronome.
   - It imports no ECS, no renderer and no camera.
 - **An interface plugin,** as gfx is. sfx holds the queue, the voice table, the clip table, the buses, the listener and every equation, and declares the socket a backend binds.
-  - otosound is a plugin of its own, as gogpu is.
+  - otosound is a plugin of its own, as wgpunative is.
   - The headless backend is an adapter, as gfx's recording adapter and platform's headless windows are: a constructor a test's plugin, or an application's own, calls and binds.
 - **`sfx.PluginName`** is `"sfx"`. sfx names platform in its `Dependencies` and is listed after it, since its flush reads `platform.FS`. A plugin that records into sfx or schedules its flush is listed after sfx, since its `Init` reads `sfx.Tasks`.
 - **A game composes one backend:** otosound, or the headless backend in tests and in runs no one hears. There is no knob selecting a backend, and a composition with none panics in `Spawn`.

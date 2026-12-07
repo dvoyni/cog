@@ -38,17 +38,18 @@
 // nothing, with that one.
 //
 // A pixel test calls UseSoftwareAdapter before Spawn: render then draws on
-// wgpu's software adapter, through gogpu's plugin in place of the recording
-// adapter, real rendering on the CPU with no window and no GPU. The test
-// draws into textures and reads them back through render's readback, with
-// exact expected texels; it is skipped under -short. The harness wraps
-// gogpu's instance, as it wraps the recording one, with kernel's
-// WrapSocket, and checks each shader compiled there against its binding
-// declaration, failing the test on a stale one, naming the shader and the
-// first binding that differs.
+// wgpu-native's software adapter, through platformnative and wgpunative in
+// place of the recording adapter and the headless windows, real rendering on
+// the CPU with no GPU, or on macOS, which has no software adapter, on
+// Metal's. The test draws into textures and reads them back through render's
+// readback, with exact expected texels; it is skipped under -short. The
+// harness wraps wgpunative's instance, as it wraps the recording one, with
+// kernel's WrapSocket, and checks each shader compiled there against its
+// binding declaration, failing the test on a stale one, naming the shader
+// and the first binding that differs.
 //
-// gogpu's HostLoop runs every call on the kernel's main thread, which on
-// macOS must be the process's. A test package with pixel tests runs its
+// platformnative makes every window call on the kernel's main thread, which
+// on macOS must be the process's. A test package with pixel tests runs its
 // tests through RunMain, which keeps the process's main thread for the
 // harness:
 //
@@ -70,7 +71,7 @@
 // declaration: a JSON file beside the shader, named for it with .json
 // appended, lit.wgsl.json beside lit.wgsl, read from the files the shader is
 // preprocessed from. render's cmd/declarebindings generates it from the
-// shader on wgpu's software adapter, with a variant for each define set
+// shader through wgpunative, with a variant for each define set
 // named with -variant, run from a //go:generate line beside the shaders:
 //
 //	//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -variant SKINNED,JOINTS=4 lit.wgsl

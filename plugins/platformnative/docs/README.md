@@ -21,9 +21,9 @@ command, is in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
 ## Listing the plugins
 
 A game lists `platformnative` for its windows, keys and mouse, and
-`wgpunative` for the GPU, where it would list `gogpu`, and spawns its kernel
-from the main thread. A complete program, opening one window, with the game's
-own plugins left to follow wgpunative:
+`wgpunative` for the GPU, and spawns its kernel from the main thread. A
+complete program, opening one window, with the game's own plugins left to
+follow wgpunative:
 
 ```go
 package main
@@ -86,8 +86,8 @@ which draws and quits once its window is closed.
   stops the system from tasks of its own pinned there, and makes every other
   call from platform's `ProcessEvents` and input's `ProcessInput`, which
   their plugins pin. Spawning from another goroutine is not checked.
-- **From gogpu.** The game's code stays as it is; its plugin list and config
-  change:
+- **From gogpu.** A game that listed the gogpu plugin, since removed, keeps
+  its code as it is; its plugin list and config change:
 
   | gogpu's | platformnative's and wgpunative's |
   |---|---|
@@ -314,5 +314,5 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android, iOS and the browser are not this plugin's:** they are their own
   maps, [Android](https://github.com/dvoyni/cog/issues/1215),
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
-  [the browser](https://github.com/dvoyni/cog/issues/1217). On Android the
-  gogpu plugin runs meanwhile.
+  [the browser](https://github.com/dvoyni/cog/issues/1217). cog runs on
+  none of them until those are built.
