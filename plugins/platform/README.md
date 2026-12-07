@@ -11,7 +11,9 @@ operating system, which take the focus as they open and as the test says,
 and an on-screen keyboard whose covered area the test sets. Its
 [`platformtest`](platformtest) package is the suite every window plugin
 passes, run from the plugin's own test through a `Driver` it implements; it
-alone imports input, whose keyboard and mouse seam the plugin binds too.
+alone imports input, whose keyboard and mouse seam the plugin binds too. Its
+[coverage](platformtest/docs/coverage.md) lists what covers each of the gogpu
+plugin's behaviour tests.
 
 ## Shape
 

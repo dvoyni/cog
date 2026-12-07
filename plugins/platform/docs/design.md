@@ -594,6 +594,9 @@ there alone, as macOS requires. **`RunOnMainThread`** runs the plugin's own
 tests' work there too. Each test drives the plugin as a game does and asserts
 only through the `WindowManager`, input's `State` and their events, never the
 plugin's state, so every window plugin passes the same assertions.
+[Its coverage](../platformtest/docs/coverage.md) lists each of the gogpu
+plugin's behaviour tests with the test of the suite, platformnative or
+wgpunative that covers it, or the documented limit in its place.
 
 The `Driver` speaks cog's types, `Window`, `input.Key` and points in window
 space, and maps them to its system's. It has three parts:

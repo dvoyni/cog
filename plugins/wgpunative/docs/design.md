@@ -6,7 +6,7 @@
 Windows (Vulkan and DX12), Linux (Vulkan) and macOS (Metal). It calls
 wgpu-native through a purego binding of its own, with no cgo, and loads it from
 our fork, `dvoyni/wgpu-native`. Its partner on the window side is
-[sdl3](../../sdl3/docs/design.md). Together they replace
+[platformnative](../../platformnative/docs/design.md). Together they replace
 [the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
 
 Status: built, every section, by the tickets of the map: the binding loads
@@ -27,7 +27,7 @@ gfx's capture runs on it
 ([encoders](https://github.com/dvoyni/cog/issues/1247)), and its validation
 errors are logged and a device loss recovered, tested on Vulkan and DX12
 ([device loss](https://github.com/dvoyni/cog/issues/1248)), and the gogpu
-plugin's behaviour tests pass ported, beside sdl3
+plugin's behaviour tests pass ported
 ([ported tests](https://github.com/dvoyni/cog/issues/1250)), and the READMEs
 and guides say how a game lists, configures and ships it
 ([READMEs and guides](https://github.com/dvoyni/cog/issues/1251)). The design
@@ -106,7 +106,7 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   - `LibraryDir string`: a folder, to which the plugin joins its own file name
     for the system (`wgpu_native.dll`, `libwgpu_native.so`,
     `libwgpu_native.dylib`). Empty means the shipped place, as in
-    [sdl3's Loading SDL3](../../sdl3/docs/design.md#loading-sdl3).
+    [redist's Finding a library](../../../redist/docs/design.md#finding-a-library).
   - `Backend gfx.Backend`: the graphics API the adapter is requested on. Zero
     is wgpu-native's choice, which picked Vulkan on an NVIDIA card and WARP on
     CI's Windows runner.
@@ -197,9 +197,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 
 ## Loading wgpu-native
 
-([shipping SDL3 and wgpu-native](https://github.com/dvoyni/cog/issues/1222))
+([shipping the desktop libraries](https://github.com/dvoyni/cog/issues/1222))
 
-- `Load` looks where sdl3's `Load` looks:
+- `Load` looks where [redist's `Library.Find`](../../../redist/docs/design.md#finding-a-library) looks:
   1. `Config.LibraryDir`;
   2. beside the executable or in `Contents/Frameworks`;
   3. the embedded copy from the nested `redist` module, written to the user's
@@ -496,8 +496,8 @@ after a run on each system shows it is safe.
   plugin and render's tests import them from there. gfx's recording adapter
   imports neither: it answers a file's text unprocessed and only the
   reflections a test queued.
-- **The redist module** carries the fork's release files, as in
-  [sdl3's redist module](../../sdl3/docs/design.md#the-redist-module).
+- **The redist module** carries the fork's release files, as
+  [its design](../../../redist/docs/design.md) says.
 
 ## The fork
 
@@ -563,11 +563,12 @@ after a run on each system shows it is safe.
 [CI research](https://github.com/dvoyni/cog/issues/1220))
 
 - **The plugin, through gfx's public API,** in a kernel with gfx, platform,
-  input, `sdl3` and `wgpunative`. Tests assert only through gfx's `Device` and
+  input, `platformnative` and `wgpunative`. Tests assert only through gfx's `Device` and
   events, and skip where there is no adapter or display. The bar for "done" is
   the gogpu plugin's behaviour tests, ported:
-  [sdl3's table](../../sdl3/docs/gogpu-tests.md) lists each by name with its
-  counterpart in either plugin, or the documented limit in its place. A good
+  [platformtest's coverage](../../platform/platformtest/docs/coverage.md)
+  lists each by name with its counterpart here, in the shared suite or in
+  platformnative, or the documented limit in its place. A good
   test draws a known scene, captures it with `RequestCapture` and checks the
   image, never the plugin's own state. The draws, dispatches and copies are the gogpu plugin's tests of
   the same names, read back through copies and maps, and the surfaces' and

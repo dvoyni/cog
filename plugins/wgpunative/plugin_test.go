@@ -25,14 +25,13 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative"
-	"github.com/dvoyni/cog/plugins/sdl3"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 	redist "github.com/dvoyni/cog/redist/wgpunative"
 )
 
 // init keeps the main goroutine on the main thread, where TestMain runs what
 // the tests send to mainThread: the kernel is spawned there, and ticked, so
-// SDL and the surfaces' pinned tasks run there.
+// platformnative's and the surfaces' pinned tasks run there.
 func init() { runtime.LockOSThread() }
 
 // mainThread takes the functions the tests run on the main thread.
@@ -72,11 +71,11 @@ type writeEvent struct{}
 type pumpEvent struct{}
 
 // harness spawns a kernel of metronome, platform, gfx, wgpunative and itself,
-// with sdl3 for the tests that open windows, from the main thread. It runs a
-// function over the Device under its read or write lock, edits the
-// WindowManager and pumps, draws frames, counting each DrawEvent, and quits
-// the kernel, ticking the main thread, failing the test on every error
-// logged.
+// with input and platformnative for the tests that open windows, from the
+// main thread. It runs a function over the Device under its read or write
+// lock, edits the WindowManager and pumps, draws frames, counting each
+// DrawEvent, and quits the kernel, ticking the main thread, failing the test
+// on every error logged.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
@@ -146,46 +145,40 @@ func (h *harness) spawnConfigured(configs map[kernel.PluginName]any, plugins ...
 	return err
 }
 
-// mustSpawn spawns as spawn does, skips the test where wgpu-native finds no
-// adapter, and fails it on another error.
+// mustSpawn spawns as spawn does, and checks the spawn as mustHaveSpawned
+// does.
 func (h *harness) mustSpawn(gfxConfig *gfx.Config, config *wgpunative.Config) {
 	h.t.Helper()
-	err := h.spawn(gfxConfig, config)
-	if errors.Is(err, wgpunative.ErrNoAdapter) {
-		h.t.Skip(err)
-	}
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	h.mustHaveSpawned(h.spawn(gfxConfig, config))
 }
 
-// mustSpawnWithWindows spawns as mustSpawn does, with sdl3 opening the
-// windows, and skips the test on Linux with no display.
+// mustSpawnWithWindows spawns as mustSpawn does, with platformnative opening
+// the windows over the window system it picks, and skips the test on Linux
+// with no display.
 func (h *harness) mustSpawnWithWindows(gfxConfig *gfx.Config, config *wgpunative.Config) {
 	h.t.Helper()
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		h.t.Skip("no display")
 	}
-	err := h.spawn(gfxConfig, config, input.NewPlugin(), sdl3.NewPlugin())
-	if errors.Is(err, wgpunative.ErrNoAdapter) {
-		h.t.Skip(err)
-	}
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	h.mustHaveSpawned(h.spawn(gfxConfig, config, input.NewPlugin(), platformnative.NewPlugin()))
 }
 
-// mustSpawnWithPlatformnativeWindows spawns as mustSpawn does, with
-// platformnative opening the windows over the Linux window system forced,
-// and skips the test where variable, the one naming that system's display,
-// is not set.
-func (h *harness) mustSpawnWithPlatformnativeWindows(forced platformnative.LinuxWindowSystem, variable string) {
+// mustSpawnWithWindowsForced spawns as mustSpawnWithWindows does, over the
+// Linux window system forced, and skips the test where variable, the one
+// naming that system's display, is not set.
+func (h *harness) mustSpawnWithWindowsForced(forced platformnative.LinuxWindowSystem, variable string) {
 	h.t.Helper()
 	if runtime.GOOS != "linux" || os.Getenv(variable) == "" {
 		h.t.Skipf("%s is not set on Linux", variable)
 	}
 	configs := map[kernel.PluginName]any{platformnative.PluginName: &platformnative.Config{LinuxWindowSystem: forced}}
-	err := h.spawnConfigured(configs, input.NewPlugin(), platformnative.NewPlugin())
+	h.mustHaveSpawned(h.spawnConfigured(configs, input.NewPlugin(), platformnative.NewPlugin()))
+}
+
+// mustHaveSpawned skips the test where err is wgpu-native finding no
+// adapter, and fails it on another error.
+func (h *harness) mustHaveSpawned(err error) {
+	h.t.Helper()
 	if errors.Is(err, wgpunative.ErrNoAdapter) {
 		h.t.Skip(err)
 	}
@@ -788,8 +781,8 @@ func TestEachCaptureHoldsTheColourItsFrameClearedTo(t *testing.T) {
 
 // TestAPlatformnativeWindowOnLinuxIsDrawnInto captures a window
 // platformnative opens over X11 and over Wayland, each forced, cleared red,
-// as the capture test does over sdl3's windows, which platformnative
-// replaces once it opens windows on every system.
+// as the capture test does over the window system platformnative picks, so
+// that both are drawn into wherever both run.
 func TestAPlatformnativeWindowOnLinuxIsDrawnInto(t *testing.T) {
 	for _, test := range []struct {
 		name     string
@@ -802,7 +795,7 @@ func TestAPlatformnativeWindowOnLinuxIsDrawnInto(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newHarness(t)
-			h.mustSpawnWithPlatformnativeWindows(test.forced, test.variable)
+			h.mustSpawnWithWindowsForced(test.forced, test.variable)
 			window := h.openShownWindows(1)[0]
 			h.mustDrawUntilFramed([]platform.Window{window}, nil)
 			var native platform.NativeHandle
@@ -938,7 +931,7 @@ func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) 
 // leaves.
 func TestAPlatformnativeWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawnWithPlatformnativeWindows(platformnative.LinuxWindowSystemWayland, "WAYLAND_DISPLAY")
+	h.mustSpawnWithWindowsForced(platformnative.LinuxWindowSystemWayland, "WAYLAND_DISPLAY")
 	goFullscreenAndBack(t, h, h.openShownWindows(1)[0])
 }
 

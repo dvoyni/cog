@@ -12,7 +12,7 @@ import (
 )
 
 // The tests below are the gogpu plugin's tests of the same names, over the
-// windows sdl3 opens.
+// windows platformnative opens.
 
 // hiddenWindow is testWindow hidden.
 var hiddenWindow = func() platform.WindowEntry {

@@ -5,9 +5,9 @@
 [input](../../input/docs/design.md)'s keyboard and mouse seam on Windows, Linux
 (X11 and Wayland) and macOS. It is written in Go against each system's own API
 and ships nothing beside the game. Its partner on the GPU side is
-[wgpunative](../../wgpunative/docs/design.md). It replaces
-[sdl3](../../sdl3/docs/design.md), which is removed once this plugin passes
-the shared suite.
+[wgpunative](../../wgpunative/docs/design.md). It replaced sdl3, the plugin
+over SDL3, removed once this plugin passed the shared suite
+([removing sdl3](https://github.com/dvoyni/cog/issues/1279)).
 
 Status: designed, with its skeleton built: the plugin, its `Config`, its
 sockets and the Linux start order. On Windows the Win32 binding, the window
@@ -28,19 +28,20 @@ calls are in its research findings, listed under [Research](#research).
 
 ## Problem
 
-sdl3 runs cog's windows, keys and mouse on the desktop through SDL3:
+sdl3, the plugin this one replaced, ran cog's windows, keys and mouse on the
+desktop through SDL3:
 
-- **SDL ships beside every game:** `SDL3.dll`, `libSDL3.so.0` or
-  `SDL3.framework`, embedded for development. On Linux cog builds it itself
+- **SDL shipped beside every game:** `SDL3.dll`, `libSDL3.so.0` or
+  `SDL3.framework`, embedded for development. On Linux cog built it itself
   in the Steam Runtime's SDK.
-- **cog takes about 55 of SDL's functions,** a narrow window and input
+- **cog took about 55 of SDL's functions,** a narrow window and input
   surface, behind a library tens of thousands of lines wide.
-- **SDL does things cog cannot change:**
-  - It allocates and copies per event behind cog's back.
-  - Its quit event is never read, so ⌘Q does nothing in a cog game and a
-    logout waits on it.
-  - It reports a macOS layout change only at the next key press.
-  - It estimates the Wayland cursor mode.
+- **SDL did things cog could not change:**
+  - It allocated and copied per event behind cog's back.
+  - Its quit event was never read, so ⌘Q did nothing in a cog game and a
+    logout waited on it.
+  - It reported a macOS layout change only at the next key press.
+  - It estimated the Wayland cursor mode.
 
 ## Solution
 
@@ -122,7 +123,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
-  served over `libs/desktop` on every system, as sdl3 serves it.
+  served over `libs/desktop` on every system, as the gogpu plugin serves it.
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |
@@ -210,7 +211,7 @@ gives how.
     force, and moving it.
 - **Coordinates are in window space,** platform's logical points. Each
   system's pixels are converted at the window's scale as last reported.
-- **Changing a window** goes in sdl3's order:
+- **Changing a window** goes in this order on every system:
   1. shown first;
   2. titled;
   3. taken out of fullscreen before a resize, and put into it after;
@@ -229,7 +230,7 @@ gives how.
   and visibility of the window under the pointer apply.
 - **The mode in force** is Normal while the window lacks the focus or the
   system refused the mode, and the mode asked otherwise.
-- **The native handle** is the one sdl3 gives:
+- **The native handle** is platform's `NativeHandle`, on each system:
 
   | System | `Display` | `Window` |
   |---|---|---|
@@ -606,7 +607,7 @@ gives how.
   3. Otherwise whichever of the two exists.
 
   This is SDL's order, plus the decorations condition. So GNOME before 48,
-  Sway, Weston and WSLg run over XWayland, as sdl3 does today, and Wayland
+  Sway, Weston and WSLg run over XWayland, as they did under sdl3, and Wayland
   without `fifo-v1` is never chosen by default.
 - **The choice is a pure function** of the globals the compositor offers,
   whether libdecor loads, `WAYLAND_DISPLAY`, `DISPLAY` and
@@ -906,10 +907,10 @@ gives how.
 - **input:** its glossary gains **Input method**, with its candidates and
   preedit.
 - **wgpunative:** its window tests list platformnative in place of sdl3.
-- **sdl3 is removed** ([removing sdl3](https://github.com/dvoyni/cog/issues/1279))
-  in the change where platformnative passes `platformtest` on Windows,
+- **sdl3 was removed** ([removing sdl3](https://github.com/dvoyni/cog/issues/1279))
+  in the change where platformnative passed `platformtest` on Windows,
   macOS, X11 and Wayland in CI, with no deprecation, since no release
-  carries sdl3. Until then sdl3 runs the suite as the reference. With it go:
+  carried sdl3. Until then sdl3 ran the suite as the reference. With it went:
   - `redist/sdl3` and its embedded libraries, before redist's first tag, so
     `redist/v0.1.0` ships wgpu-native alone;
   - `sdl3-linux.yml`;
@@ -923,7 +924,8 @@ gives how.
     `Contents/Frameworks`.
   - platform's, input's, storefrontsteam's and the root's docs, and
     `libs/desktop/AGENTS.md`, name platformnative where they name sdl3.
-  - sdl3's `gogpu-tests.md` becomes `platformtest`'s coverage doc.
+  - sdl3's `gogpu-tests.md` became `platformtest`'s
+    [coverage doc](../../platform/platformtest/docs/coverage.md).
 
 ## Documented limits
 
@@ -1003,8 +1005,12 @@ input publish, never the plugin's own state. The seams, highest first:
    - **What it covers:** platform's window and URL seams and input's keyboard
      and mouse socket. It owns what the tests need of the main thread.
    - **How a plugin runs it:** each window plugin's own test runs it through
-     a `Driver` it implements. sdl3 runs it until removed, and platformnative
-     after.
+     a `Driver` it implements. sdl3 ran it as the reference until removed,
+     and platformnative runs it since.
+   - **Its coverage:** [platformtest's coverage](../../platform/platformtest/docs/coverage.md)
+     lists each of the gogpu plugin's behaviour tests with the test of the
+     suite, of platformnative or of wgpunative that covers it, or the
+     documented limit in its place.
    - **The `Driver`** speaks cog's types (`platform.Window`, `input.Key`,
      window-space points) and has three parts:
      - **start:** the plugin and its `Config`;
@@ -1062,8 +1068,8 @@ input publish, never the plugin's own state. The seams, highest first:
      - The Wayland input gate skips until purego#562 is released, and so
        does the macOS burst, made while a field is edited, where its key and
        its text call the text input client's Go methods.
-   - **What moves into it:** every sdl3 test that asserts only through
-     platform's and input's API. Tests about sdl3 itself go with it.
+   - **What moved into it:** every sdl3 test that asserted only through
+     platform's and input's API. Tests about sdl3 itself went with it.
 2. **The Linux start order:** the pure choice function, every case and
    fallback.
 3. **`internal/xkb`:** the keymap and Compose readers against the keymaps
@@ -1119,7 +1125,7 @@ Each system's calls, measurements and sources:
   ([Android](https://github.com/dvoyni/cog/issues/1215),
   [iOS](https://github.com/dvoyni/cog/issues/1216),
   [the browser](https://github.com/dvoyni/cog/issues/1217)).
-- **What sdl3 never took from SDL:** clipboard, dialogs, menus beyond what a
+- **What cog never took from SDL:** clipboard, dialogs, menus beyond what a
   macOS app must have, drag and drop, printing, gamepads.
 - **cgo on the desktop,** GLES and 32-bit targets. **The GPU side:**
   wgpunative stays as it is.

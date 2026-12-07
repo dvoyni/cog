@@ -576,15 +576,14 @@ func (c *x11Connection) openWindow(window platform.Window, entry platform.Window
 	return nil
 }
 
-// changeWindow applies to window what differs between previous and next,
-// in sdl3's order: mapped and raised first, its _NET_WM_STATE written to
-// next's fullscreen before, since a window manager drops it as a window is
-// withdrawn; titled; taken out of fullscreen before a resize and put into
-// it after, asked of the window manager while the window is mapped and
-// written to its _NET_WM_STATE while it is withdrawn; withdrawn last. A
-// size asked while the window is fullscreen is applied as it leaves
-// fullscreen, in pixels at the scale last reported. It answers why it
-// could not.
+// changeWindow applies to window what differs between previous and next, in
+// this order: mapped and raised first, its _NET_WM_STATE written to next's
+// fullscreen before, since a window manager drops it as a window is withdrawn;
+// titled; taken out of fullscreen before a resize and put into it after, asked
+// of the window manager while the window is mapped and written to its
+// _NET_WM_STATE while it is withdrawn; withdrawn last. A size asked while the
+// window is fullscreen is applied as it leaves fullscreen, in pixels at the
+// scale last reported. It answers why it could not.
 func (c *x11Connection) changeWindow(window platform.Window, previous, next platform.WindowEntry) error {
 	if c.conn == nil {
 		return errX11NotConnected
