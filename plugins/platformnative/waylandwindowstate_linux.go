@@ -139,5 +139,10 @@ func (w *waylandWindow) destroyRole() {
 	if w.xdgSurface != 0 {
 		wayland.DestroyXDGSurface(w.xdgSurface)
 	}
-	w.activationToken, w.decoration, w.toplevel, w.xdgSurface, w.configured, w.applied = 0, 0, 0, 0, false, waylandConfigure{}
+	w.activationToken = 0
+	w.decoration = 0
+	w.toplevel = 0
+	w.xdgSurface = 0
+	w.configured = false
+	w.applied = waylandConfigure{}
 }

@@ -25,6 +25,8 @@ const (
 	// lack, as a newer wl_pointer's.
 	waylandSeatVersion       = 10
 	waylandActivationVersion = 1
+	// waylandDecorationManagerVersion is xdg-decoration's 1, its only one.
+	waylandDecorationManagerVersion = 1
 )
 
 // waylandFirstConfigureTimeout is how long an open or a show waits for the
@@ -375,6 +377,24 @@ func (c *waylandConnection) showWindow(index int) error {
 	}
 	c.activateWindow(index)
 	return nil
+}
+
+// decorate asks the compositor to draw the decorations of the window w,
+// whose toplevel was just made and has had nothing committed, where it
+// offers xdg-decoration, as KWin and Sway do: the window asks for the
+// server-side mode, and the mode the compositor grants comes with the
+// window's next configure, which applies it. A window the compositor
+// offers no xdg-decoration, as GNOME, weston and WSLg, or configures in
+// the client-side mode, is bare: libdecor draws those (cog#1316), making
+// the role itself where xdg-decoration is missing, in place of showWindow's
+// xdg_surface and toplevel.
+func (c *waylandConnection) decorate(w *waylandWindow) {
+	if c.decorationManager == 0 {
+		return
+	}
+	w.decoration = wayland.GetToplevelDecoration(c.decorationManager, w.toplevel)
+	wayland.Listen(w.decoration, makeWaylandTag(waylandDecorationTag, w.id))
+	wayland.SetDecorationMode(w.decoration, wayland.DecorationModeServerSide)
 }
 
 // closeWindow destroys window's objects, and drops the changes it had yet
