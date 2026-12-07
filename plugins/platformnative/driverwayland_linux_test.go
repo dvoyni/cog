@@ -3,6 +3,7 @@
 package platformnative_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -20,8 +21,10 @@ type waylandDriver struct{ *driver }
 // once, so that answering allocates nothing.
 var (
 	errNoMinimize    = platformtest.Unsupported("Wayland tells no minimize")
-	errUnbuiltText   = platformtest.Unsupported("platformnative reports no text on Wayland yet (cog#1320)")
 	errUnbuiltCursor = platformtest.Unsupported("platformnative sets no cursor on Wayland yet (cog#1317)")
+	// errInputMethodFound is what Text answers where an IME answers on the
+	// bus, whose commits no client can make.
+	errInputMethodFound = platformtest.Unsupported("an input method answers on the bus, whose commits no client can make")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
 	errInputAllocates = platformtest.Unsupported("each Wayland event allocates 3 times in purego's callbacks until purego#562 is released")
@@ -45,15 +48,15 @@ var unbuiltOnWayland = map[string]string{
 
 // unlabelledOnWayland names the test of the suite that reads the labels
 // with nothing made before, which no keymap labels where the compositor
-// offers no seat, as weston's headless backend: what the keyboard of a
-// compositor offering none would send, the driver makes only as a test
-// asks for a key.
+// sends none, as weston's headless backend, which offers no seat, and
+// headless Mutter, whose seat has no keyboard: the keymap a compositor's
+// keyboard would send, the driver makes only as a test asks for a key.
 var unlabelledOnWayland = func() map[string]string {
-	if os.Getenv("WAYLAND_DISPLAY") == "" || platformnative.WaylandOffersSeat() {
+	if os.Getenv("WAYLAND_DISPLAY") == "" || platformnative.WaylandSendsKeymap() {
 		return nil
 	}
 	return map[string]string{
-		"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "the compositor offers no seat, whose keyboard's keymap labels the keys",
+		"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "the compositor sends no keymap, which its seat's keyboard sends to label the keys",
 	}
 }()
 
@@ -197,7 +200,23 @@ func answerMadePointer(open, exact bool) error {
 	return nil
 }
 
-func (waylandDriver) Text(platform.Window, string) error { return errUnbuiltText }
+// Text feeds the plugin's dispatcher what the compositor sends as an input
+// method commits text in window over text-input-v3, as libwayland calls it:
+// the keyboard's and the text input's enter of window where they are
+// elsewhere, commit_string and done. The compositor sends the commit only
+// once the plugin enabled its text input, after it found no IME on the bus,
+// so the plugin's lookup is settled first, and where an IME answers on the
+// bus, whose commits no client can make, Text is unsupported.
+func (d waylandDriver) Text(window platform.Window, text string) error {
+	open, err := platformnative.MakeWaylandText(d.plugin, window, text)
+	switch {
+	case !open:
+		return errNotOpen
+	case errors.Is(err, platformnative.ErrWaylandInputMethodFound):
+		return errInputMethodFound
+	}
+	return err
+}
 
 // SwitchLayout feeds the plugin's dispatcher, for the switch to German,
 // wl_keyboard.keymap of germanKeymap, and then wl_keyboard.modifiers
@@ -216,8 +235,16 @@ func (d waylandDriver) SwitchLayout(_ platform.Window, german bool) error {
 	return nil
 }
 
-func (waylandDriver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
-	return false, platform.Rect{}, 0, errUnbuiltText
+// TextInput answers whether the plugin turned text input on in window, and
+// the area it gave the input method there, IBus or the compositor's text
+// input, with its cursor's offset: no client can read back what either
+// holds.
+func (d waylandDriver) TextInput(window platform.Window) (bool, platform.Rect, int, error) {
+	on, area, cursor, open := platformnative.WaylandTextInput(d.plugin, window)
+	if !open {
+		return false, platform.Rect{}, 0, errNotOpen
+	}
+	return on, area, cursor, nil
 }
 
 // MeetsGate answers nil for the idle pump, and for the input path that its

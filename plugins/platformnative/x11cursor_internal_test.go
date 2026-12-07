@@ -15,10 +15,9 @@ import (
 
 // The requests the tests make of other extensions' than the plugin makes.
 const (
-	opcodeConfigureWindow = 12
-	xfixesGetCursorImage  = 4
-	xtestFakeInput        = 2
-	xtestMotionNotify     = 6
+	xfixesGetCursorImage = 4
+	xtestFakeInput       = 2
+	xtestMotionNotify    = 6
 )
 
 // useCursorTheme has the cursors read from a theme of the test's own,
@@ -96,6 +95,27 @@ func readShownCursorImage(t *testing.T, other *x11.Conn, window uint32, wanted f
 	}
 }
 
+// openShownX11Window opens testX11Window shown, as openX11WindowAs does,
+// its focus left to the test to give: its focus's events, which a window
+// manager sends as it focuses the window, are no longer selected, and those
+// read before are dropped, so that the cursor's hold follows the focus the
+// test sets alone.
+func openShownX11Window(t *testing.T) (*x11Connection, uint32) {
+	t.Helper()
+	connection, id := openX11WindowAs(t, testX11Window)
+	if err := connection.conn.SelectEvents(id, x11EventMask&^x11.EventMaskFocusChange); err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	connection.read()
+	connection.windows[0].focused = false
+	connection.changes = connection.changes[:0]
+	connection.inputChanges = connection.inputChanges[:0]
+	return connection, id
+}
+
 // pumpCursorUntil reads connection and holds its cursor, as its Pump does,
 // until done answers true, failing the test after 5s.
 func pumpCursorUntil(t *testing.T, connection *x11Connection, done func() bool) {
@@ -145,7 +165,7 @@ func readPointer(t *testing.T, other *x11.Conn, window uint32) (int16, int16) {
 // server's taking it with no error is what shows it made.
 func TestEachShapeShowsTheThemesCursorElseTheCursorFontsNamedItsCSSName(t *testing.T) {
 	useCursorTheme(t)
-	connection, id := openX11Window(t)
+	connection, id := openShownX11Window(t)
 	other := dialOtherClient(t)
 	if !connection.conn.Extensions().XFixes.Present || connection.cursor.pictureFormat == 0 {
 		t.Skip("the server has no XFixes or no RENDER")
@@ -194,7 +214,7 @@ func TestEachShapeShowsTheThemesCursorElseTheCursorFontsNamedItsCSSName(t *testi
 // the whole screen, would not.
 func TestAHiddenCursorShowsNothingOverItsWindowAlone(t *testing.T) {
 	useCursorTheme(t)
-	connection, hiddenID := openX11Window(t)
+	connection, hiddenID := openShownX11Window(t)
 	if err := connection.openWindow(secondWindow, testX11Window); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +255,7 @@ func TestAHiddenCursorShowsNothingOverItsWindowAlone(t *testing.T) {
 // another client's grab refused tells, and a grab the server refuses,
 // another client holding the pointer, is asked again until it takes.
 func TestAConfinedCursorIsGrabbedWhileItsWindowHasTheFocusAndAskedAgainWhileRefused(t *testing.T) {
-	connection, id := openX11Window(t)
+	connection, id := openShownX11Window(t)
 	other := dialOtherClient(t)
 	confined := func() bool { return connection.effectiveCursorMode(platform.Window{}) == platform.CursorModeConfined }
 
@@ -297,7 +317,7 @@ func TestAConfinedCursorIsGrabbedWhileItsWindowHasTheFocusAndAskedAgainWhileRefu
 // motion no longer reported.
 func TestALockedCursorMovesByTheMousesRawMotionAndIsPutBackAsTheLockEnds(t *testing.T) {
 	useCursorTheme(t)
-	connection, id := openX11Window(t)
+	connection, id := openShownX11Window(t)
 	other := dialOtherClient(t)
 	if !connection.conn.Extensions().XInput.Present || !other.Extensions().XTest.Present {
 		t.Skip("the server has no XInput 2 or no XTEST")
@@ -373,7 +393,7 @@ func TestALockedCursorMovesByTheMousesRawMotionAndIsPutBackAsTheLockEnds(t *test
 // cursor, then feeds the raw motion of a master pointer the server told
 // reports where it is, as a tablet: no move is reported.
 func TestARawMotionOfAPointerThatTellsWhereItIsMovesNoLockedWindow(t *testing.T) {
-	connection, _ := openX11Window(t)
+	connection, _ := openShownX11Window(t)
 	if !connection.conn.Extensions().XInput.Present {
 		t.Skip("the server has no XInput 2")
 	}
@@ -397,7 +417,7 @@ func TestARawMotionOfAPointerThatTellsWhereItIsMovesNoLockedWindow(t *testing.T)
 // into the window: the server puts it there, and the motion to there is
 // the warp's, dropped once.
 func TestTheCursorIsWarpedWhereAskedAndItsMotionKnownToDrop(t *testing.T) {
-	connection, id := openX11Window(t)
+	connection, id := openShownX11Window(t)
 	other := dialOtherClient(t)
 
 	if err := connection.setCursorPosition(platform.Window{}, platform.Point{X: 10, Y: 20}); err != nil {
@@ -426,7 +446,7 @@ func TestTheCursorIsWarpedWhereAskedAndItsMotionKnownToDrop(t *testing.T) {
 // locked window through raw motion fed: once warm, none of it allocates.
 func TestShowingCursorsMadeAndALockedPointersMotionAllocateNothing(t *testing.T) {
 	useCursorTheme(t)
-	connection, _ := openX11Window(t)
+	connection, _ := openShownX11Window(t)
 	if !connection.conn.Extensions().XInput.Present {
 		t.Skip("the server has no XInput 2")
 	}

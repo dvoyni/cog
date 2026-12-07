@@ -2,17 +2,20 @@
 
 package platformnative
 
-import "github.com/dvoyni/cog/plugins/input"
+import (
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/platform"
+)
 
 // waylandInput is the plugin's input.KeyboardMouseSocket on Wayland: it
-// reports the keys, their repeats, the keyboard's focus and the layout's
-// changes, and the pointer's crossings, moves, buttons and scrolls, the
-// window system's Pump decoded (waylandkeyboard_linux.go,
-// waylandpointer_linux.go), and labels the keys by the compositor's keymap.
-// Text input is its unbuiltInput's still, until it is built. input calls it
-// on the main thread alone.
+// reports the keys, their repeats, the text they type or an input method
+// commits, the keyboard's focus and the layout's changes, and the pointer's
+// crossings, moves, buttons and scrolls, the window system's Pump decoded
+// (waylandkeyboard_linux.go, waylandtext_linux.go,
+// waylandpointer_linux.go), labels the keys by the compositor's keymap, and
+// follows the text fields edited with IBus and the compositor's text input.
+// input calls it on the main thread alone.
 type waylandInput struct {
-	unbuiltInput
 	// plugin holds what the input source shares with the window system.
 	plugin *Plugin
 }
@@ -30,3 +33,19 @@ func (i waylandInput) AppendChanges(changes []input.Change) []input.Change {
 // none of the keyboard's, and for every key before a keymap came, as where
 // the compositor offers no keyboard.
 func (i waylandInput) Label(key input.Key) rune { return i.plugin.native.wayland.keyboard.label(key) }
+
+// SetEdited turns text input on in window while a text field is edited
+// there, and off after: the keys pressed there type text, and IBus is
+// told the focus while window has the keyboard's, found afresh as it gets
+// it where no IME answered before, or, where none answers on the bus, the
+// compositor's text input is enabled there once it enters window.
+func (i waylandInput) SetEdited(window platform.Window, edited bool) {
+	i.plugin.native.wayland.setEdited(window, edited)
+}
+
+// SetEditedArea gives IBus, or the compositor's text input, the field
+// edited in window from its cursor to its right edge, in window space grown
+// to whole points, for an input method's candidates to sit beside.
+func (i waylandInput) SetEditedArea(window platform.Window, area platform.Rect, cursor int) {
+	i.plugin.native.wayland.setEditedArea(window, area, cursor)
+}

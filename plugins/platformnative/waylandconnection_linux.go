@@ -41,6 +41,7 @@ const (
 	waylandSeatTag
 	waylandKeyboardTag
 	waylandPointerTag
+	waylandTextInputTag
 	waylandWMBaseTag
 	waylandXDGSurfaceTag
 	waylandToplevelTag
@@ -75,6 +76,9 @@ type waylandConnection struct {
 	seat     wayland.Proxy
 	keyboard waylandKeyboard
 	pointer  waylandPointer
+	// text is what the connection keeps of text input, the seat's text
+	// input among it.
+	text waylandText
 	// activation is xdg_activation_v1, and decorationManager
 	// zxdg_decoration_manager_v1, where the compositor offers them.
 	activation        wayland.Proxy
@@ -149,6 +153,7 @@ func (c *waylandConnection) disconnect() {
 	for index := range c.windows {
 		c.windows[index].destroy()
 	}
+	c.stopText()
 	if c.keyboard.proxy != 0 {
 		wayland.ReleaseKeyboard(c.keyboard.proxy)
 	}
@@ -229,6 +234,8 @@ func (c *waylandConnection) decode() {
 			c.followCapabilities(event.Uint(0))
 		case kind == waylandKeyboardTag:
 			c.decodeKeyboard(&event)
+		case kind == waylandTextInputTag:
+			c.decodeTextInput(&event)
 		case kind == waylandPointerTag:
 			c.decodePointer(&event)
 		case kind == waylandWMBaseTag && event.Opcode == wayland.WMBasePing:
@@ -278,7 +285,11 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		if c.seat == 0 {
 			c.seat = wayland.Bind(c.registry, name, wayland.SeatInterface, min(version, waylandSeatVersion, wayland.SeatInterface.Version()))
 			wayland.Listen(c.seat, waylandSeatTag)
+			c.bindTextInput()
 		}
+	case "zwp_text_input_manager_v3":
+		c.text.manager = wayland.Bind(c.registry, name, wayland.TextInputManagerInterface, min(version, waylandTextInputVersion))
+		c.bindTextInput()
 	case "wl_compositor":
 		c.compositor = wayland.Bind(c.registry, name, wayland.CompositorInterface, min(version, waylandCompositorVersion, wayland.CompositorInterface.Version()))
 	case "wl_output":

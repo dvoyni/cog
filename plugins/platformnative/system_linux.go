@@ -4,6 +4,7 @@ package platformnative
 
 import (
 	"os"
+	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
@@ -21,6 +22,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 		return err
 	}
 	p.system = system
+	p.native.inputMethodTimeout = config.InputMethodTimeout
 	if system == platform.WindowSystemX11 {
 		configurator.BindSocket[platform.WindowsSocket](x11Windows{unbuiltWindows: newUnbuiltWindows("X11"), plugin: p})
 		configurator.BindSocket[input.KeyboardMouseSocket](x11Input{plugin: p})
@@ -45,20 +47,27 @@ func probeSession() linuxSession {
 
 // nativeState is what Linux's window system and input source share: the
 // connection to the X server or to the Wayland compositor, whichever the
-// plugin runs over.
+// plugin runs over, and how long a key is held for an input method's
+// answer, Config's InputMethodTimeout.
 type nativeState struct {
-	x11     x11Connection
-	wayland waylandConnection
+	x11                x11Connection
+	wayland            waylandConnection
+	inputMethodTimeout time.Duration
 }
 
 // startSystem starts p's window system on the main thread: on X11 it
 // connects to the X server and opens the Xlib Display*, on Wayland it
-// connects to the compositor and binds its globals.
+// connects to the compositor and binds its globals, and makes IBus's input
+// context.
 func startSystem(p *Plugin) error {
 	if p.system == platform.WindowSystemX11 {
 		return p.native.x11.connect()
 	}
-	return p.native.wayland.connect()
+	if err := p.native.wayland.connect(); err != nil {
+		return err
+	}
+	p.native.wayland.startText(p.native.inputMethodTimeout)
+	return nil
 }
 
 // stopSystem stops p's window system on the main thread: it destroys the
