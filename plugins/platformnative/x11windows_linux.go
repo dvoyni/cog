@@ -32,10 +32,14 @@ func (w x11Windows) Close(window platform.Window) error {
 // waiting, answering the window manager's pings, and appends to changes the
 // windows opened since the last Pump and the changes the events read make:
 // the user's close of a window as its close request, and a window another
-// client destroyed as closed. Where the connection broke, it reports every
-// window closed.
+// client destroyed as closed. The keys and the layout's changes it reads
+// are the input source's to report, dropped until input first collects
+// them. Where the connection broke, it reports every window closed.
 func (w x11Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	connection := &w.plugin.native.x11
+	if !connection.inputCollected {
+		connection.inputChanges = connection.inputChanges[:0]
+	}
 	if connection.conn != nil {
 		connection.read()
 	}

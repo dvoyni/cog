@@ -66,6 +66,10 @@ func (waylandDriver) Key(platform.Window, input.Key, input.Modifiers, bool, bool
 	return errUnbuiltKeys
 }
 
+// releaseMadeWaylandKeys does nothing: the driver makes no key on Wayland
+// yet.
+func releaseMadeWaylandKeys() {}
+
 func (waylandDriver) Cross(platform.Window, bool) error { return errUnbuiltMouse }
 
 func (waylandDriver) Title(platform.Window) (string, error) { return "", errUnbuiltWindow }

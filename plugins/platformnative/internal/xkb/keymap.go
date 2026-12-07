@@ -1,8 +1,10 @@
 package xkb
 
-// Keymap is a keymap read by ReadKeymap: each key's keysyms by layout and
-// level, which level the modifiers in force pick, which keys repeat, and the
-// masks of Caps Lock and Num Lock. Looking a key up allocates nothing.
+// Keymap is a keymap read by ReadKeymap, or from an X server by
+// ReadServerKeymap: each key's keysyms by layout and level, which level the
+// modifiers in force pick, which keys repeat, the real modifiers each key
+// sets, and the masks of Caps Lock and Num Lock. Looking a key up allocates
+// nothing.
 //
 // A keycode is XKB's, the evdev code plus 8, which is what X11's key events
 // and Wayland's keymap carry; Wayland's wl_keyboard.key carries the evdev code
@@ -42,6 +44,8 @@ type keymapKey struct {
 	outOfRange uint8
 	redirect   uint8
 	repeats    bool
+	// modifiers are the real modifiers the modifier map gives the key.
+	modifiers uint8
 }
 
 // What a layout past a key's groups picks, its keymapKey.outOfRange.
@@ -131,6 +135,17 @@ func (k *Keymap) Label(keycode, layout uint32) rune {
 func (k *Keymap) Repeats(keycode uint32) bool {
 	key := k.key(keycode)
 	return key != nil && key.repeats
+}
+
+// ModifierMap answers the real modifiers the keymap's modifier map gives
+// keycode, those it sets in force while held or locked: Shift's, Lock's, and
+// Mod1's for Alt in the usual keymaps.
+func (k *Keymap) ModifierMap(keycode uint32) uint32 {
+	key := k.key(keycode)
+	if key == nil {
+		return 0
+	}
+	return uint32(key.modifiers)
 }
 
 // CapsLock answers whether modifiers hold Caps Lock's modifier, Lock.

@@ -8,13 +8,16 @@ import (
 	"os"
 	"slices"
 
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/x11"
 )
 
 // x11EventMask is the events each window selects as it is made: its
-// structure's, whose DestroyNotify tells its XID free to give again.
-const x11EventMask = x11.EventMaskStructureNotify
+// structure's, whose DestroyNotify tells its XID free to give again, and its
+// keys'.
+const x11EventMask = x11.EventMaskStructureNotify |
+	x11.EventMaskKeyPress | x11.EventMaskKeyRelease
 
 // The atoms the plugin interns as it connects, each its index in
 // x11Connection.atoms and its name in x11AtomNames.
@@ -41,9 +44,9 @@ var errX11NotConnected = errors.New("platformnative: not connected to the X serv
 // x11Connection is the plugin's connection to the X server, which its window
 // system and input source share: the Go connection every request and event
 // goes through, the process's Xlib Display* for the surfaces, the atoms
-// interned, the windows open, and what the event handler buffered and the
-// changes decoded that no Pump has reported yet. It is used on the main
-// thread alone.
+// interned, the windows open, the keyboard, and what the event handler
+// buffered and the changes decoded that no Pump or AppendChanges has
+// reported yet. It is used on the main thread alone.
 type x11Connection struct {
 	conn *x11.Conn
 	// display is the Xlib Display* each window's native handle carries.
@@ -57,6 +60,15 @@ type x11Connection struct {
 	events []byte
 	// changes are the window changes decoded since the last Pump took them.
 	changes []platform.WindowChange
+	// keyboard is what the connection keeps of the keyboard
+	// (x11keys_linux.go).
+	keyboard x11Keyboard
+	// inputChanges are the input changes decoded since the last
+	// AppendChanges took them, and inputCollected whether one has: until
+	// then a Pump drops them, as input keeps nothing from before its first
+	// run.
+	inputChanges   []input.Change
+	inputCollected bool
 }
 
 // x11Window is one window open over the connection, its XID.
@@ -65,9 +77,9 @@ type x11Window struct {
 	id     uint32
 }
 
-// connect connects to the X server DISPLAY names, interns the atoms and
-// opens the Xlib Display*, on the main thread. It answers why it could not,
-// holding no connection then.
+// connect connects to the X server DISPLAY names, interns the atoms, sets
+// the keyboard up and opens the Xlib Display*, on the main thread. It
+// answers why it could not, holding no connection then.
 func (c *x11Connection) connect() error {
 	conn, err := x11.Dial(os.Getenv("DISPLAY"))
 	if err != nil {
@@ -77,13 +89,20 @@ func (c *x11Connection) connect() error {
 		conn.Close()
 		return fmt.Errorf("platformnative: %w", err)
 	}
+	c.conn = conn
+	if err := c.startKeyboard(); err != nil {
+		conn.Close()
+		c.conn = nil
+		return fmt.Errorf("platformnative: %w", err)
+	}
 	display, err := x11.XlibDisplay()
 	if err != nil {
 		conn.Close()
+		c.conn = nil
 		return fmt.Errorf("platformnative: %w", err)
 	}
 	conn.SetEventHandler(c.receive)
-	c.conn, c.display = conn, display
+	c.display = display
 	return nil
 }
 
@@ -106,25 +125,28 @@ func (c *x11Connection) receive(packet []byte) { c.events = append(c.events, pac
 
 // read writes the requests buffered, reads what the server sent without
 // waiting and decodes it. Where the connection broke, it reports every
-// window closed and disconnects.
+// window closed and disconnects, keeping the input changes decoded for
+// AppendChanges.
 func (c *x11Connection) read() {
 	err := c.conn.Poll()
 	c.decode()
 	if err == nil {
 		return
 	}
-	changes := c.changes
+	changes, inputChanges, inputCollected := c.changes, c.inputChanges, c.inputCollected
 	for _, closed := range c.windows {
 		changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeClosed, Window: closed.window})
 	}
 	c.disconnect()
-	c.changes = changes
+	c.changes, c.inputChanges, c.inputCollected = changes, inputChanges, inputCollected
 }
 
 // decode handles every packet the event handler buffered, in order, adding
-// the window changes they make to changes. An event of a window closed
-// since is dropped, and so is an error, which no request the plugin sends
-// without a reply makes but of a window another client destroyed.
+// the window changes they make to changes and the input changes to
+// inputChanges, then asks for the keymap again where they changed it. An
+// event of a window closed since is dropped, and so is an error, which no
+// request the plugin sends without a reply makes but of a window another
+// client destroyed. The one reply buffered is the keymap asked for again.
 func (c *x11Connection) decode() {
 	for events := c.events; len(events) > 0; {
 		size := x11.PacketSize(events)
@@ -135,9 +157,18 @@ func (c *x11Connection) decode() {
 			c.receiveClientMessage(x11.ClientMessageOf(packet))
 		case x11.KindDestroyNotify:
 			c.receiveDestroyed(x11.DestroyNotifyWindow(packet))
+		case x11.KindKeyPress, x11.KindKeyRelease:
+			c.receiveKey(packet, events)
+		case x11.KindReply:
+			c.readKeymap(packet)
+		default:
+			if c.conn.IsXKBEvent(packet) {
+				c.receiveKeyboardChange(packet)
+			}
 		}
 	}
 	c.events = c.events[:0]
+	c.askKeymapAgain()
 }
 
 // receiveClientMessage handles message, a ClientMessage sent to a window: a

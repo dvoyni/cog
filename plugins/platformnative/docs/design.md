@@ -608,6 +608,24 @@ gives how.
     event of it. A window another client destroys is reported closed, and
     a connection the server breaks reports every window closed.
   - Scale comes from XSETTINGS and `RESOURCE_MANAGER`.
+- **Keys:**
+  - A key is reported by its keycode, the evdev code plus 8, through the
+    table of evdev codes, `evdevkeys_linux.go`, which Wayland's keys can
+    share.
+  - Its modifiers are those in force after it: the event's state is the
+    server's before it, so the key's own modifiers, its modifier map's, are
+    set by its press and cleared by its release, and a lock key's are locked
+    at the press that finds them off and unlocked at the release that finds
+    them on, as XKB does. Alt, Super and Num Lock are the real modifiers the
+    modifier map gives the keys typing `Alt_L`, `Super_L` and `Num_Lock`, as
+    SDL finds them.
+  - The keymap is read with `XkbGetMap` at start, before the first window,
+    and again at each `XkbNewKeyboardNotify` or `XkbMapNotify`, at most once
+    per pump, its reply decoded in order with the events. The group in force
+    is `XkbGetState`'s at start and each `XkbStateNotify`'s after.
+  - Detectable autorepeat is set at start. Only where it did not take is a
+    release and a press of the same key at the same time folded into a
+    press, the press peeked among the events read.
   - Monitors come from RandR's `GetMonitors`.
 - **Cursors:**
   - Themed cursors are read in Go from the theme's files and uploaded with
@@ -792,7 +810,7 @@ input publish, never the plugin's own state. The seams, highest first:
      | System | Real events | Events fed to the decoder |
      |---|---|---|
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
-     | X11 | `SendEvent` of `WM_DELETE_WINDOW`, XTEST on Xvfb | wire-format events |
+     | X11 | `SendEvent` of `WM_DELETE_WINDOW` and of keys, which a hidden window takes from no keyboard, `setxkbmap` and `XkbLatchLockState` for a layout switch, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
      | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
 

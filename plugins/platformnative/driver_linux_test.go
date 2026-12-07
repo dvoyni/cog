@@ -17,15 +17,28 @@ import (
 // which the suite skips as it finds no display. Each makes and reads what
 // its system sends and shows, beside the driver's Plugin and WindowSystem.
 func newDriver() platformtest.Driver {
-	if system, err := platformnative.PickLinuxWindowSystem(); err == nil && system == platform.WindowSystemX11 {
+	if pickedX11() {
 		return x11Driver{&driver{}}
 	}
 	return waylandDriver{&driver{}}
 }
 
+// pickedX11 answers whether the start order picks X11 in this session.
+func pickedX11() bool {
+	system, err := platformnative.PickLinuxWindowSystem()
+	return err == nil && system == platform.WindowSystemX11
+}
+
 // errNotOpen is what a method answers for a window not open.
 var errNotOpen = errors.New("the window is not open")
 
-// releaseMadeKeys does nothing: the driver makes no key on X11 or Wayland
-// yet.
-func releaseMadeKeys() {}
+// releaseMadeKeys releases what the driver of the window system the start
+// order picks left held of the keys it made: releaseMadeX11Keys' or
+// releaseMadeWaylandKeys'.
+func releaseMadeKeys() {
+	if pickedX11() {
+		releaseMadeX11Keys()
+		return
+	}
+	releaseMadeWaylandKeys()
+}

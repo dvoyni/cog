@@ -347,6 +347,7 @@ func (k *Keymap) layout(keys []resolvedKey) {
 			outOfRange: key.outOfRange,
 			redirect:   key.redirect,
 			repeats:    key.repeats,
+			modifiers:  uint8(key.modMap),
 		}
 		k.layouts = max(k.layouts, uint32(len(key.groups)))
 		for _, g := range key.groups {
