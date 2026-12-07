@@ -16,7 +16,7 @@
 // resolves, so gfx's capture runs on it. Its binding is internal/wgpu.
 //
 // A shipped game is built with the nolibraries tag and carries wgpu-native
-// beside its executable, or in its .app's Contents/Frameworks, as sdl3's
+// beside its executable, or in its .app's Contents/Frameworks, as
 // docs/README.md shows.
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64 alone;

@@ -1,10 +1,10 @@
 // Package platformtest is the suite every window plugin passes: the plugin
 // that binds platform's WindowsSocket and URLSocket and input's
-// KeyboardMouseSocket over an operating system's windows, as sdl3 does. Each
-// test spawns a kernel of platform, input, the plugin and the suite's own
-// plugin from the process's main thread, drives it as a game does, and
-// asserts only through platform's WindowManager, input's State and the
-// events they publish, never the plugin's own state.
+// KeyboardMouseSocket over an operating system's windows, as platformnative
+// does. Each test spawns a kernel of platform, input, the plugin and the
+// suite's own plugin from the process's main thread, drives it as a game
+// does, and asserts only through platform's WindowManager, input's State and
+// the events they publish, never the plugin's own state.
 //
 // A plugin's own test package runs the suite through a Driver it implements,
 // and keeps the process's main thread for it from its TestMain:
