@@ -9,7 +9,7 @@ The service a game ships on, such as Steam, or none. It keeps the player's achie
 _Avoid_: Platform, vendor, store, online service
 
 **Backend**:
-What implements storefront over one storefront: steamworkshop, or the headless backend for a game that ships on none. A game makes it and binds it, and storefront closes it.
+What implements storefront over one storefront: steamworkshop, or the headless backend for a game that ships on none. The game binds steamworkshop's and lists the headless backend's plugin, which binds it; storefront closes it.
 _Avoid_: Adapter, driver, implementation
 
 **Headless backend**:

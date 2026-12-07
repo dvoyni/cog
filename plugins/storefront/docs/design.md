@@ -32,7 +32,7 @@ kernels come and go.
 
 ## Solution
 
-storefront is an interface plugin over a backend the game binds. A task that
+storefront is an interface plugin over a backend the game chooses. A task that
 holds the `Storefront` resource's write lock unlocks an achievement or sets a
 stat, and the call reaches the backend at once. A task that holds its read lock
 asks the language or the player's name. The game schedules one task, the pump,
@@ -83,7 +83,7 @@ a game that uses it.
 16. As a backend author, I want my calls made one at a time but for two reads, so that I need no lock against storefront.
 17. As a backend author, I want `Close` to be the last call I get, after the last upload.
 18. As a test author, I want to pass the pump any time I like, so that a test of the interval never sleeps.
-19. As a test author, I want to bind a backend that does nothing.
+19. As a test author, I want to list a backend that does nothing, and reach it.
 
 ## Implementation Decisions
 
@@ -192,7 +192,7 @@ These are v1's methods and contract, `ShowStorePage` the one v1 gained after the
 - `Language` and `PlayerName` may be called at the same time as each other, and every other call runs alone;
 - `Close` is the last call, and is made by storefront alone.
 
-A backend is an adapter: the game's plugin constructs it in its `Init` and binds it, wherever that plugin is listed.
+A backend is bound in an `Init`, wherever its plugin is listed: the headless plugin binds its own, which the game lists, and the game's plugin constructs steamworkshop's and binds it.
 
 ### Reports
 
@@ -214,9 +214,12 @@ Every report is storefront's; a backend answers errors and never logs. As in sfx
 
 ### The headless backend
 
-([storefront: where the empty backend goes](https://github.com/dvoyni/cog/issues/1047))
+([storefront: where the empty backend goes](https://github.com/dvoyni/cog/issues/1047), [storefront/headless: a plugin binding storefront's backend](https://github.com/dvoyni/cog/issues/1332))
 
-`headless.NewBackend()`, in `plugins/storefront/headless`, answers a `*headless.Backend`, v1's noplatform carried over. Every unlock, stat and upload succeeds and goes nowhere, `Language` and `PlayerName` answer `""`, `ShowStorePage` answers false, and the rest do nothing. It records nothing, and has no dependencies and no build tags, so a web build binds it.
+`headless.Backend`, in `plugins/storefront/headless`, is v1's noplatform carried over. Every unlock, stat and upload succeeds and goes nowhere, `Language` and `PlayerName` answer `""`, `ShowStorePage` answers false, and the rest do nothing. It records nothing, and has no dependencies and no build tags, so a web build lists it.
+
+- **A plugin, as every implementation of a socket is:** `headless.NewPlugin()`, named `"storefront/headless"` for its path, fills `BackendSocket` with `kernel.Fill` in its `Init`. A game on no storefront lists it beside storefront and binds nothing itself. It names no dependencies and may be listed anywhere; another backend bound before it fails the spawn.
+- **Only the plugin makes the backend.** A test reaches it through `headless.Config.TakeBackend`, which the plugin hands it in its `Init`; nil hands it to nobody.
 
 ## Testing Decisions
 
@@ -238,10 +241,10 @@ A test drives storefront through a real kernel: a test plugin schedules the jobs
 | Composition | a negative `StoreInterval`, and a kernel with no backend, panic |
 | Concurrency | jobs reading, unlocking and pumping at once, under `-race`, seen to fail with the write lock taken as a read lock |
 | Allocation | a steady `Pump`, and a repeated `UnlockAchievement` and `SetStat`, allocate nothing over the fake backend; skipped under `-race` |
-| The headless backend | each method answers as *The headless backend* says |
+| The headless backend | each method answers as *The headless backend* says, on the backend `Config.TakeBackend` is handed; storefront runs on it in a kernel listing the plugin, with nothing logged |
 
 - **Not carried over from v1:** the catch-up step, pumping being the game's schedule, and calls after `Stop`, since no job is left to make one.
-- **No harness for games,** as v1 had none: a game's test binds the headless backend or a fake of its own.
+- **No harness for games,** as v1 had none: a game's test lists the headless plugin or binds a fake of its own.
 
 ## Out of Scope
 
@@ -265,7 +268,7 @@ A test drives storefront through a real kernel: a test plugin schedules the jobs
 | upload and close in `Stop` | in `Destroy` | it is the first point no unlock can follow |
 | `closed` state | gone | no job runs after `Destroy` |
 | `ErrInvalidConfig`, a negative interval taken as the default, `WithStoreInterval` | panics; a plain `Config` | v2's composition errors |
-| noplatform, an Extension | the headless adapter | v2's adapters |
+| noplatform, an Extension | the `storefront/headless` plugin | v2's implementations of a socket are plugins |
 
 `Store` and `StoreInterval` keep v1's names, though the glossary's word is *Upload*.
 
