@@ -178,7 +178,26 @@ var xdgActivation struct {
 	activation, token  interfaceTable
 }
 
-// init fills xdg-shell's and xdg-activation-v1's tables in place.
+// init fills xdg-activation-v1's tables in place.
+func init() {
+	xdgActivation.activationRequests = [3]message{
+		makeMessage("destroy\x00", "\x00"),
+		makeMessage("get_activation_token\x00", "n\x00"),
+		makeMessage("activate\x00", "so\x00"),
+	}
+	xdgActivation.tokenRequests = [5]message{
+		makeMessage("set_serial\x00", "uo\x00"),
+		makeMessage("set_app_id\x00", "s\x00"),
+		makeMessage("set_surface\x00", "o\x00"),
+		makeMessage("commit\x00", "\x00"),
+		makeMessage("destroy\x00", "\x00"),
+	}
+	xdgActivation.tokenEvents = [1]message{makeMessage("done\x00", "s\x00")}
+	xdgActivation.activation = makeInterfaceTable("xdg_activation_v1\x00", 1, xdgActivation.activationRequests[:], nil)
+	xdgActivation.token = makeInterfaceTable("xdg_activation_token_v1\x00", 1, xdgActivation.tokenRequests[:], xdgActivation.tokenEvents[:])
+}
+
+// init fills xdg-shell's tables in place.
 func init() {
 	xdgShell.wmBaseRequests = [4]message{
 		makeMessage("destroy\x00", "\x00"),

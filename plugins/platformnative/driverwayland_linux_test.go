@@ -37,8 +37,6 @@ var unbuiltOnWayland = map[string]string{
 	"ACursorModeReadsNormalInAWindowWithoutTheFocus":      "platformnative sets no cursor mode on Wayland yet (cog#1317)",
 	"ACursorModeInForceFollowsTheFocus":                   "platformnative sets no cursor mode on Wayland yet (cog#1317)",
 	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged": "platformnative moves no cursor on Wayland yet (cog#1317)",
-	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":    "platformnative reports no focus the compositor gives a window shown on Wayland yet (cog#1314)",
-	"AWindowsMonitorIsKnownAsItOpens":                     "platformnative knows no monitor on Wayland yet (cog#1314)",
 }
 
 // unlabelledOnWayland names the test of the suite that reads the labels

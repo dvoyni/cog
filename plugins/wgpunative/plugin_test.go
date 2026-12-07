@@ -928,6 +928,28 @@ func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) 
 	if system != platform.WindowSystemWayland {
 		t.Skip("platformtest's test of the same name covers leaving fullscreen off Wayland")
 	}
+	goFullscreenAndBack(t, h, window)
+}
+
+// TestAPlatformnativeWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile
+// is the round trip of TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile
+// over a window platformnative opens over Wayland, forced: the window takes
+// the fullscreen configure's size, and the size asked meanwhile as it
+// leaves.
+func TestAPlatformnativeWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawnWithPlatformnativeWindows(platformnative.LinuxWindowSystemWayland, "WAYLAND_DISPLAY")
+	goFullscreenAndBack(t, h, h.openShownWindows(1)[0])
+}
+
+// goFullscreenAndBack sets window, a shown window of testWindow's size,
+// fullscreen while it is cleared and presented every beat, asks a size of
+// it while it is, and takes it out of fullscreen: it fails the test unless
+// the window grows fullscreen, keeps its size at the size asked, and comes
+// back at the size asked, and skips it where the compositor applies no
+// fullscreen.
+func goFullscreenAndBack(t *testing.T, h *harness, window platform.Window) {
+	t.Helper()
 	h.mustDrawUntilFramed([]platform.Window{window}, nil)
 	var size platform.Size
 	// drawUntil pumps and draws a beat until done answers true of the

@@ -133,9 +133,11 @@ func TestAWaylandWindowAsksForFullscreenAndLeavesIt(t *testing.T) {
 }
 
 // TestAWaylandWindowsSizeIsReportedAsAskedUnlessFullscreen checks that a
-// size asked is reported as the window's, at scale 1, since Wayland leaves a
-// window's size to the client, that one asked while the window is fullscreen
-// is kept, and that it is reported as the window leaves fullscreen.
+// size asked of a hidden window is reported as the window's, at the scale
+// of the outputs, 1 on a compositor that tells none other, since Wayland
+// leaves a window's size to the client, that one asked while the window is
+// fullscreen is kept, and that it is reported as the window leaves
+// fullscreen.
 func TestAWaylandWindowsSizeIsReportedAsAskedUnlessFullscreen(t *testing.T) {
 	var c waylandConnection
 	connectForTest(t, &c)
