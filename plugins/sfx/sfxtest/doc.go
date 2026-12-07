@@ -1,5 +1,6 @@
-// Package sfxtest runs sfx in a real kernel over the headless backend, with
-// no device, for sfx's own tests and those of a game's sound.
+// Package sfxtest runs sfx in a real kernel over the headless backend, the
+// plugin in sfx/headless, with no device, for sfx's own tests and those of a
+// game's sound.
 //
 // A test makes a Harness, spawns it with sfx's config and its own plugins,
 // which are listed after sfx, mounts the bytes of the clips it plays, records
@@ -29,7 +30,8 @@
 // purpose. UseBackend, before Spawn, binds a backend of the test's own in
 // place of the headless one, for what the headless backend never does: a
 // prepare answering done=false, or a device that is not ready. Configure,
-// before Spawn, gives a plugin among the test's its config. UsePluginFlush,
+// before Spawn, gives a plugin among the test's, or the headless backend's,
+// its config. UsePluginFlush,
 // before Spawn, has the harness schedule no flush, so a game's own plugin,
 // which schedules Tasks.Flush itself, is spawned among the test's whole and
 // flushes once a beat, the records queued running before its beat.
