@@ -67,6 +67,34 @@ func Bind(registry Proxy, name uint32, iface Interface, version uint32) Proxy {
 	return marshal(registry, registryBind, iface, version)
 }
 
+// GetKeyboard asks seat for its wl_keyboard, at seat's version, and answers
+// it.
+func GetKeyboard(seat Proxy) Proxy {
+	version := Version(seat)
+	requestArguments[0] = 0
+	return marshal(seat, seatGetKeyboard, KeyboardInterface, version)
+}
+
+// ReleaseKeyboard destroys keyboard, through its release request from its
+// version 3, which has one.
+func ReleaseKeyboard(keyboard Proxy) {
+	if Version(keyboard) >= 3 {
+		destroy(keyboard, keyboardRelease)
+		return
+	}
+	Destroy(keyboard)
+}
+
+// ReleaseSeat destroys seat, through its release request from its version
+// 5, which has one, once its devices were released.
+func ReleaseSeat(seat Proxy) {
+	if Version(seat) >= 5 {
+		destroy(seat, seatRelease)
+		return
+	}
+	Destroy(seat)
+}
+
 // CreateSurface asks compositor for a new wl_surface, and answers it.
 func CreateSurface(compositor Proxy) Proxy {
 	version := Version(compositor)

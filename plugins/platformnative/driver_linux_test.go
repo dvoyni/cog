@@ -26,6 +26,7 @@ func newDriver() platformtest.Driver {
 // errNotOpen is what a method answers for a window not open.
 var errNotOpen = errors.New("the window is not open")
 
-// releaseMadeKeys does nothing: the driver makes no key on X11 or Wayland
-// yet.
+// releaseMadeKeys does nothing: the driver makes no key on X11 yet, and the
+// keys it makes on Wayland are fed to the plugin that a test spawned, and go
+// with it.
 func releaseMadeKeys() {}

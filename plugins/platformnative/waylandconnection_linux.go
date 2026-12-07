@@ -17,6 +17,9 @@ import (
 const (
 	waylandCompositorVersion = 4
 	waylandWMBaseVersion     = 6
+	// waylandSeatVersion is wl_seat's 10, at which its wl_keyboard marks the
+	// repeats the compositor counts.
+	waylandSeatVersion = 10
 )
 
 // waylandFirstConfigureTimeout is how long an open or a show waits for the
@@ -28,6 +31,8 @@ const waylandFirstConfigureTimeout = 5 * time.Second
 // window's objects in the bytes above.
 const (
 	waylandRegistryTag uintptr = iota + 1
+	waylandSeatTag
+	waylandKeyboardTag
 	waylandWMBaseTag
 	waylandXDGSurfaceTag
 	waylandToplevelTag
@@ -40,13 +45,18 @@ var errWaylandNotConnected = errors.New("platformnative: not connected to the Wa
 
 // waylandConnection is the plugin's connection to the Wayland compositor,
 // which its window system and input source share: the globals it bound,
-// its windows, and the window changes it decoded that no Pump has reported
-// yet. It is used on the main thread alone.
+// its windows, the seat's keyboard, and the window changes it decoded that
+// no Pump has reported yet. It is used on the main thread alone.
 type waylandConnection struct {
 	display    wayland.Display
 	registry   wayland.Proxy
 	compositor wayland.Proxy
 	wmBase     wayland.Proxy
+	// seat is the first wl_seat the compositor announced, 0 where it
+	// announced none, and keyboard what the connection keeps of its
+	// keyboard.
+	seat     wayland.Proxy
+	keyboard waylandKeyboard
 	// windows are the windows open, in the order they opened, found by
 	// scanning, since a game has few; lastWindowID is the last id given
 	// one, which tags its objects.
@@ -79,6 +89,16 @@ func (c *waylandConnection) connect() error {
 		c.disconnect()
 		return errors.New("platformnative: the Wayland compositor offers no wl_compositor or no xdg_wm_base")
 	}
+	// The seat's capabilities come a round trip after its bind, and its
+	// keyboard's keymap one after the keyboard is asked for, so that the
+	// keys are labelled from the first pump.
+	for round := 0; round < 2 && c.seat != 0 && c.keyboard.keymap == nil; round++ {
+		if err := display.Roundtrip(); err != nil {
+			c.disconnect()
+			return fmt.Errorf("platformnative: %w", err)
+		}
+		c.decode()
+	}
 	return nil
 }
 
@@ -87,6 +107,12 @@ func (c *waylandConnection) connect() error {
 func (c *waylandConnection) disconnect() {
 	for index := range c.windows {
 		c.windows[index].destroy()
+	}
+	if c.keyboard.proxy != 0 {
+		wayland.ReleaseKeyboard(c.keyboard.proxy)
+	}
+	if c.seat != 0 {
+		wayland.ReleaseSeat(c.seat)
 	}
 	if c.wmBase != 0 {
 		wayland.DestroyWMBase(c.wmBase)
@@ -121,15 +147,20 @@ func (c *waylandConnection) read() {
 }
 
 // decode handles every event the dispatcher buffered, in order: it binds
-// the globals announced, answers pings, acknowledges configures, and adds
-// the window changes they make to changes. An event of a window closed
-// since is dropped.
+// the globals announced, answers pings, acknowledges configures, follows
+// the seat's keyboard, and adds the window changes they make to changes and
+// the input changes to the keyboard's. An event of a window closed since is
+// dropped.
 func (c *waylandConnection) decode() {
 	for _, event := range wayland.Events() {
 		kind := event.Tag & 0xFF
 		switch {
 		case kind == waylandRegistryTag && event.Opcode == wayland.RegistryGlobal:
 			c.bindGlobal(event.Uint(0), event.Bytes(1), event.Uint(2))
+		case kind == waylandSeatTag && event.Opcode == wayland.SeatCapabilities:
+			c.followCapabilities(event.Uint(0))
+		case kind == waylandKeyboardTag:
+			c.decodeKeyboard(&event)
 		case kind == waylandWMBaseTag && event.Opcode == wayland.WMBasePing:
 			wayland.Pong(c.wmBase, event.Uint(0))
 		case kind == waylandXDGSurfaceTag && event.Opcode == wayland.XDGSurfaceConfigure:
@@ -147,9 +178,15 @@ func (c *waylandConnection) decode() {
 }
 
 // bindGlobal binds the global announced as name, of iface at version, where
-// it is one the plugin uses, at the lower of version and the plugin's own.
+// it is one the plugin uses, at the lower of version and the plugin's own:
+// of the seats, the first.
 func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32) {
 	switch string(iface) {
+	case "wl_seat":
+		if c.seat == 0 {
+			c.seat = wayland.Bind(c.registry, name, wayland.SeatInterface, min(version, waylandSeatVersion))
+			wayland.Listen(c.seat, waylandSeatTag)
+		}
 	case "wl_compositor":
 		c.compositor = wayland.Bind(c.registry, name, wayland.CompositorInterface, min(version, waylandCompositorVersion))
 	case "xdg_wm_base":
@@ -212,12 +249,14 @@ func (c *waylandConnection) showWindow(index int, title string) error {
 }
 
 // closeWindow destroys window's objects, and drops the changes it had yet
-// to report. It answers whether window was open.
+// to report, the keyboard's focus with them. It answers whether window was
+// open.
 func (c *waylandConnection) closeWindow(window platform.Window) bool {
 	index := c.findWindow(window)
 	if index < 0 {
 		return false
 	}
+	c.keyboard.forget(window)
 	c.windows[index].destroy()
 	c.windows = slices.Delete(c.windows, index, index+1)
 	c.changes = slices.DeleteFunc(c.changes, func(change platform.WindowChange) bool { return change.Window == window })
