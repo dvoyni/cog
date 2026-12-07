@@ -644,6 +644,31 @@ gives how.
   text-input-v3. Each has a fallback where it is missing.
 - **Scale:** fractional with a viewport, `preferred_buffer_scale`, or the
   largest integer scale of the outputs entered.
+  - Before the compositor tells any, a window takes the largest scale of
+    the outputs: where fractional-scale is offered, an output's mode over
+    its `xdg-output` logical size, in 120ths, and otherwise its integer
+    scale.
+  - The framebuffer is shown at the window's size through the surface's
+    `wp_viewport` where `wp_viewporter` is offered, whatever the scale, and
+    otherwise through `set_buffer_scale`, whole there.
+  - `wl_compositor` and `wl_output` are bound at the lower of the plugin's
+    version and libwayland's own table: a newer version's events break an
+    older library's connection.
+- **Configures:**
+  - Each `xdg_surface.configure` is acknowledged as the pump reads it, and
+    the toplevel's configure before it applied: the window takes its size,
+    each dimension 0 at the window's floating size, the size asked last or
+    the user's last resize.
+  - A configure taking a window out of fullscreen into no maximized or
+    tiled state restores the floating size, whatever it suggests, since
+    the compositor never learned a size asked meanwhile.
+  - The window geometry and the viewport's destination are set pending.
+    The plugin commits none of them itself: gfx's next present, at the
+    framebuffer size reported, commits them with its buffer, so no buffer of
+    the old size is ever committed under the new scale.
+- **The monitor** is the output the window's surface entered last, or
+  before it entered any, the one it took its scale from: its current
+  mode's size, turned by its transform, at the window's scale.
 - **The cursor mode in force is exact:** pointer-constraints reports each
   lock and confinement as it takes and leaves effect.
 - **A warp** uses pointer-warp, or a one-shot lock with a position hint.
@@ -685,8 +710,10 @@ gives how.
 - **Libraries a player needs:** `libwayland-client.so.0`, and optionally
   `libdecor-0.so.0` and `libwayland-cursor.so.0`. None is shipped.
 - **Ported from the gogpu fork:** the interface tables and opcodes as data,
-  the configure, acknowledge, geometry, damage and commit order, the output
-  tracking, and the `axis_value120` handling. Its core is written anew.
+  the configure, acknowledge and geometry order, the output tracking, and
+  the `axis_value120` handling. Its core is written anew. Its damage and
+  commit after each acknowledgement are left to gfx's present, as
+  *Configures* says.
 - About 3,500 lines, keys, text and decorations apart.
 
 ## Changes beside the plugin

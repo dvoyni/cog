@@ -268,3 +268,93 @@ func TestAnEventDispatchedByLibwaylandAllocatesNothing(t *testing.T) {
 		t.Skipf("an event through libwayland allocates %.1f times, in purego's callback, until purego#562 is released", perEvent)
 	}
 }
+
+// TestEveryProtocolTableBuiltInGoIsFilled checks that each extension
+// protocol's interface table the package builds in Go is filled before any
+// use: a table left empty names no interface, which libwayland aborts the
+// process on as a global of it is bound.
+func TestEveryProtocolTableBuiltInGoIsFilled(t *testing.T) {
+	for _, table := range []struct {
+		name    string
+		iface   wayland.Interface
+		version uint32
+	}{
+		{"xdg_wm_base", wayland.WMBaseInterface, 6},
+		{"xdg_surface", wayland.XDGSurfaceInterface, 6},
+		{"xdg_toplevel", wayland.ToplevelInterface, 6},
+		{"xdg_activation_v1", wayland.ActivationInterface, 1},
+		{"xdg_activation_token_v1", wayland.ActivationTokenInterface, 1},
+		{"wp_viewporter", wayland.ViewporterInterface, 1},
+		{"wp_viewport", wayland.ViewportInterface, 1},
+		{"wp_fractional_scale_manager_v1", wayland.FractionalScaleManagerInterface, 1},
+		{"wp_fractional_scale_v1", wayland.FractionalScaleInterface, 1},
+		{"zxdg_output_manager_v1", wayland.XDGOutputManagerInterface, 3},
+		{"zxdg_output_v1", wayland.XDGOutputInterface, 3},
+	} {
+		if got := table.iface.Version(); got != table.version {
+			t.Errorf("%s's table is at version %d, want %d", table.name, got, table.version)
+		}
+	}
+}
+
+// TestAnOutputTellsItsModeScaleAndLogicalSize binds the compositor's first
+// wl_output and its zxdg_output_v1, and reads what they send at once: the
+// output's current mode, its scale, and its logical size.
+func TestAnOutputTellsItsModeScaleAndLogicalSize(t *testing.T) {
+	const outputTag, xdgOutputTag = 11, 12
+	display := connect(t)
+	registry := display.GetRegistry()
+	wayland.Listen(registry, registryTag)
+	globals := listGlobals(t, display, registry)
+	output := bind(t, registry, globals, wayland.OutputInterface, "wl_output")
+	wayland.Listen(output, outputTag)
+	manager := bind(t, registry, globals, wayland.XDGOutputManagerInterface, "zxdg_output_manager_v1")
+	xdgOutput := wayland.GetXDGOutput(manager, output)
+	wayland.Listen(xdgOutput, xdgOutputTag)
+
+	var mode, logical [2]int32
+	scale := int32(0)
+	for _, event := range roundtrip(t, display) {
+		switch {
+		case event.Tag == outputTag && event.Opcode == wayland.OutputMode && event.Uint(0)&wayland.OutputModeCurrent != 0:
+			mode = [2]int32{event.Int(1), event.Int(2)}
+		case event.Tag == outputTag && event.Opcode == wayland.OutputScale:
+			scale = event.Int(0)
+		case event.Tag == xdgOutputTag && event.Opcode == wayland.XDGOutputLogicalSize:
+			logical = [2]int32{event.Int(0), event.Int(1)}
+		}
+	}
+
+	if mode[0] <= 0 || mode[1] <= 0 || scale <= 0 || logical[0] <= 0 || logical[1] <= 0 {
+		t.Errorf("the output's current mode is %v at scale %d, its logical size %v, want each told", mode, scale, logical)
+	}
+	wayland.DestroyXDGOutput(xdgOutput)
+	wayland.DestroyXDGOutputManager(manager)
+	wayland.ReleaseOutput(output)
+	wayland.Destroy(registry)
+	roundtrip(t, display)
+}
+
+// TestASurfaceIsScaledByItsViewportAndItsBufferScale gives a toplevel's
+// surface a viewport's destination, a buffer scale and a window geometry,
+// none of which the compositor answers with a protocol error before any
+// buffer is attached.
+func TestASurfaceIsScaledByItsViewportAndItsBufferScale(t *testing.T) {
+	display, opened := openToplevel(t)
+	roundtrip(t, display)
+	registry := display.GetRegistry()
+	wayland.Listen(registry, registryTag)
+	viewporter := bind(t, registry, listGlobals(t, display, registry), wayland.ViewporterInterface, "wp_viewporter")
+
+	viewport := wayland.GetViewport(viewporter, opened.surface)
+	wayland.SetViewportDestination(viewport, 320, 240)
+	wayland.SetBufferScale(opened.surface, 2)
+	wayland.SetWindowGeometry(opened.xdgSurface, 320, 240)
+	wayland.Commit(opened.surface)
+	roundtrip(t, display)
+
+	wayland.DestroyViewport(viewport)
+	wayland.DestroyViewporter(viewporter)
+	wayland.Destroy(registry)
+	roundtrip(t, display)
+}

@@ -30,11 +30,12 @@ func readAppID() string {
 // entry as last applied and as asked now, in sdl3's order: shown first,
 // titled, taken out of fullscreen before a resize and put into it after, and
 // hidden last. A window shown gets its role with next's title and
-// fullscreen, so its first configure already has them. A size is reported as
-// the window's at once, at scale 1, since Wayland leaves a toplevel's size
-// to the client, except while the window is fullscreen: a size asked then is
-// reported as it leaves fullscreen. A zero width or height leaves the size
-// as it is. It answers an error for a window not open, and why a show
+// fullscreen, so its first configure already has them. A size asked becomes
+// the window's floating size, and is the window's at once, reported at the
+// next Pump, since Wayland leaves a floating toplevel's size to the client,
+// unless the window is fullscreen, maximized or tiled, or asked to be
+// fullscreen: the configure taking it out of that state restores it then. A zero width or height leaves the
+// size as it is. It answers an error for a window not open, and why a show
 // failed, leaving the window hidden.
 func (c *waylandConnection) changeWindow(window platform.Window, previous, next platform.WindowEntry) error {
 	index := c.findWindow(window)
@@ -56,8 +57,11 @@ func (c *waylandConnection) changeWindow(window platform.Window, previous, next 
 	if hadRole && previous.Fullscreen && !next.Fullscreen {
 		wayland.UnsetFullscreen(changed.toplevel)
 	}
-	if !next.Fullscreen && (previous.Fullscreen || previous.Size != next.Size) && next.Size.Width > 0 && next.Size.Height > 0 {
-		c.changes = append(c.changes, platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: next.Size, FramebufferSize: next.Size, Scale: 1})
+	if previous.Size != next.Size && next.Size.Width > 0 && next.Size.Height > 0 {
+		changed.floating = next.Size
+	}
+	if !next.Fullscreen && !changed.applied.demanding && changed.size != changed.floating {
+		c.resizeTo(index, changed.floating)
 	}
 	if hadRole && !previous.Fullscreen && next.Fullscreen {
 		wayland.SetFullscreen(changed.toplevel)
@@ -131,5 +135,5 @@ func (w *waylandWindow) destroyRole() {
 	if w.xdgSurface != 0 {
 		wayland.DestroyXDGSurface(w.xdgSurface)
 	}
-	w.activationToken, w.toplevel, w.xdgSurface, w.configured = 0, 0, 0, false
+	w.activationToken, w.toplevel, w.xdgSurface, w.configured, w.applied = 0, 0, 0, false, waylandConfigure{}
 }

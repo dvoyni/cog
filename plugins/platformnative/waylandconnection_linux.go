@@ -15,7 +15,9 @@ import (
 // The highest version of each global the plugin binds, at the lower of it
 // and the compositor's: what it handles of each.
 const (
-	waylandCompositorVersion = 4
+	// waylandCompositorVersion is wl_compositor's 6, whose surfaces tell
+	// the buffer scale the compositor prefers.
+	waylandCompositorVersion = 6
 	waylandWMBaseVersion     = 6
 	// waylandSeatVersion is wl_seat's 10, at which its wl_keyboard marks the
 	// repeats the compositor counts. It is bound at no more than libwayland's
@@ -41,6 +43,11 @@ const (
 	waylandXDGSurfaceTag
 	waylandToplevelTag
 	waylandActivationTokenTag
+	waylandSurfaceTag
+	waylandFractionalScaleTag
+	// The objects of an output carry its global's name above the kind.
+	waylandOutputTag
+	waylandXDGOutputTag
 )
 
 // errWaylandNotConnected is what opening a window answers while the plugin
@@ -67,6 +74,13 @@ type waylandConnection struct {
 	pointer  waylandPointer
 	// activation is xdg_activation_v1, where the compositor offers it.
 	activation wayland.Proxy
+	// viewporter, fractionalScaleManager and xdgOutputManager are the
+	// globals of the windows' scale and the outputs', where the compositor
+	// offers them, and outputs the outputs it announced, in order.
+	viewporter             wayland.Proxy
+	fractionalScaleManager wayland.Proxy
+	xdgOutputManager       wayland.Proxy
+	outputs                []waylandOutput
 	// appID is the app ID every toplevel is given, read at connect.
 	appID string
 	// windows are the windows open, in the order they opened, found by
@@ -102,6 +116,15 @@ func (c *waylandConnection) connect() error {
 		c.disconnect()
 		return errors.New("platformnative: the Wayland compositor offers no wl_compositor or no xdg_wm_base")
 	}
+	// The outputs tell their mode and scale a round trip after their bind,
+	// so that the first window opens on them.
+	if len(c.outputs) > 0 {
+		if err := display.Roundtrip(); err != nil {
+			c.disconnect()
+			return fmt.Errorf("platformnative: %w", err)
+		}
+		c.decode()
+	}
 	// The seat's capabilities come a round trip after its bind, and its
 	// keyboard's keymap one after the keyboard is asked for, so that the
 	// keys are labelled from the first pump.
@@ -132,6 +155,18 @@ func (c *waylandConnection) disconnect() {
 	}
 	if c.activation != 0 {
 		wayland.DestroyActivation(c.activation)
+	}
+	for index := range c.outputs {
+		c.outputs[index].destroy()
+	}
+	if c.xdgOutputManager != 0 {
+		wayland.DestroyXDGOutputManager(c.xdgOutputManager)
+	}
+	if c.fractionalScaleManager != 0 {
+		wayland.DestroyFractionalScaleManager(c.fractionalScaleManager)
+	}
+	if c.viewporter != 0 {
+		wayland.DestroyViewporter(c.viewporter)
 	}
 	if c.wmBase != 0 {
 		wayland.DestroyWMBase(c.wmBase)
@@ -166,16 +201,22 @@ func (c *waylandConnection) read() {
 }
 
 // decode handles every event the dispatcher buffered, in order: it binds
-// the globals announced, answers pings, acknowledges configures, follows
-// the seat's keyboard and pointer, activates windows with the tokens given,
-// and adds the window changes they make to changes and the input changes to
-// the keyboard's. An event of a window closed since is dropped.
+// the globals announced and forgets the outputs withdrawn, answers pings,
+// acknowledges configures and applies them, follows the outputs and the
+// windows' scale, follows the seat's keyboard and pointer, activates windows
+// with the tokens given, and adds the window changes they make to changes
+// and the input changes to the keyboard's. An event of a window closed since
+// is dropped.
 func (c *waylandConnection) decode() {
 	for _, event := range wayland.Events() {
 		kind := event.Tag & 0xFF
 		switch {
 		case kind == waylandRegistryTag && event.Opcode == wayland.RegistryGlobal:
 			c.bindGlobal(event.Uint(0), event.Bytes(1), event.Uint(2))
+		case kind == waylandRegistryTag && event.Opcode == wayland.RegistryGlobalRemove:
+			c.removeOutput(event.Uint(0))
+		case kind == waylandOutputTag || kind == waylandXDGOutputTag:
+			c.decodeOutput(&event, kind == waylandXDGOutputTag)
 		case kind == waylandSeatTag && event.Opcode == wayland.SeatCapabilities:
 			c.followCapabilities(event.Uint(0))
 		case kind == waylandKeyboardTag:
@@ -188,6 +229,20 @@ func (c *waylandConnection) decode() {
 			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].xdgSurface == event.Proxy {
 				wayland.AckConfigure(event.Proxy, event.Uint(0))
 				c.windows[index].configured = true
+				c.applyConfigure(index)
+			}
+		case kind == waylandToplevelTag && event.Opcode == wayland.ToplevelConfigure:
+			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].toplevel == event.Proxy {
+				c.windows[index].keepConfigure(event.Int(0), event.Int(1), event.Bytes(2))
+			}
+		case kind == waylandSurfaceTag:
+			if index := c.findWindowByTag(event.Tag); index >= 0 {
+				c.decodeSurface(index, &event)
+			}
+		case kind == waylandFractionalScaleTag && event.Opcode == wayland.FractionalScalePreferred:
+			if index := c.findWindowByTag(event.Tag); index >= 0 {
+				c.windows[index].fractionalScale = event.Uint(0)
+				c.resize(index)
 			}
 		case kind == waylandToplevelTag && event.Opcode == wayland.ToplevelClose:
 			if index := c.findWindowByTag(event.Tag); index >= 0 {
@@ -201,8 +256,10 @@ func (c *waylandConnection) decode() {
 }
 
 // bindGlobal binds the global announced as name, of iface at version, where
-// it is one the plugin uses, at the lower of version and the plugin's own:
-// of the seats, the first.
+// it is one the plugin uses, at the lower of version and the plugin's own,
+// and for wl_compositor and wl_output of libwayland's table, beyond which a
+// newer version's events would break the connection: of the seats, the
+// first, and every output.
 func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32) {
 	switch string(iface) {
 	case "wl_seat":
@@ -211,7 +268,16 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 			wayland.Listen(c.seat, waylandSeatTag)
 		}
 	case "wl_compositor":
-		c.compositor = wayland.Bind(c.registry, name, wayland.CompositorInterface, min(version, waylandCompositorVersion))
+		c.compositor = wayland.Bind(c.registry, name, wayland.CompositorInterface, min(version, waylandCompositorVersion, wayland.CompositorInterface.Version()))
+	case "wl_output":
+		c.bindOutput(name, version)
+	case "zxdg_output_manager_v1":
+		c.xdgOutputManager = wayland.Bind(c.registry, name, wayland.XDGOutputManagerInterface, min(version, waylandXDGOutputManagerVersion))
+		c.describeOutputs()
+	case "wp_viewporter":
+		c.viewporter = wayland.Bind(c.registry, name, wayland.ViewporterInterface, min(version, waylandViewporterVersion))
+	case "wp_fractional_scale_manager_v1":
+		c.fractionalScaleManager = wayland.Bind(c.registry, name, wayland.FractionalScaleManagerInterface, min(version, waylandFractionalScaleVersion))
 	case "xdg_wm_base":
 		c.wmBase = wayland.Bind(c.registry, name, wayland.WMBaseInterface, min(version, waylandWMBaseVersion))
 		wayland.Listen(c.wmBase, waylandWMBaseTag)
@@ -220,29 +286,47 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 	}
 }
 
-// openWindow makes window's surface as entry asks, and its role unless
-// entry is hidden, titled and fullscreen as entry asks, waiting for its
-// first configure, and adds the window open to changes, at entry's size
-// and scale 1. It answers why it could not, having made nothing then.
+// openWindow makes window's surface as entry asks, with its viewport and
+// its fractional scale where the compositor offers them, and its role
+// unless entry is hidden, titled and fullscreen as entry asks, waiting for
+// its first configure, and adds the window open to changes, before any
+// change decoded meanwhile: at the size its first configure gave it, or
+// entry's, and the scale it has, which before the compositor tells one is
+// the largest of the outputs'. It answers why it could not, having made
+// nothing then.
 func (c *waylandConnection) openWindow(window platform.Window, entry platform.WindowEntry) error {
 	if c.display == 0 {
 		return errWaylandNotConnected
 	}
 	c.lastWindowID++
-	opened := waylandWindow{window: window, id: c.lastWindowID, surface: wayland.CreateSurface(c.compositor), title: entry.Title, fullscreen: entry.Fullscreen}
+	size := openedSize(entry)
+	opened := waylandWindow{window: window, id: c.lastWindowID, surface: wayland.CreateSurface(c.compositor), title: entry.Title, fullscreen: entry.Fullscreen, size: size, floating: size}
+	wayland.Listen(opened.surface, makeWaylandTag(waylandSurfaceTag, opened.id))
+	if c.viewporter != 0 {
+		opened.viewport = wayland.GetViewport(c.viewporter, opened.surface)
+	}
+	if c.scalesFractionally() {
+		opened.fractional = wayland.GetFractionalScale(c.fractionalScaleManager, opened.surface)
+		wayland.Listen(opened.fractional, makeWaylandTag(waylandFractionalScaleTag, opened.id))
+	}
 	c.windows = append(c.windows, opened)
+	index := len(c.windows) - 1
+	decoded := len(c.changes)
 	if !entry.Hidden {
-		if err := c.showWindow(len(c.windows) - 1); err != nil {
+		if err := c.showWindow(index); err != nil {
 			c.closeWindow(window)
 			return err
 		}
 	}
-	c.changes = append(c.changes, platform.WindowChange{
+	shown := &c.windows[index]
+	shown.reported = c.measure(shown)
+	c.scaleSurface(shown)
+	c.changes = slices.Insert(c.changes, decoded, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
-		Size:            entry.Size,
-		FramebufferSize: entry.Size,
-		Scale:           1,
+		Size:            shown.reported.size,
+		FramebufferSize: shown.reported.framebuffer,
+		Scale:           shown.reported.scale,
 		Native:          platform.NativeHandle{System: platform.WindowSystemWayland, Display: uintptr(c.display), Window: uintptr(opened.surface)},
 	})
 	return nil
@@ -335,11 +419,38 @@ type waylandWindow struct {
 	// activationToken is the xdg_activation_token_v1 asked as it was last
 	// shown, until the compositor gives its string.
 	activationToken wayland.Proxy
+	// viewport and fractional are its surface's wp_viewport and
+	// wp_fractional_scale_v1, where the compositor offers them.
+	viewport, fractional wayland.Proxy
+	// size is its size in window space, and floating the size it takes out
+	// of fullscreen and of a maximized or tiled state: the size asked of it
+	// last, or the user's last resize of it.
+	size, floating platform.Size
+	// configuring is its toplevel's last configure, which its xdg_surface's
+	// next applies, and applied the configure its role applied last.
+	configuring, applied waylandConfigure
+	// fractionalScale is the scale the compositor prefers for it in 120ths,
+	// and bufferScale the buffer scale it prefers, each 0 until it tells one;
+	// outputs are the names of the outputs its surface entered and has not
+	// left, the last entered last.
+	fractionalScale uint32
+	bufferScale     int32
+	outputs         []uint32
+	// reported are its sizes as last reported, a zero scale until its open
+	// is.
+	reported waylandSizes
 }
 
-// destroy destroys the window's objects, its role's first.
+// destroy destroys the window's objects, its role's first and its
+// surface's last.
 func (w *waylandWindow) destroy() {
 	w.destroyRole()
+	if w.fractional != 0 {
+		wayland.DestroyFractionalScale(w.fractional)
+	}
+	if w.viewport != 0 {
+		wayland.DestroyViewport(w.viewport)
+	}
 	wayland.DestroySurface(w.surface)
 }
 
