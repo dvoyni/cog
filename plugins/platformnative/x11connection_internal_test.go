@@ -72,15 +72,20 @@ func readUntil(t *testing.T, connection *x11Connection, other *x11.Conn, done fu
 // TestAWindowManagersPingIsAnsweredToTheRoot sends the window a
 // _NET_WM_PING as a window manager does, from another client selecting the
 // root's substructure: the plugin sends it back to the root, naming the
-// root, as EWMH asks.
+// root, as EWMH asks. The other messages sent to the root, as a window
+// manager running sends its own, are left out.
 func TestAWindowManagersPingIsAnsweredToTheRoot(t *testing.T) {
 	connection, id := openX11Window(t)
 	manager := dialOtherClient(t)
 	root := manager.Setup().Screen.Root
+	protocols := connection.atoms[x11AtomWMProtocols]
 	var answers []x11.ClientMessage
 	manager.SetEventHandler(func(packet []byte) {
-		if x11.EventCode(packet) == x11.KindClientMessage {
-			answers = append(answers, x11.ClientMessageOf(packet))
+		if x11.EventCode(packet) != x11.KindClientMessage {
+			return
+		}
+		if message := x11.ClientMessageOf(packet); message.Type == protocols {
+			answers = append(answers, message)
 		}
 	})
 	e := manager.Begin(opcodeChangeWindowAttributes, 0)
@@ -90,7 +95,7 @@ func TestAWindowManagersPingIsAnsweredToTheRoot(t *testing.T) {
 	if _, err := manager.Send(); err != nil {
 		t.Fatal(err)
 	}
-	ping := x11.ClientMessage{Window: id, Type: connection.atoms[x11AtomWMProtocols], Data: [5]uint32{uint32(connection.atoms[x11AtomNetWMPing]), 1234, id}}
+	ping := x11.ClientMessage{Window: id, Type: protocols, Data: [5]uint32{uint32(connection.atoms[x11AtomNetWMPing]), 1234, id}}
 
 	if err := manager.SendClientMessage(id, 0, ping); err != nil {
 		t.Fatal(err)

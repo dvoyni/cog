@@ -5,7 +5,6 @@ package wayland_test
 import (
 	"errors"
 	"os"
-	"runtime"
 	"slices"
 	"testing"
 	"unsafe"
@@ -202,16 +201,28 @@ func TestRequestsAndAnIdleReadAllocateNothing(t *testing.T) {
 	roundtrip(t, display)
 }
 
+// fedConfigure is the memory, shaped as libwayland's, of the configure
+// TestAnEventFedToTheDispatcherIsBufferedWithItsArrayCopied feeds Dispatch
+// by address. It is a package variable, which never moves: a local would
+// live on the test's stack, which the runtime copies elsewhere as it grows,
+// leaving the addresses fed pointing at freed memory.
+var fedConfigure struct {
+	states    [2]uint32
+	array     struct{ size, alloc, data uintptr }
+	arguments [3]uint64
+}
+
 // TestAnEventFedToTheDispatcherIsBufferedWithItsArrayCopied feeds Dispatch
 // an xdg_toplevel.configure shaped as libwayland's, and reads it back,
 // allocating nothing once the buffer has grown.
 func TestAnEventFedToTheDispatcherIsBufferedWithItsArrayCopied(t *testing.T) {
-	states := []uint32{1, 4}
-	array := struct{ size, alloc, data uintptr }{size: 8, alloc: 8, data: uintptr(unsafe.Pointer(&states[0]))}
-	arguments := [3]uint64{800, 600, uint64(uintptr(unsafe.Pointer(&array)))}
+	fedConfigure.states = [2]uint32{1, 4}
+	states := fedConfigure.states[:]
+	fedConfigure.array.size, fedConfigure.array.alloc, fedConfigure.array.data = 8, 8, uintptr(unsafe.Pointer(&states[0]))
+	fedConfigure.arguments = [3]uint64{800, 600, uint64(uintptr(unsafe.Pointer(&fedConfigure.array)))}
 	message := wayland.ToplevelInterface.Event(wayland.ToplevelConfigure)
 	feed := func() {
-		wayland.Dispatch(toplevelTag, 42, wayland.ToplevelConfigure, message, uintptr(unsafe.Pointer(&arguments)))
+		wayland.Dispatch(toplevelTag, 42, wayland.ToplevelConfigure, message, uintptr(unsafe.Pointer(&fedConfigure.arguments)))
 	}
 	feed()
 
@@ -233,9 +244,6 @@ func TestAnEventFedToTheDispatcherIsBufferedWithItsArrayCopied(t *testing.T) {
 	}); !raceEnabled && allocations != 0 {
 		t.Errorf("buffering an event allocates %v times, want none", allocations)
 	}
-	runtime.KeepAlive(states)
-	runtime.KeepAlive(&array)
-	runtime.KeepAlive(&arguments)
 }
 
 // TestAnEventDispatchedByLibwaylandAllocatesNothing gates the event path

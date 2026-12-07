@@ -30,9 +30,10 @@ func TestTheProbeFindsTheCompositorAndTheGlobalsItOffers(t *testing.T) {
 }
 
 // TestAWaylandConnectionThatBreaksReportsEveryWindowClosed breaks the
-// connection with a protocol error, an acknowledgement of a configure the
-// compositor never sent, and waits for the compositor's answer: the next
-// read reports the window closed, and the plugin holds no connection after.
+// connection with a protocol error, a bind of a global the compositor never
+// offered, which libwayland's server refuses under every compositor, and
+// waits for the compositor's answer: the next read reports the window
+// closed, and the plugin holds no connection after.
 func TestAWaylandConnectionThatBreaksReportsEveryWindowClosed(t *testing.T) {
 	skipWithoutWayland(t)
 	var connection waylandConnection
@@ -46,9 +47,9 @@ func TestAWaylandConnectionThatBreaksReportsEveryWindowClosed(t *testing.T) {
 	}
 	connection.changes = connection.changes[:0]
 
-	wayland.AckConfigure(connection.windows[0].xdgSurface, 0x7FFFFFFF)
+	wayland.Bind(connection.registry, 0x7FFFFFFF, wayland.CompositorInterface, 1)
 	if err := connection.display.Roundtrip(); err == nil {
-		t.Fatal("the compositor took an acknowledgement of a configure it never sent")
+		t.Fatal("the compositor took a bind of a global it never offered")
 	}
 	connection.read()
 
