@@ -5,7 +5,6 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sfx"
-	"github.com/dvoyni/cog/plugins/sfx/headless"
 )
 
 // readEvent has the harness's plugin run Read's job, between two steps.
@@ -15,14 +14,17 @@ type readEvent struct{}
 // under UsePluginFlush.
 type recordEvent struct{}
 
-// harnessPlugin is the harness's own plugin, listed right after sfx: it binds
-// the backend UseBackend gave or else the headless backend, unless
+// harnessPlugin is the harness's own plugin, listed right after sfx and the
+// headless backend's plugin: it binds the backend UseBackend gave, unless
 // UsePluginBackend was called, and the harness's memory mount, schedules the
 // harness's records and then sfx's flush on each beat, or under
 // UsePluginFlush the records alone, before it, runs Read's jobs, and keeps
 // each ending sfx publishes, for Endings.
 type harnessPlugin struct {
 	harness *Harness
+	// backend is the backend Spawn has it bind, UseBackend's unless
+	// UsePluginBackend was called; nil for none.
+	backend sfx.BackendSocket
 }
 
 // Name answers the harness plugin's name.
@@ -33,22 +35,17 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{sfx.PluginName}
 }
 
-// Init binds sfx's BackendSocket to the backend UseBackend gave, or else to a
-// headless backend, unless UsePluginBackend was called, and the memory mount
-// as a read mount at the root, registers the recording task and the reading
-// task, and subscribes to metronome.UpdateEvent, to schedule the recording
-// task and then sfx's flush with the beat's Delta plus its Lost, joined into
-// the out dependency, or under UsePluginFlush to recordEvent, to schedule the
+// Init binds sfx's BackendSocket to the backend UseBackend gave, unless
+// UsePluginBackend was called, and the memory mount as a read mount at the
+// root, registers the recording task and the reading task, and subscribes to
+// metronome.UpdateEvent, to schedule the recording task and then sfx's flush
+// with the beat's Delta plus its Lost, joined into the out dependency, or under UsePluginFlush to recordEvent, to schedule the
 // recording task alone; to readEvent; and to sfx.VoiceEndedEvent. The tasks'
 // bodies stay closures, since they hand the test's records the queue and the
 // test's read the views.
 func (p harnessPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	if !p.harness.pluginBackend {
-		backend := p.harness.backend
-		if backend == nil {
-			backend = headless.NewBackend(0)
-		}
-		configurator.BindSocket(kernel.Fill(backend))
+	if p.backend != nil {
+		configurator.BindSocket(kernel.Fill(p.backend))
 	}
 	configurator.AttachSocket(platform.ReadMountSocket{FS: p.harness.memory})
 	tasks, _ := configurator.Resource[sfx.Tasks]()

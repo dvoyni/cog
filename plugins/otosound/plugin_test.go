@@ -5,6 +5,7 @@ package otosound
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/sfx"
+	"github.com/dvoyni/cog/plugins/sfx/headless"
 	"github.com/dvoyni/cog/plugins/sfx/sfxtest"
 )
 
@@ -60,10 +62,10 @@ func wantSilence(t testing.TB, device *fakeDevice) {
 	}
 }
 
-// spawnWithConfig spawns, through a supervisor of its own, platform, sfx and
-// plugin over a fake device, with config under PluginName, and answers once
-// the spawn has returned.
-func spawnWithConfig(t testing.TB, plugin *Plugin, config any) {
+// spawnWithConfig spawns, through a supervisor of its own, platform, sfx,
+// plugin over a fake device and others, with config under PluginName, and
+// answers once the spawn has returned.
+func spawnWithConfig(t testing.TB, plugin *Plugin, config any, others ...kernel.Plugin) {
 	t.Helper()
 	plugin.device = &fakeDevice{}
 	supervisor := kernel.NewSupervisor(nil)
@@ -71,7 +73,7 @@ func spawnWithConfig(t testing.TB, plugin *Plugin, config any) {
 		supervisor.Quit()
 		<-supervisor.Done()
 	})
-	if _, err := supervisor.Spawn(map[kernel.PluginName]any{PluginName: config}, 1, platform.NewPlugin(), sfx.NewPlugin(), plugin); err != nil {
+	if _, err := supervisor.Spawn(map[kernel.PluginName]any{PluginName: config}, 1, append([]kernel.Plugin{platform.NewPlugin(), sfx.NewPlugin(), plugin}, others...)...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -234,4 +236,16 @@ func TestADecodedClipLimitBelowMinusTwoPanics(t *testing.T) {
 // in Init.
 func TestAConfigThatIsNotAPointerToConfigPanics(t *testing.T) {
 	wantInitPanic(t, Config{}, "*otosound.Config")
+}
+
+// otosound and the headless backend each fill sfx's socket, so a kernel
+// listing both is a composition error, and Spawn panics naming both.
+func TestListingTheHeadlessBackendBesideOtosoundPanicsNamingBoth(t *testing.T) {
+	defer func() {
+		recovered := fmt.Sprint(recover())
+		if !strings.Contains(recovered, strconv.Quote(string(PluginName))) || !strings.Contains(recovered, strconv.Quote(string(headless.PluginName))) {
+			t.Fatalf("spawning otosound and the headless backend panicked with %v, want a panic naming both", recovered)
+		}
+	}()
+	spawnWithConfig(t, NewPlugin(), nil, headless.NewPlugin())
 }
