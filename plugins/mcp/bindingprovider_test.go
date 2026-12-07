@@ -32,7 +32,7 @@ func (bindingProvider) Destroy() error { return nil }
 // answers the zero response.
 func bindAnswer[Req, Resp any](name, description string, options ...capability.Option) func(c *kernel.Configurator) {
 	return func(c *kernel.Configurator) {
-		c.BindSocketIfDeclared(capability.Task(c, name, description,
+		c.AttachSocket(capability.Task(c, name, description,
 			func(*kernel.Access) func(k *kernel.Kernel, request Req) (Resp, error) {
 				return func(k *kernel.Kernel, request Req) (Resp, error) {
 					var response Resp

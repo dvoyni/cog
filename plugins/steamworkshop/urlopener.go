@@ -10,30 +10,31 @@ import (
 )
 
 // processURLOpener is the URL opener NewURLOpener answered last, nil until
-// a game's plugin overrides platform's URL socket with it, under
+// a game's plugin binds platform's URL socket with it, under
 // steamMutex. It is package state as processSteam is: a backend opens the
 // store page through it, and a backend is made in Init, before the
-// override is handed the system's URL opener.
+// binding is handed the system's URL opener.
 var processURLOpener *urlOpener
 
 // urlOpener is the platform.URLSocket over the process's Steam: Steam's
 // overlay while Steam is open with its overlay on, and the URL opener it
 // replaced otherwise.
 type urlOpener struct {
-	// replaced is the URL opener the override replaced, the system's, or nil
+	// replaced is the URL opener the binding replaced, the system's, or nil
 	// when nothing was bound.
 	replaced platform.URLSocket
 }
 
 // NewURLOpener answers the URL opener over Steam's overlay, falling back to
 // replaced, the system's: the game's plugin hands it to platform in its Init
-// with configurator.OverrideSocket[platform.URLSocket](NewURLOpener), and the
-// kernel calls it with the URL opener it replaces. It reaches the Steam
+// with configurator.BindSocket[platform.URLSocket](NewURLOpener), listed
+// after the plugin binding the system's, and the kernel calls it with the
+// URL opener it replaces. It reaches the Steam
 // NewBackend opens, at each call, so it may be made before or after the
 // backend, and while Steam is not open it hands every URL to replaced.
 // Every backend opens the store page through the URL opener it answered
-// last for a declared socket, so a game that does not override platform's
-// URL socket with it gets no store page outside the overlay.
+// last for a declared socket, so a game that does not bind platform's URL
+// socket with it gets no store page outside the overlay.
 func NewURLOpener(replaced platform.URLSocket, _, declared bool) platform.URLSocket {
 	opener := &urlOpener{replaced: replaced}
 	if declared {

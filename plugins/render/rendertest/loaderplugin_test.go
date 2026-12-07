@@ -40,7 +40,7 @@ func (*loaderPlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p *loaderPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	var recordTasks []*kernel.Task[int, kernel.NoResult]
 	for index := range max(p.recordingTaskCount, 1) {
 		recordTasks = append(recordTasks, configurator.RegisterTask2(func(k *kernel.Kernel, frameIndex int, inventory render.Inventory, frame render.Frame) kernel.NoResult {

@@ -67,9 +67,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // render_capture's calls, withdrawing render_capture's stills, stepping
 // the paused render track for them and scheduling the background decode
 // jobs of the textures AcquireTextureInBackground queued, whose task runs
-// in the background; and binds
+// in the background; and attaches
 // render_inspection and render_capture, read-only capability.Funcs, with
-// BindSocketIfDeclared, so a kernel that lists no mcp runs without them. A
+// AttachSocket, so a kernel that lists no mcp runs without them. A
 // config of another type than *Config is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
@@ -82,7 +82,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&assetTable{reporter: resourceReporter})
 	configurator.InitResource(&pendingInspectionCalls{})
 	configurator.InitResource(&pendingCaptures{})
-	configurator.BindSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
 	beginFrameTask := configurator.RegisterTask4(beginFrame)
 	writeLoadsTask := configurator.RegisterTask4(writeLoads)
 	generateMipsTask := configurator.RegisterTask4(generateMips)
@@ -143,8 +143,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event backgroundDecodeEvent) (backgroundDecodeEvent, kernel.JobHandle) {
 		return scheduleBackgroundDecodes(ex, in, event, decodeQueuedTextureTask)
 	})
-	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
-	configurator.BindSocketIfDeclared(capability.Func(captureName, captureDescription, capture, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func(captureName, captureDescription, capture, capability.ReadOnly()))
 	return nil
 }
 

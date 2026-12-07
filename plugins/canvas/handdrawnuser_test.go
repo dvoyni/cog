@@ -81,7 +81,7 @@ func (*handDrawnUser) Dependencies() []kernel.PluginName {
 }
 
 func (u *handDrawnUser) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: u.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: u.files})
 	u.instances = make([]handDrawnInstance, len(u.sprites))
 	u.runLength = len(u.sprites)
 	if u.switchPeriod != 0 {

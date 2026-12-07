@@ -30,9 +30,9 @@ func spawnOverHeadlessWindows(t *testing.T, socket platform.URLSocket) *harness 
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
 	game := &secondInstaller{func(c *kernel.Configurator) {
-		c.BindSocket[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{}))
+		c.BindSocket(kernel.Fill[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{})))
 		if socket != nil {
-			c.BindSocket(socket)
+			c.BindSocket(kernel.Fill(socket))
 		}
 	}}
 	id, err := h.supervisor.Spawn(nil, 2, game, platform.NewPlugin(), h)

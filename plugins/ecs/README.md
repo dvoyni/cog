@@ -76,7 +76,7 @@ protocol.
   capabilities `world`, `entity` and `query` and the writes `spawn`,
   `despawn` and `update`, which an agent calls as `ecs_world`, `ecs_entity`,
   `ecs_query`, `ecs_spawn`, `ecs_despawn` and `ecs_update`, by
-  `BindSocketIfDeclared`, so a game that lists no mcp binds none of them and
+  `AttachSocket`, so a game that lists no mcp attaches none of them and
   runs as before.
 
 A plugin that registers a world is listed after the ECS.

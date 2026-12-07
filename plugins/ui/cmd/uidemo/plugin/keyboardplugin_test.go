@@ -18,7 +18,7 @@ func (keyboardPlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p keyboardPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[platform.OnScreenKeyboardSocket](p.keyboard)
+	configurator.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](p.keyboard))
 	return nil
 }
 

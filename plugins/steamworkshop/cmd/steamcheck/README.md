@@ -7,7 +7,7 @@ language and the player's name, and on a button each unlocks an achievement,
 sets a stat, shows and hides Steam's keyboard, shows a store page, and opens a
 web page. The keyboard
 and the web page go through platform, whose on-screen keyboard and URL opener
-it overrides with steamworkshop's. It checks what no test without Steam can:
+it binds to steamworkshop's. It checks what no test without Steam can:
 the overlay and its achievement popup, the keyboard, the store page, the web
 page, the relaunch, and real uploads.
 

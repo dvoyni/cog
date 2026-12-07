@@ -39,4 +39,4 @@ beside it made with `go generate`.
   `platform.WindowOpenedEvent` (`Handlers.BindKeys`), `platform.CloseRequestedEvent`
   (`Handlers.CloseWindow`) and `platform.WindowClosedEvent` (`Handlers.Quit`).
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.ReadMountSocket`, for its shaders and its pictures.
+- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, for its shaders and its pictures.

@@ -180,7 +180,7 @@ otosound to a new oto or decoder.
   - resources: it installs none and reads none;
   - events: it publishes none and subscribes to none, so it has no `Handlers` resource;
   - tasks: it offers none, so it has no `Tasks` resource;
-  - sockets: it binds `sfx.BackendSocket`, exclusive and not optional, so a kernel listing sfx and otosound has its backend; it declares none.
+  - sockets: it binds `sfx.BackendSocket`, exclusive and not optional, by `BindSocket` with `kernel.Fill`, refusing one bound before, so a kernel listing sfx and otosound has its backend; it declares none.
 - **Dependencies: none.** Binding a socket is no dependency, since bindings resolve after every `Init`, and otosound's `Init` reads no other plugin's resource. v1's otosound named none either.
 - **Nothing is pinned to the main thread.** No oto call otosound makes has to come from it: oto runs its own threads, darwin building its AudioQueue on a goroutine that locks an OS thread and WASAPI calling COM on a thread of its own, and otosound's Windows probe runs its COM calls on a thread of its own too.
 
@@ -240,7 +240,7 @@ type Config struct {
 
 ([sfx on the kernel](https://github.com/dvoyni/cog/issues/948), [sfx: how its reports reach the kernel's logger without ending a game](https://github.com/dvoyni/cog/issues/952))
 
-- **`Init`** reads the config, keeps the kernel's Logger from `Configurator.Logger()`, makes the backend's state, its `Device` not ready and named `"otosound"`, and binds `sfx.BackendSocket` to `backend{plugin: p}`. It opens nothing, so it never fails on a device.
+- **`Init`** reads the config, keeps the kernel's Logger from `Configurator.Logger()`, makes the backend's state, its `Device` not ready and named `"otosound"`, and binds `sfx.BackendSocket` to `backend{plugin: p}` through `kernel.Fill`. It opens nothing, so it never fails on a device.
 - **`Voices(n)`**, which sfx calls once from its `Start`, before any `Emit`, sizes everything the mixer and the handoff need, once: the handoff ring's `RingDepth` slots and its staging changes, the voice table of `n` slots, and the table of each slot's read-ahead. Only then does it open the device (see *The device*). Sizing first is deliberate: the mixer must exist complete before anything can pull a block out of it. An `n` of zero or less is taken as one, as v1 took it.
 - **`Start` and `Stop` do nothing.**
 - **`Destroy`** waits for the prepares in flight, halts every read-ahead and waits for them, stops the device goroutine and waits for it, and closes this kernel's player with oto's `PauseAndStopReading`, so a destroyed kernel leaves nothing of otosound's running.

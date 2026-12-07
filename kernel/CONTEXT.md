@@ -22,16 +22,16 @@ The value under a plugin's name in the config a kernel is spawned with: all of t
 A mistake in how plugins register (an uninitialized resource, a pointer in an arg, a cycle in handler order), caught at spawn rather than at run time.
 
 **Socket**:
-What a plugin declares it needs from other plugins, by type: one binding or any number. It is no resource, so only the declaring plugin reaches what is bound.
+What a plugin declares it needs from other plugins, by type: one implementation, an exclusive socket, or any number of values. It is no resource, so only the declaring plugin reaches what is bound or attached.
 _Avoid_: Port, slot, dependency
 
 **Binding**:
-An implementation a plugin gives a socket.
-_Avoid_: Adapter, provider
+What a plugin gives an exclusive socket, made from what it replaces: the answer of the binding listed before it, or nothing. Bindings of one socket chain in plugin order, the last one's answer the declarer's. A binding fills the socket with its plugin's implementation, refusing one bound before, or puts itself in front of what it replaces: an adapter over what the system binds, or a test's harness seeing what a plugin is handed.
+_Avoid_: Adapter, provider, override, replacement, shadow, decorator, interceptor, middleware
 
-**Override**:
-What a plugin puts in an exclusive socket in front of its binding or in its place, made from what it replaces: the binding, the answer of the override listed before it, or nothing. Overrides of one socket chain in plugin order, the last one's answer the declarer's: an adapter over what the system binds, or a test's harness seeing what a plugin is handed.
-_Avoid_: Replacement, shadow, wrap, decorator, interceptor, middleware
+**Attachment**:
+A value a plugin adds to a socket of any number, such as a read mount or an mcp capability; dropped when no plugin declares the socket.
+_Avoid_: Binding, provider
 
 **Description**:
 What a kernel tells of its own composition, fixed from its start: its plugins, resources, sockets, tasks with their lock sets, and events with their handlers in order. It does not tell which tasks a handler schedules.

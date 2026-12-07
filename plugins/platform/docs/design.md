@@ -333,7 +333,7 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
   host binds none; Android's keyboard waits on
   [the Android map](https://github.com/dvoyni/cog/issues/1215).
   steamworkshop's `NewOnScreenKeyboard`, Steam's floating keyboard, is
-  what a game on Steam overrides it with
+  what a game on Steam binds it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
 ## Filesystems
@@ -355,12 +355,12 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
 
 ### The overlay
 
-- **The application's plugins bind layers to platform's sockets in `Init`,**
+- **The application's plugins give platform's sockets layers in `Init`,**
   listed anywhere in `Spawn`. Filesystems are adapters, not plugins, so one
-  application mixes them freely. Any plugin binds read mounts,
-  `BindSocket(platform.ReadMountSocket{FS, Priority, Prefix})`: an `embed.FS`, an
+  application mixes them freely. Any plugin attaches read mounts,
+  `AttachSocket(platform.ReadMountSocket{FS, Priority, Prefix})`: an `embed.FS`, an
   `os.Root`'s `FS`. At most one binds the writable filesystem,
-  `BindSocket[platform.WriteFSSocket](writable)`; two is a composition error
+  `BindSocket(kernel.Fill[platform.WriteFSSocket](writable))`; two is a composition error
   the kernel reports. Without one, the `FS` resource reads the read mounts
   alone and every write fails with `ErrNoWriteFS`; without any layer, every
   name is missing. Sockets are no resources, so no job reaches a
@@ -460,7 +460,7 @@ is.
   that are not files, such as a glTF's embedded images, which render then
   loads by path ([render: what render loads, how a second load shares the first, and when an asset is freed](https://github.com/dvoyni/cog/issues/806)).
   Built from [platform: the memory mount](https://github.com/dvoyni/cog/issues/825).
-  - It is a read mount: its owner binds it with a priority and keeps it as a
+  - It is a read mount: its owner attaches it with a priority and keeps it as a
     resource of its own. It is not a layer inside the overlay, so filling it
     takes no `FS` write lock that would shut out every job reading files.
   - Its owner puts files in and removes them through the adapter,
@@ -504,11 +504,11 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   which asks the system to open the URL with its own command, `rundll32
   url.dll,FileProtocolHandler`, `open` or `xdg-open`. Its error says only
   that the command did not start. platform keeps holding no OS code.
-- **An adapter overrides it** and is handed the binding it replaces. A URL
-  the adapter does not open goes to that binding, never to `URLOpener`,
-  which answers the adapter itself. steamworkshop's `NewURLOpener`,
-  Steam's overlay falling back to the system's opener, is what a game on
-  Steam overrides it with
+- **An adapter binds it after the system's** and is handed the binding it
+  replaces. A URL the adapter does not open goes to that binding, never to
+  `URLOpener`, which answers the adapter itself. steamworkshop's
+  `NewURLOpener`, Steam's overlay falling back to the system's opener, is
+  what a game on Steam binds it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206),
   [#1255](https://github.com/dvoyni/cog/issues/1255)).
 

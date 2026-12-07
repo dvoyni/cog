@@ -43,8 +43,8 @@ func (harnessPlugin[ID]) Dependencies() []kernel.PluginName {
 // inspectionRequestEvent and ui.InspectedEvent. The tasks' bodies stay closures, since they
 // hand the test's functions the tree and Interactions, and the test the inspections.
 func (p harnessPlugin[ID]) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[input.KeyboardMouseSocket](p.harness.keyboardMouse)
-	configurator.BindSocket[input.GamepadSocket](p.harness.gamepads)
+	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](p.harness.keyboardMouse))
+	configurator.BindSocket(kernel.Fill[input.GamepadSocket](p.harness.gamepads))
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents

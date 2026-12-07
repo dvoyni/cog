@@ -72,7 +72,7 @@ mcp's [capability](../mcp/capability) contract.
   `metronome_time` is a `capability.Func`, which subscribes nothing.
 - **Sockets it declares:** none.
 - **Sockets it binds:** mcp's `capability.Socket`, with `metronome_time`, by
-  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
+  `AttachSocket`, so a kernel that lists no mcp runs without it.
 
 metronome is listed first, before the plugins handling its beats, so it
 stops last.

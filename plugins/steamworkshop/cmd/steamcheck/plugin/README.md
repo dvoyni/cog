@@ -3,8 +3,8 @@
 `cmd/steamcheck`' own plugin, listed after storefront and host. Its
 `Init` opens Steam on app 480 with `steamworkshop.NewBackend` and binds the
 backend, answering `steamworkshop.ErrRelaunching` when Steam starts the app
-again, and overrides platform's on-screen keyboard, which nothing binds on the
-desktop, and URL opener, which host binds, with
+again, and binds platform's on-screen keyboard, which nothing binds on the
+desktop, and URL opener, which host, listed before it, binds, with
 `steamworkshop.NewOnScreenKeyboard` and `steamworkshop.NewURLOpener`. Once
 host has opened the window, it prints the language and the player's
 name, and on each update beat it does what the buttons pressed ask: unlock
@@ -46,9 +46,9 @@ configs := map[kernel.PluginName]any{
   - `platform.CloseRequestedEvent` (`Handlers.Quit`): it quits
     `Config.Supervisor`, whose kernel closes the window as it stops.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `storefront.BackendSocket`, with the backend
-  `steamworkshop.NewBackend` answers.
-- **Sockets it overrides:** `platform.OnScreenKeyboardSocket`, with
-  `steamworkshop.NewOnScreenKeyboard`, and `platform.URLSocket`, with
-  `steamworkshop.NewURLOpener`, in front of host's, which it
-  hands what the overlay does not take.
+- **Sockets it binds,** each by `BindSocket`: `storefront.BackendSocket`,
+  with `kernel.Fill` of the backend `steamworkshop.NewBackend` answers;
+  `platform.OnScreenKeyboardSocket`, with
+  `steamworkshop.NewOnScreenKeyboard`, in place of what was bound before;
+  and `platform.URLSocket`, with `steamworkshop.NewURLOpener`, wrapping
+  host's, listed before it, which it hands what the overlay does not take.

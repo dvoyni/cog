@@ -576,11 +576,11 @@ render republishes gfx's events as its own, each nested inside gfx's publication
 
 render offers an agent v1's two gfx tools, `render_capture` and `render_inspection`: render is the layer every game that draws lists, and its inspection was built for agents. gfx offers neither. *Burst* and *Still* are mcp's terms, in [`plugins/mcp/CONTEXT.md`](../../mcp/CONTEXT.md); *Capture* and *Inspection* are render's.
 
-- **Bound only where mcp is listed.** In `Init`, render binds two capabilities of `plugins/mcp/capability`, each with `configurator.BindSocketIfDeclared`, which drops the binding when no plugin declares mcp's socket:
+- **Bound only where mcp is listed.** In `Init`, render attaches two capabilities of `plugins/mcp/capability`, each with `configurator.AttachSocket`, which drops the attachment when no plugin declares mcp's socket:
 
   ```go
-  configurator.BindSocketIfDeclared(capability.Func("capture", captureDescription, capture, capability.ReadOnly()))
-  configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
+  configurator.AttachSocket(capability.Func("capture", captureDescription, capture, capability.ReadOnly()))
+  configurator.AttachSocket(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
   ```
 
   A game that does not list mcp is unaffected: render runs as it did, and nothing ever calls the two bodies. mcp's broker names each tool from the plugin that bound it, `render_capture` and `render_inspection`; render chooses no prefix.
@@ -768,7 +768,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
   - **How it runs:** from `//go:generate` beside the shaders, render's own in `assets.go`. It needs no window and no GPU.
   - **Includes kept elsewhere:** each `-mount PREFIX=DIRECTORY` mounts another folder under a prefix, as a plugin's read mount does, so a shader including a file another plugin mounts is declared as render compiles it: a 2D material's shader includes `cog.canvas/canvas.wgsl` with canvas's assets folder mounted under `cog.canvas`. `-directory` names the folder mounted at the root, `Config.Directory`, which the shaders' paths are relative to, so a game's shaders are read as its own read mount shows them. Found while writing canvas's guide, whose user's 2D material had no way to be declared.
   - **The format** is read and written by `plugins/render/internal/bindingdeclaration`, which the harness and the tool share.
-- **Stale:** on the software adapter, the harness compares the declaration of each shader render compiles with what the adapter reflects of it, and fails the test on a difference, naming the shader and the first binding that differs. It sees each one by overriding gfx's socket with kernel's `OverrideSocket`, which hands it wgpunative's instance as it does the recording one, so it puts itself in front of either.
+- **Stale:** on the software adapter, the harness compares the declaration of each shader render compiles with what the adapter reflects of it, and fails the test on a difference, naming the shader and the first binding that differs. It sees each one by binding gfx's socket with kernel's `BindSocket`, listed after wgpunative or filling it with the recording one itself, so it is handed either and puts itself in front of it.
 
 **Pixel tests** are part of render's own tests, on wgpu's software adapter:
 - **Setup:** the test calls `UseSoftwareAdapter` before `Spawn`, and the harness lists input, host and wgpunative, with gfx's `ForceFallbackAdapter` but on macOS, which has no software adapter, in place of the recording instance and the headless windows. host makes its window calls on the kernel's main thread, which macOS requires to be the process's: a test package's `TestMain` calls `rendertest.RunMain`, which runs the tests on a goroutine of their own and the harness's `Spawn`, ticks and quit on the main thread. Without it, the test's goroutine is the kernel's main thread, locked to its OS thread, which serves on Windows and Linux, and a pixel test skips on macOS. Pixel tests also skip on Linux with no display.

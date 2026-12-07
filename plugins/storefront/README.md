@@ -8,7 +8,7 @@ binds its socket, [steamworkshop](../steamworkshop) on Steam, or the
 headless backend in `storefront/headless` for a game that ships on none and
 for tests. It imports [kernel](../../kernel) alone, and knows nothing of
 windows or input. A storefront's on-screen keyboard is
-[platform's](../platform), which steamworkshop's overrides.
+[platform's](../platform), which steamworkshop's binds in place of the system's.
 
 ## Features
 
@@ -112,7 +112,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err // steamworkshop.ErrRelaunching: main exits quietly
 	}
-	c.BindSocket(backend)
+	c.BindSocket(kernel.Fill(backend))
 	// ...
 	return nil
 }
@@ -121,7 +121,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 A build on no storefront, or a test, binds the headless backend instead:
 
 ```go
-c.BindSocket[storefront.BackendSocket](headless.NewBackend())
+c.BindSocket(kernel.Fill[storefront.BackendSocket](headless.NewBackend()))
 ```
 
 storefront schedules `Pump` nowhere. A handler of the update beat schedules it
