@@ -14,6 +14,15 @@
 // none of it holds a lock: a Keymap is read on the main thread and used
 // there.
 //
+// Keymap.ReadServerKeymap reads the keymap an X server answers XkbGetMap with
+// into a Keymap instead, its key types, symbols and modifier map, the server
+// having compiled it: its modifiers are the real ones alone, as X11's key
+// events carry them, and reading it again into the same Keymap allocates
+// nothing. ModifierMap and ModifiersOf answer the real modifiers a key sets,
+// from which X11 finds Alt, Super and Num Lock. It is tested against the same
+// recorded answers, each keymap loaded with xkbcomp into an Xvfb of the
+// test's own.
+//
 // LoadComposeTable reads the locale's Compose file or the user's, and a
 // ComposeState fed the keysyms of the keys pressed composes text from them as
 // libxkbcommon's does.
