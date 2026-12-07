@@ -9,20 +9,19 @@ and ships nothing beside the game. Its partner on the GPU side is
 over SDL3, removed once this plugin passed the shared suite
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)).
 
-Status: designed, with its skeleton built: the plugin, its `Config`, its
-sockets and the Linux start order. On Windows the Win32 binding, the window
-class and the pump are built, and windows open and close with the HINSTANCE
-and HWND as their native handle and report the user's close, their focus,
-their resizes and scale, 0x0 while minimized, and their monitor. On macOS the
-AppKit binding, the application and its pump are built, and windows open and
-close with their `CAMetalLayer`, report the user's close, their resizes and
-scale, 0x0 while minimized, their focus and their monitor, and take their
-title, size, fullscreen with its queue and visibility, coming forward as they
-are shown, each window's cursor takes every shape, hides, is Confined and
-Locked, and moves as asked, and the mouse is read: motion, crossings,
-buttons and scrolls. The rest of their windows, macOS's keys and text,
-Windows' input and the other systems are not built yet. The design is the map
-[cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
+Status: built on Windows, macOS, X11 and Wayland, passing the shared suite,
+`platformtest`, in CI on every system, and sdl3 removed. Every ticket of the
+map [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258)
+is closed. Left out on purpose or still open:
+- **The composition drawn in the field:** the improvement plans,
+  [cog#872](https://github.com/dvoyni/cog/issues/872).
+- **The candidates' place under GNOME on Wayland, checked by hand:**
+  [cog#1327](https://github.com/dvoyni/cog/issues/1327).
+- **A rare macOS layout-switch flake on CI:**
+  [cog#1326](https://github.com/dvoyni/cog/issues/1326).
+- **A Wayland window hidden and shown between two frames:**
+  [cog#1324](https://github.com/dvoyni/cog/issues/1324).
+
 Each decision below links the ticket that holds its detail, and each system's
 calls are in its research findings, listed under [Research](#research).
 

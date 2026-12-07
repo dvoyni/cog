@@ -8,19 +8,16 @@ Win32 through `syscall`, the X11 wire protocol over its socket, and AppKit and
 libwayland-client through `ebitengine/purego`, with no cgo, and ships nothing:
 every library it loads is the system's.
 
-Status: a skeleton, with the first windows of Windows and macOS. A kernel
-spawns with it on every system, its URL opener works, and on Linux it picks
-X11 or Wayland at start. On Windows windows open and close, with the HINSTANCE
-and HWND as their native handle, and on macOS each with its `CAMetalLayer`;
-on both the user's close is reported. On Windows windows also report their
-focus, their resizes and scale, 0x0 while minimized, and their monitor. On
-macOS windows also take their title, size, fullscreen and visibility, come
-forward as they are shown, and report their resizes, scale, 0x0 while
-minimized, focus and monitor, each window's cursor takes every shape, hides,
-is Confined and Locked, and moves as asked, and the mouse is read: motion,
-crossings, buttons and scrolls. The rest of their windows, macOS's keys and
-text, Windows' input and the other systems are not built yet. The design is in [`docs/design.md`](docs/design.md),
-and the map is
+Status: built on Windows, macOS, X11 and Wayland, and the window plugin of
+cog's desktop since sdl3's removal. On each system windows open, close,
+take their title, size, fullscreen and visibility, and report the user's
+close, focus, resizes, scale, minimize and monitor; each window's cursor
+takes every shape, hides, is Confined and Locked, and warps; keys, mouse and
+text are read, with the layout's labels and changes, and an input method's
+text is committed by the edited field. It passes the shared suite,
+`platformtest`, in CI on every system. What it does not do is in the
+guide's [limits](docs/README.md#limits); the design is in
+[`docs/design.md`](docs/design.md), and the map is
 [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258).
 
 ## Kernel surface
