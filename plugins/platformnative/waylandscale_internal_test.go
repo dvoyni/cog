@@ -24,12 +24,20 @@ func feed(c *waylandConnection, tag uintptr, proxy wayland.Proxy, iface wayland.
 	c.decode()
 }
 
-// feedOutputScale feeds c the output at index's wl_output.scale of scale
-// and its done.
+// feedOutputScale feeds c the output at index's wl_output.scale of scale,
+// and where the compositor scales windows fractionally, as Mutter does,
+// so that a window takes its output's mode's ratio to its logical size, its
+// xdg_output.logical_size of its mode over scale, as such a compositor
+// sends them for an output it scales by scale, and then its done.
 func feedOutputScale(c *waylandConnection, index int, scale int32) {
 	output := c.outputs[index]
 	tag := makeWaylandTag(waylandOutputTag, output.name)
 	feed(c, tag, output.proxy, wayland.OutputInterface, wayland.OutputScale, uint64(uint32(scale)))
+	if c.scalesFractionally() {
+		mode := output.size()
+		feed(c, makeWaylandTag(waylandXDGOutputTag, output.name), output.xdgOutput, wayland.XDGOutputInterface, wayland.XDGOutputLogicalSize,
+			uint64(uint32(int32(mode.Width)/scale)), uint64(uint32(int32(mode.Height)/scale)))
+	}
 	feed(c, tag, output.proxy, wayland.OutputInterface, wayland.OutputDone)
 }
 

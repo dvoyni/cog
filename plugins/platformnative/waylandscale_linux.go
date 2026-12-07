@@ -70,17 +70,19 @@ type waylandSizes struct {
 // kept until its xdg_surface's configure applies it: the size, either
 // dimension 0 where the client chooses it, and whether the window is
 // fullscreen, and whether the size is a demand, as maximized, fullscreen
-// and tiled windows have.
+// and tiled windows have; and the decoration mode its decoration's
+// configure gave last, 0 where it has none.
 type waylandConfigure struct {
 	size                  platform.Size
 	fullscreen, demanding bool
+	decoration            uint32
 }
 
 // keepConfigure keeps the window's toplevel configure of width by height in
-// states, an array of xdg_toplevel.state, until its xdg_surface's
-// configure applies it.
+// states, an array of xdg_toplevel.state, with the decoration mode
+// configured last, until its xdg_surface's configure applies it.
 func (w *waylandWindow) keepConfigure(width, height int32, states []byte) {
-	configure := waylandConfigure{size: platform.Size{Width: int(width), Height: int(height)}}
+	configure := waylandConfigure{size: platform.Size{Width: int(width), Height: int(height)}, decoration: w.configuring.decoration}
 	for ; len(states) >= 4; states = states[4:] {
 		switch state := binary.NativeEndian.Uint32(states); {
 		case state == waylandStateFullscreen:

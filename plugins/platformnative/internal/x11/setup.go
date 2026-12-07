@@ -23,6 +23,8 @@ type Setup struct {
 
 // Screen is one of the server's screens.
 type Screen struct {
+	// Number is its index among the server's screens, as DISPLAY names it.
+	Number            int
 	Root              uint32
 	DefaultColormap   uint32
 	WhitePixel        uint32
@@ -119,6 +121,7 @@ func (s *Setup) parse(reply []byte, screen int) error {
 		b := reply[at:]
 		if i == screen {
 			s.Screen = Screen{
+				Number:            screen,
 				Root:              le.Uint32(b[0:]),
 				DefaultColormap:   le.Uint32(b[4:]),
 				WhitePixel:        le.Uint32(b[8:]),

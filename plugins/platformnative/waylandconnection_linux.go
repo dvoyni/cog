@@ -25,6 +25,8 @@ const (
 	// lack, as a newer wl_pointer's.
 	waylandSeatVersion       = 10
 	waylandActivationVersion = 1
+	// waylandDecorationManagerVersion is xdg-decoration's 1, its only one.
+	waylandDecorationManagerVersion = 1
 )
 
 // waylandFirstConfigureTimeout is how long an open or a show waits for the
@@ -39,12 +41,14 @@ const (
 	waylandSeatTag
 	waylandKeyboardTag
 	waylandPointerTag
+	waylandTextInputTag
 	waylandWMBaseTag
 	waylandXDGSurfaceTag
 	waylandToplevelTag
 	waylandActivationTokenTag
 	waylandSurfaceTag
 	waylandFractionalScaleTag
+	waylandDecorationTag
 	// The objects of an output carry its global's name above the kind.
 	waylandOutputTag
 	waylandXDGOutputTag
@@ -72,8 +76,13 @@ type waylandConnection struct {
 	seat     wayland.Proxy
 	keyboard waylandKeyboard
 	pointer  waylandPointer
-	// activation is xdg_activation_v1, where the compositor offers it.
-	activation wayland.Proxy
+	// text is what the connection keeps of text input, the seat's text
+	// input among it.
+	text waylandText
+	// activation is xdg_activation_v1, and decorationManager
+	// zxdg_decoration_manager_v1, where the compositor offers them.
+	activation        wayland.Proxy
+	decorationManager wayland.Proxy
 	// viewporter, fractionalScaleManager and xdgOutputManager are the
 	// globals of the windows' scale and the outputs', where the compositor
 	// offers them, and outputs the outputs it announced, in order.
@@ -144,6 +153,7 @@ func (c *waylandConnection) disconnect() {
 	for index := range c.windows {
 		c.windows[index].destroy()
 	}
+	c.stopText()
 	if c.keyboard.proxy != 0 {
 		wayland.ReleaseKeyboard(c.keyboard.proxy)
 	}
@@ -155,6 +165,9 @@ func (c *waylandConnection) disconnect() {
 	}
 	if c.activation != 0 {
 		wayland.DestroyActivation(c.activation)
+	}
+	if c.decorationManager != 0 {
+		wayland.DestroyDecorationManager(c.decorationManager)
 	}
 	for index := range c.outputs {
 		c.outputs[index].destroy()
@@ -221,6 +234,8 @@ func (c *waylandConnection) decode() {
 			c.followCapabilities(event.Uint(0))
 		case kind == waylandKeyboardTag:
 			c.decodeKeyboard(&event)
+		case kind == waylandTextInputTag:
+			c.decodeTextInput(&event)
 		case kind == waylandPointerTag:
 			c.decodePointer(&event)
 		case kind == waylandWMBaseTag && event.Opcode == wayland.WMBasePing:
@@ -234,6 +249,10 @@ func (c *waylandConnection) decode() {
 		case kind == waylandToplevelTag && event.Opcode == wayland.ToplevelConfigure:
 			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].toplevel == event.Proxy {
 				c.windows[index].keepConfigure(event.Int(0), event.Int(1), event.Bytes(2))
+			}
+		case kind == waylandDecorationTag && event.Opcode == wayland.ToplevelDecorationConfigure:
+			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].decoration == event.Proxy {
+				c.windows[index].configuring.decoration = event.Uint(0)
 			}
 		case kind == waylandSurfaceTag:
 			if index := c.findWindowByTag(event.Tag); index >= 0 {
@@ -266,7 +285,11 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		if c.seat == 0 {
 			c.seat = wayland.Bind(c.registry, name, wayland.SeatInterface, min(version, waylandSeatVersion, wayland.SeatInterface.Version()))
 			wayland.Listen(c.seat, waylandSeatTag)
+			c.bindTextInput()
 		}
+	case "zwp_text_input_manager_v3":
+		c.text.manager = wayland.Bind(c.registry, name, wayland.TextInputManagerInterface, min(version, waylandTextInputVersion))
+		c.bindTextInput()
 	case "wl_compositor":
 		c.compositor = wayland.Bind(c.registry, name, wayland.CompositorInterface, min(version, waylandCompositorVersion, wayland.CompositorInterface.Version()))
 	case "wl_output":
@@ -283,6 +306,8 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		wayland.Listen(c.wmBase, waylandWMBaseTag)
 	case "xdg_activation_v1":
 		c.activation = wayland.Bind(c.registry, name, wayland.ActivationInterface, min(version, waylandActivationVersion))
+	case decorationGlobal:
+		c.decorationManager = wayland.Bind(c.registry, name, wayland.DecorationManagerInterface, min(version, waylandDecorationManagerVersion))
 	}
 }
 
@@ -333,10 +358,10 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 }
 
 // showWindow gives the window at index its toplevel role, with the app ID,
-// its title and fullscreen where it is, and commits it with no buffer, then
-// waits, dispatching, until the compositor's first configure is
-// acknowledged, so that a shown window is always drawable: about one round
-// trip. Then it asks for the window raised. Decoding adds no window and
+// its title, fullscreen where it is, and its decorations asked, and commits
+// it with no buffer, then waits, dispatching, until the compositor's first
+// configure is acknowledged, so that a shown window is always drawable:
+// about one round trip. Then it asks for the window raised. Decoding adds no window and
 // closes none, so the window stays at index meanwhile. It answers why it
 // could not.
 func (c *waylandConnection) showWindow(index int) error {
@@ -350,6 +375,7 @@ func (c *waylandConnection) showWindow(index int) error {
 	if shown.fullscreen {
 		wayland.SetFullscreen(shown.toplevel)
 	}
+	c.decorate(shown)
 	wayland.Commit(shown.surface)
 	for deadline := time.Now().Add(waylandFirstConfigureTimeout); !shown.configured; {
 		if time.Now().After(deadline) {
@@ -362,6 +388,24 @@ func (c *waylandConnection) showWindow(index int) error {
 	}
 	c.activateWindow(index)
 	return nil
+}
+
+// decorate asks the compositor to draw the decorations of the window w,
+// whose toplevel was just made and has had nothing committed, where it
+// offers xdg-decoration, as KWin and Sway do: the window asks for the
+// server-side mode, and the mode the compositor grants comes with the
+// window's next configure, which applies it. A window the compositor
+// offers no xdg-decoration, as GNOME, weston and WSLg, or configures in
+// the client-side mode, is bare: libdecor draws those (cog#1316), making
+// the role itself where xdg-decoration is missing, in place of showWindow's
+// xdg_surface and toplevel.
+func (c *waylandConnection) decorate(w *waylandWindow) {
+	if c.decorationManager == 0 {
+		return
+	}
+	w.decoration = wayland.GetToplevelDecoration(c.decorationManager, w.toplevel)
+	wayland.Listen(w.decoration, makeWaylandTag(waylandDecorationTag, w.id))
+	wayland.SetDecorationMode(w.decoration, wayland.DecorationModeServerSide)
 }
 
 // closeWindow destroys window's objects, and drops the changes it had yet
@@ -403,13 +447,17 @@ func (c *waylandConnection) findWindowByTag(tag uintptr) int {
 }
 
 // waylandWindow is one window open over the connection: its surface, and
-// its role, its xdg_surface and xdg_toplevel, while it is shown.
+// its role, its xdg_surface, xdg_toplevel and their decoration, while it is
+// shown.
 type waylandWindow struct {
 	window     platform.Window
 	id         uint32
 	surface    wayland.Proxy
 	xdgSurface wayland.Proxy
 	toplevel   wayland.Proxy
+	// decoration is its toplevel's zxdg_toplevel_decoration_v1, where the
+	// compositor offers xdg-decoration.
+	decoration wayland.Proxy
 	// configured is whether its role's first configure was acknowledged.
 	configured bool
 	// title and fullscreen are what its toplevel was given, or is given at

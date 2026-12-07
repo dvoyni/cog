@@ -360,13 +360,19 @@ gives how.
      bus or its portal, on X11 and Wayland alike. With
      `IBUS_CAP_PREEDIT_TEXT` off, the IME draws its own preedit, and Fcitx 5's
      fake repeats never happen.
-  2. **text-input-v3** on Wayland where nothing answers on the bus.
-  3. **Keys and the plugin's own Compose** where nothing commits.
+  2. **text-input-v3** on Wayland where nothing answers on the bus: enabled
+     in the window it entered while IBus counts as gone there, and its
+     `commit_string` applied at `done`.
+  3. **Keys and the plugin's own Compose** where nothing commits. A key types
+     nothing with Control held, and a control character, as Backspace and
+     Enter type, is no text, as in SDL.
 - **Finding the IME.** It is looked for each time a field starts being
-  edited. The connection and the input context are kept while the IME's name
-  keeps its owner, watched through `NameOwnerChanged`. The order: IBus's
-  portal, then `$IBUS_ADDRESS`, then the address file named after
-  `WAYLAND_DISPLAY` and then `DISPLAY`.
+  edited. IBus is told the focus while the window with the keyboard's focus
+  has a field edited, so it is also looked for as such a window gets the
+  focus back, where none answered before. The connection and the input
+  context are kept while the IME's name keeps its owner, watched through
+  `NameOwnerChanged`. The order: IBus's portal, then `$IBUS_ADDRESS`, then
+  the address file named after `WAYLAND_DISPLAY` and then `DISPLAY`.
 - **Keys while a field is edited:**
   - Each press and release, repeats included, goes out as `ProcessKeyEvent`
     without waiting, and is held, keys keeping their order, until the answer
@@ -378,7 +384,9 @@ gives how.
     as it arrives, since the IME sends what a key makes before it answers
     the key.
 - **Candidates:** on X11 at `SetCursorLocation` in root coordinates, and on
-  Wayland at `SetCursorLocationRelative`.
+  Wayland at `SetCursorLocationRelative`, or text-input-v3's
+  `set_cursor_rectangle`, both in window space: the field from its cursor to
+  its right edge, grown to whole points.
 - **Dead keys and Compose** are the IME's while it holds the keys, so nothing
   is applied twice.
 - **The D-Bus client is cog's own:**
@@ -611,7 +619,25 @@ gives how.
   - A window's XID is given again only after its `DestroyNotify`, the last
     event of it. A window another client destroys is reported closed, and
     a connection the server breaks reports every window closed.
-  - Scale comes from XSETTINGS and `RESOURCE_MANAGER`.
+  - A resize is read from the window's `ConfigureNotify`, its pixels, and
+    reported in window space at the scale, only where its sizes or the
+    scale changed. A minimized window's resizes are reported at its
+    restore.
+  - The focus comes from `FocusIn` and `FocusOut`, ignoring a grab's and
+    those of details `NotifyInferior` and `NotifyPointer`, as SDL does.
+    Input is told each in order with the keys, and platform each change.
+  - Scale is the screen's, which every window takes, in SDL's order:
+    `Xft.dpi` of the root's `RESOURCE_MANAGER` over 96; else XSETTINGS'
+    `Gdk/WindowScalingFactor`, or its `Xft/DPI` over 96; else `GDK_SCALE`;
+    else 1. Both are read at start and again as they change, on the
+    XSETTINGS owner of start: a settings daemon started after the game
+    is not followed. A change of scale reports each window at its pixels in
+    window space.
+  - Monitors come from RandR's `GetMonitors`, read at start and again at
+    RandR's notifies and the root's `ConfigureNotify`; without RandR 1.5
+    the screen is the one monitor. A window's monitor is the one holding
+    its centre, placed on the root by a window manager's synthetic
+    `ConfigureNotify`, or by `TranslateCoordinates` after the server's.
 - **Keys:**
   - A key is reported by its keycode, the evdev code plus 8, through the
     table of evdev codes, `evdevkeys_linux.go`, which Wayland's keys can
@@ -630,13 +656,15 @@ gives how.
   - Detectable autorepeat is set at start. Only where it did not take is a
     release and a press of the same key at the same time folded into a
     press, the press peeked among the events read.
-  - Monitors come from RandR's `GetMonitors`.
 - **The mouse,** as SDL reads it, from XInput 2's events, which each window
   selects for every master pointer as it is made, the core ones of the same
   kinds then stopping:
   - Enters, leaves, motion and buttons carry their position in the window's
     pixels, taken to window space. A crossing a grab makes, as it takes the
     pointer or gives it back, is none, and is dropped.
+  - Motion in the window the pointer is locked in is dropped, its raw
+    motion moving it instead, and so is the motion a warp makes (see
+    *Cursors*).
   - Buttons 1 to 3 are left, middle and right, and 8 and 9 back and
     forward.
   - A scroll is in lines: a scroll valuator's change over its increment,
@@ -649,12 +677,34 @@ gives how.
     the server emulated from the other, marked `XIPointerEmulated`, is
     dropped.
   - Buttons and scrolls carry the modifiers the event tells in force.
-- **Cursors:**
+- **Cursors** ([measured](https://github.com/dvoyni/cog/issues/1308)):
+  - Each window's cursor is its own on the server, `ChangeWindowAttributes`'
+    cursor, shown while the pointer is in it.
   - Themed cursors are read in Go from the theme's files and uploaded with
-    RENDER, with no libXcursor. The core cursor font is the fallback.
-  - Hidden uses XFixes.
-  - Locked is a confining grab with XInput 2 raw motion, selected only while
-    the lock is in force.
+    RENDER, with no libXcursor, an animated one with `CreateAnimCursor`, and
+    named their CSS name with XFixes, as libXcursor names them. The theme
+    and its size are libXcursor's: `XCURSOR_THEME`, `XCURSOR_PATH` and
+    `XCURSOR_SIZE`, then `RESOURCE_MANAGER`'s `Xcursor.theme`,
+    `Xcursor.size` and `Xft.dpi`, a theme's `Inherits=` followed. A shape a
+    theme lacks under its CSS name is looked for under its older name, as
+    `xterm` for text, and the core cursor font's glyph is the fallback, as
+    SDL's.
+  - Hidden is a blank cursor on the window, as SDL's: XFixes' `HideCursor`
+    hides the cursor over the whole screen on X.org, not over the window
+    alone (measured on Xvfb).
+  - Confined is a pointer grab confining it to the window while it has the
+    focus, its events reported as without the grab, so that XInput 2's
+    still come. The mode in force is the grab's answer: Normal until it
+    comes and while it is refused, and a refused grab is asked again at
+    each pump.
+  - Locked is the same grab, the window's cursor blank and XFixes' hide
+    too, by which XWayland locks its pointer, with XInput 2 raw motion,
+    selected only while the lock is in force, reported as the window's
+    move by the motion alone. As the lock ends, the pointer is put back
+    where it was as it came in force.
+  - A warp is `WarpPointer` in the window's pixels, with XFixes' hide around
+    it on XWayland, as SDL's, and the motion it makes is dropped by its
+    position.
 - **Ported from the gogpu fork:** authorization, the setup parser,
   constants, property encodings and RandR monitor code. Its core is written
   anew.
@@ -799,6 +849,8 @@ gives how.
     released.
   - A Wayland keymap allocates as it is read, at start and as the
     compositor sends another; a switch between its layouts does not.
+  - Looking for the IME on Linux allocates, as a field starts being edited,
+    or its window gets the keyboard's focus back while no IME answered.
   - macOS window events, the content view's cursor rects as AppKit asks
     for them anew, the keyboard layout's notification, and IME methods
     allocate 1 to 4 times each. A key while a macOS field is edited makes
@@ -806,10 +858,17 @@ gives how.
     methods, 1 to 4 allocations, with a keyboard layout.
   - A macOS warp allocates once, and so does a lock as it comes in force,
     since it warps the cursor to the middle of the window.
+  - An X11 cursor shape allocates the first time it is shown, as its theme
+    file is read, and the theme is made again, allocating, as the root's
+    `RESOURCE_MANAGER` changes.
 - **Wayland tells no minimize,** so a minimized window keeps its size there.
-- **A locked cursor on Windows moves by relative raw input alone:** a mouse
-  that reports where it is rather than how it moved, as under a remote
-  desktop or in some virtual machines, gives a locked window no motion.
+- **A locked cursor on Windows and X11 moves by relative motion alone:** a
+  mouse that reports where it is rather than how it moved, as under a remote
+  desktop or in some virtual machines, or a tablet, gives a locked window no
+  motion. On X11 which pointers report where they are is read as the lock
+  comes in force, so a device switched to during a lock is taken as it was.
+- **X11 cursor themes** changed while the game runs show for the shapes not
+  shown yet: a shape's cursor is made once.
 - **X11 and Wayland choice:**
   - Compositors without `fifo-v1` run over XWayland by default: GNOME before
     48 (Ubuntu 24.04), Sway, Weston and WSLg. On GNOME at a fractional scale
@@ -891,6 +950,15 @@ input publish, never the plugin's own state. The seams, highest first:
      nothing, carrying a function key's character no key binding names, and
      committed text is a key going down of a code no key has, typing the
      text, which the text input system commits as the pump hands it the key.
+
+     On Wayland, committed text is text-input-v3's `commit_string` and
+     `done`, which a compositor sends only once the plugin found no IME on
+     the bus: the driver lets the plugin's lookup settle first, and answers
+     unsupported where an IME answers, whose commits no client can make. A
+     key made on Wayland types its keymap's character where no IME holds
+     it, so the test of typed text, which expects the text made alone, skips
+     where the compositor sends a keymap, as WSLg's does, and the test of the
+     labels skips where it sends none, as headless weston's and Mutter's do.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump

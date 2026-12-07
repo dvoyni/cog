@@ -13,22 +13,26 @@ import (
 
 // The core requests the tests make as another client does.
 const (
-	opcodeDeleteProperty = 19
-	opcodeGetGeometry    = 14
+	opcodeConfigureWindow = 12
+	opcodeGetGeometry     = 14
+	opcodeDeleteProperty  = 19
+)
+
+// attributeOverrideRedirect is the attribute keeping a window from the
+// window manager, a bit of ChangeWindowAttributes' value mask.
+const attributeOverrideRedirect = 1 << 9
+
+// The values ConfigureWindow sets that the tests set, bits of its value
+// mask in the order of its values.
+const (
+	configureX      = 1 << 0
+	configureY      = 1 << 1
+	configureWidth  = 1 << 2
+	configureHeight = 1 << 3
 )
 
 // ICCCM's NormalState, a window shown, which WM_STATE holds.
 const x11NormalState = 1
-
-// openWithdrawnX11Window opens testX11Window hidden, so that no window
-// manager manages it and the test alone writes its WM_STATE and
-// _NET_WM_STATE, as a window manager does.
-func openWithdrawnX11Window(t *testing.T) (*x11Connection, uint32) {
-	t.Helper()
-	hidden := testX11Window
-	hidden.Hidden = true
-	return openX11WindowAs(t, hidden)
-}
 
 // readTwice reads connection twice, each after a round trip: the first
 // decodes the notifies another client's changes made, sending the reads of
@@ -55,12 +59,88 @@ func writeProperty(t *testing.T, other *x11.Conn, window uint32, property, kind 
 	}
 }
 
+// configureWindow moves window to x, y on the root and resizes it to size,
+// as other, a window manager, does, waiting until the server has handled
+// it. The window is first made override-redirect, so that a window manager
+// running redirects none of it, applying it later, as it redirects no
+// configure of its own.
+func configureWindow(t *testing.T, other *x11.Conn, window uint32, x, y int, size platform.Size) {
+	t.Helper()
+	e := other.Begin(opcodeChangeWindowAttributes, 0)
+	e.Uint32(window)
+	e.Uint32(attributeOverrideRedirect)
+	e.Uint32(1)
+	if _, err := other.Send(); err != nil {
+		t.Fatal(err)
+	}
+	e = other.Begin(opcodeConfigureWindow, 0)
+	e.Uint32(window)
+	e.Uint16(configureX | configureY | configureWidth | configureHeight)
+	e.Pad(2)
+	e.Uint32(uint32(x))
+	e.Uint32(uint32(y))
+	e.Uint32(uint32(size.Width))
+	e.Uint32(uint32(size.Height))
+	if _, err := other.Send(); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAResizeIsReportedOnceAtTheSizeTheServerGivesTheWindow resizes the
+// window and then moves it alone, as a window manager does: the resize is
+// reported once, at the size the server gives the window, in window space
+// at scale 1, and the move reports nothing.
+func TestAResizeIsReportedOnceAtTheSizeTheServerGivesTheWindow(t *testing.T) {
+	connection, id := openX11Window(t)
+	other := dialOtherClient(t)
+	size := platform.Size{Width: 400, Height: 300}
+
+	configureWindow(t, other, id, 0, 0, size)
+	readTwice(t, connection)
+	configureWindow(t, other, id, 50, 60, size)
+	readTwice(t, connection)
+
+	want := []platform.WindowChange{{Kind: platform.WindowChangeResize, Size: size, FramebufferSize: size, Scale: 1}}
+	if !slices.Equal(connection.changes, want) {
+		t.Errorf("the resize and the move reported %v, want %v", connection.changes, want)
+	}
+}
+
+// TestAResizeWhileMinimizedIsReportedAsTheWindowIsRestored minimizes the
+// window by its WM_STATE, resizes it, and restores it, as a window manager
+// does: the window stays 0x0 through the resize, and the restore reports
+// it at the size it was given meanwhile.
+func TestAResizeWhileMinimizedIsReportedAsTheWindowIsRestored(t *testing.T) {
+	connection, id := openX11Window(t)
+	other := dialOtherClient(t)
+	wmState := connection.atoms[x11AtomWMState]
+	size := platform.Size{Width: 400, Height: 300}
+
+	writeProperty(t, other, id, wmState, wmState, x11IconicState, 0)
+	readTwice(t, connection)
+	configureWindow(t, other, id, 0, 0, size)
+	readTwice(t, connection)
+	writeProperty(t, other, id, wmState, wmState, x11NormalState, 0)
+	readTwice(t, connection)
+
+	want := []platform.WindowChange{
+		{Kind: platform.WindowChangeResize, Scale: 1},
+		{Kind: platform.WindowChangeResize, Size: size, FramebufferSize: size, Scale: 1},
+	}
+	if !slices.Equal(connection.changes, want) {
+		t.Errorf("the minimize, the resize and the restore reported %v, want %v", connection.changes, want)
+	}
+}
+
 // TestAMinimizeTheWindowManagerTellsIsReportedZeroSizedUntilRestored writes
 // the window's WM_STATE and then its _NET_WM_STATE as a window manager
 // minimizing and restoring it does, each alone: either minimizes it, and
 // the plugin reports it 0x0 at its scale, then at its size again, once each.
 func TestAMinimizeTheWindowManagerTellsIsReportedZeroSizedUntilRestored(t *testing.T) {
-	connection, id := openWithdrawnX11Window(t)
+	connection, id := openX11Window(t)
 	other := dialOtherClient(t)
 	wmState := connection.atoms[x11AtomWMState]
 	netWMState := connection.atoms[x11AtomNetWMState]
@@ -97,7 +177,7 @@ func TestAMinimizeTheWindowManagerTellsIsReportedZeroSizedUntilRestored(t *testi
 // the read of the minimize, its reply waiting: the plugin keeps the answer
 // of the read the restore made alone, reporting no minimize.
 func TestAMinimizeUndoneBeforeItsReadIsAnsweredReportsNothing(t *testing.T) {
-	connection, id := openWithdrawnX11Window(t)
+	connection, id := openX11Window(t)
 	other := dialOtherClient(t)
 	wmState := connection.atoms[x11AtomWMState]
 
@@ -129,7 +209,7 @@ func TestAMinimizeUndoneBeforeItsReadIsAnsweredReportsNothing(t *testing.T) {
 // minimized and restored by its WM_STATE as a window manager does, and the
 // plugin read them, its reads answered: once warm, none of it allocates.
 func TestAPumpThroughMinimizesAndRestoresAllocatesNothing(t *testing.T) {
-	connection, id := openWithdrawnX11Window(t)
+	connection, id := openX11Window(t)
 	other := dialOtherClient(t)
 	wmState := connection.atoms[x11AtomWMState]
 	pump := func() {
@@ -158,7 +238,7 @@ func TestAPumpThroughMinimizesAndRestoresAllocatesNothing(t *testing.T) {
 // same name checks it through what platform reports, once the plugin
 // reports resizes.
 func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhileOnTheServer(t *testing.T) {
-	connection, id := openX11Window(t)
+	connection, id := openX11WindowAs(t, testX11Window)
 	if err := checkX11WindowManager(connection.conn); err != nil {
 		t.Fatal(err)
 	}

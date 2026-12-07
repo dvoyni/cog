@@ -36,6 +36,8 @@ func Start(tb testing.TB) string {
 		tb.Fatal(err)
 	}
 	defer displayNumber.Close()
+	// -noreset keeps the server up as its last client goes: one resetting
+	// refuses the next client's connection while it does.
 	server := exec.Command(xvfb, "-displayfd", "3", "-nolisten", "tcp", "-nolisten", "unix", "-noreset", "-screen", "0", "1024x768x24")
 	server.ExtraFiles = []*os.File{displayWriter}
 	if err := server.Start(); err != nil {

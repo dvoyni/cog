@@ -82,7 +82,7 @@ func TestTheSetupIsReadForTheScreenDISPLAYNames(t *testing.T) {
 		MinKeycode:       8,
 		MaxKeycode:       255,
 		Screen: Screen{
-			Root: 0x600, DefaultColormap: 0x601, WhitePixel: 0xffffff,
+			Number: 1, Root: 0x600, DefaultColormap: 0x601, WhitePixel: 0xffffff,
 			Width: 1281, Height: 721, WidthMillimeters: 340, HeightMillimeters: 191,
 			RootVisual: 0x621, RootDepth: 24,
 		},

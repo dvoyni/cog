@@ -22,13 +22,11 @@ const (
 	x11NotifyUngrab = 2
 )
 
-// What XTEST's FakeInput makes: its minor opcode, and the core events it
-// makes the server's devices send.
+// The core events of buttons XTEST's FakeInput makes the server's devices
+// send, beside its motion, xtestMotionNotify.
 const (
-	xtestFakeInput        = 2
-	coreKindButtonPress   = 4
-	coreKindButtonRelease = 5
-	coreKindMotionNotify  = 6
+	xtestButtonPress   = 4
+	xtestButtonRelease = 5
 )
 
 // openX11PointerWindow connects p, a new plugin, to the X server as its
@@ -137,6 +135,29 @@ func TestACrossingAGrabMakesIsDropped(t *testing.T) {
 	}
 }
 
+// TestTheMotionAWarpMakesIsDropped warps the pointer in the window it
+// entered, and feeds the motion the server sends of the warp, then a move
+// of a pixel: the warp's motion reports nothing, and the move is from where
+// the warp put the pointer.
+func TestTheMotionAWarpMakesIsDropped(t *testing.T) {
+	p := openX11PointerWindow(t)
+
+	MakeX11Cross(p, firstWindow, true)
+	if err := p.native.x11.setCursorPosition(firstWindow, platform.Point{X: 50, Y: 60}); err != nil {
+		t.Fatal(err)
+	}
+	MakeX11Motion(p, firstWindow, platform.Point{X: 50, Y: 60})
+	MakeX11Motion(p, firstWindow, platform.Point{X: 51, Y: 60})
+
+	want := []input.Change{
+		x11Enter(platform.Point{}),
+		{Kind: input.ChangePointerMove, Window: firstWindow, Position: platform.Point{X: 51, Y: 60}, PointerDelta: platform.Point{X: 1}},
+	}
+	if changes := takeInput(&p.native.x11); !slices.Equal(changes, want) {
+		t.Errorf("the warp and the move reported %+v, want %+v", changes, want)
+	}
+}
+
 // TestTheServersPointerIsReportedOnAnXServerOfItsOwn has XTEST move the
 // server's pointer into a shown window, click its right button and turn
 // its wheel down a notch, as a user does, on an X server of the test's own,
@@ -161,18 +182,18 @@ func TestTheServersPointerIsReportedOnAnXServerOfItsOwn(t *testing.T) {
 		}
 		return
 	}
-	// No window manager runs on the server, so the window sits at the root's
-	// origin.
-	connection, _ := openX11Window(t)
+	// Shown, as no window manager runs on the server, the window sits at the
+	// root's origin.
+	connection, _ := openX11WindowAs(t, testX11Window)
 	connection.inputCollected = true
 	other := dialOtherClient(t)
 	if !other.Extensions().XTest.Present {
 		t.Skip("the X server has no XTEST")
 	}
 	for _, made := range [...]struct{ kind, detail uint8 }{
-		{coreKindMotionNotify, 0},
-		{coreKindButtonPress, 3}, {coreKindButtonRelease, 3},
-		{coreKindButtonPress, x11ButtonWheelDown}, {coreKindButtonRelease, x11ButtonWheelDown},
+		{xtestMotionNotify, 0},
+		{xtestButtonPress, 3}, {xtestButtonRelease, 3},
+		{xtestButtonPress, x11ButtonWheelDown}, {xtestButtonRelease, x11ButtonWheelDown},
 	} {
 		e := other.Begin(other.Extensions().XTest.Opcode, xtestFakeInput)
 		e.Uint8(made.kind)

@@ -282,6 +282,9 @@ func TestAStandInIBusConsumesCommitsAndForwardsKeysTheirOrderKept(t *testing.T) 
 		pollDrainedIC(t, c)
 		checkLog(t, r, "key 1", "commit あ", "forward F 30 0x0", "key 4", "key 5", "key 6",
 			fmt.Sprintf("commit caps=%d focused=true area=none", ibusCapFocus))
+		if !c.Found() || c.Gone() {
+			t.Errorf("with the stand-in answering Found() = %v and Gone() = %v, want it found", c.Found(), c.Gone())
+		}
 
 		r.quiet = true
 		round := func() {
@@ -365,6 +368,9 @@ func TestTheIMEIsDroppedWhenItsNameChangesOwner(t *testing.T) {
 		if c.ProcessKeyEvent(3, 'b', 30, 0) {
 			t.Fatal("a key is held after the IME's name lost its owner")
 		}
+		if c.Found() || !c.Gone() {
+			t.Errorf("after the IME's name lost its owner Found() = %v and Gone() = %v, want it gone", c.Found(), c.Gone())
+		}
 
 		c.FocusOut()
 		c.FocusIn()
@@ -412,9 +418,15 @@ func TestNoKeyIsHeldWhileNoFieldIsEditedOrNoIMEIsFound(t *testing.T) {
 	if c.ProcessKeyEvent(1, 'a', 30, 0) {
 		t.Error("a key is held while no field is edited")
 	}
+	if c.Found() || c.Gone() {
+		t.Errorf("before a field is edited Found() = %v and Gone() = %v, want neither", c.Found(), c.Gone())
+	}
 	c.FocusIn()
 	if c.ProcessKeyEvent(2, 'a', 30, 0) {
 		t.Error("a key is held while no IME is found")
+	}
+	if c.Found() || !c.Gone() {
+		t.Errorf("with no IME to find Found() = %v and Gone() = %v, want it gone", c.Found(), c.Gone())
 	}
 }
 

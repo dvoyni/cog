@@ -123,11 +123,15 @@ func (c *waylandConnection) activateWithToken(tag uintptr, proxy wayland.Proxy, 
 	activated.activationToken = 0
 }
 
-// destroyRole destroys the window's activation token asked, its toplevel and
-// its xdg_surface, where it has them, leaving its wl_surface.
+// destroyRole destroys the window's activation token asked, its
+// toplevel's decoration, its toplevel and its xdg_surface, where it has
+// them, leaving its wl_surface.
 func (w *waylandWindow) destroyRole() {
 	if w.activationToken != 0 {
 		wayland.DestroyActivationToken(w.activationToken)
+	}
+	if w.decoration != 0 {
+		wayland.DestroyToplevelDecoration(w.decoration)
 	}
 	if w.toplevel != 0 {
 		wayland.DestroyToplevel(w.toplevel)
@@ -135,5 +139,10 @@ func (w *waylandWindow) destroyRole() {
 	if w.xdgSurface != 0 {
 		wayland.DestroyXDGSurface(w.xdgSurface)
 	}
-	w.activationToken, w.toplevel, w.xdgSurface, w.configured, w.applied = 0, 0, 0, false, waylandConfigure{}
+	w.activationToken = 0
+	w.decoration = 0
+	w.toplevel = 0
+	w.xdgSurface = 0
+	w.configured = false
+	w.applied = waylandConfigure{}
 }
