@@ -20,28 +20,22 @@ type waylandDriver struct{ *driver }
 // What the driver answers for what it cannot make or read on Wayland, made
 // once, so that answering allocates nothing.
 var (
-	errNoMinimize    = platformtest.Unsupported("Wayland tells no minimize")
-	errUnbuiltCursor = platformtest.Unsupported("platformnative sets no cursor on Wayland yet (cog#1317)")
+	errNoMinimize = platformtest.Unsupported("Wayland tells no minimize")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
 	errInputAllocates = platformtest.Unsupported("each Wayland event allocates 3 times in purego's callbacks until purego#562 is released")
-	// errFractionalPlace is what a pointer's method answers for a point or
-	// lines wl_pointer cannot carry: points in 256ths, wl_fixed_t's unit,
-	// and lines in 120ths of a line where the pointer counts them so.
-	errFractionalPlace = platformtest.Unsupported("wl_pointer carries points in 256ths and a wheel's lines in 120ths, which the point or lines asked are not")
+	// errFractionalPlace is what a pointer's method answers for a point, a
+	// motion or lines wl_pointer and the relative pointer cannot carry:
+	// points in 256ths, wl_fixed_t's unit, and lines in 120ths of a line
+	// where the pointer counts them so.
+	errFractionalPlace = platformtest.Unsupported("wl_pointer carries points and motions in 256ths and a wheel's lines in 120ths, which the point, motion or lines asked are not")
 )
 
 // unbuiltOnWayland names, for each of the suite's tests platformnative
 // cannot pass on Wayland yet, the change that builds what it checks. A test
 // that calls a "make" or "read" method of the driver's first needs none:
 // the method's answer skips it.
-var unbuiltOnWayland = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":             "platformnative sets no cursor on Wayland yet (cog#1317)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":           "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"ACursorModeInForceFollowsTheFocus":                        "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":      "platformnative moves no cursor on Wayland yet (cog#1317)",
-	"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta": "platformnative locks no cursor on Wayland yet (cog#1317)",
-}
+var unbuiltOnWayland = map[string]string{}
 
 // unlabelledOnWayland names the test of the suite that reads the labels
 // with nothing made before, which no keymap labels where the compositor
@@ -153,18 +147,23 @@ func (d waylandDriver) Shown(window platform.Window) (bool, error) {
 	return shown, nil
 }
 
-func (waylandDriver) ShownCursor() (platform.CursorShape, bool, error) {
-	return 0, false, errUnbuiltCursor
+// ShownCursor answers the cursor the plugin last gave the seat's pointer,
+// with wl_pointer.set_cursor or cursor-shape-v1, as it entered a window or
+// as the window it is in asked another: no client can read the cursor back
+// from the compositor.
+func (d waylandDriver) ShownCursor() (platform.CursorShape, bool, error) {
+	shape, visible := platformnative.WaylandShownCursor(d.plugin)
+	return shape, visible, nil
 }
 
-// Motion feeds the plugin's dispatcher wl_pointer.motion to position in
-// window, with its frame, or window's enter there where the pointer is
-// elsewhere, as libwayland calls them as the compositor sends them. delta,
-// the mouse's own motion, is relative-pointer's, which a locked cursor
-// moves by and the plugin follows with it (cog#1317): the motion carries
-// none.
-func (d waylandDriver) Motion(window platform.Window, position, _ platform.Point) error {
-	return answerMadePointer(platformnative.MakeWaylandMotion(d.plugin, window, position))
+// Motion feeds the plugin's dispatcher the relative pointer's motion by
+// delta, the mouse's own motion, which a locked cursor moves by alone,
+// where the compositor offers relative-pointer, and wl_pointer.motion to
+// position in window, with its frame, or window's enter there where the
+// pointer is elsewhere, as libwayland calls them as the compositor sends
+// them.
+func (d waylandDriver) Motion(window platform.Window, position, delta platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandMotion(d.plugin, window, position, delta))
 }
 
 // Button feeds the plugin's dispatcher wl_pointer.button of button going

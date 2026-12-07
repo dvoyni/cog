@@ -23,8 +23,10 @@ const maxCallArguments = 5
 var callArguments [maxCallArguments]uintptr
 
 // requestArguments is the wl_argument array every request passes, reused: a
-// union of 8 bytes per argument, an int32 or uint32 in its low half.
-var requestArguments [4]uint64
+// union of 8 bytes per argument, an int32 or uint32 in its low half, as many
+// as the most a request the package sends takes, lock_pointer's and
+// warp_pointer's 5.
+var requestArguments [5]uint64
 
 // requestArgumentsAddress is requestArguments' address, which nothing moves.
 var requestArgumentsAddress = uintptr(unsafe.Pointer(&requestArguments))

@@ -11,9 +11,9 @@ import (
 // waylandWindows is the plugin's platform.WindowsSocket on Wayland, over the
 // plugin's connection to the compositor. It opens and closes windows and
 // reports the user's close, their resizes and their scale from the
-// compositor's configures and outputs, and their monitor, and changes their
-// title, size, fullscreen and visibility; the socket's other methods are its
-// unbuiltWindows', until Wayland's windows are built further.
+// compositor's configures and outputs, and their monitor, changes their
+// title, size, fullscreen and visibility, and shows, holds and moves their
+// cursor.
 type waylandWindows struct {
 	unbuiltWindows
 	// plugin holds what the window system shares with the input source.
@@ -40,6 +40,36 @@ func (w waylandWindows) Change(window platform.Window, previous, next platform.W
 	return w.plugin.native.wayland.changeWindow(window, previous, next)
 }
 
+// SetCursor keeps cursor for window, which the pointer is given as it
+// enters window, and at once where it is in window: no cursor where cursor
+// is hidden or window's lock is in force, and otherwise its shape, through
+// cursor-shape-v1 where the compositor offers it, and otherwise as the
+// theme's cursor from libwayland-cursor at window's scale. It constrains the
+// pointer to window, persistently, as cursor's mode asks, through
+// pointer-constraints, which the compositor holds in force while window has
+// the focus. A mode the compositor cannot hold reads Normal in force.
+func (w waylandWindows) SetCursor(window platform.Window, cursor platform.CursorRequest) error {
+	w.plugin.native.wayland.setCursor(window, cursor)
+	return nil
+}
+
+// EffectiveCursorMode answers the mode the compositor holds window's cursor
+// in, as the constraint's events tell: Normal while it holds none, as while
+// window lacks the focus.
+func (w waylandWindows) EffectiveCursorMode(window platform.Window) platform.CursorMode {
+	return w.plugin.native.wayland.effectiveCursorMode(window)
+}
+
+// SetCursorPosition moves the pointer to position in window, through
+// pointer-warp where the compositor offers it, and otherwise through a
+// one-shot lock's position hint, committed by gfx's next present and
+// followed as the lock leaves effect, dropping the pointer's motion there.
+// It answers why it cannot, as where the compositor offers neither or no
+// pointer.
+func (w waylandWindows) SetCursorPosition(window platform.Window, position platform.Point) error {
+	return w.plugin.native.wayland.warpCursor(window, position)
+}
+
 // MonitorMetrics answers what the output window is on measures: the one
 // its surface entered last, or before it entered any, the one it took its
 // scale from, at its current mode's size and the window's scale.
@@ -59,11 +89,13 @@ func (w waylandWindows) Close(window platform.Window) error {
 // read make: the user's close of a window as its close request, its
 // resizes, and the keyboard's focus. The input changes they make, the
 // repeats of the key held that fell due since the last Pump, and what IBus
-// made of the keys since, it keeps for the input source.
-// Where the connection broke, it reports every window closed.
+// made of the keys since, it keeps for the input source. A warp's one-shot
+// lock made before the last Pump it lifts. Where the connection broke, it
+// reports every window closed.
 func (w waylandWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	connection := &w.plugin.native.wayland
 	if connection.display != 0 {
+		connection.ageWarpLock()
 		connection.read()
 		connection.countRepeats(time.Now())
 		connection.pollInputMethod()

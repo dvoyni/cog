@@ -86,9 +86,11 @@ func (c *waylandConnection) changeWindow(window platform.Window, previous, next 
 
 // hideWindow unmaps the window at index, attaching no buffer and
 // committing, then destroys its role, keeping its wl_surface, so that gfx's
-// surface over it stays good: no toplevel can be hidden otherwise.
+// surface over it stays good: no toplevel can be hidden otherwise. It lifts
+// the pointer's constraint to it first, which its next show makes anew.
 func (c *waylandConnection) hideWindow(index int) {
 	hidden := &c.windows[index]
+	hidden.releaseConstraint()
 	wayland.DetachBuffer(hidden.surface)
 	wayland.Commit(hidden.surface)
 	hidden.destroyRole()
