@@ -24,8 +24,8 @@ import (
 
 // Harness runs ui in a real kernel on render's fake GPU, for ui's tests and those
 // of the games that use it. It is canvastest's harness, whose calls it keeps, with
-// an update track, input with a fake keyboard, mouse and gamepads, and ui spawned
-// after canvas, a declaring task of its own after ui, and ui's reports expected by
+// an update track, input with input/headless's keyboard, mouse and gamepads, and ui
+// spawned after canvas, a declaring task of its own after ui, and ui's reports expected by
 // kind. ID is the game's own type of element IDs.
 //
 // Step runs one update, which pumps platform's events and processes input before
@@ -38,14 +38,14 @@ import (
 // error a match given ExpectError answers true of.
 //
 // It runs on gfx's recording adapter alone: on the software adapter host binds the
-// keyboard and mouse the harness binds.
+// keyboard and mouse input/headless binds, which fails the spawn.
 type Harness[ID comparable] struct {
 	*canvastest.Harness
 	t testing.TB
 	// kernel is the harness's kernel, which its plugin hands it at Start.
 	kernel *kernel.Kernel
-	// keyboardMouse and gamepads are the fake devices, whose changes wait for the
-	// next Step.
+	// keyboardMouse and gamepads are input/headless's devices, which it hands the
+	// harness as Spawn initializes it, whose changes wait for the next Step.
 	keyboardMouse *headless.KeyboardMouse
 	gamepads      *headless.Gamepads
 	// dragWindow is the window a drag begun by Drag or DragOnto is on in, zero for none.
@@ -77,10 +77,8 @@ type Harness[ID comparable] struct {
 func NewHarness[ID comparable](t testing.TB) *Harness[ID] {
 	t.Helper()
 	h := &Harness[ID]{
-		Harness:       canvastest.NewHarness(t),
-		t:             t,
-		keyboardMouse: headless.NewKeyboardMouse(),
-		gamepads:      headless.NewGamepads(),
+		Harness: canvastest.NewHarness(t),
+		t:       t,
 
 		deliveredInspections: make(chan ui.Inspection[ID], 1),
 	}
@@ -89,13 +87,18 @@ func NewHarness[ID comparable](t testing.TB) *Harness[ID] {
 	return h
 }
 
-// Spawn spawns canvastest's plugins with renderConfig and canvasConfig, input, ui
-// with uiConfig, the harness's own plugin, and plugins, in that order, so the
+// Spawn spawns canvastest's plugins with renderConfig and canvasConfig, input,
+// input/headless, handing the harness its devices, ui with uiConfig, the harness's
+// own plugin, and plugins, in that order, so the
 // test's plugins are listed after ui, and their trees lie over the one Declare's
 // function declares. It fails the test when the spawn fails.
 func (h *Harness[ID]) Spawn(renderConfig *render.Config, canvasConfig *canvas.Config, uiConfig *ui.Config, plugins ...kernel.Plugin) {
 	h.t.Helper()
-	h.Harness.Spawn(renderConfig, canvasConfig, append([]kernel.Plugin{input.NewPlugin(), configuredPlugin[ID]{Plugin: ui.NewPlugin[ID](), config: uiConfig}, harnessPlugin[ID]{harness: h}}, plugins...)...)
+	devices := configuredPlugin{Plugin: headless.NewPlugin(), config: &headless.Config{
+		TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },
+		TakeGamepads:      func(gamepads *headless.Gamepads) { h.gamepads = gamepads },
+	}}
+	h.Harness.Spawn(renderConfig, canvasConfig, append([]kernel.Plugin{input.NewPlugin(), devices, configuredPlugin{Plugin: ui.NewPlugin[ID](), config: uiConfig}, harnessPlugin[ID]{harness: h}}, plugins...)...)
 }
 
 // Declare has the harness's declaring task call declare with its tree on every
@@ -127,12 +130,13 @@ func (h *Harness[ID]) Step() {
 	}
 }
 
-// KeyboardMouse answers the fake keyboard and mouse, whose calls queue what the player
-// does for the update of the next Step.
+// KeyboardMouse answers input/headless's keyboard and mouse, whose calls queue what the
+// player does for the update of the next Step; nil before Spawn.
 func (h *Harness[ID]) KeyboardMouse() *headless.KeyboardMouse { return h.keyboardMouse }
 
-// Gamepads answers the fake gamepads, none of them connected until the test connects one,
-// whose calls queue what the player does for the update of the next Step.
+// Gamepads answers input/headless's gamepads, none of them connected until the test
+// connects one, whose calls queue what the player does for the update of the next Step;
+// nil before Spawn.
 func (h *Harness[ID]) Gamepads() *headless.Gamepads { return h.gamepads }
 
 // Click has the player move the pointer to the middle of the element with id, press the
