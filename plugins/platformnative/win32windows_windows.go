@@ -13,13 +13,6 @@ import (
 	"github.com/dvoyni/cog/plugins/platformnative/internal/win32"
 )
 
-// defaultWidth and defaultHeight are the size Open gives a window whose entry
-// has a zero width or height, in window space, sdl3's default.
-const (
-	defaultWidth  = 800
-	defaultHeight = 600
-)
-
 // win32Windows is the plugin's platform.WindowsSocket on Windows: it opens,
 // changes and closes Win32 windows and pumps their messages, reporting each
 // window opened, the user's close of it, its focus and its resizes, keeps
@@ -46,10 +39,7 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 	if err := startSystem(w.plugin); err != nil {
 		return err
 	}
-	size := entry.Size
-	if size.Width <= 0 || size.Height <= 0 {
-		size = platform.Size{Width: defaultWidth, Height: defaultHeight}
-	}
+	size := openedSize(entry)
 	handle, err := win32.CreateWindow(entry.Title)
 	if err != nil {
 		return fmt.Errorf("platformnative: opening a window: %w", err)

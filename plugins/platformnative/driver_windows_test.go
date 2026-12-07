@@ -15,8 +15,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// unbuiltWindows is empty: Windows's windows open, and the suite runs.
-const unbuiltWindows = ""
+// newDriver answers the driver, the one of the only window system there.
+func newDriver() platformtest.Driver { return &driver{} }
 
 // Unbuilt answers "" for every test: each behaviour the suite tests before
 // it calls the driver is built on Windows, and a test of text, which is not

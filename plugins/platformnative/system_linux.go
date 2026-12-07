@@ -43,28 +43,30 @@ func probeSession() linuxSession {
 	return session
 }
 
-// nativeState is what Linux's window system and input source share: on
-// Wayland the connection to the compositor. X11 shares nothing yet, until
-// its windows are built.
+// nativeState is what Linux's window system and input source share: the
+// connection to the X server or to the Wayland compositor, whichever the
+// plugin runs over.
 type nativeState struct {
+	x11     x11Connection
 	wayland waylandConnection
 }
 
-// startSystem starts p's window system on the main thread: on Wayland it
-// connects to the compositor and binds its globals. X11 makes nothing yet,
-// until its windows are built.
+// startSystem starts p's window system on the main thread: on X11 it
+// connects to the X server and opens the Xlib Display*, on Wayland it
+// connects to the compositor and binds its globals.
 func startSystem(p *Plugin) error {
-	if p.system == platform.WindowSystemWayland {
-		return p.native.wayland.connect()
+	if p.system == platform.WindowSystemX11 {
+		return p.native.x11.connect()
 	}
-	return nil
+	return p.native.wayland.connect()
 }
 
-// stopSystem stops p's window system on the main thread: on Wayland it
-// destroys the windows left open and disconnects. X11 closes nothing yet,
-// until its windows are built.
+// stopSystem stops p's window system on the main thread: it destroys the
+// windows left open and disconnects.
 func stopSystem(p *Plugin) {
-	if p.system == platform.WindowSystemWayland {
-		p.native.wayland.disconnect()
+	if p.system == platform.WindowSystemX11 {
+		p.native.x11.disconnect()
+		return
 	}
+	p.native.wayland.disconnect()
 }

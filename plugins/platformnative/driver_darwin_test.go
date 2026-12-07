@@ -12,9 +12,8 @@ import (
 	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
 )
 
-// unbuiltWindows says why the suite does not run on macOS: empty, since
-// macOS's windows are built.
-const unbuiltWindows = ""
+// newDriver answers the driver, the one of the only window system there.
+func newDriver() platformtest.Driver { return &driver{} }
 
 // errBurstAllocates is what MeetsGate answers for the input burst, made
 // while a field is edited: the text input system calls the content view's Go
