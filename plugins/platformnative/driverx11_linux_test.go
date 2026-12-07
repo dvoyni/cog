@@ -37,7 +37,6 @@ var (
 	errX11NoWindowManager = platformtest.Unsupported("no window manager runs on the X server to minimize a window and restore it, as CI's openbox step runs one")
 	errX11UnbuiltCursor   = platformtest.Unsupported("platformnative sets no cursor on X11 yet (cog#1308)")
 	errX11UnbuiltMouse    = platformtest.Unsupported("platformnative reports no pointer on X11 yet (cog#1310)")
-	errX11UnbuiltText     = platformtest.Unsupported("platformnative reports no text on X11 yet (cog#1311)")
 	errX11Unmade          = platformtest.Unsupported("the key has no evdev code, or a modifier no real modifier in the server's keymap")
 	errSharedXServer      = platformtest.Unsupported("an X server's layout is every client's: TestLabelsFollowTheLayoutOnAnXServerOfItsOwn runs this test on an X server of its own")
 )
@@ -156,7 +155,22 @@ func (x11Driver) Wheel(platform.Window, platform.Point, platform.Point) error {
 	return errX11UnbuiltMouse
 }
 
-func (x11Driver) Text(platform.Window, string) error { return errX11UnbuiltText }
+// Text has the plugin told text committed in window as IBus's input
+// context tells it a commit, once the plugin has window focused, as it
+// sends window a FocusIn where it lacks the focus, and has settled its
+// lookup of IBus: no client can have an IME commit, and on X11 nothing else
+// commits text. Where an IME answers on the bus, Text is unsupported, as on
+// Wayland.
+func (d x11Driver) Text(window platform.Window, text string) error {
+	open, err := platformnative.MakeX11Text(d.plugin, window, text)
+	switch {
+	case !open:
+		return errNotOpen
+	case errors.Is(err, platformnative.ErrInputMethodFound):
+		return errInputMethodFound
+	}
+	return err
+}
 
 // SwitchLayout adds German to the server's layout, US as Xvfb starts, with
 // setxkbmap, and locks its group, as the user switching to it does, or
@@ -189,8 +203,15 @@ func runSetxkbmap(arguments ...string) error {
 	return nil
 }
 
-func (x11Driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
-	return false, platform.Rect{}, 0, errX11UnbuiltText
+// TextInput answers whether the plugin turned text input on in window, and
+// the area it keeps there for IBus, in window space, with its cursor's
+// offset: no client can read back what IBus holds.
+func (d x11Driver) TextInput(window platform.Window) (bool, platform.Rect, int, error) {
+	on, area, cursor, open := platformnative.X11TextInput(d.plugin, window)
+	if !open {
+		return false, platform.Rect{}, 0, errNotOpen
+	}
+	return on, area, cursor, nil
 }
 
 // MeetsGate answers nil for the idle pump, and for a burst of input that

@@ -151,7 +151,8 @@ func (c *x11Connection) readLabels() {
 
 // receiveKey handles packet, a KeyPress or a KeyRelease, the packets after
 // it being next: a key of a window open is reported by its place, with the
-// modifiers in force after it. Where detectable autorepeat did not take, a
+// modifiers in force after it, and the text it types where a text field is
+// edited (x11text_linux.go). Where detectable autorepeat did not take, a
 // release followed by a press of the same key at the same time is the
 // server's repeat, its release dropped, and the press reported, which input
 // tells a repeat as it holds the key.
@@ -168,13 +169,13 @@ func (c *x11Connection) receiveKey(packet, next []byte) {
 	if !pressed && !c.keyboard.detectableAutorepeat && isRepeatRelease(event, next) {
 		return
 	}
-	c.inputChanges = append(c.inputChanges, input.Change{
+	c.reportKey(input.Change{
 		Kind:      input.ChangeKey,
 		Window:    c.windows[index].window,
 		Key:       key,
 		Pressed:   pressed,
 		Modifiers: c.keyboard.modifiersAfter(event.Keycode, uint32(event.State), pressed),
-	})
+	}, event)
 }
 
 // isRepeatRelease answers whether released, a release, is the first half

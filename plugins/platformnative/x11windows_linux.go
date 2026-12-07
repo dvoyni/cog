@@ -60,9 +60,9 @@ func (w x11Windows) Close(window platform.Window) error {
 // window the window manager minimized, its WM_STATE IconicState or its
 // _NET_WM_STATE holding _NET_WM_STATE_HIDDEN, as 0x0 until it is restored,
 // a pump or two after the window manager does it, since the properties are
-// read without waiting. The keys, the focus and the layout's changes it
-// reads are the input source's to report too, dropped until input first
-// collects them. Where the connection broke, it reports every window
+// read without waiting. The keys, the text they type, the focus and the
+// layout's changes it reads, and what IBus made of the keys since, are the
+// input source's to report too, dropped until input first collects them. Where the connection broke, it reports every window
 // closed.
 func (w x11Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	connection := &w.plugin.native.x11
@@ -71,6 +71,7 @@ func (w x11Windows) Pump(changes []platform.WindowChange) []platform.WindowChang
 	}
 	if connection.conn != nil {
 		connection.read()
+		connection.pollInputMethod()
 	}
 	changes = append(changes, connection.changes...)
 	connection.changes = connection.changes[:0]

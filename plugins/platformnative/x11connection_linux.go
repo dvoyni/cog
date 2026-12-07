@@ -143,6 +143,9 @@ type x11Connection struct {
 	// run.
 	inputChanges   []input.Change
 	inputCollected bool
+	// text is what the connection keeps of text input, which IBus's input
+	// context is made of at start (x11text_linux.go).
+	text linuxText
 }
 
 // connect connects to the X server DISPLAY names, interns the atoms, sets
@@ -195,6 +198,7 @@ func (c *x11Connection) disconnect() {
 		}
 		c.conn.Close()
 	}
+	c.text.stop()
 	*c = x11Connection{}
 }
 
@@ -377,6 +381,7 @@ func (c *x11Connection) receiveFocus(change x11.FocusChange, focused bool) {
 	if changed.focused != focused {
 		changed.focused = focused
 		c.changes = append(c.changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: changed.window, Focused: focused})
+		c.followText()
 	}
 }
 

@@ -22,9 +22,6 @@ type waylandDriver struct{ *driver }
 var (
 	errNoMinimize    = platformtest.Unsupported("Wayland tells no minimize")
 	errUnbuiltCursor = platformtest.Unsupported("platformnative sets no cursor on Wayland yet (cog#1317)")
-	// errInputMethodFound is what Text answers where an IME answers on the
-	// bus, whose commits no client can make.
-	errInputMethodFound = platformtest.Unsupported("an input method answers on the bus, whose commits no client can make")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
 	errInputAllocates = platformtest.Unsupported("each Wayland event allocates 3 times in purego's callbacks until purego#562 is released")
@@ -212,7 +209,7 @@ func (d waylandDriver) Text(window platform.Window, text string) error {
 	switch {
 	case !open:
 		return errNotOpen
-	case errors.Is(err, platformnative.ErrWaylandInputMethodFound):
+	case errors.Is(err, platformnative.ErrInputMethodFound):
 		return errInputMethodFound
 	}
 	return err

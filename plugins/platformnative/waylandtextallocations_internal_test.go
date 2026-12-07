@@ -18,7 +18,7 @@ import (
 func TestTypingAndCommittingTextAllocatesNothing(t *testing.T) {
 	c := newTextConnection(t)
 	dispatchTextInput(c, wayland.TextInputEnter, uint64(firstSurface))
-	handler := waylandInputMethod{connection: c}
+	handler := linuxInputMethod{text: &c.text.linuxText, system: c}
 	changes := make([]input.Change, 0, 32)
 	var reported int
 	cycle := func() {
@@ -28,7 +28,7 @@ func TestTypingAndCommittingTextAllocatesNothing(t *testing.T) {
 		c.countRepeats(at(400))
 		c.pressKey(evdevS, wayland.KeyReleased, at(400))
 		commitTextInput(c, "日本\x00")
-		c.text.held[1] = waylandHeldKey{tag: 1, change: keyChange(input.KeyD, true, 0), keysym: 'd'}
+		c.text.held[1] = linuxHeldKey{tag: 1, change: keyChange(input.KeyD, true, 0), keysym: 'd'}
 		handler.Key(1)
 		handler.ForwardKey('d', evdevD, 0)
 		handler.CommitText([]byte("é"))

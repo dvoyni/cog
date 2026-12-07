@@ -3,26 +3,11 @@
 package platformnative
 
 import (
-	"errors"
-	"time"
 	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/wayland"
 )
-
-// ErrWaylandInputMethodFound is what MakeWaylandText answers where an IME
-// answers on the bus, whose commits no client can make, so the compositor
-// sends none over text-input-v3.
-var ErrWaylandInputMethodFound = errors.New("an input method answers on the bus, through IBus's protocol")
-
-// ErrWaylandTextTooLong is what MakeWaylandText answers for text longer than
-// the buffer it is made in.
-var ErrWaylandTextTooLong = errors.New("the text is longer than the driver's buffer of commit_string")
-
-// waylandInputMethodSettleTimeout is how long MakeWaylandText waits for the
-// plugin to find IBus or find it gone.
-const waylandInputMethodSettleTimeout = 2 * time.Second
 
 // madeTextInput is the compositor's text input the driver makes events of,
 // as the compositor follows it: the plugin it last made one for, and the
@@ -46,8 +31,9 @@ var madeTextInput struct {
 // enabled its text input, after it found no IME on the bus, so it first
 // decodes what the dispatcher buffered and polls p's IBus until it is found
 // or gone, which reports the keys it held meanwhile, as p's pump would. It
-// answers whether window is open in p, ErrWaylandInputMethodFound where an
-// IME answers on the bus, and why the text could not be made.
+// answers whether window is open in p, ErrInputMethodFound where an IME
+// answers on the bus, so the compositor sends no commit over text-input-v3,
+// and why the text could not be made.
 func MakeWaylandText(p *Plugin, window platform.Window, text string) (bool, error) {
 	connection := &p.native.wayland
 	index := connection.findWindow(window)
@@ -55,17 +41,17 @@ func MakeWaylandText(p *Plugin, window platform.Window, text string) (bool, erro
 		return false, nil
 	}
 	if len(text)+1 > len(madeTextInput.text) {
-		return true, ErrWaylandTextTooLong
+		return true, ErrTextTooLong
 	}
 	if !connection.keyboard.focused || connection.keyboard.window != window {
 		MakeWaylandFocus(p, window, true)
 	}
 	connection.decode()
-	switch found, err := settleWaylandInputMethod(connection); {
+	switch found, err := settleInputMethod(connection, &connection.text.linuxText); {
 	case err != nil:
 		return true, err
 	case found:
-		return true, ErrWaylandInputMethodFound
+		return true, ErrInputMethodFound
 	}
 	if madeTextInput.plugin != p || !madeTextInput.entered || madeTextInput.window != window {
 		dispatchTextInputEvent(connection, wayland.TextInputEnter, uint64(connection.windows[index].surface))
@@ -80,25 +66,6 @@ func MakeWaylandText(p *Plugin, window platform.Window, text string) (bool, erro
 	return true, nil
 }
 
-// settleWaylandInputMethod polls connection's IBus, while it has the focus,
-// until it is found or gone, and answers whether it was found, or that it
-// was neither in waylandInputMethodSettleTimeout.
-func settleWaylandInputMethod(connection *waylandConnection) (bool, error) {
-	text := &connection.text
-	for deadline := time.Now().Add(waylandInputMethodSettleTimeout); text.focused; time.Sleep(time.Millisecond) {
-		connection.pollInputMethod()
-		switch {
-		case text.inputMethod.Found():
-			return true, nil
-		case text.inputMethod.Gone():
-			return false, nil
-		case time.Now().After(deadline):
-			return false, errors.New("IBus was neither found nor gone in " + waylandInputMethodSettleTimeout.String())
-		}
-	}
-	return false, nil
-}
-
 // dispatchTextInputEvent feeds the dispatcher the zwp_text_input_v3 event
 // opcode with arguments, as libwayland calls it as the compositor sends it
 // to the seat's text input: no client can make the compositor send it, and
@@ -111,24 +78,13 @@ func dispatchTextInputEvent(connection *waylandConnection, opcode uint32, argume
 
 // WaylandTextInput answers whether p's text input is on in window, as a
 // text field is edited there, and the area p gave the input method there,
-// IBus or the compositor's text input, with its cursor's offset from the
-// area's left edge, zero where it gave none, and whether window is open in
-// p: the rectangle p gives runs from the cursor to the field's right edge,
-// so the area is that widened left by the cursor's offset. No client can
-// read back what the compositor or IBus holds.
+// IBus or the compositor's text input (readTextInput), and whether window
+// is open in p.
 func WaylandTextInput(p *Plugin, window platform.Window) (on bool, area platform.Rect, cursor int, open bool) {
 	connection := &p.native.wayland
 	if connection.findWindow(window) < 0 {
 		return false, platform.Rect{}, 0, false
 	}
-	index := connection.text.findEdited(window)
-	if index < 0 {
-		return false, platform.Rect{}, 0, true
-	}
-	edited := &connection.text.edited[index]
-	if !edited.placed {
-		return true, platform.Rect{}, 0, true
-	}
-	area = platform.Rect{X: float32(edited.x) - float32(edited.cursor), Y: float32(edited.y), Width: float32(edited.width) + float32(edited.cursor), Height: float32(edited.height)}
-	return true, area, edited.cursor, true
+	on, area, cursor = readTextInput(&connection.text.linuxText, window)
+	return on, area, cursor, true
 }
