@@ -99,7 +99,7 @@ signing and notarizing included. A bundling tool is a later effort.
 The module first held SDL3 too, for the sdl3 plugin, with its Linux build
 made by a workflow of cog's in the Steam sniper SDK, since SDL publishes no
 Linux binary. The plugin and its package were removed before the module's
-first tag, once platformnative, which loads only the system's own
+first tag, once host, which loads only the system's own
 libraries, passed the shared suite on every system
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)), so
 `redist/v0.1.0` ships wgpu-native and Steam's library alone.

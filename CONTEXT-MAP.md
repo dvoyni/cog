@@ -24,9 +24,9 @@
 - **Metronome → Gfx**: gfx's draw chain hangs off a beat of the render track, and the beat stays in flight until the frame is presented.
 - **Platform → Gfx**: gfx keeps one surface per platform window, created from its native handle when the window opens.
 - **Gfx → Wgpunative**: wgpunative binds gfx's backend seam over wgpu-native and pins the gfx tasks that touch a surface or the device's lifetime on the main thread; its words are gfx's, so it keeps no glossary of its own.
-- **Platform → Platformnative**: platformnative binds platform's window and URL seams over each desktop system's own API, and makes its window calls from platform's pump, pinned to the main thread; its words are platform's, so it keeps no glossary of its own.
+- **Platform → Host**: host binds platform's window and URL seams over each desktop system's own API, and makes its window calls from platform's pump, pinned to the main thread; its words are platform's, so it keeps no glossary of its own.
 - **Platform → Input**: input's events name platform's windows, and input reads their focus, effective cursor mode and applied cursor position; its task is scheduled after platform's pump.
-- **Input → Platformnative**: platformnative binds input's keyboard and mouse socket, reporting focus changes in order with the keys.
+- **Input → Host**: host binds input's keyboard and mouse socket, reporting focus changes in order with the keys.
 - **Input → Gamepad**: gamepad binds input's gamepad socket and reads the machine's devices when input's task asks; its words are input's, so it keeps no glossary of its own.
 - **Gfx → Render**: render draws through gfx alone, and none of render's users reaches gfx; render's frame event is published inside gfx's draw event, and its recovery, capture and readback events inside gfx's own.
 - **Platform → Render**: render reads every loaded asset through the FileSystem; bytes that are not files reach it through a memory mount.

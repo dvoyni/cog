@@ -3,7 +3,7 @@
 `github.com/dvoyni/cog/plugins/wgpunative` is the plugin that implements
 [gfx](../gfx)'s backend over [wgpu-native](https://github.com/gfx-rs/wgpu-native),
 the C API of Rust's wgpu, on Windows, Linux and macOS, beside
-[platformnative](../platformnative). It calls wgpu-native through a binding of its
+[host](../host). It calls wgpu-native through a binding of its
 own over `ebitengine/purego` v0.11.0, with no cgo, and loads the library the
 nested [`redist`](../../redist) module's `wgpunative` package finds. It
 imports [kernel](../../kernel), gfx, [platform](../platform),
@@ -28,7 +28,7 @@ answering nil, and after a device loss, caused by a Vulkan layer of the tests'
 own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
 again with its handles kept. Every behaviour test of the gogpu plugin, since
 removed, had its counterpart here, in [`platformtest`](../platform/platformtest), the window
-plugins' shared suite, or in platformnative, or a documented limit, as
+plugins' shared suite, or in host, or a documented limit, as
 [platformtest's coverage](../platform/platformtest/docs/coverage.md) lists
 by name. The guide in
 [`docs/README.md`](docs/README.md) says how a game lists it, configures it
@@ -100,7 +100,7 @@ touch a surface or the device's lifetime: `CreateSurface`,
 once to the user's cache folder. A shipped game is built with
 `-tags nolibraries`, which leaves the copy out, and carries the fork's file
 instead. It is the one library a game ships:
-[platformnative](../platformnative), its windows, keys and mouse, loads only
+[host](../host), its windows, keys and mouse, loads only
 the system's own.
 
 - **Windows:** `wgpu_native.dll` beside the executable, needing no Visual
@@ -139,9 +139,9 @@ where in the `redist` module each file is.
   wgpu-native call that caused them, under its error-sink mutex: a
   `kernel.LogHandler` must not call into gfx's `Device` from `LogErr`.
 
-- **The window side's limits are platformnative's,** a frame frozen while a
+- **The window side's limits are host's,** a frame frozen while a
   window is dragged among them:
-  [platformnative's limits](../platformnative/docs/README.md#limits).
+  [host's limits](../host/docs/README.md#limits).
 
 ## Runs on
 

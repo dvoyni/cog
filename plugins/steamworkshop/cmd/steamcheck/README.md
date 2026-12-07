@@ -2,7 +2,7 @@
 
 `github.com/dvoyni/cog/plugins/steamworkshop/cmd/steamcheck` checks
 [steamworkshop](../..) against a real Steam, by hand, on Steam's test app 480,
-Spacewar. It opens a window through platformnative and wgpunative, prints the
+Spacewar. It opens a window through host and wgpunative, prints the
 language and the player's name, and on a button each unlocks an achievement,
 sets a stat, shows and hides Steam's keyboard, shows a store page, and opens a
 web page. The keyboard

@@ -30,7 +30,7 @@ type Handlers struct {
 	Quit kernel.Sub[platform.CloseRequestedEvent]
 }
 
-// checkState is the private resource of the check: the window platformnative
+// checkState is the private resource of the check: the window host
 // opened, and the stat's value set last.
 type checkState struct {
 	window    platform.Window

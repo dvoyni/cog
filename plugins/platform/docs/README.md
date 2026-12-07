@@ -21,10 +21,10 @@ with [metronome](../../metronome/docs/README.md).
 ## Concepts
 
 ```
-window implementation ──┐  WindowsSocket       (platformnative)
+window implementation ──┐  WindowsSocket       (host)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
 read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
-URL opener ─────────────┘  URLSocket           (platformnative)
+URL opener ─────────────┘  URLSocket           (host)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
@@ -41,7 +41,7 @@ URL opener ─────────────┘  URLSocket           (plat
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
-| `URLSocket` | The seam that opens URLs, which platformnative binds. Optional. |
+| `URLSocket` | The seam that opens URLs, which host binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -54,7 +54,7 @@ URL opener ─────────────┘  URLSocket           (plat
 | `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an on-screen keyboard, `NewOnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. |
 
 platform holds no platform code. The window implementation is another plugin,
-[platformnative](../../platformnative/docs/README.md) on the desktop, and the
+[host](../../host/docs/README.md) on the desktop, and the
 keyboard and mouse are [input](../../input/docs/README.md)'s. The filesystems
 are adapters the application's own plugin binds.
 
@@ -62,7 +62,7 @@ are adapters the application's own plugin binds.
 
 A game plugin binds its files, schedules the pump and input's `ProcessInput`
 after it on every update beat, opens its window on the first, moves a player
-while W or S is held, and quits once its window closes. platformnative, the
+while W or S is held, and quits once its window closes. host, the
 window implementation and the keyboard and mouse, and wgpunative, the GPU,
 are listed after platform and gfx.
 
@@ -76,13 +76,13 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/filesystems"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
@@ -185,7 +185,7 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		platformnative.NewPlugin(), // the window implementation, and the keyboard and mouse
+		host.NewPlugin(), // the window implementation, and the keyboard and mouse
 		wgpunative.NewPlugin(),     // the GPU
 		game,
 	); err != nil {
@@ -306,8 +306,8 @@ another monitor or the monitor's size or scale changes.
 - **Unknown is no guess.** Where the window implementation cannot tell,
   `MonitorMetrics` answers false and nothing is published, so a game keeps
   its own default. Once known, it stays what the implementation last told.
-- **Which monitor is the implementation's.** platformnative's
-  [design](../../platformnative/docs/design.md) says which it finds on each
+- **Which monitor is the implementation's.** host's
+  [design](../../host/docs/design.md) says which it finds on each
   system: on X11 the RandR monitor holding the window's centre, the screen
   being the one monitor without RandR 1.5, and on Wayland the output the
   window entered last, or before it entered any, the one it took its scale
@@ -374,7 +374,7 @@ showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg
 ```
 
 - **`Show` answers whether a keyboard opened.** It answers false with none
-  bound, as on a desktop, where platformnative binds none.
+  bound, as on a desktop, where host binds none.
 - **What is typed arrives as ordinary input,** input's `TextEvent`s and
   key presses: the keyboard only shows and hides.
 - **`CoveredArea(window)`**, under the read lock, answers the `Rect` the
@@ -622,7 +622,7 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 })
 ```
 
-- **The binding opens it.** platformnative's, on Windows, macOS and Linux,
+- **The binding opens it.** host's, on Windows, macOS and Linux,
   asks the system to open the URL with what it has registered for the
   scheme, the default browser for `https://`, with the system's own
   command: `rundll32`, `open` or `xdg-open`. Its error says only that the

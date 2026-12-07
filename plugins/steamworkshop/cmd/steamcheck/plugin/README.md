@@ -1,12 +1,12 @@
 # steamcheck plugin
 
-`cmd/steamcheck`' own plugin, listed after storefront and platformnative. Its
+`cmd/steamcheck`' own plugin, listed after storefront and host. Its
 `Init` opens Steam on app 480 with `steamworkshop.NewBackend` and binds the
 backend, answering `steamworkshop.ErrRelaunching` when Steam starts the app
 again, and overrides platform's on-screen keyboard, which nothing binds on the
-desktop, and URL opener, which platformnative binds, with
+desktop, and URL opener, which host binds, with
 `steamworkshop.NewOnScreenKeyboard` and `steamworkshop.NewURLOpener`. Once
-platformnative has opened the window, it prints the language and the player's
+host has opened the window, it prints the language and the player's
 name, and on each update beat it does what the buttons pressed ask: unlock
 `ACH_WIN_ONE_GAME`, set `NumGames`, show Steam's keyboard and hide it through
 platform's `OnScreenKeyboard`, show Portal 2's store page, and open a web page
@@ -50,5 +50,5 @@ configs := map[kernel.PluginName]any{
   `steamworkshop.NewBackend` answers.
 - **Sockets it overrides:** `platform.OnScreenKeyboardSocket`, with
   `steamworkshop.NewOnScreenKeyboard`, and `platform.URLSocket`, with
-  `steamworkshop.NewURLOpener`, in front of platformnative's, which it
+  `steamworkshop.NewURLOpener`, in front of host's, which it
   hands what the overlay does not take.

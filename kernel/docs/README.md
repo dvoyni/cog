@@ -309,7 +309,7 @@ that implement it bind to it in theirs:
 windows := c.DeclareExclusiveSocket[platform.WindowsSocket](true) // optional, at most one
 mounts := c.DeclareSocket[platform.ReadMountSocket](true)         // optional, any number
 
-// platformnative, which implements the windows:
+// host, which implements the windows:
 c.BindSocket[platform.WindowsSocket](implementation)
 // a game, which ships its assets:
 c.BindSocket(platform.ReadMountSocket{FS: assets})
@@ -375,7 +375,7 @@ c.OverrideSocket[gfx.BackendSocket](func(bound gfx.BackendSocket, _, _ bool) gfx
 - **Composition errors panic** at `Spawn`, naming the socket and the
   plugins: a nil override, an override of a socket taking any number of
   bindings, and a declared socket's override answering nil.
-- **The description shows it**: `bound by platformnative, overridden by game, harness`.
+- **The description shows it**: `bound by host, overridden by game, harness`.
 
 ## Tasks
 

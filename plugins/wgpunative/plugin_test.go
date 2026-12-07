@@ -21,17 +21,17 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 	redist "github.com/dvoyni/cog/redist/wgpunative"
 )
 
 // init keeps the main goroutine on the main thread, where TestMain runs what
 // the tests send to mainThread: the kernel is spawned there, and ticked, so
-// platformnative's and the surfaces' pinned tasks run there.
+// host's and the surfaces' pinned tasks run there.
 func init() { runtime.LockOSThread() }
 
 // mainThread takes the functions the tests run on the main thread.
@@ -71,7 +71,7 @@ type writeEvent struct{}
 type pumpEvent struct{}
 
 // harness spawns a kernel of metronome, platform, gfx, wgpunative and itself,
-// with input and platformnative for the tests that open windows, from the
+// with input and host for the tests that open windows, from the
 // main thread. It runs a function over the Device under its read or write
 // lock, edits the WindowManager and pumps, draws frames, counting each
 // DrawEvent, and quits the kernel, ticking the main thread, failing the test
@@ -152,7 +152,7 @@ func (h *harness) mustSpawn(gfxConfig *gfx.Config, config *wgpunative.Config) {
 	h.mustHaveSpawned(h.spawn(gfxConfig, config))
 }
 
-// mustSpawnWithWindows spawns as mustSpawn does, with platformnative opening
+// mustSpawnWithWindows spawns as mustSpawn does, with host opening
 // the windows over the window system it picks, and skips the test on Linux
 // with no display.
 func (h *harness) mustSpawnWithWindows(gfxConfig *gfx.Config, config *wgpunative.Config) {
@@ -160,19 +160,19 @@ func (h *harness) mustSpawnWithWindows(gfxConfig *gfx.Config, config *wgpunative
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		h.t.Skip("no display")
 	}
-	h.mustHaveSpawned(h.spawn(gfxConfig, config, input.NewPlugin(), platformnative.NewPlugin()))
+	h.mustHaveSpawned(h.spawn(gfxConfig, config, input.NewPlugin(), host.NewPlugin()))
 }
 
 // mustSpawnWithWindowsForced spawns as mustSpawnWithWindows does, over the
 // Linux window system forced, and skips the test where variable, the one
 // naming that system's display, is not set.
-func (h *harness) mustSpawnWithWindowsForced(forced platformnative.LinuxWindowSystem, variable string) {
+func (h *harness) mustSpawnWithWindowsForced(forced host.LinuxWindowSystem, variable string) {
 	h.t.Helper()
 	if runtime.GOOS != "linux" || os.Getenv(variable) == "" {
 		h.t.Skipf("%s is not set on Linux", variable)
 	}
-	configs := map[kernel.PluginName]any{platformnative.PluginName: &platformnative.Config{LinuxWindowSystem: forced}}
-	h.mustHaveSpawned(h.spawnConfigured(configs, input.NewPlugin(), platformnative.NewPlugin()))
+	configs := map[kernel.PluginName]any{host.PluginName: &host.Config{LinuxWindowSystem: forced}}
+	h.mustHaveSpawned(h.spawnConfigured(configs, input.NewPlugin(), host.NewPlugin()))
 }
 
 // mustHaveSpawned skips the test where err is wgpu-native finding no
@@ -779,19 +779,19 @@ func TestEachCaptureHoldsTheColourItsFrameClearedTo(t *testing.T) {
 	}
 }
 
-// TestAPlatformnativeWindowOnLinuxIsDrawnInto captures a window
-// platformnative opens over X11 and over Wayland, each forced, cleared red,
-// as the capture test does over the window system platformnative picks, so
+// TestAHostWindowOnLinuxIsDrawnInto captures a window
+// host opens over X11 and over Wayland, each forced, cleared red,
+// as the capture test does over the window system host picks, so
 // that both are drawn into wherever both run.
-func TestAPlatformnativeWindowOnLinuxIsDrawnInto(t *testing.T) {
+func TestAHostWindowOnLinuxIsDrawnInto(t *testing.T) {
 	for _, test := range []struct {
 		name     string
-		forced   platformnative.LinuxWindowSystem
+		forced   host.LinuxWindowSystem
 		variable string
 		system   platform.WindowSystem
 	}{
-		{"X11", platformnative.LinuxWindowSystemX11, "DISPLAY", platform.WindowSystemX11},
-		{"Wayland", platformnative.LinuxWindowSystemWayland, "WAYLAND_DISPLAY", platform.WindowSystemWayland},
+		{"X11", host.LinuxWindowSystemX11, "DISPLAY", platform.WindowSystemX11},
+		{"Wayland", host.LinuxWindowSystemWayland, "WAYLAND_DISPLAY", platform.WindowSystemWayland},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -924,14 +924,14 @@ func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) 
 	goFullscreenAndBack(t, h, window)
 }
 
-// TestAPlatformnativeWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile
+// TestAHostWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile
 // is the round trip of TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile
-// over a window platformnative opens over Wayland, forced: the window takes
+// over a window host opens over Wayland, forced: the window takes
 // the fullscreen configure's size, and the size asked meanwhile as it
 // leaves.
-func TestAPlatformnativeWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
+func TestAHostWindowOnWaylandGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
 	h := newHarness(t)
-	h.mustSpawnWithWindowsForced(platformnative.LinuxWindowSystemWayland, "WAYLAND_DISPLAY")
+	h.mustSpawnWithWindowsForced(host.LinuxWindowSystemWayland, "WAYLAND_DISPLAY")
 	goFullscreenAndBack(t, h, h.openShownWindows(1)[0])
 }
 

@@ -3,7 +3,7 @@
 `github.com/dvoyni/cog/plugins/input` is what a player does with a keyboard, a
 mouse and gamepads. It declares two sockets that implementing plugins fill,
 folds what they report into state and events, and holds no device code: the
-platformnative plugin fills the keyboard and mouse, and the
+host plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
@@ -46,7 +46,7 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by platformnative, or in a test by `headless.NewKeyboardMouse`. |
+| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by host, or in a test by `headless.NewKeyboardMouse`. |
 | `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
@@ -64,8 +64,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 - **The application schedules `ProcessInput`** right after
   `platform.Tasks.ProcessEvents`, in the same handler, and returns it in the out
   dependency with the pump. input schedules nothing itself, and a kernel that
-  wants no input leaves it out. platformnative binds the keyboard and mouse
-  always, so a kernel that lists platformnative lists input all the same.
+  wants no input leaves it out. host binds the keyboard and mouse
+  always, so a kernel that lists host lists input all the same.
 - **One run:**
   1. collect the keyboard and mouse changes, then the gamepads', then what the
      agent queued ([Synthetic input](#synthetic-input));
@@ -198,7 +198,7 @@ From [Key codes and text input: physical keys, the layout and the IME](https://g
   layout, dead keys and the IME, in order with the key events, which no key's
   label need match. The state holds no text. IME composition is out of scope.
   Text is typed while a text field is edited: a source may keep the system's
-  text input off otherwise, as platformnative's does
+  text input off otherwise, as host's does
   ([Telling the source of editing](#telling-the-source-of-editing)).
 
 ## Made-up releases
@@ -353,9 +353,9 @@ gameplay keys, and place the input method's candidates by the field.
   **`KeyboardMouseSocket.SetEditedArea`**: after `SetEdited`'s true where an area
   was set, and again each time it changes. Like the pressable buttons it is the
   window's, forgotten as it is edited no more. ui sets it from the field edited.
-- **What the source does with it** is its own: platformnative's turns the
+- **What the source does with it** is its own: host's turns the
   system's text input on and off and places the input method's candidates by
-  the area, as [platformnative's design](../../platformnative/docs/design.md#input)
+  the area, as [host's design](../../host/docs/design.md#input)
   says.
 
 ## Hiding the pointer
