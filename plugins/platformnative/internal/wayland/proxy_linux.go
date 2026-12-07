@@ -67,6 +67,24 @@ func Bind(registry Proxy, name uint32, iface Interface, version uint32) Proxy {
 	return marshal(registry, registryBind, iface, version)
 }
 
+// GetPointer asks seat for its wl_pointer, at seat's version, and answers
+// it.
+func GetPointer(seat Proxy) Proxy {
+	version := Version(seat)
+	requestArguments[0] = 0
+	return marshal(seat, seatGetPointer, PointerInterface, version)
+}
+
+// ReleasePointer destroys pointer, through its release request from its
+// version 3, which has one.
+func ReleasePointer(pointer Proxy) {
+	if Version(pointer) >= 3 {
+		destroy(pointer, pointerRelease)
+		return
+	}
+	Destroy(pointer)
+}
+
 // GetKeyboard asks seat for its wl_keyboard, at seat's version, and answers
 // it.
 func GetKeyboard(seat Proxy) Proxy {

@@ -149,7 +149,7 @@ func testAButtonIsPressedAndReleasedWhereThePointerIsWithTheModifiersInForce(t *
 		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Pressed: true, Modifiers: input.ModifierShift, Position: platform.Point{X: 10, Y: 20}},
 		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Modifiers: input.ModifierShift, Position: platform.Point{X: 30, Y: 40}},
 	}
-	if published := h.takeInput(); !slices.Equal(published, want) {
+	if published := withoutPointerPlacing(h.takeInput()); !slices.Equal(published, want) {
 		t.Errorf("Shift and a click published %v, want %v", published, want)
 	}
 	h.pump(nil)
@@ -167,10 +167,25 @@ func testEachButtonIsTheMousesKeyOfItsPlace(t *testing.T, driver Driver) {
 		h.button(window, button, true, platform.Point{})
 		h.pump(nil)
 		want := []any{input.KeyEvent{Window: window, Key: button, Pressed: true}}
-		if published := h.takeInput(); !slices.Equal(published, want) {
+		if published := withoutPointerPlacing(h.takeInput()); !slices.Equal(published, want) {
 			t.Errorf("the button of %v published %v, want %v", button, published, want)
 		}
 	}
+}
+
+// withoutPointerPlacing answers events without the pointer's enters and
+// moves, which the tests of buttons and wheels leave out: where a system's
+// buttons and wheels carry no position, as Wayland's, the driver brings the
+// pointer where they turn by an enter or a move first, as the system would
+// have.
+func withoutPointerPlacing(events []any) []any {
+	return slices.DeleteFunc(events, func(event any) bool {
+		switch event.(type) {
+		case input.PointerEnterEvent, input.PointerMoveEvent:
+			return true
+		}
+		return false
+	})
 }
 
 // testEachKeyIsReportedByItsPlace presses and releases every key of the
@@ -396,7 +411,7 @@ func testAWheelScrollsInLinesWhereThePointerIsWithTheModifiersInForce(t *testing
 		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true, Position: platform.Point{X: 10, Y: 20}, Modifiers: modifiers},
 		input.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -0.2}, Lines: true, Modifiers: modifiers},
 	}
-	if published := h.takeInput(); !slices.Equal(published, want) {
+	if published := withoutPointerPlacing(h.takeInput()); !slices.Equal(published, want) {
 		t.Errorf("the scrolls published %v, want %v", published, want)
 	}
 }

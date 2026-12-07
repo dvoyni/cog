@@ -18,7 +18,9 @@ const (
 	waylandCompositorVersion = 4
 	waylandWMBaseVersion     = 6
 	// waylandSeatVersion is wl_seat's 10, at which its wl_keyboard marks the
-	// repeats the compositor counts.
+	// repeats the compositor counts. It is bound at no more than libwayland's
+	// own wl_seat either, which fails the connection on an event its tables
+	// lack, as a newer wl_pointer's.
 	waylandSeatVersion = 10
 )
 
@@ -33,6 +35,7 @@ const (
 	waylandRegistryTag uintptr = iota + 1
 	waylandSeatTag
 	waylandKeyboardTag
+	waylandPointerTag
 	waylandWMBaseTag
 	waylandXDGSurfaceTag
 	waylandToplevelTag
@@ -45,18 +48,21 @@ var errWaylandNotConnected = errors.New("platformnative: not connected to the Wa
 
 // waylandConnection is the plugin's connection to the Wayland compositor,
 // which its window system and input source share: the globals it bound,
-// its windows, the seat's keyboard, and the window changes it decoded that
-// no Pump has reported yet. It is used on the main thread alone.
+// its windows, the seat's keyboard and pointer, and the window changes it
+// decoded that no Pump has reported yet. It is used on the main thread
+// alone.
 type waylandConnection struct {
 	display    wayland.Display
 	registry   wayland.Proxy
 	compositor wayland.Proxy
 	wmBase     wayland.Proxy
 	// seat is the first wl_seat the compositor announced, 0 where it
-	// announced none, and keyboard what the connection keeps of its
-	// keyboard.
+	// announced none, and keyboard and pointer what the connection keeps of
+	// its keyboard and its pointer. The keyboard keeps the input changes of
+	// both, in the order decoded.
 	seat     wayland.Proxy
 	keyboard waylandKeyboard
+	pointer  waylandPointer
 	// windows are the windows open, in the order they opened, found by
 	// scanning, since a game has few; lastWindowID is the last id given
 	// one, which tags its objects.
@@ -111,6 +117,9 @@ func (c *waylandConnection) disconnect() {
 	if c.keyboard.proxy != 0 {
 		wayland.ReleaseKeyboard(c.keyboard.proxy)
 	}
+	if c.pointer.proxy != 0 {
+		wayland.ReleasePointer(c.pointer.proxy)
+	}
 	if c.seat != 0 {
 		wayland.ReleaseSeat(c.seat)
 	}
@@ -148,9 +157,9 @@ func (c *waylandConnection) read() {
 
 // decode handles every event the dispatcher buffered, in order: it binds
 // the globals announced, answers pings, acknowledges configures, follows
-// the seat's keyboard, and adds the window changes they make to changes and
-// the input changes to the keyboard's. An event of a window closed since is
-// dropped.
+// the seat's keyboard and pointer, and adds the window changes they make to
+// changes and the input changes to the keyboard's. An event of a window
+// closed since is dropped.
 func (c *waylandConnection) decode() {
 	for _, event := range wayland.Events() {
 		kind := event.Tag & 0xFF
@@ -161,6 +170,8 @@ func (c *waylandConnection) decode() {
 			c.followCapabilities(event.Uint(0))
 		case kind == waylandKeyboardTag:
 			c.decodeKeyboard(&event)
+		case kind == waylandPointerTag:
+			c.decodePointer(&event)
 		case kind == waylandWMBaseTag && event.Opcode == wayland.WMBasePing:
 			wayland.Pong(c.wmBase, event.Uint(0))
 		case kind == waylandXDGSurfaceTag && event.Opcode == wayland.XDGSurfaceConfigure:
@@ -184,7 +195,7 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 	switch string(iface) {
 	case "wl_seat":
 		if c.seat == 0 {
-			c.seat = wayland.Bind(c.registry, name, wayland.SeatInterface, min(version, waylandSeatVersion))
+			c.seat = wayland.Bind(c.registry, name, wayland.SeatInterface, min(version, waylandSeatVersion, wayland.SeatInterface.Version()))
 			wayland.Listen(c.seat, waylandSeatTag)
 		}
 	case "wl_compositor":
@@ -249,13 +260,14 @@ func (c *waylandConnection) showWindow(index int, title string) error {
 }
 
 // closeWindow destroys window's objects, and drops the changes it had yet
-// to report, the keyboard's focus with them. It answers whether window was
-// open.
+// to report, the keyboard's focus and the pointer with them. It answers
+// whether window was open.
 func (c *waylandConnection) closeWindow(window platform.Window) bool {
 	index := c.findWindow(window)
 	if index < 0 {
 		return false
 	}
+	c.pointer.forget(window)
 	c.keyboard.forget(window)
 	c.windows[index].destroy()
 	c.windows = slices.Delete(c.windows, index, index+1)

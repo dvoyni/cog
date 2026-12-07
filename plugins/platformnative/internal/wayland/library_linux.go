@@ -36,6 +36,7 @@ var (
 	CompositorInterface Interface
 	SurfaceInterface    Interface
 	SeatInterface       Interface
+	PointerInterface    Interface
 	KeyboardInterface   Interface
 )
 
@@ -87,6 +88,7 @@ func load() error {
 		{"wl_compositor_interface", (*uintptr)(&CompositorInterface)},
 		{"wl_surface_interface", (*uintptr)(&SurfaceInterface)},
 		{"wl_seat_interface", (*uintptr)(&SeatInterface)},
+		{"wl_pointer_interface", (*uintptr)(&PointerInterface)},
 		{"wl_keyboard_interface", (*uintptr)(&KeyboardInterface)},
 	} {
 		address, err := purego.Dlsym(library, symbol.name)
