@@ -14,10 +14,13 @@ import (
 )
 
 // fake is the implementing plugin: it binds itself as the WindowsSocket,
-// headless windows that take a cursor and changes the test gives them, and as
-// the KeyboardMouseSocket, which reports the changes the test
-// gives it, and its gamepads as the GamepadSocket.
+// over the windows of platform/headless, listed before it, which it takes a
+// cursor and changes the test gives them, and as the KeyboardMouseSocket,
+// which reports the changes the test gives it, and its gamepads as the
+// GamepadSocket.
 type fake struct {
+	// Windows are the headless plugin's, which it hands the fake as the
+	// kernel spawns.
 	*headless.Windows
 	// windowChanges are what the next Pump reports beside the headless
 	// windows' own, changes what the next AppendChanges does.
@@ -52,7 +55,6 @@ type areaCall struct {
 
 func newFake() *fake {
 	return &fake{
-		Windows:            headless.NewWindows(headless.WindowsOptions{}),
 		bindsKeyboardMouse: true,
 		gamepads:           &fakeGamepads{names: map[int]string{}},
 		cursorModes:        map[platform.Window]platform.CursorMode{},
@@ -64,7 +66,7 @@ func (*fake) Name() kernel.PluginName { return "fake" }
 func (*fake) Dependencies() []kernel.PluginName { return nil }
 
 func (f *fake) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](f))
+	c.BindSocket(func(platform.WindowsSocket, bool, bool) platform.WindowsSocket { return f }) // over the headless windows it replaces
 	if f.bindsKeyboardMouse {
 		c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](f))
 	}
@@ -168,14 +170,17 @@ type harness struct {
 	errors              []error
 }
 
-// spawn spawns the fake, platform, input, the harness and then plugins. The
-// supervisor quits when the test ends.
+// spawn spawns platform/headless, the fake, platform, input, the harness and
+// then plugins. The supervisor quits when the test ends.
 func spawn(t testing.TB, f *fake, plugins ...kernel.Plugin) *harness {
 	t.Helper()
 	h := &harness{t: t, fake: f, finished: kernel.NewSignal()}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(nil, 2, append([]kernel.Plugin{f, platform.NewPlugin(), input.NewPlugin(), h}, plugins...)...)
+	configs := map[kernel.PluginName]any{
+		headless.PluginName: &headless.Config{TakeWindows: func(windows *headless.Windows) { f.Windows = windows }},
+	}
+	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{headless.NewPlugin(), f, platform.NewPlugin(), input.NewPlugin(), h}, plugins...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

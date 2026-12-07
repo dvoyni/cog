@@ -18,7 +18,8 @@ import (
 )
 
 // harness is the test's plugin and the supervisor's logger: it binds a
-// recording.Instance in its Init, unless told not to, and numberedWindows,
+// recording.Instance in its Init, unless told not to, and numberedWindows
+// over the windows of platform/headless, listed before it,
 // and runs a function over the Device under its read or write lock, or over
 // the WindowManager under its write lock, and ProcessEvents, on demand. It
 // spawns metronome with a render track on a ManualClock, and handles every
@@ -146,6 +147,8 @@ func (adapter wrappingAdapter) RequestDevice(descriptor gfx.DeviceDescriptor) (g
 // each opened window's is its number, counted from 1, so a test tells them
 // apart.
 type numberedWindows struct {
+	// Windows are the headless plugin's, which it hands the harness as the
+	// kernel spawns.
 	*headless.Windows
 	// openedCount is how many windows Pump has reported opened; only the
 	// main thread reads and writes it.
@@ -178,7 +181,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	default:
 		c.BindSocket(kernel.Fill[gfx.BackendSocket](h.instance))
 	}
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
+	c.BindSocket(func(platform.WindowsSocket, bool, bool) platform.WindowsSocket { return h.windows }) // numbers the headless windows it replaces
 	h.handlers, h.handlersFound = c.Resource[gfx.Handlers]()
 	h.tasks, h.tasksFound = c.Resource[gfx.Tasks]()
 	if h.pinTasks {
@@ -337,7 +340,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{
 		t:           t,
 		instance:    recording.NewInstance(),
-		windows:     &numberedWindows{Windows: headless.NewWindows(headless.WindowsOptions{})},
+		windows:     &numberedWindows{},
 		clock:       metronome.NewManualClock(),
 		render:      metronome.Variable(),
 		workerCount: 2,
@@ -352,8 +355,8 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// spawn spawns platform, metronome with the render track, gfx with config,
-// and the harness, and answers Spawn's error.
+// spawn spawns platform, platform/headless, metronome with the render track,
+// gfx with config, and the harness, and answers Spawn's error.
 func (h *harness) spawn(config *gfx.Config) error {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
@@ -362,8 +365,9 @@ func (h *harness) spawn(config *gfx.Config) error {
 			Clock:  h.clock,
 			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", h.render)},
 		},
+		headless.PluginName: &headless.Config{TakeWindows: func(windows *headless.Windows) { h.windows.Windows = windows }},
 	}
-	plugins := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin(), h}
+	plugins := []kernel.Plugin{platform.NewPlugin(), headless.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin(), h}
 	if h.beatAtStop {
 		plugins = slices.Insert(plugins, 0, kernel.Plugin(beatAtStop{instance: h.instance}))
 	}

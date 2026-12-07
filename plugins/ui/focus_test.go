@@ -11,7 +11,6 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
@@ -578,21 +577,11 @@ func TestNavigationMovesTheFocusOfTheFocusedWindow(t *testing.T) {
 	}
 }
 
-// headlessWindows is a plugin that hands the test the windows of the run.
-func headlessWindows(windows **headless.Windows) kernel.Plugin {
-	return testPlugin{name: "windows", init: func(configurator *kernel.Configurator) {
-		configurator.BindSocket(func(socket platform.WindowsSocket, _, _ bool) platform.WindowsSocket {
-			*windows = socket.(*headless.Windows)
-			return socket
-		})
-	}}
-}
-
 // A button held as the keyboard focus leaves its window is let go of there, and presses
 // nothing in the window it went to until it is pressed anew, whether a d-pad or a stick.
 func TestWhatIsHeldIsLetGoOfAsItsWindowLosesTheKeyboardFocus(t *testing.T) {
-	var windows *headless.Windows
-	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true, FocusRepeatDelay: time.Second / 10}, headlessWindows(&windows))
+	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true, FocusRepeatDelay: time.Second / 10})
+	windows := n.Windows()
 	for _, pushed := range []struct {
 		press, release func()
 	}{
@@ -624,8 +613,8 @@ func TestWhatIsHeldIsLetGoOfAsItsWindowLosesTheKeyboardFocus(t *testing.T) {
 }
 
 func TestAnElementKeepsFocusWhileItsWindowShowsNothing(t *testing.T) {
-	var windows *headless.Windows
-	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true}, headlessWindows(&windows))
+	n := newNavigator(t, &ui.Config{AlwaysShowFocus: true})
+	windows := n.Windows()
 	n.tap(n.slot, input.KeyGamepadDpadRight)
 	n.stepAndExpect(2)
 	n.Step()

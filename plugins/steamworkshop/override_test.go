@@ -21,19 +21,22 @@ func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteamsFallingBackToTheSy
 	game := &overridingGame{steam: steam}
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
-	id, err := supervisor.Spawn(nil, 2, platform.NewPlugin(), systemPlugin{}, game)
+	id, err := supervisor.Spawn(nil, 2, platform.NewPlugin(), headless.NewPlugin(), systemPlugin{}, game)
 	if err != nil {
 		t.Fatal(err)
 	}
 	k := supervisor.GetKernel(id)
-	for _, socket := range []reflect.Type{reflect.TypeFor[platform.OnScreenKeyboardSocket](), reflect.TypeFor[platform.URLSocket]()} {
+	for socket, want := range map[reflect.Type][]kernel.PluginName{
+		reflect.TypeFor[platform.OnScreenKeyboardSocket](): {headless.PluginName, "game"},
+		reflect.TypeFor[platform.URLSocket]():              {"system", "game"},
+	} {
 		index := slices.IndexFunc(k.Describe().Sockets, func(described kernel.SocketDescription) bool { return described.Type == socket })
 		if index < 0 {
 			t.Fatalf("the description has no %v", socket)
 		}
 		described := k.Describe().Sockets[index]
-		if !slices.Equal(described.Binders, []kernel.PluginName{"system", "game"}) {
-			t.Errorf("%v is bound by %v, want by system, game", socket, described.Binders)
+		if !slices.Equal(described.Binders, want) {
+			t.Errorf("%v is bound by %v, want by %v", socket, described.Binders, want)
 		}
 	}
 	var opened bool
@@ -63,8 +66,9 @@ func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteamsFallingBackToTheSy
 // so a URL reaching it shows.
 var errSystemURLOpener = errors.New("the system's URL opener was reached")
 
-// systemPlugin binds platform's keyboard and URL opener as a system's plugin
-// does: the headless keyboard, and a URL opener that opens nothing.
+// systemPlugin binds platform's URL opener as a system's plugin does, with
+// one that opens nothing, beside platform/headless, which binds the system's
+// keyboard.
 type systemPlugin struct{}
 
 func (systemPlugin) Name() kernel.PluginName { return "system" }
@@ -72,7 +76,6 @@ func (systemPlugin) Name() kernel.PluginName { return "system" }
 func (systemPlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (systemPlugin) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard()))
 	c.BindSocket(kernel.Fill[platform.URLSocket](systemURLOpener{}))
 	return nil
 }
@@ -94,7 +97,7 @@ func (systemURLOpener) Open(string) error { return errSystemURLOpener }
 type useOverridesEvent struct{}
 
 // overridingGame is a game's plugin that binds platform's keyboard and
-// URL opener to Steam's, after the system's, and on useOverridesEvent runs use with them.
+// URL opener to Steam's, after the system's and platform/headless's, and on useOverridesEvent runs use with them.
 type overridingGame struct {
 	steam *fakeSteam
 	use   func(keyboard platform.WriteOnScreenKeyboard, opener platform.URLOpener)

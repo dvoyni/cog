@@ -7,7 +7,8 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// WindowsOptions is what NewWindows' windows are made with.
+// WindowsOptions is what the plugin's windows are made with, its
+// Config.Windows.
 type WindowsOptions struct {
 	// Monitor is the monitor every window opens on. A zero Size is 1920×1080,
 	// and a zero Scale is 1.
@@ -38,9 +39,9 @@ type Windows struct {
 	changes []platform.WindowChange
 }
 
-// NewWindows answers headless windows, none open, made with options, for a
-// test's plugin to bind to platform.WindowsSocket.
-func NewWindows(options WindowsOptions) *Windows {
+// newWindows answers headless windows, none open, made with options, for the
+// plugin to bind to platform.WindowsSocket.
+func newWindows(options WindowsOptions) *Windows {
 	monitor := options.Monitor
 	if monitor.Size == (platform.Size{}) {
 		monitor.Size = platform.Size{Width: 1920, Height: 1080}

@@ -11,7 +11,6 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/cmd/uidemo/plugin"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
@@ -444,13 +443,12 @@ func TestTheTextFieldsScreensFieldsAreSelectedInByTheMouse(t *testing.T) {
 
 // 11 is the third field of the list, which the keyboard covers from its top down.
 func TestTheTextFieldsScreensFieldIsScrolledAboveTheOnScreenKeyboard(t *testing.T) {
-	keyboard := headless.NewOnScreenKeyboard()
 	h := uitest.NewHarness[plugin.ElementID](t)
-	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "textfields"}}, keyboardPlugin{keyboard: keyboard})
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "textfields"}})
 	window := h.OpenWindow(platform.Size{Width: 960, Height: 640})
 	h.Step()
 	rect, _ := h.Rect(11)
-	keyboard.SetCoveredArea(window, platform.Rect{Y: rect.Y, Width: 960, Height: 640 - rect.Y})
+	h.OnScreenKeyboard().SetCoveredArea(window, platform.Rect{Y: rect.Y, Width: 960, Height: 640 - rect.Y})
 	h.Click(11)
 	stepGlide(h)
 	if shown, _ := h.Rect(11); shown.Max().Y > rect.Y {
@@ -462,12 +460,11 @@ func TestTheTextFieldsScreensFieldIsScrolledAboveTheOnScreenKeyboard(t *testing.
 // on the left and then on the right and its navigation bar of 24 at the bottom, while the
 // background still covers the whole screen.
 func TestThePanelsScreenLiesInsideTheSafeAreaOverABackgroundCoveringTheScreen(t *testing.T) {
-	var windows *headless.Windows
 	h := uitest.NewHarness[plugin.ElementID](t)
-	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "panels"}}, windowsPlugin{windows: &windows})
+	h.Spawn(nil, nil, nil, configuredPlugin{Plugin: plugin.NewPlugin(), config: &plugin.Config{Screen: "panels"}})
 	window := h.OpenWindow(platform.Size{Width: 960, Height: 640})
 	for _, safeArea := range []m.Rect{{X: 40, Width: 920, Height: 616}, {Width: 920, Height: 616}} {
-		windows.SetSafeArea(window, platform.Rect(safeArea))
+		h.Windows().SetSafeArea(window, platform.Rect(safeArea))
 		h.Step()
 
 		inspections := h.Inspections()

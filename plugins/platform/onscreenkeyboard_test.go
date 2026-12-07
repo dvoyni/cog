@@ -3,22 +3,28 @@ package platform_test
 import (
 	"testing"
 
+	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
-// spawnWithKeyboard spawns the fake, binding keyboard, unless nil, as the
-// on-screen keyboard, platform and the harness.
-func spawnWithKeyboard(t *testing.T, keyboard platform.OnScreenKeyboardSocket) *harness {
+// spawnWithHeadlessKeyboard spawns the fake, binding no windows, platform,
+// the headless plugin, which binds its windows and on-screen keyboard, and
+// the harness, and answers the harness and the keyboard.
+func spawnWithHeadlessKeyboard(t *testing.T) (*harness, *headless.OnScreenKeyboard) {
 	t.Helper()
 	f := newFake()
-	f.keyboard = keyboard
-	return spawn(t, f)
+	f.installWindows = false
+	var keyboard *headless.OnScreenKeyboard
+	configs := map[kernel.PluginName]any{
+		headless.PluginName: &headless.Config{TakeOnScreenKeyboard: func(taken *headless.OnScreenKeyboard) { keyboard = taken }},
+	}
+	h := spawnWith(t, f, configs, headless.NewPlugin())
+	return h, keyboard
 }
 
 func TestTheResourceShowsAndHidesTheBoundKeyboardAndAnswersTheAreaItCovers(t *testing.T) {
-	keyboard := headless.NewOnScreenKeyboard()
-	h := spawnWithKeyboard(t, keyboard)
+	h, keyboard := spawnWithHeadlessKeyboard(t)
 	window := h.open(platform.WindowEntry{Title: "main"})
 	field := platform.Rect{X: 40, Y: 600, Width: 300, Height: 32}
 	var opened bool
@@ -44,8 +50,7 @@ func TestTheResourceShowsAndHidesTheBoundKeyboardAndAnswersTheAreaItCovers(t *te
 }
 
 func TestTheHeadlessKeyboardCoversNothingInAWindowItIsNotShownIn(t *testing.T) {
-	keyboard := headless.NewOnScreenKeyboard()
-	h := spawnWithKeyboard(t, keyboard)
+	h, keyboard := spawnWithHeadlessKeyboard(t)
 	shownIn := h.open(platform.WindowEntry{Title: "shown in"})
 	other := h.open(platform.WindowEntry{Title: "other"})
 	covered := platform.Rect{Y: 400, Width: 1280, Height: 320}
@@ -64,7 +69,7 @@ func TestTheHeadlessKeyboardCoversNothingInAWindowItIsNotShownIn(t *testing.T) {
 }
 
 func TestWithNoKeyboardBoundShowAnswersFalseAndNothingIsCovered(t *testing.T) {
-	h := spawnWithKeyboard(t, nil)
+	h := spawn(t, newFake())
 	window := h.open(platform.WindowEntry{Title: "main"})
 	opened := true
 	h.usingKeyboard(func(keyboard platform.WriteOnScreenKeyboard) {
