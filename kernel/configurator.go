@@ -80,9 +80,9 @@ func (c *Configurator) Resource[T any]() (T, bool) {
 // and no lookup reach it, and others reach its binding only through what this
 // plugin offers. The binding resolves once every plugin has initialized, so
 // it may come from a plugin listed before this one or after, and
-// OverrideSocket may replace it. Declaring T twice, two bindings that no
-// override replaces, or none when the socket is not optional, is a
-// composition error, and Spawn panics.
+// OverrideSocket may put another value in front of it or in its place.
+// Declaring T twice, two bindings, or none that no override fills when the
+// socket is not optional, is a composition error, and Spawn panics.
 func (c *Configurator) DeclareExclusiveSocket[T any](optional bool) ExclusiveSocket[T] {
 	return c.declareSocket[T](true, optional)
 }
@@ -96,12 +96,12 @@ func (c *Configurator) DeclareSocket[T any](optional bool) Socket[T] {
 }
 
 // BindSocket binds value to the socket of T, which a plugin listed before
-// this one or after declares. A nil value, a socket no plugin declares, or a
-// binding listed after an OverrideSocket of the socket, is a composition
-// error, and panics; a typed nil, such as a nil pointer, is not nil. Go infers T from value, so a concrete value for an interface socket
+// this one or after declares. A nil value, or a socket no plugin declares, is
+// a composition error, and panics; a typed nil, such as a nil pointer, is not
+// nil. Go infers T from value, so a concrete value for an interface socket
 // names T: BindSocket[platform.WindowsSocket](windows).
 func (c *Configurator) BindSocket[T any](value T) {
-	c.bindSocket(value, bindingKindBind)
+	c.bindSocket(value, false)
 }
 
 // BindSocketIfDeclared binds value to the socket of T as BindSocket does, but
@@ -109,40 +109,35 @@ func (c *Configurator) BindSocket[T any](value T) {
 // panicking, so listing the declaring plugin is what turns the binding on: a
 // plugin offering something to a socket that may be absent binds it this
 // way. Only the check against a misspelt or missing socket is lost: a nil
-// value, two bindings of an exclusive socket, or a binding listed after an
-// override, still panic.
+// value, or two bindings of an exclusive socket, still panic.
 func (c *Configurator) BindSocketIfDeclared[T any](value T) {
-	c.bindSocket(value, bindingKindBindIfDeclared)
+	c.bindSocket(value, true)
 }
 
-// OverrideSocket binds value to the exclusive socket of T in place of the
-// bindings of the plugins listed before this one, or fills the socket when
-// nothing else binds it, so the declarer gets value: an adapter replacing
-// what the system binds, such as a storefront's on-screen keyboard. It is not
-// handed the binding it replaces. A nil value, an override of a socket no
-// plugin declares or of one taking any number of bindings, two overrides of
-// one socket, and a binding listed after an override, are composition errors,
-// and Spawn panics: which binding wins never hangs on the plugins' order.
-// Wraps apply to value as to any binding.
-func (c *Configurator) OverrideSocket[T any](value T) {
-	c.bindSocket(value, bindingKindOverride)
-}
-
-// WrapSocket puts what wrap answers in front of each value bound to the
-// socket of T, whichever plugin bound it, as the socket resolves: the
-// declaring plugin gets wrap's answer, which holds the bound value and
-// delegates to it, changes its calls or watches them. Wraps apply in plugin
-// order, the first listed innermost. A wrap reaches the implementation a
-// socket otherwise keeps to its declarer, so it is for tests and tools, a
-// harness checking or recording what a plugin is handed, not for an
-// application to build on. A nil wrap, a socket no plugin declares, or a wrap
-// answering nil, is a composition error, and panics.
-func (c *Configurator) WrapSocket[T any](wrap func(T) T) {
+// OverrideSocket puts what override answers in the exclusive socket of T, in
+// front of its binding or in its place, so the declarer gets it: an adapter
+// over what the system binds, such as a storefront's URL opener falling back
+// to the system's, or a test's harness recording what a plugin is handed.
+// Once every plugin has initialized, override is called with what it
+// replaces: the socket's binding, or the answer of the override of the plugin
+// listed before this one, with bound set, or the zero T with bound unset when
+// the socket has neither. Overrides of one socket thus chain in plugin order,
+// the first listed innermost. When no plugin declares the socket, override is
+// still called, with declared unset, and its answer is dropped. A nil
+// override, an override of a socket taking any number of bindings, and a
+// declared socket's override answering nil, are composition errors, and Spawn
+// panics.
+func (c *Configurator) OverrideSocket[T any](override func(replaced T, bound, declared bool) T) {
 	t := reflect.TypeFor[T]()
-	if wrap == nil {
-		panic(fmt.Sprintf("kernel: plugin %q wraps %v with a nil wrap", c.plugin, t))
+	if override == nil {
+		panic(fmt.Sprintf("kernel: plugin %q overrides %v with a nil override", c.plugin, t))
 	}
-	c.kernel.socketWraps = append(c.kernel.socketWraps, socketBinding{socket: t, plugin: c.plugin, value: wrap, kind: bindingKindWrap})
+	c.kernel.socketOverrides = append(c.kernel.socketOverrides, socketOverride{
+		socket:     t,
+		plugin:     c.plugin,
+		override:   override,
+		undeclared: func() { var zero T; override(zero, false, false) },
+	})
 }
 
 //go:generate go run ./internal/generate
@@ -243,14 +238,15 @@ func (c *Configurator) OrderSubscriptions[E any](before, after Sub[E]) {
 	d.orders = append(d.orders, SubscriptionOrder{Before: int(before.index - 1), After: int(after.index - 1)})
 }
 
-// bindSocket binds value to the socket of T as kind binds, panicking if it is
-// nil.
-func (c *Configurator) bindSocket[T any](value T, kind bindingKind) {
+// bindSocket binds value to the socket of T, dropped instead of panicking
+// when ifDeclared is set and no plugin declares the socket, panicking if
+// value is nil.
+func (c *Configurator) bindSocket[T any](value T, ifDeclared bool) {
 	t := reflect.TypeFor[T]()
 	if any(value) == nil {
-		panic(fmt.Sprintf("kernel: plugin %q %s socket %v with nil", c.plugin, kind.verb(), t))
+		panic(fmt.Sprintf("kernel: plugin %q binds socket %v with nil", c.plugin, t))
 	}
-	c.kernel.socketBindings = append(c.kernel.socketBindings, socketBinding{socket: t, plugin: c.plugin, value: value, kind: kind})
+	c.kernel.socketBindings = append(c.kernel.socketBindings, socketBinding{socket: t, plugin: c.plugin, value: value, ifDeclared: ifDeclared})
 }
 
 // declareSocket declares the socket of T, panicking if one is declared.

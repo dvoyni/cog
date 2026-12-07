@@ -15,7 +15,7 @@ import (
 	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
-func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteams(t *testing.T) {
+func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteamsFallingBackToTheSystems(t *testing.T) {
 	steam := &fakeSteam{opensTextInput: true, overlayEnabled: true}
 	steam.open(t, Config{AppID: 480})
 	game := &overridingGame{steam: steam}
@@ -32,16 +32,17 @@ func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteams(t *testing.T) {
 			t.Fatalf("the description has no %v", socket)
 		}
 		described := k.Describe().Sockets[index]
-		if !slices.Equal(described.Binders, []kernel.PluginName{"system"}) || described.Overrider != "game" {
-			t.Errorf("%v is bound by %v and overridden by %q, want bound by system and overridden by game", socket, described.Binders, described.Overrider)
+		if !slices.Equal(described.Binders, []kernel.PluginName{"system"}) || !slices.Equal(described.Overriders, []kernel.PluginName{"game"}) {
+			t.Errorf("%v is bound by %v and overridden by %v, want bound by system and overridden by game", socket, described.Binders, described.Overriders)
 		}
 	}
 	var opened bool
-	var openErr error
+	var openErr, mailErr error
 	game.use = func(keyboard platform.WriteOnScreenKeyboard, opener platform.URLOpener) {
 		opened = keyboard.Show(platform.Window{}, platform.Rect{X: 10, Y: 20, Width: 300, Height: 40})
 		keyboard.Hide(platform.Window{})
 		openErr = opener.Open("https://example.com/news")
+		mailErr = opener.Open("mailto:support@example.com")
 	}
 	_, out := k.Publish(useOverridesEvent{})
 	waitForJob(t, supervisor, k, out)
@@ -51,12 +52,15 @@ func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteams(t *testing.T) {
 	if openErr != nil {
 		t.Errorf("Open answered %v, want nil", openErr)
 	}
+	if !errors.Is(mailErr, errSystemURLOpener) {
+		t.Errorf("Open of a mailto: URL answered %v, want the system's URL opener's %v", mailErr, errSystemURLOpener)
+	}
 	steam.wantCalls(t, "ShowFloatingGamepadTextInput 4 0 10 20 300 40", "DismissFloatingGamepadTextInput 4",
 		"IsOverlayEnabled 4", "ActivateGameOverlayToWebPage 3 https://example.com/news 0")
 }
 
 // errSystemURLOpener is what the system's URL opener of systemPlugin answers,
-// so a URL reaching it in place of Steam's shows.
+// so a URL reaching it shows.
 var errSystemURLOpener = errors.New("the system's URL opener was reached")
 
 // systemPlugin binds platform's keyboard and URL opener as a system's plugin
@@ -89,9 +93,8 @@ func (systemURLOpener) Open(string) error { return errSystemURLOpener }
 // keyboard and URL opener.
 type useOverridesEvent struct{}
 
-// overridingGame is a game's plugin, listed after systemPlugin, that
-// overrides platform's keyboard and URL opener with Steam's, its URL opener
-// asking steam's system, and on useOverridesEvent runs use with them.
+// overridingGame is a game's plugin that overrides platform's keyboard and
+// URL opener with Steam's, and on useOverridesEvent runs use with them.
 type overridingGame struct {
 	steam *fakeSteam
 	use   func(keyboard platform.WriteOnScreenKeyboard, opener platform.URLOpener)
@@ -104,8 +107,8 @@ func (*overridingGame) Dependencies() []kernel.PluginName {
 }
 
 func (g *overridingGame) Init(c *kernel.Configurator, _ any) error {
-	c.OverrideSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard())
-	c.OverrideSocket[platform.URLSocket](urlOpener{openURL: g.steam.openURL})
+	c.OverrideSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard)
+	c.OverrideSocket[platform.URLSocket](NewURLOpener)
 	use := c.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard], opener kernel.Read[platform.URLOpener]) kernel.NoResult {
 		g.use(platform.ElevateOnScreenKeyboard(keyboard), opener.Get())
 		return kernel.NoResult{}

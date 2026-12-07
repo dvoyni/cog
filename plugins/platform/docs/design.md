@@ -501,13 +501,16 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
 - **Who binds it:** the platformnative plugin on Windows, macOS and Linux,
-  through [`libs/desktop`](../../../libs/desktop), which asks the system to
-  open the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
-  `open` or `xdg-open`. The library was storefrontsteam's own helper,
-  moved out so both share it. Its error says only that the command did not
-  start. platform keeps holding no OS code. storefrontsteam's `NewURLOpener`, Steam's overlay
-  falling back to the library, is what a game on Steam overrides it with
-  ([#1206](https://github.com/dvoyni/cog/issues/1206)).
+  which asks the system to open the URL with its own command, `rundll32
+  url.dll,FileProtocolHandler`, `open` or `xdg-open`. Its error says only
+  that the command did not start. platform keeps holding no OS code.
+- **An adapter overrides it** and is handed the binding it replaces. A URL
+  the adapter does not open goes to that binding, never to `URLOpener`,
+  which answers the adapter itself. storefrontsteam's `NewURLOpener`,
+  Steam's overlay falling back to the system's opener, is what a game on
+  Steam overrides it with
+  ([#1206](https://github.com/dvoyni/cog/issues/1206),
+  [#1255](https://github.com/dvoyni/cog/issues/1255)).
 
 ## The headless windows adapter
 
@@ -638,8 +641,8 @@ Three seams, each through the interfaces an implementation installs:
 - **URLs.** A kernel of platform and a game's plugin over the headless
   windows opens a URL through `URLOpener`: a binding of the test's records
   it and its error is answered, and with none bound the answer is
-  `ErrNoURLOpener`. `libs/desktop` is tested on the command it chooses for
-  each system, with nothing run.
+  `ErrNoURLOpener`. platformnative's opener is tested on the command it
+  chooses for each system, with nothing run.
 
 ## Out of scope
 

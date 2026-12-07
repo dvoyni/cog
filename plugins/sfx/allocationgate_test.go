@@ -153,8 +153,8 @@ func (arrivingDevicePlugin) Name() kernel.PluginName { return "arrivingdevice" }
 func (arrivingDevicePlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (p arrivingDevicePlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.WrapSocket[sfx.BackendSocket](func(bound sfx.BackendSocket) sfx.BackendSocket {
-		return arrivingDeviceBackend{BackendSocket: bound, device: p.device}
+	configurator.OverrideSocket[sfx.BackendSocket](func(replaced sfx.BackendSocket, _, _ bool) sfx.BackendSocket {
+		return arrivingDeviceBackend{BackendSocket: replaced, device: p.device}
 	})
 	return nil
 }

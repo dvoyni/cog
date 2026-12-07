@@ -122,7 +122,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
-  served over `libs/desktop` on every system.
+  served by the system's own command on every system.
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |

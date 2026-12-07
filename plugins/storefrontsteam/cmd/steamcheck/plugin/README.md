@@ -49,6 +49,6 @@ configs := map[kernel.PluginName]any{
 - **Sockets it binds:** `storefront.BackendSocket`, with the backend
   `storefrontsteam.NewBackend` answers.
 - **Sockets it overrides:** `platform.OnScreenKeyboardSocket`, with
-  `storefrontsteam.NewOnScreenKeyboard()`, and `platform.URLSocket`, with
-  `storefrontsteam.NewURLOpener()`, the URL opener in place of
-  platformnative's.
+  `storefrontsteam.NewOnScreenKeyboard`, and `platform.URLSocket`, with
+  `storefrontsteam.NewURLOpener`, in front of platformnative's, which it
+  hands what the overlay does not take.

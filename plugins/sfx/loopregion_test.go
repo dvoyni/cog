@@ -38,8 +38,8 @@ func (loopRegionPlugin) Name() kernel.PluginName { return "loopregion" }
 func (loopRegionPlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (p loopRegionPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.WrapSocket[sfx.BackendSocket](func(bound sfx.BackendSocket) sfx.BackendSocket {
-		return loopRegionBackend{BackendSocket: bound, plugin: p}
+	configurator.OverrideSocket[sfx.BackendSocket](func(replaced sfx.BackendSocket, _, _ bool) sfx.BackendSocket {
+		return loopRegionBackend{BackendSocket: replaced, plugin: p}
 	})
 	return nil
 }

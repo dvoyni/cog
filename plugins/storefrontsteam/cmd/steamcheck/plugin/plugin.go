@@ -72,8 +72,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return err
 	}
 	configurator.BindSocket[storefront.BackendSocket](backend)
-	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard())
-	configurator.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener())
+	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard)
+	configurator.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener)
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	inputTasks, _ := configurator.Resource[input.Tasks]()

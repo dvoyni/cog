@@ -56,8 +56,7 @@ func spawnDescribedKernel(t *testing.T) (*Kernel, Description) {
 	second := hookPlugin{name: "second", init: func(c *Configurator) {
 		c.BindSocket[describedSocket](2)
 		c.BindSocketIfDeclared[undeclaredSocket](3)
-		c.OverrideSocket[describedExclusiveSocket](4)
-		c.WrapSocket(func(value describedSocket) describedSocket { return value })
+		c.OverrideSocket[describedExclusiveSocket](func(describedExclusiveSocket, bool, bool) describedExclusiveSocket { return 4 })
 		c.RunInBackground(c.RegisterTask(constructDescribed))
 		c.RegisterTask(func(access *Access) TaskBody[NoArg, NoResult] {
 			access.Use(move)
@@ -92,8 +91,8 @@ func TestDescribeTellsWhatThePluginsRegisteredInOrder(t *testing.T) {
 			{Type: health, Plugin: "first"},
 		},
 		Sockets: []SocketDescription{
-			{Type: reflect.TypeFor[describedExclusiveSocket](), Declarer: "first", Exclusive: true, Optional: true, Binders: []PluginName{"first"}, Overrider: "second"},
-			{Type: reflect.TypeFor[describedSocket](), Declarer: "first", Binders: []PluginName{"first", "second"}, Wrappers: []PluginName{"second"}},
+			{Type: reflect.TypeFor[describedExclusiveSocket](), Declarer: "first", Exclusive: true, Optional: true, Binders: []PluginName{"first"}, Overriders: []PluginName{"second"}},
+			{Type: reflect.TypeFor[describedSocket](), Declarer: "first", Binders: []PluginName{"first", "second"}},
 		},
 		Tasks: []TaskDescription{
 			{Name: "kernel.moveDescribed", Plugin: "first", Reads: []reflect.Type{health}, Writes: []reflect.Type{position}, PinnedToMainThread: true},
@@ -133,7 +132,7 @@ resources, each with the plugin that initialized it:
   kernel.describedHealth (first)
 sockets, each with the plugin that declared it:
   kernel.describedExclusiveSocket (first): exclusive, optional, bound by first, overridden by second
-  kernel.describedSocket (first): any number of bindings, required, bound by first, second, wrapped by second
+  kernel.describedSocket (first): any number of bindings, required, bound by first, second
 tasks, each with the plugin that registered it and its locks, those of the tasks it uses and of its parameters folded in:
   kernel.moveDescribed (first): reads kernel.describedHealth, writes kernel.describedPosition, pinned to the main thread
   kernel.constructDescribed (second): reads kernel.describedHealth, run in the background

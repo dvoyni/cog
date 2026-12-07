@@ -3,45 +3,93 @@
 package storefrontsteam
 
 import (
+	"fmt"
 	"strings"
 
-	"github.com/dvoyni/cog/libs/desktop"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
+// processURLOpener is the URL opener NewURLOpener answered last, nil until
+// a game's plugin overrides platform's URL socket with it, under
+// steamMutex. It is package state as processSteam is: a backend opens the
+// store page through it, and a backend is made in Init, before the
+// override is handed the system's URL opener.
+var processURLOpener *urlOpener
+
 // urlOpener is the platform.URLSocket over the process's Steam: Steam's
-// overlay while Steam is open with its overlay on, and the system otherwise.
+// overlay while Steam is open with its overlay on, and the URL opener it
+// replaced otherwise.
 type urlOpener struct {
-	// openURL asks the system to open a URL: desktop.OpenURL, or a test's
-	// recording.
-	openURL func(url string) error
+	// replaced is the URL opener the override replaced, the system's, or nil
+	// when nothing was bound.
+	replaced platform.URLSocket
 }
 
-// NewURLOpener answers the URL opener over Steam's overlay, which the game's
-// plugin gives platform in its Init with
-// configurator.OverrideSocket[platform.URLSocket], in place of the system's.
-// It reaches the Steam NewBackend opens, at each call, so it may be made
-// before or after the backend, and while Steam is not open it asks the system
-// to open every URL, through package desktop.
-func NewURLOpener() platform.URLSocket { return &urlOpener{openURL: desktop.OpenURL} }
+// NewURLOpener answers the URL opener over Steam's overlay, falling back to
+// replaced, the system's: the game's plugin hands it to platform in its Init
+// with configurator.OverrideSocket[platform.URLSocket](NewURLOpener), and the
+// kernel calls it with the URL opener it replaces. It reaches the Steam
+// NewBackend opens, at each call, so it may be made before or after the
+// backend, and while Steam is not open it hands every URL to replaced.
+// Every backend opens the store page through the URL opener it answered
+// last for a declared socket, so a game that does not override platform's
+// URL socket with it gets no store page outside the overlay.
+func NewURLOpener(replaced platform.URLSocket, _, declared bool) platform.URLSocket {
+	opener := &urlOpener{replaced: replaced}
+	if declared {
+		steamMutex.Lock()
+		defer steamMutex.Unlock()
+		processURLOpener = opener
+	}
+	return opener
+}
 
 // Open shows url in Steam's overlay, over the game, with
 // ActivateGameOverlayToWebPage, when it is a web page, http or https, and
 // Steam is open with its overlay enabled; it then answers nil, since Steam
 // tells nothing of the page. Otherwise, with the overlay off, Steam not open
-// or a URL of another scheme, such as steam:// or mailto:, it asks the system
-// to open url, as the system's own URL opener does, and answers why it could
-// not.
+// or a URL of another scheme, such as steam:// or mailto:, it hands url to
+// the URL opener it replaced, and answers its error, or
+// platform.ErrNoURLOpener when nothing was bound.
 //
-// It holds steamMutex through the call, the system's opening included.
-func (o urlOpener) Open(url string) error {
-	steamMutex.Lock()
-	defer steamMutex.Unlock()
+// It holds steamMutex while it calls Steam, and lets it go before the
+// replaced opener, which reaches no Steam, is asked.
+func (o *urlOpener) Open(url string) error {
 	scheme, _, _ := strings.Cut(url, ":")
 	webPage := strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
-	if webPage && processSteam != nil && processSteam.api.isOverlayEnabled(processSteam.utils) {
-		processSteam.api.activateGameOverlayToWebPage(processSteam.friends, url, overlayToWebPageDefault)
+	if webPage && showWebPageInOverlay(url) {
 		return nil
 	}
-	return o.openURL(url)
+	if o.replaced == nil {
+		return platform.ErrNoURLOpener
+	}
+	return o.replaced.Open(url)
+}
+
+// showWebPageInOverlay shows url in Steam's overlay and answers true when
+// Steam is open with its overlay enabled, and answers false otherwise,
+// holding steamMutex while it calls Steam.
+func showWebPageInOverlay(url string) bool {
+	steamMutex.Lock()
+	defer steamMutex.Unlock()
+	if processSteam == nil || !processSteam.api.isOverlayEnabled(processSteam.utils) {
+		return false
+	}
+	processSteam.api.activateGameOverlayToWebPage(processSteam.friends, url, overlayToWebPageDefault)
+	return true
+}
+
+// openStorePageByURL opens the store page of appID in the Steam client, and
+// failing that on the web, through processURLOpener, and answers whether one
+// opened: false when no game overrode platform's URL socket with
+// NewURLOpener's.
+func openStorePageByURL(appID uint32) bool {
+	steamMutex.Lock()
+	opener := processURLOpener
+	steamMutex.Unlock()
+	if opener == nil {
+		return false
+	}
+	return opener.Open(fmt.Sprintf("steam://store/%d", appID)) == nil ||
+		opener.Open(fmt.Sprintf("https://store.steampowered.com/app/%d/", appID)) == nil
 }

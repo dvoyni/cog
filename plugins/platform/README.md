@@ -101,8 +101,9 @@ removed.
   file.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
   platformnative's, which opens a URL with the system's own command on
-  Windows, macOS and Linux, through [`libs/desktop`](../../libs/desktop).
-  **`URLOpener`**
+  Windows, macOS and Linux. An adapter, such as
+  storefrontsteam's, overrides it, handing what it does not open to the
+  binding it replaces. **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
   error, or **`ErrNoURLOpener`** when nothing is bound.
