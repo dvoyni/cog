@@ -784,7 +784,11 @@ gives how.
     - The commit libdecor asks for as it redraws the decorations is left
       to gfx's next present, as is every commit after an acknowledgement.
     - `libdecor_dispatch(ctx, 0)` runs in the pump, in place of the plain
-      read.
+      read, once the pump has dispatched what is queued itself. It is never
+      called on a broken connection: every libdecor plugin dispatches what
+      is queued until the connection can be read, and libwayland, which
+      dispatches the compositor's error before the events beside it,
+      leaves those queued for ever, so the plugin loops.
     - A window libdecor makes no frame of, after its error, is bare.
   - The decorations lie outside the window's size, and fullscreen has none.
 - **Allocations:** each event's dispatcher callback allocates 3 times with

@@ -175,17 +175,31 @@ func (c LibdecorContext) Unref() {
 // Dispatch reads and dispatches what the compositor has sent over display,
 // the context's connection, without waiting, through libdecor's plugin, as
 // Display.Read does, the plugin's own events too. It answers the
-// connection's error where it broke.
+// connection's error where it broke, calling libdecor no more then.
+//
+// Every libdecor plugin's dispatch first dispatches what is queued until the
+// connection can be read, which never ends on a broken connection with
+// events still queued: libwayland dispatches the compositor's error before
+// them and dispatches nothing after it. So Dispatch dispatches what is
+// queued itself first, and calls libdecor only where that left the
+// connection whole. libdecor counts an error met as it reads among the
+// events it dispatched, so the connection's error is read after it,
+// whatever it answers.
 func (c LibdecorContext) Dispatch(display Display) error {
+	callArguments[0] = uintptr(display)
+	if int32(call(displayDispatchPending, 1)) < 0 {
+		return display.readError()
+	}
 	callArguments[0] = uintptr(c)
 	callArguments[1] = 0
-	if int32(call(libdecorDispatch, 2)) >= 0 {
-		return nil
-	}
+	failed := int32(call(libdecorDispatch, 2)) < 0
 	if err := display.readError(); err != nil {
 		return err
 	}
-	return errors.New("wayland: libdecor failed to dispatch")
+	if failed {
+		return errors.New("wayland: libdecor failed to dispatch")
+	}
+	return nil
 }
 
 // Decorate makes the libdecor frame of surface, a toplevel through

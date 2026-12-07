@@ -5,6 +5,7 @@ package platformnative
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/wayland"
@@ -82,6 +83,47 @@ func TestAWaylandToplevelIsMadeByLibdecorWhereTheCompositorOffersNoXDGDecoration
 	c.decode()
 	if want := []platform.WindowChange{{Kind: platform.WindowChangeCloseRequested, Window: window}}; !slices.Equal(c.changes, want) {
 		t.Errorf("libdecor's close reported %v, want %v", c.changes, want)
+	}
+}
+
+// TestAConnectionThroughLibdecorThatBreaksWithEventsQueuedReportsEveryWindowClosed
+// breaks the connection with a window's libdecor frame open, binding a
+// global the compositor never offered just after asking for a registry,
+// whose globals the compositor sends before its error: libwayland
+// dispatches the error first and leaves them queued, which libdecor's
+// dispatch would loop over for ever. The pump returns, reports the window
+// closed, and holds no connection after.
+func TestAConnectionThroughLibdecorThatBreaksWithEventsQueuedReportsEveryWindowClosed(t *testing.T) {
+	var c waylandConnection
+	connectThroughLibdecorForTest(t, &c)
+	var window platform.Window
+	if err := c.openWindow(window, platform.WindowEntry{Title: "platformnative libdecor broken", Size: platform.Size{Width: 320, Height: 240}}); err != nil {
+		t.Fatal(err)
+	}
+	c.changes = c.changes[:0]
+
+	registry := c.display.GetRegistry()
+	wayland.Bind(c.registry, 0x7FFFFFFF, wayland.CompositorInterface, 1)
+	if err := c.display.Roundtrip(); err == nil {
+		t.Fatal("the compositor took a bind of a global it never offered")
+	}
+	wayland.Destroy(registry)
+	read := make(chan struct{})
+	go func() {
+		c.read()
+		close(read)
+	}()
+	select {
+	case <-read:
+	case <-time.After(10 * time.Second):
+		panic("the pump did not return in 10s from reading the broken connection through libdecor")
+	}
+
+	if want := []platform.WindowChange{{Kind: platform.WindowChangeClosed, Window: window}}; !slices.Equal(c.changes, want) {
+		t.Errorf("the broken connection reported %v, want %v", c.changes, want)
+	}
+	if c.display != 0 || c.libdecor != 0 {
+		t.Errorf("the plugin holds the broken connection %#x and libdecor's context %#x still, want neither", c.display, c.libdecor)
 	}
 }
 
