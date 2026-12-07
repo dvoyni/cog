@@ -38,9 +38,11 @@ const (
 // motion from a wheel's button.
 const XIPointerEmulated = 1 << 16
 
-// The class of a device's that is a scroll valuator, and its type that
-// scrolls horizontally rather than vertically.
+// The classes of a device's that are a valuator and a scroll valuator, and
+// a scroll valuator's type that scrolls horizontally rather than
+// vertically.
 const (
+	xiValuatorClass        = 2
 	xiScrollClass          = 3
 	xiScrollTypeHorizontal = 2
 )
@@ -70,7 +72,8 @@ func (c *Conn) SelectPointerEvents(window uint32) error {
 }
 
 // QueryMasterDevices sends XIQueryDevice for every master device, whose
-// reply, told to handler, given tag, DeviceListOf reads.
+// reply, told to handler, given tag, DeviceListOf and AbsolutePointersOf
+// read.
 func (c *Conn) QueryMasterDevices(handler ReplyHandler, tag uint64) error {
 	if !c.extensions.XInput.Present {
 		return ErrNoXInput

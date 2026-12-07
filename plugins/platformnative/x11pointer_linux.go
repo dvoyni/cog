@@ -129,7 +129,10 @@ func (c *x11Connection) receiveCrossing(entered bool, crossing x11.Crossing) {
 // receiveMotion reports packet, an XIMotion in a window open: the pointer's
 // move, where it moved, with its motion from where it was in the window,
 // then the scroll its scroll valuators made, in lines, unless the server
-// emulated them from a wheel's buttons, which scroll themselves.
+// emulated them from a wheel's buttons, which scroll themselves. No move is
+// reported in the window the pointer is locked in, whose raw motion moves
+// it, nor for the motion a warp made, which takes the pointer where the
+// warp put it.
 func (c *x11Connection) receiveMotion(packet []byte) {
 	event := x11.DeviceEventOf(packet)
 	index := c.findWindowByID(event.Window)
@@ -139,7 +142,13 @@ func (c *x11Connection) receiveMotion(packet []byte) {
 	pointer := &c.pointer
 	window := c.windows[index].window
 	position := c.makeWindowPoint(index, event.X, event.Y)
-	if window != pointer.window || position != pointer.position {
+	switch {
+	case c.cursor.locked && event.Window == c.cursor.held:
+		// Its raw motion moves it, the pointer kept in place.
+	case c.dropsWarpMotion(event.Window, float64(event.X), float64(event.Y)):
+		pointer.window = window
+		pointer.position = position
+	case window != pointer.window || position != pointer.position:
 		var delta platform.Point
 		if window == pointer.window {
 			delta = platform.Point{X: position.X - pointer.position.X, Y: position.Y - pointer.position.Y}

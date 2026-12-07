@@ -4,39 +4,47 @@ import "encoding/binary"
 
 // The core requests of windows.
 const (
-	opcodeCreateWindow    = 1
-	opcodeDestroyWindow   = 4
-	opcodeMapWindow       = 8
-	opcodeUnmapWindow     = 10
-	opcodeConfigureWindow = 12
-	opcodeChangeProperty  = 18
-	opcodeGetProperty     = 20
-	opcodeSendEvent       = 25
+	opcodeCreateWindow           = 1
+	opcodeChangeWindowAttributes = 2
+	opcodeDestroyWindow          = 4
+	opcodeMapWindow              = 8
+	opcodeUnmapWindow            = 10
+	opcodeConfigureWindow        = 12
+	opcodeChangeProperty         = 18
+	opcodeGetProperty            = 20
+	opcodeGetSelectionOwner      = 23
+	opcodeSendEvent              = 25
+	opcodeTranslateCoordinates   = 40
 )
 
 // The core events of windows, an event's code as EventCode answers it.
 const (
-	KindDestroyNotify  = 17
-	KindUnmapNotify    = 18
-	KindPropertyNotify = 28
-	KindClientMessage  = 33
+	KindFocusIn         = 9
+	KindFocusOut        = 10
+	KindDestroyNotify   = 17
+	KindUnmapNotify     = 18
+	KindConfigureNotify = 22
+	KindPropertyNotify  = 28
+	KindClientMessage   = 33
 )
 
-// The event masks a window selects with CreateWindow, and SendEvent sends
-// to the clients selecting.
+// The event masks a window selects with CreateWindow or SelectEvents, and
+// SendEvent sends to the clients selecting.
 const (
 	EventMaskStructureNotify      = 1 << 17
 	EventMaskSubstructureNotify   = 1 << 19
 	EventMaskSubstructureRedirect = 1 << 20
+	EventMaskFocusChange          = 1 << 21
 	EventMaskPropertyChange       = 1 << 22
 )
 
 // The predefined atoms of the types ChangeProperty writes, and of the
 // properties written that have one.
 const (
-	AtomAtom     Atom = 4
-	AtomCardinal Atom = 6
-	AtomWMName   Atom = 39
+	AtomAtom            Atom = 4
+	AtomCardinal        Atom = 6
+	AtomResourceManager Atom = 23
+	AtomWMName          Atom = 39
 )
 
 // The attributes CreateWindow sets, bits of its value mask in the order of
@@ -49,6 +57,8 @@ const (
 // The values ConfigureWindow sets, bits of its value mask in the order of
 // its values.
 const (
+	configureX      = 1 << 0
+	configureY      = 1 << 1
 	configureWidth  = 1 << 2
 	configureHeight = 1 << 3
 )
@@ -128,6 +138,18 @@ func (c *Conn) ResizeWindow(window uint32, width, height uint16) error {
 	e.Pad(2)
 	e.Uint32(uint32(width))
 	e.Uint32(uint32(height))
+	_, err := c.Send()
+	return err
+}
+
+// SelectEvents sends the request selecting eventMask's events on window, a
+// window of the client's or another's, as the root, in place of those the
+// client selected there before.
+func (c *Conn) SelectEvents(window, eventMask uint32) error {
+	e := c.Begin(opcodeChangeWindowAttributes, 0)
+	e.Uint32(window)
+	e.Uint32(attributeEventMask)
+	e.Uint32(eventMask)
 	_, err := c.Send()
 	return err
 }
@@ -246,6 +268,117 @@ func (c *Conn) SendClientMessage(destination, mask uint32, message ClientMessage
 // DestroyNotifyWindow answers the window the DestroyNotify packet holds
 // tells destroyed, an event whose code is KindDestroyNotify.
 func DestroyNotifyWindow(packet []byte) uint32 { return binary.LittleEndian.Uint32(packet[8:]) }
+
+// A ConfigureNotify is a ConfigureNotify event: Window's place or size
+// changed. X and Y are its origin's, outside its border, relative to its
+// parent's, which is the root's but where a window manager has reparented
+// it; Synthetic tells one a window manager sent, which ICCCM has place it on
+// the root whatever its parent.
+type ConfigureNotify struct {
+	Window        uint32
+	X, Y          int16
+	Width, Height uint16
+	Synthetic     bool
+}
+
+// ConfigureNotifyOf reads the ConfigureNotify packet holds, an event whose
+// code is KindConfigureNotify.
+func ConfigureNotifyOf(packet []byte) ConfigureNotify {
+	le := binary.LittleEndian
+	return ConfigureNotify{
+		Window:    le.Uint32(packet[8:]),
+		X:         int16(le.Uint16(packet[16:])),
+		Y:         int16(le.Uint16(packet[18:])),
+		Width:     le.Uint16(packet[20:]),
+		Height:    le.Uint16(packet[22:]),
+		Synthetic: packet[0]&sendEventBit != 0,
+	}
+}
+
+// The details of a FocusIn or a FocusOut, among others: the focus moved
+// between the window and one inside it; between windows neither of which
+// holds the other; or to or from the window under the pointer, while the
+// focus is the pointer's root.
+const (
+	FocusDetailInferior  = 2
+	FocusDetailNonlinear = 3
+	FocusDetailPointer   = 5
+)
+
+// The modes of a FocusIn or a FocusOut: the focus moved, or a keyboard grab
+// began or ended, which moves it for the grab alone.
+const (
+	FocusModeNormal = 0
+	FocusModeGrab   = 1
+	FocusModeUngrab = 2
+)
+
+// A FocusChange is a FocusIn or a FocusOut: Window gained the keyboard's
+// focus, or lost it, as Detail tells its relation to the window that lost
+// or gained it, and Mode why.
+type FocusChange struct {
+	Window       uint32
+	Detail, Mode uint8
+}
+
+// FocusChangeOf reads the FocusChange packet holds, an event whose code is
+// KindFocusIn or KindFocusOut.
+func FocusChangeOf(packet []byte) FocusChange {
+	return FocusChange{Window: binary.LittleEndian.Uint32(packet[4:]), Detail: packet[1], Mode: packet[8]}
+}
+
+// SendFocusChange sends change, a focus event of kind, KindFocusIn or
+// KindFocusOut, to destination, a window, not propagated: to the clients
+// selecting any of mask's events on it, or to the client that made it where
+// mask is 0. It is the event as the server makes it, but for the bit
+// telling it sent.
+func (c *Conn) SendFocusChange(destination, mask uint32, kind uint8, change FocusChange) error {
+	e := c.Begin(opcodeSendEvent, 0) // not propagated
+	e.Uint32(destination)
+	e.Uint32(mask)
+	e.Uint8(kind)
+	e.Uint8(change.Detail)
+	e.Uint16(0) // the sequence number, the server's to write
+	e.Uint32(change.Window)
+	e.Uint8(change.Mode)
+	e.Pad(23)
+	_, err := c.Send()
+	return err
+}
+
+// TranslateCoordinates sends the request reading where the origin of
+// window, inside its border, lies in destination, a window on the same
+// screen, as the root. Its reply, which TranslatedPosition reads, or the
+// error it fails with, is told to handler, given tag, from the Poll or Sync
+// that reads it.
+func (c *Conn) TranslateCoordinates(window, destination uint32, handler ReplyHandler, tag uint64) error {
+	e := c.Begin(opcodeTranslateCoordinates, 0)
+	e.Uint32(window)
+	e.Uint32(destination)
+	e.Uint32(0) // the origin, x and y
+	_, err := c.Call(handler, tag)
+	return err
+}
+
+// TranslatedPosition reads reply, a TranslateCoordinates': where the origin
+// lies in the destination.
+func TranslatedPosition(reply []byte) (x, y int16) {
+	le := binary.LittleEndian
+	return int16(le.Uint16(reply[12:])), int16(le.Uint16(reply[14:]))
+}
+
+// GetSelectionOwner sends the request reading which window owns selection.
+// Its reply, which SelectionOwnerOf reads, or the error it fails with, is
+// told to handler, given tag, from the Poll or Sync that reads it.
+func (c *Conn) GetSelectionOwner(selection Atom, handler ReplyHandler, tag uint64) error {
+	c.Begin(opcodeGetSelectionOwner, 0).Uint32(uint32(selection))
+	_, err := c.Call(handler, tag)
+	return err
+}
+
+// SelectionOwnerOf reads reply, a GetSelectionOwner's: the window owning the
+// selection, 0 where none does.
+func SelectionOwnerOf(reply []byte) uint32 { return binary.LittleEndian.Uint32(reply[8:]) }
 
 // Roundtrip writes every request buffered and waits until the server has
 // handled them all, telling the replies and events read meanwhile as Sync

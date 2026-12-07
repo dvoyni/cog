@@ -23,11 +23,17 @@ func PickLinuxWindowSystem() (platform.WindowSystem, error) {
 	return startOrder(probeSession(), LinuxWindowSystemAuto)
 }
 
-// WaylandOffersSeat answers whether the compositor at WAYLAND_DISPLAY offers
-// a wl_seat, whose keyboard sends the keymap the keys are labelled by:
-// weston's headless backend offers none.
-func WaylandOffersSeat() bool {
-	return slices.Contains(probeSession().globals, "wl_seat")
+// WaylandSendsKeymap answers whether the compositor at WAYLAND_DISPLAY sends
+// the keymap the keys are labelled by as the plugin connects, its seat's
+// keyboard's: weston's headless backend offers no seat, and headless
+// Mutter's has no keyboard.
+func WaylandSendsKeymap() bool {
+	var c waylandConnection
+	if c.connect() != nil {
+		return false
+	}
+	defer c.disconnect()
+	return c.keyboard.keymap != nil
 }
 
 // RequestWaylandClose feeds p's dispatcher xdg_toplevel.close for window, as
@@ -469,6 +475,30 @@ func MakeX11Key(p *Plugin, window platform.Window, key input.Key, modifiers inpu
 		return true, true, err
 	}
 	return true, true, connection.conn.Roundtrip()
+}
+
+// MakeX11Focus sends window, open in p, the FocusIn of its gain of the
+// keyboard's focus, or the FocusOut of its loss where focused is false, as
+// the server sends them as the focus moves between it and a window of
+// another client's, over p's connection to the window with no event mask,
+// which the server delivers to p, and waits one round trip, by which p has
+// read it. It answers whether window is open in p, and why the round trip
+// failed. It allocates nothing.
+func MakeX11Focus(p *Plugin, window platform.Window, focused bool) (bool, error) {
+	connection := &p.native.x11
+	index := connection.findWindow(window)
+	if index < 0 {
+		return false, nil
+	}
+	id := connection.windows[index].id
+	kind := uint8(x11.KindFocusOut)
+	if focused {
+		kind = x11.KindFocusIn
+	}
+	if err := connection.conn.SendFocusChange(id, 0, kind, x11.FocusChange{Window: id, Detail: x11.FocusDetailNonlinear, Mode: x11.FocusModeNormal}); err != nil {
+		return true, err
+	}
+	return true, connection.conn.Roundtrip()
 }
 
 // OwnXServerVariable names the environment variable set in a test process

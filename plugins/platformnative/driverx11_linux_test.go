@@ -35,8 +35,6 @@ func (d x11Driver) Plugin(mainWindow *platform.WindowEntry) (kernel.Plugin, any)
 // nothing.
 var (
 	errX11NoWindowManager = platformtest.Unsupported("no window manager runs on the X server to minimize a window and restore it, as CI's openbox step runs one")
-	errX11UnbuiltFocus    = platformtest.Unsupported("platformnative reports no focus on X11 yet (cog#1307)")
-	errX11UnbuiltCursor   = platformtest.Unsupported("platformnative sets no cursor on X11 yet (cog#1308)")
 	errX11UnbuiltText     = platformtest.Unsupported("platformnative reports no text on X11 yet (cog#1311)")
 	errX11Unmade          = platformtest.Unsupported("the key has no evdev code, or a modifier no real modifier in the server's keymap")
 	errSharedXServer      = platformtest.Unsupported("an X server's layout is every client's: TestLabelsFollowTheLayoutOnAnXServerOfItsOwn runs this test on an X server of its own")
@@ -46,16 +44,7 @@ var (
 // pass on X11 yet, the ticket that builds what it checks. A test that calls
 // a "make" or "read" method of the driver's first needs none: the method's
 // answer skips it.
-var unbuiltOnX11 = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":             "platformnative sets no cursor on X11 yet (cog#1308)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":           "platformnative sets no cursor mode on X11 yet (cog#1308)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":      "platformnative moves no cursor on X11 yet (cog#1308)",
-	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone":   "platformnative reports no resize on X11 yet (cog#1307)",
-	"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile": "platformnative reports no resize and knows no monitor on X11 yet, by which a window fullscreen is checked (cog#1307)",
-	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":         "platformnative reports no focus on X11 yet (cog#1307)",
-	"AWindowsMonitorIsKnownAsItOpens":                          "platformnative knows no monitor on X11 yet (cog#1307)",
-	"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta": "platformnative locks no cursor on X11 yet (cog#1308)",
-}
+var unbuiltOnX11 = map[string]string{}
 
 // Unbuilt answers why platformnative cannot pass test on X11 yet, "" for a
 // test it passes or one a method's answer skips.
@@ -72,7 +61,18 @@ func (d x11Driver) RequestClose(window platform.Window) error {
 	return err
 }
 
-func (x11Driver) Focus(platform.Window, bool) error { return errX11UnbuiltFocus }
+// Focus sends window the FocusIn the server sends as it gains the
+// keyboard's focus, or the FocusOut as it loses it, over the plugin's
+// connection to the window with no event mask, which the server delivers to
+// the plugin, and waits until the plugin has read it: a hidden window takes
+// no focus the server gives.
+func (d x11Driver) Focus(window platform.Window, focused bool) error {
+	open, err := platformnative.MakeX11Focus(d.plugin, window, focused)
+	if !open {
+		return errNotOpen
+	}
+	return err
+}
 
 // Minimize has the window manager minimize window, or restore it, as a
 // user's minimize button and taskbar click do, and waits until the server
@@ -111,12 +111,23 @@ func (d x11Driver) Key(window platform.Window, key input.Key, modifiers input.Mo
 	return err
 }
 
+// x11Pointer is where the driver last made the pointer: the window it
+// entered, and whether it is still in it, which ShownCursor reads the
+// cursor of.
+var x11Pointer struct {
+	window platform.Window
+	in     bool
+}
+
 // Cross feeds the plugin's decoder the XInput 2 enter of window, where the
-// pointer was last, or its leave, as the server sends them: a hidden
-// window takes no pointer, not even XTEST's, and no client can send
-// another XInput 2's events. An enter leaves the window the pointer was in
-// first, as the server does.
+// pointer was last, or its leave, as the server sends them, and keeps where
+// it makes the pointer, for ShownCursor: in window, or in none of the
+// plugin's where entered is false. A hidden window takes no pointer, not
+// even XTEST's, and no client can send another XInput 2's events. An enter
+// leaves the window the pointer was in first, as the server does.
 func (d x11Driver) Cross(window platform.Window, entered bool) error {
+	x11Pointer.window = window
+	x11Pointer.in = entered
 	if !platformnative.MakeX11Cross(d.plugin, window, entered) {
 		return errNotOpen
 	}
@@ -143,29 +154,49 @@ func (d x11Driver) Shown(window platform.Window) (bool, error) {
 	return shown, err
 }
 
-func (x11Driver) ShownCursor() (platform.CursorShape, bool, error) {
-	return 0, false, errX11UnbuiltCursor
+// ShownCursor reads the cursor the server shows where the driver last made
+// the pointer: in a window of the plugin's, the cursor the plugin set on
+// it, as the server names it, the blank one hidden, with the shape the
+// window asks; in none, the root's, the default arrow, visible. A cursor is
+// the window's on X11, shown while the pointer is in it, so the window's is
+// what shows there, though the windows the suite crosses are hidden, which
+// no real pointer enters.
+func (d x11Driver) ShownCursor() (platform.CursorShape, bool, error) {
+	if !x11Pointer.in {
+		return platform.CursorShapeDefault, true, nil
+	}
+	shape, visible, open, err := platformnative.ReadX11Cursor(d.plugin, x11Pointer.window)
+	if !open {
+		return 0, false, errNotOpen
+	}
+	return shape, visible, err
 }
 
-// Motion feeds the plugin's decoder the XInput 2 motion to position in
-// window, or window's enter there where the pointer is elsewhere, as the
-// server sends them. delta, the mouse's own motion, is raw motion's, which
-// a locked cursor moves by (cog#1308): the motion carries none.
-func (d x11Driver) Motion(window platform.Window, position, _ platform.Point) error {
-	if !platformnative.MakeX11Motion(d.plugin, window, position) {
+// Motion feeds the plugin's decoder the mouse's raw motion by delta, which
+// the server sends first while the plugin selects it, as a locked window's
+// moves by, then the XInput 2 motion to position in window, or window's
+// enter there where the pointer is elsewhere, as the server sends them, and
+// keeps the pointer in window, for ShownCursor.
+func (d x11Driver) Motion(window platform.Window, position, delta platform.Point) error {
+	if !platformnative.MakeX11RawMotion(d.plugin, window, delta) || !platformnative.MakeX11Motion(d.plugin, window, position) {
 		return errNotOpen
 	}
+	x11Pointer.window = window
+	x11Pointer.in = true
 	return nil
 }
 
 // Button feeds the plugin's decoder the XInput 2 press of button at
 // position in window, or its release, with the modifiers of the keys made
 // before it, as the server sends it, the pointer brought there first, as
-// Motion brings it, where it is elsewhere.
+// Motion brings it, where it is elsewhere, and keeps the pointer in window,
+// for ShownCursor.
 func (d x11Driver) Button(window platform.Window, button input.Key, pressed bool, position platform.Point) error {
 	if !platformnative.MakeX11Button(d.plugin, window, button, pressed, position) {
 		return errNotOpen
 	}
+	x11Pointer.window = window
+	x11Pointer.in = true
 	return nil
 }
 
@@ -173,11 +204,13 @@ func (d x11Driver) Button(window platform.Window, button input.Key, pressed bool
 // the server sends it with XInput 2's smooth scrolling: the virtual core
 // pointer switched to the touchpad, and its scroll valuators' motion, with
 // the modifiers of the keys made before it, the pointer brought to position
-// first, as for a button.
+// first and kept there, as for a button.
 func (d x11Driver) Wheel(window platform.Window, lines, position platform.Point) error {
 	if !platformnative.MakeX11Wheel(d.plugin, window, lines, position) {
 		return errNotOpen
 	}
+	x11Pointer.window = window
+	x11Pointer.in = true
 	return nil
 }
 

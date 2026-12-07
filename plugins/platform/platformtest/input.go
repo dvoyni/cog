@@ -599,25 +599,27 @@ func testAKeyHeldAtAFocusLossIsPressedAfreshAfterIt(t *testing.T, driver Driver)
 
 // testTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys interleaves the
 // keys and the text committed while a text field is edited, a character at
-// a time, as a layout types it.
+// a time, as a layout types it. The key pressed is F2, which types nothing
+// on any system: a letter's own character would join the text made where
+// the driver's key reaches the system's keymap, as on Wayland and X11.
 func testTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
 	window := h.openWindow(testWindow)
 	h.editTextFields(func(fields input.WriteEditedTextFields) { fields.SetEdited(window, true) })
 	h.takeInput()
-	label := h.label(input.KeyE)
+	label := h.label(input.KeyF2)
 
-	h.key(window, input.KeyE, 0, true, false)
+	h.key(window, input.KeyF2, 0, true, false)
 	h.text(window, "é")
-	h.key(window, input.KeyE, 0, false, false)
+	h.key(window, input.KeyF2, 0, false, false)
 	h.text(window, "a😀")
 	h.pump(nil)
 
 	want := []any{
-		input.KeyEvent{Window: window, Key: input.KeyE, Pressed: true, Label: label},
+		input.KeyEvent{Window: window, Key: input.KeyF2, Pressed: true, Label: label},
 		input.TextEvent{Window: window, Char: 'é'},
-		input.KeyEvent{Window: window, Key: input.KeyE, Label: label},
+		input.KeyEvent{Window: window, Key: input.KeyF2, Label: label},
 		input.TextEvent{Window: window, Char: 'a'},
 		input.TextEvent{Window: window, Char: '😀'},
 	}
