@@ -77,17 +77,16 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 	return nil
 }
 
-// Change applies to window what differs between previous and next, in
-// sdl3's order: it shows the window first, titles it, takes it out of
-// fullscreen before resizing it and puts it in after, and hides it last.
-// Fullscreen is borderless, over the rect of the monitor holding the
-// window's centre, the one MonitorMetrics answers,
-// and leaving it puts the window back where it was. The size, in window space
-// as Open takes it, is applied only to a window not fullscreen, and again
-// each time it leaves fullscreen, so a size asked while it is fullscreen is
-// applied as it leaves; a zero width or height leaves it as it is. It
-// answers an error for a window not open, and one naming each step Windows
-// refused, having tried the others.
+// Change applies to window what differs between previous and next, in this
+// order: it shows the window first, titles it, takes it out of fullscreen
+// before resizing it and puts it in after, and hides it last. Fullscreen is
+// borderless, over the rect of the monitor holding the window's centre, the
+// one MonitorMetrics answers, and leaving it puts the window back where it
+// was. The size, in window space as Open takes it, is applied only to a window
+// not fullscreen, and again each time it leaves fullscreen, so a size asked
+// while it is fullscreen is applied as it leaves; a zero width or height
+// leaves it as it is. It answers an error for a window not open, and one
+// naming each step Windows refused, having tried the others.
 func (w win32Windows) Change(window platform.Window, previous, next platform.WindowEntry) error {
 	state := &w.plugin.native
 	index := state.find(window)

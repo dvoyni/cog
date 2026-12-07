@@ -28,7 +28,7 @@ type Library struct {
 	// Version is the library's version, "1.65".
 	Version string
 	// File is the library's file for this system, relative to each folder
-	// looked in: "steam_api64.dll", or "SDL3.framework/SDL3".
+	// looked in: "steam_api64.dll", or "libwgpu_native.dylib".
 	File string
 	// Embedded holds the library's files, each gzipped under its path and
 	// ".gz", File's among them. A build tagged nolibraries, or for a system

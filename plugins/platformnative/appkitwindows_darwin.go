@@ -68,13 +68,13 @@ func (w appKitWindows) Open(window platform.Window, entry platform.WindowEntry) 
 	return err
 }
 
-// Change applies to window what differs between previous and next, in
-// sdl3's order: shown first, then titled, taken out of fullscreen before a
-// resize and into it after, and hidden last. Showing brings the application
-// forward. A change of fullscreen asked during AppKit's animation waits for
-// its end, and a size asked while the window is fullscreen waits for it to
-// leave, as appKitFullscreen keeps them. It answers an error for a window not
-// open, and where AppKit began no animation into fullscreen or out of it.
+// Change applies to window what differs between previous and next, in this
+// order: shown first, then titled, taken out of fullscreen before a resize and
+// into it after, and hidden last. Showing brings the application forward. A
+// change of fullscreen asked during AppKit's animation waits for its end, and
+// a size asked while the window is fullscreen waits for it to leave, as
+// appKitFullscreen keeps them. It answers an error for a window not open, and
+// where AppKit began no animation into fullscreen or out of it.
 func (w appKitWindows) Change(window platform.Window, previous, next platform.WindowEntry) error {
 	state := &w.plugin.native
 	index := state.find(window)

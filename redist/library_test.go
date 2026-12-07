@@ -205,11 +205,11 @@ func TestEveryFileOfTheEmbeddedCopyIsWritten(t *testing.T) {
 	p := newPlaces(t, false)
 	l := Library{
 		Name:    "framework",
-		Version: "3.4.22",
-		File:    "SDL3.framework/SDL3",
+		Version: "1.0",
+		File:    "Library.framework/Library",
 		Embedded: fstest.MapFS{
-			"SDL3.framework/SDL3.gz":                 gzipped(t, "library"),
-			"SDL3.framework/Resources/Info.plist.gz": gzipped(t, "plist"),
+			"Library.framework/Library.gz":              gzipped(t, "library"),
+			"Library.framework/Resources/Info.plist.gz": gzipped(t, "plist"),
 		},
 	}
 

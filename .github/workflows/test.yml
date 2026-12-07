@@ -81,20 +81,18 @@ jobs:
           openbox >openbox.log 2>&1 &
           timeout 10 bash -c 'until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; do sleep 0.1; done' || { cat openbox.log; exit 1; }
           go test -race -count=1 -v $PLATFORM_PACKAGES 2>&1 | tee go-test-openbox.log
-      # sdl3, platformnative and wgpunative once more on Wayland, under
-      # weston's headless backend, with its default desktop shell: its kiosk
-      # shell stretches every window. This runs outside xvfb-run, with no
-      # DISPLAY, so platformnative picks Wayland unforced, and SDL, which
-      # picks X11 wherever DISPLAY is set, is asked for Wayland by
-      # SDL_VIDEO_DRIVER.
-      - name: sdl3, platformnative and wgpunative on Wayland under weston
+      # platformnative and wgpunative once more on Wayland, under weston's
+      # headless backend, with its default desktop shell: its kiosk shell
+      # stretches every window. This runs outside xvfb-run, with no DISPLAY,
+      # so platformnative picks Wayland unforced.
+      - name: platformnative and wgpunative on Wayland under weston
         if: ${{ !cancelled() }}
         run: |
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-weston" WAYLAND_DISPLAY=wayland-cog SDL_VIDEO_DRIVER=wayland
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-weston" WAYLAND_DISPLAY=wayland-cog
           mkdir -m 0700 "$XDG_RUNTIME_DIR"
           weston --backend=headless --socket="$WAYLAND_DISPLAY" --idle-time=0 >weston.log 2>&1 &
           timeout 10 bash -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.1; done' || { cat weston.log; exit 1; }
-          go test -race -count=1 -v ./plugins/sdl3/... $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test-weston.log
+          go test -race -count=1 -v $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test-weston.log
       # platformnative once more on Wayland under headless Mutter, GNOME's
       # compositor, which draws no decorations, so libdecor's GTK plugin
       # draws them, and offers cursor-shape, fractional scale and
