@@ -1,7 +1,7 @@
 # platformtest: coverage
 
 The bar for "done" of the desktop's window plugin,
-[platformnative](../../../platformnative/docs/design.md#testing), and of its
+[host](../../../host/docs/design.md#testing), and of its
 GPU partner, [wgpunative](../../../wgpunative/docs/design.md#testing), is the
 behaviour tests of the gogpu plugin, cog's window and GPU plugin before them,
 since removed, ported to a kernel with them
@@ -13,13 +13,13 @@ with the test that covers its behaviour, or the documented limit in its place
 and why:
 
 - **platformtest's,** the shared suite every window plugin runs, which
-  platformnative runs through its `Driver` as `TestPlatformSuite`, each test
+  host runs through its `Driver` as `TestPlatformSuite`, each test
   a subtest named as listed, in the suite's harness of platform, input and
-  platformnative;
-- **platformnative's own,** for what only its systems' events show, in its
+  host;
+- **host's own,** for what only its systems' events show, in its
   own test package;
 - **wgpunative's,** whose tests that open windows run in its harness with
-  input and platformnative listed before it, platformnative picking the
+  input and host listed before it, host picking the
   window system as a game's does.
 
 ## Where each test runs
@@ -38,7 +38,7 @@ why, where there is none. These need more:
 - **Leaving fullscreen:** platformtest's test skips on Wayland, where a window
   leaves fullscreen only at its next drawn frame, and wgpunative's, whose
   window draws every beat, runs there alone, over the window system
-  platformnative picks and over Wayland forced. platformtest's also skips on
+  host picks and over Wayland forced. platformtest's also skips on
   an X server with no window manager, such as a bare Xvfb, since nothing
   there applies fullscreen.
 - **A minimize:** platformtest's `AMinimizedWindowIsZeroSizedUntilRestored`
@@ -50,7 +50,7 @@ why, where there is none. These need more:
 - **A layout switch** (platformtest's
   `LabelsFollowTheLayoutBeforeAndAfterASwitch`): Windows and macOS, where a
   German layout is installed to switch to; X11 on an Xvfb of the test's own,
-  which platformnative's `TestLabelsFollowTheLayoutOnAnXServerOfItsOwn`
+  which host's `TestLabelsFollowTheLayoutOnAnXServerOfItsOwn`
   starts to run it on, since an X server's layout is every client's; and
   Wayland where the compositor sends a keymap, which headless weston's and
   Mutter's seats do not.
@@ -72,7 +72,7 @@ why, where there is none. These need more:
   counterpart of): checked without `-race`, whose runtime allocates on its
   own; under it they pump and count nothing. The burst skips where the
   plugin's driver says its path still allocates, on Wayland and on macOS
-  while a field is edited, until purego#562 is released (platformnative's
+  while a field is edited, until purego#562 is released (host's
   design, *Documented limits*).
 
 ## plugin_test.go
@@ -84,34 +84,34 @@ why, where there is none. These need more:
 | `TestConfigBackendPicksTheBackend` | wgpunative's test of the same name, Vulkan and DX12 on Windows. |
 | `TestGLIsNeverChosen` | wgpunative's `TestGLAndSoftwareAreNeverChosen` |
 | `TestTheKernelQuitsCleanly` | wgpunative's `TestTheKernelQuitsCleanlyAndSpawnsAgain`, and platformtest's `AKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain` |
-| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: platformnative binds platform's URL socket with the system's own command, as gogpu did. |
+| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: host binds platform's URL socket with the system's own command, as gogpu did. |
 | `TestShadersArePreprocessedByLibsShader` | wgpunative's test of the same name. |
 | `TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestForceFallbackAdapterStartsOnTheSoftwareAdapter`. Limit: Metal has no software adapter (wgpunative's design, *Documented limits*), so it skips on macOS. |
 | `TestAMachineWithNoHardwareAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestAMachineWithNoHardwareAdapterStartsOnTheSoftwareAdapter`, with the same limit on macOS. |
 | `TestConfigHardwareAdapterOnlyFailsSpawnOnAMachineWithNoHardwareAdapter` | wgpunative's test of the same name, and `TestConfigHardwareAdapterOnlyFailsSpawnWhereTheOnlyAdapterIsACPUOne` |
 | `TestALimitBeyondTheAdaptersFailsSpawnNamingIt` | wgpunative's test of the same name. |
 | `TestWindowsOpenAndCloseThroughTheWindowManager` | platformtest's `WindowsOpenAndCloseThroughTheWindowManager` |
-| `TestAnOpenedWindowNamesItsWindowSystemAlone` | platformtest's `AnOpenedWindowsNativeHandleIsItsWindowSystems`: platformnative names the display and the window too, and the window system it picked at start. wgpunative's tests draw into what it names, the `CAMetalLayer` on macOS among them. |
+| `TestAnOpenedWindowNamesItsWindowSystemAlone` | platformtest's `AnOpenedWindowsNativeHandleIsItsWindowSystems`: host names the display and the window too, and the window system it picked at start. wgpunative's tests draw into what it names, the `CAMetalLayer` on macOS among them. |
 | `TestAShownWindowsMonitorBecomesKnown` | platformtest's `AWindowsMonitorIsKnownAsItOpens` |
 | `TestWhatAWindowHadYetToReportGoesWithItsClose` | platformtest's `WhatAWindowHadYetToReportGoesWithItsClose` |
-| `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | platformtest's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart in the suite: on the desktop the user's close is a request (platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow`), and the windows platformnative reports closed by themselves, one another X11 client destroys or every window of a broken connection, are its own `TestAWindowAnotherClientDestroysIsReportedClosed`, `TestAnX11ConnectionThatBreaksReportsEveryWindowClosed` and `TestAWaylandConnectionThatBreaksReportsEveryWindowClosed`, with no key held. |
+| `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | platformtest's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart in the suite: on the desktop the user's close is a request (platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow`), and the windows host reports closed by themselves, one another X11 client destroys or every window of a broken connection, are its own `TestAWindowAnotherClientDestroysIsReportedClosed`, `TestAnX11ConnectionThatBreaksReportsEveryWindowClosed` and `TestAWaylandConnectionThatBreaksReportsEveryWindowClosed`, with no key held. |
 | `TestInputIsNotKeptUntilProcessInputFirstRuns` | platformtest's test of the same name. |
 | `TestTheUsersCloseIsReportedAndKeepsTheWindow` | platformtest's `TheUsersCloseIsReportedAndKeepsTheWindow` |
-| `TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges` | Limit: no desktop suspends an application; suspend and resume are the Android and iOS maps' (platformnative's design, *Out of scope*). |
+| `TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges` | Limit: no desktop suspends an application; suspend and resume are the Android and iOS maps' (host's design, *Out of scope*). |
 | `TestThePointerIsFollowedAcrossTwoWindows` | platformtest's test of the same name. |
 | `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta` | platformtest's test of the same name, which needs the focus. |
 | `TestAButtonIsPressedAndReleasedWhereThePointerIs` | platformtest's `AButtonIsPressedAndReleasedWhereThePointerIsWithTheModifiersInForce` and `EachButtonIsTheMousesKeyOfItsPlace` |
-| `TestTheFirstFingerDrivesThePointerAndAnotherIsIgnored` | Limit: touch drives the mouse, with no pointer kind (platformnative's design, *Documented limits*), so no test makes a finger. |
+| `TestTheFirstFingerDrivesThePointerAndAnotherIsIgnored` | Limit: touch drives the mouse, with no pointer kind (host's design, *Documented limits*), so no test makes a finger. |
 | `TestACancelledStylusReleasesMadeUpAndLeavesAndAMouseIsAMouseAfter` | Limit: a pen drives the mouse throughout, with no pointer kind, as touch does, so the pointer is a mouse after it as before. |
-| `TestEachKeyIsReportedAsCogsKeyOfTheSameName` | platformtest's `EachKeyIsReportedByItsPlace` and `EachModifierIsReportedWithTheKeys`, and platformnative's decoding of each system's codes, as its `TestAKeyIsDecodedByItsPlaceAsWindowsSendsIt` on Windows. |
+| `TestEachKeyIsReportedAsCogsKeyOfTheSameName` | platformtest's `EachKeyIsReportedByItsPlace` and `EachModifierIsReportedWithTheKeys`, and host's decoding of each system's codes, as its `TestAKeyIsDecodedByItsPlaceAsWindowsSendsIt` on Windows. |
 | `TestAKeyPressedAgainWhileHeldIsARepeat` | platformtest's test of the same name. |
 | `TestAndroidsBackIsKeyBrowserBack` | platformtest's `EachKeyIsReportedByItsPlace`, which makes `KeyBrowserBack` among every keyboard key where the system has a place for it. Android's own back key is the Android map's. |
 | `TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt` | platformtest's test of the same name. |
 | `TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased` | platformtest's `AKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased` |
 | `TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot` | platformtest's test of the same name. |
-| `TestALayoutChangeIsPublishedInOrderWithTheKeys` | platformtest's `LabelsFollowTheLayoutBeforeAndAfterASwitch`, a switch published between a key's press and its release, and platformnative's `TestANewKeymapIsALayoutChangeWhereItsLabelsDiffer` on X11, `TestTheLayoutChangesAsTheKeymapOrItsLayoutChangesTheLabels` on Wayland and `TestALayoutChangeKeepingTheLabelsIsNotReported` on Windows. |
+| `TestALayoutChangeIsPublishedInOrderWithTheKeys` | platformtest's `LabelsFollowTheLayoutBeforeAndAfterASwitch`, a switch published between a key's press and its release, and host's `TestANewKeymapIsALayoutChangeWhereItsLabelsDiffer` on X11, `TestTheLayoutChangesAsTheKeymapOrItsLayoutChangesTheLabels` on Wayland and `TestALayoutChangeKeepingTheLabelsIsNotReported` on Windows. |
 | `TestTypedTextIsReportedACharacterAtATimeInOrderWithTheKeys` | platformtest's test of the same name, and `CommittedTextIsPublishedCharacterByCharacter` |
-| `TestAWheelScrollsInLinesAndATouchpadInPointsWhereThePointerWasAndWithTheModifiersHeld` | platformtest's `AWheelScrollsInLinesWhereThePointerIsWithTheModifiersInForce`. Limit: scrolls are in lines, a touchpad's in fractions of one (platformnative's design, *Documented limits*). |
+| `TestAWheelScrollsInLinesAndATouchpadInPointsWhereThePointerWasAndWithTheModifiersHeld` | platformtest's `AWheelScrollsInLinesWhereThePointerIsWithTheModifiersInForce`. Limit: scrolls are in lines, a touchpad's in fractions of one (host's design, *Documented limits*). |
 | `TestConfigMainWindowOpensAtStart` | platformtest's `ConfigMainWindowOpensAtStart` |
 | `TestAShownWindowGetsAFramebufferAgainAfterEachPresent` | wgpunative's test of the same name. |
 | `TestAHiddenWindowIsSkipped` | wgpunative's test of the same name. |
@@ -120,7 +120,7 @@ why, where there is none. These need more:
 | `TestFocusMovesBetweenTwoWindows` | platformtest's `FocusMovesBetweenTwoWindows`, and `EachWindowShownAsItOpensIsRaisedAndTakesTheFocus` for the system's own focus. |
 | `TestALockedCursorReadsNormalWhileItsWindowLacksTheFocusAndLockedAfter` | platformtest's `ACursorModeInForceFollowsTheFocus`, which needs the focus, and `ACursorModeReadsNormalInAWindowWithoutTheFocus` |
 | `TestTheCursorsShapeAndHidingReachAWindowWithoutAnError` | platformtest's `EveryCursorShapeIsShownAsAsked` and `EachWindowsCursorIsShownAsThePointerEntersIt` |
-| `TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged` | platformtest's `TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged`: platformnative drops the motion a warp makes (its `TestTheMotionAWarpMakesIsDropped` on X11, `TestTheMotionAWaylandWarpMakesIsDropped` and `TestTheMotionQueuedBeforeAWarpIsDropped` on Windows), so the move is read as platform's applied position, not the pointer's. |
+| `TestTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged` | platformtest's `TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged`: host drops the motion a warp makes (its `TestTheMotionAWarpMakesIsDropped` on X11, `TestTheMotionAWaylandWarpMakesIsDropped` and `TestTheMotionQueuedBeforeAWarpIsDropped` on Windows), so the move is read as platform's applied position, not the pointer's. |
 | `TestEachFrameClearsAShownWindowToThePassColor` | wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo`, which reads the cleared pixels back through gfx's capture. |
 | `TestAFramesSubmitIsSeenFinishedByALaterPoll` | wgpunative's test of the same name, skipping on a CPU adapter, and `TestASubmittedCommandBuffersIndexIsAnsweredByPollOnceFinished` |
 | `TestTheSoftwareAdapterClearsAWindow` | wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo`, its software half, with Metal's limit above. |
@@ -161,19 +161,19 @@ why, where there is none. These need more:
 
 | gogpu's test | Counterpart, or the limit in its place |
 |---|---|
-| `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored` (`minimize_windows_test.go`) | wgpunative's test of the same name, on Windows, and platformtest's `AMinimizedWindowIsZeroSizedUntilRestored` wherever a minimize is made. Limit: Wayland tells a window no minimize (platformnative's design, *Documented limits*). |
-| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: platformnative binds no on-screen keyboard, and platform answers one of none bound alike. Which plugin opens it on a phone is the Android map's question. |
-| `TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose` (`onscreenkeyboard_test.go`) | None needed: platformnative binds no on-screen keyboard to share its windows with other threads, and platform's, with none bound, touches no window. |
+| `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored` (`minimize_windows_test.go`) | wgpunative's test of the same name, on Windows, and platformtest's `AMinimizedWindowIsZeroSizedUntilRestored` wherever a minimize is made. Limit: Wayland tells a window no minimize (host's design, *Documented limits*). |
+| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: host binds no on-screen keyboard, and platform answers one of none bound alike. Which plugin opens it on a phone is the Android map's question. |
+| `TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose` (`onscreenkeyboard_test.go`) | None needed: host binds no on-screen keyboard to share its windows with other threads, and platform's, with none bound, touches no window. |
 | `TestADesktopWindowsSafeAreaIsTheWholeWindow` (`insets_test.go`) | platformtest's `ADesktopWindowsSafeAreaIsTheWholeWindow` |
-| `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | Limit: a phone's cutout and system bars; no desktop covers a window with either, and Android is its own map (platformnative's design, *Out of scope*). |
+| `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | Limit: a phone's cutout and system bars; no desktop covers a window with either, and Android is its own map (host's design, *Out of scope*). |
 | `TestTheKeyboardsInsetsAreItsCoveredAreaAndLeaveTheSafeArea` (`insets_test.go`) | Limit: a phone's on-screen keyboard, which no desktop shows; Android's map. |
-| `TestThePluginBuildsForAndroid` (`androidbuild_test.go`) | Limit: platformnative and wgpunative are desktop plugins, built for Windows, Linux and macOS on amd64 and arm64 alone, which their rules check with `go vet` for each target; Android is its own map. |
+| `TestThePluginBuildsForAndroid` (`androidbuild_test.go`) | Limit: host and wgpunative are desktop plugins, built for Windows, Linux and macOS on amd64 and arm64 alone, which their rules check with `go vet` for each target; Android is its own map. |
 | `TestACapturedFrameOfAnRGBA8UnormSurfaceIsDrawnOntoItTexelForTexel` (`offscreentexture_test.go`) | The gogpu plugin's own offscreen texture, which wgpunative has none of: it captures the surface's frame itself, configured as a copy source (wgpunative's design, *Surfaces*). wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo` checks that red stays red and blue blue through it. |
 
 ## History
 
 The table was first the sdl3 plugin's, which ran the suite as the reference
-until platformnative passed it on every system and sdl3 was removed
+until host passed it on every system and sdl3 was removed
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)). The gogpu
-plugin was removed after, platformnative and wgpunative being cog's desktop,
+plugin was removed after, host and wgpunative being cog's desktop,
 so the table stays as the record of what took each of its tests' place.

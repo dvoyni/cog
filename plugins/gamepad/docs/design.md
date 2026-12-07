@@ -72,7 +72,7 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
 ## Building
 
 - A macOS build without cgo needs no tag: the device code calls the system
-  through purego, as platformnative and wgpunative do, so one fakecgo shim is
+  through purego, as host and wgpunative do, so one fakecgo shim is
   linked.
 
 ## Testing

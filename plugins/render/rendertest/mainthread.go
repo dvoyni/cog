@@ -24,7 +24,7 @@ func init() { runtime.LockOSThread() }
 //
 // The tests run on a goroutine of their own, while the main thread runs
 // what each such harness hands it: its Spawn, each tick of the kernel's
-// main thread, and its quit. platformnative's window calls then run on the process's
+// main thread, and its quit. host's window calls then run on the process's
 // main thread, as macOS requires. Without RunMain, a harness on the
 // software adapter locks its test's goroutine to an OS thread instead,
 // which serves on Windows and Linux, and skips the test on macOS.

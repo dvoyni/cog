@@ -1,6 +1,6 @@
 // Package wgpunative is the plugin that implements gfx's backend over
 // wgpu-native, the C API of Rust's wgpu, on Windows, Linux and macOS, called
-// through purego with no cgo. A game lists it beside platformnative,
+// through purego with no cgo. A game lists it beside host,
 // configured with a *Config under PluginName.
 //
 // Its Init loads wgpu-native v29.0.1.1, found in

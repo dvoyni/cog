@@ -2,7 +2,7 @@
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
 kernel: **windows**, **filesystems** and **opening URLs**. It declares them as
-interfaces, and implementing plugins fill them: the platformnative plugin
+interfaces, and implementing plugins fill them: the host plugin
 implements windows and opens URLs, and the application's own plugin binds the filesystems,
 through the adapters of `plugins/platform/filesystems`. platform itself holds no
 platform code. It owns the logic that is the same
@@ -47,7 +47,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 
 | Type | Kind | What it is |
 |---|---|---|
-| `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by platformnative, or in a test by `headless.NewWindows`. |
+| `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by host, or in a test by `headless.NewWindows`. |
 | `Window` | handle | An opaque, pointer-free handle naming one window, from a counter that is never reused. |
 | `WindowManager` | resource | Every window: its entry in the window request, what the application wants it to be, and its window state, what it currently is. |
 | `Tasks` | resource | Every task platform offers others to schedule: `ProcessEvents`. |
@@ -58,9 +58,9 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
 | `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
-| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `headless.NewOnScreenKeyboard`; platformnative binds none. |
+| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `headless.NewOnScreenKeyboard`; host binds none. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by platformnative. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by host. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -113,7 +113,7 @@ From [Several windows, and which window an event belongs to](https://github.com/
   ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)):
   `NativeHandle{System, Display, Window}`, `System` a plain `WindowSystem`
   enum, since a window plugin picks X11 or Wayland at run time, as
-  platformnative does, and gfx cannot tell from the build which surface to
+  host does, and gfx cannot tell from the build which surface to
   make. What each system puts in `Display` and
   `Window` is written on those fields, and an implementation that makes
   gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
@@ -247,8 +247,8 @@ window and fullscreen by the display: fullscreen on Full HD or smaller.
   should be cheap, since it is asked at every pump.
 - **Unknown is no guess:** nothing is published, and a game keeps its own
   default, a window for one that goes fullscreen on small displays.
-- **platformnative** answers what each system tells, as
-  [its design](../../platformnative/docs/design.md) says: on macOS the
+- **host** answers what each system tells, as
+  [its design](../../host/docs/design.md) says: on macOS the
   window's `screen`; on X11 the RandR monitor holding the window's centre,
   the screen being the one monitor without RandR 1.5; and on Wayland the
   output the window's surface entered last, or before it entered any, the
@@ -330,7 +330,7 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
   input's `EditedTextFields`; ui is to show and hide it as a text field
   starts and ends being edited.
 - **Who binds it:** no plugin on Windows, macOS and Linux, where
-  platformnative binds none; Android's keyboard waits on
+  host binds none; Android's keyboard waits on
   [the Android map](https://github.com/dvoyni/cog/issues/1215).
   steamworkshop's `NewOnScreenKeyboard`, Steam's floating keyboard, is
   what a game on Steam overrides it with
@@ -500,7 +500,7 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   keeps and needs no window, so it does not wait for the pump: several jobs
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
-- **Who binds it:** the platformnative plugin on Windows, macOS and Linux,
+- **Who binds it:** the host plugin on Windows, macOS and Linux,
   which asks the system to open the URL with its own command, `rundll32
   url.dll,FileProtocolHandler`, `open` or `xdg-open`. Its error says only
   that the command did not start. platform keeps holding no OS code.
@@ -553,7 +553,7 @@ From [the suite](https://github.com/dvoyni/cog/issues/1267), built in
 and [platformtest: input tests and allocation gates](https://github.com/dvoyni/cog/issues/1281).
 `github.com/dvoyni/cog/plugins/platform/platformtest` is the suite every
 window plugin passes, the one that binds `WindowsSocket` and `URLSocket` and
-input's keyboard and mouse socket over an operating system: platformnative.
+input's keyboard and mouse socket over an operating system: host.
 sdl3 ran it as the reference until
 [its removal](https://github.com/dvoyni/cog/issues/1279). A plugin's own test package calls
 **`platformtest.Run(t, driver)`** with a **`Driver`** it implements, and its
@@ -565,8 +565,8 @@ tests' work there too. Each test drives the plugin as a game does and asserts
 only through the `WindowManager`, input's `State` and their events, never the
 plugin's state, so every window plugin passes the same assertions.
 [Its coverage](../platformtest/docs/coverage.md) lists each behaviour
-test of the gogpu plugin, cog's window plugin before platformnative, since
-removed, with the test of the suite, platformnative or wgpunative that
+test of the gogpu plugin, cog's window plugin before host, since
+removed, with the test of the suite, host or wgpunative that
 covers it, or the documented limit in its place.
 
 The `Driver` speaks cog's types, `Window`, `input.Key` and points in window
@@ -603,7 +603,7 @@ tests that would fail before they call a method that could answer
 `Unsupported`, as a resize or the monitor known at open. Its driver is then a
 **`StagedDriver`**: its **`Unbuilt(test)`** answers a reason for each test
 whose behaviours the plugin has yet to build on the system, saying what
-builds them, and `Run` skips that test with it before it starts. platformnative's macOS driver names its tests so until each is built.
+builds them, and `Run` skips that test with it before it starts. host's macOS driver names its tests so until each is built.
 
 **The allocation gates** are `testing.AllocsPerRun` tests of the suite, run
 by `Run` with the rest, that fail where a pump allocates at all once warm:
@@ -641,7 +641,7 @@ Three seams, each through the interfaces an implementation installs:
 - **URLs.** A kernel of platform and a game's plugin over the headless
   windows opens a URL through `URLOpener`: a binding of the test's records
   it and its error is answered, and with none bound the answer is
-  `ErrNoURLOpener`. platformnative's opener is tested on the command it
+  `ErrNoURLOpener`. host's opener is tested on the command it
   chooses for each system, with nothing run.
 
 ## Out of scope
