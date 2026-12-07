@@ -22,10 +22,11 @@ const (
 )
 
 // TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored minimizes
-// a window drawn every beat, through its HWND, the native handle sdl3 tells,
-// as the user does: it is 0x0, gfx acquires nothing of it, and once restored
-// it is drawn again at its framebuffer as before. platformtest's test of the
-// same subject covers the other systems, as Windows alone is minimized here.
+// a window drawn every beat, through its HWND, the native handle
+// platformnative tells, as the user does: it is 0x0, gfx acquires nothing of
+// it, and once restored it is drawn again at its framebuffer as before.
+// platformtest's test of the same subject covers the other systems, as
+// Windows alone is minimized here.
 func TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawnWithWindows(nil, nil)

@@ -5,7 +5,7 @@ package platformnative
 import "github.com/dvoyni/cog/plugins/platform"
 
 // defaultWidth and defaultHeight are the size a window opens at where its
-// entry has a zero width or height, in window space, sdl3's default.
+// entry has a zero width or height, in window space.
 const (
 	defaultWidth  = 800
 	defaultHeight = 600
