@@ -432,8 +432,9 @@ func readX11Property(conn *x11.Conn, window uint32, property x11.Atom) ([]byte, 
 // release, but for a lock key's, and the group in force is in it. It
 // answers whether window is open in p, whether the key could be made, which
 // it cannot for a key with no evdev code or a modifier the server's keymap
-// gives no real modifier, and why the round trip failed. It allocates
-// nothing.
+// gives no real modifier, and why the round trip failed. The pointer's
+// events the driver makes after it carry modifiers, as the server's do. It
+// allocates nothing.
 func MakeX11Key(p *Plugin, window platform.Window, key input.Key, modifiers input.Modifiers, pressed bool, time uint32) (open, made bool, err error) {
 	connection := &p.native.x11
 	index := connection.findWindow(window)
@@ -455,6 +456,8 @@ func MakeX11Key(p *Plugin, window platform.Window, key input.Key, modifiers inpu
 		}
 		state |= m.mask
 	}
+	followMadeX11Pointer(p)
+	madeX11Pointer.modifiers = state
 	if own := keyboard.keymap.ModifierMap(uint32(keycode)); own != 0 && !keyboard.isLockKey(keycode) {
 		if pressed {
 			state &^= own

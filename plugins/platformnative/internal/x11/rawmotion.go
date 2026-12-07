@@ -5,17 +5,6 @@ import (
 	"math/bits"
 )
 
-// The XInput 2 requests a locked pointer's raw motion takes, each its minor
-// opcode.
-const (
-	opcodeXISelectEvents = 46
-	opcodeXIQueryDevice  = 48
-)
-
-// xiDeviceAllMasters is the device ID that stands for every master device,
-// the pointers and keyboards clients see.
-const xiDeviceAllMasters = 1
-
 // xiRawMotion is the kind of XInput 2 event of a device's motion as it
 // reports it, before the server moves the pointer by it.
 const xiRawMotion = 17
@@ -23,7 +12,6 @@ const xiRawMotion = 17
 // The parts of an XIQueryDevice reply's devices, and of their valuators.
 const (
 	xiMasterPointer    = 1 // a device's use
-	xiValuatorClass    = 2 // a class's type
 	xiDeviceInfoSize   = 12
 	xiValuatorAbsolute = 1 // a valuator's mode
 )
@@ -34,11 +22,11 @@ const (
 // mouse, wherever the pointer is and whoever grabs it, so a client selects
 // it only while it needs it.
 func (c *Conn) SelectRawMotion(root uint32, selected bool) error {
-	e := c.Begin(c.extensions.XInput.Opcode, opcodeXISelectEvents)
+	e := c.Begin(c.extensions.XInput.Opcode, xiSelectEvents)
 	e.Uint32(root)
 	e.Uint16(1) // one mask
 	e.Pad(2)
-	e.Uint16(xiDeviceAllMasters)
+	e.Uint16(xiAllMasterDevices)
 	e.Uint16(1) // the mask's length, in four bytes
 	if selected {
 		e.Uint32(1 << xiRawMotion)
@@ -95,18 +83,8 @@ func RawMotionOf(packet []byte) RawMotion {
 	return motion
 }
 
-// QueryPointerAxes sends XIQueryDevice for every master device, whose reply,
-// told to handler, given tag, AbsolutePointersOf reads.
-func (c *Conn) QueryPointerAxes(handler ReplyHandler, tag uint64) error {
-	e := c.Begin(c.extensions.XInput.Opcode, opcodeXIQueryDevice)
-	e.Uint16(xiDeviceAllMasters)
-	e.Pad(2)
-	_, err := c.Call(handler, tag)
-	return err
-}
-
 // AbsolutePointersOf appends to devices the ID of each master pointer that
-// reply, QueryPointerAxes', tells reports where it is rather than how it
+// reply, QueryMasterDevices', tells reports where it is rather than how it
 // moved, its X or Y valuator absolute, as the device it was last switched
 // to reports, and answers it. It appends none where reply is an error.
 func AbsolutePointersOf(reply []byte, devices []uint16) []uint16 {

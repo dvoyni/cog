@@ -111,10 +111,10 @@ var errX11NotConnected = errors.New("platformnative: not connected to the X serv
 // x11Connection is the plugin's connection to the X server, which its window
 // system and input source share: the Go connection every request and event
 // goes through, the process's Xlib Display* for the surfaces, the atoms
-// interned, the windows open, the keyboard, the screen's scale and
-// monitors, the cursor, and what the event handler buffered and the changes
-// decoded that no Pump or AppendChanges has reported yet. It is used on the
-// main thread alone.
+// interned, the windows open, the keyboard, the pointer, the screen's
+// scale and monitors, the cursor, and what the event handler buffered and
+// the changes decoded that no Pump or AppendChanges has reported yet. It is
+// used on the main thread alone.
 type x11Connection struct {
 	conn *x11.Conn
 	// display is the Xlib Display* each window's native handle carries.
@@ -138,6 +138,9 @@ type x11Connection struct {
 	// keyboard is what the connection keeps of the keyboard
 	// (x11keys_linux.go).
 	keyboard x11Keyboard
+	// pointer is what the connection keeps of the pointer
+	// (x11pointer_linux.go).
+	pointer x11Pointer
 	// scale is what the screen's scale is read from, monitors the monitors
 	// RandR tells, or the screen where it tells none, and monitorsChanged
 	// whether the decode under way read a change to them, which asks for
@@ -157,9 +160,9 @@ type x11Connection struct {
 }
 
 // connect connects to the X server DISPLAY names, interns the atoms, sets
-// the keyboard up, reads the screen's scale and monitors, sets the cursor up
-// and opens the Xlib Display*, on the main thread. It answers why it could
-// not, holding no connection then.
+// the keyboard and the pointer up, reads the screen's scale and monitors,
+// sets the cursor up and opens the Xlib Display*, on the main thread. It
+// answers why it could not, holding no connection then.
 func (c *x11Connection) connect() error {
 	conn, err := x11.Dial(os.Getenv("DISPLAY"))
 	if err != nil {
@@ -177,6 +180,11 @@ func (c *x11Connection) connect() error {
 	c.conn = conn
 	c.readHandler = c.bufferReply
 	if err := c.startKeyboard(); err != nil {
+		conn.Close()
+		c.conn = nil
+		return fmt.Errorf("platformnative: %w", err)
+	}
+	if err := c.startPointer(); err != nil {
 		conn.Close()
 		c.conn = nil
 		return fmt.Errorf("platformnative: %w", err)
@@ -246,13 +254,13 @@ func (c *x11Connection) read() {
 }
 
 // decode handles every packet the event handler buffered, in order, adding
-// the window changes they make to changes and the input changes, a locked
-// pointer's raw motion's among them, to inputChanges, then every reply to a
-// read made without waiting, then asks for the keymap and the monitors
-// again where they changed them. An event of a window closed since is
-// dropped, and so is an error, which no request the plugin sends without a
-// reply makes but of a window another client destroyed. The one reply
-// buffered among the events is the keymap asked for again.
+// the window changes they make to changes and the input changes, the keys',
+// the pointer's and a locked pointer's raw motion's, to inputChanges, then
+// every reply to a read made without waiting, then asks for the keymap and
+// the monitors again where they changed them. An event of a window closed
+// since is dropped, and so is an error, which no request the plugin sends
+// without a reply makes but of a window another client destroyed. The one
+// reply buffered among the events is the keymap asked for again.
 func (c *x11Connection) decode() {
 	for events := c.events; len(events) > 0; {
 		size := x11.PacketSize(events)
@@ -281,6 +289,8 @@ func (c *x11Connection) decode() {
 				c.monitorsChanged = true
 			case c.conn.IsRawMotion(packet):
 				c.receiveRawMotion(packet)
+			case c.conn.IsXInputEvent(packet):
+				c.receivePointerEvent(packet)
 			}
 		}
 	}
@@ -504,13 +514,13 @@ func (c *x11Connection) receiveState(id uint32, property x11.Atom, reply []byte)
 }
 
 // openWindow makes window as entry asks, at entry's size, 800x600 where it
-// has no width or height, in pixels at the screen's scale, titled, its
-// _NET_WM_STATE fullscreen where entry is, showing the default shape's
-// cursor, and maps and raises it unless entry hides it, then waits one
-// round trip, so that the window exists for the Xlib Display* its surface
-// is made over, and adds it open to changes, at that size and scale, with
-// the Display* and its XID as its native handle. It answers why it could
-// not.
+// has no width or height, in pixels at the screen's scale, selecting the
+// pointer's XInput 2 events, titled, its _NET_WM_STATE fullscreen where
+// entry is, showing the default shape's cursor, and maps and raises it
+// unless entry hides it, then waits one round trip, so that the window
+// exists for the Xlib Display* its surface is made over, and adds it open
+// to changes, at that size and scale, with the Display* and its XID as its
+// native handle. It answers why it could not.
 func (c *x11Connection) openWindow(window platform.Window, entry platform.WindowEntry) error {
 	if c.conn == nil {
 		return errX11NotConnected
@@ -527,7 +537,9 @@ func (c *x11Connection) openWindow(window platform.Window, entry platform.Window
 		return fmt.Errorf("platformnative: opening a window: %w", err)
 	}
 	// What follows fails only where the connection has, which the round
-	// trip answers.
+	// trip answers, or where the server has no XInput 2, which reports no
+	// pointer.
+	_ = c.conn.SelectPointerEvents(id)
 	_ = c.conn.ChangeProperty(id, c.atoms[x11AtomWMProtocols], x11.AtomAtom, []uint32{uint32(c.atoms[x11AtomWMDeleteWindow]), uint32(c.atoms[x11AtomNetWMPing])})
 	_ = c.conn.ChangeProperty(id, c.atoms[x11AtomNetWMPID], x11.AtomCardinal, []uint32{uint32(os.Getpid())})
 	// The title in UTF-8: _NET_WM_NAME, which EWMH's window managers show,

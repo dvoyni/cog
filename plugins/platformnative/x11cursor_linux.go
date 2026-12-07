@@ -248,7 +248,7 @@ func (c *x11Connection) lockCursor(index int) {
 	}
 	_ = c.conn.SelectRawMotion(c.conn.Setup().Screen.Root, true)
 	_ = c.conn.QueryPointer(id, c.readHandler, x11ReadLockPlace<<x11ReadShift|uint64(id))
-	_ = c.conn.QueryPointerAxes(c.readHandler, x11ReadPointerAxes<<x11ReadShift)
+	_ = c.conn.QueryMasterDevices(c.readHandler, x11ReadPointerAxes<<x11ReadShift)
 }
 
 // unlockCursor ends the lock of the pointer in the window it is grabbed to,
