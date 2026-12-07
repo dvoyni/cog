@@ -122,7 +122,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
-  served over `libs/desktop` on every system.
+  served by the system's own command on every system.
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |
@@ -921,7 +921,7 @@ gives how.
     alone. They keep the `libraries` and `nolibraries` tags and signing and
     notarizing, and the `.app` packaging carries only wgpu-native's dylib in
     `Contents/Frameworks`.
-  - platform's, input's, storefrontsteam's and the root's docs, and
+  - platform's, input's, steamworkshop's and the root's docs, and
     `libs/desktop/AGENTS.md`, name platformnative where they name sdl3.
   - sdl3's `gogpu-tests.md` became `platformtest`'s
     [coverage doc](../../platform/platformtest/docs/coverage.md).

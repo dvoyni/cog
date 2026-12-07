@@ -84,7 +84,7 @@ why, where there is none. These need more:
 | `TestConfigBackendPicksTheBackend` | wgpunative's test of the same name, Vulkan and DX12 on Windows. |
 | `TestGLIsNeverChosen` | wgpunative's `TestGLAndSoftwareAreNeverChosen` |
 | `TestTheKernelQuitsCleanly` | wgpunative's `TestTheKernelQuitsCleanlyAndSpawnsAgain`, and platformtest's `AKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain` |
-| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: platformnative binds platform's URL socket over `libs/desktop`, as gogpu did. |
+| `TestTheURLSocketIsBoundOnDesktop` | platformtest's `TheURLSocketIsBoundOnDesktop`: platformnative binds platform's URL socket with the system's own command, as gogpu did. |
 | `TestShadersArePreprocessedByLibsShader` | wgpunative's test of the same name. |
 | `TestForceFallbackAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestForceFallbackAdapterStartsOnTheSoftwareAdapter`. Limit: Metal has no software adapter (wgpunative's design, *Documented limits*), so it skips on macOS. |
 | `TestAMachineWithNoHardwareAdapterSpawnsOnTheSoftwareAdapter` | wgpunative's `TestAMachineWithNoHardwareAdapterStartsOnTheSoftwareAdapter`, with the same limit on macOS. |

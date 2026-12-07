@@ -51,12 +51,9 @@ type SocketDescription struct {
 	// DeclareExclusiveSocket, and Optional for one that may have none.
 	Exclusive, Optional bool
 	// Binders are the plugins binding the socket, one per binding, in plugin
-	// order, and Wrappers those wrapping it, one per wrap.
-	Binders, Wrappers []PluginName
-	// Overrider is the plugin whose OverrideSocket replaced the Binders'
-	// bindings, or filled the socket when there are none, and whose value
-	// the declarer gets; it is empty when no plugin overrode the socket.
-	Overrider PluginName
+	// order, and Overriders those overriding it, one per override, in plugin
+	// order: the last one's answer is what the declarer gets.
+	Binders, Overriders []PluginName
 }
 
 // TaskDescription is one task of a Description.
@@ -130,11 +127,8 @@ func (d Description) String() string {
 			requirement = "optional"
 		}
 		fmt.Fprintf(&text, "  %s (%s): %s, %s, bound by %s", TypeName(socket.Type), socket.Declarer, bindingLimit, requirement, joinPluginNames(socket.Binders))
-		if socket.Overrider != "" {
-			fmt.Fprintf(&text, ", overridden by %s", socket.Overrider)
-		}
-		if len(socket.Wrappers) > 0 {
-			fmt.Fprintf(&text, ", wrapped by %s", joinPluginNames(socket.Wrappers))
+		if len(socket.Overriders) > 0 {
+			fmt.Fprintf(&text, ", overridden by %s", joinPluginNames(socket.Overriders))
 		}
 		text.WriteString("\n")
 	}

@@ -624,10 +624,10 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 
 - **The binding opens it.** platformnative's, on Windows, macOS and Linux,
   asks the system to open the URL with what it has registered for the
-  scheme, the default browser for `https://`, through
-  [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
-  `xdg-open`. Its error says only that the command could not start: a URL
-  the system then fails to open is not told.
+  scheme, the default browser for `https://`, with the system's own
+  command: `rundll32`, `open` or `xdg-open`. Its error says only that the
+  command could not start: a URL the system then fails to open is not
+  told.
 - **Nothing bound is an error.** A kernel with no `URLSocket` bound, such as
   a test's or a headless server's, answers `ErrNoURLOpener`.
 - **Any job, at once.** It needs no window and no pump: `Open` reaches the

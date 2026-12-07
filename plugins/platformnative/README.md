@@ -43,7 +43,7 @@ guide's [limits](docs/README.md#limits); the design is in
   never the plugin itself; on Linux its `Init` picks X11 or Wayland by
   `Config.LinuxWindowSystem` or the start order, and a window system forced
   but missing fails the spawn, naming it. `platform.URLSocket`, with a URL
-  opener over `libs/desktop`, the system's own command.
+  opener that runs the system's own command.
 
 It names platform as its dependency, and needs input listed, whose socket it
 binds.

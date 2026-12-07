@@ -324,8 +324,8 @@ c.BindSocket(platform.ReadMountSocket{FS: assets})
   each tool with its plugin's name. A socket takes no lock and has no lookup, so no task reaches an
   implementation but through the resources the declaring plugin installs.
 - **Bindings resolve after every `Init` and before any `Start`**, so the
-  order of plugins in `Spawn` does not matter to them, but for an override
-  (below). `Get`, `GetAll` and `Entries` panic in `Init`: keep the handle,
+  order of plugins in `Spawn` does not matter to them, but for the order of
+  the overrides of one socket (below). `Get`, `GetAll` and `Entries` panic in `Init`: keep the handle,
   and read it from `Start` on, or when the resource is used.
 - **A socket is its type**, named with the suffix `Socket`. Two sockets of
   one interface need two named types. Go infers `T` from the value, so a
@@ -349,47 +349,33 @@ c.BindSocket(platform.ReadMountSocket{FS: assets})
 
 ### Overrides
 
-An adapter that replaces what another plugin binds overrides an exclusive
-socket. The declaring plugin gets the override in place of the bindings of
-the plugins listed before it, or alone when nothing else binds the socket:
+A plugin that adapts what another binds overrides an exclusive socket. Once
+the bindings resolve, the kernel calls its override with what it replaces,
+and the declaring plugin gets the answer:
 
 ```go
-// an adapter's plugin, listed after platformnative, replacing its windows:
-c.OverrideSocket[platform.WindowsSocket](windows)
-```
+// steamworkshop's URL opener, falling back to the system's:
+c.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 
-- **It is not handed what it replaces.** An adapter that falls back to the
-  system's behaviour carries that fallback itself.
-- **Composition errors panic** at `Spawn`, naming the socket and the
-  plugins: two overrides of one socket, a binding listed after an override,
-  an override of a socket taking any number of bindings or of one nobody
-  declares, and a nil override. Swapping two plugins in the list never
-  silently changes the binding a game runs on.
-- **The description shows it**: `bound by platformnative, overridden by adapter`.
-- **Wraps apply to the override** as to any binding.
-
-### Wraps
-
-A test or a tool that must see what a plugin is handed puts a wrap in front
-of a socket's bindings. The declaring plugin gets the wrap's answer, which
-holds the bound value and delegates to it:
-
-```go
 // rendertest's harness, which checks every shader gfx compiles:
-c.WrapSocket[gfx.BackendSocket](func(bound gfx.BackendSocket) gfx.BackendSocket {
+c.OverrideSocket[gfx.BackendSocket](func(bound gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
 	return checkingInstance{BackendSocket: bound}
 })
 ```
 
-- **Every binding of the socket is wrapped**, whichever plugin bound it and
-  wherever it is listed. Several wraps apply in plugin order, the first
-  listed innermost. A wrap adds and removes no binding, so an exclusive or
-  optional socket keeps its checks.
-- **A wrap reaches the implementation**, which a socket otherwise keeps to
-  its declarer. It is for tests and tools, not for an application to build
-  on.
-- **Composition errors panic** at `Spawn`: a nil wrap, a wrap of a socket
-  nobody declares, and a wrap answering nil.
+- **It is handed what it replaces**: the socket's binding, with `bound`
+  set, or the zero value with `bound` unset when nothing binds it, so an
+  override can fill a socket alone. It may delegate to what it replaces,
+  fall back on it, or drop it.
+- **Overrides chain in plugin order.** Each later override of the socket is
+  handed the answer of the one before, the first listed innermost, wherever
+  the binder is listed.
+- **A socket nobody declares** does not panic: the override is called with
+  `declared` unset, and its answer dropped.
+- **Composition errors panic** at `Spawn`, naming the socket and the
+  plugins: a nil override, an override of a socket taking any number of
+  bindings, and a declared socket's override answering nil.
+- **The description shows it**: `bound by platformnative, overridden by game, harness`.
 
 ## Tasks
 
