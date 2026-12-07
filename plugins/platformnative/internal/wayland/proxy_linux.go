@@ -74,6 +74,14 @@ func CreateSurface(compositor Proxy) Proxy {
 	return marshal(compositor, compositorCreateSurface, SurfaceInterface, version)
 }
 
+// DetachBuffer attaches no buffer to surface, which its next commit unmaps.
+func DetachBuffer(surface Proxy) {
+	requestArguments[0] = 0
+	requestArguments[1] = 0
+	requestArguments[2] = 0
+	marshal(surface, surfaceAttach, 0, 0)
+}
+
 // Commit commits surface's pending state.
 func Commit(surface Proxy) { marshal(surface, surfaceCommit, 0, 0) }
 
@@ -120,8 +128,51 @@ func SetTitle(toplevel Proxy, title string) {
 	marshal(toplevel, toplevelSetTitle, 0, 0)
 }
 
+// SetAppID sets toplevel's app ID, which names the application the
+// compositor groups it with.
+func SetAppID(toplevel Proxy, appID string) {
+	requestArguments[0] = uint64(copyText(appID))
+	marshal(toplevel, toplevelSetAppID, 0, 0)
+}
+
+// SetFullscreen asks for toplevel fullscreen, on the output the compositor
+// picks.
+func SetFullscreen(toplevel Proxy) {
+	requestArguments[0] = 0
+	marshal(toplevel, toplevelSetFullscreen, 0, 0)
+}
+
+// UnsetFullscreen asks for toplevel out of fullscreen.
+func UnsetFullscreen(toplevel Proxy) { marshal(toplevel, toplevelUnsetFullscreen, 0, 0) }
+
 // DestroyToplevel destroys toplevel.
 func DestroyToplevel(toplevel Proxy) { destroy(toplevel, toplevelDestroy) }
+
+// GetActivationToken asks activation for a new xdg_activation_token_v1,
+// and answers it, to be committed once set.
+func GetActivationToken(activation Proxy) Proxy {
+	version := Version(activation)
+	requestArguments[0] = 0
+	return marshal(activation, activationGetActivationToken, ActivationTokenInterface, version)
+}
+
+// CommitActivationToken asks the compositor for token's string, which its
+// done event carries.
+func CommitActivationToken(token Proxy) { marshal(token, activationTokenCommit, 0, 0) }
+
+// DestroyActivationToken destroys token.
+func DestroyActivationToken(token Proxy) { destroy(token, activationTokenDestroy) }
+
+// Activate asks activation to activate surface's toplevel with token, a
+// token's string as its done event or XDG_ACTIVATION_TOKEN carries it.
+func Activate[T string | []byte](activation Proxy, token T, surface Proxy) {
+	requestArguments[0] = uint64(copyText(token))
+	requestArguments[1] = uint64(surface)
+	marshal(activation, activationActivate, 0, 0)
+}
+
+// DestroyActivation destroys activation.
+func DestroyActivation(activation Proxy) { destroy(activation, activationDestroy) }
 
 // call calls fn with the first n of callArguments, and answers what it
 // returns in its first integer register.
@@ -150,7 +201,7 @@ func destroy(proxy Proxy, opcode uint32) {
 
 // copyText answers the address of a null-terminated copy of s in
 // textBuffer.
-func copyText(s string) uintptr {
+func copyText[T string | []byte](s T) uintptr {
 	if len(s)+1 > len(textBuffer) {
 		textBuffer = make([]byte, max(256, 2*len(textBuffer), len(s)+1))
 	}

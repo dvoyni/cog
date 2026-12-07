@@ -72,6 +72,7 @@ const (
 	compositorCreateSurface = 0
 
 	surfaceDestroy = 0
+	surfaceAttach  = 1
 	surfaceCommit  = 6
 
 	wmBaseDestroy       = 0
@@ -86,11 +87,23 @@ const (
 	// XDGSurfaceConfigure is xdg_surface's event.
 	XDGSurfaceConfigure = 0
 
-	toplevelDestroy  = 0
-	toplevelSetTitle = 2
+	toplevelDestroy         = 0
+	toplevelSetTitle        = 2
+	toplevelSetAppID        = 3
+	toplevelSetFullscreen   = 11
+	toplevelUnsetFullscreen = 12
 	// ToplevelConfigure and ToplevelClose are xdg_toplevel's events.
 	ToplevelConfigure = 0
 	ToplevelClose     = 1
+
+	activationDestroy            = 0
+	activationGetActivationToken = 1
+	activationActivate           = 2
+
+	activationTokenCommit  = 3
+	activationTokenDestroy = 4
+	// ActivationTokenDone is xdg_activation_token_v1's event.
+	ActivationTokenDone = 0
 )
 
 // The xdg-shell interfaces, which libwayland does not carry, built in Go at
@@ -102,6 +115,13 @@ var (
 	WMBaseInterface     = Interface(uintptr(unsafe.Pointer(&xdgShell.wmBase)))
 	XDGSurfaceInterface = Interface(uintptr(unsafe.Pointer(&xdgShell.surface)))
 	ToplevelInterface   = Interface(uintptr(unsafe.Pointer(&xdgShell.toplevel)))
+)
+
+// The xdg-activation-v1 interfaces, built in Go at version 1 as xdg-shell's
+// are.
+var (
+	ActivationInterface      = Interface(uintptr(unsafe.Pointer(&xdgActivation.activation)))
+	ActivationTokenInterface = Interface(uintptr(unsafe.Pointer(&xdgActivation.token)))
 )
 
 // noTypes is the types array of every message of the package's own tables.
@@ -119,7 +139,16 @@ var xdgShell struct {
 	wmBase, surface, toplevel interfaceTable
 }
 
-// init fills xdg-shell's tables in place.
+// xdgActivation holds xdg-activation-v1's tables, as xdgShell holds
+// xdg-shell's.
+var xdgActivation struct {
+	activationRequests [3]message
+	tokenRequests      [5]message
+	tokenEvents        [1]message
+	activation, token  interfaceTable
+}
+
+// init fills xdg-shell's and xdg-activation-v1's tables in place.
 func init() {
 	xdgShell.wmBaseRequests = [4]message{
 		makeMessage("destroy\x00", "\x00"),
