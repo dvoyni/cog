@@ -159,8 +159,11 @@ const maxMarkedLength = 256
 
 // field is a text field edited in a window: the window, its content view,
 // the field's area in window space, its cursor's offset from its left edge,
-// how many UTF-16 code units were committed since its editing began, and the
-// text an input method marks after them, with the range of it selected.
+// how many UTF-16 code units were committed since its editing began, the
+// text an input method marks after them, with the range of it selected, and,
+// of the key Interpret hands the text input system, whether an input method
+// took it and whether the text system typed it as the layout types it or
+// bound it to a command.
 type field struct {
 	window, view                uintptr
 	x, y, width, height, cursor float64
@@ -168,6 +171,7 @@ type field struct {
 	marked                      [maxMarkedLength]uint16
 	markedLength                int
 	markedSelected              nsRange
+	taken, typed                bool
 }
 
 // fields are the text fields edited, a window's at most once.
@@ -276,15 +280,27 @@ func (w Window) EditedArea() (x, y, width, height, cursor float64, edited bool) 
 
 // Interpret hands event, a key going down, to w's content view through
 // interpretKeyEvents: where a text field is edited in w, so the text input
-// system types it, calling back the view with what it commits.
-func (w Window) Interpret(event uintptr) {
+// system types it, calling back the view with what it commits, and answers
+// whether the text input system took the key, an input method's rather than
+// the player's: where the field had text marked as it came, a composition
+// going on, or an input method marked text while it typed it, a composition
+// begun, which SDL reports as no key either; and where the key committed
+// text in place of text committed before, as press-and-hold's accent picked,
+// or the text system called neither insertText: nor doCommandBySelector:,
+// as an input method calls neither for a key it consumes, as press-and-hold's
+// menu takes Escape, which SDL reports as a key. A key the layout types, or
+// one the text system binds to a command, noop: where to none, is the
+// player's.
+func (w Window) Interpret(event uintptr) (taken bool) {
 	edited := w.fieldIn()
 	if edited == nil {
-		return
+		return false
 	}
+	edited.taken, edited.typed = edited.markedLength > 0, false
 	send1(keyEvents, selAddObj, event)
 	send1(edited.view, selInterpretKeyEvents, keyEvents)
 	send(keyEvents, selRemoveAllObjects)
+	return edited.taken || !edited.typed
 }
 
 // hasMarkedText is the content views' hasMarkedText: whether an input
@@ -325,7 +341,8 @@ func selectedRange(view, _ uintptr) nsRange {
 // replacementRange:, an input method's text marked, its composition: it
 // takes back the committed text replacement covers, which the marked text
 // holds from then on, and keeps text, an NSString or an NSAttributedString,
-// and the range of it selected.
+// and the range of it selected. Text marked makes the key Interpret handed
+// the text input system an input method's.
 func setMarkedText(view, _, text uintptr, selected, replacement nsRange) {
 	edited := fieldOf(view)
 	if edited == nil {
@@ -334,6 +351,9 @@ func setMarkedText(view, _, text uintptr, selected, replacement nsRange) {
 	edited.erase(replacement)
 	edited.markedLength = copyUnits(plainString(text), 0, edited.marked[:])
 	edited.markedSelected = selected
+	if edited.markedLength > 0 {
+		edited.taken = true
+	}
 }
 
 // unmarkText is the content views' unmarkText: the marked text accepted as
@@ -360,11 +380,18 @@ func attributedSubstring(_, _, _, _, _ uintptr) uintptr { return 0 }
 // committed: it takes back the committed text the replacement, of location
 // and length, covers, as press-and-hold replaces the letter held, ends what
 // an input method marked, which text replaces, and commits text, an
-// NSString or an NSAttributedString, a character at a time.
+// NSString or an NSAttributedString, a character at a time. Text replacing
+// none types the key Interpret handed the text input system, and text
+// replacing some makes the key an input method's.
 func insertText(view, _, text, location, length uintptr) {
 	edited := fieldOf(view)
 	if edited == nil {
 		return
+	}
+	if location == nsNotFound {
+		edited.typed = true
+	} else {
+		edited.taken = true
 	}
 	edited.erase(nsRange{location: location, length: length})
 	edited.markedLength = 0
@@ -414,9 +441,15 @@ func firstRectForCharacterRange(view, _, location, length, actual uintptr) cgRec
 }
 
 // doCommandBySelector is the content views' doCommandBySelector:, a key the
-// text system binds to a command, as Return or Backspace: nothing, since the
-// pump reports the key itself, and so it reaches no responder that beeps.
-func doCommandBySelector(_, _, _ uintptr) {}
+// text system binds to a command, as Return or Backspace, or to noop: where
+// to none: it notes the key Interpret handed the text input system typed,
+// and does nothing more, since the pump reports the key itself, and so it
+// reaches no responder that beeps.
+func doCommandBySelector(view, _, _ uintptr) {
+	if edited := fieldOf(view); edited != nil {
+		edited.typed = true
+	}
+}
 
 // plainString answers text, an NSString or an NSAttributedString, as an
 // NSString.

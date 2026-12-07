@@ -144,8 +144,9 @@ func (w appKitWindows) MonitorMetrics(window platform.Window) (platform.MonitorM
 // event pending, keeping the mouse's and the keys' for the input source, and
 // hands it to the application, but a key readKey keeps from it, which goes
 // to the text input client of its window instead while a field is edited
-// there, and reports what the windows' delegates and the application's told
-// meanwhile, in order, waiting for nothing. What the delegates tell, the text
+// there, and is no key where an input method takes it, and reports what the
+// windows' delegates and the application's told meanwhile, in order, waiting
+// for nothing. What the delegates tell, the text
 // committed and the keyboard layout's notification, which arrive as an event
 // is read, the run loop run, are taken after each read, in order with the
 // keys, then a minimize or a restore they did not tell. A session end held
@@ -167,8 +168,16 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 		}
 		state.followPointer(event)
 		state.readMouse(event)
+		read := len(state.inputChanges)
 		if state.readKey(event) {
-			state.interpret(event)
+			// A key the text input system took is no key: the Return
+			// committing a composition is not taken for the field's submit
+			// before the text, nor Escape closing press-and-hold's menu for
+			// its cancel. Its release input drops, holding no such key, as it
+			// drops one Windows' input method took.
+			if state.interpret(event) {
+				state.inputChanges = state.inputChanges[:read]
+			}
 		} else {
 			appkit.SendEvent(event)
 		}

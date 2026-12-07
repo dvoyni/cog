@@ -43,6 +43,7 @@ var (
 	selMethodSignatureForSelector, selWindowNumber, selPostEventAtStart           uintptr
 	selCGEvent, selEventWithCGEvent                                               uintptr
 	selMouseEventWithType, selEnterExitEventWithType                              uintptr
+	selKeyDown, selKeyUp, selSetNextResponder                                     uintptr
 )
 
 // selectors pairs each selector variable with its name.
@@ -97,6 +98,7 @@ var selectors = []struct {
 	{&selPostEventAtStart, "postEvent:atStart:"}, {&selCGEvent, "CGEvent"}, {&selEventWithCGEvent, "eventWithCGEvent:"},
 	{&selMouseEventWithType, "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"},
 	{&selEnterExitEventWithType, "enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"},
+	{&selKeyDown, "keyDown:"}, {&selKeyUp, "keyUp:"}, {&selSetNextResponder, "setNextResponder:"},
 }
 
 // The classes the binding uses, looked up by Load.
@@ -104,7 +106,7 @@ var (
 	classNSObject, classNSString, classNSProcessInfo, classNSApplication uintptr
 	classNSDate, classNSMenu, classNSMenuItem, classNSInvocation         uintptr
 	classNSWindow, classNSView, classCAMetalLayer                        uintptr
-	classNSEvent, classNSTrackingArea                                    uintptr
+	classNSEvent, classNSTrackingArea, classNSResponder                  uintptr
 )
 
 // classes pairs each class variable with its name.
@@ -116,7 +118,7 @@ var classes = []struct {
 	{&classNSApplication, "NSApplication"}, {&classNSDate, "NSDate"}, {&classNSMenu, "NSMenu"},
 	{&classNSMenuItem, "NSMenuItem"}, {&classNSInvocation, "NSInvocation"}, {&classNSWindow, "NSWindow"},
 	{&classNSView, "NSView"}, {&classCAMetalLayer, "CAMetalLayer"},
-	{&classNSEvent, "NSEvent"}, {&classNSTrackingArea, "NSTrackingArea"},
+	{&classNSEvent, "NSEvent"}, {&classNSTrackingArea, "NSTrackingArea"}, {&classNSResponder, "NSResponder"},
 }
 
 // The invocations of the messages with a float argument or result, made by
@@ -278,11 +280,14 @@ func addMethodTo(class uintptr, method delegateMethod) bool {
 	return boolResult(call(addMethod, 4))
 }
 
-// registerWindowDelegate registers the window delegates' class, of NSObject
-// with a tag ivar, and its Go methods.
+// registerWindowDelegate registers the window delegates' class, of
+// NSResponder with a tag ivar, and its Go methods: a delegate is also the
+// end of its window's responder chain, whose keyDown: and keyUp: take a key
+// no menu item and no view took, as SDL's window listener does, so that it
+// reaches no noResponderFor:, which beeps.
 func registerWindowDelegate() error {
 	startText()
-	words[0], words[1], words[2] = classNSObject, cString(windowDelegateClassName), 0
+	words[0], words[1], words[2] = classNSResponder, cString(windowDelegateClassName), 0
 	class := call(allocateClassPair, 3)
 	if class == 0 {
 		return fmt.Errorf("appkit: registering %s", windowDelegateClassName)
@@ -293,8 +298,11 @@ func registerWindowDelegate() error {
 		return fmt.Errorf("appkit: adding %s's tag", windowDelegateClassName)
 	}
 	began, ended := purego.NewCallback(windowFullscreenBegan), purego.NewCallback(windowFullscreenEnded)
+	took := purego.NewCallback(takeKey)
 	for _, method := range append([]delegateMethod{
 		{selWindowShouldClose, purego.NewCallback(windowShouldClose), "c@:@"},
+		{selKeyDown, took, "v@:@"},
+		{selKeyUp, took, "v@:@"},
 		{selWindowWillEnterFullScreen, began, "v@:@"},
 		{selWindowWillExitFullScreen, began, "v@:@"},
 		{selWindowDidEnterFullScreen, ended, "v@:@"},

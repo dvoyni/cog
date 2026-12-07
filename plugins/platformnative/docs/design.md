@@ -348,6 +348,34 @@ gives how.
     text input system's document, which held the main thread for seconds on
     a freshly started macOS runner
     ([cog#1325](https://github.com/dvoyni/cog/issues/1325)).
+    A key going down is the text input system's, and reported as no key
+    ([cog#1298](https://github.com/dvoyni/cog/issues/1298)), where:
+    - the field had text marked as it came, a composition going on;
+    - an input method marked text while it typed it, a composition begun;
+    - it committed text in place of text committed before, as
+      press-and-hold's accent picked;
+    - or the text system called neither `insertText:` nor
+      `doCommandBySelector:`, as an input method calls neither for a key it
+      consumes, as press-and-hold's menu takes Escape.
+
+    So the Return committing a composition is not taken for a submit before
+    the text it commits, nor Escape closing press-and-hold's menu for a
+    cancel. A key the layout types calls `insertText:`, and every other the
+    text system binds to a command, `noop:` for one bound to none: probed
+    with posted events, letters, digits, Space, the keypad, Option's
+    characters, Return, Escape, Tab, Backspace, Delete, the arrows, Home,
+    End, Page Up, F1, F2, F13, Help and Clear, with Shift, Control and
+    Option, each call one of the two. That press-and-hold's menu calls
+    neither for a key it takes is read from a hand check, whose E held
+    repeated typing nothing while the menu was open: posted events open no
+    menu, nor reach an input method, so no test drives either. Its release
+    is reported, and input drops it, holding no such key, as on Windows.
+    SDL withholds the key while `interpretKeyEvents:` runs and drops it at
+    `setMarkedText:`, `unmarkText` or an `insertText:` ending a
+    composition, as platformnative does; it still reports a key replacing
+    text committed, one the input method consumes calling nothing, and one
+    typed during a composition that the input method passes through, which
+    platformnative drops.
   - **Linux:** see [The Linux keyboard and the IME](#the-linux-keyboard-and-the-ime).
 
 ### The Linux keyboard and the IME
@@ -488,6 +516,12 @@ gives how.
     While a field is edited in its window, such a key going down goes to the
     window's view through `interpretKeyEvents:` instead. A key with ⌘, and
     every change of the modifiers, reaches `sendEvent:`.
+  - A ⌘ chord no menu item takes, such as ⌘S, is taken at the end of the
+    window's responder chain by the window delegate, an `NSResponder` set as
+    the window's `nextResponder`, whose `keyDown:` and `keyUp:` do nothing,
+    as SDL's window listener does, so it never reaches `noResponderFor:`,
+    which beeps ([cog#1298](https://github.com/dvoyni/cog/issues/1298)). The
+    pump has reported its keys already.
   - Measured: 2.2 µs a pump with no events, 0 allocations.
 - **Keys** are placed by their `keyCode` through SDL's darwin table, the
   codes of the key left of 1 and the key right of left Shift swapped back on
@@ -514,9 +548,9 @@ gives how.
     0 allocations and 322 to 362 ns a read on arm64.
   - C functions taking a `CGPoint`, such as `CGWarpMouseCursorPosition`, use
     a typed `RegisterFunc`.
-- **Methods implemented in Go:** the window delegate, the view's
-  `NSTextInputClient` and cursor methods, and the app delegate's
-  termination. They are registered once per process, behind a `sync.Once`,
+- **Methods implemented in Go:** the window delegate, the end of its
+  window's responder chain, the view's `NSTextInputClient` and cursor
+  methods, and the app delegate's termination. They are registered once per process, behind a `sync.Once`,
   and find their Go window through an ivar.
 - **The native handle** is a `CAMetalLayer` the plugin makes and owns, hosted
   by the window's content view, its `contentsScale` kept at the window's
@@ -881,7 +915,9 @@ gives how.
     or its window gets the keyboard's focus back while no IME answered.
   - macOS window events, the content view's cursor rects as AppKit asks
     for them anew, the keyboard layout's notification, and IME methods
-    allocate 1 to 4 times each. A key while a macOS field is edited makes
+    allocate 1 to 4 times each, and a ⌘ chord no menu item takes once as
+    it goes down and once as it goes up, taken by the window delegate's Go
+    `keyDown:` and `keyUp:`. A key while a macOS field is edited makes
     about 27 allocations with an input method, and calls one or two of the
     methods, 1 to 4 allocations, with a keyboard layout.
   - A macOS warp allocates once, and so does a lock as it comes in force,
@@ -917,6 +953,9 @@ gives how.
   - Where a macOS lacks `mouseConfinementRect`, a Confined request reads
     Normal in force.
   - The HIServices cursors on macOS 13 and 14 are unverified.
+  - That press-and-hold's menu calls none of the text input client's
+    methods for Escape and the other keys it takes, which are then no keys,
+    is checked by hand alone: no test opens the menu.
   - A binary started by a process with no terminal in front may stay behind
     other windows.
 - **Wayland repeats** land up to one beat late, since they are counted at
@@ -965,7 +1004,7 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW` and of keys, which a hidden window takes from no keyboard, `setxkbmap` and `XkbLatchLockState` for a layout switch, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:` |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`; an input method, its `setMarkedText:` and `insertText:`, or nothing for a key it consumes, sent from `interpretKeyEvents:` of a subclass the content view is made of for the test, which leaves the keys it does not take to the text input system |
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the

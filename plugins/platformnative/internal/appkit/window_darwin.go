@@ -41,10 +41,10 @@ type Window struct {
 }
 
 // OpenWindow opens a window of width by height points, titled title, its
-// delegate telling its notices by tag, and its content view hosting a
-// CAMetalLayer at the window's backing scale, which the caller owns from
-// then on and releases with Release once nothing draws into it, and a
-// tracking area queuing the pointer's crossings of it. The window is centred
+// delegate telling its notices by tag and ending its responder chain, and
+// its content view hosting a CAMetalLayer at the window's backing scale,
+// which the caller owns from then on and releases with Release once nothing
+// draws into it, and a tracking area queuing the pointer's crossings of it. The window is centred
 // on the screen, and shown as Show shows it unless hidden.
 func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (Window, error) {
 	pool := PushPool()
@@ -67,6 +67,7 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	words[0], words[1], words[2] = delegate, windowDelegateTag, tag
 	call(objectSetIvar, 3)
 	send1(window, selSetDelegate, delegate)
+	send1(window, selSetNextResponder, delegate)
 	observeScreens(delegate)
 	opened := Window{window: window, layer: send(classCAMetalLayer, selNew), delegate: delegate}
 	opened.MatchLayerScale()
@@ -81,16 +82,17 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	return opened, nil
 }
 
-// Close closes w, its delegate cleared, its observations ended and the
-// editing of its field stopped first, so it tells nothing more, and releases
-// it and its delegate. Its layer, the
-// caller's, stays.
+// Close closes w, its delegate cleared, from its responder chain too, its
+// observations ended and the editing of its field stopped first, so it tells
+// nothing more, and releases it and its delegate. Its layer, the caller's,
+// stays.
 func (w Window) Close() {
 	pool := PushPool()
 	defer PopPool(pool)
 	unobserveScreens(w.delegate)
 	w.SetEdited(false)
 	send1(w.window, selSetDelegate, 0)
+	send1(w.window, selSetNextResponder, 0)
 	send1(w.window, selSetContentView, 0)
 	send(w.window, selClose)
 	Release(w.window)

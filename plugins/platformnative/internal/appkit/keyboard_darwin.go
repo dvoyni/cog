@@ -291,3 +291,9 @@ func cfCall1(fn, a uintptr) uintptr {
 	words[0] = a
 	return call(fn, 1)
 }
+
+// takeKey is the window delegates' keyDown: and keyUp:, the end of a
+// window's responder chain: it takes the key, a ⌘ chord no menu item and no
+// view took, which the pump reported already, so that AppKit does not beep
+// for it at noResponderFor:, as SDL's window listener takes it.
+func takeKey(_, _, _ uintptr) {}
