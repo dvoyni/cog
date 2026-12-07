@@ -22,7 +22,6 @@ var (
 	errNoMinimize    = platformtest.Unsupported("Wayland tells no minimize")
 	errUnbuiltText   = platformtest.Unsupported("platformnative reports no text on Wayland yet (cog#1320)")
 	errUnbuiltMouse  = platformtest.Unsupported("platformnative reports no pointer on Wayland yet (cog#1319)")
-	errUnbuiltWindow = platformtest.Unsupported("platformnative titles, shows and hides no window on Wayland yet (cog#1313)")
 	errUnbuiltCursor = platformtest.Unsupported("platformnative sets no cursor on Wayland yet (cog#1317)")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
@@ -34,14 +33,12 @@ var (
 // that calls a "make" or "read" method of the driver's first needs none:
 // the method's answer skips it.
 var unbuiltOnWayland = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":           "platformnative sets no cursor on Wayland yet (cog#1317)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":         "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"ACursorModeInForceFollowsTheFocus":                      "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":    "platformnative moves no cursor on Wayland yet (cog#1317)",
-	"ATitleSetIsTheOneTheSystemShows":                        "platformnative titles no window on Wayland yet (cog#1313)",
-	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone": "platformnative resizes no window on Wayland yet (cog#1314)",
-	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":       "platformnative reports no focus the compositor gives a window shown on Wayland yet (cog#1314)",
-	"AWindowsMonitorIsKnownAsItOpens":                        "platformnative knows no monitor on Wayland yet (cog#1314)",
+	"EachWindowsCursorIsShownAsThePointerEntersIt":        "platformnative sets no cursor on Wayland yet (cog#1317)",
+	"ACursorModeReadsNormalInAWindowWithoutTheFocus":      "platformnative sets no cursor mode on Wayland yet (cog#1317)",
+	"ACursorModeInForceFollowsTheFocus":                   "platformnative sets no cursor mode on Wayland yet (cog#1317)",
+	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged": "platformnative moves no cursor on Wayland yet (cog#1317)",
+	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":    "platformnative reports no focus the compositor gives a window shown on Wayland yet (cog#1314)",
+	"AWindowsMonitorIsKnownAsItOpens":                     "platformnative knows no monitor on Wayland yet (cog#1314)",
 }
 
 // unlabelledOnWayland names the test of the suite that reads the labels
@@ -123,9 +120,26 @@ func (d waylandDriver) Key(window platform.Window, key input.Key, modifiers inpu
 
 func (waylandDriver) Cross(platform.Window, bool) error { return errUnbuiltMouse }
 
-func (waylandDriver) Title(platform.Window) (string, error) { return "", errUnbuiltWindow }
+// Title answers the title the plugin gave window's toplevel, which a
+// hidden window takes at its next show: no client can read a toplevel's
+// title back from the compositor.
+func (d waylandDriver) Title(window platform.Window) (string, error) {
+	title, open := platformnative.WaylandTitle(d.plugin, window)
+	if !open {
+		return "", errNotOpen
+	}
+	return title, nil
+}
 
-func (waylandDriver) Shown(platform.Window) (bool, error) { return false, errUnbuiltWindow }
+// Shown answers whether window has its toplevel role, which the compositor
+// shows it by: a hidden window has only its wl_surface.
+func (d waylandDriver) Shown(window platform.Window) (bool, error) {
+	shown, open := platformnative.WaylandShown(d.plugin, window)
+	if !open {
+		return false, errNotOpen
+	}
+	return shown, nil
+}
 
 func (waylandDriver) ShownCursor() (platform.CursorShape, bool, error) {
 	return 0, false, errUnbuiltCursor

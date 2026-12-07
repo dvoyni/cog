@@ -168,3 +168,26 @@ func MakeWaylandLayout(p *Plugin, layout uint32) {
 	keyboard := &p.native.wayland.keyboard
 	dispatchKeyboardEvent(p, wayland.KeyboardModifiers, 0, uint64(keyboard.effective&^keyboard.locked), 0, uint64(keyboard.locked), uint64(layout))
 }
+
+// WaylandTitle answers the title p gave window's toplevel, or gives it at its
+// next show where window is hidden, and whether window is open in p: no
+// client can read a toplevel's title back from the compositor.
+func WaylandTitle(p *Plugin, window platform.Window) (string, bool) {
+	connection := &p.native.wayland
+	index := connection.findWindow(window)
+	if index < 0 {
+		return "", false
+	}
+	return connection.windows[index].title, true
+}
+
+// WaylandShown answers whether window has its toplevel role in p, which a
+// shown window has and a hidden one lacks, and whether window is open in p.
+func WaylandShown(p *Plugin, window platform.Window) (shown, open bool) {
+	connection := &p.native.wayland
+	index := connection.findWindow(window)
+	if index < 0 {
+		return false, false
+	}
+	return connection.windows[index].toplevel != 0, true
+}

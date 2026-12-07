@@ -19,7 +19,8 @@ const (
 	waylandWMBaseVersion     = 6
 	// waylandSeatVersion is wl_seat's 10, at which its wl_keyboard marks the
 	// repeats the compositor counts.
-	waylandSeatVersion = 10
+	waylandSeatVersion       = 10
+	waylandActivationVersion = 1
 )
 
 // waylandFirstConfigureTimeout is how long an open or a show waits for the
@@ -36,6 +37,7 @@ const (
 	waylandWMBaseTag
 	waylandXDGSurfaceTag
 	waylandToplevelTag
+	waylandActivationTokenTag
 )
 
 // errWaylandNotConnected is what opening a window answers while the plugin
@@ -57,6 +59,10 @@ type waylandConnection struct {
 	// keyboard.
 	seat     wayland.Proxy
 	keyboard waylandKeyboard
+	// activation is xdg_activation_v1, where the compositor offers it.
+	activation wayland.Proxy
+	// appID is the app ID every toplevel is given, read at connect.
+	appID string
 	// windows are the windows open, in the order they opened, found by
 	// scanning, since a game has few; lastWindowID is the last id given
 	// one, which tags its objects.
@@ -78,6 +84,7 @@ func (c *waylandConnection) connect() error {
 		return fmt.Errorf("platformnative: %w", err)
 	}
 	c.display = display
+	c.appID = readAppID()
 	c.registry = display.GetRegistry()
 	wayland.Listen(c.registry, waylandRegistryTag)
 	if err := display.Roundtrip(); err != nil {
@@ -114,6 +121,9 @@ func (c *waylandConnection) disconnect() {
 	if c.seat != 0 {
 		wayland.ReleaseSeat(c.seat)
 	}
+	if c.activation != 0 {
+		wayland.DestroyActivation(c.activation)
+	}
 	if c.wmBase != 0 {
 		wayland.DestroyWMBase(c.wmBase)
 	}
@@ -148,9 +158,9 @@ func (c *waylandConnection) read() {
 
 // decode handles every event the dispatcher buffered, in order: it binds
 // the globals announced, answers pings, acknowledges configures, follows
-// the seat's keyboard, and adds the window changes they make to changes and
-// the input changes to the keyboard's. An event of a window closed since is
-// dropped.
+// the seat's keyboard, activates windows with the tokens given, and adds the
+// window changes they make to changes and the input changes to the
+// keyboard's. An event of a window closed since is dropped.
 func (c *waylandConnection) decode() {
 	for _, event := range wayland.Events() {
 		kind := event.Tag & 0xFF
@@ -172,6 +182,8 @@ func (c *waylandConnection) decode() {
 			if index := c.findWindowByTag(event.Tag); index >= 0 {
 				c.changes = append(c.changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: c.windows[index].window})
 			}
+		case kind == waylandActivationTokenTag && event.Opcode == wayland.ActivationTokenDone:
+			c.activateWithToken(event.Tag, event.Proxy, event.Bytes(0))
 		}
 	}
 	wayland.ClearEvents()
@@ -192,22 +204,24 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 	case "xdg_wm_base":
 		c.wmBase = wayland.Bind(c.registry, name, wayland.WMBaseInterface, min(version, waylandWMBaseVersion))
 		wayland.Listen(c.wmBase, waylandWMBaseTag)
+	case "xdg_activation_v1":
+		c.activation = wayland.Bind(c.registry, name, wayland.ActivationInterface, min(version, waylandActivationVersion))
 	}
 }
 
 // openWindow makes window's surface as entry asks, and its role unless
-// entry is hidden, waiting for its first configure, and adds the window
-// open to changes, at entry's size and scale 1. It answers why it could
-// not, having made nothing then.
+// entry is hidden, titled and fullscreen as entry asks, waiting for its
+// first configure, and adds the window open to changes, at entry's size
+// and scale 1. It answers why it could not, having made nothing then.
 func (c *waylandConnection) openWindow(window platform.Window, entry platform.WindowEntry) error {
 	if c.display == 0 {
 		return errWaylandNotConnected
 	}
 	c.lastWindowID++
-	opened := waylandWindow{window: window, id: c.lastWindowID, surface: wayland.CreateSurface(c.compositor)}
+	opened := waylandWindow{window: window, id: c.lastWindowID, surface: wayland.CreateSurface(c.compositor), title: entry.Title, fullscreen: entry.Fullscreen}
 	c.windows = append(c.windows, opened)
 	if !entry.Hidden {
-		if err := c.showWindow(len(c.windows)-1, entry.Title); err != nil {
+		if err := c.showWindow(len(c.windows) - 1); err != nil {
 			c.closeWindow(window)
 			return err
 		}
@@ -223,18 +237,24 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 	return nil
 }
 
-// showWindow gives the window at index its toplevel role, titled title, and
-// commits it with no buffer, then waits, dispatching, until the compositor's
-// first configure is acknowledged, so that a shown window is always
-// drawable: about one round trip. Decoding adds no window and closes none,
-// so the window stays at index meanwhile. It answers why it could not.
-func (c *waylandConnection) showWindow(index int, title string) error {
+// showWindow gives the window at index its toplevel role, with the app ID,
+// its title and fullscreen where it is, and commits it with no buffer, then
+// waits, dispatching, until the compositor's first configure is
+// acknowledged, so that a shown window is always drawable: about one round
+// trip. Then it asks for the window raised. Decoding adds no window and
+// closes none, so the window stays at index meanwhile. It answers why it
+// could not.
+func (c *waylandConnection) showWindow(index int) error {
 	shown := &c.windows[index]
 	shown.xdgSurface = wayland.GetXDGSurface(c.wmBase, shown.surface)
 	wayland.Listen(shown.xdgSurface, makeWaylandTag(waylandXDGSurfaceTag, shown.id))
 	shown.toplevel = wayland.GetToplevel(shown.xdgSurface)
 	wayland.Listen(shown.toplevel, makeWaylandTag(waylandToplevelTag, shown.id))
-	wayland.SetTitle(shown.toplevel, title)
+	wayland.SetAppID(shown.toplevel, c.appID)
+	wayland.SetTitle(shown.toplevel, shown.title)
+	if shown.fullscreen {
+		wayland.SetFullscreen(shown.toplevel)
+	}
 	wayland.Commit(shown.surface)
 	for deadline := time.Now().Add(waylandFirstConfigureTimeout); !shown.configured; {
 		if time.Now().After(deadline) {
@@ -245,6 +265,7 @@ func (c *waylandConnection) showWindow(index int, title string) error {
 		}
 		c.decode()
 	}
+	c.activateWindow(index)
 	return nil
 }
 
@@ -286,7 +307,7 @@ func (c *waylandConnection) findWindowByTag(tag uintptr) int {
 }
 
 // waylandWindow is one window open over the connection: its surface, and
-// its xdg_surface and xdg_toplevel while it has its role.
+// its role, its xdg_surface and xdg_toplevel, while it is shown.
 type waylandWindow struct {
 	window     platform.Window
 	id         uint32
@@ -295,16 +316,18 @@ type waylandWindow struct {
 	toplevel   wayland.Proxy
 	// configured is whether its role's first configure was acknowledged.
 	configured bool
+	// title and fullscreen are what its toplevel was given, or is given at
+	// the window's next show while it is hidden.
+	title      string
+	fullscreen bool
+	// activationToken is the xdg_activation_token_v1 asked as it was last
+	// shown, until the compositor gives its string.
+	activationToken wayland.Proxy
 }
 
 // destroy destroys the window's objects, its role's first.
 func (w *waylandWindow) destroy() {
-	if w.toplevel != 0 {
-		wayland.DestroyToplevel(w.toplevel)
-	}
-	if w.xdgSurface != 0 {
-		wayland.DestroyXDGSurface(w.xdgSurface)
-	}
+	w.destroyRole()
 	wayland.DestroySurface(w.surface)
 }
 
