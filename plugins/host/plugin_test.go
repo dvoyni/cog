@@ -3,6 +3,7 @@
 package host_test
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 )
 
@@ -116,6 +118,25 @@ func TestAKernelSpawnsWithThePluginBindingTheWindowURLAndKeyboardMouseSockets(t 
 		if binders := sockets[index].Binders; !slices.Equal(binders, []kernel.PluginName{host.PluginName}) {
 			t.Errorf("%v is bound by %v, want host", socket, binders)
 		}
+	}
+}
+
+// Listed beside platform/headless, the plugin fails the spawn, naming both: two window systems
+// fill one socket.
+func TestListedWithPlatformHeadlessTheSpawnPanicsNamingBoth(t *testing.T) {
+	skipWithoutDisplay(t)
+	supervisor := kernel.NewSupervisor(&logRecorder{})
+	t.Cleanup(supervisor.Quit)
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		platformtest.RunOnMainThread(func() {
+			supervisor.Spawn(nil, 2, platform.NewPlugin(), input.NewPlugin(), host.NewPlugin(), headless.NewPlugin())
+		})
+	}()
+	want := `plugin "platform/headless" binding platform.WindowsSocket panicked: the socket is already bound, by "host"`
+	if message := fmt.Sprint(recovered); !strings.Contains(message, want) {
+		t.Errorf("Spawn panicked with %q, want a panic saying %q", message, want)
 	}
 }
 

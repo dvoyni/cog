@@ -664,8 +664,8 @@ was rendered, which the backend records.
 Two seams, through gfx's public interfaces:
 
 - **gfx in a real kernel.** The test lists the recording plugin, taking
-  its instance through `Config.TakeInstance`, its own plugin binds
-  platform's headless windows adapter, and metronome paces the render track
+  its instance through `Config.TakeInstance`, beside `platform/headless`,
+  which binds the windows, and metronome paces the render track
   on a `ManualClock`. Tests assert only through the `Recording`, gfx's events
   and what `Device` answers: the frame chain and its order, submit order,
   encoder errors, surface marks and configures, acquire statuses, maps and

@@ -19,9 +19,10 @@ import (
 
 // harness is the test's plugin and the supervisor's logger: it lists the
 // recording plugin before itself, unless told not to, taking its
-// recording.Instance, binds numberedWindows, and runs a function over the
-// Device under its read or write lock, or over the WindowManager under its
-// write lock, and ProcessEvents, on demand. It
+// recording.Instance, binds numberedWindows over the windows of
+// platform/headless, listed before it, and runs a function over the Device
+// under its read or write lock, or over the WindowManager under its write
+// lock, and ProcessEvents, on demand. It
 // spawns metronome with a render track on a ManualClock, and handles every
 // DrawEvent, keeping each.
 type harness struct {
@@ -34,7 +35,7 @@ type harness struct {
 	instance     *recording.Instance
 	instanceUses []func(instance *recording.Instance)
 	windows      *numberedWindows
-	clock              *metronome.ManualClock
+	clock        *metronome.ManualClock
 	// render is the render track's pacing, metronome.Variable() unless a test
 	// sets it before spawning.
 	render metronome.Settings
@@ -152,6 +153,8 @@ func (adapter wrappingAdapter) RequestDevice(descriptor gfx.DeviceDescriptor) (g
 // each opened window's is its number, counted from 1, so a test tells them
 // apart.
 type numberedWindows struct {
+	// Windows are the headless plugin's, which it hands the harness as the
+	// kernel spawns.
 	*headless.Windows
 	// openedCount is how many windows Pump has reported opened; only the
 	// main thread reads and writes it.
@@ -182,7 +185,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 			return wrappingInstance{BackendSocket: replaced, wrapDevice: h.wrapDevice}
 		})
 	}
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
+	c.BindSocket(func(platform.WindowsSocket, bool, bool) platform.WindowsSocket { return h.windows }) // numbers the headless windows it replaces
 	h.handlers, h.handlersFound = c.Resource[gfx.Handlers]()
 	h.tasks, h.tasksFound = c.Resource[gfx.Tasks]()
 	if h.pinTasks {
@@ -340,7 +343,7 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{
 		t:           t,
-		windows:     &numberedWindows{Windows: headless.NewWindows(headless.WindowsOptions{})},
+		windows:     &numberedWindows{},
 		clock:       metronome.NewManualClock(),
 		render:      metronome.Variable(),
 		workerCount: 2,
@@ -355,9 +358,9 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// spawn spawns platform, metronome with the render track, gfx with config,
-// the recording plugin, unless unbound, and the harness, and answers Spawn's
-// error.
+// spawn spawns platform, platform/headless, metronome with the render track,
+// gfx with config, the recording plugin, unless unbound, and the harness, and
+// answers Spawn's error.
 func (h *harness) spawn(config *gfx.Config) error {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
@@ -367,8 +370,9 @@ func (h *harness) spawn(config *gfx.Config) error {
 			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", h.render)},
 		},
 		recording.PluginName: &recording.Config{TakeInstance: h.takeInstance},
+		headless.PluginName:  &headless.Config{TakeWindows: func(windows *headless.Windows) { h.windows.Windows = windows }},
 	}
-	plugins := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin()}
+	plugins := []kernel.Plugin{platform.NewPlugin(), headless.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin()}
 	if !h.unbound {
 		plugins = append(plugins, recording.NewPlugin())
 	}

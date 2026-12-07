@@ -7,7 +7,6 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
 // The window of 320 by 240 has a cutout of 30 at its left and bars of 10 at its top and
@@ -15,8 +14,8 @@ import (
 var windowSafeArea = platform.Rect{X: 30, Y: 10, Width: 290, Height: 220}
 
 func TestRootsLieInsideTheWindowsSafeAreaUnlessTheyCoverTheScreen(t *testing.T) {
-	var windows *headless.Windows
-	h, window := newWindowHarness(t, headlessWindows(&windows))
+	h, window := newWindowHarness(t)
+	windows := h.Windows()
 	h.Declare(func(tree tree) {
 		tree.Add(0, tree.NewElement().ID(1).Fill().CoverScreen())
 		tree.Add(0, tree.NewElement().ID(2).Width(40).Height(20))
@@ -48,10 +47,9 @@ func TestRootsLieInsideTheWindowsSafeAreaUnlessTheyCoverTheScreen(t *testing.T) 
 // left half's are clear of the cutout, and the right half's, two pixels to a unit, of the bars
 // alone.
 func TestEachViewportsRootsLieInsideTheSafePartOfIt(t *testing.T) {
-	var windows *headless.Windows
 	left := canvas.Camera{Pivot: topLeft, Viewport: m.Rect{Width: 0.5, Height: 1}, Layers: canvas.MakeLayer(1)}
 	right := canvas.Camera{Pivot: topLeft, Zoom: 2, Viewport: m.Rect{X: 0.5, Width: 0.5, Height: 1}, Layers: canvas.MakeLayer(2)}
-	h, window := newWindowHarness(t, headlessWindows(&windows), makeDeclaringPlugin(
+	h, window := newWindowHarness(t, makeDeclaringPlugin(
 		func(tree tree) {
 			tree.SetCamera(left)
 			tree.Add(1, tree.NewElement().ID(1).Fill())
@@ -62,7 +60,7 @@ func TestEachViewportsRootsLieInsideTheSafePartOfIt(t *testing.T) {
 			tree.Add(2, tree.NewElement().ID(3).Fill().CoverScreen())
 		},
 	))
-	windows.SetSafeArea(window, windowSafeArea)
+	h.Windows().SetSafeArea(window, windowSafeArea)
 
 	h.Step()
 

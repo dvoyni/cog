@@ -40,10 +40,11 @@ func (*callerPlugin) Stop(*kernel.Kernel) error { return nil }
 
 func (*callerPlugin) Destroy() error { return nil }
 
-// sourcesHarness is a kernel of platform, input, input/headless, handing it
-// its keyboard and mouse and gamepads, a test plugin binding headless windows,
-// with two windows open, "first" and then "second", which has the focus, and
-// the plugins the test lists, a callerPlugin among them unless mcp is. It records every input event
+// sourcesHarness is a kernel of platform, input, platform/headless, handing
+// it its windows, input/headless, handing it its keyboard and mouse and
+// gamepads, a test plugin, with two windows open, "first" and then "second",
+// which has the focus, and the plugins the test lists, a callerPlugin among
+// them unless mcp is. It records every input event
 // published, and keeps what the kernel logged through LogDebug.
 type sourcesHarness struct {
 	t             *testing.T
@@ -80,15 +81,18 @@ func spawnSources(t *testing.T) *sourcesHarness {
 // what that published.
 func spawnSourcesWith(t *testing.T, config map[kernel.PluginName]any, plugins ...kernel.Plugin) *sourcesHarness {
 	t.Helper()
-	h := &sourcesHarness{t: t, windows: headlesswindows.NewWindows(headlesswindows.WindowsOptions{})}
+	h := &sourcesHarness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	configs := map[kernel.PluginName]any{headless.PluginName: &headless.Config{
-		TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },
-		TakeGamepads:      func(gamepads *headless.Gamepads) { h.gamepads = gamepads },
-	}}
+	configs := map[kernel.PluginName]any{
+		headless.PluginName: &headless.Config{
+			TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },
+			TakeGamepads:      func(gamepads *headless.Gamepads) { h.gamepads = gamepads },
+		},
+		headlesswindows.PluginName: &headlesswindows.Config{TakeWindows: func(windows *headlesswindows.Windows) { h.windows = windows }},
+	}
 	maps.Copy(configs, config)
-	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{platform.NewPlugin(), input.NewPlugin(), headless.NewPlugin(), h}, plugins...)...)
+	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{platform.NewPlugin(), input.NewPlugin(), headlesswindows.NewPlugin(), headless.NewPlugin(), h}, plugins...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +109,6 @@ func (*sourcesHarness) Dependencies() []kernel.PluginName {
 }
 
 func (h *sourcesHarness) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
 	manager, _ := c.Resource[*platform.WindowManager]()

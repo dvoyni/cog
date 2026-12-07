@@ -1407,8 +1407,9 @@ its middle is cut away. `Hover` moves the pointer onto one, and fails as `Click`
 its middle, or behind a text that ends before, and `Editing` answers which one is. `KeyboardMouse`
 is the rest of what a keyboard and mouse do, `Gamepads` what gamepads do, `Focused` what has focus,
 and `Interactions` what each update's game was told. `Drag` and `DragOnto` press an element and move
-the pointer, and the drag is on until `Drop`; `SetFocused` takes the window's focus away; and
-`CursorShape` answers the cursor's shape:
+the pointer, and the drag is on until `Drop`; `SetFocused` takes the window's focus away;
+`Windows` and `OnScreenKeyboard` answer the headless windows and on-screen keyboard, for a safe
+area or a covered area; and `CursorShape` answers the cursor's shape:
 
 ```go
 func TestStartIsClicked(t *testing.T) {

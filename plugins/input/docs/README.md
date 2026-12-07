@@ -405,8 +405,8 @@ the keyboard and mouse or theirs from a gamepad.
 ## Testing
 
 A test lists the `input/headless` plugin, which binds a headless keyboard, mouse
-and gamepads and hands them over through its `Config`, binds the headless windows
-from a plugin of its own, and plays them:
+and gamepads, and `platform/headless` for the windows, each handing its doubles
+over through its `Config`, and plays them:
 
 ```go
 config := map[kernel.PluginName]any{
@@ -414,14 +414,12 @@ config := map[kernel.PluginName]any{
 		TakeKeyboardMouse: func(taken *headless.KeyboardMouse) { keyboardMouse = taken },
 		TakeGamepads:      func(taken *headless.Gamepads) { gamepads = taken },
 	},
+	headlesswindows.PluginName: &headlesswindows.Config{ // plugins/platform/headless
+		TakeWindows: func(taken *headlesswindows.Windows) { windows = taken },
+	},
 }
-supervisor.Spawn(config, workerCount, platform.NewPlugin(), input.NewPlugin(), headless.NewPlugin(), &test{})
-
-func (p *test) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](headlesswindows.NewWindows(headlesswindows.WindowsOptions{}))) // plugins/platform/headless
-	// ... schedules ProcessEvents, then ProcessInput
-	return nil
-}
+supervisor.Spawn(config, workerCount, platform.NewPlugin(), input.NewPlugin(),
+	headlesswindows.NewPlugin(), headless.NewPlugin(), &test{}) // test schedules ProcessEvents, then ProcessInput
 ```
 
 ```go

@@ -10,7 +10,6 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platform/headless"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/ui/uitest"
 )
@@ -164,10 +163,11 @@ func (p *keyboardPlayer) startEditingAndExpectNoModifierKeyToEndIt() {
 	}
 }
 
-// recordingKeyboard is platform's headless on-screen keyboard, which also writes down each Show
-// and Hide it is called with.
+// recordingKeyboard is the on-screen keyboard it replaces, the harness's headless one, which
+// also writes down each Show and Hide it is called with.
 type recordingKeyboard struct {
-	*headless.OnScreenKeyboard
+	// OnScreenKeyboardSocket is the keyboard replaced, set as the kernel spawns.
+	platform.OnScreenKeyboardSocket
 	// mutex guards calls, "show" or "hide" for each call, in their order.
 	mutex sync.Mutex
 	calls []string
@@ -178,7 +178,7 @@ func (k *recordingKeyboard) Show(window platform.Window, field platform.Rect) bo
 	k.mutex.Lock()
 	k.calls = append(k.calls, "show")
 	k.mutex.Unlock()
-	return k.OnScreenKeyboard.Show(window, field)
+	return k.OnScreenKeyboardSocket.Show(window, field)
 }
 
 // Hide writes the call down and hides the headless keyboard.
@@ -186,7 +186,7 @@ func (k *recordingKeyboard) Hide(window platform.Window) {
 	k.mutex.Lock()
 	k.calls = append(k.calls, "hide")
 	k.mutex.Unlock()
-	k.OnScreenKeyboard.Hide(window)
+	k.OnScreenKeyboardSocket.Hide(window)
 }
 
 // takeCalls answers the calls written down since it last answered.
@@ -199,11 +199,14 @@ func (k *recordingKeyboard) takeCalls() []string {
 }
 
 // makeKeyboardPlugin answers a plugin that binds a recording keyboard as platform's on-screen
-// keyboard, and the keyboard.
+// keyboard, over the headless one it replaces, and the keyboard.
 func makeKeyboardPlugin() (kernel.Plugin, *recordingKeyboard) {
-	keyboard := &recordingKeyboard{OnScreenKeyboard: headless.NewOnScreenKeyboard()}
+	keyboard := &recordingKeyboard{}
 	return testPlugin{name: "on-screen keyboard", init: func(configurator *kernel.Configurator) {
-		configurator.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](keyboard))
+		configurator.BindSocket(func(replaced platform.OnScreenKeyboardSocket, _, _ bool) platform.OnScreenKeyboardSocket {
+			keyboard.OnScreenKeyboardSocket = replaced
+			return keyboard
+		})
 	}}, keyboard
 }
 
@@ -545,7 +548,7 @@ func TestTheOnScreenKeyboardShowsBesideTheCaretWhileAFieldIsEdited(t *testing.T)
 	p.startEditing()
 	expectKeyboardCalls(t, "editing started", keyboard, "show")
 	carets := p.findCarets()
-	field, isShown := keyboard.ShownField(p.window)
+	field, isShown := p.OnScreenKeyboard().ShownField(p.window)
 	if len(carets) != 1 || !isShown || field != platform.Rect(carets[0].Rect) {
 		t.Errorf("the keyboard is shown beside %v (shown: %v), want beside the caret drawn, of %+v", field, isShown, carets)
 	}
@@ -556,7 +559,7 @@ func TestTheOnScreenKeyboardShowsBesideTheCaretWhileAFieldIsEdited(t *testing.T)
 	p.Click(2)
 	p.Step()
 	expectKeyboardCalls(t, "editing ended", keyboard, "hide")
-	if _, isShown := keyboard.ShownField(p.window); isShown {
+	if _, isShown := p.OnScreenKeyboard().ShownField(p.window); isShown {
 		t.Error("the keyboard is shown once editing has ended")
 	}
 	p.Step()

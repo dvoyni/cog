@@ -1325,31 +1325,13 @@ values, for a test to assert on. It is a plugin, named `gfx/recording`,
 listed in place of wgpunative: its `Init` binds `BackendSocket` to a
 `recording.Instance` of its own and hands it to `Config.TakeInstance`.
 Listed beside wgpunative, the second to bind the socket fails the spawn,
-naming both. A test runs gfx in a real kernel on it, its own plugin binding
-platform's headless windows, and metronome paces the render track on a
-`ManualClock`.
+naming both. A test runs gfx in a real kernel on it, beside
+`platform/headless` for the windows, and metronome paces the render track on
+a `ManualClock`.
 
-```go
-// testWindows binds headless windows: the window system a test runs gfx on.
-type testWindows struct {
-	windows *headless.Windows
-}
-
-func (*testWindows) Name() kernel.PluginName          { return "test windows" }
-func (*testWindows) Dependencies() []kernel.PluginName { return nil }
-
-func (w *testWindows) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](w.windows))
-	return nil
-}
-
-func (*testWindows) Start(*kernel.Kernel) error { return nil }
-func (*testWindows) Stop(*kernel.Kernel) error  { return nil }
-func (*testWindows) Destroy() error             { return nil }
-```
-
-The test spawns the game on the recording plugin, takes its instance, and
-steps the clock while ticking the main thread, where platform's pump runs:
+The test spawns the game on the recording plugin and the headless windows,
+takes the recording plugin's instance, and steps the clock while ticking the
+main thread, where platform's pump runs:
 
 ```go
 func TestTheGameDrawsItsTriangle(t *testing.T) {
@@ -1367,9 +1349,9 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 	if _, err := supervisor.Spawn(config, 2,
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		headless.NewPlugin(), // plugins/platform/headless
 		gfx.NewPlugin(),
 		recording.NewPlugin(),
-		&testWindows{windows: headless.NewWindows(headless.WindowsOptions{})},
 		&game{supervisor: supervisor},
 	); err != nil {
 		t.Fatal(err)

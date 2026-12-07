@@ -642,14 +642,14 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
   the keys held and those `SetModifiers` set, as of a Shift whose key no window
   was told of. ui's test harness uses both
   ([ui: testing](https://github.com/dvoyni/cog/issues/990)).
-- **The focus of a test's windows** is `platform/headless`'s: a window takes it
+- **The focus of a test's windows** is those of the plugin `platform/headless`: a window takes it
   as it opens, and `Windows.SetFocused` moves it. A test that changes the focus
   under a key held tells both, as the operating system's implementation reports
   each change twice.
 - **input's own tests** assert through `State` and the events alone, and what
   the keyboard and mouse source was told of the text fields edited, over a fake
   of platform's and input's sockets, which reports the raw changes of each run
-  and records what it is told, and over the headless windows, keyboard and mouse.
+  and records what it is told, and over `platform/headless` and the headless keyboard and mouse.
 - **The [Agent tools](#agent-tools)** are tested without the broker, through
   `plugins/mcp/capability`'s test helper, which calls a capability bound in a
   kernel by its plugin and name, on input's own kernels with the headless

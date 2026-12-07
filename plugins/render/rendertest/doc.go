@@ -15,6 +15,10 @@
 // render, so a test compares the two; and Reports answers the reports render
 // logged.
 //
+// Spawn lists platform/headless, whose windows and on-screen keyboard the
+// harness answers with Windows and OnScreenKeyboard, for a test to resize a
+// window, give it a safe area, or set the area the keyboard covers.
+//
 // A test of a plugin that works on a beat of its own, such as an update beat,
 // declares that track beside the render track with AddTrack before Spawn. A
 // fixed-step track of FrameInterval beats once in each Step, before the frame
