@@ -89,12 +89,10 @@ gamepads a test plays.
   as `input_state` does.
 - **`KeyboardMouseSocket`** and **`GamepadSocket`** are the seams, with
   **`Change`** and **`ChangeKind`**, what they report.
-- **`headless.NewKeyboardMouse()`**, in the `headless` subpackage, is the
-  keyboard and mouse without a device: the test moves the pointer, presses
-  keys, sets modifiers, types, scrolls and changes the focus, and reads with
-  `IsEdited` and `EditedArea` what input told it of the text fields edited.
-  **`headless.NewGamepads()`** is gamepads the same way: the test connects them, presses their buttons and moves
-  their axes.
+- **`headless.NewPlugin()`**, in the `headless` subpackage, is the plugin
+  [`input/headless`](headless/README.md), which a test lists to bind both
+  sockets without a device, a keyboard and mouse and gamepads it plays,
+  handed over through its `Config`.
 
 ## Kernel surface
 
@@ -133,9 +131,9 @@ gamepads a test plays.
 - **Sockets it declares:**
   - `KeyboardMouseSocket`, optional and exclusive, for the keyboard and mouse,
     which is also told where text fields are edited: bound by host,
-    or by a test's plugin with `headless.NewKeyboardMouse`.
+    or in a test by `input/headless`.
   - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
-    or by a test's plugin with `headless.NewGamepads`.
+    or in a test by `input/headless`.
 - **Sockets it binds:** mcp's `capability.Socket`, with `input_state` and
   `input_send`, by `AttachSocket`, so a kernel that lists no mcp runs
   without them.

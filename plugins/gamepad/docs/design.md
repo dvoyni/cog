@@ -83,7 +83,7 @@ measured by hand, as [The device code](#the-device-code) says. Decided in
 - The plugin's own tests play a fake device layer, and poll the machine's with
   nothing plugged in.
 - The [hand check](handcheck.md) is for what no test without hardware shows.
-- A game's tests need no devices: they bind input's headless gamepads instead.
+- A game's tests need no devices: they list input's headless plugin instead.
 
 ## Out of scope
 

@@ -7,9 +7,10 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// KeyboardMouse is an input.KeyboardMouseSocket whose keyboard and mouse are
-// the test's calls: each queues what it reports, in order, for the next
-// ProcessInput run, and needs no window of the operating system's. It keeps
+// KeyboardMouse is the input.KeyboardMouseSocket the plugin binds and hands
+// to Config.TakeKeyboardMouse, whose keyboard and mouse are the test's calls:
+// each queues what it reports, in order, for the next ProcessInput run, and
+// needs no window of the operating system's. It keeps
 // what input tells it of the text fields edited, for IsEdited and EditedArea. A window it
 // names is one platform's window state knows by that run, or what it queued is
 // dropped, as input says. input calls it on the main thread; a test calls it
@@ -38,10 +39,9 @@ type editedArea struct {
 	cursor int
 }
 
-// NewKeyboardMouse answers a keyboard and mouse with no key held and the
-// pointer in no window, for a test's plugin to bind to
-// input.KeyboardMouseSocket.
-func NewKeyboardMouse() *KeyboardMouse {
+// newKeyboardMouse answers a keyboard and mouse with no key held and the
+// pointer in no window, for the plugin to bind to input.KeyboardMouseSocket.
+func newKeyboardMouse() *KeyboardMouse {
 	return &KeyboardMouse{held: map[input.Key]bool{}, positions: map[platform.Window]platform.Point{}, edited: map[platform.Window]editedArea{}}
 }
 
