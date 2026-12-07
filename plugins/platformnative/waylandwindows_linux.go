@@ -2,11 +2,43 @@
 
 package platformnative
 
-// waylandWindows is the plugin's platform.WindowsSocket on Wayland. It opens
-// no window yet: every method of the socket is its unbuiltWindows', until
-// Wayland's windows are built.
+import "github.com/dvoyni/cog/plugins/platform"
+
+// waylandWindows is the plugin's platform.WindowsSocket on Wayland, over the
+// plugin's connection to the compositor. It opens and closes windows and
+// reports the user's close; the socket's other methods are its
+// unbuiltWindows', until Wayland's windows are built further.
 type waylandWindows struct {
 	unbuiltWindows
 	// plugin holds what the window system shares with the input source.
 	plugin *Plugin
+}
+
+// Open makes window's wl_surface, and its toplevel role unless entry is
+// hidden, waiting for the role's first configure, so that a window shown is
+// drawable at once. The next Pump reports it open, with its wl_display and
+// wl_surface as its native handle.
+func (w waylandWindows) Open(window platform.Window, entry platform.WindowEntry) error {
+	return w.plugin.native.wayland.openWindow(window, entry)
+}
+
+// Close destroys window's role and wl_surface, and drops what it had yet to
+// report.
+func (w waylandWindows) Close(window platform.Window) error {
+	w.plugin.native.wayland.closeWindow(window)
+	return nil
+}
+
+// Pump reads what the compositor sent without waiting, and appends to
+// changes the windows opened since the last Pump and the changes the events
+// read make: the user's close of a window as its close request. Where the
+// connection broke, it reports every window closed.
+func (w waylandWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
+	connection := &w.plugin.native.wayland
+	if connection.display != 0 {
+		connection.read()
+	}
+	changes = append(changes, connection.changes...)
+	connection.changes = connection.changes[:0]
+	return changes
 }

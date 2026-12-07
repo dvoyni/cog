@@ -1,0 +1,169 @@
+//go:build amd64 || arm64
+
+package wayland
+
+import "unsafe"
+
+// Interface is the address of a wl_interface, libwayland's description of a
+// protocol interface: one of libwayland's exported core tables, or one of
+// the package's own built in Go.
+type Interface uintptr
+
+// Version answers the highest version the interface's table describes.
+func (i Interface) Version() uint32 { return uint32(i.readTable().version) }
+
+// Event answers the address of the wl_message describing the interface's
+// event opcode, which the dispatcher is told with each event.
+func (i Interface) Event(opcode uint32) uintptr {
+	return i.readTable().events + uintptr(opcode)*unsafe.Sizeof(message{})
+}
+
+// readTable answers the wl_interface i is the address of.
+func (i Interface) readTable() *interfaceTable { return castPointer[interfaceTable](uintptr(i)) }
+
+// message is C's struct wl_message: a request's or an event's name and
+// signature, null-terminated C strings, and the interface of each of its
+// object arguments.
+type message struct {
+	name, signature, types uintptr
+}
+
+// makeMessage answers the wl_message named name with signature, both Go
+// string literals ending in their own null, and no object argument's
+// interface named.
+func makeMessage(name, signature string) message {
+	return message{name: takeAddress(name), signature: takeAddress(signature), types: uintptr(unsafe.Pointer(&noTypes))}
+}
+
+// interfaceTable is C's struct wl_interface.
+type interfaceTable struct {
+	name        uintptr
+	version     int32
+	methodCount int32
+	methods     uintptr
+	eventCount  int32
+	_           int32
+	events      uintptr
+}
+
+// makeInterfaceTable answers the wl_interface named name, a Go string
+// literal ending in its own null, at version, over requests and events,
+// which stay where they are as long as libwayland may read them.
+func makeInterfaceTable(name string, version int32, requests, events []message) interfaceTable {
+	return interfaceTable{
+		name:        takeAddress(name),
+		version:     version,
+		methodCount: int32(len(requests)),
+		methods:     uintptr(unsafe.Pointer(unsafe.SliceData(requests))),
+		eventCount:  int32(len(events)),
+		events:      uintptr(unsafe.Pointer(unsafe.SliceData(events))),
+	}
+}
+
+// The opcodes of the requests and events the package and its users use, as
+// the protocols' XML numbers them.
+const (
+	displayGetRegistry = 1
+
+	registryBind = 0
+	// RegistryGlobal is wl_registry's event announcing a global.
+	RegistryGlobal = 0
+
+	compositorCreateSurface = 0
+
+	surfaceDestroy = 0
+	surfaceCommit  = 6
+
+	wmBaseDestroy       = 0
+	wmBaseGetXDGSurface = 2
+	wmBasePong          = 3
+	// WMBasePing is xdg_wm_base's event.
+	WMBasePing = 0
+
+	xdgSurfaceDestroy      = 0
+	xdgSurfaceGetToplevel  = 1
+	xdgSurfaceAckConfigure = 4
+	// XDGSurfaceConfigure is xdg_surface's event.
+	XDGSurfaceConfigure = 0
+
+	toplevelDestroy  = 0
+	toplevelSetTitle = 2
+	// ToplevelConfigure and ToplevelClose are xdg_toplevel's events.
+	ToplevelConfigure = 0
+	ToplevelClose     = 1
+)
+
+// The xdg-shell interfaces, which libwayland does not carry, built in Go at
+// version 6: every request and event up to it, signatures carrying the
+// version each came in, and no object argument's interface named, since
+// libwayland checks those only on events, and xdg-shell's events up to 6
+// carry no object.
+var (
+	WMBaseInterface     = Interface(uintptr(unsafe.Pointer(&xdgShell.wmBase)))
+	XDGSurfaceInterface = Interface(uintptr(unsafe.Pointer(&xdgShell.surface)))
+	ToplevelInterface   = Interface(uintptr(unsafe.Pointer(&xdgShell.toplevel)))
+)
+
+// noTypes is the types array of every message of the package's own tables.
+var noTypes [8]uintptr
+
+// xdgShell holds xdg-shell's tables, package variables libwayland keeps the
+// addresses of, which init fills.
+var xdgShell struct {
+	wmBaseRequests            [4]message
+	wmBaseEvents              [1]message
+	surfaceRequests           [5]message
+	surfaceEvents             [1]message
+	toplevelRequests          [14]message
+	toplevelEvents            [4]message
+	wmBase, surface, toplevel interfaceTable
+}
+
+// init fills xdg-shell's tables in place.
+func init() {
+	xdgShell.wmBaseRequests = [4]message{
+		makeMessage("destroy\x00", "\x00"),
+		makeMessage("create_positioner\x00", "n\x00"),
+		makeMessage("get_xdg_surface\x00", "no\x00"),
+		makeMessage("pong\x00", "u\x00"),
+	}
+	xdgShell.wmBaseEvents = [1]message{makeMessage("ping\x00", "u\x00")}
+	xdgShell.surfaceRequests = [5]message{
+		makeMessage("destroy\x00", "\x00"),
+		makeMessage("get_toplevel\x00", "n\x00"),
+		makeMessage("get_popup\x00", "n?oo\x00"),
+		makeMessage("set_window_geometry\x00", "iiii\x00"),
+		makeMessage("ack_configure\x00", "u\x00"),
+	}
+	xdgShell.surfaceEvents = [1]message{makeMessage("configure\x00", "u\x00")}
+	xdgShell.toplevelRequests = [14]message{
+		makeMessage("destroy\x00", "\x00"),
+		makeMessage("set_parent\x00", "?o\x00"),
+		makeMessage("set_title\x00", "s\x00"),
+		makeMessage("set_app_id\x00", "s\x00"),
+		makeMessage("show_window_menu\x00", "ouii\x00"),
+		makeMessage("move\x00", "ou\x00"),
+		makeMessage("resize\x00", "ouu\x00"),
+		makeMessage("set_max_size\x00", "ii\x00"),
+		makeMessage("set_min_size\x00", "ii\x00"),
+		makeMessage("set_maximized\x00", "\x00"),
+		makeMessage("unset_maximized\x00", "\x00"),
+		makeMessage("set_fullscreen\x00", "?o\x00"),
+		makeMessage("unset_fullscreen\x00", "\x00"),
+		makeMessage("set_minimized\x00", "\x00"),
+	}
+	xdgShell.toplevelEvents = [4]message{
+		makeMessage("configure\x00", "iia\x00"),
+		makeMessage("close\x00", "\x00"),
+		makeMessage("configure_bounds\x00", "4ii\x00"),
+		makeMessage("wm_capabilities\x00", "5a\x00"),
+	}
+	xdgShell.wmBase = makeInterfaceTable("xdg_wm_base\x00", 6, xdgShell.wmBaseRequests[:], xdgShell.wmBaseEvents[:])
+	xdgShell.surface = makeInterfaceTable("xdg_surface\x00", 6, xdgShell.surfaceRequests[:], xdgShell.surfaceEvents[:])
+	xdgShell.toplevel = makeInterfaceTable("xdg_toplevel\x00", 6, xdgShell.toplevelRequests[:], xdgShell.toplevelEvents[:])
+}
+
+// takeAddress answers the address of s, a Go string literal ending in its
+// own null, which the binary keeps in its read-only data for the program's
+// life.
+func takeAddress(s string) uintptr { return uintptr(unsafe.Pointer(unsafe.StringData(s))) }
