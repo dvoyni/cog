@@ -4,19 +4,23 @@ package platformnative_test
 
 import (
 	"errors"
+	"math"
 
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
 	"github.com/dvoyni/cog/plugins/platformnative"
+	"github.com/dvoyni/cog/plugins/platformnative/internal/appkit"
 )
 
 // unbuiltWindows says why the suite does not run on macOS: empty, since
 // macOS's windows are built.
 const unbuiltWindows = ""
 
-// errUnbuilt is what the driver answers for what it cannot make or read on
-// macOS yet.
-var errUnbuilt = platformtest.Unsupported("platformnative does not make or read this on macOS yet")
+// errBurstAllocates is what MeetsGate answers for the input burst, made
+// while a field is edited: the text input system calls the content view's Go
+// methods for its key and its text, doCommandBySelector:, hasMarkedText and
+// insertText:replacementRange:, which allocate until purego#562 is released.
+var errBurstAllocates = platformtest.Unsupported("while a field is edited the text input system calls the content view's Go methods, which allocate until purego#562 is released (cog#1274)")
 
 // errNotOpen is what a method answers for a window not open.
 var errNotOpen = errors.New("the window is not open")
@@ -110,21 +114,48 @@ func (*driver) ShownCursor() (platform.CursorShape, bool, error) {
 	return shape, visible, nil
 }
 
-func (*driver) Text(platform.Window, string) error { return errUnbuilt }
-
-func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
-	return false, platform.Rect{}, 0, errUnbuilt
+// Text posts a key going down that types text, of a code no key has, as a
+// layout types a character, which the pump hands the text input system
+// while a field is edited.
+func (d *driver) Text(window platform.Window, text string) error {
+	native, err := d.native(window)
+	if err != nil {
+		return err
+	}
+	return appkit.PostText(native, text)
 }
 
-// errBurstUnbuilt is what MeetsGate answers for the input burst, which
-// makes text besides the keys and the mouse.
-var errBurstUnbuilt = platformtest.Unsupported("the burst makes text, which platformnative has yet to build on macOS (cog#1298)")
+// errFirstRect is what TextInput answers where the text input client
+// answers AppKit another rect than the area set from the cursor on.
+var errFirstRect = errors.New("the text input client answers another rect than the edited area from its cursor")
 
-// MeetsGate answers nil for the idle pump, and errBurstUnbuilt for the input
-// burst.
+// TextInput reads whether the window's content view, the text input client,
+// is its first responder, and the area its field was set, which the client
+// answers AppKit from: it answers an error where the rect the client gives
+// AppKit, read back into window space, is not that area from the cursor to
+// its right edge, to a point.
+func (d *driver) TextInput(window platform.Window) (bool, platform.Rect, int, error) {
+	native, err := d.native(window)
+	if err != nil {
+		return false, platform.Rect{}, 0, err
+	}
+	x, y, width, height, cursor, edited := native.EditedArea()
+	if !edited {
+		return native.TextInputOn(), platform.Rect{}, 0, nil
+	}
+	firstX, firstY, firstWidth, firstHeight := native.FirstRect()
+	if math.Abs(firstX-(x+cursor)) > 1 || math.Abs(firstY-y) > 1 || math.Abs(firstWidth-max(width-cursor, 0)) > 1 || math.Abs(firstHeight-height) > 1 {
+		return false, platform.Rect{}, 0, errFirstRect
+	}
+	area := platform.Rect{X: float32(x), Y: float32(y), Width: float32(width), Height: float32(height)}
+	return native.TextInputOn(), area, int(math.Round(cursor)), nil
+}
+
+// MeetsGate answers nil for the idle pump, and errBurstAllocates for the
+// input burst.
 func (*driver) MeetsGate(gate platformtest.Gate) error {
 	if gate == platformtest.GateIdlePump {
 		return nil
 	}
-	return errBurstUnbuilt
+	return errBurstAllocates
 }

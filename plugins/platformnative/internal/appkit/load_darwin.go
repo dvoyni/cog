@@ -191,6 +191,7 @@ func load() error {
 		{&getClass, "objc_getClass"}, {&allocateClassPair, "objc_allocateClassPair"},
 		{&addIvar, "class_addIvar"}, {&addMethod, "class_addMethod"},
 		{&registerClassPair, "objc_registerClassPair"}, {&getInstanceVariable, "class_getInstanceVariable"},
+		{&getProtocol, "objc_getProtocol"}, {&addProtocol, "class_addProtocol"},
 	}
 	for _, function := range runtimeFunctions {
 		if *function.function, err = symbol(libObjC, function.name); err != nil {
@@ -251,6 +252,9 @@ func load() error {
 	if err := registerApplicationDelegate(); err != nil {
 		return err
 	}
+	if err := loadText(); err != nil {
+		return err
+	}
 	return loadCursors()
 }
 
@@ -258,6 +262,7 @@ func load() error {
 var (
 	selRegisterName, getClass, allocateClassPair, addIvar uintptr
 	addMethod, registerClassPair, getInstanceVariable     uintptr
+	getProtocol, addProtocol                              uintptr
 )
 
 // delegateMethod is a Go method of the window delegates': its selector, its
@@ -265,6 +270,12 @@ var (
 type delegateMethod struct {
 	selector, implementation uintptr
 	types                    string
+}
+
+// addMethodTo adds method to class, answering whether the runtime took it.
+func addMethodTo(class uintptr, method delegateMethod) bool {
+	words[0], words[1], words[2], words[3] = class, method.selector, method.implementation, cString(method.types)
+	return boolResult(call(addMethod, 4))
 }
 
 // registerWindowDelegate registers the window delegates' class, of NSObject
@@ -291,8 +302,7 @@ func registerWindowDelegate() error {
 		{selWindowDidFailToEnterFullScreen, ended, "v@:@"},
 		{selWindowDidFailToExitFullScreen, ended, "v@:@"},
 	}, windowStateMethods()...) {
-		words[0], words[1], words[2], words[3] = class, method.selector, method.implementation, cString(method.types)
-		if !boolResult(call(addMethod, 4)) {
+		if !addMethodTo(class, method) {
 			return fmt.Errorf("appkit: adding %s's methods", windowDelegateClassName)
 		}
 	}

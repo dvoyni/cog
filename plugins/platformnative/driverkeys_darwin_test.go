@@ -41,7 +41,9 @@ func (d *driver) flags() appkit.ModifierFlags {
 // flag and the flag it shares with the other side's set while it is held,
 // and Caps Lock's as a change of the modifiers as it goes down, macOS
 // sending one for each toggle, none as it goes up. A repeat is marked
-// isARepeat, and a key types its label.
+// isARepeat. A key with ⌘ types its label, which the menu's key equivalents
+// read; another types nothing, since the suite makes what a key types apart,
+// through Text.
 func (d *driver) Key(window platform.Window, key input.Key, modifiers input.Modifiers, pressed, repeat bool) error {
 	native, err := d.native(window)
 	if err != nil {
@@ -72,7 +74,11 @@ func (d *driver) Key(window platform.Window, key input.Key, modifiers input.Modi
 	if key == input.KeyCapsLock && !pressed {
 		return nil
 	}
-	return appkit.PostKey(native, eventType, code, flags, repeat, platformnative.Label(d.plugin, key))
+	var typed rune
+	if flags&appkit.FlagCommand != 0 {
+		typed = platformnative.Label(d.plugin, key)
+	}
+	return appkit.PostKey(native, eventType, code, flags, repeat, typed)
 }
 
 // germanLayout is the input source ID of macOS's German keyboard layout.

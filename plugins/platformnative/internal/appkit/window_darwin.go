@@ -81,13 +81,15 @@ func OpenWindow(tag uintptr, title string, width, height float64, hidden bool) (
 	return opened, nil
 }
 
-// Close closes w, its delegate cleared and its observations ended first, so
-// it tells nothing more, and releases it and its delegate. Its layer, the
+// Close closes w, its delegate cleared, its observations ended and the
+// editing of its field stopped first, so it tells nothing more, and releases
+// it and its delegate. Its layer, the
 // caller's, stays.
 func (w Window) Close() {
 	pool := PushPool()
 	defer PopPool(pool)
 	unobserveScreens(w.delegate)
+	w.SetEdited(false)
 	send1(w.window, selSetDelegate, 0)
 	send1(w.window, selSetContentView, 0)
 	send(w.window, selClose)
