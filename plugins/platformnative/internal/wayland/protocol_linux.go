@@ -60,6 +60,22 @@ func makeInterfaceTable(name string, version int32, requests, events []message) 
 	}
 }
 
+// The values of the enums the package's users read from events, as the
+// protocols' XML gives them.
+const (
+	// SeatCapabilityKeyboard is wl_seat.capability's bit of a keyboard.
+	SeatCapabilityKeyboard = 2
+	// KeymapFormatXKBV1 is wl_keyboard.keymap_format's libxkbcommon text
+	// keymap, the one format besides none.
+	KeymapFormatXKBV1 = 1
+	// The states of wl_keyboard.key_state: a key going up, going down, and,
+	// from wl_keyboard's version 10, repeating, as the compositor counts its
+	// repeats itself.
+	KeyReleased = 0
+	KeyPressed  = 1
+	KeyRepeated = 2
+)
+
 // The opcodes of the requests and events the package and its users use, as
 // the protocols' XML numbers them.
 const (
@@ -68,6 +84,20 @@ const (
 	registryBind = 0
 	// RegistryGlobal is wl_registry's event announcing a global.
 	RegistryGlobal = 0
+
+	seatGetKeyboard = 1
+	seatRelease     = 3
+	// SeatCapabilities is wl_seat's event telling the devices it has.
+	SeatCapabilities = 0
+
+	keyboardRelease = 0
+	// The events of wl_keyboard.
+	KeyboardKeymap     = 0
+	KeyboardEnter      = 1
+	KeyboardLeave      = 2
+	KeyboardKey        = 3
+	KeyboardModifiers  = 4
+	KeyboardRepeatInfo = 5
 
 	compositorCreateSurface = 0
 

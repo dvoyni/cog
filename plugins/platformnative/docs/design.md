@@ -698,6 +698,8 @@ gives how.
 - **Allocations:**
   - Wayland input events allocate 3 times each, until purego#562 is
     released.
+  - A Wayland keymap allocates as it is read, at start and as the
+    compositor sends another; a switch between its layouts does not.
   - macOS window events, the content view's cursor rects as AppKit asks
     for them anew, the keyboard layout's notification, and IME methods
     allocate 1 to 4 times each. A key while a macOS field is edited makes

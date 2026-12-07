@@ -24,6 +24,10 @@ type Event struct {
 // Uint answers argument index, a uint, a file descriptor or an enum.
 func (e *Event) Uint(index int) uint32 { return uint32(e.arguments[index]) }
 
+// Object answers argument index, an object, as the proxy libwayland gave
+// it: 0 for none, or for one the client destroyed since.
+func (e *Event) Object(index int) Proxy { return Proxy(e.arguments[index]) }
+
 // Int answers argument index, an int or a fixed-point number's bits.
 func (e *Event) Int(index int) int32 { return int32(uint32(e.arguments[index])) }
 

@@ -144,6 +144,15 @@ func (k *Keymap) NumLock(modifiers uint32) bool {
 	return k.numLock != 0 && k.resolve(modifiers)&k.numLock == k.numLock
 }
 
+// RealModifiers answers the real modifiers modifiers hold in force, in bits
+// 0 to 7 as XKB names them, Shift, Lock, Control and Mod1 to Mod5: its real
+// ones, and those each of its virtual ones maps to, so that a mask naming
+// the virtual Alt holds the real modifier Alt maps to, Mod1 in the usual
+// keymaps.
+func (k *Keymap) RealModifiers(modifiers uint32) uint32 {
+	return k.effective(modifiers)
+}
+
 // key answers keycode's key, nil for none.
 func (k *Keymap) key(keycode uint32) *keymapKey {
 	i := keycode - k.firstKeycode
