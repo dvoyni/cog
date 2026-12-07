@@ -1,6 +1,8 @@
-// Package recording is the recording adapter: a gfx backend that records
-// every call gfx makes instead of drawing, for tests to assert on. A test's
-// own plugin binds it with configurator.BindSocket(kernel.Fill[gfx.BackendSocket](...)).
+// Package recording is the recording adapter: a plugin, gfx/recording, that
+// binds gfx's backend to an Instance recording every call gfx makes instead
+// of drawing, for tests to assert on, or for a server that draws nothing. A
+// test lists it in place of wgpunative and takes the Instance
+// through Config.TakeInstance.
 //
 // It checks a fixed subset of what wgpu rejects (a handle missing at its
 // index, usage flags, write and copy alignment, pass state) and answers what
@@ -23,7 +25,8 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// Instance is the adapter's gfx.BackendSocket. It records under a mutex,
+// Instance is the adapter's gfx.BackendSocket, made and bound by the
+// plugin's Init and handed to Config.TakeInstance. It records under a mutex,
 // since gfx calls it from many goroutines.
 type Instance struct {
 	mutex     sync.Mutex
@@ -40,8 +43,8 @@ type Instance struct {
 	answers map[CallKind][]Answer
 }
 
-// NewInstance returns an adapter with an empty recording.
-func NewInstance() *Instance {
+// newInstance returns an adapter with an empty recording.
+func newInstance() *Instance {
 	return &Instance{surfaces: map[platform.Window]surface{}, answers: map[CallKind][]Answer{}}
 }
 
