@@ -180,12 +180,41 @@ func TestLookingAKeyUpAllocatesNothing(t *testing.T) {
 				keysym ^= keymap.Keysym(keycode, layout, 0x81)
 				label ^= keymap.Label(keycode, layout)
 			}
-			flags = flags != (keymap.Repeats(keycode) || keymap.CapsLock(keycode) || keymap.NumLock(keycode))
+			flags = flags != (keymap.Repeats(keycode) || keymap.CapsLock(keycode) || keymap.NumLock(keycode) || keymap.RealModifiers(keycode) != 0)
 		}
 		label ^= KeysymRune(keysym)
 	})
 	if allocations != 0 {
 		t.Errorf("a lookup allocates %v times", allocations)
+	}
+}
+
+// TestTheRealModifiersOfAVirtualOneAreThoseItMapsTo reads the US keymap,
+// whose virtual modifiers are NumLock, Alt, LevelThree and Super from bit 8,
+// mapped to Mod2, Mod1, Mod5 and Mod4: a mask's real modifiers keep its
+// real ones and take each virtual one's.
+func TestTheRealModifiersOfAVirtualOneAreThoseItMapsTo(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join("testdata", "keymap", "us.xkb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keymap, err := ReadKeymap(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const shift, control, mod1, mod2, mod4, mod5 = 0x1, 0x4, 0x8, 0x10, 0x40, 0x80
+	for _, test := range []struct{ mask, want uint32 }{
+		{0, 0},
+		{shift | control, shift | control},
+		{1 << 8, mod2},
+		{1 << 9, mod1},
+		{1 << 10, mod5},
+		{1 << 11, mod4},
+		{shift | 1<<9 | 1<<11, shift | mod1 | mod4},
+	} {
+		if got := keymap.RealModifiers(test.mask); got != test.want {
+			t.Errorf("RealModifiers(%#x) = %#x, want %#x", test.mask, got, test.want)
+		}
 	}
 }
 

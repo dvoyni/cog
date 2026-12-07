@@ -59,9 +59,9 @@ func takeInput(connection *x11Connection) []input.Change {
 	return changes
 }
 
-// keyChange is the change of key going down in the test's window, or up,
+// x11KeyChange is the change of key going down in the test's window, or up,
 // with modifiers in force.
-func keyChange(key input.Key, pressed bool, modifiers input.Modifiers) input.Change {
+func x11KeyChange(key input.Key, pressed bool, modifiers input.Modifiers) input.Change {
 	return input.Change{Kind: input.ChangeKey, Key: key, Pressed: pressed, Modifiers: modifiers}
 }
 
@@ -83,14 +83,14 @@ func TestAModifierKeyIsReportedWithWhatItSetsInForceAfterIt(t *testing.T) {
 	)
 
 	want := []input.Change{
-		keyChange(input.KeyLeftShift, true, input.ModifierShift),
-		keyChange(input.KeyA, true, input.ModifierShift),
-		keyChange(input.KeyA, false, input.ModifierShift),
-		keyChange(input.KeyLeftShift, false, 0),
-		keyChange(input.KeyCapsLock, true, input.ModifierCapsLock),
-		keyChange(input.KeyCapsLock, false, input.ModifierCapsLock),
-		keyChange(input.KeyCapsLock, true, input.ModifierCapsLock),
-		keyChange(input.KeyCapsLock, false, 0),
+		x11KeyChange(input.KeyLeftShift, true, input.ModifierShift),
+		x11KeyChange(input.KeyA, true, input.ModifierShift),
+		x11KeyChange(input.KeyA, false, input.ModifierShift),
+		x11KeyChange(input.KeyLeftShift, false, 0),
+		x11KeyChange(input.KeyCapsLock, true, input.ModifierCapsLock),
+		x11KeyChange(input.KeyCapsLock, false, input.ModifierCapsLock),
+		x11KeyChange(input.KeyCapsLock, true, input.ModifierCapsLock),
+		x11KeyChange(input.KeyCapsLock, false, 0),
 	}
 	if got := takeInput(connection); !slices.Equal(got, want) {
 		t.Errorf("the keys reported %+v, want %+v", got, want)
@@ -114,7 +114,7 @@ func TestARepeatOfAServerWithoutDetectableAutorepeatIsFoldedIntoAPress(t *testin
 	// Without it, they are the server's repeat.
 	connection.keyboard.detectableAutorepeat = false
 	sendKeys(t, connection, window, repeat...)
-	want := []input.Change{keyChange(input.KeyA, true, 0), keyChange(input.KeyA, true, 0), keyChange(input.KeyA, false, 0)}
+	want := []input.Change{x11KeyChange(input.KeyA, true, 0), x11KeyChange(input.KeyA, true, 0), x11KeyChange(input.KeyA, false, 0)}
 	if got := takeInput(connection); !slices.Equal(got, want) {
 		t.Errorf("without detectable autorepeat the repeat reported %+v, want %+v", got, want)
 	}

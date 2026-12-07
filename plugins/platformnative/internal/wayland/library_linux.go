@@ -35,6 +35,9 @@ var (
 	RegistryInterface   Interface
 	CompositorInterface Interface
 	SurfaceInterface    Interface
+	SeatInterface       Interface
+	PointerInterface    Interface
+	KeyboardInterface   Interface
 )
 
 // loaded is whether Load succeeded, and loadErr what it answered otherwise:
@@ -84,6 +87,9 @@ func load() error {
 		{"wl_registry_interface", (*uintptr)(&RegistryInterface)},
 		{"wl_compositor_interface", (*uintptr)(&CompositorInterface)},
 		{"wl_surface_interface", (*uintptr)(&SurfaceInterface)},
+		{"wl_seat_interface", (*uintptr)(&SeatInterface)},
+		{"wl_pointer_interface", (*uintptr)(&PointerInterface)},
+		{"wl_keyboard_interface", (*uintptr)(&KeyboardInterface)},
 	} {
 		address, err := purego.Dlsym(library, symbol.name)
 		if err != nil {

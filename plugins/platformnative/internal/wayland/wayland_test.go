@@ -173,8 +173,9 @@ func TestAToplevelIsConfiguredAfterItsFirstCommit(t *testing.T) {
 	roundtrip(t, display)
 }
 
-// TestRequestsAndAnIdleReadAllocateNothing gates the requests a pump makes
-// and a Read with nothing to read: neither allocates.
+// TestRequestsAndAnIdleReadAllocateNothing gates the requests a pump makes,
+// a window's change among them, and a Read with nothing to read: neither
+// allocates.
 func TestRequestsAndAnIdleReadAllocateNothing(t *testing.T) {
 	display, opened := openToplevel(t)
 	for _, event := range roundtrip(t, display) {
@@ -187,6 +188,9 @@ func TestRequestsAndAnIdleReadAllocateNothing(t *testing.T) {
 
 	if allocations := testing.AllocsPerRun(100, func() {
 		wayland.SetTitle(opened.toplevel, "wayland test, retitled")
+		wayland.SetAppID(opened.toplevel, "wayland.test")
+		wayland.SetFullscreen(opened.toplevel)
+		wayland.UnsetFullscreen(opened.toplevel)
 		wayland.Commit(opened.surface)
 	}); !raceEnabled && allocations != 0 {
 		t.Errorf("a request allocates %v times, want none", allocations)

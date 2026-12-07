@@ -604,6 +604,10 @@ gives how.
     for minimize (`_NET_WM_STATE_HIDDEN`), `_NET_ACTIVE_WINDOW`, and
     `WM_DELETE_WINDOW` for the user's close. `_NET_WM_PING` is answered
     back to the root as the pump reads it, and `_NET_WM_PID` is set.
+  - Fullscreen and a minimize are the window manager's: without one, a
+    window asked fullscreen keeps its size, and none is minimized. A
+    minimize is read from `WM_STATE` and `_NET_WM_STATE` without waiting,
+    so it is reported a pump or two after the window manager makes it.
   - A window's XID is given again only after its `DestroyNotify`, the last
     event of it. A window another client destroys is reported closed, and
     a connection the server breaks reports every window closed.
@@ -661,6 +665,20 @@ gives how.
 - **The cursor mode in force is exact:** pointer-constraints reports each
   lock and confinement as it takes and leaves effect.
 - **A warp** uses pointer-warp, or a one-shot lock with a position hint.
+- **The mouse,** as SDL reads it, from the seat's `wl_pointer`:
+  - Its positions are surface-local, which is window space. A button
+    carries none, and is reported where the pointer last entered or moved.
+  - A leave releases the buttons held, as the compositor sends their
+    releases to no window the pointer left.
+  - A scroll is the axes of one `frame`, joined into one scroll. Its lines
+    are `axis_value120` over 120 from `wl_pointer` 8, otherwise
+    `axis_discrete`'s steps, otherwise the continuous `axis` over 10, a
+    touchpad's. A pointer older than 5, which sends no `frame`, scrolls at
+    each `axis`.
+  - Buttons and scrolls carry the modifiers `wl_keyboard` told last.
+  - The seat is bound at no more than libwayland's own `wl_seat`, which
+    fails the connection on an event its tables lack, as the Steam
+    Runtime's 1.18 lacks `axis_value120`.
 - **Cursors:** `cursor-shape-v1` where offered. Otherwise the theme's
   cursors through the system's `libwayland-cursor.so.0`
   ([hidden windows](https://github.com/dvoyni/cog/issues/1277)).
@@ -734,6 +752,8 @@ gives how.
 - **Allocations:**
   - Wayland input events allocate 3 times each, until purego#562 is
     released.
+  - A Wayland keymap allocates as it is read, at start and as the
+    compositor sends another; a switch between its layouts does not.
   - macOS window events, the content view's cursor rects as AppKit asks
     for them anew, the keyboard layout's notification, and IME methods
     allocate 1 to 4 times each. A key while a macOS field is edited makes

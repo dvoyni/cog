@@ -149,7 +149,7 @@ func testAButtonIsPressedAndReleasedWhereThePointerIsWithTheModifiersInForce(t *
 		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Pressed: true, Modifiers: input.ModifierShift, Position: platform.Point{X: 10, Y: 20}},
 		input.KeyEvent{Window: window, Key: input.KeyMouseRight, Modifiers: input.ModifierShift, Position: platform.Point{X: 30, Y: 40}},
 	}
-	if published := h.takeInput(); !slices.Equal(published, want) {
+	if published := withoutPointerPlacing(h.takeInput()); !slices.Equal(published, want) {
 		t.Errorf("Shift and a click published %v, want %v", published, want)
 	}
 	h.pump(nil)
@@ -167,10 +167,55 @@ func testEachButtonIsTheMousesKeyOfItsPlace(t *testing.T, driver Driver) {
 		h.button(window, button, true, platform.Point{})
 		h.pump(nil)
 		want := []any{input.KeyEvent{Window: window, Key: button, Pressed: true}}
-		if published := h.takeInput(); !slices.Equal(published, want) {
+		if published := withoutPointerPlacing(h.takeInput()); !slices.Equal(published, want) {
 			t.Errorf("the button of %v published %v, want %v", button, published, want)
 		}
 	}
+}
+
+// withoutPointerPlacing answers events without the enters and moves that
+// place the pointer for the button or scroll after them, which the tests of
+// buttons and wheels leave out: where a system's buttons and wheels carry no
+// position, as Wayland's, the driver brings the pointer where they turn by
+// an enter or a move first, as the system would have. An enter or move
+// placing it for nothing, or elsewhere, stays, so the tests still catch it.
+func withoutPointerPlacing(events []any) []any {
+	kept := make([]any, 0, len(events))
+	for index, event := range events {
+		if !placesPointer(event, events[index+1:]) {
+			kept = append(kept, event)
+		}
+	}
+	return kept
+}
+
+// placesPointer answers whether event is an enter or a move that places the
+// pointer for the first button or scroll among next, other enters and moves
+// aside: one in the same window, at the move's position.
+func placesPointer(event any, next []any) bool {
+	var window platform.Window
+	var position *platform.Point
+	switch placing := event.(type) {
+	case input.PointerEnterEvent:
+		window = placing.Window
+	case input.PointerMoveEvent:
+		window = placing.Window
+		position = &placing.Position
+	default:
+		return false
+	}
+	for _, later := range next {
+		switch turned := later.(type) {
+		case input.PointerEnterEvent, input.PointerMoveEvent:
+			continue
+		case input.KeyEvent:
+			return turned.Window == window && turned.Key >= input.KeyMouseLeft && turned.Key <= input.KeyMouse5 && (position == nil || *position == turned.Position)
+		case input.ScrollEvent:
+			return turned.Window == window && (position == nil || *position == turned.Position)
+		}
+		return false
+	}
+	return false
 }
 
 // testEachKeyIsReportedByItsPlace presses and releases every key of the
@@ -396,7 +441,7 @@ func testAWheelScrollsInLinesWhereThePointerIsWithTheModifiersInForce(t *testing
 		input.ScrollEvent{Window: window, Delta: platform.Point{Y: 1}, Lines: true, Position: platform.Point{X: 10, Y: 20}, Modifiers: modifiers},
 		input.ScrollEvent{Window: window, Delta: platform.Point{X: 2.5, Y: -0.2}, Lines: true, Modifiers: modifiers},
 	}
-	if published := h.takeInput(); !slices.Equal(published, want) {
+	if published := withoutPointerPlacing(h.takeInput()); !slices.Equal(published, want) {
 		t.Errorf("the scrolls published %v, want %v", published, want)
 	}
 }

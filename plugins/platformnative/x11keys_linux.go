@@ -138,7 +138,7 @@ func (c *x11Connection) readKeymap(reply []byte) {
 func (c *x11Connection) readLabels() {
 	k := &c.keyboard
 	labels := k.labels
-	for key, code := range evdevCodes {
+	for key, code := range keyEvdevCodes {
 		k.labels[key] = 0
 		if code != 0 {
 			k.labels[key] = k.keymap.Label(uint32(code)+8, uint32(k.group))

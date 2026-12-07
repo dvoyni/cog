@@ -3,6 +3,9 @@
 package platformnative_test
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/platformtest"
@@ -17,14 +20,15 @@ type waylandDriver struct{ *driver }
 // once, so that answering allocates nothing.
 var (
 	errNoMinimize    = platformtest.Unsupported("Wayland tells no minimize")
-	errUnbuiltFocus  = platformtest.Unsupported("platformnative reports no focus on Wayland yet (cog#1314)")
-	errUnbuiltKeys   = platformtest.Unsupported("platformnative reports no key, text or layout on Wayland yet (cog#1318, cog#1320)")
-	errUnbuiltMouse  = platformtest.Unsupported("platformnative reports no pointer on Wayland yet (cog#1319)")
-	errUnbuiltWindow = platformtest.Unsupported("platformnative titles, shows and hides no window on Wayland yet (cog#1313)")
+	errUnbuiltText   = platformtest.Unsupported("platformnative reports no text on Wayland yet (cog#1320)")
 	errUnbuiltCursor = platformtest.Unsupported("platformnative sets no cursor on Wayland yet (cog#1317)")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
 	errInputAllocates = platformtest.Unsupported("each Wayland event allocates 3 times in purego's callbacks until purego#562 is released")
+	// errFractionalPlace is what a pointer's method answers for a point or
+	// lines wl_pointer cannot carry: points in 256ths, wl_fixed_t's unit,
+	// and lines in 120ths of a line where the pointer counts them so.
+	errFractionalPlace = platformtest.Unsupported("wl_pointer carries points in 256ths and a wheel's lines in 120ths, which the point or lines asked are not")
 )
 
 // unbuiltOnWayland names, for each of the suite's tests platformnative
@@ -32,20 +36,54 @@ var (
 // that calls a "make" or "read" method of the driver's first needs none:
 // the method's answer skips it.
 var unbuiltOnWayland = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":                 "platformnative sets no cursor on Wayland yet (cog#1317)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":               "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"ACursorModeInForceFollowsTheFocus":                            "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":          "platformnative moves no cursor on Wayland yet (cog#1317)",
-	"ATitleSetIsTheOneTheSystemShows":                              "platformnative titles no window on Wayland yet (cog#1313)",
-	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone":       "platformnative resizes no window on Wayland yet (cog#1314)",
-	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":             "platformnative reports no focus on Wayland yet (cog#1314)",
-	"AWindowsMonitorIsKnownAsItOpens":                              "platformnative knows no monitor on Wayland yet (cog#1314)",
-	"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "platformnative labels no key on Wayland yet (cog#1318)",
+	"EachWindowsCursorIsShownAsThePointerEntersIt":             "platformnative sets no cursor on Wayland yet (cog#1317)",
+	"ACursorModeReadsNormalInAWindowWithoutTheFocus":           "platformnative sets no cursor mode on Wayland yet (cog#1317)",
+	"ACursorModeInForceFollowsTheFocus":                        "platformnative sets no cursor mode on Wayland yet (cog#1317)",
+	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":      "platformnative moves no cursor on Wayland yet (cog#1317)",
+	"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta": "platformnative locks no cursor on Wayland yet (cog#1317)",
+	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":         "platformnative reports no focus the compositor gives a window shown on Wayland yet (cog#1314)",
+	"AWindowsMonitorIsKnownAsItOpens":                          "platformnative knows no monitor on Wayland yet (cog#1314)",
 }
 
-// Unbuilt answers why platformnative cannot pass test on Wayland yet, "" for
-// a test it passes or one a method's answer skips.
-func (waylandDriver) Unbuilt(test string) string { return unbuiltOnWayland[test] }
+// unlabelledOnWayland names the test of the suite that reads the labels
+// with nothing made before, which no keymap labels where the compositor
+// offers no seat, as weston's headless backend: what the keyboard of a
+// compositor offering none would send, the driver makes only as a test
+// asks for a key.
+var unlabelledOnWayland = func() map[string]string {
+	if os.Getenv("WAYLAND_DISPLAY") == "" || platformnative.WaylandOffersSeat() {
+		return nil
+	}
+	return map[string]string{
+		"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "the compositor offers no seat, whose keyboard's keymap labels the keys",
+	}
+}()
+
+// germanKeymap is a keymap of the US, Russian and German layouts, in that
+// order, which SwitchLayout makes the compositor send before it switches
+// to the German one.
+var germanKeymap = func() []byte {
+	text, err := os.ReadFile(filepath.Join("internal", "xkb", "testdata", "keymap", "us-ru-de.xkb"))
+	if err != nil {
+		panic(err)
+	}
+	return text
+}()
+
+// The layouts of germanKeymap the driver switches between.
+const (
+	usLayout     = 0
+	germanLayout = 2
+)
+
+// Unbuilt answers why platformnative cannot pass test on Wayland yet, or in
+// this session, "" for a test it passes or one a method's answer skips.
+func (waylandDriver) Unbuilt(test string) string {
+	if reason := unlabelledOnWayland[test]; reason != "" {
+		return reason
+	}
+	return unbuiltOnWayland[test]
+}
 
 // RequestClose feeds the plugin's dispatcher xdg_toplevel.close for window,
 // as libwayland calls it as the compositor sends it at the close button: no
@@ -58,46 +96,130 @@ func (d waylandDriver) RequestClose(window platform.Window) error {
 	return nil
 }
 
-func (waylandDriver) Focus(platform.Window, bool) error { return errUnbuiltFocus }
+// Focus feeds the plugin's dispatcher wl_keyboard.enter of window's
+// surface, or its leave, as libwayland calls it as the compositor moves the
+// keyboard's focus: no client can make the compositor move it.
+func (d waylandDriver) Focus(window platform.Window, focused bool) error {
+	if !platformnative.MakeWaylandFocus(d.plugin, window, focused) {
+		return errNotOpen
+	}
+	return nil
+}
 
 func (waylandDriver) Minimize(platform.Window, bool) error { return errNoMinimize }
 
-func (waylandDriver) Key(platform.Window, input.Key, input.Modifiers, bool, bool) error {
-	return errUnbuiltKeys
+// Key feeds the plugin's dispatcher the key at key's place going down in
+// window, or up, with modifiers in force, as libwayland calls it as the
+// compositor sends it, window's enter first where the keyboard's focus is
+// elsewhere: no client can make the compositor send a key. A repeat is
+// marked repeated, as a wl_keyboard at version 10 marks the repeats the
+// compositor counts, with the plugin's own counting turned off, which its
+// unit tests check.
+func (d waylandDriver) Key(window platform.Window, key input.Key, modifiers input.Modifiers, pressed, repeat bool) error {
+	if !platformnative.MakeWaylandKey(d.plugin, window, key, modifiers, pressed, repeat) {
+		return errNotOpen
+	}
+	return nil
 }
 
-// releaseMadeWaylandKeys does nothing: the driver makes no key on Wayland
-// yet.
-func releaseMadeWaylandKeys() {}
+// Cross feeds the plugin's dispatcher wl_pointer.enter of window's surface,
+// where the pointer was last, or its leave, with their frame, as libwayland
+// calls them as the compositor sends them: no client can make the
+// compositor move the pointer. An enter leaves the window the pointer was
+// in first, as the compositor does.
+func (d waylandDriver) Cross(window platform.Window, entered bool) error {
+	if !platformnative.MakeWaylandCross(d.plugin, window, entered) {
+		return errNotOpen
+	}
+	return nil
+}
 
-func (waylandDriver) Cross(platform.Window, bool) error { return errUnbuiltMouse }
+// Title answers the title the plugin gave window's toplevel, which a
+// hidden window takes at its next show: no client can read a toplevel's
+// title back from the compositor.
+func (d waylandDriver) Title(window platform.Window) (string, error) {
+	title, open := platformnative.WaylandTitle(d.plugin, window)
+	if !open {
+		return "", errNotOpen
+	}
+	return title, nil
+}
 
-func (waylandDriver) Title(platform.Window) (string, error) { return "", errUnbuiltWindow }
-
-func (waylandDriver) Shown(platform.Window) (bool, error) { return false, errUnbuiltWindow }
+// Shown answers whether window has its toplevel role, which the compositor
+// shows it by: a hidden window has only its wl_surface.
+func (d waylandDriver) Shown(window platform.Window) (bool, error) {
+	shown, open := platformnative.WaylandShown(d.plugin, window)
+	if !open {
+		return false, errNotOpen
+	}
+	return shown, nil
+}
 
 func (waylandDriver) ShownCursor() (platform.CursorShape, bool, error) {
 	return 0, false, errUnbuiltCursor
 }
 
-func (waylandDriver) Motion(platform.Window, platform.Point, platform.Point) error {
-	return errUnbuiltMouse
+// Motion feeds the plugin's dispatcher wl_pointer.motion to position in
+// window, with its frame, or window's enter there where the pointer is
+// elsewhere, as libwayland calls them as the compositor sends them. delta,
+// the mouse's own motion, is relative-pointer's, which a locked cursor
+// moves by and the plugin follows with it (cog#1317): the motion carries
+// none.
+func (d waylandDriver) Motion(window platform.Window, position, _ platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandMotion(d.plugin, window, position))
 }
 
-func (waylandDriver) Button(platform.Window, input.Key, bool, platform.Point) error {
-	return errUnbuiltMouse
+// Button feeds the plugin's dispatcher wl_pointer.button of button going
+// down in window, or up, as libwayland calls it as the compositor sends it,
+// the pointer brought to position first, as Motion brings it, where it is
+// elsewhere: the button carries no position, the pointer's being the
+// compositor's.
+func (d waylandDriver) Button(window platform.Window, button input.Key, pressed bool, position platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandButton(d.plugin, window, button, pressed, position))
 }
 
-func (waylandDriver) Wheel(platform.Window, platform.Point, platform.Point) error {
-	return errUnbuiltMouse
+// Wheel feeds the plugin's dispatcher the wheel's turn by lines in window
+// as the compositor sends it, in 120ths of a line, in steps or continuous as
+// the pointer's version counts it, grouped in one frame, the pointer brought
+// to position first, as for a button.
+func (d waylandDriver) Wheel(window platform.Window, lines, position platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandWheel(d.plugin, window, lines, position))
 }
 
-func (waylandDriver) Text(platform.Window, string) error { return errUnbuiltKeys }
+// answerMadePointer answers what a pointer's method answers where the
+// event it made was for a window open or not, and could carry what was
+// asked or not.
+func answerMadePointer(open, exact bool) error {
+	switch {
+	case !open:
+		return errNotOpen
+	case !exact:
+		return errFractionalPlace
+	}
+	return nil
+}
 
-func (waylandDriver) SwitchLayout(platform.Window, bool) error { return errUnbuiltKeys }
+func (waylandDriver) Text(platform.Window, string) error { return errUnbuiltText }
+
+// SwitchLayout feeds the plugin's dispatcher, for the switch to German,
+// wl_keyboard.keymap of germanKeymap, and then wl_keyboard.modifiers
+// switching to its German layout, as the compositor sends a switch between
+// the layouts of its keymap, and for the switch back, the modifiers
+// switching to its US layout.
+func (d waylandDriver) SwitchLayout(_ platform.Window, german bool) error {
+	if !german {
+		platformnative.MakeWaylandLayout(d.plugin, usLayout)
+		return nil
+	}
+	if err := platformnative.MakeWaylandKeymap(d.plugin, germanKeymap); err != nil {
+		return err
+	}
+	platformnative.MakeWaylandLayout(d.plugin, germanLayout)
+	return nil
+}
 
 func (waylandDriver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
-	return false, platform.Rect{}, 0, errUnbuiltKeys
+	return false, platform.Rect{}, 0, errUnbuiltText
 }
 
 // MeetsGate answers nil for the idle pump, and for the input path that its

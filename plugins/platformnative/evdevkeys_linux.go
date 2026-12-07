@@ -4,12 +4,12 @@ package platformnative
 
 import "github.com/dvoyni/cog/plugins/input"
 
-// evdevCodes is the evdev code Linux gives each keyboard key by its place,
-// indexed by the Key, as SDL's table pairs them: X11's keycode and XKB's are
-// it plus 8, and Wayland's wl_keyboard.key carries it as it is. The Context
-// Menu key is KEY_COMPOSE, Print Screen KEY_SYSRQ, and the Yen key
-// KEY_YEN.
-var evdevCodes = [input.KeyMouseLeft]uint8{
+// keyEvdevCodes is the evdev code Linux gives each keyboard key by its
+// place, as linux/input-event-codes.h numbers them, indexed by the Key:
+// what Wayland's wl_keyboard.key carries, and XKB's keycode less 8. Context
+// Menu is KEY_COMPOSE, the key beside the right Super, Yen KEY_YEN and
+// Browser Back KEY_BACK, as SDL maps them.
+var keyEvdevCodes = [input.KeyMouseLeft]uint8{
 	input.KeyA: 30, input.KeyB: 48, input.KeyC: 46, input.KeyD: 32, input.KeyE: 18,
 	input.KeyF: 33, input.KeyG: 34, input.KeyH: 35, input.KeyI: 23, input.KeyJ: 36,
 	input.KeyK: 37, input.KeyL: 38, input.KeyM: 50, input.KeyN: 49, input.KeyO: 24,
@@ -52,13 +52,22 @@ var evdevCodes = [input.KeyMouseLeft]uint8{
 	input.KeyBrowserBack: 158,
 }
 
-// evdevKeys is the Key of each evdev code, KeyUnknown for a code cog names
-// no key for: evdevCodes reversed.
+// evdevKeys is the Key of each evdev code below 256, KeyUnknown for a code
+// cog names no key for: keyEvdevCodes reversed.
 var evdevKeys = func() (keys [256]input.Key) {
-	for key, code := range evdevCodes {
+	for key, code := range keyEvdevCodes {
 		if code != 0 {
 			keys[code] = input.Key(key)
 		}
 	}
 	return keys
 }()
+
+// evdevKey answers the Key of evdev code, KeyUnknown for one cog names no
+// key for.
+func evdevKey(code uint32) input.Key {
+	if code >= uint32(len(evdevKeys)) {
+		return input.KeyUnknown
+	}
+	return evdevKeys[code]
+}
