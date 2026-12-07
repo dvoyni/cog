@@ -202,7 +202,9 @@ every system.
 
 - **Windows:** the system's input methods, through IMM.
 - **macOS:** the system's input methods, and press-and-hold's accented
-  letters.
+  letters. A key the input method takes into a composition, the Return
+  committing it included, reaches the game as no key, as on Windows, so a
+  field does not take that Return for its submit.
 - **Linux:** IBus or Fcitx 5 wherever one answers on the session's D-Bus or
   its portal, on X11 and Wayland alike; otherwise, on Wayland, the
   compositor's `text-input-v3`; otherwise the keymap's dead keys and the
@@ -258,7 +260,8 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   - macOS window events, the cursor rects AppKit asks for anew, the
     keyboard layout's notification and the input method's calls, 1 to 4
     times each. A key while a macOS field is edited makes about 27 with an
-    input method, and 1 to 4 with a keyboard layout.
+    input method, and 1 to 4 with a keyboard layout. A ⌘ chord no menu item
+    takes, such as ⌘S, makes 1 as it goes down and 1 as it goes up.
   - A macOS warp, once, and so a lock as it comes in force, since it warps
     the cursor to the middle of the window.
   - An X11 cursor shape the first time it is shown, as its theme file is

@@ -159,8 +159,10 @@ const maxMarkedLength = 256
 
 // field is a text field edited in a window: the window, its content view,
 // the field's area in window space, its cursor's offset from its left edge,
-// how many UTF-16 code units were committed since its editing began, and the
-// text an input method marks after them, with the range of it selected.
+// how many UTF-16 code units were committed since its editing began, the
+// text an input method marks after them, with the range of it selected, and
+// whether the key Interpret hands the text input system is the input
+// method's.
 type field struct {
 	window, view                uintptr
 	x, y, width, height, cursor float64
@@ -168,6 +170,7 @@ type field struct {
 	marked                      [maxMarkedLength]uint16
 	markedLength                int
 	markedSelected              nsRange
+	composing                   bool
 }
 
 // fields are the text fields edited, a window's at most once.
@@ -276,15 +279,20 @@ func (w Window) EditedArea() (x, y, width, height, cursor float64, edited bool) 
 
 // Interpret hands event, a key going down, to w's content view through
 // interpretKeyEvents: where a text field is edited in w, so the text input
-// system types it, calling back the view with what it commits.
-func (w Window) Interpret(event uintptr) {
+// system types it, calling back the view with what it commits, and answers
+// whether the key was an input method's: whether the field had text marked
+// as it came, a composition going on, or the input method marked text while
+// it typed it, a composition begun, which SDL reports as no key either.
+func (w Window) Interpret(event uintptr) (composing bool) {
 	edited := w.fieldIn()
 	if edited == nil {
-		return
+		return false
 	}
+	edited.composing = edited.markedLength > 0
 	send1(keyEvents, selAddObj, event)
 	send1(edited.view, selInterpretKeyEvents, keyEvents)
 	send(keyEvents, selRemoveAllObjects)
+	return edited.composing
 }
 
 // hasMarkedText is the content views' hasMarkedText: whether an input
@@ -325,7 +333,8 @@ func selectedRange(view, _ uintptr) nsRange {
 // replacementRange:, an input method's text marked, its composition: it
 // takes back the committed text replacement covers, which the marked text
 // holds from then on, and keeps text, an NSString or an NSAttributedString,
-// and the range of it selected.
+// and the range of it selected. Text marked makes the key Interpret handed
+// the text input system the input method's.
 func setMarkedText(view, _, text uintptr, selected, replacement nsRange) {
 	edited := fieldOf(view)
 	if edited == nil {
@@ -334,6 +343,9 @@ func setMarkedText(view, _, text uintptr, selected, replacement nsRange) {
 	edited.erase(replacement)
 	edited.markedLength = copyUnits(plainString(text), 0, edited.marked[:])
 	edited.markedSelected = selected
+	if edited.markedLength > 0 {
+		edited.composing = true
+	}
 }
 
 // unmarkText is the content views' unmarkText: the marked text accepted as
