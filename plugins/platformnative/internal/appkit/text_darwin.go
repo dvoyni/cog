@@ -230,8 +230,12 @@ func ClearTyped() { typed = typed[:0] }
 // SetEdited makes w's content view its first responder as a text field
 // starts being edited in it, so that the text input system serves it and the
 // keys Interpret hands it reach it, counting the text from none, or, where
-// edited is false, drops what an input method marks and makes the window
-// its own first responder again, so that no input method catches a key.
+// edited is false, drops what an input method marks, where it marks any, and
+// makes the window its own first responder again, so that no input method
+// catches a key. Nothing marked, discardMarkedText is not sent: in a window
+// not key it activates the text input system's document, fixes it and
+// deactivates it, which held the main thread 5 to 9s on a freshly started
+// macOS runner (cog#1325).
 func (w Window) SetEdited(edited bool) {
 	switch index := w.fieldIndex(); {
 	case edited && index < 0:
@@ -239,11 +243,13 @@ func (w Window) SetEdited(edited bool) {
 		fields = append(fields, field{window: w.window, view: view})
 		send1(w.window, selMakeFirstResponder, view)
 	case !edited && index >= 0:
-		view := fields[index].view
+		view, marked := fields[index].view, fields[index].markedLength > 0
 		fields = slices.Delete(fields, index, index+1)
-		pool := PushPool()
-		send(send(view, selInputContext), selDiscardMarkedText)
-		PopPool(pool)
+		if marked {
+			pool := PushPool()
+			send(send(view, selInputContext), selDiscardMarkedText)
+			PopPool(pool)
+		}
 		send1(w.window, selMakeFirstResponder, 0)
 	}
 }

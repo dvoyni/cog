@@ -342,7 +342,12 @@ gives how.
     right edge on the screen. Press-and-hold is registered on, as SDL does.
     Text that replaces text committed before, as press-and-hold's accent
     replaces the letter held, is reported after a Backspace pressed and
-    released for each character it takes back, as SDL reports it.
+    released for each character it takes back, as SDL reports it. As editing
+    stops, what an input method marks is discarded only where it marks any:
+    `discardMarkedText` in a window not key activates and deactivates the
+    text input system's document, which held the main thread for seconds on
+    a freshly started macOS runner
+    ([cog#1325](https://github.com/dvoyni/cog/issues/1325)).
   - **Linux:** see [The Linux keyboard and the IME](#the-linux-keyboard-and-the-ime).
 
 ### The Linux keyboard and the IME
