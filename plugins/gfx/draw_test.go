@@ -151,7 +151,7 @@ func TestAWindowWithNoFramebufferAnswersTheZeroView(t *testing.T) {
 		drawable = device.Framebuffer(event.Frame, second)
 		unopened = device.Framebuffer(event.Frame, platform.Window{})
 	}
-	h.instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusOutdated)})
+	h.answerBeforeSpawn(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusOutdated)})
 	h.mustSpawn(nil)
 	first = h.openWindow()
 	second = h.openWindow()

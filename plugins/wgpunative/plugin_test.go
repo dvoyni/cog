@@ -21,6 +21,7 @@ import (
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/gfx/recording"
 	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
@@ -730,6 +731,30 @@ func TestALibraryDirHoldingNoWgpuNativeFailsTheSpawnNamingTheFile(t *testing.T) 
 	err := h.spawn(nil, &wgpunative.Config{LibraryDir: filepath.Dir(path)})
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("Spawn answered %v, want an error naming %s", err, path)
+	}
+}
+
+func TestListingTheRecordingPluginBesideWgpunativePanicsAtSpawnNamingBoth(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		plugins []kernel.Plugin
+		want    string
+	}{
+		{"recording after wgpunative", []kernel.Plugin{wgpunative.NewPlugin(), recording.NewPlugin()},
+			`plugin "gfx/recording" binding gfx.BackendSocket panicked: the socket is already bound, by "wgpunative"`},
+		{"wgpunative after recording", []kernel.Plugin{recording.NewPlugin(), wgpunative.NewPlugin()},
+			`plugin "wgpunative" binding gfx.BackendSocket panicked: the socket is already bound, by "gfx/recording"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			supervisor := kernel.NewSupervisor(nil)
+			t.Cleanup(supervisor.Quit)
+			defer func() {
+				if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), test.want) {
+					t.Fatalf("Spawn panicked with %v, want a panic saying %q", recovered, test.want)
+				}
+			}()
+			supervisor.Spawn(nil, 1, slices.Concat([]kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin()}, test.plugins)...)
+		})
 	}
 }
 

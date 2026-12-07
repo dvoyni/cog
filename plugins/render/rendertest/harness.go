@@ -39,10 +39,11 @@ const Timeout = 5 * time.Second * raceSlowdown
 // those of the plugins that draw with it. Spawn spawns, through a
 // kernel.Supervisor, platform on headless windows, metronome with a render
 // track, and any AddTrack declared, on a metronome.ManualClock, gfx on its
-// recording adapter, render, and the test's own plugins after render; Step
-// draws one beat. The fake GPU is a frame behind: it finishes the work
-// submitted in one beat when the next Step begins, so a frame's GPULatency
-// reads FrameInterval and a readback lands a beat after its submit.
+// recording adapter, the gfx/recording plugin, render, and the test's own
+// plugins after render; Step draws one beat. The fake GPU is a frame behind:
+// it finishes the work submitted in one beat when the next Step begins, so a
+// frame's GPULatency reads FrameInterval and a readback lands a beat after
+// its submit.
 //
 // It is strict: the test fails on every error the kernel logged, checked after
 // each Step and when the test ends, unless it is a render.Report of a kind the
@@ -55,9 +56,13 @@ type Harness struct {
 	clock      *metronome.ManualClock
 	// tracks are what Spawn declares on metronome: the render track, then
 	// those AddTrack added.
-	tracks   []metronome.Track
-	instance *recording.Instance
-	windows  *headless.Windows
+	tracks []metronome.Track
+	// instance is the recording plugin's, nil until the spawn's Init hands
+	// it over, and on the software adapter; instanceUses are what useInstance
+	// was given before then, each run on it once handed over.
+	instance     *recording.Instance
+	instanceUses []func(instance *recording.Instance)
+	windows      *headless.Windows
 	// tickMainThread is the supervisor's TickMainThread, made a func once,
 	// so a tick allocates nothing.
 	tickMainThread func()
@@ -66,8 +71,8 @@ type Harness struct {
 	// sends once it has, so a Step allocates nothing.
 	advanceRequests chan struct{}
 	checkAdvanced   func() bool
-	// recordingDisabled is set by RecordNothing, when gfx's recording
-	// adapter keeps no call, so Step reads no frames back.
+	// recordingDisabled is set by RecordNothing, for takeInstance to have
+	// gfx's recording adapter keep no call, and Step read no frames back.
 	recordingDisabled bool
 	// recovered is signalled once each device recovery's
 	// render.RecoveredEvent handlers have run, which LoseDevice waits for.
@@ -76,11 +81,11 @@ type Harness struct {
 	// reflection of the shaders compiled on instance.
 	declarations *declarationCatalog
 	// timestampsEnabled is set by EnableTimestamps, for Spawn to have gfx
-	// require them.
+	// require them and takeInstance give them to the recording instance.
 	timestampsEnabled bool
 	// softwareAdapter is set by UseSoftwareAdapter, for Spawn to list
 	// host and wgpunative, on wgpu-native's software adapter, in
-	// place of the recording instance and the headless windows.
+	// place of the recording plugin and the headless windows.
 	softwareAdapter bool
 	// mainThread is RunMain's, which UseSoftwareAdapter takes for the
 	// harness to run the kernel's main thread on the process's; nil without
@@ -124,7 +129,6 @@ func NewHarness(t testing.TB) *Harness {
 		t:         t,
 		clock:     metronome.NewManualClock(),
 		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
-		instance:  recording.NewInstance(),
 		windows:   headless.NewWindows(headless.WindowsOptions{}),
 		recovered: kernel.NewSignal(),
 	}
@@ -141,14 +145,15 @@ func NewHarness(t testing.TB) *Harness {
 }
 
 // Spawn spawns platform, metronome with a variable track named render and
-// those AddTrack added, gfx, render with config, the harness's own plugin, and
-// plugins, in that order, so the test's plugins are listed after render. It
-// fails the test when the spawn fails.
+// those AddTrack added, gfx, the gfx/recording plugin, render with config,
+// the harness's own plugin, and plugins, in that order, so the test's
+// plugins are listed after render. It fails the test when the spawn fails.
 func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
 		render.PluginName:    config,
 		metronome.PluginName: &metronome.Config{Clock: h.clock, Tracks: h.tracks},
+		recording.PluginName: &recording.Config{TakeInstance: h.takeInstance},
 	}
 	// Metal has no software adapter, so on macOS the harness draws on
 	// Metal's own.
@@ -167,6 +172,8 @@ func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 			runtime.LockOSThread()
 		}
 		renderStack = append(renderStack, input.NewPlugin(), host.NewPlugin(), wgpunative.NewPlugin())
+	} else {
+		renderStack = append(renderStack, recording.NewPlugin())
 	}
 	renderStack = append(renderStack, render.NewPlugin(), harnessPlugin{harness: h})
 	var id kernel.KernelID
@@ -196,7 +203,7 @@ func (h *Harness) Step() {
 	h.mutex.Lock()
 	note := frameNote{beat: h.beat, reports: slices.Clone(h.reports[firstReport:])}
 	h.mutex.Unlock()
-	if !h.recordingDisabled {
+	if !h.softwareAdapter && !h.recordingDisabled {
 		for range len(h.instance.Recording().Frames()) - len(h.frameNotes) {
 			h.frameNotes = append(h.frameNotes, note)
 		}
@@ -257,16 +264,15 @@ func (h *Harness) EnableTimestamps() {
 	case h.softwareAdapter:
 		h.t.Fatal("rendertest: enabling the fake GPU's timestamps on the software adapter")
 	}
-	h.instance.EnableTimestamps()
 	h.timestampsEnabled = true
 }
 
 // UseSoftwareAdapter has Spawn run render on wgpu-native's software adapter,
 // real rendering on the CPU, in place of gfx's recording adapter, for pixel
 // tests: it lists input, host and wgpunative after gfx, with gfx's
-// ForceFallbackAdapter, and binds neither the recording instance nor the
-// headless windows, which wgpunative's instance and host's window
-// system replace. macOS has no software adapter, Metal having none, so there
+// ForceFallbackAdapter, in place of the gfx/recording plugin, whose instance
+// wgpunative's replaces, and binds no headless windows, which host's window
+// system replaces. macOS has no software adapter, Metal having none, so there
 // render runs on Metal's own. A test draws into textures and reads them back
 // through render's readback; nothing is recorded, so Frames answers no frame.
 //
@@ -314,7 +320,6 @@ func (h *Harness) RecordNothing() {
 	if h.kernel != nil {
 		h.t.Fatal("rendertest: recording nothing after Spawn")
 	}
-	h.instance.DisableRecording()
 	h.recordingDisabled = true
 }
 
@@ -383,6 +388,9 @@ func (h *Harness) ExpectError(match func(error) bool) {
 // calls. On the software adapter nothing is recorded, so it answers no
 // frame: a pixel test reads its texels back through render's readback.
 func (h *Harness) Frames() []render.Inspection {
+	if h.softwareAdapter {
+		return nil
+	}
 	recorded := h.instance.Recording()
 	reader := newFrameReader(recorded.Calls, h.declarations.findAnsweredBindings())
 	frameCalls := recorded.FrameCalls()
@@ -404,6 +412,35 @@ func (h *Harness) Reports() []render.Report {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 	return slices.Clone(h.reports)
+}
+
+// takeInstance keeps instance, the recording plugin's, handed over in its
+// Init, before gfx requests the adapter: it enables its timestamps and
+// disables its recording as EnableTimestamps and RecordNothing asked, and
+// runs on it each use useInstance was given before then, in order.
+func (h *Harness) takeInstance(instance *recording.Instance) {
+	h.instance = instance
+	if h.timestampsEnabled {
+		instance.EnableTimestamps()
+	}
+	if h.recordingDisabled {
+		instance.DisableRecording()
+	}
+	for _, use := range h.instanceUses {
+		use(instance)
+	}
+	h.instanceUses = nil
+}
+
+// useInstance runs use on the recording instance: now when the spawn has
+// handed it over, or as it does when called before, so a call made before
+// Spawn reaches the instance before gfx requests the adapter.
+func (h *Harness) useInstance(use func(instance *recording.Instance)) {
+	if h.instance == nil {
+		h.instanceUses = append(h.instanceUses, use)
+		return
+	}
+	use(h.instance)
 }
 
 // noteBeat keeps beat as the beat of the last FrameEvent published.
