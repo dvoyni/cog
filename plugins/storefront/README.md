@@ -5,7 +5,7 @@ tells the storefront it ships on what the player has earned, and asks it the
 player's language, name and the game's store page, without knowing which
 storefront it is. It is an interface plugin, as [sfx](../sfx) is: a backend
 binds its socket, [steamworkshop](../steamworkshop) on Steam, or the
-headless backend in `storefront/headless` for a game that ships on none and
+[`storefront/headless`](headless) plugin for a game that ships on none and
 for tests. It imports [kernel](../../kernel) alone, and knows nothing of
 windows or input. A storefront's on-screen keyboard is
 [platform's](../platform), which steamworkshop's binds in place of the system's.
@@ -49,10 +49,11 @@ windows or input. A storefront's on-screen keyboard is
   things: `UnlockAchievement`, `SetStat` and `ShowStorePage`. Every call
   reaches the backend on the spot.
 - **`BackendSocket`** is the seam, which only a backend sees.
-- **`headless.NewBackend()`**, in the `headless` subpackage, is the backend
-  over no storefront: every unlock, stat and upload succeeds and goes
-  nowhere, it answers no language and no name, and opens no store page. It
-  has no dependencies and no build tags, so a web build binds it.
+- **`headless.NewPlugin()`**, in the `headless` subpackage, is the plugin
+  binding the backend over no storefront: every unlock, stat and upload
+  succeeds and goes nowhere, it answers no language and no name, and opens no
+  store page. It has no dependencies and no build tags, so a web build lists
+  it, and a test takes its backend through `headless.Config.TakeBackend`.
 
 ## Config
 
@@ -77,7 +78,8 @@ another type than `*Config` panics.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** `BackendSocket`, exclusive and not optional, so a
   kernel no backend binds panics in `Spawn`: bound by the game's plugin with
-  `steamworkshop.NewBackend` or `headless.NewBackend`.
+  `steamworkshop.NewBackend`, or by the `storefront/headless` plugin the game
+  lists.
 - **Sockets it binds:** none.
 
 storefront names no dependencies, and a plugin that uses it is listed after
@@ -102,9 +104,10 @@ A refused name marks nothing pending, and the calls after it go on.
 
 ## Wiring
 
-The game's plugin, listed after storefront, makes the backend in its `Init`
-and binds it. steamworkshop opens Steam in `NewBackend`, so that Steam is
-open before any plugin's `Start` creates the graphics device:
+On Steam, the game's plugin, listed after storefront, makes steamworkshop's
+backend in its `Init` and binds it. steamworkshop opens Steam in
+`NewBackend`, so that Steam is open before any plugin's `Start` creates the
+graphics device:
 
 ```go
 func (p *game) Init(c *kernel.Configurator, _ any) error {
@@ -118,10 +121,17 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 }
 ```
 
-A build on no storefront, or a test, binds the headless backend instead:
+A build on no storefront, or a test, lists the headless plugin instead, and
+binds no backend itself:
 
 ```go
-c.BindSocket(kernel.Fill[storefront.BackendSocket](headless.NewBackend()))
+if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
+	storefront.NewPlugin(),
+	headless.NewPlugin(), // the backend, over no storefront
+	&game{},
+); err != nil {
+	return err
+}
 ```
 
 storefront schedules `Pump` nowhere. A handler of the update beat schedules it
