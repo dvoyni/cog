@@ -6,10 +6,11 @@ import "github.com/dvoyni/cog/plugins/input"
 
 // waylandInput is the plugin's input.KeyboardMouseSocket on Wayland: it
 // reports the keys, their repeats, the keyboard's focus and the layout's
-// changes the window system's Pump decoded (waylandkeyboard_linux.go), and
-// labels the keys by the compositor's keymap. The mouse and text input are
-// its unbuiltInput's still, until they are built. input calls it on the main
-// thread alone.
+// changes, and the pointer's crossings, moves, buttons and scrolls, the
+// window system's Pump decoded (waylandkeyboard_linux.go,
+// waylandpointer_linux.go), and labels the keys by the compositor's keymap.
+// Text input is its unbuiltInput's still, until it is built. input calls it
+// on the main thread alone.
 type waylandInput struct {
 	unbuiltInput
 	// plugin holds what the input source shares with the window system.

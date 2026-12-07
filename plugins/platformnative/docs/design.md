@@ -643,6 +643,20 @@ gives how.
 - **The cursor mode in force is exact:** pointer-constraints reports each
   lock and confinement as it takes and leaves effect.
 - **A warp** uses pointer-warp, or a one-shot lock with a position hint.
+- **The mouse,** as SDL reads it, from the seat's `wl_pointer`:
+  - Its positions are surface-local, which is window space. A button
+    carries none, and is reported where the pointer last entered or moved.
+  - A leave releases the buttons held, as the compositor sends their
+    releases to no window the pointer left.
+  - A scroll is the axes of one `frame`, joined into one scroll. Its lines
+    are `axis_value120` over 120 from `wl_pointer` 8, otherwise
+    `axis_discrete`'s steps, otherwise the continuous `axis` over 10, a
+    touchpad's. A pointer older than 5, which sends no `frame`, scrolls at
+    each `axis`.
+  - Buttons and scrolls carry the modifiers `wl_keyboard` told last.
+  - The seat is bound at no more than libwayland's own `wl_seat`, which
+    fails the connection on an event its tables lack, as the Steam
+    Runtime's 1.18 lacks `axis_value120`.
 - **Cursors:** `cursor-shape-v1` where offered. Otherwise the theme's
   cursors through the system's `libwayland-cursor.so.0`
   ([hidden windows](https://github.com/dvoyni/cog/issues/1277)).

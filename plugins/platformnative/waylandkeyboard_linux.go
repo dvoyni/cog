@@ -88,8 +88,10 @@ func (c *waylandConnection) decodeKeyboard(event *wayland.Event) {
 
 // followCapabilities asks the seat for its keyboard where capabilities says
 // it has one and the connection holds none, and releases the one it holds
-// where the seat has none any more, its focus lost.
+// where the seat has none any more, its focus lost, and follows its pointer
+// alike.
 func (c *waylandConnection) followCapabilities(capabilities uint32) {
+	c.followPointer(capabilities)
 	keyboard := &c.keyboard
 	hasKeyboard := capabilities&wayland.SeatCapabilityKeyboard != 0
 	switch {

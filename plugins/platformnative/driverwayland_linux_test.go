@@ -21,11 +21,14 @@ type waylandDriver struct{ *driver }
 var (
 	errNoMinimize    = platformtest.Unsupported("Wayland tells no minimize")
 	errUnbuiltText   = platformtest.Unsupported("platformnative reports no text on Wayland yet (cog#1320)")
-	errUnbuiltMouse  = platformtest.Unsupported("platformnative reports no pointer on Wayland yet (cog#1319)")
 	errUnbuiltCursor = platformtest.Unsupported("platformnative sets no cursor on Wayland yet (cog#1317)")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
 	errInputAllocates = platformtest.Unsupported("each Wayland event allocates 3 times in purego's callbacks until purego#562 is released")
+	// errFractionalPlace is what a pointer's method answers for a point or
+	// lines wl_pointer cannot carry: points in 256ths, wl_fixed_t's unit,
+	// and lines in 120ths of a line where the pointer counts them so.
+	errFractionalPlace = platformtest.Unsupported("wl_pointer carries points in 256ths and a wheel's lines in 120ths, which the point or lines asked are not")
 )
 
 // unbuiltOnWayland names, for each of the suite's tests platformnative
@@ -33,12 +36,13 @@ var (
 // that calls a "make" or "read" method of the driver's first needs none:
 // the method's answer skips it.
 var unbuiltOnWayland = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":        "platformnative sets no cursor on Wayland yet (cog#1317)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":      "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"ACursorModeInForceFollowsTheFocus":                   "platformnative sets no cursor mode on Wayland yet (cog#1317)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged": "platformnative moves no cursor on Wayland yet (cog#1317)",
-	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":    "platformnative reports no focus the compositor gives a window shown on Wayland yet (cog#1314)",
-	"AWindowsMonitorIsKnownAsItOpens":                     "platformnative knows no monitor on Wayland yet (cog#1314)",
+	"EachWindowsCursorIsShownAsThePointerEntersIt":             "platformnative sets no cursor on Wayland yet (cog#1317)",
+	"ACursorModeReadsNormalInAWindowWithoutTheFocus":           "platformnative sets no cursor mode on Wayland yet (cog#1317)",
+	"ACursorModeInForceFollowsTheFocus":                        "platformnative sets no cursor mode on Wayland yet (cog#1317)",
+	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":      "platformnative moves no cursor on Wayland yet (cog#1317)",
+	"ALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta": "platformnative locks no cursor on Wayland yet (cog#1317)",
+	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":         "platformnative reports no focus the compositor gives a window shown on Wayland yet (cog#1314)",
+	"AWindowsMonitorIsKnownAsItOpens":                          "platformnative knows no monitor on Wayland yet (cog#1314)",
 }
 
 // unlabelledOnWayland names the test of the suite that reads the labels
@@ -118,7 +122,17 @@ func (d waylandDriver) Key(window platform.Window, key input.Key, modifiers inpu
 	return nil
 }
 
-func (waylandDriver) Cross(platform.Window, bool) error { return errUnbuiltMouse }
+// Cross feeds the plugin's dispatcher wl_pointer.enter of window's surface,
+// where the pointer was last, or its leave, with their frame, as libwayland
+// calls them as the compositor sends them: no client can make the
+// compositor move the pointer. An enter leaves the window the pointer was
+// in first, as the compositor does.
+func (d waylandDriver) Cross(window platform.Window, entered bool) error {
+	if !platformnative.MakeWaylandCross(d.plugin, window, entered) {
+		return errNotOpen
+	}
+	return nil
+}
 
 // Title answers the title the plugin gave window's toplevel, which a
 // hidden window takes at its next show: no client can read a toplevel's
@@ -145,16 +159,44 @@ func (waylandDriver) ShownCursor() (platform.CursorShape, bool, error) {
 	return 0, false, errUnbuiltCursor
 }
 
-func (waylandDriver) Motion(platform.Window, platform.Point, platform.Point) error {
-	return errUnbuiltMouse
+// Motion feeds the plugin's dispatcher wl_pointer.motion to position in
+// window, with its frame, or window's enter there where the pointer is
+// elsewhere, as libwayland calls them as the compositor sends them. delta,
+// the mouse's own motion, is relative-pointer's, which a locked cursor
+// moves by and the plugin follows with it (cog#1317): the motion carries
+// none.
+func (d waylandDriver) Motion(window platform.Window, position, _ platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandMotion(d.plugin, window, position))
 }
 
-func (waylandDriver) Button(platform.Window, input.Key, bool, platform.Point) error {
-	return errUnbuiltMouse
+// Button feeds the plugin's dispatcher wl_pointer.button of button going
+// down in window, or up, as libwayland calls it as the compositor sends it,
+// the pointer brought to position first, as Motion brings it, where it is
+// elsewhere: the button carries no position, the pointer's being the
+// compositor's.
+func (d waylandDriver) Button(window platform.Window, button input.Key, pressed bool, position platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandButton(d.plugin, window, button, pressed, position))
 }
 
-func (waylandDriver) Wheel(platform.Window, platform.Point, platform.Point) error {
-	return errUnbuiltMouse
+// Wheel feeds the plugin's dispatcher the wheel's turn by lines in window
+// as the compositor sends it, in 120ths of a line, in steps or continuous as
+// the pointer's version counts it, grouped in one frame, the pointer brought
+// to position first, as for a button.
+func (d waylandDriver) Wheel(window platform.Window, lines, position platform.Point) error {
+	return answerMadePointer(platformnative.MakeWaylandWheel(d.plugin, window, lines, position))
+}
+
+// answerMadePointer answers what a pointer's method answers where the
+// event it made was for a window open or not, and could carry what was
+// asked or not.
+func answerMadePointer(open, exact bool) error {
+	switch {
+	case !open:
+		return errNotOpen
+	case !exact:
+		return errFractionalPlace
+	}
+	return nil
 }
 
 func (waylandDriver) Text(platform.Window, string) error { return errUnbuiltText }
