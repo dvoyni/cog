@@ -799,7 +799,23 @@ gives how.
   mode's size, turned by its transform, at the window's scale.
 - **The cursor mode in force is exact:** pointer-constraints reports each
   lock and confinement as it takes and leaves effect.
+  - The constraint is persistent, made while the window is shown and its
+    mode asks one, so the compositor holds it in force whenever the window
+    has the focus. It is lifted as the window hides, and made again as it
+    shows.
+  - A lock in force hides the cursor. Its moves are relative-pointer's
+    unaccelerated motion, with the pointer kept where it was, and any
+    `wl_pointer.motion` meanwhile is dropped.
+  - Where the compositor offers no pointer-constraints or no pointer, the
+    mode reads Normal in force.
 - **A warp** uses pointer-warp, or a one-shot lock with a position hint.
+  - The hint takes effect at the surface's commit, which gfx's next present
+    makes, since the plugin commits nothing itself. The pump after that
+    present destroys the lock.
+  - A confined window holds the one constraint its surface takes, so it
+    moves only through pointer-warp. Elsewhere, with neither protocol or no
+    pointer, the warp answers why it cannot.
+  - The motion a warp makes is dropped.
 - **The mouse,** as SDL reads it, from the seat's `wl_pointer`:
   - Its positions are surface-local, which is window space. A button
     carries none, and is reported where the pointer last entered or moved.
@@ -817,6 +833,14 @@ gives how.
 - **Cursors:** `cursor-shape-v1` where offered. Otherwise the theme's
   cursors through the system's `libwayland-cursor.so.0`
   ([hidden windows](https://github.com/dvoyni/cog/issues/1277)).
+  - Each is set with the serial of the pointer's last enter, as it enters a
+    window, and at once where the window it is in asks another.
+  - The theme is `XCURSOR_THEME` at `XCURSOR_SIZE`, or the default theme at
+    24. Its cursor is read at that size times the window's scale rounded
+    up, and shown at that buffer scale on a cursor surface of its own.
+  - A shape's cursor is found by its CSS name, then its X cursor font name,
+    then as the default cursor's.
+  - A hidden cursor is `set_cursor` with no surface.
 - **Decorations**
   ([decorations](https://github.com/dvoyni/cog/issues/1265)):
   - Server-side through `xdg-decoration` where the compositor grants it
@@ -960,6 +984,9 @@ gives how.
     other windows.
 - **Wayland repeats** land up to one beat late, since they are counted at
   the pump.
+- **Wayland's theme cursors** take their theme from `XCURSOR_THEME` and
+  `XCURSOR_SIZE`, not the desktop portal's settings, and show an animated
+  cursor's first image.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
 - **A session end is held for at most `SessionEndTimeout`.**

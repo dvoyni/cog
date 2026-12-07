@@ -19,8 +19,8 @@ const evdevButtonLeft = 0x110
 const waylandAxisUnitsPerLine = 10
 
 // waylandPointer is what the connection keeps of the seat's wl_pointer: the
-// window it is in and where, the buttons held, and the scroll of the frame
-// being read.
+// window it is in and where, the serial of its enter, the buttons held, the
+// scroll of the frame being read, and where a warp moved it.
 type waylandPointer struct {
 	// proxy is the wl_pointer, 0 while the seat has none.
 	proxy wayland.Proxy
@@ -32,6 +32,13 @@ type waylandPointer struct {
 	window   platform.Window
 	inside   bool
 	position platform.Point
+	// serial is the serial of its last enter, which its cursor is set and
+	// it is warped with.
+	serial uint32
+	// warped is whether a warp moved it to warp since its last motion,
+	// whose motion there is dropped.
+	warped bool
+	warp   platform.Point
 	// held are the buttons held in window, a bit each from KeyMouseLeft's.
 	held   uint8
 	scroll waylandScroll
@@ -53,7 +60,7 @@ type waylandScroll struct {
 func (c *waylandConnection) decodePointer(event *wayland.Event) {
 	switch event.Opcode {
 	case wayland.PointerEnter:
-		c.enterPointer(event.Object(1), readFixedPoint(event.Int(2), event.Int(3)))
+		c.enterPointer(event.Uint(0), event.Object(1), readFixedPoint(event.Int(2), event.Int(3)))
 	case wayland.PointerLeave:
 		c.leavePointer()
 	case wayland.PointerMotion:
@@ -75,8 +82,9 @@ func (c *waylandConnection) decodePointer(event *wayland.Event) {
 }
 
 // followPointer asks the seat for its pointer where capabilities says it has
-// one and the connection holds none, and releases the one it holds where the
-// seat has none any more, the window it was in left.
+// one and the connection holds none, with its cursor's devices, and
+// releases the one it holds where the seat has none any more, the window it
+// was in left and its constraints lifted.
 func (c *waylandConnection) followPointer(capabilities uint32) {
 	pointer := &c.pointer
 	hasPointer := capabilities&wayland.SeatCapabilityPointer != 0
@@ -85,18 +93,20 @@ func (c *waylandConnection) followPointer(capabilities uint32) {
 		pointer.proxy = wayland.GetPointer(c.seat)
 		pointer.unframed = wayland.Version(pointer.proxy) < 5
 		wayland.Listen(pointer.proxy, waylandPointerTag)
+		c.followCursorDevices()
 	case !hasPointer && pointer.proxy != 0:
 		c.leavePointer()
+		c.releaseCursorDevices()
 		wayland.ReleasePointer(pointer.proxy)
 		pointer.proxy = 0
 	}
 }
 
-// enterPointer puts the pointer in the window of surface at position,
-// leaving the window it was in where the compositor sent no leave, and
-// reports both. A surface of no window open, as one destroyed since, puts
-// it in none.
-func (c *waylandConnection) enterPointer(surface wayland.Proxy, position platform.Point) {
+// enterPointer puts the pointer in the window of surface at position, by
+// the enter of serial, leaving the window it was in where the compositor
+// sent no leave, reports both, and shows the window's cursor. A surface of
+// no window open, as one destroyed since, puts it in none.
+func (c *waylandConnection) enterPointer(serial uint32, surface wayland.Proxy, position platform.Point) {
 	c.leavePointer()
 	index := c.findWindowBySurface(surface)
 	if index < 0 {
@@ -104,7 +114,9 @@ func (c *waylandConnection) enterPointer(surface wayland.Proxy, position platfor
 	}
 	pointer := &c.pointer
 	pointer.window, pointer.inside, pointer.position = c.windows[index].window, true, position
+	pointer.serial = serial
 	c.keyboard.appendInput(input.Change{Kind: input.ChangePointerEnter, Window: pointer.window, Position: position})
+	c.showCursor()
 }
 
 // leavePointer takes the pointer from the window it is in, releasing the
@@ -125,10 +137,19 @@ func (c *waylandConnection) leavePointer() {
 }
 
 // movePointer moves the pointer in the window it is in to position, and
-// reports the move, with its motion from where it was.
+// reports the move, with its motion from where it was. A motion to where a
+// warp moved it is the warp's, and moves it with nothing reported, and a
+// motion where the window's lock is in force, which moves no pointer, is
+// dropped: the lock's moves are the mouse's relative motion.
 func (c *waylandConnection) movePointer(position platform.Point) {
 	pointer := &c.pointer
-	if !pointer.inside {
+	warped := pointer.warped && pointer.warp == position
+	pointer.warped = false
+	if !pointer.inside || c.pointerLocked() {
+		return
+	}
+	if warped {
+		pointer.position = position
 		return
 	}
 	delta := platform.Point{X: position.X - pointer.position.X, Y: position.Y - pointer.position.Y}
@@ -184,6 +205,7 @@ func (c *waylandConnection) reportScroll() {
 func (p *waylandPointer) forget(window platform.Window) {
 	if p.inside && p.window == window {
 		p.inside, p.held, p.scroll = false, 0, waylandScroll{}
+		p.warped = false
 	}
 }
 

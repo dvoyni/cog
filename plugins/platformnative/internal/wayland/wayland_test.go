@@ -300,6 +300,14 @@ func TestEveryProtocolTableBuiltInGoIsFilled(t *testing.T) {
 		{"zxdg_output_v1", wayland.XDGOutputInterface, 3},
 		{"zxdg_decoration_manager_v1", wayland.DecorationManagerInterface, 1},
 		{"zxdg_toplevel_decoration_v1", wayland.ToplevelDecorationInterface, 1},
+		{"wp_cursor_shape_manager_v1", wayland.CursorShapeManagerInterface, 1},
+		{"wp_cursor_shape_device_v1", wayland.CursorShapeDeviceInterface, 1},
+		{"zwp_pointer_constraints_v1", wayland.PointerConstraintsInterface, 1},
+		{"zwp_locked_pointer_v1", wayland.LockedPointerInterface, 1},
+		{"zwp_confined_pointer_v1", wayland.ConfinedPointerInterface, 1},
+		{"zwp_relative_pointer_manager_v1", wayland.RelativePointerManagerInterface, 1},
+		{"zwp_relative_pointer_v1", wayland.RelativePointerInterface, 1},
+		{"wp_pointer_warp_v1", wayland.PointerWarpInterface, 1},
 	} {
 		if got := table.iface.Version(); got != table.version {
 			t.Errorf("%s's table is at version %d, want %d", table.name, got, table.version)

@@ -27,7 +27,7 @@ var madePointer struct {
 	window    platform.Window
 	inside    bool
 	position  platform.Point
-	arguments [4]uint64
+	arguments [6]uint64
 }
 
 // MakeWaylandCross feeds p's dispatcher what the compositor sends as the
@@ -59,13 +59,35 @@ func MakeWaylandCross(p *Plugin, window platform.Window, entered bool) bool {
 }
 
 // MakeWaylandMotion feeds p's dispatcher what the compositor sends as the
-// pointer moves to position in window: window's enter there where the
-// pointer is elsewhere, and otherwise the motion, with its frame. It
-// answers whether window is open in p, and whether position is in whole
-// 256ths of a point, wl_fixed_t's unit, having made nothing where not. It
-// allocates nothing.
-func MakeWaylandMotion(p *Plugin, window platform.Window, position platform.Point) (open, exact bool) {
+// mouse moves by delta, the pointer to position in window: the relative
+// pointer's motion by delta, unaccelerated and accelerated alike, where
+// delta is not zero and the compositor offers relative-pointer, then
+// window's enter there where the pointer is elsewhere, and otherwise the
+// motion, with its frame. It answers whether window is open in p, and
+// whether position and delta are in whole 256ths of a point, wl_fixed_t's
+// unit, having made nothing where not. It allocates nothing.
+func MakeWaylandMotion(p *Plugin, window platform.Window, position, delta platform.Point) (open, exact bool) {
+	open = p.native.wayland.findWindow(window) >= 0
+	dx, exactX := makeFixed(delta.X)
+	dy, exactY := makeFixed(delta.Y)
+	if !exactX || !exactY {
+		return open, false
+	}
+	if open && delta != (platform.Point{}) && p.native.wayland.cursor.relativeManager != 0 {
+		madePointer.arguments = [6]uint64{0, 0, dx, dy, dx, dy}
+		wayland.Dispatch(waylandRelativePointerTag, uintptr(p.native.wayland.cursor.relative), uintptr(wayland.RelativePointerMotion),
+			wayland.RelativePointerInterface.Event(wayland.RelativePointerMotion), uintptr(unsafe.Pointer(&madePointer.arguments)))
+	}
 	return placeMadePointer(p, window, position, true)
+}
+
+// WaylandShownCursor answers the cursor p last gave the pointer, as it
+// entered a window or as the window it is in asked another: its shape, and
+// whether it is visible. No client can read the cursor back from the
+// compositor.
+func WaylandShownCursor(p *Plugin) (platform.CursorShape, bool) {
+	shown := p.native.wayland.cursor.shown
+	return shown.shape, shown.visible
 }
 
 // MakeWaylandButton feeds p's dispatcher what the compositor sends as

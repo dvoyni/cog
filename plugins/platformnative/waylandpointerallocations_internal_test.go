@@ -30,7 +30,7 @@ func TestMakingAndDecodingPointerEventsAllocatesNothing(t *testing.T) {
 	var reported int
 	cycle := func() {
 		MakeWaylandCross(p, firstWindow, true)
-		MakeWaylandMotion(p, firstWindow, platform.Point{X: 30, Y: 40})
+		MakeWaylandMotion(p, firstWindow, platform.Point{X: 30, Y: 40}, platform.Point{})
 		MakeWaylandButton(p, firstWindow, input.KeyMouseLeft, true, platform.Point{X: 30, Y: 40})
 		MakeWaylandWheel(p, firstWindow, platform.Point{X: 2.5, Y: -0.25}, platform.Point{X: 31, Y: 41})
 		MakeWaylandCross(p, secondWindow, true)

@@ -51,6 +51,8 @@ const (
 	waylandDecorationTag
 	// waylandLibdecorFrameTag is a window's libdecor frame's.
 	waylandLibdecorFrameTag
+	waylandConstraintTag
+	waylandRelativePointerTag
 	// The objects of an output carry its global's name above the kind.
 	waylandOutputTag
 	waylandXDGOutputTag
@@ -63,9 +65,9 @@ var errWaylandNotConnected = errors.New("platformnative: not connected to the Wa
 
 // waylandConnection is the plugin's connection to the Wayland compositor,
 // which its window system and input source share: the globals it bound,
-// its windows, the seat's keyboard and pointer, and the window changes it
-// decoded that no Pump has reported yet. It is used on the main thread
-// alone.
+// its windows, the seat's keyboard and pointer, the cursor, and the window
+// changes it decoded that no Pump has reported yet. It is used on the main
+// thread alone.
 type waylandConnection struct {
 	display    wayland.Display
 	registry   wayland.Proxy
@@ -81,6 +83,9 @@ type waylandConnection struct {
 	// text is what the connection keeps of text input, the seat's text
 	// input among it.
 	text waylandText
+	// cursor is what it keeps of the cursor: the globals it is shown, held
+	// and moved through, and the theme's cursors.
+	cursor waylandCursor
 	// activation is xdg_activation_v1, and decorationManager
 	// zxdg_decoration_manager_v1, where the compositor offers them.
 	activation        wayland.Proxy
@@ -159,6 +164,7 @@ func (c *waylandConnection) connect() error {
 			return fmt.Errorf("platformnative: %w", err)
 		}
 	}
+	c.loadCursorTheme()
 	return nil
 }
 
@@ -201,8 +207,10 @@ func (c *waylandConnection) disconnect() {
 		wayland.ReleaseKeyboard(c.keyboard.proxy)
 	}
 	if c.pointer.proxy != 0 {
+		c.releaseCursorDevices()
 		wayland.ReleasePointer(c.pointer.proxy)
 	}
+	c.releaseCursor()
 	if c.seat != 0 {
 		wayland.ReleaseSeat(c.seat)
 	}
@@ -266,10 +274,11 @@ func (c *waylandConnection) read() {
 // decode handles every event the dispatcher buffered, in order: it binds
 // the globals announced and forgets the outputs withdrawn, answers pings,
 // acknowledges configures and applies them, follows the outputs and the
-// windows' scale, follows the seat's keyboard and pointer, activates windows
-// with the tokens given, and adds the window changes they make to changes
-// and the input changes to the keyboard's. An event of a window closed since
-// is dropped.
+// windows' scale, follows the seat's keyboard and pointer, the constraints'
+// effect and the pointer's relative motion, activates windows with the
+// tokens given, and adds the window changes they make to changes and the
+// input changes to the keyboard's. An event of a window closed since is
+// dropped.
 func (c *waylandConnection) decode() {
 	for _, event := range wayland.Events() {
 		kind := event.Tag & 0xFF
@@ -288,6 +297,12 @@ func (c *waylandConnection) decode() {
 			c.decodeTextInput(&event)
 		case kind == waylandPointerTag:
 			c.decodePointer(&event)
+		case kind == waylandRelativePointerTag && event.Opcode == wayland.RelativePointerMotion:
+			c.moveLockedPointer(readFixedPoint(event.Int(4), event.Int(5)))
+		case kind == waylandConstraintTag:
+			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].constraint == event.Proxy {
+				c.holdCursor(index, event.Opcode == wayland.ConstraintActivated)
+			}
 		case kind == waylandWMBaseTag && event.Opcode == wayland.WMBasePing:
 			wayland.Pong(c.wmBase, event.Uint(0))
 		case kind == waylandXDGSurfaceTag && event.Opcode == wayland.XDGSurfaceConfigure:
@@ -364,6 +379,16 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		c.activation = wayland.Bind(c.registry, name, wayland.ActivationInterface, min(version, waylandActivationVersion))
 	case decorationGlobal:
 		c.decorationManager = wayland.Bind(c.registry, name, wayland.DecorationManagerInterface, min(version, waylandDecorationManagerVersion))
+	case "wl_shm":
+		c.cursor.shm = wayland.Bind(c.registry, name, wayland.ShmInterface, min(version, waylandShmVersion))
+	case "wp_cursor_shape_manager_v1":
+		c.cursor.shapeManager = wayland.Bind(c.registry, name, wayland.CursorShapeManagerInterface, min(version, waylandCursorShapeVersion))
+	case "zwp_pointer_constraints_v1":
+		c.cursor.constraints = wayland.Bind(c.registry, name, wayland.PointerConstraintsInterface, min(version, waylandPointerConstraintsVersion))
+	case "zwp_relative_pointer_manager_v1":
+		c.cursor.relativeManager = wayland.Bind(c.registry, name, wayland.RelativePointerManagerInterface, min(version, waylandRelativePointerVersion))
+	case "wp_pointer_warp_v1":
+		c.cursor.warp = wayland.Bind(c.registry, name, wayland.PointerWarpInterface, min(version, waylandPointerWarpVersion))
 	}
 }
 
@@ -417,11 +442,11 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 // its title, fullscreen where it is, and its decorations, and commits it
 // with no buffer, then waits, dispatching, until the compositor's first
 // configure is acknowledged, so that a shown window is always drawable:
-// about one round trip. Then it asks for the window raised. Where libdecor
-// runs, the window's libdecor frame is its role, in place of an xdg_surface
-// and a toplevel of the plugin's own. Decoding adds no window and closes
-// none, so the window stays at index meanwhile. It answers why it could
-// not.
+// about one round trip. Then it asks for the window raised, and constrains
+// the pointer to it as its cursor's mode asks. Where libdecor runs, the
+// window's libdecor frame is its role, in place of an xdg_surface and a
+// toplevel of the plugin's own. Decoding adds no window and closes none, so
+// the window stays at index meanwhile. It answers why it could not.
 func (c *waylandConnection) showWindow(index int) error {
 	shown := &c.windows[index]
 	if c.libdecor != 0 {
@@ -452,6 +477,7 @@ func (c *waylandConnection) showWindow(index int) error {
 		c.decode()
 	}
 	c.activateWindow(index)
+	c.constrain(index)
 	return nil
 }
 
@@ -569,11 +595,20 @@ type waylandWindow struct {
 	// reported are its sizes as last reported, a zero scale until its open
 	// is.
 	reported waylandSizes
+	// cursor is the cursor asked of it; constraint is the pointer's
+	// constraint to it, made for the mode constrained while it is shown and
+	// its cursor's mode asks one, and held the mode the compositor holds in
+	// force, as the constraint's events tell.
+	cursor      platform.CursorRequest
+	constraint  wayland.Proxy
+	constrained platform.CursorMode
+	held        platform.CursorMode
 }
 
-// destroy destroys the window's objects, its role's first and its
-// surface's last.
+// destroy destroys the window's objects, its constraint's and its role's
+// first and its surface's last.
 func (w *waylandWindow) destroy() {
+	w.releaseConstraint()
 	w.destroyRole()
 	if w.fractional != 0 {
 		wayland.DestroyFractionalScale(w.fractional)
