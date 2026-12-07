@@ -281,7 +281,7 @@ func (c *waylandConnection) releaseCursor() {
 func (c *waylandConnection) constrain(index int) {
 	w := &c.windows[index]
 	mode := w.cursor.Mode
-	if w.toplevel == 0 || c.pointer.proxy == 0 || c.cursor.constraints == 0 {
+	if (w.toplevel == 0 && w.libdecorFrame == 0) || c.pointer.proxy == 0 || c.cursor.constraints == 0 {
 		mode = platform.CursorModeNormal
 	}
 	if w.constrained == mode {
