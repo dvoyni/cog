@@ -399,7 +399,7 @@ type Stopwatch interface {
 ([mcp: pause, step and hold, v1's app_time, on metronome's tracks](https://github.com/dvoyni/cog/issues/1086))
 
 - **`metronome_time`** is v1's `app_time`, on the plugin that now owns the
-  beats. metronome binds it with `configurator.BindSocketIfDeclared`, so a
+  beats. metronome attaches it with `configurator.AttachSocket`, so a
   game that lists no mcp runs without it, and the broker prefixes it with
   the name of the plugin that bound it.
 - **One `capability.Func`,** from `plugins/mcp/capability`, not read-only: it

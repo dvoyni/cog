@@ -203,7 +203,7 @@ func (k *recordingKeyboard) takeCalls() []string {
 func makeKeyboardPlugin() (kernel.Plugin, *recordingKeyboard) {
 	keyboard := &recordingKeyboard{OnScreenKeyboard: headless.NewOnScreenKeyboard()}
 	return testPlugin{name: "on-screen keyboard", init: func(configurator *kernel.Configurator) {
-		configurator.BindSocket[platform.OnScreenKeyboardSocket](keyboard)
+		configurator.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](keyboard))
 	}}, keyboard
 }
 

@@ -32,8 +32,8 @@ func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteamsFallingBackToTheSy
 			t.Fatalf("the description has no %v", socket)
 		}
 		described := k.Describe().Sockets[index]
-		if !slices.Equal(described.Binders, []kernel.PluginName{"system"}) || !slices.Equal(described.Overriders, []kernel.PluginName{"game"}) {
-			t.Errorf("%v is bound by %v and overridden by %v, want bound by system and overridden by game", socket, described.Binders, described.Overriders)
+		if !slices.Equal(described.Binders, []kernel.PluginName{"system", "game"}) {
+			t.Errorf("%v is bound by %v, want by system, game", socket, described.Binders)
 		}
 	}
 	var opened bool
@@ -72,8 +72,8 @@ func (systemPlugin) Name() kernel.PluginName { return "system" }
 func (systemPlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (systemPlugin) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard())
-	c.BindSocket[platform.URLSocket](systemURLOpener{})
+	c.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard()))
+	c.BindSocket(kernel.Fill[platform.URLSocket](systemURLOpener{}))
 	return nil
 }
 
@@ -93,8 +93,8 @@ func (systemURLOpener) Open(string) error { return errSystemURLOpener }
 // keyboard and URL opener.
 type useOverridesEvent struct{}
 
-// overridingGame is a game's plugin that overrides platform's keyboard and
-// URL opener with Steam's, and on useOverridesEvent runs use with them.
+// overridingGame is a game's plugin that binds platform's keyboard and
+// URL opener to Steam's, after the system's, and on useOverridesEvent runs use with them.
 type overridingGame struct {
 	steam *fakeSteam
 	use   func(keyboard platform.WriteOnScreenKeyboard, opener platform.URLOpener)
@@ -107,8 +107,8 @@ func (*overridingGame) Dependencies() []kernel.PluginName {
 }
 
 func (g *overridingGame) Init(c *kernel.Configurator, _ any) error {
-	c.OverrideSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard)
-	c.OverrideSocket[platform.URLSocket](NewURLOpener)
+	c.BindSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard)
+	c.BindSocket[platform.URLSocket](NewURLOpener)
 	use := c.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard], opener kernel.Read[platform.URLOpener]) kernel.NoResult {
 		g.use(platform.ElevateOnScreenKeyboard(keyboard), opener.Get())
 		return kernel.NoResult{}

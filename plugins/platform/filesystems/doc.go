@@ -13,8 +13,8 @@
 //			return err
 //		}
 //		p.writable = writable
-//		c.BindSocket[platform.WriteFSSocket](writable)
-//		c.BindSocket(platform.ReadMountSocket{FS: assets})
+//		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
+//		c.AttachSocket(platform.ReadMountSocket{FS: assets})
 //		return nil
 //	}
 //

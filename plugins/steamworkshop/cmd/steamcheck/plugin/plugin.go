@@ -1,6 +1,7 @@
 // Package plugin is cmd/steamcheck's own plugin, listed after storefront and
 // host: it binds steamworkshop's backend on Steam's test app 480,
-// overrides platform's on-screen keyboard and URL opener with Steam's, and,
+// binds platform's on-screen keyboard and URL opener to Steam's over host's,
+// and,
 // once host has opened the window, prints the language and the
 // player's name, and on a button each unlocks an achievement, sets a stat,
 // shows and hides Steam's keyboard through platform, shows a store page, and
@@ -35,8 +36,8 @@ type Config struct {
 	ResetStats bool
 }
 
-// Plugin is the command's plugin: it binds the backend over Steam, overrides
-// platform's on-screen keyboard and URL opener with Steam's, and schedules platform's pump, input's ProcessInput, what the buttons pressed
+// Plugin is the command's plugin: it binds the backend over Steam, binds
+// platform's on-screen keyboard and URL opener to Steam's, and schedules platform's pump, input's ProcessInput, what the buttons pressed
 // ask and storefront's pump on each update beat, and the window's clear on
 // each frame.
 type Plugin struct{}
@@ -55,10 +56,10 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 
 // Init opens Steam on app 480 with steamworkshop.NewBackend and binds the
 // backend to storefront.BackendSocket, answering NewBackend's error, which is
-// steamworkshop.ErrRelaunching when Steam starts the app again; overrides
+// steamworkshop.ErrRelaunching when Steam starts the app again; binds
 // platform.OnScreenKeyboardSocket, which nothing on the desktop binds, and
-// platform.URLSocket, which host binds, with steamworkshop's
-// NewOnScreenKeyboard and NewURLOpener; installs the check's state and
+// platform.URLSocket, which host, listed before it, binds, with
+// steamworkshop's NewOnScreenKeyboard and NewURLOpener; installs the check's state and
 // Handlers; and subscribes the handlers Handlers holds. A
 // config of another type than *Config, or a nil Config.Supervisor, is a
 // composition error, and panics.
@@ -71,9 +72,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if err != nil {
 		return err
 	}
-	configurator.BindSocket[storefront.BackendSocket](backend)
-	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
-	configurator.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
+	configurator.BindSocket(kernel.Fill[storefront.BackendSocket](backend))
+	configurator.BindSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
+	configurator.BindSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	inputTasks, _ := configurator.Resource[input.Tasks]()

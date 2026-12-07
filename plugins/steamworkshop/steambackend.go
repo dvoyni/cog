@@ -81,10 +81,10 @@ func (b *steamBackend) PlayerName() string {
 // ShowStorePage shows the app's store page in the Steam overlay, over the
 // game, when the overlay is enabled. With it off, it opens the page in the
 // Steam client, and failing that on the web, through the URL opener
-// NewURLOpener answered, the one a game overrides platform's URL socket
-// with, which hands both to the system's. It answers whether one opened, and
-// false with the overlay off when the game did not override platform's URL
-// socket with NewURLOpener's.
+// NewURLOpener answered, the one a game binds platform's URL socket to,
+// which hands both to the system's. It answers whether one opened, and
+// false with the overlay off when the game did not bind platform's URL
+// socket with NewURLOpener.
 func (b *steamBackend) ShowStorePage(appID uint32) bool {
 	return b.showStoreInOverlay(appID) || openStorePageByURL(appID)
 }

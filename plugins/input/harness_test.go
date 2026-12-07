@@ -64,11 +64,11 @@ func (*fake) Name() kernel.PluginName { return "fake" }
 func (*fake) Dependencies() []kernel.PluginName { return nil }
 
 func (f *fake) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[platform.WindowsSocket](f)
+	c.BindSocket(kernel.Fill[platform.WindowsSocket](f))
 	if f.bindsKeyboardMouse {
-		c.BindSocket[input.KeyboardMouseSocket](f)
+		c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](f))
 	}
-	c.BindSocket[input.GamepadSocket](f.gamepads)
+	c.BindSocket(kernel.Fill[input.GamepadSocket](f.gamepads))
 	return nil
 }
 

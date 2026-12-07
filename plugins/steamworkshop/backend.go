@@ -34,7 +34,8 @@ type Config struct {
 
 // NewBackend opens Steam and answers a backend over it, which the game's
 // plugin binds in its Init with
-// configurator.BindSocket[storefront.BackendSocket]. Steam opens here, so
+// configurator.BindSocket(kernel.Fill[storefront.BackendSocket](backend)).
+// Steam opens here, so
 // that it is open before any plugin's Start creates the graphics device and
 // its overlay can hook the device: wherever the game's plugin is listed,
 // every Init runs before any Start.
@@ -133,8 +134,8 @@ type unavailableBackend struct {
 // that on the web, through the URL opener NewURLOpener answered, which a
 // Steam not reached from the game hands to the system's, and answers whether
 // one opened: a Steam not reached from the game may still be installed. It
-// answers false when the game did not override platform's URL socket with
-// NewURLOpener's.
+// answers false when the game did not bind platform's URL socket with
+// NewURLOpener.
 func (b *unavailableBackend) ShowStorePage(appID uint32) bool {
 	return openStorePageByURL(appID)
 }

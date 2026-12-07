@@ -6,10 +6,12 @@
 //
 // The implementing plugins bind to platform's sockets in Init, wherever they
 // are listed in Spawn: the window implementation with
-// configurator.BindSocket[platform.WindowsSocket], the writable filesystem
-// with configurator.BindSocket[platform.WriteFSSocket] and read
-// mounts with configurator.BindSocket(platform.ReadMountSocket{...}). The
-// filesystems are adapters the application's own plugin binds: any fs.FS as
+// configurator.BindSocket(kernel.Fill[platform.WindowsSocket](...)), the
+// writable filesystem with
+// configurator.BindSocket(kernel.Fill[platform.WriteFSSocket](...)), and read
+// mounts are attached with
+// configurator.AttachSocket(platform.ReadMountSocket{...}). The filesystems
+// are adapters the application's own plugin binds and attaches: any fs.FS as
 // a read mount, and a writable filesystem from package filesystems. Every
 // socket is optional, so a kernel of the files alone can read the values;
 // platform puts the files behind the FS resource, which without a writable

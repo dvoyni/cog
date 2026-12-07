@@ -108,16 +108,17 @@ v1, and why* lists it.
 
 ([mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083))
 
-- **One binding per capability.** The bound type is the capability itself,
-  `capability.Socket`, a struct only its constructors fill. There is no
-  `Provider` interface: a *provider* is a plugin that binds capabilities.
-- **Providers bind with `BindSocketIfDeclared`,** a kernel call that binds as
-  `BindSocket` does but drops the binding when no plugin declares the socket. A
-  game that lists ecs and not mcp runs; one that lists mcp gets ecs's tools.
-  A game's plugin that always lists mcp may use `BindSocket`.
+- **One attachment per capability.** The attached type is the capability
+  itself, `capability.Socket`, a struct only its constructors fill. There is
+  no `Provider` interface: a *provider* is a plugin that attaches
+  capabilities.
+- **Providers attach with `AttachSocket`,** the kernel call that adds a value
+  to a socket of any number and drops it when no plugin declares the socket.
+  A game that lists ecs and not mcp runs; one that lists mcp gets ecs's
+  tools.
 
   ```go
-  configurator.BindSocketIfDeclared(capability.Func("world", "Lists the worlds...", world, capability.ReadOnly()))
+  configurator.AttachSocket(capability.Func("world", "Lists the worlds...", world, capability.ReadOnly()))
   ```
 - **mcp declares the socket optional** with `DeclareSocket`, and binds its own
   capability to it, so a kernel with no providers still serves that one tool.
@@ -294,7 +295,7 @@ answer and refusal, never the broker's internals.
   names, schemas and read-only annotations; a `Task` and a `Func` answering;
   `Unavailable`, other errors and both kinds of panic; the timeout and a
   hang-up, and a late answer dropped; a kernel stopping mid-call; a malformed
-  capability and a duplicate name panicking; `BindSocketIfDeclared` with mcp
+  capability and a duplicate name panicking; `AttachSocket` with mcp
   listed and without.
 - **Over `httptest`,** what only HTTP has: the Origin check, localhost
   protection, statelessness, and a taken address failing the spawn.
@@ -342,13 +343,12 @@ harnesses above, and the allocation gates of canvas and ecs.
 
 ### What changed from v1, and why
 
-- **Ports and Adapters became one non-exclusive socket,** and a binding with no
-  declarer is dropped by `BindSocketIfDeclared`, since v2 panics where v1 bound to
-  nothing.
+- **Ports and Adapters became one socket of any number,** and an attachment
+  with no declarer is dropped by `AttachSocket`.
 - **The contract is a subpackage, `capability`,** since v2 fixes the plugin's
   package at `plugins/mcp`.
-- **`Provider` is gone:** a socket that takes any number of bindings already
-  collects, so each capability is its own binding.
+- **`Provider` is gone:** a socket that takes any number of values already
+  collects, so each capability is its own attachment.
 - **`Command` became `Task`,** a kernel task with its locks, and `Func` takes a
   `ctx` and a `*kernel.Kernel` in place of an `Executioner`. Requests and answers
   cross the kernel through a per-call slot, since args are pointer-free.

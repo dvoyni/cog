@@ -137,7 +137,7 @@ gamepads a test plays.
   - `GamepadSocket`, optional and exclusive, for the gamepads: bound by gamepad,
     or by a test's plugin with `headless.NewGamepads`.
 - **Sockets it binds:** mcp's `capability.Socket`, with `input_state` and
-  `input_send`, by `BindSocketIfDeclared`, so a kernel that lists no mcp runs
+  `input_send`, by `AttachSocket`, so a kernel that lists no mcp runs
   without them.
 
 input is listed after platform, and a plugin that reads `Tasks` in its `Init`

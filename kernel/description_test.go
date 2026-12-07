@@ -46,17 +46,17 @@ func spawnDescribedKernel(t *testing.T) (*Kernel, Description) {
 		c.InitResource(describedPosition{})
 		c.InitResource(describedHealth{})
 		c.DeclareExclusiveSocket[describedExclusiveSocket](true)
-		c.BindSocket[describedExclusiveSocket](1)
+		c.BindSocket(Fill[describedExclusiveSocket](1))
 		c.DeclareSocket[describedSocket](false)
-		c.BindSocket[describedSocket](1)
+		c.AttachSocket[describedSocket](1)
 		move = c.RegisterTask2(moveDescribed)
 		c.PinToMainThread(move)
 		handled = c.Subscribe(handleDescribed)
 	}, start: func(k *Kernel) { started = k.Describe() }}
 	second := hookPlugin{name: "second", init: func(c *Configurator) {
-		c.BindSocket[describedSocket](2)
-		c.BindSocketIfDeclared[undeclaredSocket](3)
-		c.OverrideSocket[describedExclusiveSocket](func(describedExclusiveSocket, bool, bool) describedExclusiveSocket { return 4 })
+		c.AttachSocket[describedSocket](2)
+		c.AttachSocket[undeclaredSocket](3)
+		c.BindSocket(func(describedExclusiveSocket, bool, bool) describedExclusiveSocket { return 4 })
 		c.RunInBackground(c.RegisterTask(constructDescribed))
 		c.RegisterTask(func(access *Access) TaskBody[NoArg, NoResult] {
 			access.Use(move)
@@ -91,7 +91,7 @@ func TestDescribeTellsWhatThePluginsRegisteredInOrder(t *testing.T) {
 			{Type: health, Plugin: "first"},
 		},
 		Sockets: []SocketDescription{
-			{Type: reflect.TypeFor[describedExclusiveSocket](), Declarer: "first", Exclusive: true, Optional: true, Binders: []PluginName{"first"}, Overriders: []PluginName{"second"}},
+			{Type: reflect.TypeFor[describedExclusiveSocket](), Declarer: "first", Exclusive: true, Optional: true, Binders: []PluginName{"first", "second"}},
 			{Type: reflect.TypeFor[describedSocket](), Declarer: "first", Binders: []PluginName{"first", "second"}},
 		},
 		Tasks: []TaskDescription{
@@ -131,7 +131,7 @@ resources, each with the plugin that initialized it:
   kernel.describedPosition (first)
   kernel.describedHealth (first)
 sockets, each with the plugin that declared it:
-  kernel.describedExclusiveSocket (first): exclusive, optional, bound by first, overridden by second
+  kernel.describedExclusiveSocket (first): exclusive, optional, bound by first, second
   kernel.describedSocket (first): any number of bindings, required, bound by first, second
 tasks, each with the plugin that registered it and its locks, those of the tasks it uses and of its parameters folded in:
   kernel.moveDescribed (first): reads kernel.describedHealth, writes kernel.describedPosition, pinned to the main thread

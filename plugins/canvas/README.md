@@ -125,11 +125,11 @@ frame and drawn through 2D materials. It imports [kernel](../../kernel),
   one each `canvas_inspection` call publishes to arm, kept in no `Handlers`
   field, as no plugin orders around them.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.ReadMountSocket`, twice, its built-in
+- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, twice, its built-in
   assets under the prefix `cog.canvas`, at the lowest priority: its include
   and its materials' shaders, then the font package's JetBrains Mono and its
   licence; and mcp's `capability.Socket`, with `canvas_inspection`, by
-  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
+  `AttachSocket`, so a kernel that lists no mcp runs without it.
 
 canvas is listed after render, platform and metronome, and a plugin that
 records into canvas is listed after canvas.

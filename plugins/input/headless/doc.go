@@ -10,8 +10,8 @@
 //	func (p *test) Init(c *kernel.Configurator, _ any) error {
 //		p.keyboardMouse = headless.NewKeyboardMouse()
 //		p.gamepads = headless.NewGamepads()
-//		c.BindSocket[input.KeyboardMouseSocket](p.keyboardMouse)
-//		c.BindSocket[input.GamepadSocket](p.gamepads)
+//		c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](p.keyboardMouse))
+//		c.BindSocket(kernel.Fill[input.GamepadSocket](p.gamepads))
 //		return nil
 //	}
 //

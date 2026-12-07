@@ -43,9 +43,9 @@ func newLocalStorageWriteFS(t *testing.T, key string) *filesystems.LocalStorageW
 // and of mounts as read mounts.
 func bindLocalStorage(writable *filesystems.LocalStorageWriteFS, mounts ...fs.FS) func(c *kernel.Configurator) {
 	return func(c *kernel.Configurator) {
-		c.BindSocket[platform.WriteFSSocket](writable)
+		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
 		for _, mount := range mounts {
-			c.BindSocket(platform.ReadMountSocket{FS: mount})
+			c.AttachSocket(platform.ReadMountSocket{FS: mount})
 		}
 	}
 }

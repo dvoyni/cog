@@ -29,10 +29,10 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{render.PluginName}
 }
 
-// Init binds gfx's BackendSocket to the recording instance and platform's
-// WindowsSocket to the headless windows, but on the software adapter, where
-// host and wgpunative bind their own; overrides gfx's
-// BackendSocket in front of whichever binds it, so its devices are a frame behind and answer reflection from binding
+// Init fills gfx's BackendSocket with the recording instance and platform's
+// WindowsSocket with the headless windows, but on the software adapter, where
+// host and wgpunative, listed before it, fill their own; binds gfx's
+// BackendSocket again, wrapping whichever filled it, so its devices are a frame behind and answer reflection from binding
 // declarations, or check them against the adapter's; and subscribes to
 // openWindowEvent; to platform.WindowOpenedEvent, whose in, the plugin
 // being listed after gfx, is the job making the window's surface; and to
@@ -42,10 +42,10 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 // run, which LoseDevice waits for.
 func (p harnessPlugin) Init(configurator *kernel.Configurator, _ any) error {
 	if !p.harness.softwareAdapter {
-		configurator.BindSocket[gfx.BackendSocket](p.harness.instance)
-		configurator.BindSocket[platform.WindowsSocket](p.harness.windows)
+		configurator.BindSocket(kernel.Fill[gfx.BackendSocket](p.harness.instance))
+		configurator.BindSocket(kernel.Fill[platform.WindowsSocket](p.harness.windows))
 	}
-	configurator.OverrideSocket[gfx.BackendSocket](func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
+	configurator.BindSocket[gfx.BackendSocket](func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
 		return harnessInstance{BackendSocket: replaced, harness: p.harness}
 	})
 	openWindow := configurator.RegisterTask1(func(k *kernel.Kernel, size platform.Size, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {

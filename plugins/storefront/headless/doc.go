@@ -6,7 +6,7 @@
 // application's own, makes it and binds it in its Init.
 //
 //	func (p *gamePlugin) Init(c *kernel.Configurator, config any) error {
-//		c.BindSocket[storefront.BackendSocket](headless.NewBackend())
+//		c.BindSocket(kernel.Fill[storefront.BackendSocket](headless.NewBackend()))
 //		return nil
 //	}
 //

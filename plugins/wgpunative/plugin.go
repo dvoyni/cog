@@ -91,7 +91,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return err
 	}
 	p.logger = configurator.Logger()
-	configurator.BindSocket[gfx.BackendSocket](instance{plugin: p})
+	configurator.BindSocket(kernel.Fill[gfx.BackendSocket](instance{plugin: p}))
 	tasks, _ := configurator.Resource[gfx.Tasks]()
 	configurator.PinToMainThread(tasks.CreateSurface)
 	configurator.PinToMainThread(tasks.ConfigureSurfaces)

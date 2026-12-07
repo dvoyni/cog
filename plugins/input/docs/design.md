@@ -537,7 +537,7 @@ carry over, `input_send` to act and `input_state` to look, as v1's
 [`_legacy/bundles/input/docs/specs/mcp.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/input/docs/specs/mcp.md) gives them but for what follows.
 
 - **input binds each** of `plugins/mcp/capability` with
-  `BindSocketIfDeclared`, so a game that does not list mcp runs without them,
+  `AttachSocket`, so a game that does not list mcp runs without them,
   and the broker names them `input_` for the plugin that bound them.
 
 ### `input_send`

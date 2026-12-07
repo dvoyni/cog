@@ -411,9 +411,9 @@ from a plugin of its own, and plays them:
 func (p *test) Init(c *kernel.Configurator, _ any) error {
 	p.keyboardMouse = headless.NewKeyboardMouse() // plugins/input/headless
 	p.gamepads = headless.NewGamepads()
-	c.BindSocket[platform.WindowsSocket](headlesswindows.NewWindows(headlesswindows.WindowsOptions{})) // plugins/platform/headless
-	c.BindSocket[input.KeyboardMouseSocket](p.keyboardMouse)
-	c.BindSocket[input.GamepadSocket](p.gamepads)
+	c.BindSocket(kernel.Fill[platform.WindowsSocket](headlesswindows.NewWindows(headlesswindows.WindowsOptions{}))) // plugins/platform/headless
+	c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](p.keyboardMouse))
+	c.BindSocket(kernel.Fill[input.GamepadSocket](p.gamepads))
 	// ... schedules ProcessEvents, then ProcessInput
 	return nil
 }

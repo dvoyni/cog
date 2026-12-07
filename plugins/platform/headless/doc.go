@@ -21,8 +21,8 @@
 // it in its Init.
 //
 //	func (p *test) Init(c *kernel.Configurator, _ any) error {
-//		c.BindSocket[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{}))
-//		c.BindSocket[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard())
+//		c.BindSocket(kernel.Fill[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{})))
+//		c.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard()))
 //		return nil
 //	}
 //

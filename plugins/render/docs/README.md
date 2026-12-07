@@ -162,7 +162,7 @@ func (p *game) Dependencies() []kernel.PluginName {
 }
 
 func (p *game) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	configurator.InitResource(Scene{})
 	p.openWindow = configurator.RegisterTask2(openWindow)
 	p.loadScene = configurator.RegisterTask2(loadScene)
@@ -505,7 +505,7 @@ read mount and keeps as a resource of its own, and load from there by path:
 ```go
 func initModelLoader(configurator *kernel.Configurator) {
 	memory := filesystems.NewMemoryFS()
-	configurator.BindSocket(platform.ReadMountSocket{FS: memory, Prefix: "models"})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: memory, Prefix: "models"})
 	configurator.InitResource(memory)
 }
 
@@ -1840,7 +1840,7 @@ func (*tintPlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p *tintPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: os.DirFS("testdata")})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: os.DirFS("testdata")})
 	drawn := false
 	draw := configurator.RegisterTask2(drawTint)
 	// keep hands the texels to the test, outside the kernel, so it stays a

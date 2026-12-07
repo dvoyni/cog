@@ -79,7 +79,7 @@ func openMount(t *testing.T, directory string) fs.FS {
 // mounts as read mounts at their index's priority.
 func bindDisk(writable *filesystems.DiskWriteFS, mounts ...fs.FS) func(c *kernel.Configurator) {
 	return func(c *kernel.Configurator) {
-		c.BindSocket[platform.WriteFSSocket](writable)
+		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
 		bindMounts(mounts...)(c)
 	}
 }

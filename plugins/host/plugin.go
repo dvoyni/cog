@@ -81,7 +81,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if err := bindSystem(configurator, p, nativeConfig); err != nil {
 		return err
 	}
-	configurator.BindSocket[platform.URLSocket](urlOpener{})
+	configurator.BindSocket(kernel.Fill[platform.URLSocket](urlOpener{}))
 	startTask := configurator.RegisterTask0(start(p))
 	configurator.PinToMainThread(startTask)
 	stopTask := configurator.RegisterTask0(stop(p))

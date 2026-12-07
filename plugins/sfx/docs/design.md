@@ -235,7 +235,7 @@ backend or a game's sound.
   - There is no `Handlers` resource, since sfx subscribes to nothing of its own: the handler `capability.Task` subscribes to schedule `sfx_voices`'s task is of a private event of `capability`'s, which no plugin orders around.
 - **Events it publishes:** `VoiceEndedEvent{Voice, Reason}`, from inside the flush (see *Endings*).
 - **Events it subscribes to:** none of its own.
-- **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It binds one: mcp's `capability.Socket`, with its capability `voices`, through `BindSocketIfDeclared`, which drops the binding in a kernel that lists no mcp (see *Agent tool*).
+- **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It attaches to one: mcp's `capability.Socket`, with its capability `voices`, through `AttachSocket`, which drops the attachment in a kernel that lists no mcp (see *Agent tool*).
 - **Where things live:** `sockets.go` holds `BackendSocket` alone. `FlushChanges`, `VoiceStart`, `VoiceUpdate`, `VoiceParams`, `PreparedClip`, `Prepared`, `VoiceSlot` and `LoopRegion`, which v1 declared beside its `Backend` interface, are in files of their own. The flush's body is a named function in `tasks.go`. The handles, `Voice` and the backend's `ClipID`, are collected in `handles.go`, as the root `AGENT-RULES.md` collects a package's handle types. v1's `internal/` package and the friend functions it needed go: v2 has one package, and unexported methods do their work.
 - **Lifetime:**
   - sfx reads the bound backend from its socket in `Start`, keeps it in its private resource beside the flush's scratch, and calls `Voices(n)` there, before any flush. That is when otosound opens its player.
@@ -681,7 +681,7 @@ defects ([the prototype](https://github.com/dvoyni/cog/issues/304)):
 
   ```go
   generated := filesystems.NewMemoryFS()
-  c.BindSocket(platform.ReadMountSocket{FS: generated, Priority: 2, Prefix: "generated"})
+  c.AttachSocket(platform.ReadMountSocket{FS: generated, Priority: 2, Prefix: "generated"})
   c.InitResource(generated)
   // later, in a job: generated.Put("voice.ogg", ogg), then queue.Play("generated/voice.ogg", 0, sfx.VoiceOptions{})
   ```
@@ -950,9 +950,9 @@ handles, buses, priorities, positions, the cap or the equations.
 #### The socket
 
 ```go
-// BackendSocket is the backend seam. Exactly one plugin or adapter binds it in
-// an Init, with configurator.BindSocket[sfx.BackendSocket]: otosound, or the
-// headless backend. A kernel with none panics in Spawn.
+// BackendSocket is the backend seam. Exactly one plugin or adapter fills it in
+// an Init, with configurator.BindSocket(kernel.Fill[sfx.BackendSocket](...)):
+// otosound, or the headless backend. A kernel with none panics in Spawn.
 type BackendSocket interface {
 	// Voices tells the backend how many slots exist. Called once, in sfx's
 	// Start, before any Emit. Slots are numbered [0, n), and sfx stops a slot
@@ -1128,7 +1128,7 @@ outcome rather than an exemption.
 
   ```go
   func (p *headlessPlugin) Init(c *kernel.Configurator, config any) error {
-  	c.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
+  	c.BindSocket(kernel.Fill[sfx.BackendSocket](headless.NewBackend(0)))
   	return nil
   }
   ```
@@ -1176,7 +1176,7 @@ which nothing changed.
 
 #### The capability
 
-- **A read-only `capability.Task`, named `voices`,** from `plugins/mcp/capability`, bound in sfx's `Init` with `configurator.BindSocketIfDeclared`, so a game that lists no mcp drops the binding and a game that lists it gets the tool. The broker prefixes the name with the plugin that bound it, so the agent sees `sfx_voices`.
+- **A read-only `capability.Task`, named `voices`,** from `plugins/mcp/capability`, attached in sfx's `Init` with `configurator.AttachSocket`, so a game that lists no mcp drops the attachment and a game that lists it gets the tool. The broker prefixes the name with the plugin that bound it, so the agent sees `sfx_voices`.
 - **One call is one job under read locks** of the views it answers from and of the ring. It runs between flushes, never inside one, and beside any other reader, so it describes the last flush and costs none: voices are retained and sit still between flushes, so there is nothing to step.
 - **One capability, not several,** as in v1: its parts are one answer to one question, and split, an agent would take three calls to learn that it heard nothing because there is no device.
 - **It answers alike over every backend,** otosound or the headless backend, since everything it reads is sfx's: an agent on otosound hears the game no better than one on the headless backend.
@@ -1390,4 +1390,4 @@ names the map ticket that decided it. Everything else is v1's.
 - **Every time a game gives or reads is a `time.Duration`:** `Play`'s and `Seek`'s offsets, a `VoiceEntry`'s `Playhead` and `Duration`, and `ClipInfo.Duration`, where v1 gave the game `float32` seconds. The seam's values, `VoiceStart.Offset`, `LoopRegion` and `PreparedClip.Duration()`, seen only by sfx and its backends, stay as v1 had them (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **`Device.Latency` is the length of the output buffer in force,** which is all oto offers, where v1 promised the device's own output latency (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **jssound and ecsaudio are out of scope** ([#945](https://github.com/dvoyni/cog/issues/945)), and so was the MCP provider, until mcp's map brought it back ([#1082](https://github.com/dvoyni/cog/issues/1082)).
-- **v1's `sound_voices` is `sfx_voices`,** a read-only `capability.Task` bound with `BindSocketIfDeclared`, where v1's was an `mcp.Func` dispatching `voicesCmd`, a command sound kept to itself so that its response was no game-facing type; the command goes. The ring of endings is v1's, each ending keeping its clip's path, but sized by `Config.EndingsHeld`, zero meaning 32, where v1 fixed it at 32, by the rule that a count a plugin is tuned by is a field of its `Config`; and stamped with sfx's own count of its flushes, a `uint64` from 1, where v1's carried app's tick, since sfx sees no beat. The answer keeps v1's fields, `azimuth` and `elevation` among them, its listener's axes forward and up, and gains each bus whose volume is not 1 ([#1089](https://github.com/dvoyni/cog/issues/1089)).
+- **v1's `sound_voices` is `sfx_voices`,** a read-only `capability.Task` attached with `AttachSocket`, where v1's was an `mcp.Func` dispatching `voicesCmd`, a command sound kept to itself so that its response was no game-facing type; the command goes. The ring of endings is v1's, each ending keeping its clip's path, but sized by `Config.EndingsHeld`, zero meaning 32, where v1 fixed it at 32, by the rule that a count a plugin is tuned by is a field of its `Config`; and stamped with sfx's own count of its flushes, a `uint64` from 1, where v1's carried app's tick, since sfx sees no beat. The answer keeps v1's fields, `azimuth` and `elevation` among them, its listener's axes forward and up, and gains each bus whose volume is not 1 ([#1089](https://github.com/dvoyni/cog/issues/1089)).

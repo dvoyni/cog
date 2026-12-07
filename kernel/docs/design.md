@@ -49,8 +49,9 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 | `Logger`     | A kernel's way to the `LogHandler`, from `Kernel.Logger()`, or `Configurator.Logger()` for a value a plugin makes in `Init`: `LogErr`, `LogWarn`, `LogDebug`, their `Once` forms and `ForgetLogOnce`. |
 | `Signal`     | Reusable completion signal for code outside the kernel; armed by `Kernel.Notify`, read through `C()`. |
 | `Executor`   | One publication's work batch, handed to its handlers: `Schedule`, `ScheduleAfter`, `Join`, `Publish`. |
-| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `OverrideSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
-| `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers its binding, `Socket.GetAll()` its bindings in plugin order, and `Socket.Entries()` the same bindings in the same order as `SocketEntry[T]`s, each with the `Plugin` that bound its `Value`, from `Start` on. One private socket type implements both. |
+| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `AttachSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
+| `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers what its last binding answered, `Socket.GetAll()` the values attached to it in plugin order, and `Socket.Entries()` the same values in the same order as `SocketEntry[T]`s, each with the `Plugin` that attached its `Value`, from `Start` on. One private socket type implements both. |
+| `Fill[T]` | A function answering a binding that fills an exclusive socket with a value, panicking when the socket was bound before. |
 | `Access`     | Handed to a task's constructor: `Read[T]`, `Write[T]` and `Use(task)` declare its locks and return what the body uses. |
 | `*Task[A, B]`| Registered code with pointer-free arg `A` and pointer-free result `B`; returned by `RegisterTask`. |
 | `Job[T]`     | One scheduled run answering `T`; what `ScheduleAfter` feeds from. |
@@ -169,72 +170,78 @@ silently.
 - **Sockets bind plugins to each other, and are no resources.** v1's Ports
   and Adapters, renamed. A plugin that needs an implementation declares a
   socket of `T` in `Init`, `DeclareExclusiveSocket[T](optional)` for one
-  binding or `DeclareSocket[T](optional)` for any number, and the plugins
-  that implement it call `BindSocket[T](impl)`, or
-  `BindSocketIfDeclared[T](impl)`, or override it with
-  `OverrideSocket[T](override)` (below).
-  - The handle the declaration answers is the only way to the bindings: a
+  implementation or `DeclareSocket[T](optional)` for any number of values.
+  A plugin binds an exclusive socket with `BindSocket[T](bind)` and attaches
+  values to a socket of any number with `AttachSocket[T](value)` (below)
+  ([ADR 0008](adr/0008-bindings-chain-in-plugin-order.md)).
+  - The handle the declaration answers is the only way to its values: a
     socket takes no lock and has no lookup, so no task reaches an
     implementation but through what the declaring plugin offers, in the
     resources it installs.
-  - Bindings resolve after every plugin's `Init` and before any `Start`, so
-    the order of plugins in `Spawn` does not matter to them, but for the
-    order of the overrides of one socket among themselves. `Get` in
-    `Init` panics; a plugin keeps the handle and reads it from `Start` on, or
-    when its resource is used.
+  - Bindings and attachments resolve after every plugin's `Init` and before
+    any `Start`, so the declarer may be listed anywhere; only the order of
+    the plugins binding one exclusive socket among themselves matters. `Get`
+    in `Init` panics; a plugin keeps the handle and reads it from `Start`
+    on, or when its resource is used.
   - A socket is identified by `T`, named with the suffix `Socket`:
     `platform.WriteFSSocket`, `platform.ReadMountSocket`. Two
-    sockets of one interface need two named types. Declaring one twice, two bindings of an exclusive socket,
-    none of a socket that is not optional, a binding to a socket nobody
-    declares, other than one made with `BindSocketIfDeclared`, and a nil
-    binding are composition errors, and `Spawn` panics naming the socket and
-    the plugins.
-  - A plugin offering something to a socket that may be absent binds it with
-    `BindSocketIfDeclared[T](impl)`. It binds as `BindSocket` does, but a
-    socket no plugin declares drops the binding instead of panicking, so
-    listing the declaring plugin stays the gate. Every mcp provider binds
-    its capabilities this way: a game that lists ecs and not mcp runs, and a
-    game that lists mcp gets ecs's tools. The check the panic gives against
-    a misspelt or missing socket is lost only where this call is used. Its
-    other composition errors stay: a nil binding, or two bindings of an
-    exclusive socket, still panic
+    sockets of one interface need two named types. Declaring one twice, an
+    exclusive socket with no binding or a socket of any number with nothing
+    attached when it is not optional, and a socket's refusals below are
+    composition errors, and `Spawn` panics naming the socket and the
+    plugins. No socket has a default implementation: a game lists the
+    plugin that implements it, a headless one included.
+  - **An exclusive socket is bound,**
+    `BindSocket[T](func(replaced T, bound, declared bool) T)`. Once every
+    `Init` has run, the kernel calls each binding of the socket in plugin
+    order: the first is handed the zero `T` with `bound` unset, each later
+    one the answer of the one before with `bound` set. The declarer gets the
+    last answer, so a binding may fill the socket, delegate to what it
+    replaces, fall back on it, or drop it. One mechanism serves
+    implementations, adapters and tests alike: host fills platform's
+    windows, steamworkshop's URL opener, listed after host, shows web pages
+    in Steam's overlay and hands every other URL to host's, and rendertest's
+    harness puts itself in front of gfx's instance, the recording one or
+    wgpunative's, to answer and check what each shader reflects
+    ([an override is handed what it replaces](https://github.com/dvoyni/cog/issues/1255)).
+    - **Filling, the common case, takes a helper,**
+      `kernel.Fill[T](value)`, a binding that answers `value` and panics
+      when the socket was bound before, since a sole implementation refuses
+      another: host binds
+      `BindSocket(kernel.Fill[platform.WindowsSocket](win32Windows{plugin: p}))`.
+    - **Order matters among the plugins binding one socket,** and only
+      there: a binding that wraps another is listed after it. Two window
+      systems listed together, or a wrapper listed before what it wraps and
+      fills, fail at `Spawn`.
+    - **A binding that panics is a composition error** naming the socket,
+      the plugin, the plugins bound before it and the panic's value:
+      `kernel: plugin "platform/headless" binding platform.WindowsSocket panicked: the socket is already bound, by "host"`.
+    - A binding of a socket nobody declares is called with `declared`
+      unset, and its answer dropped, so a plugin offering an implementation
+      does not force its declarer into the game.
+    - A nil binding, a binding of a socket that takes any number, and a
+      declared socket's binding answering nil are composition errors.
+    - A binding reaches the implementation it replaces, which the socket
+      otherwise keeps to its declarer.
+  - **A socket of any number is attached to,** `AttachSocket[T](value)`.
+    Any plugin attaches values, the game's included: render's and canvas's
+    read mounts of their assets, a game's own, each mcp provider's
+    capabilities. Values attached to a socket nobody declares are dropped,
+    so listing the declaring plugin is the gate: a game that lists ecs and
+    not mcp runs, and a game that lists mcp gets ecs's tools
     ([mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083)).
-  - A declarer that must know who bound each value reads
-    `Socket.Entries()`, beside `GetAll`: the same bindings, in plugin order,
-    each a `SocketEntry[T]` holding the binding's `Value` and the
-    `Plugin`, the `PluginName` of the plugin that bound
-    it. Like `GetAll`, it panics in `Init`. mcp's broker names each tool `<plugin>_<name>` from it, so no
+    Attaching to an exclusive socket, or a nil value, is a composition
+    error.
+  - A declarer that must know who attached each value reads
+    `Socket.Entries()`, beside `GetAll`: the same values, in plugin order,
+    each a `SocketEntry[T]` holding the `Value` and the `Plugin`, the
+    `PluginName` of the plugin that attached it. Like `GetAll`, it panics in
+    `Init`. mcp's broker names each tool `<plugin>_<name>` from it, so no
     provider chooses or forges its prefix, and the kernel's unique plugin
     names keep tools apart across plugins
     ([mcp's socket](https://github.com/dvoyni/cog/issues/1083)).
-  - An adapter over what another plugin binds overrides the socket,
-    `OverrideSocket[T](func(replaced T, bound, declared bool) T)`, an
-    exclusive socket only. Once the bindings resolve, the kernel calls each
-    override of the socket in plugin order: the first is handed the
-    socket's binding, or the zero `T` with `bound` unset when there is
-    none, and each later one the answer of the one before. The declarer
-    gets the last answer, so an override may delegate to what it replaces,
-    fall back on it, drop it, or fill a socket nothing binds. One mechanism
-    serves adapters and tests alike: steamworkshop's URL opener shows web
-    pages in Steam's overlay and hands every other URL to the opener the
-    host plugin binds, and rendertest's harness puts itself in
-    front of gfx's instance, the recording one or wgpunative's, to answer and check what
-    each shader reflects
-    ([an override is handed what it replaces](https://github.com/dvoyni/cog/issues/1255)).
-    - Overrides of one socket chain in the order of their plugins, the
-      first listed innermost, wherever the binder is listed.
-    - An override of a socket nobody declares is called with `declared`
-      unset, and its answer dropped: a plugin offering an adapter does not
-      force its target into the game.
-    - A nil override, an override of a socket taking any number of
-      bindings, and a declared socket's override answering nil are
-      composition errors, and `Spawn` panics naming the socket and the
-      plugins. Two bindings of an exclusive socket stay one, overridden or
-      not.
-    - An override reaches the implementation it replaces, which the socket
-      otherwise keeps to its declarer.
-    - The description records the overrides, in their order, beside the
-      bindings.
+  - The description lists an exclusive socket's bindings in their order,
+    `bound by host, steamworkshop`, and a socket's attachments by plugin.
 
 ## Tasks and jobs
 
@@ -548,8 +555,8 @@ answers that text, and tests and a debug print may call it as mcp does
   - **plugins**, as given to `Spawn`;
   - **resources**: each type, and the plugin that initialized it;
   - **sockets**: each type, its declaring plugin, whether it is exclusive,
-    whether it is optional, the plugins binding it, and those overriding
-    it, in plugin order;
+    whether it is optional, and the plugins binding it or attaching to it,
+    in plugin order;
   - **tasks**: each name, its registering plugin, the resources it reads and
     writes, and whether it is pinned to the main thread. The locks of the
     tasks it `Use`s and of its `Parameter`s, such as ecs's queries, are
