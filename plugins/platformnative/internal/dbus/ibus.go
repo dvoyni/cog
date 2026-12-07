@@ -218,6 +218,15 @@ func (c *InputContext) Poll() {
 	c.deliver(now)
 }
 
+// Found answers whether an IME answered and its input context is kept.
+func (c *InputContext) Found() bool { return c.path != "" }
+
+// Gone answers whether no IME answers for the field edited: none was found
+// as it started being edited, the IME went, or a key's answer did not come
+// in time. It holds until the next FocusIn, and is the caller's cue to take
+// text from elsewhere, as from the compositor's own text input.
+func (c *InputContext) Gone() bool { return c.gone }
+
 // Close closes the connection to the IME. Nothing held is told.
 func (c *InputContext) Close() {
 	c.drop()

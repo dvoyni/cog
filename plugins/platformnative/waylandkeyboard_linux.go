@@ -127,7 +127,8 @@ func (c *waylandConnection) readKeymap(format uint32, fd int, size uint32) {
 
 // enterKeyboard gives the keyboard's focus to the window of surface, taking
 // it from the window that had it, and reports both. A surface of no window
-// open, as one destroyed since, takes nothing.
+// open, as one destroyed since, takes nothing. IBus and the text input
+// follow the focus.
 func (c *waylandConnection) enterKeyboard(surface wayland.Proxy) {
 	index := c.findWindowBySurface(surface)
 	if index < 0 || c.keyboard.focused && c.keyboard.window == c.windows[index].window {
@@ -136,6 +137,7 @@ func (c *waylandConnection) enterKeyboard(surface wayland.Proxy) {
 	c.leaveKeyboard()
 	c.keyboard.window, c.keyboard.focused = c.windows[index].window, true
 	c.reportFocus(c.keyboard.window, true)
+	c.followText()
 }
 
 // findWindowBySurface answers the index in windows of the window of
@@ -151,6 +153,7 @@ func (c *waylandConnection) findWindowBySurface(surface wayland.Proxy) int {
 
 // leaveKeyboard takes the keyboard's focus from the window that has it,
 // stopping the repeat, and reports it lost. Input releases the keys held.
+// IBus and the text input follow the focus.
 func (c *waylandConnection) leaveKeyboard() {
 	if !c.keyboard.focused {
 		return
@@ -158,6 +161,7 @@ func (c *waylandConnection) leaveKeyboard() {
 	c.keyboard.focused = false
 	c.keyboard.repeat.key = input.KeyUnknown
 	c.reportFocus(c.keyboard.window, false)
+	c.followText()
 }
 
 // reportFocus reports window's gain of the keyboard's focus, or its loss, to
@@ -169,11 +173,12 @@ func (c *waylandConnection) reportFocus(window platform.Window, focused bool) {
 
 // pressKey reports the key of evdev code going down at now in the window
 // with the focus, up, or repeating, as state says, with the modifiers in
-// force. A key cog names none, and one with no window focused, reports
-// nothing. A press stops the repeat, and starts the key's own where the
-// keymap marks it repeating, the rate is not 0 and the compositor counts
-// none; a key the compositor repeats is a press, which input tells a repeat
-// from the keys held.
+// force, and the text it types where a text field is edited there, through
+// IBus where it holds the key (waylandtext_linux.go). A key cog names none,
+// and one with no window focused, reports nothing. A press stops the
+// repeat, and starts the key's own where the keymap marks it repeating, the
+// rate is not 0 and the compositor counts none; a key the compositor
+// repeats is a press, which input tells a repeat from the keys held.
 func (c *waylandConnection) pressKey(code, state uint32, now time.Time) {
 	keyboard := &c.keyboard
 	key := evdevKey(code)
@@ -190,7 +195,7 @@ func (c *waylandConnection) pressKey(code, state uint32, now time.Time) {
 	case state == wayland.KeyReleased && key == repeat.key:
 		repeat.key = input.KeyUnknown
 	}
-	keyboard.appendInput(input.Change{Kind: input.ChangeKey, Window: keyboard.window, Key: key, Pressed: state != wayland.KeyReleased, Modifiers: keyboard.modifiers()})
+	c.reportKey(input.Change{Kind: input.ChangeKey, Window: keyboard.window, Key: key, Pressed: state != wayland.KeyReleased, Modifiers: keyboard.modifiers()}, code)
 }
 
 // setModifiers keeps the modifiers depressed, latched and locked, and the
@@ -216,7 +221,8 @@ func (c *waylandConnection) setRepeatInfo(rate, delay int32) {
 }
 
 // countRepeats reports each repeat of the key repeating that fell due by
-// now as its press, with the modifiers in force, as the pump counts them.
+// now as its press, with the modifiers in force and the text it types, as
+// the pump counts them.
 func (c *waylandConnection) countRepeats(now time.Time) {
 	keyboard := &c.keyboard
 	repeat := &keyboard.repeat
@@ -225,7 +231,7 @@ func (c *waylandConnection) countRepeats(now time.Time) {
 	}
 	period := time.Second / time.Duration(repeat.rate)
 	for ; !repeat.next.After(now); repeat.next = repeat.next.Add(period) {
-		keyboard.appendInput(input.Change{Kind: input.ChangeKey, Window: keyboard.window, Key: repeat.key, Pressed: true, Modifiers: keyboard.modifiers()})
+		c.reportKey(input.Change{Kind: input.ChangeKey, Window: keyboard.window, Key: repeat.key, Pressed: true, Modifiers: keyboard.modifiers()}, uint32(keyEvdevCodes[repeat.key]))
 	}
 }
 
