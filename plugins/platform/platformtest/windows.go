@@ -1,6 +1,7 @@
 package platformtest
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
@@ -321,8 +322,9 @@ func testACursorModeInForceFollowsTheFocus(t *testing.T, driver Driver) {
 }
 
 // testTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged checks that a move
-// is applied where the system moves the cursor, and logged by the plugin
-// where it refuses, as a Wayland compositor without pointer warping does.
+// is applied where the system moves the cursor, and where it refuses, as a
+// Wayland compositor without pointer warping does, that platform logs the
+// refusal the plugin tells, wrapped in its own error.
 func testTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
@@ -342,7 +344,7 @@ func testTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged(t *testing.T, drive
 		t.Errorf("the cursor was moved to %v although moving it logged %v", applied, logged)
 	}
 	for _, err := range logged {
-		if !strings.HasPrefix(err.Error(), string(h.pluginName)+": ") {
+		if refusal := errors.Unwrap(err); refusal == nil || !strings.HasPrefix(refusal.Error(), string(h.pluginName)+": ") {
 			t.Errorf("moving the cursor logged %v, want the refusal %s tells", err, h.pluginName)
 		}
 	}

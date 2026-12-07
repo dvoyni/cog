@@ -2,7 +2,9 @@
 // libwayland-client, through purego with no cgo and no variadic call, with
 // the extension protocols' tables in Go.
 //
-// Load opens libwayland-client.so.0 once per process. Requests go through
+// Load opens libwayland-client.so.0 once per process, and LoadCursorLibrary
+// libwayland-cursor.so.0, which draws a cursor theme's images, where the
+// compositor shows no cursor by its shape. Requests go through
 // libwayland 1.10's array call, wl_proxy_marshal_array_constructor_versioned,
 // from one reused wl_argument array, so that a request allocates nothing and
 // runs on every libwayland a player has, the Steam Runtime's 1.18 among
