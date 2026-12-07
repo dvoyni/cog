@@ -1322,15 +1322,13 @@ gfx listed before platform or metronome; a config of another type than
 The **recording adapter**, `github.com/dvoyni/cog/plugins/gfx/recording`, is a
 backend that draws nothing and records every call gfx makes, as typed
 values, for a test to assert on. A test runs gfx in a real kernel: its own
-plugin binds the adapter and platform's headless windows, and metronome
-paces the render track on a `ManualClock`.
+plugin binds the adapter, it lists `platform/headless` for the windows, and
+metronome paces the render track on a `ManualClock`.
 
 ```go
-// testBackend binds the recording adapter and headless windows: the backend
-// and window system a test runs gfx on.
+// testBackend binds the recording adapter: the backend a test runs gfx on.
 type testBackend struct {
 	instance *recording.Instance
-	windows  *headless.Windows
 }
 
 func (*testBackend) Name() kernel.PluginName          { return "test backend" }
@@ -1338,7 +1336,6 @@ func (*testBackend) Dependencies() []kernel.PluginName { return nil }
 
 func (b *testBackend) Init(c *kernel.Configurator, _ any) error {
 	c.BindSocket(kernel.Fill[gfx.BackendSocket](b.instance))
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](b.windows))
 	return nil
 }
 
@@ -1365,8 +1362,9 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 	if _, err := supervisor.Spawn(config, 2,
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		headless.NewPlugin(), // plugins/platform/headless
 		gfx.NewPlugin(),
-		&testBackend{instance: instance, windows: headless.NewWindows(headless.WindowsOptions{})},
+		&testBackend{instance: instance},
 		&game{supervisor: supervisor},
 	); err != nil {
 		t.Fatal(err)

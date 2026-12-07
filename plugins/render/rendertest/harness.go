@@ -37,8 +37,8 @@ const Timeout = 5 * time.Second * raceSlowdown
 
 // Harness runs render in a real kernel on a fake GPU, for render's tests and
 // those of the plugins that draw with it. Spawn spawns, through a
-// kernel.Supervisor, platform on headless windows, metronome with a render
-// track, and any AddTrack declared, on a metronome.ManualClock, gfx on its
+// kernel.Supervisor, platform on platform/headless's windows and on-screen
+// keyboard, metronome with a render track, and any AddTrack declared, on a metronome.ManualClock, gfx on its
 // recording adapter, render, and the test's own plugins after render; Step
 // draws one beat. The fake GPU is a frame behind: it finishes the work
 // submitted in one beat when the next Step begins, so a frame's GPULatency
@@ -57,7 +57,10 @@ type Harness struct {
 	// those AddTrack added.
 	tracks   []metronome.Track
 	instance *recording.Instance
+	// windows and keyboard are the headless plugin's, which it hands the
+	// harness as Spawn spawns it; nil on the software adapter.
 	windows  *headless.Windows
+	keyboard *headless.OnScreenKeyboard
 	// tickMainThread is the supervisor's TickMainThread, made a func once,
 	// so a tick allocates nothing.
 	tickMainThread func()
@@ -125,7 +128,6 @@ func NewHarness(t testing.TB) *Harness {
 		clock:     metronome.NewManualClock(),
 		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
 		instance:  recording.NewInstance(),
-		windows:   headless.NewWindows(headless.WindowsOptions{}),
 		recovered: kernel.NewSignal(),
 	}
 	h.declarations = newDeclarationCatalog(h)
@@ -141,14 +143,19 @@ func NewHarness(t testing.TB) *Harness {
 }
 
 // Spawn spawns platform, metronome with a variable track named render and
-// those AddTrack added, gfx, render with config, the harness's own plugin, and
-// plugins, in that order, so the test's plugins are listed after render. It
-// fails the test when the spawn fails.
+// those AddTrack added, gfx, platform/headless but on the software adapter,
+// render with config, the harness's own plugin, and plugins, in that order,
+// so the test's plugins are listed after render. It fails the test when the
+// spawn fails.
 func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
 		render.PluginName:    config,
 		metronome.PluginName: &metronome.Config{Clock: h.clock, Tracks: h.tracks},
+		headless.PluginName: &headless.Config{
+			TakeWindows:          func(windows *headless.Windows) { h.windows = windows },
+			TakeOnScreenKeyboard: func(keyboard *headless.OnScreenKeyboard) { h.keyboard = keyboard },
+		},
 	}
 	// Metal has no software adapter, so on macOS the harness draws on
 	// Metal's own.
@@ -167,6 +174,8 @@ func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 			runtime.LockOSThread()
 		}
 		renderStack = append(renderStack, input.NewPlugin(), host.NewPlugin(), wgpunative.NewPlugin())
+	} else {
+		renderStack = append(renderStack, headless.NewPlugin())
 	}
 	renderStack = append(renderStack, render.NewPlugin(), harnessPlugin{harness: h})
 	var id kernel.KernelID
@@ -244,6 +253,37 @@ func (h *Harness) SetFocused(window platform.Window, focused bool) {
 	h.windows.SetFocused(window, focused)
 }
 
+// Windows answers platform/headless's windows, for a test to resize one, give
+// it a safe area or move it to another monitor. It is called after Spawn, and
+// fails the test before it or on the software adapter, whose windows are the
+// system's.
+func (h *Harness) Windows() *headless.Windows {
+	h.t.Helper()
+	switch {
+	case h.kernel == nil:
+		h.t.Fatal("rendertest: reaching the headless windows before Spawn")
+	case h.softwareAdapter:
+		h.t.Fatal("rendertest: reaching the headless windows on the software adapter")
+	}
+	return h.windows
+}
+
+// OnScreenKeyboard answers platform/headless's on-screen keyboard, which
+// every kernel the harness spawns binds but on the software adapter: it always
+// opens, and a test reads the field it is shown beside and sets the area it
+// covers. It is called after Spawn, and fails the test before it or on the
+// software adapter, which binds none.
+func (h *Harness) OnScreenKeyboard() *headless.OnScreenKeyboard {
+	h.t.Helper()
+	switch {
+	case h.kernel == nil:
+		h.t.Fatal("rendertest: reaching the headless on-screen keyboard before Spawn")
+	case h.softwareAdapter:
+		h.t.Fatal("rendertest: reaching the headless on-screen keyboard on the software adapter")
+	}
+	return h.keyboard
+}
+
 // EnableTimestamps gives the fake GPU timestamp queries, so a test turns
 // render's pass timings on: gfx requires FeatureFlagTimestampQuery, and
 // gfx's recording adapter writes each pass's timestamps a nanosecond apart
@@ -264,9 +304,9 @@ func (h *Harness) EnableTimestamps() {
 // UseSoftwareAdapter has Spawn run render on wgpu-native's software adapter,
 // real rendering on the CPU, in place of gfx's recording adapter, for pixel
 // tests: it lists input, host and wgpunative after gfx, with gfx's
-// ForceFallbackAdapter, and binds neither the recording instance nor the
-// headless windows, which wgpunative's instance and host's window
-// system replace. macOS has no software adapter, Metal having none, so there
+// ForceFallbackAdapter, in place of platform/headless, and binds no
+// recording instance, which wgpunative's instance replaces as host's window
+// system replaces the headless windows. macOS has no software adapter, Metal having none, so there
 // render runs on Metal's own. A test draws into textures and reads them back
 // through render's readback; nothing is recorded, so Frames answers no frame.
 //

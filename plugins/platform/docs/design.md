@@ -12,7 +12,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, the cursor, the filesystem adapters, the memory mount,
-the headless windows adapter, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
+the headless plugin, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -47,7 +47,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 
 | Type | Kind | What it is |
 |---|---|---|
-| `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by host, or in a test by `headless.NewWindows`. |
+| `WindowsSocket` | optional exclusive socket | The window seam: opens, changes and closes OS windows and pumps their events. Bound by host, or in a test by `platform/headless`. |
 | `Window` | handle | An opaque, pointer-free handle naming one window, from a counter that is never reused. |
 | `WindowManager` | resource | Every window: its entry in the window request, what the application wants it to be, and its window state, what it currently is. |
 | `Tasks` | resource | Every task platform offers others to schedule: `ProcessEvents`. |
@@ -58,7 +58,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
 | `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
-| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `headless.NewOnScreenKeyboard`; host binds none. |
+| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `platform/headless`; host binds none. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
 | `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by host. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
@@ -117,7 +117,7 @@ From [Several windows, and which window an event belongs to](https://github.com/
   make. What each system puts in `Display` and
   `Window` is written on those fields, and an implementation that makes
   gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
-  for tests and the headless adapter. The Android, iOS and browser maps add
+  for tests and the headless plugin. The Android, iOS and browser maps add
   theirs without changing the design.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
   native handle is valid, `WindowClosedEvent` once it is gone, including a
@@ -512,13 +512,21 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   ([#1206](https://github.com/dvoyni/cog/issues/1206),
   [#1255](https://github.com/dvoyni/cog/issues/1255)).
 
-## The headless windows adapter
+## The headless plugin
 
 From [The headless recording adapter](https://github.com/dvoyni/cog/issues/670),
-built on the [gfx map](https://github.com/dvoyni/cog/issues/608).
-`github.com/dvoyni/cog/plugins/platform/headless` holds windows without an operating
-system, for tests: **`NewWindows(WindowsOptions)`** answers a `WindowsSocket`
-the test's own plugin binds, an adapter, not a plugin. A window opens from the
+built on the [gfx map](https://github.com/dvoyni/cog/issues/608), and made a
+plugin by [every implementation a plugin that binds itself](https://github.com/dvoyni/cog/issues/1330).
+`github.com/dvoyni/cog/plugins/platform/headless` is the plugin
+**`platform/headless`**, which binds windows and an on-screen keyboard without
+an operating system, for tests and a game with no window. Its `Init` fills
+`WindowsSocket` with its **`Windows`**, made with `Config.Windows`, a
+`WindowsOptions`, and `OnScreenKeyboardSocket` with its **`OnScreenKeyboard`**,
+each through `kernel.Fill`, so listed beside host it fails the spawn, naming
+both. It hands them to **`Config.TakeWindows`** and
+**`Config.TakeOnScreenKeyboard`**, for the test to play them; nothing outside
+the package makes either. It names no dependency, filling platform's sockets
+wherever platform is listed. A window opens from the
 next pump at its requested size, at scale 1, with the zero native handle, from
 which gfx's recording adapter makes its surface, on the monitor the options
 name, a zero size being 1920×1080 and a zero scale 1; closing it reports it
@@ -535,11 +543,10 @@ size included, is kept as applied and changes nothing:
 the focus as it opens, from the one that had it, hidden or not, and
 **`SetFocused(window, focused)`**, the test's call, gives it to a window or takes
 it away, reported from the next pump; when the one that has it closes, none has.
-platform calls the adapter on the main thread and a test from any goroutine, so
-it holds a mutex. It has no cursor.
+platform calls the windows on the main thread and a test from any goroutine, so
+they hold a mutex. They have no cursor.
 
-**`NewOnScreenKeyboard()`**, beside it, answers an `OnScreenKeyboardSocket` the
-test's plugin binds. Its `Show` always opens and answers true, and
+The **`OnScreenKeyboard`**, beside them, always opens: its `Show` answers true, and
 **`ShownField(window)`**, the test's call, answers the field it was last shown
 beside there and whether it is still shown. **`SetCoveredArea(window, area)`**,
 the test's call, sets what `CoveredArea` answers while it is shown in that
@@ -638,8 +645,8 @@ Three seams, each through the interfaces an implementation installs:
   bound by a test plugin in a kernel of platform: the disk one against
   temporary directories, the `localStorage` one under Node
   (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`).
-- **URLs.** A kernel of platform and a game's plugin over the headless
-  windows opens a URL through `URLOpener`: a binding of the test's records
+- **URLs.** A kernel of platform and a game's plugin over `platform/headless`
+  opens a URL through `URLOpener`: a binding of the test's records
   it and its error is answered, and with none bound the answer is
   `ErrNoURLOpener`. host's opener is tested on the command it
   chooses for each system, with nothing run.

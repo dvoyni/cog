@@ -16,8 +16,8 @@ import (
 // pumpEvent asks the harness to run ProcessEvents and then ProcessInput.
 type pumpEvent struct{}
 
-// harness is a kernel of platform, input and a test plugin binding headless
-// windows, keyboard and mouse, and gamepads, with two windows open, the second
+// harness is a kernel of platform, input, platform/headless and a test plugin
+// binding headless keyboard and mouse, and gamepads, with two windows open, the second
 // focused, which records the input events published, and the focus changes and
 // closes of windows.
 type harness struct {
@@ -37,10 +37,13 @@ type harness struct {
 // newHarness spawns the harness and pumps its two windows open.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, windows: headlesswindows.NewWindows(headlesswindows.WindowsOptions{}), keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
+	h := &harness{t: t, keyboardMouse: headless.NewKeyboardMouse(), gamepads: headless.NewGamepads()}
 	h.supervisor = kernel.NewSupervisor(nil)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(nil, 1, platform.NewPlugin(), input.NewPlugin(), h)
+	configs := map[kernel.PluginName]any{
+		headlesswindows.PluginName: &headlesswindows.Config{TakeWindows: func(windows *headlesswindows.Windows) { h.windows = windows }},
+	}
+	id, err := h.supervisor.Spawn(configs, 1, platform.NewPlugin(), input.NewPlugin(), headlesswindows.NewPlugin(), h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +60,6 @@ func (*harness) Dependencies() []kernel.PluginName {
 }
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
 	c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](h.keyboardMouse))
 	c.BindSocket(kernel.Fill[input.GamepadSocket](h.gamepads))
 	platformTasks, _ := c.Resource[platform.Tasks]()

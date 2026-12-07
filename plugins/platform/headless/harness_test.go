@@ -11,16 +11,15 @@ import (
 	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
-// harness is the test's plugin and the supervisor's logger: it binds a
-// headless.Windows in its Init, schedules ProcessEvents and edits of the
-// window manager on demand, and records the window events platform
+// harness is the test's plugin and the supervisor's logger: it keeps the
+// windows the headless plugin hands it, schedules ProcessEvents and edits of
+// the window manager on demand, and records the window events platform
 // publishes.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
 	windows    *headless.Windows
-	options    headless.WindowsOptions
 	edit       func(manager *platform.WindowManager)
 	mutex      sync.Mutex
 	published  []any
@@ -37,8 +36,6 @@ func (*harness) Name() kernel.PluginName { return "test" }
 func (*harness) Dependencies() []kernel.PluginName { return []kernel.PluginName{platform.PluginName} }
 
 func (h *harness) Init(c *kernel.Configurator, config any) error {
-	h.windows = headless.NewWindows(h.options)
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
 	tasks, _ := c.Resource[platform.Tasks]()
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		return event, ex.Join(in, ex.Schedule(tasks.ProcessEvents, kernel.NoArg{}).Handle())
@@ -83,21 +80,24 @@ func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
 	})
 }
 
-// spawn spawns platform and the harness, its windows made with the zero
-// options. The supervisor quits when the test ends.
+// spawn spawns platform, the headless plugin and the harness, the windows
+// made with the zero options. The supervisor quits when the test ends.
 func spawn(t *testing.T) *harness {
 	t.Helper()
 	return spawnWithOptions(t, headless.WindowsOptions{})
 }
 
-// spawnWithOptions spawns platform and the harness, its windows made with
-// options. The supervisor quits when the test ends.
+// spawnWithOptions spawns platform, the headless plugin and the harness, the
+// windows made with options. The supervisor quits when the test ends.
 func spawnWithOptions(t *testing.T, options headless.WindowsOptions) *harness {
 	t.Helper()
-	h := &harness{t: t, options: options}
+	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(nil, 2, platform.NewPlugin(), h)
+	configs := map[kernel.PluginName]any{
+		headless.PluginName: &headless.Config{Windows: options, TakeWindows: func(windows *headless.Windows) { h.windows = windows }},
+	}
+	id, err := h.supervisor.Spawn(configs, 2, platform.NewPlugin(), headless.NewPlugin(), h)
 	if err != nil {
 		t.Fatal(err)
 	}

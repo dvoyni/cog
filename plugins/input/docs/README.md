@@ -404,14 +404,14 @@ the keyboard and mouse or theirs from a gamepad.
 
 ## Testing
 
-A test binds the headless windows and the headless keyboard, mouse and gamepads
-from a plugin of its own, and plays them:
+A test lists `platform/headless` for the windows, which its
+`Config.TakeWindows` hands the test, binds the headless keyboard, mouse and
+gamepads from a plugin of its own, and plays them:
 
 ```go
 func (p *test) Init(c *kernel.Configurator, _ any) error {
 	p.keyboardMouse = headless.NewKeyboardMouse() // plugins/input/headless
 	p.gamepads = headless.NewGamepads()
-	c.BindSocket(kernel.Fill[platform.WindowsSocket](headlesswindows.NewWindows(headlesswindows.WindowsOptions{}))) // plugins/platform/headless
 	c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](p.keyboardMouse))
 	c.BindSocket(kernel.Fill[input.GamepadSocket](p.gamepads))
 	// ... schedules ProcessEvents, then ProcessInput
