@@ -161,7 +161,7 @@ func TestABindingIfDeclaredOfASocketNobodyDeclaresIsDropped(t *testing.T) {
 	}
 }
 
-func TestEntriesAnswerEachBindingWithItsPluginInPluginOrderAsTheWrapsAnswerIt(t *testing.T) {
+func TestEntriesAnswerEachBindingWithItsPluginInPluginOrder(t *testing.T) {
 	s := NewSupervisor(nil)
 	t.Cleanup(s.Quit)
 	var many Socket[greeterSocket]
@@ -177,15 +177,14 @@ func TestEntriesAnswerEachBindingWithItsPluginInPluginOrderAsTheWrapsAnswerIt(t 
 				values = many.GetAll()
 			},
 		},
-		wrapper("outer"),
 		makeBinderIfDeclared[greeterSocket]("second", greeting("again")),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []SocketEntry[greeterSocket]{
-		{Value: wrappedGreeting{inner: greeting("hello"), by: "outer"}, Plugin: "first"},
-		{Value: wrappedGreeting{inner: greeting("again"), by: "outer"}, Plugin: "second"},
+		{Value: greeting("hello"), Plugin: "first"},
+		{Value: greeting("again"), Plugin: "second"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the socket's entries are %v, want %v", got, want)
@@ -230,136 +229,50 @@ func TestReadingASocketAllocatesNothing(t *testing.T) {
 	}
 }
 
-// wrappedGreeting is a greeting a wrap put in front of another, which it
-// delegates to.
-type wrappedGreeting struct {
-	inner greeterSocket
-	by    string
+// overridingGreeting is a greeting an override put in front of the one it
+// replaced, which it delegates to.
+type overridingGreeting struct {
+	replaced greeterSocket
+	by       string
 }
 
-func (g wrappedGreeting) Greet() string { return g.by + "(" + g.inner.Greet() + ")" }
+func (g overridingGreeting) Greet() string { return g.by + "(" + g.replaced.Greet() + ")" }
 
-// wrapper is a plugin wrapping each binding of greeterSocket in a
-// wrappedGreeting by name.
-func wrapper(name PluginName) hookPlugin {
+// overriderCall is what one call of an override was handed.
+type overriderCall struct {
+	replaced        greeterSocket
+	bound, declared bool
+}
+
+// makeOverrider makes a plugin overriding greeterSocket: it puts an
+// overridingGreeting by name in front of what it replaces, or fills the
+// socket with a greeting of its name when nothing is bound, and records each
+// call in calls when calls is not nil.
+func makeOverrider(name PluginName, calls *[]overriderCall) hookPlugin {
 	return hookPlugin{name: name, init: func(c *Configurator) {
-		c.WrapSocket[greeterSocket](func(bound greeterSocket) greeterSocket {
-			return wrappedGreeting{inner: bound, by: string(name)}
+		c.OverrideSocket[greeterSocket](func(replaced greeterSocket, bound, declared bool) greeterSocket {
+			if calls != nil {
+				*calls = append(*calls, overriderCall{replaced: replaced, bound: bound, declared: declared})
+			}
+			if !bound {
+				return greeting(name)
+			}
+			return overridingGreeting{replaced: replaced, by: string(name)}
 		})
 	}}
 }
 
-func TestEachBindingIsWrappedByEveryWrapInPluginOrderWhateverWhereTheBinderIsListed(t *testing.T) {
-	for _, test := range []struct {
-		name      string
-		exclusive bool
-		want      []string
-	}{
-		{"exclusive", true, []string{"outer(inner(hello))"}},
-		{"multiple", false, []string{"outer(inner(hello))", "outer(inner(again))"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			s := NewSupervisor(nil)
-			t.Cleanup(s.Quit)
-			var got []string
-			var one ExclusiveSocket[greeterSocket]
-			var many Socket[greeterSocket]
-			consumer := hookPlugin{
-				name: "consumer",
-				init: func(c *Configurator) {
-					if test.exclusive {
-						one = c.DeclareExclusiveSocket[greeterSocket](false)
-					} else {
-						many = c.DeclareSocket[greeterSocket](false)
-					}
-				},
-				start: func(*Kernel) {
-					if test.exclusive {
-						got = append(got, one.Get().Greet())
-						return
-					}
-					for _, greeter := range many.GetAll() {
-						got = append(got, greeter.Greet())
-					}
-				},
-			}
-			plugins := []Plugin{wrapper("inner"), consumer, binder[greeterSocket]("first", greeting("hello")), wrapper("outer")}
-			if !test.exclusive {
-				plugins = append(plugins, binder[greeterSocket]("second", greeting("again")))
-			}
-			if _, err := s.Spawn(nil, 1, plugins...); err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(got, test.want) {
-				t.Errorf("the socket answers %q, want %q", got, test.want)
-			}
-		})
-	}
-}
-
-func TestWrapCompositionErrorsPanic(t *testing.T) {
-	declare := hookPlugin{name: "consumer", init: func(c *Configurator) { c.DeclareExclusiveSocket[greeterSocket](true) }}
+func TestOverridesChainInPluginOrderWhereverTheBinderIsListed(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		plugins []Plugin
-		want    []string
+		want    string
 	}{
-		{"a nil wrap", []Plugin{declare, hookPlugin{name: "nil", init: func(c *Configurator) { c.WrapSocket[greeterSocket](nil) }}},
-			[]string{`"nil"`, "kernel.greeterSocket", "nil wrap"}},
-		{"a wrap of a socket nobody declares", []Plugin{declare, hookPlugin{name: "stray", init: func(c *Configurator) {
-			c.WrapSocket[numberSocket](func(n numberSocket) numberSocket { return n })
-		}}}, []string{`"stray"`, "kernel.numberSocket", "no plugin declares"}},
-		{"a wrap answering nil", []Plugin{declare, binder[greeterSocket]("binder", greeting("hello")), hookPlugin{name: "emptying", init: func(c *Configurator) {
-			c.WrapSocket[greeterSocket](func(greeterSocket) greeterSocket { return nil })
-		}}}, []string{`"emptying"`, "kernel.greeterSocket", `"binder"`, "in nil"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			expectPanicSaying(t, strings.Join(test.want, "\x00"), func() {
-				s := NewSupervisor(nil)
-				t.Cleanup(s.Quit)
-				s.Spawn(nil, 1, test.plugins...)
-			})
-		})
-	}
-}
-
-func TestAWrapOfAnUnboundOptionalSocketLeavesItUnbound(t *testing.T) {
-	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
-	var one ExclusiveSocket[greeterSocket]
-	_, err := s.Spawn(nil, 1, wrapper("wrapper"), hookPlugin{
-		name: "consumer",
-		init: func(c *Configurator) { one = c.DeclareExclusiveSocket[greeterSocket](true) },
-		start: func(*Kernel) {
-			if one.Get() != nil {
-				t.Errorf("the wrapped unbound socket answers %v, want nil", one.Get())
-			}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// makeOverrider makes a plugin overriding the socket of T with value.
-func makeOverrider[T any](name PluginName, value T) hookPlugin {
-	return hookPlugin{name: name, init: func(c *Configurator) { c.OverrideSocket[T](value) }}
-}
-
-func TestTheDeclarerOfAnOverriddenSocketGetsTheOverride(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		// before are the plugins listed before the override.
-		before []Plugin
-		want   string
-	}{
-		{"filling a socket nothing else binds", nil, "override"},
-		{"replacing a binding listed before it", []Plugin{binder[greeterSocket]("system", greeting("system"))}, "override"},
-		{"replacing every binding listed before it", []Plugin{
-			binder[greeterSocket]("system", greeting("system")), binder[greeterSocket]("other", greeting("other")),
-		}, "override"},
-		{"replacing a binding made if declared", []Plugin{makeBinderIfDeclared[greeterSocket]("system", greeting("system"))}, "override"},
-		{"wrapped as a binding is", []Plugin{wrapper("inner"), binder[greeterSocket]("system", greeting("system"))}, "inner(override)"},
+		{"one override, the binder before it", []Plugin{binder[greeterSocket]("system", greeting("system")), makeOverrider("override", nil)}, "override(system)"},
+		{"one override, the binder after it", []Plugin{makeOverrider("override", nil), binder[greeterSocket]("system", greeting("system"))}, "override(system)"},
+		{"one override of a binding made if declared", []Plugin{makeBinderIfDeclared[greeterSocket]("system", greeting("system")), makeOverrider("override", nil)}, "override(system)"},
+		{"two overrides around the binder", []Plugin{makeOverrider("inner", nil), binder[greeterSocket]("system", greeting("system")), makeOverrider("outer", nil)}, "outer(inner(system))"},
+		{"two overrides filling an unbound socket", []Plugin{makeOverrider("inner", nil), makeOverrider("outer", nil)}, "outer(inner)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := NewSupervisor(nil)
@@ -371,14 +284,51 @@ func TestTheDeclarerOfAnOverriddenSocketGetsTheOverride(t *testing.T) {
 				init:  func(c *Configurator) { one = c.DeclareExclusiveSocket[greeterSocket](false) },
 				start: func(*Kernel) { got = one.Get().Greet() },
 			}
-			plugins := append(test.before, makeOverrider[greeterSocket]("override", greeting("override")), consumer)
-			if _, err := s.Spawn(nil, 1, plugins...); err != nil {
+			if _, err := s.Spawn(nil, 1, append([]Plugin{consumer}, test.plugins...)...); err != nil {
 				t.Fatal(err)
 			}
 			if got != test.want {
 				t.Errorf("the socket answers %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestAnOverrideIsHandedWhatItReplaces(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		plugins []Plugin
+		want    overriderCall
+	}{
+		{"a binding", []Plugin{binder[greeterSocket]("system", greeting("system"))}, overriderCall{replaced: greeting("system"), bound: true, declared: true}},
+		{"nothing bound", nil, overriderCall{declared: true}},
+		{"the answer of the override before it", []Plugin{makeOverrider("inner", nil)}, overriderCall{replaced: greeting("inner"), bound: true, declared: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := NewSupervisor(nil)
+			t.Cleanup(s.Quit)
+			var calls []overriderCall
+			consumer := hookPlugin{name: "consumer", init: func(c *Configurator) { c.DeclareExclusiveSocket[greeterSocket](true) }}
+			plugins := append([]Plugin{consumer}, test.plugins...)
+			if _, err := s.Spawn(nil, 1, append(plugins, makeOverrider("override", &calls))...); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(calls, []overriderCall{test.want}) {
+				t.Errorf("the override was called with %v, want once with %v", calls, test.want)
+			}
+		})
+	}
+}
+
+func TestAnOverrideOfASocketNobodyDeclaresIsCalledUndeclared(t *testing.T) {
+	s := NewSupervisor(nil)
+	t.Cleanup(s.Quit)
+	var calls []overriderCall
+	if _, err := s.Spawn(nil, 1, makeOverrider("stray", &calls)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []overriderCall{{}}; !slices.Equal(calls, want) {
+		t.Errorf("the override was called with %v, want once with %v", calls, want)
 	}
 }
 
@@ -392,21 +342,17 @@ func TestOverrideCompositionErrorsPanic(t *testing.T) {
 		plugins []Plugin
 		want    []string
 	}{
-		{"two overrides", []Plugin{
-			declare, makeOverrider[greeterSocket]("one", greeting("1")), makeOverrider[greeterSocket]("two", greeting("2")),
-		}, []string{"kernel.greeterSocket", "overridden twice", `"one"`, `"two"`}},
-		{"a binding listed after an override", []Plugin{
-			declare, makeOverrider[greeterSocket]("override", greeting("1")), binder[greeterSocket]("late", greeting("2")),
-		}, []string{"kernel.greeterSocket", `"late"`, "after", `"override"`}},
-		{"a binding if declared listed after an override", []Plugin{
-			declare, makeOverrider[greeterSocket]("override", greeting("1")), makeBinderIfDeclared[greeterSocket]("late", greeting("2")),
-		}, []string{"kernel.greeterSocket", `"late"`, "after", `"override"`}},
-		{"an override of a socket taking many bindings", []Plugin{declare, makeOverrider[numberSocket]("override", 1)},
-			[]string{"kernel.numberSocket", `"override"`, `"consumer"`, "any number of bindings"}},
-		{"an override of a socket nobody declares", []Plugin{declare, makeOverrider[string]("stray", "x")},
-			[]string{`"stray"`, "string", "no plugin declares"}},
-		{"a nil override", []Plugin{declare, makeOverrider[greeterSocket]("nil", nil)},
-			[]string{`"nil"`, "nil", "kernel.greeterSocket"}},
+		{"a nil override", []Plugin{declare, hookPlugin{name: "nil", init: func(c *Configurator) { c.OverrideSocket[greeterSocket](nil) }}},
+			[]string{`"nil"`, "kernel.greeterSocket", "nil override"}},
+		{"an override of a socket taking many bindings", []Plugin{declare, hookPlugin{name: "override", init: func(c *Configurator) {
+			c.OverrideSocket[numberSocket](func(n numberSocket, _, _ bool) numberSocket { return n })
+		}}}, []string{"kernel.numberSocket", `"override"`, `"consumer"`, "any number of bindings"}},
+		{"an override answering nil", []Plugin{declare, binder[greeterSocket]("binder", greeting("hello")), hookPlugin{name: "emptying", init: func(c *Configurator) {
+			c.OverrideSocket[greeterSocket](func(greeterSocket, bool, bool) greeterSocket { return nil })
+		}}}, []string{`"emptying"`, "kernel.greeterSocket", `"consumer"`, "with nil"}},
+		{"two bindings of an overridden exclusive socket", []Plugin{
+			declare, binder[greeterSocket]("one", greeting("1")), binder[greeterSocket]("two", greeting("2")), makeOverrider("override", nil),
+		}, []string{"kernel.greeterSocket", "2 bindings", `"one"`, `"two"`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			expectPanicSaying(t, strings.Join(test.want, "\x00"), func() {

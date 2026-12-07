@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -51,8 +52,10 @@ type fakeSteam struct {
 	overlayEnabled bool
 	// unopenableURLs are the URLs openURL fails to open; it opens any other.
 	unopenableURLs []string
-	// callList is every call so far.
-	callList []string
+	// callList is every call so far, appended under callMutex: Steam's calls
+	// one at a time, under steamMutex, and the system's beside them.
+	callList  []string
+	callMutex sync.Mutex
 	// callsInProgress counts the calls being recorded now, and overlapped is
 	// set once two were at the same time.
 	callsInProgress atomic.Int32
@@ -121,10 +124,13 @@ func (f *fakeSteam) load() (*api, error) {
 	}, nil
 }
 
-// openURL records the URL among f's calls, as the system asked to open it,
-// and fails for one of unopenableURLs.
-func (f *fakeSteam) openURL(url string) error {
-	f.record("OpenURL %s", url)
+// Open is the system's URL opener over f, which the Steam URL opener
+// replaces: it records the URL among f's calls, as the system asked to open
+// it, apart from Steam's, and fails for one of unopenableURLs.
+func (f *fakeSteam) Open(url string) error {
+	f.callMutex.Lock()
+	f.callList = append(f.callList, "OpenURL "+url)
+	f.callMutex.Unlock()
 	if slices.Contains(f.unopenableURLs, url) {
 		return fmt.Errorf("fake: no handler for %s", url)
 	}
@@ -158,18 +164,23 @@ func (f *fakeSteam) record(format string, args ...any) {
 		f.overlapped.Store(true)
 	}
 	runtime.Gosched()
+	f.callMutex.Lock()
 	f.callList = append(f.callList, fmt.Sprintf(format, args...))
+	f.callMutex.Unlock()
 	f.callsInProgress.Add(-1)
 }
 
 // mustOpenBackend opens a backend over steam with config, in the process as
-// the test's calls so far left it, failing the test on an error.
+// the test's calls so far left it, failing the test on an error, and
+// overrides the system's URL opener over steam with NewURLOpener's, as a
+// game does.
 func mustOpenBackend(t *testing.T, config Config, steam *fakeSteam) storefront.BackendSocket {
 	t.Helper()
-	backend, err := openBackend(config, steam.load, steam.openURL)
+	backend, err := openBackend(config, steam.load)
 	if err != nil {
 		t.Fatalf("openBackend answered %v", err)
 	}
+	NewURLOpener(steam, true, true)
 	return backend
 }
 
@@ -180,6 +191,7 @@ func forgetProcessSteam(t *testing.T) {
 		steamMutex.Lock()
 		defer steamMutex.Unlock()
 		processSteam = nil
+		processURLOpener = nil
 	}
 	forget()
 	t.Cleanup(forget)

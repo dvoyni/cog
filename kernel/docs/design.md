@@ -49,7 +49,7 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 | `Logger`     | A kernel's way to the `LogHandler`, from `Kernel.Logger()`, or `Configurator.Logger()` for a value a plugin makes in `Init`: `LogErr`, `LogWarn`, `LogDebug`, their `Once` forms and `ForgetLogOnce`. |
 | `Signal`     | Reusable completion signal for code outside the kernel; armed by `Kernel.Notify`, read through `C()`. |
 | `Executor`   | One publication's work batch, handed to its handlers: `Schedule`, `ScheduleAfter`, `Join`, `Publish`. |
-| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `OverrideSocket`, `WrapSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
+| `Configurator` | Registration surface given to each plugin once: `ID`, `Logger`, `InitResource`, `Resource`, `DeclareExclusiveSocket`, `DeclareSocket`, `BindSocket`, `BindSocketIfDeclared`, `OverrideSocket`, `RegisterTask`, `RegisterTask0`…`RegisterTask8`, `PinToMainThread`, `RunInBackground`, `Subscribe`, `OrderSubscriptions`. |
 | `ExclusiveSocket[T]`, `Socket[T]` | Interfaces: the one handle to a socket, from its declaration. `ExclusiveSocket.Get()` answers its binding, `Socket.GetAll()` its bindings in plugin order, and `Socket.Entries()` the same bindings in the same order as `SocketEntry[T]`s, each with the `Plugin` that bound its `Value`, from `Start` on. One private socket type implements both. |
 | `Access`     | Handed to a task's constructor: `Read[T]`, `Write[T]` and `Use(task)` declare its locks and return what the body uses. |
 | `*Task[A, B]`| Registered code with pointer-free arg `A` and pointer-free result `B`; returned by `RegisterTask`. |
@@ -171,14 +171,15 @@ silently.
   socket of `T` in `Init`, `DeclareExclusiveSocket[T](optional)` for one
   binding or `DeclareSocket[T](optional)` for any number, and the plugins
   that implement it call `BindSocket[T](impl)`, or
-  `BindSocketIfDeclared[T](impl)` or `OverrideSocket[T](impl)` (below).
+  `BindSocketIfDeclared[T](impl)`, or override it with
+  `OverrideSocket[T](override)` (below).
   - The handle the declaration answers is the only way to the bindings: a
     socket takes no lock and has no lookup, so no task reaches an
     implementation but through what the declaring plugin offers, in the
     resources it installs.
   - Bindings resolve after every plugin's `Init` and before any `Start`, so
-    the order of plugins in `Spawn` does not matter to them, but for an
-    override, which replaces only the bindings listed before it. `Get` in
+    the order of plugins in `Spawn` does not matter to them, but for the
+    order of the overrides of one socket among themselves. `Get` in
     `Init` panics; a plugin keeps the handle and reads it from `Start` on, or
     when its resource is used.
   - A socket is identified by `T`, named with the suffix `Socket`:
@@ -200,38 +201,40 @@ silently.
     ([mcp's socket: what a provider binds, where it lives, and a game that lists no mcp](https://github.com/dvoyni/cog/issues/1083)).
   - A declarer that must know who bound each value reads
     `Socket.Entries()`, beside `GetAll`: the same bindings, in plugin order,
-    each a `SocketEntry[T]` holding the binding's `Value`, as the wraps
-    answer it, and the `Plugin`, the `PluginName` of the plugin that bound
+    each a `SocketEntry[T]` holding the binding's `Value` and the
+    `Plugin`, the `PluginName` of the plugin that bound
     it. Like `GetAll`, it panics in `Init`. mcp's broker names each tool `<plugin>_<name>` from it, so no
     provider chooses or forges its prefix, and the kernel's unique plugin
     names keep tools apart across plugins
     ([mcp's socket](https://github.com/dvoyni/cog/issues/1083)).
-  - An adapter that replaces what another plugin binds overrides the
-    socket, `OverrideSocket[T](impl)`, an exclusive socket only: the
-    declarer gets `impl` in place of the bindings of the plugins listed
-    before it, or alone when nothing else binds it, so one call both fills
-    and overrides. It is how storefrontsteam's URL opener replaces the one
-    platformnative binds, and its on-screen keyboard fills the socket nothing
-    on the desktop binds.
-    - It is not handed what it replaces, so an adapter that falls back to
-      the system's behaviour carries that fallback itself.
-    - Two overrides of one socket, a binding listed after an override, an
-      override of a socket taking any number of bindings or of one nobody
-      declares, and a nil override are composition errors, and `Spawn`
-      panics naming the socket and the plugins. A conflict being an error,
-      not the last listed winning, keeps a game from silently running on
-      another binding when two plugins swap places in its list.
-    - The description records the override beside the bindings it
-      replaced, and wraps apply to it as to any binding
-      ([text input and URLs](https://github.com/dvoyni/cog/issues/1188#issuecomment-7438873635)).
-  - A plugin may put a wrap in front of a socket's bindings,
-    `WrapSocket[T](func(T) T)`: the declarer gets each binding as the wraps
-    answer it, in plugin order, the first listed innermost. A wrap reaches
-    the implementation, which the socket otherwise keeps to its declarer, so
-    it is for tests and tools: rendertest's harness wraps gfx's instance,
-    the recording one or wgpunative's, to answer and check what each shader
-    reflects. A nil wrap, a wrap of a socket nobody declares, and a wrap
-    answering nil are composition errors.
+  - An adapter over what another plugin binds overrides the socket,
+    `OverrideSocket[T](func(replaced T, bound, declared bool) T)`, an
+    exclusive socket only. Once the bindings resolve, the kernel calls each
+    override of the socket in plugin order: the first is handed the
+    socket's binding, or the zero `T` with `bound` unset when there is
+    none, and each later one the answer of the one before. The declarer
+    gets the last answer, so an override may delegate to what it replaces,
+    fall back on it, drop it, or fill a socket nothing binds. One mechanism
+    serves adapters and tests alike: storefrontsteam's URL opener shows web
+    pages in Steam's overlay and hands every other URL to the opener the
+    platformnative plugin binds, and rendertest's harness puts itself in
+    front of gfx's instance, the recording one or wgpunative's, to answer and check what
+    each shader reflects
+    ([an override is handed what it replaces](https://github.com/dvoyni/cog/issues/1255)).
+    - Overrides of one socket chain in the order of their plugins, the
+      first listed innermost, wherever the binder is listed.
+    - An override of a socket nobody declares is called with `declared`
+      unset, and its answer dropped: a plugin offering an adapter does not
+      force its target into the game.
+    - A nil override, an override of a socket taking any number of
+      bindings, and a declared socket's override answering nil are
+      composition errors, and `Spawn` panics naming the socket and the
+      plugins. Two bindings of an exclusive socket stay one, overridden or
+      not.
+    - An override reaches the implementation it replaces, which the socket
+      otherwise keeps to its declarer.
+    - The description records the overrides, in their order, beside the
+      bindings.
 
 ## Tasks and jobs
 
@@ -545,8 +548,8 @@ answers that text, and tests and a debug print may call it as mcp does
   - **plugins**, as given to `Spawn`;
   - **resources**: each type, and the plugin that initialized it;
   - **sockets**: each type, its declaring plugin, whether it is exclusive,
-    whether it is optional, the plugins binding it, the one overriding
-    them and those wrapping it;
+    whether it is optional, the plugins binding it, and those overriding
+    it, in plugin order;
   - **tasks**: each name, its registering plugin, the resources it reads and
     writes, and whether it is pinned to the main thread. The locks of the
     tasks it `Use`s and of its `Parameter`s, such as ecs's queries, are

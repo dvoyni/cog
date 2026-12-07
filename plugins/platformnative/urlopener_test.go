@@ -1,4 +1,6 @@
-package desktop
+//go:build (windows || linux || darwin) && (amd64 || arm64)
+
+package platformnative
 
 import (
 	"errors"

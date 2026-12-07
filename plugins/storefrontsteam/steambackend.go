@@ -2,17 +2,15 @@
 
 package storefrontsteam
 
-import (
-	"fmt"
-	"sync"
-)
+import "sync"
 
 // processSteam is the process's Steam, nil until the first openBackend that
 // reaches Steam opens it, under steamMutex. It is package state because Steam
 // is the process's: every backend after the first shares it, in every kernel,
 // and it is never shut down. steamMutex is also held through every call to
 // Steam a steamBackend, the on-screen keyboard or the URL opener makes, so
-// that two jobs' calls, in one kernel or two, never reach Steam at once.
+// that two jobs' calls, in one kernel or two, never reach Steam at once, and
+// guards processURLOpener.
 var (
 	steamMutex   sync.Mutex
 	processSteam *openedSteam
@@ -24,9 +22,6 @@ var (
 type steamBackend struct {
 	// steam is the Steam the calls go to.
 	steam *openedSteam
-	// urlOpener is the URL opener NewURLOpener answers, which the store page
-	// falls back to with the overlay off.
-	urlOpener urlOpener
 }
 
 // UnlockAchievement sets the achievement with SetAchievement, and answers
@@ -86,14 +81,12 @@ func (b *steamBackend) PlayerName() string {
 // ShowStorePage shows the app's store page in the Steam overlay, over the
 // game, when the overlay is enabled. With it off, it opens the page in the
 // Steam client, and failing that on the web, through the URL opener
-// NewURLOpener answers, the same one a game overrides platform's URL socket
-// with, which asks the system. It answers whether one opened.
+// NewURLOpener answered, the one a game overrides platform's URL socket
+// with, which hands both to the system's. It answers whether one opened, and
+// false with the overlay off when the game did not override platform's URL
+// socket with NewURLOpener's.
 func (b *steamBackend) ShowStorePage(appID uint32) bool {
-	if b.showStoreInOverlay(appID) {
-		return true
-	}
-	return b.urlOpener.Open(fmt.Sprintf("steam://store/%d", appID)) == nil ||
-		b.urlOpener.Open(fmt.Sprintf("https://store.steampowered.com/app/%d/", appID)) == nil
+	return b.showStoreInOverlay(appID) || openStorePageByURL(appID)
 }
 
 // Update runs Steam's callbacks, which nothing reads but Steam needs drained.
