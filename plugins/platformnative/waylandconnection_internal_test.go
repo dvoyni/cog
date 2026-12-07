@@ -29,6 +29,22 @@ func TestTheProbeFindsTheCompositorAndTheGlobalsItOffers(t *testing.T) {
 	}
 }
 
+// TestTheProbeFindsWhetherLibdecorLoadsWhereTheCompositorDrawsNoDecorations
+// checks that the start order is told libdecor loads where the compositor
+// offers no xdg-decoration and the system's libdecor loads, and is told it
+// does not where the compositor offers xdg-decoration, whose decorations
+// need no libdecor.
+func TestTheProbeFindsWhetherLibdecorLoadsWhereTheCompositorDrawsNoDecorations(t *testing.T) {
+	skipWithoutWayland(t)
+
+	session := probeSession()
+
+	want := !slices.Contains(session.globals, decorationGlobal) && wayland.LoadLibdecor() == nil
+	if session.libdecorLoads != want {
+		t.Errorf("the probe found libdecor loading %v under a compositor offering %v, want %v", session.libdecorLoads, session.globals, want)
+	}
+}
+
 // TestAWaylandConnectionThatBreaksReportsEveryWindowClosed breaks the
 // connection with a protocol error, a bind of a global the compositor never
 // offered, which libwayland's server refuses under every compositor, and
