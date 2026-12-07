@@ -4,18 +4,21 @@ package platformnative
 
 import (
 	"os"
+	"slices"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative/internal/wayland"
 )
 
 // bindSystem picks X11 or Wayland by config's LinuxWindowSystem and the
 // start order over the session probeSession finds, and binds that system's
 // window system to platform.WindowsSocket and its input source to
-// input.KeyboardMouseSocket, both over p. It answers the start order's error,
-// which fails the spawn.
+// input.KeyboardMouseSocket, both over p, whose Wayland connection keeps
+// config's PlainLinuxDecorations. It answers the start order's error, which
+// fails the spawn.
 func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
 	system, err := startOrder(probeSession(), config.LinuxWindowSystem)
 	if err != nil {
@@ -28,6 +31,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 		configurator.BindSocket[input.KeyboardMouseSocket](x11Input{plugin: p})
 		return nil
 	}
+	p.native.wayland.plainDecorations = config.PlainLinuxDecorations
 	configurator.BindSocket[platform.WindowsSocket](waylandWindows{unbuiltWindows: newUnbuiltWindows("Wayland"), plugin: p})
 	configurator.BindSocket[input.KeyboardMouseSocket](waylandInput{plugin: p})
 	return nil
@@ -36,11 +40,15 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 // probeSession answers what the plugin finds of the session at start, which
 // the start order picks by: WAYLAND_DISPLAY and DISPLAY as set, and where
 // WAYLAND_DISPLAY is, whether a compositor answers there and the globals it
-// offers. Until libdecor is bound, it takes libdecor to load nowhere.
+// offers, and where it offers no xdg-decoration, whether the system's
+// libdecor loads.
 func probeSession() linuxSession {
 	session := linuxSession{waylandDisplay: os.Getenv("WAYLAND_DISPLAY"), display: os.Getenv("DISPLAY")}
 	if session.waylandDisplay != "" {
 		session.compositorAnswered, session.globals = probeWayland()
+	}
+	if session.compositorAnswered && !slices.Contains(session.globals, decorationGlobal) {
+		session.libdecorLoads = wayland.LoadLibdecor() == nil
 	}
 	return session
 }

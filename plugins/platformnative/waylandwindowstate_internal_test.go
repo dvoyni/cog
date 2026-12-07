@@ -54,15 +54,15 @@ func TestAWaylandWindowIsHiddenAndShownAgainWithoutAProtocolError(t *testing.T) 
 			t.Fatal(err)
 		}
 		roundtripForTest(t, &c)
-		if opened := c.windows[0]; opened.toplevel != 0 || opened.xdgSurface != 0 || opened.title != hidden.Title {
-			t.Errorf("the hidden window has toplevel %#x and xdg_surface %#x, titled %q, want neither, titled %q", opened.toplevel, opened.xdgSurface, opened.title, hidden.Title)
+		if opened := c.windows[0]; opened.toplevel != 0 || opened.xdgSurface != 0 || opened.libdecorFrame != 0 || opened.title != hidden.Title {
+			t.Errorf("the hidden window has toplevel %#x, xdg_surface %#x and libdecor frame %#x, titled %q, want none, titled %q", opened.toplevel, opened.xdgSurface, opened.libdecorFrame, opened.title, hidden.Title)
 		}
 		if err := c.changeWindow(window, hidden, shown); err != nil {
 			t.Fatal(err)
 		}
 		roundtripForTest(t, &c)
-		if opened := c.windows[0]; opened.toplevel == 0 || !opened.configured || opened.title != shown.Title {
-			t.Errorf("the shown window has toplevel %#x, configured %v, titled %q, want a configured toplevel titled %q", opened.toplevel, opened.configured, opened.title, shown.Title)
+		if opened := c.windows[0]; opened.toplevel == 0 && opened.libdecorFrame == 0 || !opened.configured || opened.title != shown.Title {
+			t.Errorf("the shown window has toplevel %#x, libdecor frame %#x, configured %v, titled %q, want a configured toplevel or frame titled %q", opened.toplevel, opened.libdecorFrame, opened.configured, opened.title, shown.Title)
 		}
 		if err := c.changeWindow(window, shown, retitled); err != nil {
 			t.Fatal(err)
@@ -79,21 +79,24 @@ func TestAWaylandWindowIsHiddenAndShownAgainWithoutAProtocolError(t *testing.T) 
 	}
 }
 
-// lastToplevelStates answers the states of the last xdg_toplevel.configure
-// the dispatcher buffered, and whether it buffered one, leaving the buffer as
+// lastConfiguredFullscreen answers whether the last xdg_toplevel.configure
+// the dispatcher buffered, or the last libdecor frame's configure, carries
+// the fullscreen state, and whether it buffered one, leaving the buffer as
 // it is.
-func lastToplevelStates() (states []uint32, configured bool) {
+func lastConfiguredFullscreen() (fullscreen, configured bool) {
 	events := wayland.Events()
 	for index := len(events) - 1; index >= 0; index-- {
-		if events[index].Tag&0xFF != waylandToplevelTag || events[index].Opcode != wayland.ToplevelConfigure {
-			continue
+		switch event := &events[index]; {
+		case event.Tag&0xFF == waylandToplevelTag && event.Opcode == wayland.ToplevelConfigure:
+			for array := event.Bytes(2); len(array) >= 4; array = array[4:] {
+				fullscreen = fullscreen || binary.NativeEndian.Uint32(array) == waylandStateFullscreen
+			}
+			return fullscreen, true
+		case event.Tag&0xFF == waylandLibdecorFrameTag && event.Opcode == wayland.LibdecorFrameConfigure:
+			return event.Uint(2)&wayland.LibdecorWindowStateFullscreen != 0, true
 		}
-		for array := events[index].Bytes(2); len(array) >= 4; array = array[4:] {
-			states = append(states, binary.NativeEndian.Uint32(array))
-		}
-		return states, true
 	}
-	return nil, false
+	return false, false
 }
 
 // TestAWaylandWindowAsksForFullscreenAndLeavesIt checks the toplevel's
@@ -118,8 +121,8 @@ func TestAWaylandWindowAsksForFullscreenAndLeavesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	roundtripForTest(t, &c)
-	if states, configured := lastToplevelStates(); !configured || !slices.Contains(states, waylandToplevelStateFullscreen) {
-		t.Errorf("the compositor answered the fullscreen asked with a configure %v with the states %v, want one with the fullscreen state", configured, states)
+	if fullscreen, configured := lastConfiguredFullscreen(); !configured || !fullscreen {
+		t.Errorf("the compositor answered the fullscreen asked with a configure %v, fullscreen %v, want one with the fullscreen state", configured, fullscreen)
 	}
 	c.decode()
 
@@ -127,8 +130,8 @@ func TestAWaylandWindowAsksForFullscreenAndLeavesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	roundtripForTest(t, &c)
-	if states, configured := lastToplevelStates(); configured && slices.Contains(states, waylandToplevelStateFullscreen) {
-		t.Errorf("the compositor answered the fullscreen left with a configure with the states %v, want none with the fullscreen state", states)
+	if fullscreen, configured := lastConfiguredFullscreen(); configured && fullscreen {
+		t.Error("the compositor answered the fullscreen left with a configure with the fullscreen state, want none with it")
 	}
 }
 
@@ -227,6 +230,3 @@ func TestAWaylandWindowShownAsksForActivationAndActivatesWithTheTokenGiven(t *te
 		t.Error("the compositor gave the window no activation token, or the window did not activate itself with it")
 	}
 }
-
-// waylandToplevelStateFullscreen is xdg_toplevel.state's fullscreen.
-const waylandToplevelStateFullscreen = 2
