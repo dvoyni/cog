@@ -417,8 +417,10 @@ func (c *x11Connection) closeWindow(window platform.Window) bool {
 }
 
 // writeFullscreen writes the _NET_WM_STATE of the window whose XID is id,
-// withdrawn, as EWMH has a client set it before it maps the window: holding
-// _NET_WM_STATE_FULLSCREEN where fullscreen is, and empty otherwise.
+// holding _NET_WM_STATE_FULLSCREEN where fullscreen is, and empty otherwise:
+// how EWMH has a client set it while the window is withdrawn, which the
+// window manager reads as it maps the window. A window mapped is changed by
+// requestFullscreen instead.
 func (c *x11Connection) writeFullscreen(id uint32, fullscreen bool) {
 	state := []uint32{uint32(c.atoms[x11AtomNetWMStateFullscreen])}
 	if !fullscreen {
@@ -428,8 +430,9 @@ func (c *x11Connection) writeFullscreen(id uint32, fullscreen bool) {
 }
 
 // requestFullscreen asks the window manager to put the window whose XID is
-// id, mapped, into fullscreen, or to take it out where fullscreen is false,
-// with EWMH's _NET_WM_STATE message, from an application.
+// id into fullscreen, or to take it out where fullscreen is false, with
+// EWMH's _NET_WM_STATE message, from an application: how a client changes
+// the state of a window mapped, which the window manager manages.
 func (c *x11Connection) requestFullscreen(id uint32, fullscreen bool) {
 	message := x11.ClientMessage{Window: id, Type: c.atoms[x11AtomNetWMState], Data: [5]uint32{x11StateRemove, uint32(c.atoms[x11AtomNetWMStateFullscreen]), 0, x11SourceApplication}}
 	if fullscreen {
