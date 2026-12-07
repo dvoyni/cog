@@ -84,8 +84,8 @@ type ReleaseNativeHandlesEvent struct{}
 
 // StopWindowSystemEvent is published once, as the kernel stops, after every
 // job of ReleaseNativeHandlesEvent's handlers, for the window system's plugin
-// to close the windows left open and stop, as sdl3 stops SDL, which closes
-// the display those native handles were made on.
+// to close the windows left open and stop its system, which closes the
+// display those native handles were made on.
 type StopWindowSystemEvent struct{}
 
 // stopEvent is platform's own event, published once by Stop, whose handler

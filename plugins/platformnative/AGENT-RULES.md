@@ -12,3 +12,9 @@
 
 - The plugin is tested through `platform/platformtest`, the shared suite, by its `Driver` in this package's tests: a real system event where the system makes one unattended, otherwise an event shaped as the system's fed into the plugin's own decoder, never a change to the plugin's state. The `Driver`'s "make" methods allocate nothing.
 - The keymap and Compose readers are tested against the keymaps and Compose files libxkbcommon was compared with, and the D-Bus client against a real session bus, skipping without one.
+
+## Docs
+
+- A limit goes in both `docs/design.md`'s *Documented limits* and the guide's *Limits*, `docs/README.md`.
+- A change to `Config` or to the libraries the plugin loads updates the guide's *Configuring* or *What a player's system needs* in the same change.
+- The guide's Go listing compiles verbatim as a `main` package in a scratch module of the repository, for windows, linux and darwin.

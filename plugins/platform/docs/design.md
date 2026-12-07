@@ -60,7 +60,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or sdl3. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or platformnative. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -112,8 +112,9 @@ From [Several windows, and which window an event belongs to](https://github.com/
 - **The native handle names its window system**
   ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)):
   `NativeHandle{System, Display, Window}`, `System` a plain `WindowSystem`
-  enum, since SDL picks X11 or Wayland at run time and gfx cannot tell from
-  the build which surface to make. What each system puts in `Display` and
+  enum, since a window plugin picks X11 or Wayland at run time, as
+  platformnative does, and gfx cannot tell from the build which surface to
+  make. What each system puts in `Display` and
   `Window` is written on those fields, and an implementation that makes
   gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
   for tests and the headless adapter. The Android, iOS and browser maps add
@@ -180,8 +181,8 @@ which are no window's.
 - **The stop is in two steps.** A plugin holding what it made over a window's native handle, as gfx's
   surfaces, must release it before the window system's plugin closes the
   display it was made on: Mesa's Vulkan swapchain sends its last requests on
-  that display's connection, and after sdl3's `SDL_Quit` it sends them on
-  freed memory. Their own `Stop`s are unordered jobs, whatever order the
+  that display's connection, and once that display is closed, on freed
+  memory. Their own `Stop`s are unordered jobs, whatever order the
   plugins are listed in. So platform's `Stop`, which runs after theirs, as
   both list platform first, publishes `ReleaseNativeHandlesEvent`, for them
   to schedule those releases, and then `StopWindowSystemEvent` after its
@@ -530,7 +531,7 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
 - **Who binds it:** the gogpu plugin on Windows, macOS and Linux, and the
-  sdl3 plugin, which replaces it there, through
+  platformnative plugin, which replaces it there, through
   [`libs/desktop`](../../../libs/desktop), which asks the system to open
   the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,
@@ -582,8 +583,9 @@ From [the suite](https://github.com/dvoyni/cog/issues/1267), built in
 and [platformtest: input tests and allocation gates](https://github.com/dvoyni/cog/issues/1281).
 `github.com/dvoyni/cog/plugins/platform/platformtest` is the suite every
 window plugin passes, the one that binds `WindowsSocket` and `URLSocket` and
-input's keyboard and mouse socket over an operating system: sdl3 until it is
-removed, platformnative after. A plugin's own test package calls
+input's keyboard and mouse socket over an operating system: platformnative.
+sdl3 ran it as the reference until
+[its removal](https://github.com/dvoyni/cog/issues/1279). A plugin's own test package calls
 **`platformtest.Run(t, driver)`** with a **`Driver`** it implements, and its
 `TestMain` calls **`platformtest.RunMain(m)`**, which keeps the process's
 main thread for the suite: each test spawns a kernel of platform, input, the

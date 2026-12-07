@@ -50,7 +50,7 @@ type KeyEvent struct {
 // Text is not keys: a text field reads TextEvents, gameplay and shortcuts
 // KeyEvents. The user types text while a text field is edited in Window, as
 // EditedTextFields holds it: a source may keep the system's text input off
-// otherwise, as the SDL3 source does, so a game that reads text with no ui
+// otherwise, as platformnative's does, so a game that reads text with no ui
 // writes EditedTextFields itself.
 type TextEvent struct {
 	Window platform.Window
