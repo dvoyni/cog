@@ -16,10 +16,11 @@ import (
 )
 
 // x11EventMask is the events each window selects as it is made: its
-// structure's, whose DestroyNotify tells its XID free to give again, and its
-// properties' changes, whose notifies of WM_STATE and _NET_WM_STATE tell a
-// minimize and a restore, and its keys'.
-const x11EventMask = x11.EventMaskStructureNotify | x11.EventMaskPropertyChange |
+// structure's, whose ConfigureNotify tells its size and place and whose
+// DestroyNotify tells its XID free to give again; its properties' changes,
+// whose notifies of WM_STATE and _NET_WM_STATE tell a minimize and a
+// restore; its focus's; and its keys'.
+const x11EventMask = x11.EventMaskStructureNotify | x11.EventMaskPropertyChange | x11.EventMaskFocusChange |
 	x11.EventMaskKeyPress | x11.EventMaskKeyRelease
 
 // The atoms the plugin interns as it connects, each its index in
@@ -36,6 +37,8 @@ const (
 	x11AtomNetWMStateHidden
 	x11AtomNetActiveWindow
 	x11AtomWMState
+	x11AtomXSettingsSelection
+	x11AtomXSettingsSettings
 	x11AtomCount
 )
 
@@ -52,6 +55,10 @@ var x11AtomNames = []string{
 	x11AtomNetWMStateHidden:     "_NET_WM_STATE_HIDDEN",
 	x11AtomNetActiveWindow:      "_NET_ACTIVE_WINDOW",
 	x11AtomWMState:              "WM_STATE",
+	// The XSETTINGS selection of screen 0, which connect names for the
+	// screen DISPLAY names.
+	x11AtomXSettingsSelection: "_XSETTINGS_S0",
+	x11AtomXSettingsSettings:  "_XSETTINGS_SETTINGS",
 }
 
 // x11IconicState is ICCCM's IconicState, a window minimized: the state
@@ -70,6 +77,25 @@ const (
 // read, in 32-bit units: more than the states EWMH defines.
 const x11StateReadLength = 32
 
+// What a read the connection makes without waiting reads, the top three
+// bits of its tag, above x11ReadShift, by which decode tells its reply.
+const (
+	// x11ReadState reads a window's WM_STATE or _NET_WM_STATE, the window's
+	// XID in the tag's low 32 bits and the property, whose top three bits
+	// are clear, above them.
+	x11ReadState = iota
+	// x11ReadPosition reads where a window's origin lies on the root, the
+	// window's XID in the tag's low 32 bits.
+	x11ReadPosition
+	// x11ReadMonitors reads RandR's monitors.
+	x11ReadMonitors
+	// x11ReadResources reads the root's RESOURCE_MANAGER.
+	x11ReadResources
+	// x11ReadSettings reads the XSETTINGS owner's _XSETTINGS_SETTINGS.
+	x11ReadSettings
+	x11ReadShift = 61
+)
+
 // errX11NotConnected is what opening a window answers while the plugin holds
 // no connection to the X server: its start failed, or the connection broke.
 var errX11NotConnected = errors.New("platformnative: not connected to the X server")
@@ -77,9 +103,10 @@ var errX11NotConnected = errors.New("platformnative: not connected to the X serv
 // x11Connection is the plugin's connection to the X server, which its window
 // system and input source share: the Go connection every request and event
 // goes through, the process's Xlib Display* for the surfaces, the atoms
-// interned, the windows open, the keyboard, and what the event handler
-// buffered and the changes decoded that no Pump or AppendChanges has
-// reported yet. It is used on the main thread alone.
+// interned, the windows open, the keyboard, the screen's scale and
+// monitors, and what the event handler buffered and the changes decoded
+// that no Pump or AppendChanges has reported yet. It is used on the main
+// thread alone.
 type x11Connection struct {
 	conn *x11.Conn
 	// display is the Xlib Display* each window's native handle carries.
@@ -91,18 +118,25 @@ type x11Connection struct {
 	// events are the packets the event handler buffered since the last
 	// decode, one after another.
 	events []byte
-	// stateReplyHandler is bufferStateReply, the handler of each read of a
-	// window's WM_STATE or _NET_WM_STATE, made once, as the connection is,
-	// so that a read allocates nothing.
-	stateReplyHandler x11.ReplyHandler
-	// stateReplies are the replies stateReplyHandler buffered since the last
-	// decode, each after its tag, one after another.
-	stateReplies []byte
+	// readHandler is bufferReply, the handler of each read the connection
+	// makes without waiting, made once, as the connection is, so that a read
+	// allocates nothing.
+	readHandler x11.ReplyHandler
+	// replies are the replies readHandler buffered since the last decode,
+	// each after its tag, one after another.
+	replies []byte
 	// changes are the window changes decoded since the last Pump took them.
 	changes []platform.WindowChange
 	// keyboard is what the connection keeps of the keyboard
 	// (x11keys_linux.go).
 	keyboard x11Keyboard
+	// scale is what the screen's scale is read from, monitors the monitors
+	// RandR tells, or the screen where it tells none, and monitorsChanged
+	// whether the decode under way read a change to them, which asks for
+	// them again once the decode is done (x11scale_linux.go).
+	scale           x11Scale
+	monitors        []x11.Monitor
+	monitorsChanged bool
 	// inputChanges are the input changes decoded since the last
 	// AppendChanges took them, and inputCollected whether one has: until
 	// then a Pump drops them, as input keeps nothing from before its first
@@ -112,19 +146,31 @@ type x11Connection struct {
 }
 
 // connect connects to the X server DISPLAY names, interns the atoms, sets
-// the keyboard up and opens the Xlib Display*, on the main thread. It
-// answers why it could not, holding no connection then.
+// the keyboard up, reads the screen's scale and monitors and opens the Xlib
+// Display*, on the main thread. It answers why it could not, holding no
+// connection then.
 func (c *x11Connection) connect() error {
 	conn, err := x11.Dial(os.Getenv("DISPLAY"))
 	if err != nil {
 		return fmt.Errorf("platformnative: %w", err)
 	}
-	if err := conn.InternAtoms(x11AtomNames, c.atoms[:]); err != nil {
+	names := x11AtomNames
+	if screen := conn.Setup().Screen.Number; screen != 0 {
+		names = slices.Clone(names)
+		names[x11AtomXSettingsSelection] = fmt.Sprintf("_XSETTINGS_S%d", screen)
+	}
+	if err := conn.InternAtoms(names, c.atoms[:]); err != nil {
 		conn.Close()
 		return fmt.Errorf("platformnative: %w", err)
 	}
 	c.conn = conn
+	c.readHandler = c.bufferReply
 	if err := c.startKeyboard(); err != nil {
+		conn.Close()
+		c.conn = nil
+		return fmt.Errorf("platformnative: %w", err)
+	}
+	if err := c.startScreen(); err != nil {
 		conn.Close()
 		c.conn = nil
 		return fmt.Errorf("platformnative: %w", err)
@@ -136,7 +182,6 @@ func (c *x11Connection) connect() error {
 		return fmt.Errorf("platformnative: %w", err)
 	}
 	conn.SetEventHandler(c.receive)
-	c.stateReplyHandler = c.bufferStateReply
 	c.display = display
 	return nil
 }
@@ -158,12 +203,12 @@ func (c *x11Connection) disconnect() {
 // reads it.
 func (c *x11Connection) receive(packet []byte) { c.events = append(c.events, packet...) }
 
-// bufferStateReply is the handler of each read of a window's WM_STATE or
-// _NET_WM_STATE: it buffers reply, or the error the read failed with, after
-// tag, for decode.
-func (c *x11Connection) bufferStateReply(tag uint64, reply []byte) {
-	c.stateReplies = binary.LittleEndian.AppendUint64(c.stateReplies, tag)
-	c.stateReplies = append(c.stateReplies, reply...)
+// bufferReply is the handler of each read the connection makes without
+// waiting: it buffers reply, or the error the read failed with, after tag,
+// for decode.
+func (c *x11Connection) bufferReply(tag uint64, reply []byte) {
+	c.replies = binary.LittleEndian.AppendUint64(c.replies, tag)
+	c.replies = append(c.replies, reply...)
 }
 
 // read writes the requests buffered, reads what the server sent without
@@ -186,11 +231,12 @@ func (c *x11Connection) read() {
 
 // decode handles every packet the event handler buffered, in order, adding
 // the window changes they make to changes and the input changes to
-// inputChanges, then every reply to a read of a window's state, then asks
-// for the keymap again where they changed it. An event of a window closed
-// since is dropped, and so is an error, which no request the plugin sends
-// without a reply makes but of a window another client destroyed. The one
-// reply buffered among the events is the keymap asked for again.
+// inputChanges, then every reply to a read made without waiting, then asks
+// for the keymap and the monitors again where they changed them. An event
+// of a window closed since is dropped, and so is an error, which no request
+// the plugin sends without a reply makes but of a window another client
+// destroyed. The one reply buffered among the events is the keymap asked
+// for again.
 func (c *x11Connection) decode() {
 	for events := c.events; len(events) > 0; {
 		size := x11.PacketSize(events)
@@ -199,29 +245,55 @@ func (c *x11Connection) decode() {
 		switch x11.EventCode(packet) {
 		case x11.KindClientMessage:
 			c.receiveClientMessage(x11.ClientMessageOf(packet))
+		case x11.KindConfigureNotify:
+			c.receiveConfigured(x11.ConfigureNotifyOf(packet))
 		case x11.KindDestroyNotify:
 			c.receiveDestroyed(x11.DestroyNotifyWindow(packet))
 		case x11.KindPropertyNotify:
 			c.receivePropertyChanged(x11.PropertyNotifyOf(packet))
+		case x11.KindFocusIn, x11.KindFocusOut:
+			c.receiveFocus(x11.FocusChangeOf(packet), x11.EventCode(packet) == x11.KindFocusIn)
 		case x11.KindKeyPress, x11.KindKeyRelease:
 			c.receiveKey(packet, events)
 		case x11.KindReply:
 			c.readKeymap(packet)
 		default:
-			if c.conn.IsXKBEvent(packet) {
+			switch {
+			case c.conn.IsXKBEvent(packet):
 				c.receiveKeyboardChange(packet)
+			case c.conn.IsRandREvent(packet):
+				c.monitorsChanged = true
 			}
 		}
 	}
 	c.events = c.events[:0]
-	for replies := c.stateReplies; len(replies) > 0; {
+	c.decodeReplies()
+	c.askKeymapAgain()
+	c.askMonitorsAgain()
+}
+
+// decodeReplies handles every reply readHandler buffered, in order, by what
+// its tag says it reads.
+func (c *x11Connection) decodeReplies() {
+	for replies := c.replies; len(replies) > 0; {
 		tag := binary.LittleEndian.Uint64(replies)
 		size := x11.PacketSize(replies[8:])
-		c.receiveState(uint32(tag), x11.Atom(tag>>32), replies[8:8+size])
+		reply := replies[8 : 8+size]
 		replies = replies[8+size:]
+		switch tag >> x11ReadShift {
+		case x11ReadState:
+			c.receiveState(uint32(tag), x11.Atom(tag>>32), reply)
+		case x11ReadPosition:
+			c.receivePosition(uint32(tag), reply)
+		case x11ReadMonitors:
+			c.receiveMonitors(reply)
+		case x11ReadResources:
+			c.receiveResources(reply)
+		case x11ReadSettings:
+			c.receiveSettings(reply)
+		}
 	}
-	c.stateReplies = c.stateReplies[:0]
-	c.askKeymapAgain()
+	c.replies = c.replies[:0]
 }
 
 // receiveClientMessage handles message, a ClientMessage sent to a window: a
@@ -244,6 +316,70 @@ func (c *x11Connection) receiveClientMessage(message x11.ClientMessage) {
 	}
 }
 
+// receiveConfigured handles configured, a ConfigureNotify: the root's,
+// which RandR sends as it changes the screen, has the monitors read again,
+// and a window's has its size kept and reported where it changed, and its
+// place on the root kept, which its monitor is found by. A window
+// manager's synthetic ConfigureNotify places the window on the root, while
+// the server's places it in its parent, a window manager's frame, so where
+// it lies on the root is read.
+func (c *x11Connection) receiveConfigured(configured x11.ConfigureNotify) {
+	root := c.conn.Setup().Screen.Root
+	if configured.Window == root {
+		c.monitorsChanged = true
+		return
+	}
+	index := c.findWindowByID(configured.Window)
+	if index < 0 {
+		return
+	}
+	if configured.Synthetic {
+		c.windows[index].x = int(configured.X)
+		c.windows[index].y = int(configured.Y)
+	} else {
+		// A read fails only where the connection has, which the next Poll
+		// reports.
+		_ = c.conn.TranslateCoordinates(configured.Window, root, c.readHandler, x11ReadPosition<<x11ReadShift|uint64(configured.Window))
+	}
+	c.resize(index, platform.Size{Width: int(configured.Width), Height: int(configured.Height)})
+}
+
+// receivePosition handles reply, to a read of where the origin of the
+// window whose XID is id lies on the root, which its monitor is found by,
+// not where the read failed, the window destroyed.
+func (c *x11Connection) receivePosition(id uint32, reply []byte) {
+	index := c.findWindowByID(id)
+	if index < 0 || reply[0] == x11.KindError {
+		return
+	}
+	x, y := x11.TranslatedPosition(reply)
+	c.windows[index].x = int(x)
+	c.windows[index].y = int(y)
+}
+
+// receiveFocus handles change, a FocusIn where focused is and a FocusOut
+// otherwise, of a window: the window's gain of the keyboard's focus, or its
+// loss, reported to input, in order with the keys, and to platform where it
+// differs from the last reported. A change of a grab, which moves the
+// focus for the grab alone, and one inside the window or the pointer's,
+// which leave the focus as it was, are none of the window's.
+func (c *x11Connection) receiveFocus(change x11.FocusChange, focused bool) {
+	if change.Mode == x11.FocusModeGrab || change.Mode == x11.FocusModeUngrab ||
+		change.Detail == x11.FocusDetailInferior || change.Detail == x11.FocusDetailPointer {
+		return
+	}
+	index := c.findWindowByID(change.Window)
+	if index < 0 {
+		return
+	}
+	changed := &c.windows[index]
+	c.inputChanges = append(c.inputChanges, input.Change{Kind: input.ChangeFocus, Window: changed.window, Focused: focused})
+	if changed.focused != focused {
+		changed.focused = focused
+		c.changes = append(c.changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: changed.window, Focused: focused})
+	}
+}
+
 // receiveDestroyed handles window's DestroyNotify, the last event of it: its
 // XID is free to give again, and a window of the game's another client
 // destroyed is reported closed.
@@ -256,13 +392,22 @@ func (c *x11Connection) receiveDestroyed(window uint32) {
 }
 
 // receivePropertyChanged handles change, a window's property changed or
-// deleted: a change of its WM_STATE or _NET_WM_STATE, by which a window
+// deleted: a change of the root's RESOURCE_MANAGER or of the XSETTINGS
+// owner's _XSETTINGS_SETTINGS, which the scale is read from, has it read;
+// a change of a window's WM_STATE or _NET_WM_STATE, by which a window
 // manager tells a minimize and a restore, has the property read, tagged
 // with the window's XID and, above it, the property, the reply buffered by
-// stateReplyHandler. A deletion, the window withdrawn, reads no property,
-// not minimized.
+// readHandler. A deletion, the window withdrawn, reads no property, not
+// minimized.
 func (c *x11Connection) receivePropertyChanged(change x11.PropertyNotify) {
-	if change.Atom != c.atoms[x11AtomWMState] && change.Atom != c.atoms[x11AtomNetWMState] {
+	switch {
+	case change.Window == c.conn.Setup().Screen.Root && change.Atom == x11.AtomResourceManager:
+		c.readResources()
+		return
+	case change.Window == c.scale.settingsWindow && change.Atom == c.atoms[x11AtomXSettingsSettings]:
+		c.readSettings()
+		return
+	case change.Atom != c.atoms[x11AtomWMState] && change.Atom != c.atoms[x11AtomNetWMState]:
 		return
 	}
 	index := c.findWindowByID(change.Window)
@@ -271,7 +416,7 @@ func (c *x11Connection) receivePropertyChanged(change x11.PropertyNotify) {
 	}
 	// A read fails only where the connection has, which the next Poll
 	// reports.
-	if c.conn.GetProperty(change.Window, change.Atom, x11StateReadLength, c.stateReplyHandler, uint64(change.Window)|uint64(change.Atom)<<32) != nil {
+	if c.conn.GetProperty(change.Window, change.Atom, x11StateReadLength, c.readHandler, x11ReadState<<x11ReadShift|uint64(change.Atom)<<32|uint64(change.Window)) != nil {
 		return
 	}
 	if changed := &c.windows[index]; change.Atom == c.atoms[x11AtomWMState] {
@@ -287,7 +432,8 @@ func (c *x11Connection) receivePropertyChanged(change x11.PropertyNotify) {
 // window, holding IconicState or _NET_WM_STATE_HIDDEN, not where the read
 // failed, the window destroyed. As the window is minimized it reports it
 // 0x0, its size and its framebuffer's, at the scale last reported, so that
-// nothing is drawn into it, and at its sizes again as it is restored.
+// nothing is drawn into it, and at its sizes as they are now, which no
+// resize meanwhile reported, as it is restored.
 func (c *x11Connection) receiveState(id uint32, property x11.Atom, reply []byte) {
 	index := c.findWindowByID(id)
 	if index < 0 {
@@ -326,30 +472,32 @@ func (c *x11Connection) receiveState(id uint32, property x11.Atom, reply []byte)
 	if minimized == wasMinimized {
 		return
 	}
-	resize := platform.WindowChange{Kind: platform.WindowChangeResize, Window: changed.window, Scale: changed.scale}
-	if !minimized {
-		resize.Size = changed.size
-		resize.FramebufferSize = changed.framebuffer
+	if minimized {
+		c.changes = append(c.changes, platform.WindowChange{Kind: platform.WindowChangeResize, Window: changed.window, Scale: changed.scale})
+		return
 	}
-	c.changes = append(c.changes, resize)
+	c.changes = append(c.changes, changed.resizeChange())
 }
 
 // openWindow makes window as entry asks, at entry's size, 800x600 where it
-// has no width or height, titled, its _NET_WM_STATE fullscreen where entry
-// is, and maps and raises it unless entry hides it, then waits one round
-// trip, so that the window exists for the Xlib Display* its surface is made
-// over, and adds it open to changes, at scale 1, with the Display* and its
-// XID as its native handle. It answers why it could not.
+// has no width or height, in pixels at the screen's scale, titled, its
+// _NET_WM_STATE fullscreen where entry is, and maps and raises it unless
+// entry hides it, then waits one round trip, so that the window exists for
+// the Xlib Display* its surface is made over, and adds it open to changes,
+// at that size and scale, with the Display* and its XID as its native
+// handle. It answers why it could not.
 func (c *x11Connection) openWindow(window platform.Window, entry platform.WindowEntry) error {
 	if c.conn == nil {
 		return errX11NotConnected
 	}
 	size := openedSize(entry)
+	scale := c.scale.value()
+	pixels := platform.Size{Width: int(math.Round(float64(size.Width) * float64(scale))), Height: int(math.Round(float64(size.Height) * float64(scale)))}
 	id, err := c.conn.NewID()
 	if err != nil {
 		return fmt.Errorf("platformnative: opening a window: %w", err)
 	}
-	if err := c.conn.CreateWindow(id, c.conn.Setup().Screen.Root, uint16(size.Width), uint16(size.Height), x11EventMask); err != nil {
+	if err := c.conn.CreateWindow(id, c.conn.Setup().Screen.Root, uint16(pixels.Width), uint16(pixels.Height), x11EventMask); err != nil {
 		c.conn.FreeID(id)
 		return fmt.Errorf("platformnative: opening a window: %w", err)
 	}
@@ -372,13 +520,13 @@ func (c *x11Connection) openWindow(window platform.Window, entry platform.Window
 	if err := c.conn.Roundtrip(); err != nil {
 		return fmt.Errorf("platformnative: opening a window: %w", err)
 	}
-	c.windows = append(c.windows, x11Window{window: window, id: id, size: size, framebuffer: size, scale: 1})
+	c.windows = append(c.windows, x11Window{window: window, id: id, pixels: pixels, size: size, scale: scale})
 	c.changes = append(c.changes, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
 		Size:            size,
-		FramebufferSize: size,
-		Scale:           1,
+		FramebufferSize: pixels,
+		Scale:           scale,
 		Native:          platform.NativeHandle{System: platform.WindowSystemX11, Display: c.display, Window: uintptr(id)},
 	})
 	return nil
@@ -471,6 +619,25 @@ func (c *x11Connection) requestFullscreen(id uint32, fullscreen bool) {
 	c.sendToRoot(message)
 }
 
+// resize keeps pixels, the size on the server of the window at index, and
+// reports its sizes where pixels or the scale in force differ from those it
+// was last at: its size in window space, pixels at the scale, its
+// framebuffer's, pixels, and the scale. A window minimized stays 0x0 until
+// it is restored, which reports them then.
+func (c *x11Connection) resize(index int, pixels platform.Size) {
+	resized := &c.windows[index]
+	scale := c.scale.value()
+	if pixels == resized.pixels && scale == resized.scale {
+		return
+	}
+	resized.pixels = pixels
+	resized.scale = scale
+	resized.size = platform.Size{Width: int(math.Round(float64(pixels.Width) / float64(scale))), Height: int(math.Round(float64(pixels.Height) / float64(scale)))}
+	if !resized.iconic && !resized.hidden {
+		c.changes = append(c.changes, resized.resizeChange())
+	}
+}
+
 // sendToRoot sends message to the root, as EWMH has a client send the
 // window manager its messages. It is written at the next Poll; a send
 // failing on a broken connection, the next Poll reports.
@@ -489,14 +656,19 @@ func (c *x11Connection) findWindowByID(id uint32) int {
 	return slices.IndexFunc(c.windows, func(open x11Window) bool { return open.id == id })
 }
 
-// x11Window is one window open over the connection, its XID, its sizes as
-// last reported while it was not minimized, which a restore reports again,
-// and the two properties a window manager tells a minimize by.
+// x11Window is one window open over the connection: its XID; its size on
+// the server, in pixels, and that size in window space at the scale it was
+// last at, which it is reported at but while minimized; where its origin
+// lies on the root, as last told, which its monitor is found by; whether it
+// has the keyboard's focus, as last reported; and the two properties a
+// window manager tells a minimize by.
 type x11Window struct {
-	window            platform.Window
-	id                uint32
-	size, framebuffer platform.Size
-	scale             float32
+	window       platform.Window
+	id           uint32
+	pixels, size platform.Size
+	scale        float32
+	x, y         int
+	focused      bool
 	// iconic and hidden are whether its WM_STATE holds IconicState and its
 	// _NET_WM_STATE _NET_WM_STATE_HIDDEN, as last read, either of which is
 	// a minimize, and iconicReads and hiddenReads the reads of each
@@ -504,4 +676,9 @@ type x11Window struct {
 	// after an earlier one was sent has a read of its own.
 	iconic, hidden           bool
 	iconicReads, hiddenReads int
+}
+
+// resizeChange answers the resize reporting w at its sizes and scale.
+func (w *x11Window) resizeChange() platform.WindowChange {
+	return platform.WindowChange{Kind: platform.WindowChangeResize, Window: w.window, Size: w.size, FramebufferSize: w.pixels, Scale: w.scale}
 }

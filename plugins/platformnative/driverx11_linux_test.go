@@ -35,7 +35,6 @@ func (d x11Driver) Plugin(mainWindow *platform.WindowEntry) (kernel.Plugin, any)
 // nothing.
 var (
 	errX11NoWindowManager = platformtest.Unsupported("no window manager runs on the X server to minimize a window and restore it, as CI's openbox step runs one")
-	errX11UnbuiltFocus    = platformtest.Unsupported("platformnative reports no focus on X11 yet (cog#1307)")
 	errX11UnbuiltCursor   = platformtest.Unsupported("platformnative sets no cursor on X11 yet (cog#1308)")
 	errX11UnbuiltMouse    = platformtest.Unsupported("platformnative reports no pointer on X11 yet (cog#1310)")
 	errX11UnbuiltText     = platformtest.Unsupported("platformnative reports no text on X11 yet (cog#1311)")
@@ -48,13 +47,10 @@ var (
 // a "make" or "read" method of the driver's first needs none: the method's
 // answer skips it.
 var unbuiltOnX11 = map[string]string{
-	"EachWindowsCursorIsShownAsThePointerEntersIt":             "platformnative sets no cursor on X11 yet (cog#1308)",
-	"ACursorModeReadsNormalInAWindowWithoutTheFocus":           "platformnative sets no cursor mode on X11 yet (cog#1308)",
-	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged":      "platformnative moves no cursor on X11 yet (cog#1308)",
-	"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone":   "platformnative reports no resize on X11 yet (cog#1307)",
-	"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile": "platformnative reports no resize and knows no monitor on X11 yet, by which a window fullscreen is checked (cog#1307)",
-	"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus":         "platformnative reports no focus on X11 yet (cog#1307)",
-	"AWindowsMonitorIsKnownAsItOpens":                          "platformnative knows no monitor on X11 yet (cog#1307)",
+	"EachWindowsCursorIsShownAsThePointerEntersIt":        "platformnative sets no cursor on X11 yet (cog#1308)",
+	"ACursorModeReadsNormalInAWindowWithoutTheFocus":      "platformnative sets no cursor mode on X11 yet (cog#1308)",
+	"ACursorModeInForceFollowsTheFocus":                   "platformnative sets no cursor mode on X11 yet (cog#1308)",
+	"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged": "platformnative moves no cursor on X11 yet (cog#1308)",
 }
 
 // Unbuilt answers why platformnative cannot pass test on X11 yet, "" for a
@@ -72,7 +68,18 @@ func (d x11Driver) RequestClose(window platform.Window) error {
 	return err
 }
 
-func (x11Driver) Focus(platform.Window, bool) error { return errX11UnbuiltFocus }
+// Focus sends window the FocusIn the server sends as it gains the
+// keyboard's focus, or the FocusOut as it loses it, over the plugin's
+// connection to the window with no event mask, which the server delivers to
+// the plugin, and waits until the plugin has read it: a hidden window takes
+// no focus the server gives.
+func (d x11Driver) Focus(window platform.Window, focused bool) error {
+	open, err := platformnative.MakeX11Focus(d.plugin, window, focused)
+	if !open {
+		return errNotOpen
+	}
+	return err
+}
 
 // Minimize has the window manager minimize window, or restore it, as a
 // user's minimize button and taskbar click do, and waits until the server

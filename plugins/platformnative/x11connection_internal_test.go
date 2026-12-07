@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative/internal/x11"
 )
@@ -19,16 +20,21 @@ const (
 	attributeEventMask           = 1 << 11
 )
 
-// testX11Window is the window the tests open: shown, 320x240.
+// testX11Window is the window the tests open, 320x240 and shown, which
+// openX11Window opens hidden.
 var testX11Window = platform.WindowEntry{Title: "platformnative test", Size: platform.Size{Width: 320, Height: 240}}
 
 // openX11Window connects to the X server as the plugin does, disconnected
-// as the test ends, and opens testX11Window, skipping where DISPLAY is not
-// set. It answers the connection, with no change left to report, and the
-// window's XID.
+// as the test ends, and opens testX11Window hidden, skipping where DISPLAY
+// is not set, so that no window manager manages it, focuses it, or writes
+// its WM_STATE and _NET_WM_STATE, which the test alone does, as a window
+// manager does. It answers the connection, with no change left to report,
+// and the window's XID.
 func openX11Window(t *testing.T) (*x11Connection, uint32) {
 	t.Helper()
-	return openX11WindowAs(t, testX11Window)
+	hidden := testX11Window
+	hidden.Hidden = true
+	return openX11WindowAs(t, hidden)
 }
 
 // openX11WindowAs is openX11Window opening a window as entry asks, once the
@@ -193,5 +199,94 @@ func TestAnX11ConnectionThatBreaksReportsEveryWindowClosed(t *testing.T) {
 
 	if want := []platform.WindowChange{{Kind: platform.WindowChangeClosed}}; !slices.Equal(connection.changes, want) {
 		t.Errorf("the broken connection reported %v, want %v", connection.changes, want)
+	}
+}
+
+// sendFocusChange sends window a FocusIn, or a FocusOut where focused is
+// false, of detail and mode, as the server sends it, from other, waiting
+// until the server has handled it.
+func sendFocusChange(t *testing.T, other *x11.Conn, window uint32, focused bool, detail, mode uint8) {
+	t.Helper()
+	kind := uint8(x11.KindFocusOut)
+	if focused {
+		kind = x11.KindFocusIn
+	}
+	if err := other.SendFocusChange(window, 0, kind, x11.FocusChange{Window: window, Detail: detail, Mode: mode}); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTheFocusIsReportedAsItChangesAndEachChangeToInput sends the window
+// the focus events the server sends as the focus moves: a gain, the same
+// gain again, a grab's and the pointer's, which move no focus of the
+// window's, a focus moving inside it, and a loss. Platform is told the gain
+// and the loss once each, and input every change of the window's own, in
+// order, the gain told again releasing nothing.
+func TestTheFocusIsReportedAsItChangesAndEachChangeToInput(t *testing.T) {
+	connection, id := openX11Window(t)
+	other := dialOtherClient(t)
+	for _, change := range []struct {
+		focused      bool
+		detail, mode uint8
+	}{
+		{true, x11.FocusDetailNonlinear, x11.FocusModeNormal},
+		{true, x11.FocusDetailNonlinear, x11.FocusModeNormal},
+		{false, x11.FocusDetailNonlinear, x11.FocusModeGrab},
+		{true, x11.FocusDetailNonlinear, x11.FocusModeUngrab},
+		{false, x11.FocusDetailPointer, x11.FocusModeNormal},
+		{false, x11.FocusDetailInferior, x11.FocusModeNormal},
+		{false, x11.FocusDetailNonlinear, x11.FocusModeNormal},
+	} {
+		sendFocusChange(t, other, id, change.focused, change.detail, change.mode)
+	}
+	if err := connection.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	connection.read()
+
+	want := []platform.WindowChange{
+		{Kind: platform.WindowChangeFocus, Focused: true},
+		{Kind: platform.WindowChangeFocus},
+	}
+	if !slices.Equal(connection.changes, want) {
+		t.Errorf("the focus events reported %v to platform, want %v", connection.changes, want)
+	}
+	wantInput := []input.Change{
+		{Kind: input.ChangeFocus, Focused: true},
+		{Kind: input.ChangeFocus, Focused: true},
+		{Kind: input.ChangeFocus},
+	}
+	if !slices.Equal(connection.inputChanges, wantInput) {
+		t.Errorf("the focus events reported %v to input, want %v", connection.inputChanges, wantInput)
+	}
+}
+
+// TestAPumpThroughResizesAndFocusChangesAllocatesNothing resizes the window
+// back and forth and moves the focus in and out of it, as a window manager
+// does, and has the plugin read them, the reads of the window's place they
+// make answered: once warm, none of it allocates.
+func TestAPumpThroughResizesAndFocusChangesAllocatesNothing(t *testing.T) {
+	connection, id := openX11Window(t)
+	other := dialOtherClient(t)
+	sizes := [...]platform.Size{{Width: 400, Height: 300}, testX11Window.Size}
+	pump := func() {
+		for _, size := range sizes {
+			configureWindow(t, other, id, 10, 20, size)
+			sendFocusChange(t, other, id, size == sizes[0], x11.FocusDetailNonlinear, x11.FocusModeNormal)
+			readTwice(t, connection)
+		}
+		if len(connection.changes) != 4 || len(connection.inputChanges) != 2 {
+			t.Fatalf("the pump reported %v and %v, want two resizes and two focus changes", connection.changes, connection.inputChanges)
+		}
+		connection.changes = connection.changes[:0]
+		connection.inputChanges = connection.inputChanges[:0]
+	}
+	pump()
+
+	if allocations := testing.AllocsPerRun(20, pump); allocations != 0 {
+		t.Errorf("a pump through resizes and focus changes allocated %v times, want none", allocations)
 	}
 }

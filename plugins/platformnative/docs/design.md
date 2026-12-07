@@ -619,7 +619,25 @@ gives how.
   - A window's XID is given again only after its `DestroyNotify`, the last
     event of it. A window another client destroys is reported closed, and
     a connection the server breaks reports every window closed.
-  - Scale comes from XSETTINGS and `RESOURCE_MANAGER`.
+  - A resize is read from the window's `ConfigureNotify`, its pixels, and
+    reported in window space at the scale, only where its sizes or the
+    scale changed. A minimized window's resizes are reported at its
+    restore.
+  - The focus comes from `FocusIn` and `FocusOut`, ignoring a grab's and
+    those of details `NotifyInferior` and `NotifyPointer`, as SDL does.
+    Input is told each in order with the keys, and platform each change.
+  - Scale is the screen's, which every window takes, in SDL's order:
+    `Xft.dpi` of the root's `RESOURCE_MANAGER` over 96; else XSETTINGS'
+    `Gdk/WindowScalingFactor`, or its `Xft/DPI` over 96; else `GDK_SCALE`;
+    else 1. Both are read at start and again as they change, on the
+    XSETTINGS owner of start: a settings daemon started after the game
+    is not followed. A change of scale reports each window at its pixels in
+    window space.
+  - Monitors come from RandR's `GetMonitors`, read at start and again at
+    RandR's notifies and the root's `ConfigureNotify`; without RandR 1.5
+    the screen is the one monitor. A window's monitor is the one holding
+    its centre, placed on the root by a window manager's synthetic
+    `ConfigureNotify`, or by `TranslateCoordinates` after the server's.
 - **Keys:**
   - A key is reported by its keycode, the evdev code plus 8, through the
     table of evdev codes, `evdevkeys_linux.go`, which Wayland's keys can
@@ -638,7 +656,6 @@ gives how.
   - Detectable autorepeat is set at start. Only where it did not take is a
     release and a press of the same key at the same time folded into a
     press, the press peeked among the events read.
-  - Monitors come from RandR's `GetMonitors`.
 - **Cursors:**
   - Themed cursors are read in Go from the theme's files and uploaded with
     RENDER, with no libXcursor. The core cursor font is the fallback.
