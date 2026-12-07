@@ -18,6 +18,13 @@ defaults:
   run:
     shell: bash
 
+# The packages of the window plugin built on each system's own API, and of
+# the suite it runs, which the steps below run again where the window system
+# differs from the main run's; wgpunative draws into its windows beside them.
+env:
+  PLATFORM_PACKAGES: ./plugins/platformnative/... ./plugins/platform/platformtest/...
+  WGPUNATIVE_PACKAGES: ./plugins/wgpunative/...
+
 jobs:
   # The window and pixel tests run on WARP, DX12's software adapter: the
   # runner has no GPU, and an interactive session where windows open.
@@ -55,21 +62,53 @@ jobs:
         with:
           go-version-file: go.mod
       # lavapipe, Mesa's software Vulkan driver, is the only adapter on the
-      # runner, which has no GPU. weston is the Wayland compositor.
-      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers weston
-      # The window and pixel tests skip without a display.
+      # runner, which has no GPU. weston and mutter are Wayland compositors,
+      # libdecor with its Cairo and GTK plugins draws the decorations where a
+      # compositor draws none, and openbox is the X11 window manager.
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers weston mutter libdecor-0-0 libdecor-0-plugin-1-cairo libdecor-0-plugin-1-gtk openbox x11-utils
+      # The window and pixel tests skip without a display. X11 is picked, as
+      # DISPLAY is set, on a bare X server with no window manager.
       - run: xvfb-run -a go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
-      # sdl3 and wgpunative once more on Wayland, under weston's headless
-      # backend, with its default desktop shell: its kiosk shell stretches
-      # every window. SDL picks X11 wherever DISPLAY is set, so this runs
-      # outside xvfb-run and SDL_VIDEO_DRIVER asks for Wayland.
-      - name: sdl3 and wgpunative on Wayland
+      # platformnative once more on X11, under openbox, which minimizes,
+      # puts a window fullscreen and moves the focus as the user's window
+      # manager does, where bare Xvfb does none of it.
+      - name: platformnative on X11 under openbox
+        if: ${{ !cancelled() }}
         run: |
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" WAYLAND_DISPLAY=wayland-cog SDL_VIDEO_DRIVER=wayland
+          export DISPLAY=:99
+          Xvfb "$DISPLAY" -screen 0 1280x1024x24 >xvfb.log 2>&1 &
+          timeout 10 bash -c 'until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done' || { cat xvfb.log; exit 1; }
+          openbox >openbox.log 2>&1 &
+          timeout 10 bash -c 'until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; do sleep 0.1; done' || { cat openbox.log; exit 1; }
+          go test -race -count=1 -v $PLATFORM_PACKAGES 2>&1 | tee go-test-openbox.log
+      # sdl3, platformnative and wgpunative once more on Wayland, under
+      # weston's headless backend, with its default desktop shell: its kiosk
+      # shell stretches every window. This runs outside xvfb-run, with no
+      # DISPLAY, so platformnative picks Wayland unforced, and SDL, which
+      # picks X11 wherever DISPLAY is set, is asked for Wayland by
+      # SDL_VIDEO_DRIVER.
+      - name: sdl3, platformnative and wgpunative on Wayland under weston
+        if: ${{ !cancelled() }}
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-weston" WAYLAND_DISPLAY=wayland-cog SDL_VIDEO_DRIVER=wayland
           mkdir -m 0700 "$XDG_RUNTIME_DIR"
           weston --backend=headless --socket="$WAYLAND_DISPLAY" --idle-time=0 >weston.log 2>&1 &
           timeout 10 bash -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.1; done' || { cat weston.log; exit 1; }
-          go test -race -count=1 ./plugins/sdl3/... ./plugins/wgpunative/... 2>&1 | tee go-test-wayland.log
+          go test -race -count=1 -v ./plugins/sdl3/... $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test-weston.log
+      # platformnative once more on Wayland under headless Mutter, GNOME's
+      # compositor, which draws no decorations, so libdecor's GTK plugin
+      # draws them, and offers cursor-shape, fractional scale and
+      # text-input-v3. Mutter needs a session bus.
+      - name: platformnative on Wayland under headless Mutter
+        if: ${{ !cancelled() }}
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-mutter" WAYLAND_DISPLAY=wayland-0
+          mkdir -m 0700 "$XDG_RUNTIME_DIR"
+          dbus-run-session -- bash -eo pipefail -c '
+            mutter --headless --wayland --no-x11 --virtual-monitor 1280x720 >mutter.log 2>&1 &
+            timeout 20 bash -c "until [ -S \"\$XDG_RUNTIME_DIR/\$WAYLAND_DISPLAY\" ]; do sleep 0.1; done" || { cat mutter.log; exit 1; }
+            go test -race -count=1 -v $PLATFORM_PACKAGES 2>&1 | tee go-test-mutter.log
+          '
       - run: go vet ./... && go test -race -count=1 ./... && go test -race -count=1 -tags nolibraries ./...
         working-directory: redist
       - if: failure()
@@ -77,9 +116,7 @@ jobs:
         with:
           name: go-test-linux-race
           path: |
-            go-test.log
-            go-test-wayland.log
-            weston.log
+            *.log
           if-no-files-found: ignore
 
   # The window and pixel tests run on Metal, on the runner's paravirtual GPU.
@@ -92,12 +129,63 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -count=1 ./... 2>&1 | tee go-test.log
+      # The window plugin, its suite and wgpunative once more built for
+      # amd64, which runs under Rosetta on the runner's Apple silicon.
+      - name: platformnative and wgpunative on amd64 under Rosetta
+        if: ${{ !cancelled() }}
+        run: GOARCH=amd64 go test -count=1 -v $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test-rosetta.log
       - run: go vet ./... && go test -count=1 ./... && go test -count=1 -tags nolibraries ./...
         working-directory: redist
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: go-test-macos
+          path: go-test*.log
+          if-no-files-found: ignore
+
+  # The window plugin, its suite and wgpunative on arm64: on Linux on X11
+  # under Xvfb and on Wayland under weston, as on amd64, and on Windows on
+  # WARP.
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers weston xvfb libdecor-0-0 libdecor-0-plugin-1-cairo
+      # -noreset keeps the X server up as the last client goes: one
+      # resetting refuses the next test's connection.
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" go test -count=1 -v $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test.log
+      - name: platformnative and wgpunative on Wayland under weston
+        if: ${{ !cancelled() }}
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-weston" WAYLAND_DISPLAY=wayland-cog
+          mkdir -m 0700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket="$WAYLAND_DISPLAY" --idle-time=0 >weston.log 2>&1 &
+          timeout 10 bash -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.1; done' || { cat weston.log; exit 1; }
+          go test -count=1 -v $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test-weston.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-test-linux-arm64
+          path: '*.log'
+          if-no-files-found: ignore
+
+  windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -v $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-test-windows-arm64
           path: go-test.log
           if-no-files-found: ignore
 
