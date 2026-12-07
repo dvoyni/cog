@@ -174,7 +174,7 @@ func (c *waylandConnection) reportFocus(window platform.Window, focused bool) {
 // pressKey reports the key of evdev code going down at now in the window
 // with the focus, up, or repeating, as state says, with the modifiers in
 // force, and the text it types where a text field is edited there, through
-// IBus where it holds the key (waylandtext_linux.go). A key cog names none,
+// IBus where it holds the key (linuxtext_linux.go). A key cog names none,
 // and one with no window focused, reports nothing. A press stops the
 // repeat, and starts the key's own where the keymap marks it repeating, the
 // rate is not 0 and the compositor counts none; a key the compositor

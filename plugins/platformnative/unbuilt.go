@@ -5,7 +5,6 @@ package platformnative
 import (
 	"fmt"
 
-	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -44,17 +43,3 @@ func (u unbuiltWindows) Close(platform.Window) error { return u.err }
 func (unbuiltWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	return changes
 }
-
-// unbuiltInput stands in for the methods of input.KeyboardMouseSocket a
-// system's input source has yet to implement, embedded in it until it
-// implements them all: it reports nothing, labels no key and ignores the
-// text fields edited.
-type unbuiltInput struct{}
-
-func (unbuiltInput) AppendChanges(changes []input.Change) []input.Change { return changes }
-
-func (unbuiltInput) Label(input.Key) rune { return 0 }
-
-func (unbuiltInput) SetEdited(platform.Window, bool) {}
-
-func (unbuiltInput) SetEditedArea(platform.Window, platform.Rect, int) {}

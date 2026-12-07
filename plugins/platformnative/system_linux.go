@@ -65,11 +65,15 @@ type nativeState struct {
 
 // startSystem starts p's window system on the main thread: on X11 it
 // connects to the X server and opens the Xlib Display*, on Wayland it
-// connects to the compositor and binds its globals, and makes IBus's input
-// context.
+// connects to the compositor and binds its globals, and on both it makes
+// IBus's input context.
 func startSystem(p *Plugin) error {
 	if p.system == platform.WindowSystemX11 {
-		return p.native.x11.connect()
+		if err := p.native.x11.connect(); err != nil {
+			return err
+		}
+		p.native.x11.text.start(&p.native.x11, p.native.inputMethodTimeout)
+		return nil
 	}
 	if err := p.native.wayland.connect(); err != nil {
 		return err

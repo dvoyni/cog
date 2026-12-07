@@ -28,12 +28,10 @@ const (
 	modifierControl = 0x4
 )
 
-// newTextConnection answers the connection of newKeyboardConnection, with a
-// text field edited in the first window, the one with the keyboard's focus,
-// and IBus started where none answers, as where there is no session bus,
-// no IBUS_ADDRESS and no address file, over a Compose file in which a then
-// s compose ß.
-func newTextConnection(t *testing.T) *waylandConnection {
+// startTextWithoutIBus has the text started in the test find no IME, as
+// where there is no session bus, no IBUS_ADDRESS and no address file, and
+// read a Compose file in which a then s compose ß.
+func startTextWithoutIBus(t *testing.T) {
 	t.Helper()
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	t.Setenv("IBUS_ADDRESS", "")
@@ -43,6 +41,15 @@ func newTextConnection(t *testing.T) *waylandConnection {
 		t.Fatal(err)
 	}
 	t.Setenv("XCOMPOSEFILE", compose)
+}
+
+// newTextConnection answers the connection of newKeyboardConnection, with a
+// text field edited in the first window, the one with the keyboard's focus,
+// and IBus started where none answers, over the Compose file of
+// startTextWithoutIBus.
+func newTextConnection(t *testing.T) *waylandConnection {
+	t.Helper()
+	startTextWithoutIBus(t)
 	c := newKeyboardConnection(t)
 	c.startText(0)
 	t.Cleanup(c.stopText)
@@ -140,13 +147,13 @@ func TestTextTheInputMethodCommitsOverTheTextInputIsTypedAtDoneInTheWindowItEnte
 
 func TestIBusReportsTheKeysItLetsThroughWithTheirTextAndWhatItForwardsAndCommits(t *testing.T) {
 	c := newTextConnection(t)
-	handler := waylandInputMethod{connection: c}
-	c.text.held[1] = waylandHeldKey{tag: 1, change: keyChange(input.KeyA, true, 0), keysym: 'a'}
-	c.text.held[2] = waylandHeldKey{tag: 2, change: input.Change{Kind: input.ChangeKey, Window: secondWindow, Key: input.KeyS, Pressed: true}, keysym: 's'}
+	handler := linuxInputMethod{text: &c.text.linuxText, system: c}
+	c.text.held[1] = linuxHeldKey{tag: 1, change: keyChange(input.KeyA, true, 0), keysym: 'a'}
+	c.text.held[2] = linuxHeldKey{tag: 2, change: input.Change{Kind: input.ChangeKey, Window: secondWindow, Key: input.KeyS, Pressed: true}, keysym: 's'}
 	c.windows = c.windows[:1]
 
 	handler.Key(1)
-	handler.Key(1 + waylandHeldKeyCount)
+	handler.Key(1 + linuxHeldKeyCount)
 	handler.Key(2)
 	handler.ForwardKey('d', evdevD, 0)
 	handler.ForwardKey('d', evdevD, dbus.ReleaseMask)
