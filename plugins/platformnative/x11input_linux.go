@@ -5,9 +5,9 @@ package platformnative
 import "github.com/dvoyni/cog/plugins/input"
 
 // x11Input is the plugin's input.KeyboardMouseSocket on X11: it reports the
-// keys and the layout's changes the window system's Pump decoded, and labels
-// the keys by the server's keymap in the group in force. The mouse, the
-// focus and text are its unbuiltInput's, until X11's are built.
+// keys, the focus and the layout's changes the window system's Pump
+// decoded, and labels the keys by the server's keymap in the group in
+// force. The mouse and text are its unbuiltInput's, until X11's are built.
 type x11Input struct {
 	unbuiltInput
 	// plugin holds what the input source shares with the window system.
