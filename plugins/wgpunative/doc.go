@@ -8,8 +8,8 @@
 // Contents/Frameworks, or else the copy the redist module embeds, checks its
 // version, and binds gfx's backend: the instance, the adapter and the device,
 // submits and polls, buffers, textures, views, samplers and query sets, with
-// writes and maps, shaders preprocessed by libs/shader and reflected by
-// libs/shaderreflection, bind group and pipeline layouts, bind groups, render
+// writes and maps, shaders preprocessed by libs/wgsl/preprocessor and reflected by
+// libs/wgsl/reflection, bind group and pipeline layouts, bind groups, render
 // and compute pipelines, each window's surface, configured, acquired and
 // presented, and command encoders: render and compute passes with their
 // state, draws, dispatches and timestamps, copies, clears and query

@@ -1,4 +1,4 @@
-package shader_test
+package preprocessor_test
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/dvoyni/cog/libs/shader"
+	"github.com/dvoyni/cog/libs/wgsl/preprocessor"
 	"github.com/dvoyni/cog/plugins/gfx"
 )
 
@@ -246,7 +246,7 @@ func TestIncludesOpenThroughTheFilesystemGiven(t *testing.T) {
 		"builtin/b.wgsl":    "fn stock_b() {}\n",
 	})
 	game := sourceFiles(map[string]string{"builtin/a.wgsl": "fn game_a() {}\n"})
-	text, err := shader.Preprocess(layeredFS{high: game, low: stock}, "builtin/root.wgsl", nil)
+	text, err := preprocessor.Preprocess(layeredFS{high: game, low: stock}, "builtin/root.wgsl", nil)
 	if err != nil {
 		t.Fatalf("Preprocess: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestMixedOperatorsMustBeParenthesised(t *testing.T) {
 	}
 	for _, condition := range []string{"A | (B & C)", "(A | B) & C", "!A & B", "!(A | B)", "A"} {
 		files := sourceFiles(map[string]string{"s.wgsl": "//#if " + condition + "\nfn a() {}\n//#endif\n"})
-		if _, err := shader.Preprocess(files, "s.wgsl", nil); err != nil {
+		if _, err := preprocessor.Preprocess(files, "s.wgsl", nil); err != nil {
 			t.Errorf("%q: %v", condition, err)
 		}
 	}
@@ -607,7 +607,7 @@ func TestRequiresIsHoistedWithNoSpecialCase(t *testing.T) {
 // on an error.
 func preprocess(t *testing.T, files map[string]string, path string, defines ...gfx.ShaderDefine) string {
 	t.Helper()
-	text, err := shader.Preprocess(sourceFiles(files), path, defines)
+	text, err := preprocessor.Preprocess(sourceFiles(files), path, defines)
 	if err != nil {
 		t.Fatalf("Preprocess: %v", err)
 	}
@@ -624,7 +624,7 @@ func preprocessLines(t *testing.T, files map[string]string, path string, defines
 // fails with, failing the test on success or on another error.
 func preprocessErr(t *testing.T, files map[string]string, path string, defines ...gfx.ShaderDefine) gfx.ErrShaderSource {
 	t.Helper()
-	_, err := shader.Preprocess(sourceFiles(files), path, defines)
+	_, err := preprocessor.Preprocess(sourceFiles(files), path, defines)
 	if err == nil {
 		t.Fatal("Preprocess succeeded, want an error")
 	}

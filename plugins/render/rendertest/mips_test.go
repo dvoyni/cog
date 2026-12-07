@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/dvoyni/cog/libs/shader"
+	"github.com/dvoyni/cog/libs/wgsl/preprocessor"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gfx/recording"
 	"github.com/dvoyni/cog/plugins/render"
@@ -81,7 +81,7 @@ func TestATextureLoadedWithMipmapsGetsEveryLevelDrawnFromTheOneAboveInRendersOwn
 }
 
 func TestTheMipShaderIsReadFromRendersBuiltInAssetsUnderCogRenderAndAMountHoldingItsNameOverridesIt(t *testing.T) {
-	builtIn, err := shader.Preprocess(os.DirFS("../assets"), "mipshader.wgsl", nil)
+	builtIn, err := preprocessor.Preprocess(os.DirFS("../assets"), "mipshader.wgsl", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

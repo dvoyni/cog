@@ -106,9 +106,9 @@ message box.
 
 A game preprocesses WGSL and creates its modules as
 [gfx's guide](../../gfx/docs/README.md#shaders) shows. The preprocessor is
-`libs/shader`, and the reflection that gfx's `ShaderModuleBindings`,
+`libs/wgsl/preprocessor`, and the reflection that gfx's `ShaderModuleBindings`,
 `ShaderModuleEntryPoints` and "auto" layouts answer is
-`libs/shaderreflection`, over cog's naga fork. Invalid WGSL answers an error from
+`libs/wgsl/reflection`, over cog's naga fork. Invalid WGSL answers an error from
 `CreateShaderModule` naming the problem, from naga, before wgpu-native sees
 it.
 
