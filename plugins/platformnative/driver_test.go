@@ -11,24 +11,19 @@ import (
 	"github.com/dvoyni/cog/plugins/platformnative"
 )
 
-// TestPlatformSuite runs platformtest's suite against platformnative, unless
-// the windows of the window system it runs over are not built yet: every
-// test of the suite but one opens a window before it calls the driver, so a
-// driver answering Unsupported cannot skip it, and it would fail at the open
-// instead. Where they are built in part, the driver answers which tests the
-// plugin cannot pass yet.
+// TestPlatformSuite runs platformtest's suite against platformnative through
+// the driver of the window system it runs over, which answers which tests
+// the plugin cannot pass yet where that system is built in part.
 func TestPlatformSuite(t *testing.T) {
-	if unbuiltWindows != "" {
-		t.Skip(unbuiltWindows)
-	}
-	platformtest.Run(t, &driver{})
+	platformtest.Run(t, newDriver())
 }
 
 // driver runs platformtest's suite against platformnative: what only the
 // system sends it makes, and what the system shows it reads, in the methods
-// of its system's own file, driver_windows_test.go, driver_darwin_test.go or
-// driver_linux_test.go, each answering Unsupported until that system makes
-// or reads it.
+// of its system's own file, driver_windows_test.go or driver_darwin_test.go,
+// each answering Unsupported until that system makes or reads it. On Linux
+// newDriver wraps it in X11's or Wayland's, by the start order, in
+// driver_linux_test.go.
 type driver struct {
 	// plugin is the plugin Plugin last answered.
 	plugin *platformnative.Plugin

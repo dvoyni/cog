@@ -2,12 +2,13 @@
 // Go with no Xlib. Dial connects over a unix socket, the abstract name first
 // and then the path, authorizes with the MIT-MAGIC-COOKIE-1 the authority
 // file holds, reads the setup and negotiates the extensions the plugin uses,
-// their queries sent together. After that nothing waits: a request is
-// written into a reused buffer, Poll writes what is buffered and reads what
-// is pending, and a reply is told to its request's handler, matched by
-// sequence number, at whichever Poll reads it. Writing requests and reading
-// events, replies and errors allocate nothing once the buffers have grown
-// to their size.
+// their queries sent together. After that nothing waits but Roundtrip, as a
+// window opens: a request is written into a reused buffer, Poll writes what
+// is buffered and reads what is pending, and a reply is told to its
+// request's handler, matched by sequence number, at whichever Poll reads it.
+// Writing requests and reading events, replies and errors allocate nothing
+// once the buffers have grown to their size. Beside the Conn, XlibDisplay
+// opens the process's one Xlib Display*, for wgpu's surface alone.
 //
 // A Conn is used from one goroutine, the main thread, with no lock.
 package x11
@@ -258,9 +259,9 @@ func (c *Conn) poll() error {
 
 // Sync writes every request buffered and waits until the reply to each one
 // pending has come, telling them and the events before them as Poll does.
-// It is the one call that waits, made while the connection starts: in the
-// pump, a reply is told at whichever Poll reads it. It may not be called
-// from a handler.
+// It waits, made while the connection starts and by Roundtrip as a window
+// opens: in the pump, a reply is told at whichever Poll reads it. It may not
+// be called from a handler.
 func (c *Conn) Sync() error {
 	if err := c.startReading(); err != nil {
 		return err
@@ -342,7 +343,7 @@ func (c *Conn) process() {
 	start, need := 0, 0
 	for {
 		buf := c.in[start:c.inEnd]
-		size := packetSize(buf)
+		size := PacketSize(buf)
 		if size == 0 || size > len(buf) {
 			need = max(size, 32)
 			break
@@ -363,10 +364,10 @@ func (c *Conn) process() {
 	}
 }
 
-// packetSize answers the size of the packet buf starts with, or 0 where buf
+// PacketSize answers the size of the packet buf starts with, or 0 where buf
 // holds too little of it to tell: 32 bytes, and four bytes more for each
 // unit of a reply's or a generic event's length.
-func packetSize(buf []byte) int {
+func PacketSize(buf []byte) int {
 	if len(buf) < 32 {
 		return 0
 	}

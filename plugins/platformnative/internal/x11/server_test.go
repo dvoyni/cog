@@ -10,12 +10,9 @@ import (
 
 // Core requests and events the tests send and read.
 const (
-	opcodeCreateWindow = 1
-	opcodeGetProperty  = 20
-	opcodeSendEvent    = 25
-	opcodeNoOperation  = 127
-	kindClientMessage  = 33
-	badWindow          = 3
+	opcodeGetProperty = 20
+	opcodeNoOperation = 127
+	badWindow         = 3
 )
 
 // onServer answers a connection to the X server DISPLAY names, closed when
@@ -184,7 +181,7 @@ func TestABurstOfEventsAndRequestsAllocatesNothingOnTheServer(t *testing.T) {
 	}
 	messages := 0
 	c.SetEventHandler(func(p []byte) {
-		if p[0] == kindClientMessage|sendEventBit && binary.LittleEndian.Uint32(p[4:]) == window {
+		if p[0] == KindClientMessage|sendEventBit && binary.LittleEndian.Uint32(p[4:]) == window {
 			messages++
 		}
 	})
@@ -196,7 +193,7 @@ func TestABurstOfEventsAndRequestsAllocatesNothingOnTheServer(t *testing.T) {
 			e := c.Begin(opcodeSendEvent, 0) // not propagated
 			e.Uint32(window)
 			e.Uint32(0) // no mask: to the window's client
-			e.Uint8(kindClientMessage)
+			e.Uint8(KindClientMessage)
 			e.Uint8(32) // format
 			e.Uint16(0)
 			e.Uint32(window)

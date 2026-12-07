@@ -184,8 +184,9 @@ From the map's Notes, as the owner set them on 2026-12-06:
   and lets [drawing through a modal loop](https://github.com/dvoyni/cog/issues/1218)
   be added later without changing how the plugin decodes.
 - **The pump never waits while idle.** It reads what is pending and returns.
-  The one exception is an open or a show on Wayland, which waits for the
-  first configure ([hidden windows](#hidden-and-shown-windows)).
+  The exceptions are an open or a show on Wayland, which waits for the
+  first configure ([hidden windows](#hidden-and-shown-windows)), and an open
+  on X11, which waits one round trip ([X11](#linux-x11)).
 - **A Windows modal loop or a macOS live resize freezes the frame.** On
   Windows that is a move, a size, or the window menu's loop. The kernel's
   beats stop until the drag ends, and keys held as the loop begins are
@@ -582,16 +583,30 @@ gives how.
     - A request is `Begin`, its body, then `Send` or `Call`, and is written
       at the next `Poll`. A reply is told to the handler `Call` was given,
       and the error of a request with no reply to the event handler.
-    - `Sync` and `InternAtoms` wait, and are made at start alone. Neither
-      `Poll` nor `Sync` is called from a handler.
+    - `Sync` and `InternAtoms` wait, and are made at start alone, and
+      `Roundtrip` as a window opens. Neither `Poll` nor `Sync` is called
+      from a handler.
 - **The surface's `Display*`** is one Xlib connection per process, opened
   through purego with `XInitThreads` and `XOpenDisplay`, for wgpu-native's
   Xlib surface alone. Nothing else calls Xlib, and its queue stays empty.
-  `libX11.so.6` is the only library a player needs.
+  `libX11.so.6` is the only library a player needs. It stays open until the
+  process exits: a surface uses it until destroyed, and a kernel spawned
+  later reuses it.
+- **An open waits one round trip,** after the window's requests, so that the
+  window exists on the server before its native handle reaches gfx, whose
+  surface is made over the other connection, Xlib's. The window is reported
+  open at the next pump.
+- **The event handler only buffers,** as the other systems' callbacks do: it
+  copies each packet into the plugin's buffer, which the pump decodes after
+  `Poll`, so that events a `Roundtrip` reads wait for the pump too.
 - **Behaviours:**
   - Windows follow EWMH: `_NET_WM_NAME`, `_NET_WM_STATE` for fullscreen and
     for minimize (`_NET_WM_STATE_HIDDEN`), `_NET_ACTIVE_WINDOW`, and
-    `WM_DELETE_WINDOW` for the user's close.
+    `WM_DELETE_WINDOW` for the user's close. `_NET_WM_PING` is answered
+    back to the root as the pump reads it, and `_NET_WM_PID` is set.
+  - A window's XID is given again only after its `DestroyNotify`, the last
+    event of it. A window another client destroys is reported closed, and
+    a connection the server breaks reports every window closed.
   - Scale comes from XSETTINGS and `RESOURCE_MANAGER`.
   - Monitors come from RandR's `GetMonitors`.
 - **Cursors:**

@@ -175,15 +175,16 @@ func (h *harness) mustSpawnWithWindows(gfxConfig *gfx.Config, config *wgpunative
 	}
 }
 
-// mustSpawnWithWaylandWindows spawns as mustSpawn does, with platformnative
-// opening the windows over Wayland, forced, and skips the test where
-// WAYLAND_DISPLAY is not set.
-func (h *harness) mustSpawnWithWaylandWindows() {
+// mustSpawnWithPlatformnativeWindows spawns as mustSpawn does, with
+// platformnative opening the windows over the Linux window system forced,
+// and skips the test where variable, the one naming that system's display,
+// is not set.
+func (h *harness) mustSpawnWithPlatformnativeWindows(forced platformnative.LinuxWindowSystem, variable string) {
 	h.t.Helper()
-	if runtime.GOOS != "linux" || os.Getenv("WAYLAND_DISPLAY") == "" {
-		h.t.Skip("no Wayland: WAYLAND_DISPLAY is not set")
+	if runtime.GOOS != "linux" || os.Getenv(variable) == "" {
+		h.t.Skipf("%s is not set on Linux", variable)
 	}
-	configs := map[kernel.PluginName]any{platformnative.PluginName: &platformnative.Config{LinuxWindowSystem: platformnative.LinuxWindowSystemWayland}}
+	configs := map[kernel.PluginName]any{platformnative.PluginName: &platformnative.Config{LinuxWindowSystem: forced}}
 	err := h.spawnConfigured(configs, input.NewPlugin(), platformnative.NewPlugin())
 	if errors.Is(err, wgpunative.ErrNoAdapter) {
 		h.t.Skip(err)
@@ -785,30 +786,42 @@ func TestEachCaptureHoldsTheColourItsFrameClearedTo(t *testing.T) {
 	}
 }
 
-// TestAPlatformnativeWindowOnWaylandIsDrawnInto captures a window
-// platformnative opens over Wayland, cleared red, as the capture test does
-// over sdl3's windows, which platformnative replaces once it opens windows
-// on every system.
-func TestAPlatformnativeWindowOnWaylandIsDrawnInto(t *testing.T) {
-	h := newHarness(t)
-	h.mustSpawnWithWaylandWindows()
-	window := h.openShownWindows(1)[0]
-	h.mustDrawUntilFramed([]platform.Window{window}, nil)
-	var native platform.NativeHandle
-	h.pump(func(manager *platform.WindowManager) { native = manager.Native(window) })
-	if native.System != platform.WindowSystemWayland {
-		t.Fatalf("the window's native handle is %+v, want a Wayland one", native)
-	}
+// TestAPlatformnativeWindowOnLinuxIsDrawnInto captures a window
+// platformnative opens over X11 and over Wayland, each forced, cleared red,
+// as the capture test does over sdl3's windows, which platformnative
+// replaces once it opens windows on every system.
+func TestAPlatformnativeWindowOnLinuxIsDrawnInto(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		forced   platformnative.LinuxWindowSystem
+		variable string
+		system   platform.WindowSystem
+	}{
+		{"X11", platformnative.LinuxWindowSystemX11, "DISPLAY", platform.WindowSystemX11},
+		{"Wayland", platformnative.LinuxWindowSystemWayland, "WAYLAND_DISPLAY", platform.WindowSystemWayland},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustSpawnWithPlatformnativeWindows(test.forced, test.variable)
+			window := h.openShownWindows(1)[0]
+			h.mustDrawUntilFramed([]platform.Window{window}, nil)
+			var native platform.NativeHandle
+			h.pump(func(manager *platform.WindowManager) { native = manager.Native(window) })
+			if native.System != test.system {
+				t.Fatalf("the window's native handle is %+v, want a %s one", native, test.name)
+			}
 
-	want := color.NRGBA{R: 0xFF, A: 0xFF}
-	picture := h.capture(window, func(event gfx.DrawEvent, device gfx.Device) {
-		clearFramebuffer(t, event, device, window, gfx.Color{R: 1, A: 1})
-	})
+			want := color.NRGBA{R: 0xFF, A: 0xFF}
+			picture := h.capture(window, func(event gfx.DrawEvent, device gfx.Device) {
+				clearFramebuffer(t, event, device, window, gfx.Color{R: 1, A: 1})
+			})
 
-	if size := picture.Bounds().Size(); size != image.Pt(testWindow.Size.Width, testWindow.Size.Height) {
-		t.Errorf("the capture is %v, want the window's framebuffer at scale 1, %v", size, testWindow.Size)
+			if size := picture.Bounds().Size(); size != image.Pt(testWindow.Size.Width, testWindow.Size.Height) {
+				t.Errorf("the capture is %v, want the window's framebuffer at scale 1, %v", size, testWindow.Size)
+			}
+			checkPicture(t, picture, func(int, int) color.NRGBA { return want })
+		})
 	}
-	checkPicture(t, picture, func(int, int) color.NRGBA { return want })
 }
 
 // checkPicture checks that each pixel of picture is what want answers for
