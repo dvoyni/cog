@@ -45,6 +45,7 @@ const (
 	waylandActivationTokenTag
 	waylandSurfaceTag
 	waylandFractionalScaleTag
+	waylandDecorationTag
 	// The objects of an output carry its global's name above the kind.
 	waylandOutputTag
 	waylandXDGOutputTag
@@ -72,8 +73,10 @@ type waylandConnection struct {
 	seat     wayland.Proxy
 	keyboard waylandKeyboard
 	pointer  waylandPointer
-	// activation is xdg_activation_v1, where the compositor offers it.
-	activation wayland.Proxy
+	// activation is xdg_activation_v1, and decorationManager
+	// zxdg_decoration_manager_v1, where the compositor offers them.
+	activation        wayland.Proxy
+	decorationManager wayland.Proxy
 	// viewporter, fractionalScaleManager and xdgOutputManager are the
 	// globals of the windows' scale and the outputs', where the compositor
 	// offers them, and outputs the outputs it announced, in order.
@@ -156,6 +159,9 @@ func (c *waylandConnection) disconnect() {
 	if c.activation != 0 {
 		wayland.DestroyActivation(c.activation)
 	}
+	if c.decorationManager != 0 {
+		wayland.DestroyDecorationManager(c.decorationManager)
+	}
 	for index := range c.outputs {
 		c.outputs[index].destroy()
 	}
@@ -235,6 +241,10 @@ func (c *waylandConnection) decode() {
 			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].toplevel == event.Proxy {
 				c.windows[index].keepConfigure(event.Int(0), event.Int(1), event.Bytes(2))
 			}
+		case kind == waylandDecorationTag && event.Opcode == wayland.ToplevelDecorationConfigure:
+			if index := c.findWindowByTag(event.Tag); index >= 0 && c.windows[index].decoration == event.Proxy {
+				c.windows[index].configuring.decoration = event.Uint(0)
+			}
 		case kind == waylandSurfaceTag:
 			if index := c.findWindowByTag(event.Tag); index >= 0 {
 				c.decodeSurface(index, &event)
@@ -283,6 +293,8 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		wayland.Listen(c.wmBase, waylandWMBaseTag)
 	case "xdg_activation_v1":
 		c.activation = wayland.Bind(c.registry, name, wayland.ActivationInterface, min(version, waylandActivationVersion))
+	case decorationGlobal:
+		c.decorationManager = wayland.Bind(c.registry, name, wayland.DecorationManagerInterface, min(version, waylandDecorationManagerVersion))
 	}
 }
 
@@ -333,10 +345,10 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 }
 
 // showWindow gives the window at index its toplevel role, with the app ID,
-// its title and fullscreen where it is, and commits it with no buffer, then
-// waits, dispatching, until the compositor's first configure is
-// acknowledged, so that a shown window is always drawable: about one round
-// trip. Then it asks for the window raised. Decoding adds no window and
+// its title, fullscreen where it is, and its decorations asked, and commits
+// it with no buffer, then waits, dispatching, until the compositor's first
+// configure is acknowledged, so that a shown window is always drawable:
+// about one round trip. Then it asks for the window raised. Decoding adds no window and
 // closes none, so the window stays at index meanwhile. It answers why it
 // could not.
 func (c *waylandConnection) showWindow(index int) error {
@@ -350,6 +362,7 @@ func (c *waylandConnection) showWindow(index int) error {
 	if shown.fullscreen {
 		wayland.SetFullscreen(shown.toplevel)
 	}
+	c.decorate(shown)
 	wayland.Commit(shown.surface)
 	for deadline := time.Now().Add(waylandFirstConfigureTimeout); !shown.configured; {
 		if time.Now().After(deadline) {
@@ -403,13 +416,17 @@ func (c *waylandConnection) findWindowByTag(tag uintptr) int {
 }
 
 // waylandWindow is one window open over the connection: its surface, and
-// its role, its xdg_surface and xdg_toplevel, while it is shown.
+// its role, its xdg_surface, xdg_toplevel and their decoration, while it is
+// shown.
 type waylandWindow struct {
 	window     platform.Window
 	id         uint32
 	surface    wayland.Proxy
 	xdgSurface wayland.Proxy
 	toplevel   wayland.Proxy
+	// decoration is its toplevel's zxdg_toplevel_decoration_v1, where the
+	// compositor offers xdg-decoration.
+	decoration wayland.Proxy
 	// configured is whether its role's first configure was acknowledged.
 	configured bool
 	// title and fullscreen are what its toplevel was given, or is given at
