@@ -52,9 +52,10 @@ go test ./...
 
 `go test -short ./...` skips the slow tests while you work. On Linux, without a
 display the window and pixel tests skip too: run them with `xvfb-run -a`, with
-Mesa's lavapipe (`mesa-vulkan-drivers`) where there is no GPU. A change to sdl3
-or wgpunative also runs their tests on Wayland, under weston's headless backend,
-as the Wayland step of [test.yml](.github/workflows/test.yml) does. A change to
+Mesa's lavapipe (`mesa-vulkan-drivers`) where there is no GPU. A change to
+platformnative or wgpunative also runs their tests on X11 under openbox, and on
+Wayland under weston's headless backend and headless Mutter, as the window
+system steps of [test.yml](.github/workflows/test.yml) do. A change to
 concurrent code also runs under `go test -race`. With a `go.work`, run
 them with `GOWORK=off` too: that is what CI builds. The nested `redist` module,
 which `./...` leaves out, runs its own from `redist/`, and its library packages

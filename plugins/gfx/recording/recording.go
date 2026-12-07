@@ -55,6 +55,9 @@ const (
 	// CallKindPresent is BackendDevice.Present, its Arguments the
 	// platform.Window.
 	CallKindPresent
+	// CallKindDiscardFramebuffer is BackendDevice.DiscardFramebuffer, its
+	// Arguments the platform.Window.
+	CallKindDiscardFramebuffer
 	// CallKindFinish is an encoder's Finish, with no Arguments; an Error
 	// answered fails it.
 	CallKindFinish
@@ -212,9 +215,9 @@ type Recording struct {
 	submittedAfter []int
 }
 
-// Frames answers the frames gfx drew, in order: the acquires, submissions and
-// presents from each frame's first acquire to its last present. A frame with
-// no window acquired is its one submission.
+// Frames answers the frames gfx drew, in order: the acquires, submissions,
+// presents and discards from each frame's first acquire to its last present
+// or discard. A frame with no window acquired is its one submission.
 func (recording *Recording) Frames() []Frame {
 	frames, _ := recording.groupFrames()
 	return frames
@@ -256,7 +259,7 @@ func (recording *Recording) groupFrames() ([]Frame, []int) {
 	for ; index <= len(recording.Calls); index++ {
 		for ; submission < len(recording.Submissions) && recording.submittedAfter[submission] == index; submission++ {
 			frame := current(func(last *Frame) bool {
-				return len(last.Presented) > 0 || (len(last.Acquired) == 0 && len(last.Submissions) > 0)
+				return last.ended() || (len(last.Acquired) == 0 && len(last.Submissions) > 0)
 			})
 			frame.Submissions = append(frame.Submissions, recording.Submissions[submission])
 		}
@@ -266,7 +269,7 @@ func (recording *Recording) groupFrames() ([]Frame, []int) {
 		call := recording.Calls[index]
 		switch call.Kind {
 		case CallKindAcquireFramebuffer:
-			frame := current(func(last *Frame) bool { return len(last.Submissions) > 0 || len(last.Presented) > 0 })
+			frame := current(func(last *Frame) bool { return len(last.Submissions) > 0 || last.ended() })
 			if frame.Acquired == nil {
 				frame.Acquired = map[platform.Window]uint8{}
 			}
@@ -274,6 +277,9 @@ func (recording *Recording) groupFrames() ([]Frame, []int) {
 		case CallKindPresent:
 			frame := current(func(*Frame) bool { return false })
 			frame.Presented = append(frame.Presented, call.Arguments.(platform.Window))
+		case CallKindDiscardFramebuffer:
+			frame := current(func(*Frame) bool { return false })
+			frame.Discarded = append(frame.Discarded, call.Arguments.(platform.Window))
 		}
 	}
 	if len(firstCalls) > 0 {
@@ -434,9 +440,14 @@ type CommandBuffer struct {
 }
 
 // Frame is one frame as the adapter saw it: each window's acquire status, the
-// submissions, and the presents.
+// submissions, the presents, and the framebuffers discarded unpresented.
 type Frame struct {
 	Acquired    map[platform.Window]uint8
 	Submissions []Submission
 	Presented   []platform.Window
+	Discarded   []platform.Window
 }
+
+// ended answers whether f has presented or discarded a framebuffer, so the
+// calls after its last are another frame's.
+func (f *Frame) ended() bool { return len(f.Presented) > 0 || len(f.Discarded) > 0 }

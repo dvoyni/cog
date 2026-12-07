@@ -1,0 +1,318 @@
+# platformnative: guide
+
+How a game runs on the platformnative plugin, beside
+[wgpunative](../../wgpunative/docs/README.md), on Windows, Linux (X11 and
+Wayland) and macOS, and what a player's system needs for it. The design
+behind it is in [`design.md`](design.md). It assumes the
+[platform](../../platform/docs/README.md) and
+[input](../../input/docs/README.md) guides. How a game ships, with each
+command, is in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
+
+- [Listing the plugins](#listing-the-plugins)
+- [Configuring](#configuring)
+- [Nothing shipped](#nothing-shipped)
+- [What a player's system needs](#what-a-players-system-needs)
+- [X11 or Wayland](#x11-or-wayland)
+- [Text fields and the input method](#text-fields-and-the-input-method)
+- [Quitting](#quitting)
+- [Opening a URL](#opening-a-url)
+- [Limits](#limits)
+
+## Listing the plugins
+
+A game lists `platformnative` for its windows, keys and mouse, and
+`wgpunative` for the GPU, where it would list `gogpu`, and spawns its kernel
+from the main thread. A complete program, opening one window, with the game's
+own plugins left to follow wgpunative:
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+
+	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/metronome"
+	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
+	"github.com/dvoyni/cog/plugins/wgpunative"
+)
+
+// Every window and input call is made on the main thread, which
+// LockOSThread keeps for main.
+func init() { runtime.LockOSThread() }
+
+func main() {
+	s := kernel.NewSupervisor(nil)
+	config := map[kernel.PluginName]any{
+		metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
+			metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable()),
+		}},
+		platformnative.PluginName: &platformnative.Config{
+			MainWindow: platform.WindowEntry{Title: "My game", Size: platform.Size{Width: 1280, Height: 720}},
+		},
+	}
+	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
+		metronome.NewPlugin(),
+		platform.NewPlugin(),
+		input.NewPlugin(),
+		gfx.NewPlugin(),
+		platformnative.NewPlugin(),
+		wgpunative.NewPlugin(),
+		// the game's own plugins
+	); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	for s.WaitMainThread() {
+		s.TickMainThread()
+	}
+}
+```
+
+[cog's README](../../../README.md#hello-world) gives a game's own plugin,
+which draws and quits once its window is closed.
+
+- **Order.** platformnative comes after platform, whose `WindowManager` its
+  `Init` opens the main window in, and input is listed too, before or after
+  it, since platformnative binds input's keyboard and mouse. wgpunative comes
+  after gfx, whose `Tasks` its `Init` pins.
+- **Main thread.** Every window, input and input method call is made on the
+  main thread, on every system: macOS requires it. platformnative starts and
+  stops the system from tasks of its own pinned there, and makes every other
+  call from platform's `ProcessEvents` and input's `ProcessInput`, which
+  their plugins pin. Spawning from another goroutine is not checked.
+- **From gogpu.** The game's code stays as it is; its plugin list and config
+  change:
+
+  | gogpu's | platformnative's and wgpunative's |
+  |---|---|
+  | `gogpu.NewPlugin()` | `platformnative.NewPlugin()`, `wgpunative.NewPlugin()` |
+  | `gogpu.Config.MainWindow` | `platformnative.Config.MainWindow` |
+  | `gogpu.Config.Backend`, `HardwareAdapterOnly` | `wgpunative.Config.Backend`, `HardwareAdapterOnly` |
+
+## Configuring
+
+The plugin's part of the kernel's config is a `*platformnative.Config`. No
+environment variable overrides any of it.
+
+- **`MainWindow`:** the window opened at start, as a `platform.WindowEntry`.
+  Zero opens none; the game opens its windows through `platform.WindowManager`.
+- **`LinuxWindowSystem`:** `LinuxWindowSystemX11` or
+  `LinuxWindowSystemWayland` forces that window system on Linux, to test
+  either or to work around a broken compositor. The zero value,
+  `LinuxWindowSystemAuto`, picks by the start order, as
+  [X11 or Wayland](#x11-or-wayland) says. Windows and macOS ignore it.
+- **`PlainLinuxDecorations`:** where a Wayland compositor draws no
+  decorations, as GNOME's does, libdecor draws the title bar, borders and
+  close button, with its GTK plugin by default, in the desktop's own style.
+  Set it to keep GTK out of the game's process: libdecor then draws them
+  with its Cairo plugin, plainer.
+- **`InputMethodTimeout`:** on Linux, how long a key is held for an input
+  method's answer before it goes through as though the input method never
+  saw it, and the input method counts as gone until the next text field.
+  Zero is 200 ms.
+- **`SessionEndTimeout`:** on Windows and macOS, how long a logout, restart
+  or shutdown is held for the game's windows to close, as
+  [Quitting](#quitting) says. Zero is 5 s.
+
+wgpunative's `Config` is its own:
+[wgpunative's guide](../../wgpunative/docs/README.md#configuring).
+
+## Nothing shipped
+
+platformnative is written in Go against each system's own API, with no cgo,
+and every library it loads is the system's:
+
+| System | What it calls | Through |
+|---|---|---|
+| Windows | Win32: `user32`, `imm32`, `shcore`, `kernel32`, `shell32`, `ole32` | `syscall` |
+| macOS | AppKit, Foundation, QuartzCore, CoreGraphics, Carbon, CoreServices, CoreFoundation and `libobjc` | purego |
+| Linux, X11 | the X11 wire protocol over its socket, and `libX11.so.6` for wgpu-native's surface alone | Go, and purego |
+| Linux, Wayland | `libwayland-client.so.0`, optionally `libdecor-0.so.0` and `libwayland-cursor.so.0` | purego |
+
+Keymaps, Compose and the D-Bus client of the Linux input methods are Go
+too. So `go run`, `go test` and CI find nothing for it, and a shipped game
+carries nothing for it: its folder or `.app` holds the executable and
+wgpu-native alone, as
+[wgpunative's guide](../../wgpunative/docs/README.md#shipping) lays out. A
+build at `CGO_ENABLED=0` for Windows, Linux or macOS, on amd64 or arm64,
+cross-compiles from any of them.
+
+## What a player's system needs
+
+- **Windows:** Windows 10 or later, Go's floor, with nothing installed.
+- **macOS:** macOS 13 or later, Go's floor, with nothing installed.
+- **Linux:** an X11 or a Wayland session, and the libraries below, which a
+  desktop distribution installs with its session. The Debian and Ubuntu
+  packages are named; other distributions name theirs alike.
+
+  | Library | Package | Needed |
+  |---|---|---|
+  | `libX11.so.6` | `libx11-6` | under X11, XWayland included: the one Xlib `Display*` wgpu-native makes its surface on. Nothing else calls Xlib |
+  | `libwayland-client.so.0` | `libwayland-client0` | under Wayland |
+  | `libdecor-0.so.0`, with a plugin | `libdecor-0-0`, `libdecor-0-plugin-1-gtk` or `libdecor-0-plugin-1-cairo` | under Wayland where the compositor draws no decorations: GNOME, Weston and WSLg. Without it a game picks X11 there, or runs bare where it is forced onto Wayland |
+  | `libwayland-cursor.so.0` | `libwayland-cursor0` | under Wayland where the compositor lacks `cursor-shape-v1`, for the theme's cursors |
+
+  libxkbcommon is not needed: the keymaps are read in Go. An input method,
+  IBus or Fcitx 5, is reached over the session's D-Bus where it runs, with
+  no library of its own. wgpu-native's own needs, glibc and a Vulkan driver,
+  are in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
+
+## X11 or Wayland
+
+On Linux the plugin's `Init` picks the window system it runs over, unless
+`Config.LinuxWindowSystem` forces one:
+
+1. **Wayland** when `WAYLAND_DISPLAY` is set and a compositor answers there,
+   offering `fifo-v1`, and either offering `xdg-decoration` or the system's
+   libdecor loads;
+2. otherwise **X11** through `DISPLAY`, XWayland included;
+3. otherwise Wayland, where a compositor answers.
+
+So GNOME before 48, Sway, Weston and WSLg run over XWayland unless Wayland
+is forced. A window system forced but missing fails the spawn, naming it, and
+so does a session with neither:
+
+```
+kernel: plugin "platformnative" failed to init: platformnative: Config.LinuxWindowSystem forces Wayland, which is missing: WAYLAND_DISPLAY is not set
+kernel: plugin "platformnative" failed to init: platformnative: no window system: WAYLAND_DISPLAY is not set, and DISPLAY is not set
+```
+
+gfx gets each window's native handle with the window system it names, so
+wgpunative builds the surface that system needs. Windows keep their
+decorations on both: the compositor's through `xdg-decoration` where it
+grants them, libdecor's where it draws none, and the window manager's on X11.
+
+## Text fields and the input method
+
+Text input is on in a window only while a text field is edited there, which
+[ui](../../ui/docs/README.md) tells input, and input tells platformnative. So
+an input method never catches gameplay keys: W moves the player rather than
+start a composition. While a field is edited, its area places the input
+method's candidates beside it, and the input method draws the letters being
+composed itself. Committed text arrives as input's text, a character at a
+time, from an input method, dead keys or Compose alike. Key hints follow the
+layout: input's labels change as soon as the player switches layout, on
+every system.
+
+- **Windows:** the system's input methods, through IMM.
+- **macOS:** the system's input methods, and press-and-hold's accented
+  letters. A key the input method takes, into a composition or as
+  press-and-hold's menu takes it, the Return committing a composition and
+  the Escape closing the menu included, reaches the game as no key, as on
+  Windows, so a field does not take that Return for its submit or that
+  Escape for its cancel.
+- **Linux:** IBus or Fcitx 5 wherever one answers on the session's D-Bus or
+  its portal, on X11 and Wayland alike; otherwise, on Wayland, the
+  compositor's `text-input-v3`; otherwise the keymap's dead keys and the
+  locale's Compose file with `~/.XCompose`, read in Go. An input method
+  that does not answer within `InputMethodTimeout` lets the keys it holds
+  through.
+
+## Quitting
+
+A quit the system asks for reaches the game as platform's
+`CloseRequestedEvent`, once on each open window, so the code written for
+the close box handles it.
+
+- **A player's quit can be refused.** On macOS, ⌘Q and the Dock's Quit ask
+  to close every window, and quit nothing themselves: the game quits by
+  closing its windows, or refuses by ignoring the requests.
+- **A session end cannot be refused.** On a logout, restart or shutdown, on
+  Windows and macOS, the plugin asks to close every window and holds the
+  session until they have closed or `Config.SessionEndTimeout` has passed,
+  so a game gets a moment to save. Then the session proceeds; on macOS the
+  process ends there.
+- **X11 and Wayland send no quit:** a session end closes each window, which
+  is the user's close of it.
+- Signals are left to Go and the game.
+
+## Opening a URL
+
+A game opens a URL through platform's `URLOpener`, as
+[platform's guide](../../platform/docs/README.md#opening-a-url) shows,
+platformnative opening it with the system's own command, `rundll32`, `open`
+or `xdg-open`.
+
+## Limits
+
+What platformnative does not do, or does otherwise, on the desktop.
+wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
+
+- **A Windows modal loop or a macOS live resize freezes the frame** while a
+  window is moved or resized, or its window menu is open on Windows: the
+  kernel's beats stop until the drag ends, and keys held as it begins are
+  released. Drawing through it is
+  [its own task](https://github.com/dvoyni/cog/issues/1218). Linux has no
+  such loop.
+- **Some input allocates.** The pump and the input path allocate nothing,
+  but for these:
+  - Wayland input events, 3 times each, until
+    [purego#562](https://github.com/dvoyni/cog/issues/1274) is released.
+  - A Wayland keymap as it is read, at start and as the compositor sends
+    another; a switch between its layouts does not.
+  - Looking for the input method on Linux, as a field starts being edited,
+    or as its window gets the keyboard's focus back while no input method
+    answered.
+  - macOS window events, the cursor rects AppKit asks for anew, the
+    keyboard layout's notification and the input method's calls, 1 to 4
+    times each. A key while a macOS field is edited makes about 27 with an
+    input method, and 1 to 4 with a keyboard layout. A ⌘ chord no menu item
+    takes, such as ⌘S, makes 1 as it goes down and 1 as it goes up.
+  - A macOS warp, once, and so a lock as it comes in force, since it warps
+    the cursor to the middle of the window.
+  - An X11 cursor shape the first time it is shown, as its theme file is
+    read, and the theme again as the root's `RESOURCE_MANAGER` changes.
+- **Wayland tells no minimize,** so a minimized window keeps its size there.
+- **A locked cursor on Windows and X11 moves by relative motion alone:** a
+  mouse that reports where it is rather than how it moved, as under a remote
+  desktop or in some virtual machines, or a tablet, gives a locked window no
+  motion. On X11 which pointers report where they are is read as the lock
+  comes in force, so a device switched to during a lock is taken as it was.
+- **X11 with no window manager,** such as a bare Xvfb, applies no
+  fullscreen and minimizes nothing.
+- **An X11 cursor theme changed while the game runs** shows only for the
+  shapes not shown yet: a shape's cursor is made once.
+- **X11 or Wayland:**
+  - Compositors without `fifo-v1` run over XWayland by default: GNOME before
+    48, as on Ubuntu 24.04, Sway, Weston and WSLg. On GNOME at a fractional
+    scale such a window is drawn at 1x and stretched.
+  - A Wayland forced where the compositor lacks `fifo-v1` may stall a hidden
+    or covered window's frames, which is unverified.
+- **Bare windows on Wayland:** a compositor that offers `xdg-decoration` but
+  answers `client_side` leaves the window without decorations, libdecor
+  installed or not, since libdecor runs only where `xdg-decoration` is
+  missing; so does a session with neither XWayland nor libdecor.
+- **The Linux input method:**
+  - Its candidates sit by the field on Wayland only under GNOME Shell or
+    Fcitx's kimpanel.
+  - Over `text-input-v3`, the letters being composed go undrawn.
+  - Input methods that speak only XIM, Fcitx 4 among them, are not reached.
+  - Under WSLg only a Linux input method commits.
+- **Wayland repeats** land up to one beat late, since they are counted at
+  the pump.
+- **macOS:**
+  - A Confined request reads Normal in force where macOS lacks
+    `mouseConfinementRect`; macOS 26 has it.
+  - The resize cursors on macOS 13 and 14 are unverified.
+  - Escape closing press-and-hold's menu of accents reaches the game as no
+    key as far as a hand check shows: no test opens the menu.
+  - A binary started by a process with no terminal in front may stay behind
+    other windows, and while covered Metal answers its frames Occluded,
+    which gfx skips, until it is brought forward. A shipped game runs as an
+    `.app`, which comes forward, and a run from a terminal comes forward too.
+- **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
+  pointer kind.
+- **A session end is held for at most `SessionEndTimeout`.**
+- **No desktop suspends or resumes a game,** and there is no on-screen
+  keyboard: platform's `OnScreenKeyboard.Show` answers false.
+- **Android, iOS and the browser are not this plugin's:** they are their own
+  maps, [Android](https://github.com/dvoyni/cog/issues/1215),
+  [iOS](https://github.com/dvoyni/cog/issues/1216) and
+  [the browser](https://github.com/dvoyni/cog/issues/1217). On Android the
+  gogpu plugin runs meanwhile.

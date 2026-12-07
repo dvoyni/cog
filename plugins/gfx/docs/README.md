@@ -1583,8 +1583,9 @@ What a backend owes gfx:
   `ConfigureSurface` under the write lock, between a present and the next
   acquire, and `AcquireFramebuffer` stores the framebuffer's texture and
   view at the indices gfx hands it, until `Present`. gfx presents no window
-  platform has closed, so `ReleaseSurface` drops a framebuffer acquired and
-  not presented. A captured acquire's
+  platform has closed, or whose entry asks it hidden: it calls
+  `DiscardFramebuffer` in its place, which drops the framebuffer acquired
+  unpresented, so the window's next acquire takes a new one. A captured acquire's
   texture is a copy source: a backend whose surface textures cannot be copied
   stores an offscreen texture of the surface's format and draws it onto the
   surface at the present.

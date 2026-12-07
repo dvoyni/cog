@@ -395,7 +395,11 @@ func (p *Plugin) draw(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle
 // surface for configuring; Outdated is not drawn and marks it; Lost is not
 // drawn, and marks it lost and for configuring, so the configure recreates it
 // first; Timeout is not drawn and marks nothing. An error goes to LogErr, is
-// not drawn and marks the surface. A lost device acquires nothing, and a loss
+// not drawn and marks the surface. A configured window hidden is not acquired
+// and is marked, so it is configured again once shown: Mesa's Wayland Fifo
+// waits at a present for the frame callback of the one before, which the
+// compositor never sends a surface hidden before it repainted, until a
+// configure recreates the swapchain. A lost device acquires nothing, and a loss
 // ends the acquires. How long the backend's acquires blocked, by the device's
 // acquire stopwatch, is kept for the next DrawEvent, zero when none was made.
 func acquireFramebuffers(k *kernel.Kernel, frame Frame, manager kernel.Read[*platform.WindowManager], deviceHandle kernel.Read[Device]) kernel.NoResult {
@@ -410,6 +414,9 @@ func acquireFramebuffers(k *kernel.Kernel, frame Frame, manager kernel.Read[*pla
 	for _, window := range d.surfaces {
 		configuration, configured := d.configurations[window]
 		if d.lost.Load() || !configured || d.frames.isClosing(window) || !isWindowDrawable(manager.Get(), window) {
+			if configured && isWindowHidden(manager.Get(), window) {
+				d.frames.markUnconfigured(window)
+			}
 			continue
 		}
 		captured := slices.Contains(captures, window)
@@ -511,15 +518,27 @@ func flushFrame(k *kernel.Kernel, frame Frame, deviceHandle kernel.Read[Device])
 // acquireFramebuffers does: Outdated marks the surface for configuring, and
 // Lost marks it lost and for configuring, so the configure before the next
 // acquire recreates it first. An error goes to LogErr and marks the surface.
-// A lost device presents nothing, nor does a window platform no longer has
-// open, under the WindowManager's read lock: presenting after its window's
-// destruction hangs Wayland and stalls DX12, so its framebuffer is released
-// unpresented, and the surface's release drops it.
+// A lost device presents nothing, and its release drops the framebuffers.
+// Nor is a window presented that platform no longer has open, or whose entry
+// asks it hidden, under the WindowManager's read lock: presenting after its
+// window's destruction hangs Wayland and stalls DX12, and no present follows
+// a hide the pump applied between the acquire and the present. Its
+// framebuffer is discarded unpresented instead, through the backend's
+// DiscardFramebuffer, and a hidden window's surface is marked for
+// configuring, as acquireFramebuffers marks one, since the next acquire may
+// find it shown already.
 func presentFramebuffers(k *kernel.Kernel, frame Frame, manager kernel.Read[*platform.WindowManager], deviceHandle kernel.Read[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)
 	windows := manager.Get()
 	for _, acquired := range d.frames.framebuffers(frame) {
-		if !d.lost.Load() && windows.IsOpen(acquired.window) {
+		switch {
+		case d.lost.Load():
+		case !windows.IsOpen(acquired.window):
+			d.backend.DiscardFramebuffer(acquired.window)
+		case isWindowHidden(windows, acquired.window):
+			d.backend.DiscardFramebuffer(acquired.window)
+			d.frames.markUnconfigured(acquired.window)
+		default:
 			status, err := d.backend.Present(acquired.window)
 			switch {
 			case err != nil:

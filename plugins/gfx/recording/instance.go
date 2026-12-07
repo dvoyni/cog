@@ -235,3 +235,10 @@ type surface struct {
 	framebuffer        gfx.TextureView
 	captured           bool
 }
+
+// dropFramebuffer forgets the framebuffer s acquired, presented or discarded.
+func (s *surface) dropFramebuffer() {
+	s.framebufferTexture = gfx.Texture{}
+	s.framebuffer = gfx.TextureView{}
+	s.captured = false
+}

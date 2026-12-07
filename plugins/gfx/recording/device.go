@@ -580,12 +580,25 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 	d.instance.mutex.Lock()
 	defer d.instance.mutex.Unlock()
 	if windowSurface, exists := d.instance.surfaces[window]; exists {
-		windowSurface.framebufferTexture = gfx.Texture{}
-		windowSurface.framebuffer = gfx.TextureView{}
-		windowSurface.captured = false
+		windowSurface.dropFramebuffer()
 		d.instance.surfaces[window] = windowSurface
 	}
 	return gfx.PresentStatus(answer.Status), answer.Error
+}
+
+// DiscardFramebuffer records the discard and drops window's framebuffer
+// unpresented, as a real discard gives the surface's texture up; the error
+// recorded when window has none acquired.
+func (d *device) DiscardFramebuffer(window platform.Window) {
+	d.instance.record(CallKindDiscardFramebuffer, window, func() error {
+		windowSurface, exists := d.instance.surfaces[window]
+		if !exists || windowSurface.framebuffer == (gfx.TextureView{}) {
+			return fmt.Errorf("recording: discarding the framebuffer of %v, which holds none", window)
+		}
+		windowSurface.dropFramebuffer()
+		d.instance.surfaces[window] = windowSurface
+		return nil
+	})
 }
 
 // WaitIdle records the wait, and answers what AnswerNext queued for it.

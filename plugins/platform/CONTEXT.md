@@ -21,6 +21,14 @@ _Avoid_: Window config, window descriptor
 What a window currently is: open or not yet, its sizes, scale, focus, safe area, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
 _Avoid_: Window info, window status
 
+**Close request**:
+The user's or the system's ask that a window close, which closes nothing: the window closes only once the application removes it from the window request, and stays if the application ignores the ask. A quit the system asks for, such as macOS's ⌘Q or the end of the user's session, is a close request on every open window.
+_Avoid_: Quit event, close event
+
+**Decorations**:
+The frame around a window's content that lets the user move, resize and close it: its title bar, borders and resize edges, drawn by the system or for it. They lie outside the window's size, and a fullscreen window has none.
+_Avoid_: Frame, chrome, title bar (one part of them)
+
 **Monitor metrics**:
 What the monitor a window is on measures: its size in pixels, the area fullscreen covers, and its scale; unknown where the window implementation cannot tell.
 _Avoid_: Monitor, display, screen size

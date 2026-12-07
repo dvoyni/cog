@@ -210,18 +210,14 @@ func TestAWindowClosedDuringAFrameIsNotAcquiredByTheNext(t *testing.T) {
 	h.waitForCalls(recording.CallKindReleaseSurface, 1)
 
 	calls := frameCalls(h.instance.Recording().Calls)
-	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindReleaseSurface}
+	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindDiscardFramebuffer, recording.CallKindReleaseSurface}
 	if got := kinds(calls); !slices.Equal(got, want) {
 		t.Fatalf("calls = %v, want %v: the second frame acquires nothing of the window closing", got, want)
 	}
-	for _, call := range calls {
-		if call.Error != nil {
-			t.Errorf("%v answered %v", call.Kind, call.Error)
-		}
-	}
+	checkNoErrors(t, calls)
 }
 
-func TestAWindowClosedAfterItsAcquireIsReleasedUnpresentedAfterTheOthersPresent(t *testing.T) {
+func TestAWindowClosedAfterItsAcquireIsDiscardedAndReleasedAfterTheOthersPresent(t *testing.T) {
 	h := newHarness(t)
 	release := make(chan struct{})
 	h.holdFrame = func(gfx.DrawEvent) { <-release }
@@ -238,18 +234,90 @@ func TestAWindowClosedAfterItsAcquireIsReleasedUnpresentedAfterTheOthersPresent(
 	h.waitForCalls(recording.CallKindReleaseSurface, 1)
 
 	calls := frameCalls(h.instance.Recording().Calls)
-	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface}
+	want := []recording.CallKind{
+		recording.CallKindAcquireFramebuffer, recording.CallKindAcquireFramebuffer,
+		recording.CallKindDiscardFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface,
+	}
 	if got := kinds(calls); !slices.Equal(got, want) {
 		t.Fatalf("calls = %v, want %v", got, want)
 	}
-	if presented, released := calls[2].Arguments, calls[3].Arguments; presented != kept || released != closing {
-		t.Errorf("presented %v and released the surface of %v, want %v presented and %v released unpresented", presented, released, kept, closing)
+	if discarded, presented, released := calls[2].Arguments, calls[3].Arguments, calls[4].Arguments; discarded != closing || presented != kept || released != closing {
+		t.Errorf("discarded %v, presented %v and released the surface of %v, want %v discarded and released and %v presented", discarded, presented, released, closing, kept)
 	}
+	checkNoErrors(t, calls)
+	checkFramebuffersStale(t, h)
+}
+
+func TestAWindowHiddenAfterItsAcquireIsDiscardedAndAcquiredAfreshOnceShown(t *testing.T) {
+	h := newHarness(t)
+	release := make(chan struct{})
+	h.holdFrame = func(gfx.DrawEvent) { <-release }
+	h.mustSpawn(nil)
+	hidden := h.openWindow()
+	kept := h.openWindow()
+	h.waitForSurfaces(2)
+	h.clock.Jump(time.Millisecond)
+	h.waitForCalls(recording.CallKindAcquireFramebuffer, 2)
+
+	h.editWindows(func(manager *platform.WindowManager) { manager.SetHidden(hidden, true) })
+	h.pump()
+	close(release)
+	h.settle()
+
+	calls := frameCalls(h.instance.Recording().Calls)
+	want := []recording.CallKind{
+		recording.CallKindAcquireFramebuffer, recording.CallKindAcquireFramebuffer,
+		recording.CallKindDiscardFramebuffer, recording.CallKindPresent,
+	}
+	if got := kinds(calls); !slices.Equal(got, want) {
+		t.Fatalf("calls = %v, want %v: the hidden window's framebuffer is discarded unpresented", got, want)
+	}
+	if discarded, presented := calls[2].Arguments, calls[3].Arguments; discarded != hidden || presented != kept {
+		t.Errorf("discarded %v and presented %v, want %v discarded and only %v presented", discarded, presented, hidden, kept)
+	}
+	if frames := h.instance.Recording().Frames(); len(frames) != 1 || !slices.Equal(frames[0].Discarded, []platform.Window{hidden}) {
+		t.Errorf("frames = %+v, want one, discarding %v", frames, hidden)
+	}
+	checkFramebuffersStale(t, h)
+
+	countConfiguresOfHidden := func() int {
+		return len(slices.DeleteFunc(slices.Clone(h.instance.Recording().Calls), func(call recording.Call) bool {
+			arguments, configure := call.Arguments.(recording.ConfigureSurfaceArguments)
+			return !configure || arguments.Window != hidden
+		}))
+	}
+	configuresBefore := countConfiguresOfHidden()
+	h.editWindows(func(manager *platform.WindowManager) { manager.SetHidden(hidden, false) })
+	h.pump()
+	h.advance(time.Millisecond)
+
+	if configures := countConfiguresOfHidden() - configuresBefore; configures != 1 {
+		t.Errorf("the shown window was configured %d times, want once, before its acquire: a Wayland Fifo swapchain waits forever at its next present otherwise", configures)
+	}
+	calls = frameCalls(h.instance.Recording().Calls)
+	if got := kinds(calls[len(want):]); !slices.Equal(got, []recording.CallKind{
+		recording.CallKindAcquireFramebuffer, recording.CallKindAcquireFramebuffer,
+		recording.CallKindPresent, recording.CallKindPresent,
+	}) {
+		t.Errorf("calls once shown = %v, want both windows acquired and presented", got)
+	}
+	checkNoErrors(t, calls)
+}
+
+// checkNoErrors fails t for each of calls that answered an error.
+func checkNoErrors(t *testing.T, calls []recording.Call) {
+	t.Helper()
 	for _, call := range calls {
 		if call.Error != nil {
 			t.Errorf("%v of %v answered %v", call.Kind, call.Arguments, call.Error)
 		}
 	}
+}
+
+// checkFramebuffersStale fails t for each framebuffer view acquired that is
+// not stale.
+func checkFramebuffersStale(t *testing.T, h *harness) {
+	t.Helper()
 	h.readDevice(func(device gfx.Device) {
 		for _, acquired := range acquireArguments(h) {
 			if texture := device.TextureViewTexture(acquired.View); texture != (gfx.Texture{}) {
@@ -259,13 +327,13 @@ func TestAWindowClosedAfterItsAcquireIsReleasedUnpresentedAfterTheOthersPresent(
 	})
 }
 
-// frameCalls answers the acquires, presents and surface releases among calls,
-// in order.
+// frameCalls answers the acquires, presents, discards and surface releases
+// among calls, in order.
 func frameCalls(calls []recording.Call) []recording.Call {
 	var answer []recording.Call
 	for _, call := range calls {
 		switch call.Kind {
-		case recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface:
+		case recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindDiscardFramebuffer, recording.CallKindReleaseSurface:
 			answer = append(answer, call)
 		}
 	}

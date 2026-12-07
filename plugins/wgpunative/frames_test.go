@@ -12,7 +12,7 @@ import (
 )
 
 // The tests below are the gogpu plugin's tests of the same names, over the
-// windows sdl3 opens.
+// windows platformnative opens.
 
 // hiddenWindow is testWindow hidden.
 var hiddenWindow = func() platform.WindowEntry {
@@ -78,6 +78,35 @@ func TestShowingAWindowReachesTheOneItNames(t *testing.T) {
 	})
 	h.pump(func(manager *platform.WindowManager) { manager.SetHidden(first, false) })
 	h.mustDrawUntilFramed([]platform.Window{first}, nil)
+}
+
+// TestAWindowHiddenBetweenItsAcquireAndPresentDrawsAgainOnceShown hides a
+// window after its frame's acquire: gfx discards its framebuffer unpresented,
+// so once shown its next acquire takes a new one, where a surface texture
+// still held would answer wgpu-native's Error status, which the harness fails
+// on as logged.
+func TestAWindowHiddenBetweenItsAcquireAndPresentDrawsAgainOnceShown(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawnWithWindows(nil, nil)
+	window := h.openShownWindows(1)[0]
+	h.mustDrawUntilFramed([]platform.Window{window}, nil)
+
+	acquired := false
+	for deadline := time.Now().Add(3 * time.Second); !acquired && time.Now().Before(deadline); {
+		h.draw(func(event gfx.DrawEvent, device gfx.Device) {
+			acquired = device.Framebuffer(event.Frame, window) != gfx.TextureView{}
+		}, func(manager *platform.WindowManager) {
+			if acquired {
+				manager.SetHidden(window, true)
+			}
+		})
+	}
+	if !acquired {
+		t.Fatal("no beat in 3s acquired the window")
+	}
+
+	h.pump(func(manager *platform.WindowManager) { manager.SetHidden(window, false) })
+	h.mustDrawUntilFramed([]platform.Window{window}, nil)
 }
 
 // TestResizingOneOfTwoWindowsChangesItsSizesAloneAndItsSurfaceAtItsNextFrame
