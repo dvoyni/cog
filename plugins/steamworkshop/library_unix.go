@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package storefrontsteam
+package steamworkshop
 
 import "github.com/ebitengine/purego"
 

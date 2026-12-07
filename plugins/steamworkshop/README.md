@@ -1,6 +1,6 @@
-# storefrontsteam
+# steamworkshop
 
-`github.com/dvoyni/cog/plugins/storefrontsteam` is the backend that gives
+`github.com/dvoyni/cog/plugins/steamworkshop` is the backend that gives
 [storefront](../storefront) Steam: an adapter, not a plugin, implementing
 storefront's `BackendSocket` over the Steamworks flat API, which it binds
 through `ebitengine/purego` v0.11.0, without cgo, on Windows, Linux and macOS.
@@ -70,8 +70,8 @@ storefront's and platform's, in storefront's
 
 ## Config
 
-`storefrontsteam.Config{...}`, a plain value given to `NewBackend`, not a part
-of the kernel's config: storefrontsteam is no plugin.
+`steamworkshop.Config{...}`, a plain value given to `NewBackend`, not a part
+of the kernel's config: steamworkshop is no plugin.
 
 | Field | Zero means | What it sets |
 |---|---|---|
@@ -99,13 +99,13 @@ storefront does, after the last upload.
 
 ```go
 func (p *game) Init(c *kernel.Configurator, _ any) error {
-	backend, err := storefrontsteam.NewBackend(storefrontsteam.Config{AppID: steamAppID})
+	backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: steamAppID})
 	if err != nil {
-		return err // storefrontsteam.ErrRelaunching
+		return err // steamworkshop.ErrRelaunching
 	}
 	c.BindSocket[storefront.BackendSocket](backend)
-	c.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard)
-	c.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener)
+	c.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
+	c.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 	// ...
 	return nil
 }
@@ -144,7 +144,7 @@ embedded copy out of a shipped executable; a library then found nowhere is a
 runs without Steam, as below. A shipped macOS build must carry it in
 `Contents/Frameworks`: the hardened runtime refuses a library written at run
 time without the game's signature. A library older than SDK 1.65 may lack a
-function storefrontsteam binds, and is then not loaded: the game runs without
+function steamworkshop binds, and is then not loaded: the game runs without
 Steam, its warning naming the function.
 
 ## Relaunching
@@ -156,7 +156,7 @@ and `main` exits with no message and status 0. Nothing is on screen by then.
 
 ```go
 if _, err := supervisor.Spawn(configs, workerCount, plugins...); err != nil {
-	if _, relaunching := errors.AsType[storefrontsteam.ErrRelaunching](err); relaunching {
+	if _, relaunching := errors.AsType[steamworkshop.ErrRelaunching](err); relaunching {
 		return // Steam starts the game again
 	}
 	log.Fatal(err)
@@ -169,7 +169,7 @@ the game runs from, turns the check off, as in development.
 When other kernels already run, `Spawn` answers the error all the same and
 touches none of them: ending the application, with `Supervisor.Quit`, is the
 game's. So the backend is best constructed in the first kernel spawned.
-storefrontsteam never ends the process.
+steamworkshop never ends the process.
 
 ## Running without Steam
 
@@ -206,7 +206,7 @@ same Steam, loading and asking nothing again:
 
 ## Reports
 
-storefrontsteam answers errors and never logs: storefront tells each through
+steamworkshop answers errors and never logs: storefront tells each through
 the kernel's Logger, at the level its [Reports](../storefront/docs/design.md#reports)
 give.
 

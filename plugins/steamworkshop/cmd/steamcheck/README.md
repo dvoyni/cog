@@ -1,17 +1,17 @@
 # steamcheck
 
-`github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck` checks
-[storefrontsteam](../..) against a real Steam, by hand, on Steam's test app 480,
+`github.com/dvoyni/cog/plugins/steamworkshop/cmd/steamcheck` checks
+[steamworkshop](../..) against a real Steam, by hand, on Steam's test app 480,
 Spacewar. It opens a window through platformnative and wgpunative, prints the
 language and the player's name, and on a button each unlocks an achievement,
 sets a stat, shows and hides Steam's keyboard, shows a store page, and opens a
 web page. The keyboard
 and the web page go through platform, whose on-screen keyboard and URL opener
-it overrides with storefrontsteam's. It checks what no test without Steam can:
+it overrides with steamworkshop's. It checks what no test without Steam can:
 the overlay and its achievement popup, the keyboard, the store page, the web
 page, the relaunch, and real uploads.
 
-It is a command of its own, so that storefrontsteam imports neither the window
+It is a command of its own, so that steamworkshop imports neither the window
 and GPU plugins nor render. Its plugin is in [`plugin`](plugin).
 
 | Button | Key | What it does |
@@ -45,7 +45,7 @@ names: that is the window's text input, not more than the step says.
 
    ```powershell
    New-Item -ItemType Directory -Force $HOME\steamcheck
-   go build -o $HOME\steamcheck\steamcheck.exe ./plugins/storefrontsteam/cmd/steamcheck
+   go build -o $HOME\steamcheck\steamcheck.exe ./plugins/steamworkshop/cmd/steamcheck
    Set-Content $HOME\steamcheck\steam_appid.txt 480
    cd $HOME\steamcheck
    ```
@@ -54,7 +54,7 @@ names: that is the window's text input, not more than the step says.
 
    ```sh
    mkdir -p ~/steamcheck
-   CGO_ENABLED=0 go build -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
+   CGO_ENABLED=0 go build -o ~/steamcheck/steamcheck ./plugins/steamworkshop/cmd/steamcheck
    echo 480 > ~/steamcheck/steam_appid.txt
    cd ~/steamcheck
    ```
@@ -63,7 +63,7 @@ names: that is the window's text input, not more than the step says.
 
    ```sh
    mkdir -p ~/steamcheck
-   CGO_ENABLED=0 go build -o ~/steamcheck/steamcheck ./plugins/storefrontsteam/cmd/steamcheck
+   CGO_ENABLED=0 go build -o ~/steamcheck/steamcheck ./plugins/steamworkshop/cmd/steamcheck
    echo 480 > ~/steamcheck/steam_appid.txt
    cd ~/steamcheck
    ```
@@ -79,7 +79,7 @@ names: that is the window's text input, not more than the step says.
    `language: ""` and `player name: ""`, then one line per button of the table
    above, such as `KeyGamepadNorth or KeyU unlocks achievement
    ACH_WIN_ONE_GAME`. Within a second it prints one warning, `storefront: the
-   backend's update failed err=storefrontsteam: running without Steam:`
+   backend's update failed err=steamworkshop: running without Steam:`
    followed by Steam's reason, such as `SteamAPI_InitFlat failed`, and that
    warning never again.
 3. Press U. It prints `unlocking achievement ACH_WIN_ONE_GAME`, and nothing

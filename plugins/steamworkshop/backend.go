@@ -1,6 +1,6 @@
 //go:build windows || linux || darwin
 
-package storefrontsteam
+package steamworkshop
 
 import (
 	"bytes"
@@ -74,7 +74,7 @@ type Config struct {
 // and PlayerName among them, reach Steam one at a time.
 func NewBackend(config Config) (storefront.BackendSocket, error) {
 	if config.AppID == 0 {
-		panic("storefrontsteam: NewBackend with a zero Config.AppID")
+		panic("steamworkshop: NewBackend with a zero Config.AppID")
 	}
 	return openBackend(config, func() (*api, error) { return loadAPI(config.LibraryDir) })
 }
@@ -87,7 +87,7 @@ func openBackend(config Config, loadSteamAPI func() (*api, error)) (storefront.B
 	defer steamMutex.Unlock()
 	if processSteam != nil {
 		if config.AppID != processSteam.appID {
-			panic(fmt.Sprintf("storefrontsteam: NewBackend for app %d after Steam opened for app %d: a process is one Steam app",
+			panic(fmt.Sprintf("steamworkshop: NewBackend for app %d after Steam opened for app %d: a process is one Steam app",
 				config.AppID, processSteam.appID))
 		}
 		return &steamBackend{steam: processSteam}, nil

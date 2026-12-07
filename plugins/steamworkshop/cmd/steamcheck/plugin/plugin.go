@@ -1,5 +1,5 @@
 // Package plugin is cmd/steamcheck's own plugin, listed after storefront and
-// platformnative: it binds storefrontsteam's backend on Steam's test app 480,
+// platformnative: it binds steamworkshop's backend on Steam's test app 480,
 // overrides platform's on-screen keyboard and URL opener with Steam's, and,
 // once platformnative has opened the window, prints the language and the
 // player's name, and on a button each unlocks an achievement, sets a stat,
@@ -13,8 +13,8 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/steamworkshop"
 	"github.com/dvoyni/cog/plugins/storefront"
-	"github.com/dvoyni/cog/plugins/storefrontsteam"
 )
 
 // PluginName is the plugin's name.
@@ -30,7 +30,7 @@ type Config struct {
 	// not be nil.
 	Supervisor *kernel.Supervisor
 	// ResetStats clears the stats and achievements the Steam account holds
-	// for app 480 as Steam opens, as storefrontsteam.Config.ResetStats does,
+	// for app 480 as Steam opens, as steamworkshop.Config.ResetStats does,
 	// so that the achievement can be unlocked, and its popup seen, again.
 	ResetStats bool
 }
@@ -53,11 +53,11 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, storefront.PluginName}
 }
 
-// Init opens Steam on app 480 with storefrontsteam.NewBackend and binds the
+// Init opens Steam on app 480 with steamworkshop.NewBackend and binds the
 // backend to storefront.BackendSocket, answering NewBackend's error, which is
-// storefrontsteam.ErrRelaunching when Steam starts the app again; overrides
+// steamworkshop.ErrRelaunching when Steam starts the app again; overrides
 // platform.OnScreenKeyboardSocket, which nothing on the desktop binds, and
-// platform.URLSocket, which platformnative binds, with storefrontsteam's
+// platform.URLSocket, which platformnative binds, with steamworkshop's
 // NewOnScreenKeyboard and NewURLOpener; installs the check's state and
 // Handlers; and subscribes the handlers Handlers holds. A
 // config of another type than *Config, or a nil Config.Supervisor, is a
@@ -67,13 +67,13 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if pluginConfig.Supervisor == nil {
 		panic("steamcheck: Config.Supervisor is nil")
 	}
-	backend, err := storefrontsteam.NewBackend(storefrontsteam.Config{AppID: steamTestAppID, ResetStats: pluginConfig.ResetStats})
+	backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: steamTestAppID, ResetStats: pluginConfig.ResetStats})
 	if err != nil {
 		return err
 	}
 	configurator.BindSocket[storefront.BackendSocket](backend)
-	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard)
-	configurator.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener)
+	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
+	configurator.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	inputTasks, _ := configurator.Resource[input.Tasks]()

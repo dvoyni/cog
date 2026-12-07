@@ -1,11 +1,11 @@
-// Command steamcheck checks storefrontsteam against a real Steam, by hand, on
+// Command steamcheck checks steamworkshop against a real Steam, by hand, on
 // Steam's test app 480: it opens a window through platformnative and
 // wgpunative, prints the language and the player's name, and on a button each
 // unlocks an achievement, sets a stat, shows and hides Steam's keyboard
 // through platform, shows a store page, and opens a web page through
 // platform. The steps in its README run it, built beside Steam's library:
 //
-//	go build -o DIRECTORY github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck
+//	go build -o DIRECTORY github.com/dvoyni/cog/plugins/steamworkshop/cmd/steamcheck
 //
 // Usage:
 //
@@ -33,9 +33,9 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/steamworkshop"
+	"github.com/dvoyni/cog/plugins/steamworkshop/cmd/steamcheck/plugin"
 	"github.com/dvoyni/cog/plugins/storefront"
-	"github.com/dvoyni/cog/plugins/storefrontsteam"
-	"github.com/dvoyni/cog/plugins/storefrontsteam/cmd/steamcheck/plugin"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
@@ -58,7 +58,7 @@ func main() {
 			metronome.NewTrack[gfx.RenderEvent]("render", frames),
 		}},
 		platformnative.PluginName: &platformnative.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
-		plugin.PluginName: &plugin.Config{Supervisor: supervisor, ResetStats: *resetStats},
+		plugin.PluginName:         &plugin.Config{Supervisor: supervisor, ResetStats: *resetStats},
 	}
 	_, err := supervisor.Spawn(configs, workerCount,
 		metronome.NewPlugin(),
@@ -73,7 +73,7 @@ func main() {
 		plugin.NewPlugin(),
 	)
 	if err != nil {
-		if _, relaunching := errors.AsType[storefrontsteam.ErrRelaunching](err); relaunching {
+		if _, relaunching := errors.AsType[steamworkshop.ErrRelaunching](err); relaunching {
 			return // Steam starts the app again
 		}
 		fmt.Fprintln(os.Stderr, err)

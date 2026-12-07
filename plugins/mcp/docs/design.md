@@ -312,7 +312,7 @@ answer and refusal, never the broker's internals.
 - **Race tests,** run in WSL: the broker's calls, input's queue, metronome's
   pause state and sfx's ring of endings.
 - **`plugins/mcp/cmd/mcpcheck`** is the check by hand, a command of its own as
-  `storefrontsteam/cmd/steamcheck` is. It opens a window with ui, canvas, sfx, an
+  `steamworkshop/cmd/steamcheck` is. It opens a window with ui, canvas, sfx, an
   ecs world, input and metronome with named tracks, and lists mcp; its plugin is
   a package of its own beside `main`, with `NewPlugin`, a `Config` and a README.
   Its README gives numbered steps: start it, attach a client to the URL it logs,
