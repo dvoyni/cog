@@ -170,10 +170,11 @@ func (w appKitWindows) Pump(changes []platform.WindowChange) []platform.WindowCh
 		state.readMouse(event)
 		read := len(state.inputChanges)
 		if state.readKey(event) {
-			// A key an input method took is no key, as SDL reports it: the
-			// Return committing a composition is not taken for the field's
-			// submit before the text. Its release input drops, holding no
-			// such key, as it drops one Windows' input method took.
+			// A key the text input system took is no key: the Return
+			// committing a composition is not taken for the field's submit
+			// before the text, nor Escape closing press-and-hold's menu for
+			// its cancel. Its release input drops, holding no such key, as it
+			// drops one Windows' input method took.
 			if state.interpret(event) {
 				state.inputChanges = state.inputChanges[:read]
 			}

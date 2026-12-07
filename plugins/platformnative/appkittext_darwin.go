@@ -35,9 +35,9 @@ func (s appKitInput) SetEditedArea(window platform.Window, area platform.Rect, c
 
 // interpret hands event, a key going down that readKey kept from the
 // application, to the text input client of its window where a text field is
-// edited there, which commits what it types, and answers whether the key was
-// an input method's, typed into a composition or beginning one.
-func (state *nativeState) interpret(event uintptr) (composing bool) {
+// edited there, which commits what it types, and answers whether the text
+// input system took the key, an input method's rather than the player's.
+func (state *nativeState) interpret(event uintptr) (taken bool) {
 	if !appkit.AnyEdited() || appkit.TypeOf(event) != appkit.EventKeyDown {
 		return false
 	}

@@ -348,16 +348,34 @@ gives how.
     text input system's document, which held the main thread for seconds on
     a freshly started macOS runner
     ([cog#1325](https://github.com/dvoyni/cog/issues/1325)).
-    A key going down is the input method's, and reported as no key, where
-    the field had text marked as it came, or the input method marked text
-    while it typed it ([cog#1298](https://github.com/dvoyni/cog/issues/1298)):
-    so the Return committing a composition is not taken for a submit before
-    the text it commits. Its release is reported, and input drops it,
-    holding no such key, as on Windows. SDL withholds the key while
-    `interpretKeyEvents:` runs and drops it at `setMarkedText:`,
-    `unmarkText` or an `insertText:` ending a composition; it still reports
-    a key typed during a composition that the input method passes through
-    calling none of them, which platformnative drops.
+    A key going down is the text input system's, and reported as no key
+    ([cog#1298](https://github.com/dvoyni/cog/issues/1298)), where:
+    - the field had text marked as it came, a composition going on;
+    - an input method marked text while it typed it, a composition begun;
+    - it committed text in place of text committed before, as
+      press-and-hold's accent picked;
+    - or the text system called neither `insertText:` nor
+      `doCommandBySelector:`, as an input method calls neither for a key it
+      consumes, as press-and-hold's menu takes Escape.
+
+    So the Return committing a composition is not taken for a submit before
+    the text it commits, nor Escape closing press-and-hold's menu for a
+    cancel. A key the layout types calls `insertText:`, and every other the
+    text system binds to a command, `noop:` for one bound to none: probed
+    with posted events, letters, digits, Space, the keypad, Option's
+    characters, Return, Escape, Tab, Backspace, Delete, the arrows, Home,
+    End, Page Up, F1, F2, F13, Help and Clear, with Shift, Control and
+    Option, each call one of the two. That press-and-hold's menu calls
+    neither for a key it takes is read from a hand check, whose E held
+    repeated typing nothing while the menu was open: posted events open no
+    menu, nor reach an input method, so no test drives either. Its release
+    is reported, and input drops it, holding no such key, as on Windows.
+    SDL withholds the key while `interpretKeyEvents:` runs and drops it at
+    `setMarkedText:`, `unmarkText` or an `insertText:` ending a
+    composition, as platformnative does; it still reports a key replacing
+    text committed, one the input method consumes calling nothing, and one
+    typed during a composition that the input method passes through, which
+    platformnative drops.
   - **Linux:** see [The Linux keyboard and the IME](#the-linux-keyboard-and-the-ime).
 
 ### The Linux keyboard and the IME
@@ -935,6 +953,9 @@ gives how.
   - Where a macOS lacks `mouseConfinementRect`, a Confined request reads
     Normal in force.
   - The HIServices cursors on macOS 13 and 14 are unverified.
+  - That press-and-hold's menu calls none of the text input client's
+    methods for Escape and the other keys it takes, which are then no keys,
+    is checked by hand alone: no test opens the menu.
   - A binary started by a process with no terminal in front may stay behind
     other windows.
 - **Wayland repeats** land up to one beat late, since they are counted at
@@ -983,7 +1004,7 @@ input publish, never the plugin's own state. The seams, highest first:
      | Windows | `WM_SYSCOMMAND`/`SC_CLOSE`, `ShowWindow(SW_MINIMIZE)`, `ActivateKeyboardLayout` | messages through the `WndProc` |
      | X11 | `SendEvent` of `WM_DELETE_WINDOW` and of keys, which a hidden window takes from no keyboard, `setxkbmap` and `XkbLatchLockState` for a layout switch, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
-     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`; an input method, its `setMarkedText:` and `insertText:` sent from `interpretKeyEvents:` of a subclass the content view is made of for the test |
+     | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`; an input method, its `setMarkedText:` and `insertText:`, or nothing for a key it consumes, sent from `interpretKeyEvents:` of a subclass the content view is made of for the test, which leaves the keys it does not take to the text input system |
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the

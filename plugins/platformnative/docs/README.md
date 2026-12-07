@@ -202,9 +202,11 @@ every system.
 
 - **Windows:** the system's input methods, through IMM.
 - **macOS:** the system's input methods, and press-and-hold's accented
-  letters. A key the input method takes into a composition, the Return
-  committing it included, reaches the game as no key, as on Windows, so a
-  field does not take that Return for its submit.
+  letters. A key the input method takes, into a composition or as
+  press-and-hold's menu takes it, the Return committing a composition and
+  the Escape closing the menu included, reaches the game as no key, as on
+  Windows, so a field does not take that Return for its submit or that
+  Escape for its cancel.
 - **Linux:** IBus or Fcitx 5 wherever one answers on the session's D-Bus or
   its portal, on X11 and Wayland alike; otherwise, on Wayland, the
   compositor's `text-input-v3`; otherwise the keymap's dead keys and the
@@ -298,6 +300,8 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   - A Confined request reads Normal in force where macOS lacks
     `mouseConfinementRect`; macOS 26 has it.
   - The resize cursors on macOS 13 and 14 are unverified.
+  - Escape closing press-and-hold's menu of accents reaches the game as no
+    key as far as a hand check shows: no test opens the menu.
   - A binary started by a process with no terminal in front may stay behind
     other windows, and while covered Metal answers its frames Occluded,
     which gfx skips, until it is brought forward. A shipped game runs as an
