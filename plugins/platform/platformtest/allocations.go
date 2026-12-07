@@ -159,14 +159,16 @@ func (h *harness) setCounting(counting bool) int {
 }
 
 // makeBurst makes a burst of what a player does in window between two pumps,
-// published as burstEventCount events of input's: Shift held over W, the pointer entering,
-// moving twice, clicking and scrolling, and leaving, and text committed. It
-// answers the first error a make answers.
+// published as burstEventCount events of input's: Shift held over F2, the
+// pointer entering, moving twice, clicking and scrolling, and leaving, and
+// text committed. F2 types nothing on any system, where a letter would type
+// its character beside the text where the driver's key reaches the system's
+// keymap, as on X11 and Wayland. It answers the first error a make answers.
 func makeBurst(driver Driver, window platform.Window) error {
 	for _, err := range [...]error{
 		driver.Key(window, input.KeyLeftShift, input.ModifierShift, true, false),
-		driver.Key(window, input.KeyW, input.ModifierShift, true, false),
-		driver.Key(window, input.KeyW, input.ModifierShift, false, false),
+		driver.Key(window, input.KeyF2, input.ModifierShift, true, false),
+		driver.Key(window, input.KeyF2, input.ModifierShift, false, false),
 		driver.Key(window, input.KeyLeftShift, 0, false, false),
 		driver.Cross(window, true),
 		driver.Motion(window, platform.Point{X: 10, Y: 20}, platform.Point{X: 1, Y: 1}),
