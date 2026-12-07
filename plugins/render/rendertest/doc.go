@@ -44,7 +44,7 @@
 // Metal's. The test draws into textures and reads them back through render's
 // readback, with exact expected texels; it is skipped under -short. The
 // harness wraps wgpunative's instance, as it wraps the recording one,
-// overriding gfx's socket with kernel's OverrideSocket, and checks each shader compiled there against its
+// binding gfx's socket after it with kernel's BindSocket, and checks each shader compiled there against its
 // binding declaration, failing the test on a stale one, naming the shader
 // and the first binding that differs.
 //

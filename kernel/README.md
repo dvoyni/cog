@@ -44,9 +44,12 @@ nothing but the standard library.
   kernel's config is a `map[PluginName]any` of which each plugin gets only
   its own part.
 - **Sockets** bind plugins to each other: a plugin declares the socket of an
-  implementation it needs, and the plugins implementing it bind to it. A
-  socket is no resource, so no task reaches an implementation but through
-  the declaring plugin's resources.
+  implementation it needs, and the plugins implementing it bind to it with
+  `BindSocket`, each binding of an exclusive socket handed the one before
+  in plugin order, the common one made by `kernel.Fill`; or attach values to
+  a socket of any number with `AttachSocket`. A socket is no resource, so no
+  task reaches an implementation but through the declaring plugin's
+  resources.
 - A **task** is the only code that touches resources. Its constructor
   requests resource handles, and those requests are its locks.
 - Handlers schedule **jobs** (runs of tasks) when an event is published.

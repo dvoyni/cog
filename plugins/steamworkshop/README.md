@@ -5,8 +5,8 @@
 storefront's `BackendSocket` over the Steamworks flat API, which it binds
 through `ebitengine/purego` v0.11.0, without cgo, on Windows, Linux and macOS.
 Beside it, it answers Steam's on-screen keyboard and a URL opener over Steam's
-overlay, which override [platform](../platform)'s, the URL opener falling
-back to the one it overrides, the system's. It imports storefront, platform,
+overlay, which a game binds to [platform](../platform)'s sockets after the
+system's, the URL opener falling back to the one it replaces, the system's. It imports storefront, platform,
 purego and the nested [`redist`](../../redist) module's `steam` package,
 which holds Steam's library, and neither storefront nor platform imports it
 or purego, so a game on another storefront builds neither. Its words are
@@ -32,8 +32,8 @@ storefront's and platform's, in storefront's
 - **The store page in the overlay,** over the game, or with the overlay off
   in the Steam client, by its `steam://` link, and failing that on the web,
   both through the URL opener `NewURLOpener` answered: the same opener a game
-  overrides platform's URL socket with, not platform's `URLOpener` resource,
-  which a backend cannot reach. A game that does not override the socket
+  binds platform's URL socket with, not platform's `URLOpener` resource,
+  which a backend cannot reach. A game that does not bind the socket
   with it gets the store page in the overlay alone.
 - **A name Steam refuses is reported by that name,** an achievement or a stat
   missing from the app's Steamworks configuration.
@@ -47,14 +47,15 @@ storefront's and platform's, in storefront's
   `ErrRelaunching`, when Steam starts the game again.
 - **`Config`** is what Steam opens with, below.
 - **`NewOnScreenKeyboard`** answers a `platform.OnScreenKeyboardSocket`, for
-  `OverrideSocket`, whose parameters it ignores:
+  `BindSocket`, whose parameters it ignores:
   Steam's floating keyboard of one line, opening beside the field on a Steam
   Deck and in Big Picture mode and answering false elsewhere and while Steam
   is not open. It takes no window, places itself by the field's window-space
   coordinates as Steam would the window's pixels, one and the same on a Steam
   Deck, and covers nothing, since Steam does not tell where it is.
-- **`NewURLOpener`** answers a `platform.URLSocket`, for `OverrideSocket`,
-  which hands it the URL opener it replaces: an `http` or `https` URL opens
+- **`NewURLOpener`** answers a `platform.URLSocket`, for `BindSocket`,
+  which hands it the URL opener it replaces, the plugin binding it listed
+  after the system's: an `http` or `https` URL opens
   in Steam's overlay when Steam is open with its overlay on, and any other
   URL, or any URL otherwise, through the replaced opener, the system's, or
   answers `platform.ErrNoURLOpener` when nothing was bound.
@@ -84,17 +85,18 @@ A `Config` given after Steam opened is ruled by *Several kernels*.
 ## Kernel surface
 
 None of its own: an adapter has no `NewPlugin`, `PluginName` or lifecycle. Its
-values are what the game's plugin binds to storefront's
-[`BackendSocket`](../storefront/docs/design.md#the-seam), and overrides
-platform's `OnScreenKeyboardSocket` and `URLSocket` with. The overrides are
-put in front of what the system's plugin binds, such as host,
-wherever it is listed, and fill the sockets when none does: the URL opener hands what the
-overlay does not take to the one it replaces, and the keyboard drops it.
+values are what the game's plugin binds, each with `BindSocket`, to
+storefront's [`BackendSocket`](../storefront/docs/design.md#the-seam),
+through `kernel.Fill`, and to platform's `OnScreenKeyboardSocket` and
+`URLSocket`. The game's plugin is listed after what the system's plugin
+binds, such as host, so those two bindings are handed host's, and fill the
+sockets when none is bound: the URL opener hands what the overlay does not
+take to the one it replaces, and the keyboard drops it.
 
 ## Binding
 
-The game's plugin makes the backend in its `Init` and binds it, and overrides
-platform's on-screen keyboard and URL opener with Steam's. It never closes the backend:
+The game's plugin, listed after host, makes the backend in its `Init` and
+binds it, and binds platform's on-screen keyboard and URL opener to Steam's. It never closes the backend:
 storefront does, after the last upload.
 
 ```go
@@ -103,9 +105,9 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err // steamworkshop.ErrRelaunching
 	}
-	c.BindSocket[storefront.BackendSocket](backend)
-	c.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
-	c.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
+	c.BindSocket(kernel.Fill[storefront.BackendSocket](backend))
+	c.BindSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
+	c.BindSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 	// ...
 	return nil
 }
@@ -113,8 +115,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 
 The game then shows the keyboard and opens links through platform's
 `OnScreenKeyboard` and `URLOpener` resources, as it does on any OS. The kernel's
-description shows each socket bound by host and overridden by the
-game's plugin.
+description shows each socket bound by host, then by the game's plugin.
 
 ## Steam's library
 

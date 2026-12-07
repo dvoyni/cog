@@ -379,7 +379,7 @@ func (g *relaunchingGame) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err
 	}
-	c.BindSocket[storefront.BackendSocket](backend)
+	c.BindSocket(kernel.Fill[storefront.BackendSocket](backend))
 	return nil
 }
 

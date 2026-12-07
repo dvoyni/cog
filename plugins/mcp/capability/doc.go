@@ -1,9 +1,9 @@
 // Package capability is the contract between mcp's broker and the plugins that
 // offer an agent capabilities: a capability is a Socket, made by Task or Func,
-// which a providing plugin binds to the broker's socket on its own, each
-// capability a binding of its own:
+// which a providing plugin attaches to the broker's socket on its own, each
+// capability an attachment of its own:
 //
-//	configurator.BindSocketIfDeclared(capability.Task(configurator, "voices", "Lists the voices playing...", listVoices, capability.ReadOnly()))
+//	configurator.AttachSocket(capability.Task(configurator, "voices", "Lists the voices playing...", listVoices, capability.ReadOnly()))
 //
 // A Task runs one kernel job per call, under the locks it declares. A Func's
 // body runs outside the kernel, for a capability that arms a request and waits
@@ -11,7 +11,7 @@
 // task of its plugin's answers, and waits on it under a ctx that ends when the
 // call gives up.
 //
-// BindSocketIfDeclared drops the binding when no plugin declares the socket, so
+// AttachSocket drops the capability when no plugin declares the socket, so
 // listing mcp is what turns every capability on, and a game that lists none
 // runs as before.
 //

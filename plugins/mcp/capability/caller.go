@@ -22,8 +22,8 @@ type Caller struct {
 }
 
 // NewCaller declares mcp's socket in configurator's kernel, optional, as the
-// broker does, so the capabilities its plugins bind with BindSocketIfDeclared
-// are bound, and answers a Caller of them. The socket is declared once in a
+// broker does, so the capabilities its plugins attach with AttachSocket
+// are attached, and answers a Caller of them. The socket is declared once in a
 // kernel, so a kernel that lists mcp makes no Caller.
 func NewCaller(configurator *kernel.Configurator) *Caller {
 	return &Caller{socket: configurator.DeclareSocket[Socket](true)}

@@ -59,7 +59,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if err != nil {
 		return err
 	}
-	configurator.BindSocket(platform.ReadMountSocket{FS: clips})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: clips})
 	configurator.InitResource(&soundState{})
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	inputTasks, _ := configurator.Resource[input.Tasks]()

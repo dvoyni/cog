@@ -523,7 +523,7 @@ func (headlessSoundPlugin) Name() kernel.PluginName { return "headlesssound" }
 func (headlessSoundPlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (headlessSoundPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
+	configurator.BindSocket(kernel.Fill[sfx.BackendSocket](headless.NewBackend(0)))
 	return nil
 }
 

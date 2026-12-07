@@ -120,8 +120,8 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 		return err
 	}
 	assets, _ := fs.Sub(embedded, "assets")
-	c.BindSocket[platform.WriteFSSocket](p.writable)
-	c.BindSocket(platform.ReadMountSocket{FS: assets})
+	c.BindSocket(kernel.Fill[platform.WriteFSSocket](p.writable))
+	c.AttachSocket(platform.ReadMountSocket{FS: assets})
 
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
@@ -399,9 +399,9 @@ writable, err := filesystems.NewDiskWriteFS(userDirectory) // created when missi
 // in a browser (js)
 writable, err := filesystems.NewLocalStorageWriteFS("mygame")
 
-c.BindSocket[platform.WriteFSSocket](writable)
-c.BindSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
-c.BindSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
+c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
+c.AttachSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
+c.AttachSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
 ```
 
 A disk filesystem and an `os.Root` hold their directory open: the plugin that
@@ -534,7 +534,7 @@ it as a resource of its own:
 
 ```go
 memory := filesystems.NewMemoryFS()
-c.BindSocket(platform.ReadMountSocket{FS: memory, Priority: 2})
+c.AttachSocket(platform.ReadMountSocket{FS: memory, Priority: 2})
 c.InitResource(memory)
 ```
 

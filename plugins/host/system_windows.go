@@ -98,8 +98,8 @@ var startedPlugins []*Plugin
 func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
 	p.system = platform.WindowSystemWindows
 	p.native.sessionEnd = sessionEnd{timeout: config.SessionEndTimeout}
-	configurator.BindSocket[platform.WindowsSocket](win32Windows{unbuiltWindows: newUnbuiltWindows("Windows"), plugin: p})
-	configurator.BindSocket[input.KeyboardMouseSocket](win32Input{plugin: p})
+	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](win32Windows{unbuiltWindows: newUnbuiltWindows("Windows"), plugin: p}))
+	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](win32Input{plugin: p}))
 	return nil
 }
 

@@ -171,7 +171,7 @@ func (p *game) Dependencies() []kernel.PluginName {
 }
 
 func (p *game) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	p.openWindow = configurator.RegisterTask1(openWindow)
 	p.drawScene = configurator.RegisterTask1(drawScene)
 	p.closeWindow = configurator.RegisterTask1(closeWindow)
@@ -1773,8 +1773,8 @@ func reloadOnF5(k *kernel.Kernel, event input.KeyEvent, assets canvas.Assets) ke
 }
 
 func mountForDevelopment(configurator *kernel.Configurator, embedded fs.FS) {
-	configurator.BindSocket(platform.ReadMountSocket{FS: embedded})
-	configurator.BindSocket(platform.ReadMountSocket{FS: os.DirFS("assets"), Priority: 1})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: embedded})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: os.DirFS("assets"), Priority: 1})
 }
 ```
 

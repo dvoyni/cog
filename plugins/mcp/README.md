@@ -125,12 +125,12 @@ config keeps working across runs.
   `Func`'s body publishes its provider's events.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** `capability.Socket`, optional and taking any number
-  of bindings, one per capability: bound by every provider with
-  `BindSocketIfDeclared`, which drops the binding in a kernel that lists no
-  mcp. A game's plugin that always lists mcp may bind with `BindSocket`.
+  of values, one per capability: attached by every provider with
+  `AttachSocket`, which drops the attachment in a kernel that lists no
+  mcp.
 - **Sockets it binds:** its own `capability.Socket`, with `mcp_architecture`,
-  a read-only `capability.Func`, by `BindSocket`, so a kernel where no
-  provider binds a capability still serves that tool.
+  a read-only `capability.Func`, by `AttachSocket`, so a kernel where no
+  provider attaches a capability still serves that tool.
 
 mcp names no dependencies, and a provider binds to its socket whether it is
 listed before mcp or after. A call may arrive as soon as mcp's `Start`
@@ -207,7 +207,7 @@ type ScoresResponse struct {
 
 func (p *game) Init(c *kernel.Configurator, _ any) error {
 	c.InitResource(scoreboard{})
-	c.BindSocketIfDeclared(capability.Task(c, "scores",
+	c.AttachSocket(capability.Task(c, "scores",
 		"Lists every player's score, by the player's name.",
 		makeListScores, capability.ReadOnly()))
 	return nil
@@ -262,7 +262,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event frameArmEvent) (frameArmEvent, kernel.JobHandle) {
 		return event, ex.Schedule(arm, event.slot, in).Handle()
 	})
-	c.BindSocketIfDeclared(capability.Func("frame", "Answers the number of the next frame drawn.",
+	c.AttachSocket(capability.Func("frame", "Answers the number of the next frame drawn.",
 		awaitFrame, capability.ReadOnly()))
 	return nil
 }

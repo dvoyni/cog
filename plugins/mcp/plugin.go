@@ -13,7 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// PluginName is mcp's plugin name, and the prefix of the tools it binds
+// PluginName is mcp's plugin name, and the prefix of the tools it attaches
 // itself.
 const PluginName kernel.PluginName = "mcp"
 
@@ -45,9 +45,9 @@ type Config struct {
 	Timeout time.Duration
 }
 
-// Plugin is mcp, the broker: it declares the socket capabilities are bound
-// to, and serves every capability bound in its kernel to an agent as a tool,
-// over streamable HTTP. It binds one capability of its own, mcp_architecture,
+// Plugin is mcp, the broker: it declares the socket capabilities are attached
+// to, and serves every capability attached in its kernel to an agent as a tool,
+// over streamable HTTP. It attaches one capability of its own, mcp_architecture,
 // which answers the kernel's description. It installs no resource, registers
 // no task, publishes nothing and subscribes to nothing.
 type Plugin struct {
@@ -74,13 +74,13 @@ func NewPlugin() *Plugin { return &Plugin{} }
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
 
-// Dependencies names none: a provider binds to mcp's socket whether it is
+// Dependencies names none: a provider attaches to mcp's socket whether it is
 // listed before mcp or after, and mcp needs no plugin's resource.
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init reads Config, declares the socket of capability.Socket, optional, and
-// binds to it mcp_architecture, a read-only capability.Func answering the text
-// of the kernel's description, so a kernel where no provider binds a
+// attaches to it mcp_architecture, a read-only capability.Func answering the text
+// of the kernel's description, so a kernel where no provider attaches a
 // capability still serves that tool. A config of another type than *Config is
 // a composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
@@ -89,12 +89,12 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	p.path = cmp.Or(pluginConfig.Path, defaultPath)
 	p.timeout = cmp.Or(pluginConfig.Timeout, defaultTimeout)
 	p.socket = configurator.DeclareSocket[capability.Socket](true)
-	configurator.BindSocket(capability.Func(architectureName, architectureDescription, answerArchitecture, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func(architectureName, architectureDescription, answerArchitecture, capability.ReadOnly()))
 	return nil
 }
 
-// Start renders every capability bound to mcp's socket as a tool named
-// <plugin>_<name>, after the plugin that bound it, listens on Config.Addr and
+// Start renders every capability attached to mcp's socket as a tool named
+// <plugin>_<name>, after the plugin that attached it, listens on Config.Addr and
 // logs the URL an agent attaches to through LogDebug, "mcp:
 // http://127.0.0.1:7654/mcp", and nothing else. The tools are fixed from here
 // to the kernel's end. An address it cannot listen on fails Start, and so the

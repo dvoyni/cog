@@ -97,10 +97,10 @@ or the ECS, and ships no materials.
   render track, and the one scheduling the background decode jobs of the
   textures `AcquireTextureInBackground` queued, kept in no `Handlers` field, as no plugin orders around them.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets under
+- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, its built-in assets under
   the prefix `cog.render`, at the lowest priority; and mcp's
   `capability.Socket`, with `render_inspection` and `render_capture`, by
-  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without them.
+  `AttachSocket`, so a kernel that lists no mcp runs without them.
 
 render is listed after gfx, platform and metronome, and a plugin that draws
 is listed after render.

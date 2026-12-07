@@ -143,7 +143,7 @@ func (*game) Dependencies() []kernel.PluginName {
 }
 
 func (p *game) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	configurator.InitResource(soundState{})
 	tasks, _ := configurator.Resource[sfx.Tasks]()
 	flush := tasks.Flush
@@ -260,7 +260,7 @@ func (silentServer) Name() kernel.PluginName { return "silent server" }
 func (silentServer) Dependencies() []kernel.PluginName { return nil }
 
 func (silentServer) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
+	configurator.BindSocket(kernel.Fill[sfx.BackendSocket](headless.NewBackend(0)))
 	return nil
 }
 
@@ -755,7 +755,7 @@ mount the game binds and keeps as a resource of its own:
 // prefix generated, and installs it as a resource, for a job to put bytes in.
 func mountGenerated(configurator *kernel.Configurator) {
 	generated := filesystems.NewMemoryFS()
-	configurator.BindSocket(platform.ReadMountSocket{FS: generated, Priority: 2, Prefix: "generated"})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: generated, Priority: 2, Prefix: "generated"})
 	configurator.InitResource(generated)
 }
 

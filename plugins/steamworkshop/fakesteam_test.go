@@ -172,8 +172,8 @@ func (f *fakeSteam) record(format string, args ...any) {
 
 // mustOpenBackend opens a backend over steam with config, in the process as
 // the test's calls so far left it, failing the test on an error, and
-// overrides the system's URL opener over steam with NewURLOpener's, as a
-// game does.
+// wraps the system's URL opener over steam with NewURLOpener's, as a game's
+// binding does.
 func mustOpenBackend(t *testing.T, config Config, steam *fakeSteam) storefront.BackendSocket {
 	t.Helper()
 	backend, err := openBackend(config, steam.load)

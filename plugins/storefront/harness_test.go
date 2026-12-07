@@ -72,7 +72,7 @@ func (*harness) Dependencies() []kernel.PluginName {
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	if h.backend != nil {
-		c.BindSocket[storefront.BackendSocket](h.backend)
+		c.BindSocket(kernel.Fill[storefront.BackendSocket](h.backend))
 	}
 	read := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, handle kernel.Read[storefront.Storefront]) kernel.NoResult {
 		h.read(handle.Get())

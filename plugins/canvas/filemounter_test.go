@@ -23,7 +23,7 @@ type fileMounter struct {
 func (*fileMounter) Name() kernel.PluginName { return "file mounter" }
 
 func (f *fileMounter) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: f.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: f.files})
 	return nil
 }
 

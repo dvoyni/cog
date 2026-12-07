@@ -57,9 +57,9 @@ func (*harness) Dependencies() []kernel.PluginName {
 }
 
 func (h *harness) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[platform.WindowsSocket](h.windows)
-	c.BindSocket[input.KeyboardMouseSocket](h.keyboardMouse)
-	c.BindSocket[input.GamepadSocket](h.gamepads)
+	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
+	c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](h.keyboardMouse))
+	c.BindSocket(kernel.Fill[input.GamepadSocket](h.gamepads))
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
 	h.state, _ = c.Resource[*input.State]()

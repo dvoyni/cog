@@ -127,8 +127,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // subscribes to its own private events delivering inspections, starting and
 // reloading font files, decoding the files of converted images preloaded
 // and converting their frames, in tasks run in the background, and arming
-// canvas_inspection's calls; and binds
-// canvas_inspection, a read-only capability.Func, with BindSocketIfDeclared,
+// canvas_inspection's calls; and attaches
+// canvas_inspection, a read-only capability.Func, with AttachSocket,
 // so a kernel that lists no mcp runs without it. A config of
 // another type than *Config is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
@@ -166,8 +166,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource[Targets](&drawnTargets{})
 	configurator.InitResource[FontLibrary](newFontLibrary(canvasReporter, canvasConfig))
 	configurator.InitResource(&pendingInspectionCalls{})
-	configurator.BindSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
-	configurator.BindSocket(platform.ReadMountSocket{FS: font.BuiltInFiles(), Priority: math.MinInt, Prefix: assetPrefix})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: makeAssetFS(), Priority: math.MinInt, Prefix: assetPrefix})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: font.BuiltInFiles(), Priority: math.MinInt, Prefix: assetPrefix})
 	openFrameTask := configurator.RegisterTask1(openFrame)
 	sortEntriesTask := configurator.RegisterTask1(sortEntries)
 	drawTask := configurator.RegisterTask7(draw)
@@ -212,7 +212,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event conversionEvent) (conversionEvent, kernel.JobHandle) {
 		return event, scheduleJobs(ex, in, event.count, convertQueuedFrameTask)
 	})
-	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil
 }
 

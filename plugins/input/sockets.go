@@ -4,8 +4,8 @@ import "github.com/dvoyni/cog/plugins/platform"
 
 // KeyboardMouseSocket is the seam of the keyboard and the mouse: it reports
 // what they did, and the focus changes, since the last ProcessInput run, and
-// the key labels of the current layout. At most one plugin binds it, in its
-// Init, with configurator.BindSocket[input.KeyboardMouseSocket]; a kernel
+// the key labels of the current layout. At most one plugin fills it, in its
+// Init, with configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](...)); a kernel
 // with none reads no key, text, pointer or scroll and labels no key. Only
 // ProcessInput calls it, on the main thread.
 type KeyboardMouseSocket interface {
@@ -38,8 +38,8 @@ type KeyboardMouseSocket interface {
 // GamepadSocket is the seam of the gamepads: it reports what they did since the
 // last ProcessInput run. It speaks in slots, a number of its own choosing for
 // each gamepad connected, which a later one may take once it disconnects. At
-// most one plugin binds it, in its Init, with
-// configurator.BindSocket[input.GamepadSocket]; a kernel with none has no
+// most one plugin fills it, in its Init, with
+// configurator.BindSocket(kernel.Fill[input.GamepadSocket](...)); a kernel with none has no
 // gamepad but the keyboard gamepad, which input presents itself. Only
 // ProcessInput calls it, on the main thread.
 type GamepadSocket interface {

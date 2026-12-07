@@ -40,4 +40,4 @@ plugin binding sfx's backend, such as otosound, is listed beside sfx.
   `platform.WindowClosedEvent` (`Handlers.Quit`); and, through ecs's
   `RegisterWorld`, the world `Game`'s private event, which ecs's tools publish.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.ReadMountSocket`, for the sound.
+- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, for the sound.
