@@ -12,22 +12,22 @@ import (
 // array<Light, 4> and a u32; a texture albedo; and a storage buffer rows, a
 // runtime-sized array<Row>, each Row a mat3x2<f32>, a u32 and an Argument of
 // a vec4<f32> and an f32.
-const layoutDeclaration = `{
-	"bindings": [
-		{"group": 1, "binding": 0, "name": "scene", "buffer": {"type": "uniform", "size": 80, "members": [
-			{"name": "lights", "offset": 0, "size": 64, "element": {"size": 16, "members": [{"name": "position", "offset": 0, "size": 12}, {"name": "range", "offset": 12, "size": 4}]}, "elementCount": 4, "elementStride": 16},
-			{"name": "count", "offset": 64, "size": 4}
-		]}, "entryPoints": ["fragment_main"]},
-		{"group": 1, "binding": 1, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-		{"group": 2, "binding": 0, "name": "rows", "buffer": {"type": "read-only-storage", "size": 64, "element": {"size": 64, "members": [
-			{"name": "transform", "offset": 0, "size": 24},
-			{"name": "layer", "offset": 24, "size": 4},
-			{"name": "argument", "offset": 32, "size": 32, "members": [{"name": "tint", "offset": 0, "size": 16}, {"name": "strength", "offset": 16, "size": 4}]}
-		]}, "elementStride": 64}, "entryPoints": ["vertex_main"]}
-	],
-	"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-	"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-}`
+const layoutWGSL = `struct Light { position: vec3f, range: f32 }
+struct Scene { lights: array<Light, 4>, count: u32 }
+struct Argument { tint: vec4f, strength: f32 }
+struct Row { transform: mat3x2f, layer: u32, argument: Argument }
+@group(1) @binding(0) var<uniform> scene: Scene;
+@group(1) @binding(1) var albedo: texture_2d<f32>;
+@group(2) @binding(0) var<storage, read> rows: array<Row>;
+@vertex fn vertex_main(@location(0) position: vec3f, @builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
+	let row = rows[instance];
+	return vec4f(row.transform * position, f32(row.layer), 1.0) * row.argument.strength + row.argument.tint;
+}
+@fragment fn fragment_main() -> @location(0) vec4f {
+	let light = scene.lights[0];
+	return textureLoad(albedo, vec2i(0), 0) * f32(scene.count) + vec4f(light.position, light.range);
+}
+`
 
 // rowArgument mirrors layout.wgsl's Argument: a vec4<f32> and an f32, padded
 // to its 32 bytes.
@@ -110,7 +110,7 @@ func TestAGoTypeIsCheckedAgainstTheTypeAtAPathWithinABinding(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	h.ExpectReport(render.ReportKindLoadFailed)
 	answers := make([]error, len(checks))
-	spawnDeclaredHarness(t, h, nil, map[string]string{"layout.wgsl": layoutDeclaration}, 1, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
+	spawnShaderHarness(t, h, nil, map[string]string{"layout.wgsl": layoutWGSL}, 1, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		shader := inventory.AcquireShader("layout.wgsl")
 		missing := inventory.AcquireShader("missing.wgsl")
 		for index, check := range checks {

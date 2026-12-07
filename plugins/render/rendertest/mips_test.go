@@ -85,6 +85,9 @@ func TestTheMipShaderIsReadFromRendersBuiltInAssetsUnderCogRenderAndAMountHoldin
 	if err != nil {
 		t.Fatal(err)
 	}
+	// gamesOwn is a mip shader of the game's own, the built-in one told
+	// apart by a function of its own.
+	gamesOwn := builtIn + "fn the_games_own() {}\n"
 	mask, _ := makePNG(t, 4, 4, 255)
 	for _, test := range []struct {
 		name  string
@@ -92,7 +95,7 @@ func TestTheMipShaderIsReadFromRendersBuiltInAssetsUnderCogRenderAndAMountHoldin
 		want  string
 	}{
 		{name: "built in", files: fstest.MapFS{"mask.png": {Data: mask}}, want: builtIn},
-		{name: "overridden", files: fstest.MapFS{"mask.png": {Data: mask}, "cog.render/mipshader.wgsl": {Data: []byte("fn the_games_own() {}\n")}}, want: "fn the_games_own() {}\n"},
+		{name: "overridden", files: fstest.MapFS{"mask.png": {Data: mask}, "cog.render/mipshader.wgsl": {Data: []byte(gamesOwn)}}, want: gamesOwn},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := rendertest.NewHarness(t)

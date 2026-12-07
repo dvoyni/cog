@@ -26,36 +26,41 @@ import (
 // vertex function reads a storage buffer of @group(1); and passreading.wgsl,
 // whose fragment function reads a storage buffer of @group(0).
 const (
-	materialDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64}, "entryPoints": ["vertex_main"]},
-			{"group": 1, "binding": 0, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 1, "name": "albedo_sampler", "sampler": {"type": "filtering"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 2, "name": "tint", "buffer": {"type": "uniform", "size": 32, "members": [{"name": "color", "offset": 0, "size": 16}, {"name": "strength", "offset": 16, "size": 4}]}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 3, "name": "lights", "buffer": {"type": "read-only-storage", "size": 16}, "entryPoints": ["fragment_lit"]},
-			{"group": 1, "binding": 4, "name": "shadow", "texture": {"sampleType": "depth", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 5, "name": "shadow_sampler", "sampler": {"type": "comparison"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 6, "name": "layers", "texture": {"sampleType": "float", "viewDimension": "2d-array"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 7, "name": "indices", "texture": {"sampleType": "uint", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 8, "name": "output", "storageTexture": {"access": "write-only", "format": "rgba8unorm", "viewDimension": "2d"}}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}, {"name": "fragment_lit", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
-	readingDeclaration = `{
-		"bindings": [
-			{"group": 1, "binding": 0, "name": "particles", "buffer": {"type": "read-only-storage", "size": 16}, "entryPoints": ["vertex_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
-	passReadingDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "light_grid", "buffer": {"type": "read-only-storage", "size": 16}, "entryPoints": ["fragment_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
+	materialWGSL = `@group(0) @binding(0) var<uniform> camera: mat4x4f;
+@group(1) @binding(0) var albedo: texture_2d<f32>;
+@group(1) @binding(1) var albedo_sampler: sampler;
+struct Tint { color: vec4f, strength: f32 }
+@group(1) @binding(2) var<uniform> tint: Tint;
+@group(1) @binding(3) var<storage, read> lights: array<vec4f>;
+@group(1) @binding(4) var shadow: texture_depth_2d;
+@group(1) @binding(5) var shadow_sampler: sampler_comparison;
+@group(1) @binding(6) var layers: texture_2d_array<f32>;
+@group(1) @binding(7) var indices: texture_2d<u32>;
+@group(1) @binding(8) var output: texture_storage_2d<rgba8unorm, write>;
+@vertex fn vertex_main(@location(0) position: vec3f) -> @builtin(position) vec4f {
+	return camera * vec4f(position, 1.0);
+}
+@fragment fn fragment_main() -> @location(0) vec4f {
+	let uv = vec2f(0.5);
+	return textureSample(albedo, albedo_sampler, uv) * tint.color * tint.strength
+		+ textureSampleCompare(shadow, shadow_sampler, uv, 0.5)
+		+ textureSample(layers, albedo_sampler, uv, 0)
+		+ vec4f(textureLoad(indices, vec2i(0), 0));
+}
+@fragment fn fragment_lit() -> @location(0) vec4f {
+	return lights[0];
+}
+`
+	readingWGSL = `@group(1) @binding(0) var<storage, read> particles: array<vec4f>;
+@vertex fn vertex_main(@location(0) position: vec3f, @builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
+	return vec4f(position, 1.0) + particles[instance];
+}
+` + plainFragmentWGSL
+	passReadingWGSL = positionVertexWGSL + `@group(0) @binding(0) var<storage, read> light_grid: array<vec4f>;
+@fragment fn fragment_main() -> @location(0) vec4f {
+	return light_grid[0];
+}
+`
 )
 
 // tint mirrors material.wgsl's uniform block tint: a vec4<f32> and an f32,
@@ -103,34 +108,32 @@ func makeParameterScene(inventory render.Inventory) parameterScene {
 	return scene
 }
 
-// spawnParameterHarness spawns h as spawnDeclaredHarness does, with the
+// spawnParameterHarness spawns h as spawnShaderHarness does, with the
 // parameter tests' shaders and no config.
 func spawnParameterHarness(t *testing.T, h *rendertest.Harness, frameCount int, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) {
 	t.Helper()
-	spawnDeclaredHarness(t, h, nil, map[string]string{"material.wgsl": materialDeclaration, "reading.wgsl": readingDeclaration, "passreading.wgsl": passReadingDeclaration}, frameCount, duringFrame)
+	spawnShaderHarness(t, h, nil, map[string]string{"material.wgsl": materialWGSL, "reading.wgsl": readingWGSL, "passreading.wgsl": passReadingWGSL}, frameCount, duringFrame)
 }
 
-// spawnDeclaredHarness spawns h with config, the draw tests' shaders and
-// each shader of declarations mounted beside its binding declaration,
-// running duringFrame in each frame's recording task, and steps frameCount
-// frames.
-func spawnDeclaredHarness(t *testing.T, h *rendertest.Harness, config *render.Config, declarations map[string]string, frameCount int, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) {
+// spawnShaderHarness spawns h with config, the draw tests' shaders and
+// shaders, the source of each by its path, mounted, running duringFrame in
+// each frame's recording task, and steps frameCount frames.
+func spawnShaderHarness(t *testing.T, h *rendertest.Harness, config *render.Config, shaders map[string]string, frameCount int, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) {
 	t.Helper()
-	h.Spawn(config, &loaderPlugin{files: makeDeclaredFiles(t, declarations), duringFrame: duringFrame})
+	h.Spawn(config, &loaderPlugin{files: newShaderFiles(t, shaders), duringFrame: duringFrame})
 	h.OpenWindow(platform.Size{Width: 64, Height: 48})
 	for range frameCount {
 		h.Step()
 	}
 }
 
-// makeDeclaredFiles answers the draw tests' files with each shader of
-// declarations beside its binding declaration.
-func makeDeclaredFiles(t testing.TB, declarations map[string]string) *filesystems.MemoryFS {
+// newShaderFiles answers the draw tests' files with shaders, the source of
+// each by its path.
+func newShaderFiles(t testing.TB, shaders map[string]string) *filesystems.MemoryFS {
 	t.Helper()
 	files := makeDrawFiles(t)
-	for name, declaration := range declarations {
-		putFile(t, files, name, []byte("// "+name))
-		putFile(t, files, name+".json", []byte(declaration))
+	for name, source := range shaders {
+		putFile(t, files, name, []byte(source))
 	}
 	return files
 }
@@ -406,9 +409,7 @@ func TestViewsAreInternedByTextureAndViewFreedWithTheirTextureAndReusedOverAPool
 func TestATemporaryThePoolFreesUnderAMaterialUnbindsAtThatFramesEnd(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	var scene parameterScene
-	files := makeDrawFiles(t)
-	putFile(t, files, "material.wgsl", []byte("// material.wgsl"))
-	putFile(t, files, "material.wgsl.json", []byte(materialDeclaration))
+	files := newShaderFiles(t, map[string]string{"material.wgsl": materialWGSL})
 	h.Spawn(&render.Config{TemporaryIdleFrames: 1}, &loaderPlugin{files: files, duringFrame: func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		if frameIndex == 0 {
 			scene = makeParameterScene(inventory)
@@ -526,9 +527,7 @@ func TestListsSettingAndDrawingOneMaterialAtOnceBindItsValues(t *testing.T) {
 	var scene parameterScene
 	// nextOrder hands each recording task an order of its own.
 	var nextOrder atomic.Int32
-	files := makeDrawFiles(t)
-	putFile(t, files, "material.wgsl", []byte("// material.wgsl"))
-	putFile(t, files, "material.wgsl.json", []byte(materialDeclaration))
+	files := newShaderFiles(t, map[string]string{"material.wgsl": materialWGSL})
 	h.Spawn(nil, &loaderPlugin{files: files, recordingTaskCount: listCount, duringFrame: func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		made.Do(func() { scene = makeParameterScene(inventory) })
 		order := nextOrder.Add(1)

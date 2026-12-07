@@ -67,9 +67,7 @@ func TestAfterADeviceLossRenderWritesItsAssetsAgainUnderTheirHandlesBeforeRecove
 	recoveredCallCounts := make(chan int, 1)
 	albedoPNG, albedoTexels := makePNG(t, 4, 4, 255)
 	vertexBytes := []byte{1, 2, 3, 4, 5, 6}
-	files := makeDrawFiles(t)
-	putFile(t, files, "material.wgsl", []byte("// material.wgsl"))
-	putFile(t, files, "material.wgsl.json", []byte(materialDeclaration))
+	files := newShaderFiles(t, map[string]string{"material.wgsl": materialWGSL})
 	putFile(t, files, "albedo.png", albedoPNG)
 	putFile(t, files, "crate.vertices", vertexBytes)
 	setTint := tint{Color: [4]float32{1, 0.5, 0.25, 1}, Strength: 2}

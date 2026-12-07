@@ -147,10 +147,6 @@ _Avoid_: Profile, GPU time, query
 A mistake render finds at run time, logged once and then carried past, such as a refused shader, a duplicate order or a draw skipped for a missing binding.
 _Avoid_: Warning, error, diagnostic
 
-**Binding declaration**:
-A shader's bindings written beside it, generated from the shader itself, for tests whose fake GPU reads no shader.
-_Avoid_: Reflection file, shader manifest, metadata
-
 **Readback**:
 A copy of part of a buffer or texture, taken at a point in a command list and delivered to the CPU after the frame is submitted.
 _Avoid_: Download, map, fetch

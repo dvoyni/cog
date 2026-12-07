@@ -261,9 +261,7 @@ func TestAMaterialChangedWhileListsRecordItDrawsAValueSetBeforeEachDraw(t *testi
 	var made sync.Once
 	var scene parameterScene
 	var nextOrder atomic.Int32
-	files := makeDrawFiles(t)
-	putFile(t, files, "material.wgsl", []byte("// material.wgsl"))
-	putFile(t, files, "material.wgsl.json", []byte(materialDeclaration))
+	files := newShaderFiles(t, map[string]string{"material.wgsl": materialWGSL})
 	h.Spawn(&render.Config{TemporaryChunkSize: 1024}, &loaderPlugin{files: files, recordingTaskCount: listCount, duringFrame: func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		made.Do(func() { scene = makeParameterScene(inventory) })
 		order := nextOrder.Add(1)

@@ -28,7 +28,6 @@ func TestAcquiresOfOnePathWithTheSameDefinesInAnyOrderShareOneVariantCompiledAtO
 	h := rendertest.NewHarness(t)
 	files := filesystems.NewMemoryFS()
 	putFile(t, files, "shaders/lit.wgsl", []byte("// lit"))
-	putFile(t, files, "shaders/lit.wgsl.json", []byte("{}"))
 	// shadowed is the first frame's acquire of the lit shader with shadows
 	// and instancing, reordered one of the same defines in another order, a
 	// name given twice keeping its last value, instanced the acquire with
@@ -88,23 +87,20 @@ func TestAShadersGroupLayoutsHoldEveryBindingItDeclaresSharedWithOtherShadersAnd
 	files := filesystems.NewMemoryFS()
 	// unlit and flat declare the same bindings as lit's groups 0 and 2 do,
 	// out of their numbers' order, and none in group 1; plain declares none.
-	litGroupsDeclaration := `{"bindings": [
-		{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64}},
-		{"group": 0, "binding": 1, "name": "lights", "buffer": {"type": "read-only-storage", "size": 32}},
-		{"group": 1, "binding": 0, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}},
-		{"group": 1, "binding": 1, "name": "linear", "sampler": {"type": "filtering"}},
-		{"group": 2, "binding": 0, "name": "object", "buffer": {"type": "uniform", "size": 64}},
-		{"group": 2, "binding": 1, "name": "instances", "buffer": {"type": "storage", "size": 16}},
-		{"group": 2, "binding": 2, "name": "output", "storageTexture": {"access": "write-only", "format": "rgba8unorm", "viewDimension": "2d"}}
-	]}`
-	unlitGroupsDeclaration := `{"bindings": [
-		{"group": 2, "binding": 0, "name": "object", "buffer": {"type": "uniform", "size": 64}},
-		{"group": 0, "binding": 1, "name": "lights", "buffer": {"type": "read-only-storage", "size": 32}},
-		{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64}}
-	]}`
-	for name, declaration := range map[string]string{"lit": litGroupsDeclaration, "unlit": unlitGroupsDeclaration, "flat": unlitGroupsDeclaration, "plain": "{}"} {
-		putFile(t, files, "shaders/"+name+".wgsl", []byte("// "+name))
-		putFile(t, files, "shaders/"+name+".wgsl.json", []byte(declaration))
+	litGroupsWGSL := `@group(0) @binding(0) var<uniform> camera: mat4x4f;
+@group(0) @binding(1) var<storage, read> lights: array<vec4f, 2>;
+@group(1) @binding(0) var albedo: texture_2d<f32>;
+@group(1) @binding(1) var linear: sampler;
+@group(2) @binding(0) var<uniform> object: mat4x4f;
+@group(2) @binding(1) var<storage, read_write> instances: array<vec4f>;
+@group(2) @binding(2) var output: texture_storage_2d<rgba8unorm, write>;
+`
+	unlitGroupsWGSL := `@group(2) @binding(0) var<uniform> object: mat4x4f;
+@group(0) @binding(1) var<storage, read> lights: array<vec4f, 2>;
+@group(0) @binding(0) var<uniform> camera: mat4x4f;
+`
+	for name, source := range map[string]string{"lit": litGroupsWGSL, "unlit": unlitGroupsWGSL, "flat": unlitGroupsWGSL, "plain": "// plain"} {
+		putFile(t, files, "shaders/"+name+".wgsl", []byte(source))
 	}
 	var lit, unlit, flat, plain render.Shader
 	h.Spawn(nil, &loaderPlugin{
@@ -212,9 +208,9 @@ func TestAShaderDeclaringGroup3OrPastTheDevicesLimitsIsRefusedAndReportedOncePer
 	}
 	files := filesystems.NewMemoryFS()
 	for _, shader := range shaders {
+		// The shader declares nothing: the answer queued wins over its
+		// reflection.
 		putFile(t, files, shader.name+".wgsl", []byte("// "+shader.name))
-		// The declaration declares nothing: the answer queued wins over it.
-		putFile(t, files, shader.name+".wgsl.json", []byte("{}"))
 		h.AnswerNext(recording.CallKindReflectBindings, recording.Answer{Bindings: shader.bindings})
 	}
 	acquiredShaders := make([][2]render.Shader, len(shaders))
@@ -307,7 +303,7 @@ func TestParallelAcquiresOfOneVariantShareOneShaderReleasingEveryOtherModuleComp
 	var mutex sync.Mutex
 	var acquiredShaders []render.Shader
 	h.Spawn(nil, &loaderPlugin{
-		files:              &overlappingFS{FS: fstest.MapFS{"lit.wgsl": {Data: []byte("// lit")}, "lit.wgsl.json": {Data: []byte("{}")}}, name: "lit.wgsl"},
+		files:              &overlappingFS{FS: fstest.MapFS{"lit.wgsl": {Data: []byte("// lit")}}, name: "lit.wgsl"},
 		recordingTaskCount: 2,
 		duringFrame: func(frameIndex int, inventory render.Inventory, _ render.Frame) {
 			for range acquireCount {
@@ -355,7 +351,7 @@ func TestAReleaseOfAShaderNoAcquireHoldsIsRefusedAndReported(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	h.ExpectReport(render.ReportKindReleaseRefused)
 	h.Spawn(nil, &loaderPlugin{
-		files: fstest.MapFS{"lit.wgsl": {Data: []byte("// lit")}, "lit.wgsl.json": {Data: []byte("{}")}},
+		files: fstest.MapFS{"lit.wgsl": {Data: []byte("// lit")}},
 		duringFrame: func(frameIndex int, inventory render.Inventory, _ render.Frame) {
 			if frameIndex > 0 {
 				return
