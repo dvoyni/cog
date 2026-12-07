@@ -114,7 +114,7 @@ The actor is a **game developer** shipping a game on Steam.
   ```
 
   - The process exits with no message and status 0. A `steam_appid.txt` beside the executable turns the check off, as in development. Both are documented on `ErrRelaunching{AppID}`.
-  - Nothing is visible by then: platformnative opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
+  - Nothing is visible by then: host opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
   - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to construct the backend in the first kernel spawned. steamworkshop never ends the process.
 - **A spawn that fails** before storefront's `Start` leaves Steam open, and the next construction uses it.
 
@@ -149,7 +149,7 @@ These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, an
 
 ([storefront and storefrontsteam: Steam's keyboard and overlay override platform's](https://github.com/dvoyni/cog/issues/1206), decided in [text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
-The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. steamworkshop answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in front of what the system's plugin, platformnative on the desktop, binds. The override is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
+The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. steamworkshop answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in front of what the system's plugin, host on the desktop, binds. The override is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
 
 | Call | Steam | Answers |
 |---|---|---|
@@ -173,7 +173,7 @@ In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchiev
 
 ### Building without cgo
 
-A build without cgo that links steamworkshop beside the desktop plugins needs no tag: platformnative and wgpunative call their systems through purego too, so one cgo shim is linked on Linux and macOS. purego carries no such shim on Windows. goffi, under the removed gogpu plugin, once carried a second shim, whose duplicate `_cgo_init` needed `-tags nofakecgo` until our goffi fork's change for cog#1254.
+A build without cgo that links steamworkshop beside the desktop plugins needs no tag: host and wgpunative call their systems through purego too, so one cgo shim is linked on Linux and macOS. purego carries no such shim on Windows. goffi, under the removed gogpu plugin, once carried a second shim, whose duplicate `_cgo_init` needed `-tags nofakecgo` until our goffi fork's change for cog#1254.
 
 ## Testing Decisions
 
@@ -197,7 +197,7 @@ A search of v1's libraries for v1's 16 names found every one in each.
 
 ### By hand
 
-The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/steamworkshop/cmd/steamcheck` is a command for them: it opens a window through platformnative and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that steamworkshop imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/steamworkshop/cmd/steamcheck` is a command for them: it opens a window through host and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that steamworkshop imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
 
 ## Out of Scope
 

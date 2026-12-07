@@ -52,10 +52,10 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/ui"
 	"github.com/dvoyni/cog/plugins/wgpunative"
@@ -123,7 +123,7 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", vsync),
 		}},
-		platformnative.PluginName: &platformnative.Config{
+		host.PluginName: &host.Config{
 			MainWindow: platform.WindowEntry{Title: "Menu", Size: platform.Size{Width: 1280, Height: 720}},
 		},
 	}
@@ -132,7 +132,7 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		host.NewPlugin(), // windows, and keyboard and mouse
 		wgpunative.NewPlugin(),     // the backend
 		render.NewPlugin(),
 		canvas.NewPlugin(),

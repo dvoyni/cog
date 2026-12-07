@@ -38,7 +38,7 @@
 // nothing, with that one.
 //
 // A pixel test calls UseSoftwareAdapter before Spawn: render then draws on
-// wgpu-native's software adapter, through platformnative and wgpunative in
+// wgpu-native's software adapter, through host and wgpunative in
 // place of the recording adapter and the headless windows, real rendering on
 // the CPU with no GPU, or on macOS, which has no software adapter, on
 // Metal's. The test draws into textures and reads them back through render's
@@ -48,7 +48,7 @@
 // binding declaration, failing the test on a stale one, naming the shader
 // and the first binding that differs.
 //
-// platformnative makes every window call on the kernel's main thread, which
+// host makes every window call on the kernel's main thread, which
 // on macOS must be the process's. A test package with pixel tests runs its
 // tests through RunMain, which keeps the process's main thread for the
 // harness:

@@ -434,7 +434,7 @@ device's release and the recovery among them, for a backend to pin.
   present and before the acquire. A window that is hidden, as its entry
   requests, or has a zero framebuffer is neither configured nor acquired; it
   stays marked, so it is configured on the first frame it is drawable again.
-  A window minimized has a zero framebuffer, as platformnative reports it
+  A window minimized has a zero framebuffer, as host reports it
   on every system that reports a minimize, so no beat acquires it
   ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
   A surface offering no format yet is skipped and stays marked in the same

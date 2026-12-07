@@ -6,7 +6,7 @@
 - steamworkshop answers errors, and storefront reports them: nothing here logs, prints or ends the process.
 - A Steam function is a field of `api` and a line of `api.functions`, under the name SDK 1.65's flat library exports, an interface accessor by its versioned name. `TestEveryFunctionBoundIsExportedByEachRedistributable` finds each in all three libraries of the nested module's `redist/steam`, which stay SDK 1.65's, byte for byte v1's once unzipped.
 - No Steam callback is read and no Steam struct's layout is mirrored, so the packing that differs between Windows and the rest never matters.
-- The package builds without cgo for windows, linux and darwin: every file but `doc.go` builds for those three alone, by its tag `windows || linux || darwin` or its name's suffix, and a change is checked with `CGO_ENABLED=0 go vet` for each of them. It imports kernel, storefront, platform, purego and the redist module's `steam` package alone, its tests `redist` too for its error, and what needs the window and GPU plugins, platformnative and wgpunative, or render goes in `cmd/steamcheck`.
+- The package builds without cgo for windows, linux and darwin: every file but `doc.go` builds for those three alone, by its tag `windows || linux || darwin` or its name's suffix, and a change is checked with `CGO_ENABLED=0 go vet` for each of them. It imports kernel, storefront, platform, purego and the redist module's `steam` package alone, its tests `redist` too for its error, and what needs the window and GPU plugins, host and wgpunative, or render goes in `cmd/steamcheck`.
 
 ## Tests
 

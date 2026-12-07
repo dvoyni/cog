@@ -63,10 +63,10 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
@@ -117,13 +117,13 @@ func main() {
 		metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
 			metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable()),
 		}},
-		platformnative.PluginName: &platformnative.Config{
+		host.PluginName: &host.Config{
 			MainWindow: platform.WindowEntry{Title: "Hello", Size: platform.Size{Width: 800, Height: 450}},
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(), platform.NewPlugin(), input.NewPlugin(), gfx.NewPlugin(),
-		platformnative.NewPlugin(), wgpunative.NewPlugin(), render.NewPlugin(), canvas.NewPlugin(),
+		host.NewPlugin(), wgpunative.NewPlugin(), render.NewPlugin(), canvas.NewPlugin(),
 		&hello{supervisor},
 	); err != nil {
 		log.Fatal(err)
@@ -181,8 +181,8 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | input | Keyboard, mouse and gamepads | [overview](plugins/input/README.md), [guide](plugins/input/docs/README.md) |
 | gamepad | The machine's gamepads, for input | [overview](plugins/gamepad/README.md) |
 | gfx | The GPU, as a thin mirror of wgpu | [overview](plugins/gfx/README.md), [guide](plugins/gfx/docs/README.md) |
-| platformnative | Windows, keyboard and mouse on the desktop, in Go against each system's own API, with nothing shipped | [overview](plugins/platformnative/README.md), [guide](plugins/platformnative/docs/README.md) |
-| wgpunative | The real GPU on the desktop over wgpu-native, beside platformnative, and shipping a desktop game | [overview](plugins/wgpunative/README.md), [guide](plugins/wgpunative/docs/README.md) |
+| host | Windows, keyboard and mouse on the desktop, in Go against each system's own API, with nothing shipped | [overview](plugins/host/README.md), [guide](plugins/host/docs/README.md) |
+| wgpunative | The real GPU on the desktop over wgpu-native, beside host, and shipping a desktop game | [overview](plugins/wgpunative/README.md), [guide](plugins/wgpunative/docs/README.md) |
 | render | Meshes, materials and passes | [overview](plugins/render/README.md), [guide](plugins/render/docs/README.md) |
 | canvas | 2D: sprites, shapes, text and meshes | [overview](plugins/canvas/README.md), [guide](plugins/canvas/docs/README.md) |
 | ui | A game's interface | [overview](plugins/ui/README.md), [guide](plugins/ui/docs/README.md) |

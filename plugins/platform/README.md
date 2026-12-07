@@ -13,13 +13,13 @@ and an on-screen keyboard whose covered area the test sets. Its
 passes, run from the plugin's own test through a `Driver` it implements; it
 alone imports input, whose keyboard and mouse seam the plugin binds too. Its
 [coverage](platformtest/docs/coverage.md) lists what covers each behaviour
-test of the gogpu plugin, cog's window plugin before platformnative, since
+test of the gogpu plugin, cog's window plugin before host, since
 removed.
 
 ## Shape
 
 - **`WindowsSocket`** is the window seam, which the implementing plugin binds,
-  platformnative's among them. It takes at most one binding; a kernel without it applies
+  host's among them. It takes at most one binding; a kernel without it applies
   no window request. **`WindowChange`** is what it reports.
 - **`Window`** is an opaque, pointer-free handle from a counter that is never
   reused. A handle kept past its window's close names nothing.
@@ -67,7 +67,7 @@ removed.
   desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
 - **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
-  one binding, such as steamworkshop's, Steam's keyboard; platformnative
+  one binding, such as steamworkshop's, Steam's keyboard; host
   binds none, a desktop having none. Every plugin reaches it
   through the **`OnScreenKeyboard`** resource, whose `CoveredArea(window)`
   answers the **`Rect`** it covers in window space, empty while it is
@@ -100,7 +100,7 @@ removed.
   temporary file renamed over it, so a write cut off midway leaves the old
   file.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
-  platformnative's, which opens a URL with the system's own command on
+  host's, which opens a URL with the system's own command on
   Windows, macOS and Linux. An adapter, such as
   steamworkshop's, overrides it, handing what it does not open to the
   binding it replaces. **`URLOpener`**
@@ -152,9 +152,9 @@ platform:
 ```go
 supervisor.Spawn(config, workerCount,
 	platform.NewPlugin(),
-	input.NewPlugin(),          // platformnative binds its keyboard and mouse too
+	input.NewPlugin(),          // host binds its keyboard and mouse too
 	gfx.NewPlugin(),
-	platformnative.NewPlugin(), // binds the window implementation
+	host.NewPlugin(), // binds the window implementation
 	wgpunative.NewPlugin(),
 	game.NewPlugin(),           // the game's own: binds its filesystems, reads platform.Tasks
 )

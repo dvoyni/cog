@@ -8,7 +8,7 @@ places and draws through [canvas](../canvas). The layout engine under it is
 [metronome](../metronome), [platform](../platform), [render](../render) and
 mcp's [capability](../mcp/capability) contract;
 its demo also imports [gamepad](../gamepad), [gfx](../gfx),
-[platformnative](../platformnative) and [wgpunative](../wgpunative).
+[host](../host) and [wgpunative](../wgpunative).
 
 ## Features
 

@@ -99,12 +99,12 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
@@ -292,7 +292,7 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		host.NewPlugin(), // windows, and keyboard and mouse
 		wgpunative.NewPlugin(),     // the backend
 		&game{supervisor: s},
 	); err != nil {

@@ -17,12 +17,12 @@ import (
 	"github.com/dvoyni/cog/plugins/ecs"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/mux"
 	"github.com/dvoyni/cog/plugins/otosound"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/storefront"
@@ -88,17 +88,17 @@ var errComposed = errors.New("composed")
 // per game type, initialized in one kernel: no two resources it holds share a
 // name, and none is named under a package no caller imports. The kernel is
 // never started, so nothing opens a window, a GPU or an audio device. It is
-// skipped on Linux with no display, where platformnative's Init finds no
+// skipped on Linux with no display, where host's Init finds no
 // window system.
 func TestTypeNameNamesEveryResourceOfCogsPluginsDistinctly(t *testing.T) {
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		t.Skip("no display for platformnative")
+		t.Skip("no display for host")
 	}
 	game := &gamePlugin{}
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
 	_, err := supervisor.Spawn(nil, runtime.GOMAXPROCS(0),
-		platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), gfx.NewPlugin(), platformnative.NewPlugin(), wgpunative.NewPlugin(),
+		platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), gfx.NewPlugin(), host.NewPlugin(), wgpunative.NewPlugin(),
 		render.NewPlugin(), canvas.NewPlugin(), ui.NewPlugin[elementID](), ecs.NewPlugin(), mux.NewPlugin(),
 		sfx.NewPlugin(), otosound.NewPlugin(), storefront.NewPlugin(), game)
 	if !errors.Is(err, errComposed) {

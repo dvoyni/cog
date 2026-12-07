@@ -1,5 +1,5 @@
 // Command steamcheck checks steamworkshop against a real Steam, by hand, on
-// Steam's test app 480: it opens a window through platformnative and
+// Steam's test app 480: it opens a window through host and
 // wgpunative, prints the language and the player's name, and on a button each
 // unlocks an achievement, sets a stat, shows and hides Steam's keyboard
 // through platform, shows a store page, and opens a web page through
@@ -28,10 +28,10 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
+	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
-	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/steamworkshop"
 	"github.com/dvoyni/cog/plugins/steamworkshop/cmd/steamcheck/plugin"
@@ -57,15 +57,15 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", frames),
 		}},
-		platformnative.PluginName: &platformnative.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
-		plugin.PluginName:         &plugin.Config{Supervisor: supervisor, ResetStats: *resetStats},
+		host.PluginName:   &host.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
+		plugin.PluginName: &plugin.Config{Supervisor: supervisor, ResetStats: *resetStats},
 	}
 	_, err := supervisor.Spawn(configs, workerCount,
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		platformnative.NewPlugin(),
+		host.NewPlugin(),
 		wgpunative.NewPlugin(),
 		gamepad.NewPlugin(),
 		render.NewPlugin(),

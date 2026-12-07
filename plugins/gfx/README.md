@@ -145,7 +145,7 @@ supervisor.Spawn(map[kernel.PluginName]any{
 	metronome.NewPlugin(),
 	input.NewPlugin(),
 	gfx.NewPlugin(),
-	platformnative.NewPlugin(), // binds platform's and input's seams
+	host.NewPlugin(), // binds platform's and input's seams
 	wgpunative.NewPlugin(),     // binds gfx.BackendSocket, pins gfx.Tasks
 	game.NewPlugin(), // subscribes to gfx.DrawEvent
 )

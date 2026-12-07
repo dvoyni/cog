@@ -57,7 +57,7 @@ func (s *stopSteps) append(name string) {
 
 // TestNativeHandlesAreReleasedBeforeTheWindowSystemStopsWhicheverIsListedFirst
 // quits a kernel whose release of native handles is slow: the window system's
-// stop runs after it, listed before it or after it, as platformnative's stop
+// stop runs after it, listed before it or after it, as host's stop
 // must follow gfx's release of the surfaces made on the display it closes.
 func TestNativeHandlesAreReleasedBeforeTheWindowSystemStopsWhicheverIsListedFirst(t *testing.T) {
 	for _, windowSystemFirst := range []bool{false, true} {

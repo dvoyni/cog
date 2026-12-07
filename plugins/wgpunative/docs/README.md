@@ -1,7 +1,7 @@
 # wgpunative: guide
 
 How a game runs gfx on the wgpunative plugin, beside
-[platformnative](../../platformnative/docs/README.md), on Windows (Vulkan and
+[host](../../host/docs/README.md), on Windows (Vulkan and
 DX12), Linux (Vulkan) and macOS (Metal), and how a game ships there, with
 wgpu-native the one library it carries. The design behind it is in
 [`design.md`](design.md). It assumes [gfx's guide](../../gfx/docs/README.md):
@@ -21,8 +21,8 @@ under it.
 ## Listing the plugin
 
 wgpunative is listed after gfx, whose `Tasks` its `Init` pins, beside
-platformnative, which opens the windows it draws into, as
-[platformnative's guide](../../platformnative/docs/README.md#listing-the-plugins)
+host, which opens the windows it draws into, as
+[host's guide](../../host/docs/README.md#listing-the-plugins)
 shows. It
 pins to the main thread gfx's tasks that touch a surface or the device's
 lifetime, as Windows' swapchain and macOS's Metal layer want; creating,
@@ -146,7 +146,7 @@ its `.app`'s `Contents/Frameworks` on macOS. On macOS that is not a choice:
 the hardened runtime a notarized game runs under loads no library written at
 run time, as the embedded copy is, nor any not signed with the game's own
 Team ID. wgpu-native is the one library a game ships:
-[platformnative](../../platformnative/docs/README.md#nothing-shipped), its
+[host](../../host/docs/README.md#nothing-shipped), its
 windows, keys and mouse, loads only the system's own.
 
 | System | The folder | wgpu-native | It needs |
@@ -248,9 +248,9 @@ tar -C dist -czf $GAME.tar.gz MyGame-linux-$ARCH
 The executable needs no `$ORIGIN` nor `LD_LIBRARY_PATH`: the plugin opens
 wgpu-native by absolute path, beside the executable, symlinks resolved, so a
 symlink to it from `/usr/local/bin` works too. It runs under X11 or Wayland,
-whichever the session has, platformnative choosing, on glibc 2.28 and later,
+whichever the session has, host choosing, on glibc 2.28 and later,
 with the system libraries
-[platformnative's guide](../../platformnative/docs/README.md#what-a-players-system-needs)
+[host's guide](../../host/docs/README.md#what-a-players-system-needs)
 lists. The player needs a Vulkan driver, Mesa's, NVIDIA's or AMD's, which
 every desktop distribution installs with its graphics stack; without one the
 spawn fails with `ErrNoAdapter`. Under Steam it runs inside the Steam Runtime
@@ -392,9 +392,9 @@ A bundling tool doing all this is a later effort.
   the next creation of a resource reports it.
 - **A covered macOS window draws nothing:** Metal answers its acquire
   Occluded, and gfx skips its frame, logging nothing.
-- **The window side's limits are platformnative's,** a frame frozen while a
+- **The window side's limits are host's,** a frame frozen while a
   window is dragged and a bare macOS binary opening covered among them:
-  [platformnative's limits](../../platformnative/docs/README.md#limits).
+  [host's limits](../../host/docs/README.md#limits).
 - **`AdapterInfo.Vendor` is empty,** wgpu-native giving the driver's name in
   its place, which is `Driver`; Metal's `VendorID` and `DeviceID` are zero.
 - **`MaxBindGroupsPlusVertexBuffers`** is neither reported nor enforced by

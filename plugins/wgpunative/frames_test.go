@@ -11,7 +11,7 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// The tests below run over the windows platformnative opens.
+// The tests below run over the windows host opens.
 
 // hiddenWindow is testWindow hidden.
 var hiddenWindow = func() platform.WindowEntry {
