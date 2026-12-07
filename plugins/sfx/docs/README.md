@@ -67,7 +67,7 @@ mixer, and picks its backend once, in `main`.
 | `Falloff`, `DistanceModel`, `Cone` | How a positional voice grows quieter with distance, and the directions it is loud in: W3C's parameters. |
 | `VoiceEndedEvent`, `Reason` | The event of every ending, and why it ended. |
 | `ErrClipUnreadable`, `ErrClipFailed`, `ErrLoopRegionIgnored`, `ErrClipNotPrepared` | What sfx logs about a clip, under its path. |
-| `BackendSocket` | The socket a backend binds: otosound, or `headless.NewBackend`. |
+| `BackendSocket` | The socket a backend binds: otosound, or the headless backend, `headless.NewPlugin()`. |
 | `sfxtest.Harness` | sfx in a real kernel over the headless backend, for tests. |
 
 Words used throughout: a **clip** is a sound named by its path; a **voice**
@@ -244,29 +244,28 @@ knob choosing one; the composition does:
 - **otosound**, the plugin a game ships, listed beside sfx in either order.
   Its own `Config`, its buffer, sample rate and clip limits, is in
   [otosound's README](../../otosound/README.md).
-- **The headless backend**, `headless.NewBackend(sampleRate)`, which plays
-  nothing, for tests and for runs no one hears, such as a game's server. It
-  is an adapter, not a plugin: the plugin that wants it binds it in its
-  `Init`. A rate of zero means 48000.
+- **The headless backend**, the plugin `headless.NewPlugin()`, which plays
+  nothing, for tests and for runs no one hears, such as a game's server,
+  listed in place of otosound. Its `Config`, under `headless.PluginName`, is
+  `SampleRate`, the rate its device reports, zero meaning 48000, and
+  `TakeBackend`, which hands a test the backend from its `Init`.
+
+Each fills the socket refusing one bound before, so a kernel listing both
+panics in `Spawn`, naming them.
 
 ```go
-// silentServer is a build of the game that no one hears: it binds the
-// headless backend in place of otosound, so its voices still play and end on
-// schedule.
-type silentServer struct{}
-
-func (silentServer) Name() kernel.PluginName { return "silent server" }
-
-func (silentServer) Dependencies() []kernel.PluginName { return nil }
-
-func (silentServer) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(kernel.Fill[sfx.BackendSocket](headless.NewBackend(0)))
-	return nil
+// spawnSilentServer spawns a build of the game that no one hears: it lists
+// the headless backend in place of otosound, so its voices still play and
+// end on schedule.
+func spawnSilentServer(supervisor *kernel.Supervisor, config map[kernel.PluginName]any, files fs.FS) (kernel.KernelID, error) {
+	return supervisor.Spawn(config, runtime.GOMAXPROCS(0),
+		platform.NewPlugin(),
+		metronome.NewPlugin(),
+		sfx.NewPlugin(),
+		headless.NewPlugin(), // the backend, playing nothing
+		&game{files: files},
+	)
 }
-
-func (silentServer) Start(*kernel.Kernel) error { return nil }
-func (silentServer) Stop(*kernel.Kernel) error  { return nil }
-func (silentServer) Destroy() error             { return nil }
 ```
 
 sfx subscribes to no event of its own, so it has no `Handlers` resource to
@@ -882,8 +881,8 @@ against W3C's numbers.
 
 `sfxtest.NewHarness(t)` runs sfx in a real kernel with no device: platform
 with a memory mount, metronome with a fixed-step update track on a manual
-clock, sfx, and a plugin of the harness's own that binds the headless
-backend and, on each beat, schedules the test's records and then sfx's
+clock, sfx, the headless backend, and a plugin of the harness's own that, on
+each beat, schedules the test's records and then sfx's
 flush, as a game schedules it, or under `UsePluginFlush` leaves the flush to
 a game's own plugin among the test's.
 
@@ -891,9 +890,9 @@ a game's own plugin among the test's.
 |---|---|
 | `NewHarness(t)` | A harness whose kernel is not yet spawned; the test's end quits it and checks the errors logged. |
 | `UseBackend(backend)` | Before `Spawn`: binds `backend` in place of the headless one, for a device that is not ready or a prepare that finishes later. |
-| `UsePluginBackend()` | Before `Spawn`: binds no backend, so a plugin among the test's binds the socket, as otosound's kernel tests bind otosound's. |
+| `UsePluginBackend()` | Before `Spawn`: lists no backend, so a plugin among the test's binds the socket, as otosound's kernel tests list otosound. |
 | `UsePluginFlush()` | Before `Spawn`: schedules no flush, so a plugin among the test's that schedules `Tasks.Flush`, as a game's own does, flushes once a beat; the test's records run before each beat. |
-| `Configure(name, config)` | Before `Spawn`: gives another plugin among the test's its config, such as otosound's `Config`; sfx's and metronome's come from `Spawn`. |
+| `Configure(name, config)` | Before `Spawn`: gives another plugin among the test's, or the headless backend, its config, such as otosound's `Config` or the headless backend's `SampleRate`; sfx's and metronome's come from `Spawn`. |
 | `Spawn(config, plugins…)` | Spawns the kernel with `config`, nil for the defaults, the test's plugins listed after sfx. |
 | `Mount(path, data)` | Puts a clip's bytes in the memory mount, at the root of the files, as the file `path`. |
 | `Record(func(sfx.Queue))` | Records from the test into the next step, before its flush, so a test records without writing a plugin. |
@@ -1079,19 +1078,23 @@ func TestTheJukeboxPlaysTheNextTrackWhenOneFinishes(t *testing.T) {
 }
 ```
 
-`UsePluginBackend` leaves the socket to such a plugin when it binds the
-backend itself, as the silent server does:
+`UsePluginBackend` lists no backend, leaving the socket to the test's
+plugins, so a test spawns the silent server's own list, the headless backend
+in it, here at the rate `Configure` gives it:
 
 ```go
 func TestTheSilentServerHearsTheHeadlessDevice(t *testing.T) {
 	h := sfxtest.NewHarness(t)
 	h.UsePluginBackend()
-	h.Spawn(nil, silentServer{})
+	h.UsePluginFlush()
+	h.Configure(headless.PluginName, &headless.Config{SampleRate: 44100})
+	h.Spawn(nil, headless.NewPlugin(), &game{files: fstest.MapFS{}})
+	mountAssets(t, h, "music.ogg", "step.ogg")
 	h.Step()
 
 	h.Read(func(voices sfx.LiveVoices, clips sfx.ClipTable, buses sfx.BusVolumes, listener sfx.Listener, device sfx.DeviceView) {
-		if got := device.Device(); !got.Ready || got.Name != "headless" {
-			t.Errorf("the device is %+v, want the headless one, ready", got)
+		if got := device.Device(); !got.Ready || got.Name != "headless" || got.SampleRate != 44100 {
+			t.Errorf("the device is %+v, want the headless one, ready, at 44100 Hz", got)
 		}
 	})
 }
@@ -1099,20 +1102,40 @@ func TestTheSilentServerHearsTheHeadlessDevice(t *testing.T) {
 
 ### A backend of the test's own
 
-The headless backend is always ready and finishes every prepare at once.
-`UseBackend` binds one of the test's own for what it never does, here the
-headless backend embedded with its device left out:
+The headless backend is always ready and finishes every prepare at once. For
+what it never does, a plugin among the test's, listed after it, wraps it: its
+binding is handed the headless backend as what it replaces, here answering it
+with its device left out. `UseBackend` instead binds a backend wholly the
+test's own in its place.
 
 ```go
 // absentDevice is the headless backend on a machine with no sound card.
-type absentDevice struct{ *headless.Backend }
+type absentDevice struct{ sfx.BackendSocket }
 
 func (absentDevice) Device() sfx.Device { return sfx.Device{Name: "absent"} }
 
+// noSoundCard wraps the backend bound before it in absentDevice.
+type noSoundCard struct{}
+
+func (noSoundCard) Name() kernel.PluginName { return "no sound card" }
+
+func (noSoundCard) Dependencies() []kernel.PluginName { return nil }
+
+func (noSoundCard) Init(configurator *kernel.Configurator, _ any) error {
+	configurator.BindSocket(func(replaced sfx.BackendSocket, bound, declared bool) sfx.BackendSocket {
+		return absentDevice{replaced}
+	})
+	return nil
+}
+
+func (noSoundCard) Start(*kernel.Kernel) error { return nil }
+func (noSoundCard) Stop(*kernel.Kernel) error  { return nil }
+func (noSoundCard) Destroy() error             { return nil }
+
 func TestTheMusicPlaysOnWithNoDevice(t *testing.T) {
 	h := sfxtest.NewHarness(t)
-	h.UseBackend(absentDevice{headless.NewBackend(0)})
-	spawnGame(h)
+	h.UsePluginFlush()
+	h.Spawn(nil, noSoundCard{}, &game{files: fstest.MapFS{}})
 	mountAssets(t, h, "music.ogg", "step.ogg")
 	for range 64 {
 		h.Step()

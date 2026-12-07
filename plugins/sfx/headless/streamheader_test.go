@@ -16,7 +16,7 @@ import (
 func TestPrepareReadsACommentHeaderThatSpansPages(t *testing.T) {
 	packet := makeCommentPacket("ART="+strings.Repeat("x", 100_000), "LOOPSTART=11025", "LOOPEND=33075")
 
-	prepared, _, err := headless.NewBackend(0).Prepare(nil, makeStream(t, packet))
+	prepared, _, err := headless.NewBackend(48000).Prepare(nil, makeStream(t, packet))
 	if err != nil {
 		t.Fatalf("preparing a stream whose comments span pages: %v", err)
 	}
@@ -32,9 +32,10 @@ func TestPrepareReadsACommentHeaderThatSpansPages(t *testing.T) {
 // A comment header that ends early costs the clip only the comments past its
 // end, whichever of its lengths lies.
 func TestACommentHeaderThatEndsEarlyCostsOnlyItsTags(t *testing.T) {
+	backend := headless.NewBackend(48000)
 	whole := makeCommentPacket("TITLE=Pleasant Moments", "LOOPSTART=11025")
 	for length := len("\x03vorbis"); length < len(whole)-1; length++ {
-		prepared, _, err := headless.NewBackend(0).Prepare(nil, makeStream(t, whole[:length]))
+		prepared, _, err := backend.Prepare(nil, makeStream(t, whole[:length]))
 		if err != nil {
 			t.Fatalf("a comment header cut to %d bytes failed the clip: %v", length, err)
 		}
@@ -45,7 +46,7 @@ func TestACommentHeaderThatEndsEarlyCostsOnlyItsTags(t *testing.T) {
 
 	endless := bytes.Clone(whole)
 	binary.LittleEndian.PutUint32(endless[len("\x03vorbis"):], 0xffffffff)
-	if _, _, err := headless.NewBackend(0).Prepare(nil, makeStream(t, endless)); err != nil {
+	if _, _, err := backend.Prepare(nil, makeStream(t, endless)); err != nil {
 		t.Fatalf("a vendor string longer than its packet failed the clip: %v", err)
 	}
 }
@@ -53,9 +54,10 @@ func TestACommentHeaderThatEndsEarlyCostsOnlyItsTags(t *testing.T) {
 // A clip cut short anywhere is prepared or refused, and never panics. One cut
 // inside its first two packets is not Ogg Vorbis.
 func TestPrepareTakesAClipCutShortAnywhere(t *testing.T) {
+	backend := headless.NewBackend(48000)
 	clip := readFixture(t)
 	for length := range len(clip) {
-		_, _, err := headless.NewBackend(0).Prepare(nil, clip[:length])
+		_, _, err := backend.Prepare(nil, clip[:length])
 		var refused headless.ErrNotOggVorbis
 		if length < 58 && !errors.As(err, &refused) {
 			t.Fatalf("a clip cut to %d bytes answered %v, want an ErrNotOggVorbis", length, err)

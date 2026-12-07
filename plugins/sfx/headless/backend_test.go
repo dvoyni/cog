@@ -32,21 +32,6 @@ func readFixture(t *testing.T) []byte {
 	return data
 }
 
-func TestNewBackendTakesZeroAsFortyEightKilohertz(t *testing.T) {
-	if got := headless.NewBackend(0).Device().SampleRate; got != 48000 {
-		t.Fatalf("NewBackend(0)'s device reports %d Hz, want 48000", got)
-	}
-}
-
-func TestNewBackendPanicsOnANegativeRate(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("NewBackend(-1) did not panic")
-		}
-	}()
-	headless.NewBackend(-1)
-}
-
 // Prepare reads the Ogg headers and the stream length and keeps those facts,
 // the whole of what the contract must be able to report. The length is the
 // last page's granule position, so the duration is exact and not an estimate.

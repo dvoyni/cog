@@ -33,9 +33,10 @@ func TestHeadlessReportsTheLoopRegionFromTheHeaderPass(t *testing.T) {
 		{"length wins over end", []string{"LOOPSTART=11025", "LOOPEND=44100", "LOOPLENGTH=22050"}, 11025, 33075},
 		{"a repeated tag is read by its first", []string{"LOOPSTART=11025", "LOOPSTART=0", "LOOPEND=33075"}, 11025, 33075},
 	}
+	backend := headless.NewBackend(48000)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			prepared, _, err := headless.NewBackend(48000).Prepare(nil, retagClip(t, readFixture(t), c.tags...))
+			prepared, _, err := backend.Prepare(nil, retagClip(t, readFixture(t), c.tags...))
 			if err != nil {
 				t.Fatalf("preparing the tagged fixture: %v", err)
 			}
@@ -77,9 +78,10 @@ func TestHeadlessDropsAMalformedRegionWholeAndReportsItOncePerClip(t *testing.T)
 		{"a value that is no count", []string{"LOOPSTART=one", "LOOPEND=33075"},
 			sfx.ErrLoopRegionIgnored{Frames: clipFrames}, true},
 	}
+	backend := headless.NewBackend(48000)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			prepared, _, err := headless.NewBackend(48000).Prepare(nil, retagClip(t, readFixture(t), c.tags...))
+			prepared, _, err := backend.Prepare(nil, retagClip(t, readFixture(t), c.tags...))
 			if err != nil {
 				t.Fatalf("a malformed loop tag failed the clip: %v", err)
 			}

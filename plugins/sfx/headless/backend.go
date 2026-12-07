@@ -1,8 +1,6 @@
 package headless
 
 import (
-	"fmt"
-
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/sfx/loopregion"
@@ -10,8 +8,9 @@ import (
 
 // Backend is an sfx.BackendSocket that plays nothing. It accepts every start,
 // update, stop and destroy and keeps none of them, prepares a clip by reading
-// its headers, and answers a device that is ready. sfx calls it from one flush
-// at a time, so it guards nothing.
+// its headers, and answers a device that is ready. The plugin makes it and
+// binds it in its Init, and hands it to Config.TakeBackend. sfx calls it from
+// one flush at a time, so it guards nothing.
 type Backend struct {
 	// device is what Device reports, built once: nothing is opened, so
 	// nothing can be lost.
@@ -21,15 +20,8 @@ type Backend struct {
 	lastClipID sfx.ClipID
 }
 
-// NewBackend answers a headless backend whose device reports sampleRate, zero
-// meaning 48000. A negative rate panics.
-func NewBackend(sampleRate int) *Backend {
-	if sampleRate < 0 {
-		panic(fmt.Sprintf("headless: NewBackend's sample rate is %d, and it may not be negative", sampleRate))
-	}
-	if sampleRate == 0 {
-		sampleRate = 48000
-	}
+// newBackend answers a headless backend whose device reports sampleRate.
+func newBackend(sampleRate int) *Backend {
 	return &Backend{device: sfx.Device{
 		Ready:      true,
 		Name:       "headless",
@@ -46,7 +38,7 @@ func (b *Backend) Voices(n int) {}
 func (b *Backend) Emit(changes *sfx.FlushChanges) {}
 
 // Device reports a working device that plays nothing: ready, stereo, at the
-// rate the backend was made with, and at zero latency, since nothing is
+// rate Config.SampleRate gave, and at zero latency, since nothing is
 // buffered.
 func (b *Backend) Device() sfx.Device { return b.device }
 
