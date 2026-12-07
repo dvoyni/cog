@@ -47,12 +47,13 @@ func newDeclarationCatalog(harness *Harness) *declarationCatalog {
 }
 
 // queueAnswer makes the next call of kind the recording instance takes
-// answer answer, a reflection's in place of its declaration's.
+// answer answer, a reflection's in place of its declaration's, queued on the
+// instance once handed over when called before the spawn.
 func (d *declarationCatalog) queueAnswer(kind recording.CallKind, answer recording.Answer) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	d.queuedAnswerCounts[kind]++
-	d.harness.instance.AnswerNext(kind, answer)
+	d.harness.useInstance(func(instance *recording.Instance) { instance.AnswerNext(kind, answer) })
 }
 
 // notePreprocessed reads the declaration beside the shader at path in files

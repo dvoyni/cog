@@ -3,8 +3,8 @@
 `github.com/dvoyni/cog/plugins/gfx` is the GPU as a kernel sees it: a super-thin
 mirror of wgpu, in its own types, that draws one frame per beat of the
 render track. A **backend** implements it: the wgpunative plugin over
-wgpu-native, or the **recording adapter** in `plugins/gfx/recording` for tests. gfx owns
-what is the same for every backend: the handle tables and their descriptors,
+wgpu-native, or the **recording adapter**, the plugin `gfx/recording` in
+`plugins/gfx/recording`, for tests. gfx owns what is the same for every backend: the handle tables and their descriptors,
 the frame chain, submit order, surfaces following platform's windows,
 the handles of "auto" layouts, readback and
 capture, and recovery after a device loss. It knows nothing of materials,
@@ -118,7 +118,9 @@ device's release and the recovery among them, for a backend to pin.
 [The interface listing](https://github.com/dvoyni/cog/issues/662))
 
 - **One socket.** `BackendSocket` is exclusive and required. wgpunative
-  binds it; so does the recording adapter, in a test's plugin.
+  binds it; so does the recording adapter's plugin, `gfx/recording`, each
+  with `kernel.Fill`, so a kernel listing both fails at `Spawn` naming
+  them.
 - **gfx owns the handle tables.** It allocates each handle, checks its
   generation, and keeps each object's descriptor, slices deep-copied. It hands
   the backend the handle, and the backend keeps its native object at
@@ -591,9 +593,14 @@ device's release and the recovery among them, for a backend to pin.
 
 ([The headless recording adapter](https://github.com/dvoyni/cog/issues/670))
 
-- **An adapter, not a plugin:** `recording.NewInstance()` answers an
-  `BackendSocket` the test's own plugin binds. The test reads
-  `instance.Recording()` once the kernel has settled.
+- **A plugin,** `recording.NewPlugin()`, named `gfx/recording`
+  ([gfx/recording: a plugin binding gfx's backend](https://github.com/dvoyni/cog/issues/1336)),
+  listed by a test, or a server that draws nothing, in place of
+  wgpunative. Its `Init` fills `BackendSocket` with a `recording.Instance`
+  of its own and hands it to `Config.TakeInstance`, before any `Start`, so
+  a test queues answers, enables timestamps or disables the recording
+  before gfx requests the adapter, and reads `instance.Recording()` once
+  the kernel has settled. Nothing outside the package makes an `Instance`.
 - **It records what reaches the socket,** as typed values: every create and
   release with its handle and descriptor, writes and maps, surface calls with
   the status answered, and each submission as its command buffers, each
@@ -656,7 +663,8 @@ was rendered, which the backend records.
 
 Two seams, through gfx's public interfaces:
 
-- **gfx in a real kernel.** A test plugin binds the recording adapter and
+- **gfx in a real kernel.** The test lists the recording plugin, taking
+  its instance through `Config.TakeInstance`, its own plugin binds
   platform's headless windows adapter, and metronome paces the render track
   on a `ManualClock`. Tests assert only through the `Recording`, gfx's events
   and what `Device` answers: the frame chain and its order, submit order,

@@ -1659,8 +1659,9 @@ render's parameters.
 
 `rendertest.NewHarness(t)` runs render in a real kernel on a fake GPU.
 `Spawn(config, plugins...)` spawns platform on headless windows, metronome
-with a render track on a `ManualClock`, gfx on its recording adapter, render
-with `config`, and the test's own plugins after render. `Step` draws one
+with a render track on a `ManualClock`, gfx on its recording adapter, the
+plugin `gfx/recording`, render with `config`, and the test's own plugins
+after render. `Step` draws one
 beat and returns once it has finished, its frame presented. The fake GPU is
 a frame behind: it finishes the work submitted in one beat when the next
 `Step` begins, so a readback lands a beat after its submit.

@@ -96,7 +96,7 @@ func TestAWindowThatCannotBeCapturedAnswersErrCaptureUnsupported(t *testing.T) {
 			h := newHarness(t)
 			capabilities := recording.SurfaceCapabilities
 			capabilities.Formats = append(slices.Clone(capabilities.Formats), gfx.TextureFormatRGBA16Float)
-			h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: capabilities})
+			h.answerBeforeSpawn(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: capabilities})
 			h.mustSpawn(&gfx.Config{Surface: test.request})
 			window := h.openWindow()
 			h.waitForSurfaces(1)
