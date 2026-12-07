@@ -4,14 +4,15 @@ import "encoding/binary"
 
 // The core requests of windows.
 const (
-	opcodeCreateWindow    = 1
-	opcodeDestroyWindow   = 4
-	opcodeMapWindow       = 8
-	opcodeUnmapWindow     = 10
-	opcodeConfigureWindow = 12
-	opcodeChangeProperty  = 18
-	opcodeGetProperty     = 20
-	opcodeSendEvent       = 25
+	opcodeCreateWindow           = 1
+	opcodeChangeWindowAttributes = 2
+	opcodeDestroyWindow          = 4
+	opcodeMapWindow              = 8
+	opcodeUnmapWindow            = 10
+	opcodeConfigureWindow        = 12
+	opcodeChangeProperty         = 18
+	opcodeGetProperty            = 20
+	opcodeSendEvent              = 25
 )
 
 // The core events of windows, an event's code as EventCode answers it.
@@ -34,9 +35,10 @@ const (
 // The predefined atoms of the types ChangeProperty writes, and of the
 // properties written that have one.
 const (
-	AtomAtom     Atom = 4
-	AtomCardinal Atom = 6
-	AtomWMName   Atom = 39
+	AtomAtom            Atom = 4
+	AtomCardinal        Atom = 6
+	AtomResourceManager Atom = 23
+	AtomWMName          Atom = 39
 )
 
 // The attributes CreateWindow sets, bits of its value mask in the order of

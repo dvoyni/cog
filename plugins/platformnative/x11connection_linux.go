@@ -77,9 +77,9 @@ var errX11NotConnected = errors.New("platformnative: not connected to the X serv
 // x11Connection is the plugin's connection to the X server, which its window
 // system and input source share: the Go connection every request and event
 // goes through, the process's Xlib Display* for the surfaces, the atoms
-// interned, the windows open, the keyboard, and what the event handler
-// buffered and the changes decoded that no Pump or AppendChanges has
-// reported yet. It is used on the main thread alone.
+// interned, the windows open, the keyboard, the cursor, and what the event
+// handler buffered and the changes decoded that no Pump or AppendChanges
+// has reported yet. It is used on the main thread alone.
 type x11Connection struct {
 	conn *x11.Conn
 	// display is the Xlib Display* each window's native handle carries.
@@ -103,6 +103,9 @@ type x11Connection struct {
 	// keyboard is what the connection keeps of the keyboard
 	// (x11keys_linux.go).
 	keyboard x11Keyboard
+	// cursor is what the connection keeps of the cursor
+	// (x11cursor_linux.go).
+	cursor x11Cursor
 	// inputChanges are the input changes decoded since the last
 	// AppendChanges took them, and inputCollected whether one has: until
 	// then a Pump drops them, as input keeps nothing from before its first
@@ -112,8 +115,8 @@ type x11Connection struct {
 }
 
 // connect connects to the X server DISPLAY names, interns the atoms, sets
-// the keyboard up and opens the Xlib Display*, on the main thread. It
-// answers why it could not, holding no connection then.
+// the keyboard and the cursor up and opens the Xlib Display*, on the main
+// thread. It answers why it could not, holding no connection then.
 func (c *x11Connection) connect() error {
 	conn, err := x11.Dial(os.Getenv("DISPLAY"))
 	if err != nil {
@@ -125,6 +128,11 @@ func (c *x11Connection) connect() error {
 	}
 	c.conn = conn
 	if err := c.startKeyboard(); err != nil {
+		conn.Close()
+		c.conn = nil
+		return fmt.Errorf("platformnative: %w", err)
+	}
+	if err := c.startCursor(); err != nil {
 		conn.Close()
 		c.conn = nil
 		return fmt.Errorf("platformnative: %w", err)
@@ -185,8 +193,8 @@ func (c *x11Connection) read() {
 }
 
 // decode handles every packet the event handler buffered, in order, adding
-// the window changes they make to changes and the input changes to
-// inputChanges, then every reply to a read of a window's state, then asks
+// the window changes they make to changes and the input changes, a locked
+// pointer's raw motion's among them, to inputChanges, then every reply to a read of a window's state, then asks
 // for the keymap again where they changed it. An event of a window closed
 // since is dropped, and so is an error, which no request the plugin sends
 // without a reply makes but of a window another client destroyed. The one
@@ -208,8 +216,11 @@ func (c *x11Connection) decode() {
 		case x11.KindReply:
 			c.readKeymap(packet)
 		default:
-			if c.conn.IsXKBEvent(packet) {
+			switch {
+			case c.conn.IsXKBEvent(packet):
 				c.receiveKeyboardChange(packet)
+			case c.conn.IsRawMotion(packet):
+				c.receiveRawMotion(packet)
 			}
 		}
 	}
@@ -336,10 +347,11 @@ func (c *x11Connection) receiveState(id uint32, property x11.Atom, reply []byte)
 
 // openWindow makes window as entry asks, at entry's size, 800x600 where it
 // has no width or height, titled, its _NET_WM_STATE fullscreen where entry
-// is, and maps and raises it unless entry hides it, then waits one round
-// trip, so that the window exists for the Xlib Display* its surface is made
-// over, and adds it open to changes, at scale 1, with the Display* and its
-// XID as its native handle. It answers why it could not.
+// is, showing the default shape's cursor, and maps and raises it unless
+// entry hides it, then waits one round trip, so that the window exists for
+// the Xlib Display* its surface is made over, and adds it open to changes,
+// at scale 1, with the Display* and its XID as its native handle. It
+// answers why it could not.
 func (c *x11Connection) openWindow(window platform.Window, entry platform.WindowEntry) error {
 	if c.conn == nil {
 		return errX11NotConnected
@@ -364,6 +376,8 @@ func (c *x11Connection) openWindow(window platform.Window, entry platform.Window
 	if entry.Fullscreen {
 		c.writeFullscreen(id, true)
 	}
+	cursor := c.makeShapeCursor(platform.CursorShapeDefault)
+	_ = c.conn.SetWindowCursor(id, cursor)
 	if !entry.Hidden {
 		_ = c.conn.MapWindow(id)
 		// Raised, and given the focus, by the window manager.
@@ -372,7 +386,7 @@ func (c *x11Connection) openWindow(window platform.Window, entry platform.Window
 	if err := c.conn.Roundtrip(); err != nil {
 		return fmt.Errorf("platformnative: opening a window: %w", err)
 	}
-	c.windows = append(c.windows, x11Window{window: window, id: id, size: size, framebuffer: size, scale: 1})
+	c.windows = append(c.windows, x11Window{window: window, id: id, size: size, framebuffer: size, scale: 1, shownCursor: cursor})
 	c.changes = append(c.changes, platform.WindowChange{
 		Kind:            platform.WindowChangeOpened,
 		Window:          window,
@@ -491,12 +505,18 @@ func (c *x11Connection) findWindowByID(id uint32) int {
 
 // x11Window is one window open over the connection, its XID, its sizes as
 // last reported while it was not minimized, which a restore reports again,
-// and the two properties a window manager tells a minimize by.
+// whether it has the keyboard's focus, its cursor, and the two properties a
+// window manager tells a minimize by.
 type x11Window struct {
 	window            platform.Window
 	id                uint32
 	size, framebuffer platform.Size
 	scale             float32
+	focused           bool
+	// cursor is the cursor asked for it, and shownCursor the cursor it
+	// shows, which the request's shape, hidden or locked, makes.
+	cursor      platform.CursorRequest
+	shownCursor uint32
 	// iconic and hidden are whether its WM_STATE holds IconicState and its
 	// _NET_WM_STATE _NET_WM_STATE_HIDDEN, as last read, either of which is
 	// a minimize, and iconicReads and hiddenReads the reads of each
