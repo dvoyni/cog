@@ -290,6 +290,8 @@ func TestEveryProtocolTableBuiltInGoIsFilled(t *testing.T) {
 		{"wp_fractional_scale_v1", wayland.FractionalScaleInterface, 1},
 		{"zxdg_output_manager_v1", wayland.XDGOutputManagerInterface, 3},
 		{"zxdg_output_v1", wayland.XDGOutputInterface, 3},
+		{"zxdg_decoration_manager_v1", wayland.DecorationManagerInterface, 1},
+		{"zxdg_toplevel_decoration_v1", wayland.ToplevelDecorationInterface, 1},
 	} {
 		if got := table.iface.Version(); got != table.version {
 			t.Errorf("%s's table is at version %d, want %d", table.name, got, table.version)
