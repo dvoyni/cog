@@ -47,13 +47,14 @@ backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: 480})
 if err != nil {
 	return err
 }
-configurator.BindSocket[storefront.BackendSocket](backend)
-configurator.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
-configurator.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
+configurator.BindSocket(kernel.Fill[storefront.BackendSocket](backend))
+configurator.BindSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
+configurator.BindSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 ```
 
-The two overrides put Steam's floating keyboard and Steam's overlay in place of
-what the system's plugin binds to platform, so a game asks platform for a
+The two bindings, the game's plugin listed after the system's, put Steam's
+floating keyboard and Steam's overlay in place of what the system's plugin
+binds to platform, so a game asks platform for a
 keyboard or a link, as it does without Steam.
 
 ## User Stories
@@ -85,7 +86,7 @@ The actor is a **game developer** shipping a game on Steam.
 - **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
 - **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** a plain value given to the constructor.
-- **`NewOnScreenKeyboard` and `NewURLOpener`** take what `OverrideSocket` hands an override, and answer a `platform.OnScreenKeyboardSocket` and a `platform.URLSocket`: the game's plugin passes them to `OverrideSocket` themselves, under *Overriding platform's keyboard and URL opener*.
+- **`NewOnScreenKeyboard` and `NewURLOpener`** take what `BindSocket` hands a binding, and answer a `platform.OnScreenKeyboardSocket` and a `platform.URLSocket`: the game's plugin passes them to `BindSocket` themselves, under *Overriding platform's keyboard and URL opener*.
 - **The library:** v1's SDK 1.65 redistributables, `steam_api64.dll`, `libsteam_api.so` and `libsteam_api.dylib`, gzipped in the nested `redist` module's `steam` package, which embeds only the build's own system's copy ([the redist module](https://github.com/dvoyni/cog/issues/1222)). `NewBackend` loads it by its absolute path, never by name, from the first place that holds it: `Config.LibraryDir`, a folder to which it joins the file name for the system; beside the executable, symlinks resolved, or `Contents/Frameworks` when the executable is in a `.app`, where a shipped game copies it; and the embedded copy, written once to `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash the first 12 hex digits of the SHA-256 of the embedded files. The `nolibraries` build tag leaves the embedded copy out, and a library then found nowhere is a `redist.ErrNotFound` naming the file and every folder looked in.
 
 ### Opening Steam
@@ -149,7 +150,7 @@ These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, an
 
 ([storefront and storefrontsteam: Steam's keyboard and overlay override platform's](https://github.com/dvoyni/cog/issues/1206), decided in [text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
-The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. steamworkshop answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in front of what the system's plugin, host on the desktop, binds. The override is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
+The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. steamworkshop answers a value for each, and the game's plugin gives platform each with `BindSocket`, listed after the system's plugin, host on the desktop, so its binding wraps what host binds. Each binding is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
 
 | Call | Steam | Answers |
 |---|---|---|
@@ -191,7 +192,7 @@ No test opens Steam. Opening takes the function that loads the library, a test f
 | Symbols | every name bound is found in all three libraries of `redist/steam`, on any OS, and the library of the OS running the test loads and binds, from `LibraryDir` and from the embedded copy |
 | The keyboard | it opens Steam's floating keyboard beside the field and answers what Steam answers, false outside Big Picture; it hides it, covers nothing, and with no Steam open opens nothing |
 | The URL opener | a web page opens in the overlay when it is enabled; with it off, with Steam not open, or for another scheme, the system opens the URL and its error is answered |
-| Overriding | a game overriding platform's sockets with both, over a system's bindings, composes; the kernel's description shows the overrides, and platform's resources reach Steam |
+| Overriding | a game overriding platform's sockets with both, over a system's bindings, composes; the kernel's description shows each socket bound by the system's plugin, then the game's, and platform's resources reach Steam |
 
 A search of v1's libraries for v1's 16 names found every one in each.
 

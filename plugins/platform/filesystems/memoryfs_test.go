@@ -21,7 +21,7 @@ import (
 func bindMounts(mounts ...fs.FS) func(c *kernel.Configurator) {
 	return func(c *kernel.Configurator) {
 		for priority, mount := range mounts {
-			c.BindSocket(platform.ReadMountSocket{FS: mount, Priority: priority})
+			c.AttachSocket(platform.ReadMountSocket{FS: mount, Priority: priority})
 		}
 	}
 }

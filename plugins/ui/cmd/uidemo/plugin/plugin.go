@@ -66,12 +66,12 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if err != nil {
 		return err
 	}
-	configurator.BindSocket(platform.ReadMountSocket{FS: shaders})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: shaders})
 	pictures, err := makePictures()
 	if err != nil {
 		return err
 	}
-	configurator.BindSocket(platform.ReadMountSocket{FS: pictures})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: pictures})
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents

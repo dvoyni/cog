@@ -45,7 +45,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, _ any) error {
 		return err
 	}
 	p.logger = configurator.Logger()
-	configurator.BindSocket[input.GamepadSocket](deviceSource{plugin: p})
+	configurator.BindSocket(kernel.Fill[input.GamepadSocket](deviceSource{plugin: p}))
 	return nil
 }
 

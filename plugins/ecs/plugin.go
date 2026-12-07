@@ -35,18 +35,18 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 // Dependencies answers none: the ECS reads no other plugin's resource.
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
-// Init installs the registry, and binds the read-only capabilities world,
+// Init installs the registry, and attaches the read-only capabilities world,
 // entity and query and the writes spawn, despawn and update with
-// BindSocketIfDeclared, so a kernel that lists no mcp drops them.
+// AttachSocket, so a kernel that lists no mcp drops them.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(&registry{worlds: &p.worlds})
 	capabilities := agentCapabilities{plugin: p}
-	configurator.BindSocketIfDeclared(capability.Func(worldCapabilityName, worldDescription, capabilities.answerWorld, capability.ReadOnly()))
-	configurator.BindSocketIfDeclared(capability.Func(entityCapabilityName, entityDescription, capabilities.answerEntity, capability.ReadOnly()))
-	configurator.BindSocketIfDeclared(capability.Func(queryCapabilityName, queryDescription, capabilities.answerQuery, capability.ReadOnly()))
-	configurator.BindSocketIfDeclared(capability.Func(spawnCapabilityName, spawnDescription, capabilities.answerSpawn))
-	configurator.BindSocketIfDeclared(capability.Func(despawnCapabilityName, despawnDescription, capabilities.answerDespawn))
-	configurator.BindSocketIfDeclared(capability.Func(updateCapabilityName, updateDescription, capabilities.answerUpdate))
+	configurator.AttachSocket(capability.Func(worldCapabilityName, worldDescription, capabilities.answerWorld, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func(entityCapabilityName, entityDescription, capabilities.answerEntity, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func(queryCapabilityName, queryDescription, capabilities.answerQuery, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func(spawnCapabilityName, spawnDescription, capabilities.answerSpawn))
+	configurator.AttachSocket(capability.Func(despawnCapabilityName, despawnDescription, capabilities.answerDespawn))
+	configurator.AttachSocket(capability.Func(updateCapabilityName, updateDescription, capabilities.answerUpdate))
 	return nil
 }
 

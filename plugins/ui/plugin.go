@@ -110,7 +110,7 @@ func (*Plugin[ID]) Dependencies() []kernel.PluginName {
 // waiting, and subscribes to metronome.UpdateEvent, canvas.FrameEvent, canvas.InspectedEvent,
 // input's KeyEvent, TextEvent, ScrollEvent, PointerEnterEvent and PointerLeaveEvent, platform's
 // WindowClosedEvent, and its own private events delivering inspections and arming ui_inspection's
-// calls; and binds ui_inspection, a read-only capability.Func, with BindSocketIfDeclared, so a
+// calls; and attaches ui_inspection, a read-only capability.Func, with AttachSocket, so a
 // kernel that lists no mcp runs without it. A config of another type than
 // *Config is a composition error, and panics.
 func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
@@ -200,7 +200,7 @@ func (*Plugin[ID]) Init(configurator *kernel.Configurator, config any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event inspectionCallEvent) (inspectionCallEvent, kernel.JobHandle) {
 		return armInspectionCallOnEvent(ex, in, event, armInspectionCallTask)
 	})
-	configurator.BindSocketIfDeclared(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func("inspection", inspectionDescription, inspect, capability.ReadOnly()))
 	return nil
 }
 

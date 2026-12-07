@@ -78,8 +78,8 @@ type laterSlots struct {
 	slots []capability.Slot[itemsRequest, itemsResponse]
 }
 
-// provider is a fake providing plugin: it installs the inventory and binds its
-// capabilities with BindSocketIfDeclared, as every provider does:
+// provider is a fake providing plugin: it installs the inventory and attaches its
+// capabilities with AttachSocket, as every provider does:
 //
 //   - "items", read-only, answers the names at the indices asked for;
 //   - "rename", writing, names one item, in place;
@@ -117,7 +117,7 @@ func (*provider) Dependencies() []kernel.PluginName { return nil }
 
 func (p *provider) Init(c *kernel.Configurator, _ any) error {
 	c.InitResource(inventory{names: []string{"sword", "shield", "lamp"}})
-	c.BindSocketIfDeclared(capability.Task(c, "items", "Lists the names of the items at the indices asked for.",
+	c.AttachSocket(capability.Task(c, "items", "Lists the names of the items at the indices asked for.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
 			items := access.Read[inventory]()
 			return func(k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
@@ -130,7 +130,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return response, nil
 			}
 		}, capability.ReadOnly()))
-	c.BindSocketIfDeclared(capability.Task(c, "rename", "Names an item.",
+	c.AttachSocket(capability.Task(c, "rename", "Names an item.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request renameRequest) (renameResponse, error) {
 			items := access.Write[inventory]()
 			return func(k *kernel.Kernel, request renameRequest) (renameResponse, error) {
@@ -140,7 +140,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return renameResponse{Previous: previous}, nil
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "fail", "Fails.",
+	c.AttachSocket(capability.Task(c, "fail", "Fails.",
 		func(*kernel.Access) func(k *kernel.Kernel, request failRequest) (emptyMessage, error) {
 			return func(k *kernel.Kernel, request failRequest) (emptyMessage, error) {
 				if request.Unavailable {
@@ -149,13 +149,13 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return emptyMessage{}, errFake
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "panic", "Panics.",
+	c.AttachSocket(capability.Task(c, "panic", "Panics.",
 		func(*kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 				panic("the fake panics")
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "meet", "Waits for another call.",
+	c.AttachSocket(capability.Task(c, "meet", "Waits for another call.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			access.Read[inventory]()
 			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
@@ -170,7 +170,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				}
 			}
 		}, capability.ReadOnly()))
-	c.BindSocketIfDeclared(capability.Task(c, "count", "Counts its calls running at once.",
+	c.AttachSocket(capability.Task(c, "count", "Counts its calls running at once.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			access.Write[inventory]()
 			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
@@ -182,7 +182,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return emptyMessage{}, nil
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "hold", "Answers once the test lets it.",
+	c.AttachSocket(capability.Task(c, "hold", "Answers once the test lets it.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			access.Write[inventory]()
 			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
@@ -192,7 +192,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 			}
 		}))
 	c.InitResource(laterSlots{})
-	c.BindSocketIfDeclared(capability.Func("later", "Lists the names of the items at the indices asked for, at the next beat.",
+	c.AttachSocket(capability.Func("later", "Lists the names of the items at the indices asked for, at the next beat.",
 		func(ctx context.Context, k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
 			slot := capability.MakeSlot[itemsRequest, itemsResponse](request)
 			k.Publish(laterEvent{slot: slot})

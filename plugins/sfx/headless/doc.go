@@ -8,7 +8,7 @@
 // it and binds it in its Init.
 //
 //	func (p *headlessPlugin) Init(c *kernel.Configurator, config any) error {
-//		c.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
+//		c.BindSocket(kernel.Fill[sfx.BackendSocket](headless.NewBackend(0)))
 //		return nil
 //	}
 //

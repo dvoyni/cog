@@ -109,7 +109,7 @@ cameras or the ECS.
   plugin binding `headless.NewBackend`.
 - **Sockets it binds:** mcp's `capability.Socket`, its read-only capability
   `voices`, which an agent calls as `sfx_voices`, through
-  `BindSocketIfDeclared`, so a kernel that lists no mcp drops it.
+  `AttachSocket`, so a kernel that lists no mcp drops it.
 
 sfx is listed after platform, and a plugin that records into sfx or
 schedules its flush is listed after sfx, since its `Init` reads `sfx.Tasks`.

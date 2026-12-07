@@ -174,11 +174,11 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	switch {
 	case h.unbound:
 	case h.wrapDevice != nil:
-		c.BindSocket[gfx.BackendSocket](wrappingInstance{BackendSocket: h.instance, wrapDevice: h.wrapDevice})
+		c.BindSocket(kernel.Fill[gfx.BackendSocket](wrappingInstance{BackendSocket: h.instance, wrapDevice: h.wrapDevice}))
 	default:
-		c.BindSocket[gfx.BackendSocket](h.instance)
+		c.BindSocket(kernel.Fill[gfx.BackendSocket](h.instance))
 	}
-	c.BindSocket[platform.WindowsSocket](h.windows)
+	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
 	h.handlers, h.handlersFound = c.Resource[gfx.Handlers]()
 	h.tasks, h.tasksFound = c.Resource[gfx.Tasks]()
 	if h.pinTasks {

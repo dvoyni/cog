@@ -11,8 +11,8 @@ type onScreenKeyboard struct{}
 
 // NewOnScreenKeyboard answers Steam's floating keyboard, which the game's
 // plugin gives platform in its Init with
-// configurator.OverrideSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard),
-// in place of the system's: it takes the parameters of an override and
+// configurator.BindSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard),
+// in place of the system's: it takes the parameters of a binding and
 // ignores them, the system's keyboard included. It reaches the Steam
 // NewBackend opens, at each call, so it may be made before or after the
 // backend, and opens nothing while Steam is not open.

@@ -86,7 +86,8 @@ on the map [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issu
 - **Events it publishes:** none.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `gfx.BackendSocket`, through an instance of its own:
+- **Sockets it binds:** `gfx.BackendSocket`, by `BindSocket` with
+  `kernel.Fill`, refusing one bound before, through an instance of its own:
   the adapter, the device and its queue.
 
 It names gfx as its dependency, and pins to the main thread gfx's tasks that

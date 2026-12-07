@@ -38,7 +38,7 @@ func (*harness) Dependencies() []kernel.PluginName { return []kernel.PluginName{
 
 func (h *harness) Init(c *kernel.Configurator, config any) error {
 	h.windows = headless.NewWindows(h.options)
-	c.BindSocket[platform.WindowsSocket](h.windows)
+	c.BindSocket(kernel.Fill[platform.WindowsSocket](h.windows))
 	tasks, _ := c.Resource[platform.Tasks]()
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event pumpEvent) (pumpEvent, kernel.JobHandle) {
 		return event, ex.Join(in, ex.Schedule(tasks.ProcessEvents, kernel.NoArg{}).Handle())

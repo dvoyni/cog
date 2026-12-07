@@ -172,7 +172,7 @@ func (*gatePlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p *gatePlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	setup := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, inventory render.Inventory) kernel.NoResult {
 		p.makeScene(inventory)
 		return kernel.NoResult{}

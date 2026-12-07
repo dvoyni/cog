@@ -150,7 +150,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err
 	}
-	c.BindSocket(platform.ReadMountSocket{FS: shaders})
+	c.AttachSocket(platform.ReadMountSocket{FS: shaders})
 	c.InitResource(Scene{})
 	p.openWindow = c.RegisterTask2(openWindow)
 	p.loadScene = c.RegisterTask3(loadScene)
@@ -1337,8 +1337,8 @@ func (*testBackend) Name() kernel.PluginName          { return "test backend" }
 func (*testBackend) Dependencies() []kernel.PluginName { return nil }
 
 func (b *testBackend) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[gfx.BackendSocket](b.instance)
-	c.BindSocket[platform.WindowsSocket](b.windows)
+	c.BindSocket(kernel.Fill[gfx.BackendSocket](b.instance))
+	c.BindSocket(kernel.Fill[platform.WindowsSocket](b.windows))
 	return nil
 }
 
@@ -1529,7 +1529,7 @@ on, from whichever worker runs the job.
 
 ```go
 func (p *Plugin) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[gfx.BackendSocket](instance{plugin: p})
+	c.BindSocket(kernel.Fill[gfx.BackendSocket](instance{plugin: p}))
 	// Pin the tasks whose backend calls this platform runs on the main thread.
 	tasks, _ := c.Resource[gfx.Tasks]()
 	c.PinToMainThread(tasks.AcquireFramebuffers)

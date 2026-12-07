@@ -122,8 +122,8 @@ func (*retryingGame) Dependencies() []kernel.PluginName {
 }
 
 func (g *retryingGame) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
-	configurator.BindSocket(platform.ReadMountSocket{FS: g.clips})
+	configurator.BindSocket(kernel.Fill[sfx.BackendSocket](headless.NewBackend(0)))
+	configurator.AttachSocket(platform.ReadMountSocket{FS: g.clips})
 	tasks, _ := configurator.Resource[sfx.Tasks]()
 	flush := tasks.Flush
 	record := configurator.RegisterTask2(func(_ *kernel.Kernel, delta time.Duration, queue kernel.Write[sfx.Queue], voices kernel.Read[sfx.LiveVoices]) kernel.NoResult {

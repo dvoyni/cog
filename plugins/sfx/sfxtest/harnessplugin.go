@@ -48,9 +48,9 @@ func (p harnessPlugin) Init(configurator *kernel.Configurator, _ any) error {
 		if backend == nil {
 			backend = headless.NewBackend(0)
 		}
-		configurator.BindSocket(backend)
+		configurator.BindSocket(kernel.Fill(backend))
 	}
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.harness.memory})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.harness.memory})
 	tasks, _ := configurator.Resource[sfx.Tasks]()
 	flush := tasks.Flush
 	record := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, queue kernel.Write[sfx.Queue]) kernel.NoResult {

@@ -84,9 +84,9 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	if directory == "" {
 		directory = defaultDirectory
 	}
-	configurator.BindSocket(platform.ReadMountSocket{FS: os.DirFS(directory)})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: os.DirFS(directory)})
 	for _, mount := range pluginConfig.Mounts {
-		configurator.BindSocket(platform.ReadMountSocket{FS: os.DirFS(mount.Directory), Prefix: mount.Prefix})
+		configurator.AttachSocket(platform.ReadMountSocket{FS: os.DirFS(mount.Directory), Prefix: mount.Prefix})
 	}
 	configurator.InitResource(declarationRequest{
 		shaderPaths:     pluginConfig.ShaderPaths,

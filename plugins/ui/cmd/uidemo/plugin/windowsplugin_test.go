@@ -19,7 +19,7 @@ func (windowsPlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p windowsPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.OverrideSocket(func(socket platform.WindowsSocket, _, _ bool) platform.WindowsSocket {
+	configurator.BindSocket(func(socket platform.WindowsSocket, _, _ bool) platform.WindowsSocket {
 		*p.windows = socket.(*headless.Windows)
 		return socket
 	})
