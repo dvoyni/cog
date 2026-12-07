@@ -55,14 +55,16 @@ func (w waylandWindows) Close(window platform.Window) error {
 // Pump reads what the compositor sent without waiting, and appends to
 // changes the windows opened since the last Pump and the changes the events
 // read make: the user's close of a window as its close request, its
-// resizes, and the keyboard's focus. The input changes they make, and the repeats of the key
-// held that fell due since the last Pump, it keeps for the input source.
+// resizes, and the keyboard's focus. The input changes they make, the
+// repeats of the key held that fell due since the last Pump, and what IBus
+// made of the keys since, it keeps for the input source.
 // Where the connection broke, it reports every window closed.
 func (w waylandWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	connection := &w.plugin.native.wayland
 	if connection.display != 0 {
 		connection.read()
 		connection.countRepeats(time.Now())
+		connection.pollInputMethod()
 	}
 	changes = append(changes, connection.changes...)
 	connection.changes = connection.changes[:0]

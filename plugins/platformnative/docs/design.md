@@ -360,13 +360,19 @@ gives how.
      bus or its portal, on X11 and Wayland alike. With
      `IBUS_CAP_PREEDIT_TEXT` off, the IME draws its own preedit, and Fcitx 5's
      fake repeats never happen.
-  2. **text-input-v3** on Wayland where nothing answers on the bus.
-  3. **Keys and the plugin's own Compose** where nothing commits.
+  2. **text-input-v3** on Wayland where nothing answers on the bus: enabled
+     in the window it entered while IBus counts as gone there, and its
+     `commit_string` applied at `done`.
+  3. **Keys and the plugin's own Compose** where nothing commits. A key types
+     nothing with Control held, and a control character, as Backspace and
+     Enter type, is no text, as in SDL.
 - **Finding the IME.** It is looked for each time a field starts being
-  edited. The connection and the input context are kept while the IME's name
-  keeps its owner, watched through `NameOwnerChanged`. The order: IBus's
-  portal, then `$IBUS_ADDRESS`, then the address file named after
-  `WAYLAND_DISPLAY` and then `DISPLAY`.
+  edited. IBus is told the focus while the window with the keyboard's focus
+  has a field edited, so it is also looked for as such a window gets the
+  focus back, where none answered before. The connection and the input
+  context are kept while the IME's name keeps its owner, watched through
+  `NameOwnerChanged`. The order: IBus's portal, then `$IBUS_ADDRESS`, then
+  the address file named after `WAYLAND_DISPLAY` and then `DISPLAY`.
 - **Keys while a field is edited:**
   - Each press and release, repeats included, goes out as `ProcessKeyEvent`
     without waiting, and is held, keys keeping their order, until the answer
@@ -378,7 +384,9 @@ gives how.
     as it arrives, since the IME sends what a key makes before it answers
     the key.
 - **Candidates:** on X11 at `SetCursorLocation` in root coordinates, and on
-  Wayland at `SetCursorLocationRelative`.
+  Wayland at `SetCursorLocationRelative`, or text-input-v3's
+  `set_cursor_rectangle`, both in window space: the field from its cursor to
+  its right edge, grown to whole points.
 - **Dead keys and Compose** are the IME's while it holds the keys, so nothing
   is applied twice.
 - **The D-Bus client is cog's own:**
@@ -763,6 +771,8 @@ gives how.
     released.
   - A Wayland keymap allocates as it is read, at start and as the
     compositor sends another; a switch between its layouts does not.
+  - Looking for the IME on Linux allocates, as a field starts being edited,
+    or its window gets the keyboard's focus back while no IME answered.
   - macOS window events, the content view's cursor rects as AppKit asks
     for them anew, the keyboard layout's notification, and IME methods
     allocate 1 to 4 times each. A key while a macOS field is edited makes
@@ -855,6 +865,15 @@ input publish, never the plugin's own state. The seams, highest first:
      nothing, carrying a function key's character no key binding names, and
      committed text is a key going down of a code no key has, typing the
      text, which the text input system commits as the pump hands it the key.
+
+     On Wayland, committed text is text-input-v3's `commit_string` and
+     `done`, which a compositor sends only once the plugin found no IME on
+     the bus: the driver lets the plugin's lookup settle first, and answers
+     unsupported where an IME answers, whose commits no client can make. A
+     key made on Wayland types its keymap's character where no IME holds
+     it, so the test of typed text, which expects the text made alone, skips
+     where the compositor sends a keymap, as WSLg's does, and the test of the
+     labels skips where it sends none, as headless weston's and Mutter's do.
 
    - **The allocation gates:**
      - `testing.AllocsPerRun` gates fail above zero for the idle pump, a pump
