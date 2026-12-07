@@ -708,11 +708,23 @@ func (d *device) Present(window platform.Window) (gfx.PresentStatus, error) {
 	return mapPresentError(presentErr)
 }
 
+// DiscardFramebuffer ends window's frame through the HostLoop, on the main
+// thread, while gogpu's window is still open, as Present does, its error
+// dropped: the HostLoop ends a frame only by presenting it, and a frame left
+// begun keeps the HostLoop inside it while later frames begin. So a gogpu
+// window hidden since its acquire is still presented. A window gogpu has
+// closed keeps its frame begun until the device's Release ends it.
+func (d *device) DiscardFramebuffer(window platform.Window) {
+	if _, open := d.windows[window]; open {
+		_, _ = d.Present(window)
+	}
+}
+
 func (*device) WaitIdle() error { return unbuilt("WaitIdle") }
 
 // Release presents each frame still acquired, which a lost device's skipped
-// present, or gfx's skipped present of a window closed after its acquire,
-// leaves begun, its error dropped, so the HostLoop is outside a frame. It
+// present, or the discard of a window gogpu closed after its acquire, leaves
+// begun, its error dropped, so the HostLoop is outside a frame. It
 // then releases every object the device holds, since gfx releases none on a
 // lost device, those using others first, and the pipeline drawing
 // captured frames onto windows, and its layouts, when a capture made them.

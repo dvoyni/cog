@@ -12,7 +12,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, the cursor, the filesystem adapters, the memory mount,
-the headless windows adapter, the on-screen keyboard's socket and opening URLs are built. The decisions come from the
+the headless windows adapter, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -60,7 +60,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by gogpu, or in a test by `headless.NewOnScreenKeyboard`. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
-| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or sdl3. |
+| `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by gogpu or platformnative. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -112,8 +112,9 @@ From [Several windows, and which window an event belongs to](https://github.com/
 - **The native handle names its window system**
   ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)):
   `NativeHandle{System, Display, Window}`, `System` a plain `WindowSystem`
-  enum, since SDL picks X11 or Wayland at run time and gfx cannot tell from
-  the build which surface to make. What each system puts in `Display` and
+  enum, since a window plugin picks X11 or Wayland at run time, as
+  platformnative does, and gfx cannot tell from the build which surface to
+  make. What each system puts in `Display` and
   `Window` is written on those fields, and an implementation that makes
   gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
   for tests and the headless adapter. The Android, iOS and browser maps add
@@ -124,7 +125,10 @@ From [Several windows, and which window an event belongs to](https://github.com/
 - **Closing is the application's.** `CloseRequestedEvent` only asks; nothing
   closes until the entry is removed. Quitting is the supervisor's
   ([Quitting](https://github.com/dvoyni/cog/issues/633)), and gogpu's
-  quit-on-last-window-closed is turned off.
+  quit-on-last-window-closed is turned off. A quit the system asks for,
+  such as macOS's ⌘Q or the end of the user's session, is a close request
+  on every open window, which the application cannot tell from the user's
+  close ([quit](https://github.com/dvoyni/cog/issues/1271)).
 
 ## The pump
 
@@ -172,6 +176,19 @@ which are no window's.
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
 | `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
+| `ReleaseNativeHandlesEvent`, `StopWindowSystemEvent` | nothing; see below |
+
+- **The stop is in two steps.** A plugin holding what it made over a window's native handle, as gfx's
+  surfaces, must release it before the window system's plugin closes the
+  display it was made on: Mesa's Vulkan swapchain sends its last requests on
+  that display's connection, and once that display is closed, on freed
+  memory. Their own `Stop`s are unordered jobs, whatever order the
+  plugins are listed in. So platform's `Stop`, which runs after theirs, as
+  both list platform first, publishes `ReleaseNativeHandlesEvent`, for them
+  to schedule those releases, and then `StopWindowSystemEvent` after its
+  handlers' jobs, for the window system's plugin to close the windows left
+  open and stop. These two are the only events platform publishes outside
+  `ProcessEvents`.
 
 ## Coordinates
 
@@ -514,7 +531,7 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   holding the read lock may open URLs together, and a binding takes calls
   from any goroutine.
 - **Who binds it:** the gogpu plugin on Windows, macOS and Linux, and the
-  sdl3 plugin, which replaces it there, through
+  platformnative plugin, which replaces it there, through
   [`libs/desktop`](../../../libs/desktop), which asks the system to open
   the URL with its own command, `rundll32 url.dll,FileProtocolHandler`,
   `open` or `xdg-open`. The library was storefrontsteam's own helper,
@@ -559,6 +576,78 @@ the test's call, sets what `CoveredArea` answers while it is shown in that
 window; hidden, it covers nothing. platform calls it from any job and a test
 from any goroutine, so it holds a mutex too.
 
+## The shared window suite
+
+From [the suite](https://github.com/dvoyni/cog/issues/1267), built in
+[platformtest: the window suite and its Driver](https://github.com/dvoyni/cog/issues/1280)
+and [platformtest: input tests and allocation gates](https://github.com/dvoyni/cog/issues/1281).
+`github.com/dvoyni/cog/plugins/platform/platformtest` is the suite every
+window plugin passes, the one that binds `WindowsSocket` and `URLSocket` and
+input's keyboard and mouse socket over an operating system: platformnative.
+sdl3 ran it as the reference until
+[its removal](https://github.com/dvoyni/cog/issues/1279). A plugin's own test package calls
+**`platformtest.Run(t, driver)`** with a **`Driver`** it implements, and its
+`TestMain` calls **`platformtest.RunMain(m)`**, which keeps the process's
+main thread for the suite: each test spawns a kernel of platform, input, the
+plugin and the suite's own plugin there, and calls the plugin and the driver
+there alone, as macOS requires. **`RunOnMainThread`** runs the plugin's own
+tests' work there too. Each test drives the plugin as a game does and asserts
+only through the `WindowManager`, input's `State` and their events, never the
+plugin's state, so every window plugin passes the same assertions.
+[Its coverage](../platformtest/docs/coverage.md) lists each of the gogpu
+plugin's behaviour tests with the test of the suite, platformnative or
+wgpunative that covers it, or the documented limit in its place.
+
+The `Driver` speaks cog's types, `Window`, `input.Key` and points in window
+space, and maps them to its system's. It has three parts:
+
+- **Start:** `Plugin(mainWindow)` answers a new instance of the plugin and its
+  config, opening `mainWindow` at start unless it is nil. The suite calls the
+  other methods for the plugin it last answered, one test at a time.
+- **Making what the system sends,** for the plugin's next pump to report: the
+  user's close (`RequestClose`), the focus (`Focus`), minimize and restore
+  (`Minimize`), a key's press, release and repeat with its modifiers (`Key`),
+  the pointer's crossing (`Cross`), the mouse's motion (`Motion`), its
+  buttons (`Button`) and its wheel in lines (`Wheel`), text committed
+  (`Text`), and the user's switch of the layout to German and back
+  (`SwitchLayout`). A driver makes a real event of the system where the
+  system makes one unattended, and otherwise an event shaped as the system's
+  fed to the plugin's own decoding. A make method allocates nothing, building
+  its event into storage prepared beforehand; `SwitchLayout` alone may,
+  since the switch is the system's own work, which no gate makes.
+- **Reading what the system shows:** a window's title (`Title`), whether it is
+  shown (`Shown`), the cursor shown, its shape and visibility
+  (`ShownCursor`), the window system the plugin started on
+  (`WindowSystem`), and whether the system's text input is on in a window,
+  with the area it holds there for an input method (`TextInput`).
+
+Any method may answer an error of **`Unsupported(reason)`**, and the suite
+then skips the test, saying why; any other error fails it. A test also skips
+where there is no display, and where the system refuses what it needs, as the
+focus a test process in the background is refused, or the fullscreen no
+window manager applies.
+
+A plugin built in stages, a system's behaviours one after another, has
+tests that would fail before they call a method that could answer
+`Unsupported`, as a resize or the monitor known at open. Its driver is then a
+**`StagedDriver`**: its **`Unbuilt(test)`** answers a reason for each test
+whose behaviours the plugin has yet to build on the system, saying what
+builds them, and `Run` skips that test with it before it starts. platformnative's macOS driver names its tests so until each is built.
+
+**The allocation gates** are `testing.AllocsPerRun` tests of the suite, run
+by `Run` with the rest, that fail where a pump allocates at all once warm:
+`TheIdlePumpAllocatesNothing`, platform's `ProcessEvents` and input's
+`ProcessInput` with nothing made, and `APumpThroughABurstOfInputAllocatesNothing`,
+the driver's keys, pointer events and text made, then both over them. A gate
+pumps from the main thread itself, its recorders counting input's events
+instead of keeping them, so that it measures the driver's makes and the
+plugin's path alone. The driver's **`MeetsGate(gate)`** answers an error of
+`Unsupported` where the plugin cannot yet meet a gate, and the gate skips
+saying why, as Wayland's input path will until purego#562 is released.
+Under `-race`, whose runtime allocates on its own, the gates pump and count
+nothing. **`platformtest.Benchmark(b, driver)`**, from the plugin's own
+benchmark, reports ns/op and allocs/op for each gate's path.
+
 ## The gogpu fork
 
 Three fork changes, each its own build ticket proposed upstream as a PR:
@@ -588,7 +677,9 @@ Three seams, each through the interfaces an implementation installs:
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
   through the `WindowManager` and the published events: window open and close,
   focus, resizes, the cursor and its positions. gogpu's implementation reuses
-  the same seam.
+  the same seam. A window plugin over an operating system passes
+  `platformtest`, the shared suite, through its `Driver`
+  ([the shared window suite](#the-shared-window-suite)).
 - **Filesystems.** The overlay over in-memory read mounts and an in-memory
   writable filesystem, checked with `fstest.TestFS` and with tests of merged
   listings, priority and writes; values read once through the overlay,

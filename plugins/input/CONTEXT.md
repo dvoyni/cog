@@ -28,6 +28,10 @@ _Avoid_: Key char, key name
 The characters the user typed while a text field is edited, after the layout, dead keys and input method, which no single key need match.
 _Avoid_: Chars, typed keys
 
+**Input method**:
+The system's composer of text from several keys, as for Chinese, Japanese or Korean, consulted only while a text field is edited. It shows its **candidates** beside the edited text field for the player to pick from, and its **preedit**, the text being composed, until it commits it as text.
+_Avoid_: IME engine, composition (for the preedit)
+
 **Gamepad**:
 One connected game controller, the keyboard gamepad or the agent's gamepad, named by a handle that names nothing once it disconnects; plugged back in, it is a new one.
 _Avoid_: Pad, controller, joystick

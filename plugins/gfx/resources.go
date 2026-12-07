@@ -30,15 +30,16 @@ type Tasks struct {
 	// platform no longer has open.
 	PresentFramebuffers *kernel.Task[Frame, kernel.NoResult]
 	// ReleaseOpenSurfaces releases the surfaces of the windows still open
-	// at teardown, after the last present: Stop schedules it, and the
-	// kernel runs it before any Destroy.
+	// at teardown, after the last present: Handlers.Release schedules it on
+	// platform.ReleaseNativeHandlesEvent, and the kernel runs it before any
+	// Destroy.
 	ReleaseOpenSurfaces *kernel.Task[kernel.NoArg, kernel.NoResult]
 	// ReleaseDevice releases the device at teardown, after
 	// ReleaseOpenSurfaces: the buffers of the maps still pending, unmapped,
-	// then the backend device, the adapter and the instance. Stop schedules
-	// it under the write lock, and the kernel runs it before any Destroy, so
-	// a backend pins it when its instance must be released on the main
-	// thread, as gogpu's HostLoop must.
+	// then the backend device, the adapter and the instance. Handlers.Release
+	// schedules it under the write lock, and the kernel runs it before any
+	// Destroy, so a backend pins it when its instance must be released on
+	// the main thread, as gogpu's HostLoop must.
 	ReleaseDevice *kernel.Task[kernel.NoArg, kernel.NoResult]
 	// RecoverDevice recovers a lost device in place of a beat's frame: Draw
 	// schedules it under the write lock after the last present. It replaces
@@ -59,6 +60,11 @@ type Handlers struct {
 	// DrawEvent; and schedules the flush and the present after the nested
 	// publication's out dependency, which it returns.
 	Draw kernel.Sub[RenderEvent]
+	// Release handles platform.ReleaseNativeHandlesEvent, which platform's
+	// Stop publishes: it schedules Tasks.ReleaseOpenSurfaces after the last
+	// present, then Tasks.ReleaseDevice, and returns the device's release,
+	// so the window system stops after it.
+	Release kernel.Sub[platform.ReleaseNativeHandlesEvent]
 	// CreateSurface handles platform.WindowOpenedEvent: it schedules the
 	// creation of the window's surface, which marks it for configuring.
 	CreateSurface kernel.Sub[platform.WindowOpenedEvent]

@@ -8,7 +8,12 @@ the same for every implementation. Its [`filesystems`](filesystems) package
 holds the writable filesystems an application binds and the memory mount, and
 its [`headless`](headless) package the windows a test binds, without an
 operating system, which take the focus as they open and as the test says,
-and an on-screen keyboard whose covered area the test sets.
+and an on-screen keyboard whose covered area the test sets. Its
+[`platformtest`](platformtest) package is the suite every window plugin
+passes, run from the plugin's own test through a `Driver` it implements; it
+alone imports input, whose keyboard and mouse seam the plugin binds too. Its
+[coverage](platformtest/docs/coverage.md) lists what covers each of the gogpu
+plugin's behaviour tests.
 
 ## Shape
 
@@ -97,7 +102,7 @@ and an on-screen keyboard whose covered area the test sets.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
   gogpu's, which opens a URL with the system's own command on Windows, macOS
   and Linux, through [`libs/desktop`](../../libs/desktop), and with an
-  `Intent.ACTION_VIEW` on Android, or sdl3's, which opens it through
+  `Intent.ACTION_VIEW` on Android, or platformnative's, which opens it through
   `libs/desktop` alike. **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
@@ -120,9 +125,13 @@ and an on-screen keyboard whose covered area the test sets.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
   `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
-  and `MonitorMetricsEvent`.
+  and `MonitorMetricsEvent`; and from `Stop`, `ReleaseNativeHandlesEvent`,
+  for what plugins made over windows' native handles to be released, and
+  then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
+  system's plugin to stop.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
-  which flushes the values after the handlers before it.
+  which flushes the values after the handlers before it; and an event of its
+  own, which `Stop` publishes, to publish those two in order.
 - **Sockets it declares:** `WindowsSocket`, optional and exclusive, for the
   window implementation; `OnScreenKeyboardSocket`, optional and exclusive,
   for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;

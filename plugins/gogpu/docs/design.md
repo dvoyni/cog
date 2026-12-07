@@ -164,12 +164,12 @@ what `HostLoop` or the OS requires:
   platform's `ProcessEvents`. DX12's acquire and release are unclear and stay
   unpinned until a run on Windows shows they send a message.
 - **The surfaces of windows still open at shutdown** are released by a task
-  gfx's `Stop` schedules, a sixth field of `gfx.Tasks`, since `Destroy` runs
+  gfx schedules as platform stops, a sixth field of `gfx.Tasks`, since `Destroy` runs
   off the main thread
   ([gfx: the surfaces of windows still open are released by a task Stop schedules](https://github.com/dvoyni/cog/issues/711)).
 - **Device recovery** is a task in `gfx.Tasks` too, pinned on every OS
   ([gfx: device recovery is a task in gfx.Tasks, for a backend to pin](https://github.com/dvoyni/cog/issues/716)).
-- **The device's release** is a task gfx's `Stop` schedules after the
+- **The device's release** is a task gfx schedules as platform stops, after the
   surfaces', pinned on every OS: it releases the instance, whose `Release`
   stops the `HostLoop`, which must run on the main thread, and macOS crashes
   when it does not. A `Start` that fails at the device is released by gfx's
@@ -413,8 +413,8 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
 - **`CreateSurface`** attaches to the surface gogpu made for the window;
   `ReleaseSurface` lets it go with the window. A frame begun for a window
-  that closes after its acquire, which gfx does not present, stays begun
-  until the device's `Release` ends it.
+  that closes after its acquire, which gfx discards rather than present,
+  stays begun until the device's `Release` ends it.
 - **`SurfaceCapabilities`** are what gogpu configures the window's surface
   with: the format gogpu chose for it, `Window.SurfaceFormat`, the first of
   BGRA8Unorm and RGBA8Unorm the app's first surface offered, so BGRA8Unorm
@@ -442,6 +442,12 @@ from [Text input and URLs](https://github.com/dvoyni/cog/issues/1188))
   surface again from its own configuration and the window's size before the
   next acquire, rather than keep one gogpu has replaced; a device lost is
   gfx's `ErrDeviceLost`, and any other error is answered, not logged.
+- **`DiscardFramebuffer`** ends the window's frame through `EndFrame`, as
+  `Present` does, while gogpu's window is open, its error dropped:
+  `HostLoop` ends a frame only by presenting it, and a frame left begun keeps
+  it inside that frame while later ones begin. So a gogpu window hidden
+  since its acquire is still presented. A window gogpu has closed keeps its
+  frame begun until the device's `Release`.
 - **A captured frame is drawn offscreen.** When gfx's acquire says the window
   is captured that frame, the plugin still begins it and keeps the surface's
   view, but hands gfx an offscreen texture of the surface's format and size

@@ -132,8 +132,9 @@ func loopWindowSystem() platform.WindowSystem {
 func (instance) CreateSurface(platform.Window, platform.NativeHandle) error { return nil }
 
 // ReleaseSurface does nothing: the window's surface goes with it. A frame
-// begun for the window and not presented, which gfx leaves when the window
-// closes after its acquire, stays begun until the device's Release ends it.
+// begun for the window and not presented, which DiscardFramebuffer leaves
+// when the window closes after its acquire, stays begun until the device's
+// Release ends it.
 func (instance) ReleaseSurface(platform.Window) {}
 
 // PreprocessShader answers libs/shader's Preprocess of the shader at path in
