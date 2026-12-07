@@ -33,9 +33,10 @@ const (
 	SystemCommandKeyMenu = 0xF100
 )
 
-// The virtual keys the package's callers read, as Win32 gives them: Shift,
-// Control and Alt either side, and each side's, the Windows keys, Caps Lock,
-// Num Lock and Pause.
+// The virtual keys the package and its callers read, as Win32 gives them:
+// Shift, Control and Alt either side, and each side's, the Windows keys,
+// Caps Lock, Num Lock, Pause and Space, and VK_PROCESSKEY, the wParam of a
+// key going down that the input method takes.
 const (
 	VirtualKeyShift        = 0x10
 	VirtualKeyControl      = 0x11
@@ -51,6 +52,8 @@ const (
 	VirtualKeyRightControl = 0xA3
 	VirtualKeyLeftAlt      = 0xA4
 	VirtualKeyRightAlt     = 0xA5
+	VirtualKeyProcessKey   = 0xE5
+	virtualKeySpace        = 0x20
 )
 
 // MapVirtualKeyExW's translations, from a scancode to a virtual key telling
@@ -166,6 +169,26 @@ func Label(scancode uint32, layout Layout) rune {
 		return utf16.DecodeRune(first, rune(labelCharacters[1]))
 	}
 	return rune(labelCharacters[0])
+}
+
+// ResetDeadKey drops a dead key typed in the calling thread's layout that
+// awaits the character it changes, as SDL drops it, typing Space into
+// ToUnicodeEx's state until a character comes, at most 5 times; with none
+// typed, the first Space types its character and changes nothing.
+func ResetDeadKey() {
+	layout := KeyboardLayout()
+	scancode := Scancode(virtualKeySpace, layout)
+	if scancode == 0 {
+		return
+	}
+	keyboard := ReadKeyboard()
+	for range 5 {
+		count, _, _ := syscall.SyscallN(toUnicode.address, virtualKeySpace, uintptr(scancode), uintptr(unsafe.Pointer(keyboard)),
+			uintptr(unsafe.Pointer(&labelCharacters[0])), uintptr(len(labelCharacters)), 0, uintptr(layout))
+		if int32(count) > 0 {
+			return
+		}
+	}
 }
 
 // SendMessage calls window's procedure with message, wParam and lParam at

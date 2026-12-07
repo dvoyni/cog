@@ -57,13 +57,14 @@ func (state *nativeState) findHandle(handle win32.Window) int {
 
 // win32Window is one window open: platform's name for it, its handle, what
 // the plugin last reported of it, where it was as it last went fullscreen,
-// and the cursor asked of it.
+// the cursor asked of it, and its text input.
 type win32Window struct {
-	window   platform.Window
-	handle   win32.Window
-	reported reportedState
-	floating win32.FloatingRectangle
-	cursor   platform.CursorRequest
+	window    platform.Window
+	handle    win32.Window
+	reported  reportedState
+	floating  win32.FloatingRectangle
+	cursor    platform.CursorRequest
+	textInput textInput
 }
 
 // receivedMessage is one message the window procedure received for a window
@@ -149,17 +150,18 @@ func stopSystem(p *Plugin) {
 // a started plugin has open, it writes what Pump decodes into that plugin's
 // received messages, the user's close, the focus, what moves, resizes and
 // rescales the window, the keys, the layout's change, and the mouse's
-// buttons, wheels, leave and lost capture, and answers the user's close with
-// 0, which keeps the window. It answers a session end's WM_QUERYENDSESSION
-// FALSE, holding the session, as blockSessionEnd gives each of the plugin's
-// windows a reason. It answers the cursor's messages as
-// receiveCursor does. As a window's DPI changes it scales the window's
-// client area with the DPI and takes the rect Windows suggests, as Windows
-// asks a window aware of each monitor's DPI to. It answers the window menu's
-// command from the keyboard, as Alt released alone makes, with 0, so that no
-// key waits in the menu's modal loop, as SDL does. Every other message, and
-// every message of a window none has open, as during CreateWindow, Windows
-// answers by default, Alt+F4 a close among them.
+// buttons, wheels, leave and lost capture, and the characters typed, and
+// answers the user's close with 0, which keeps the window, a character with
+// 0, and WM_UNICHAR's question whether it takes UTF-32 with 1, as SDL does.
+// It answers a session end's WM_QUERYENDSESSION FALSE, holding the session,
+// as blockSessionEnd gives each of the plugin's windows a reason. It answers
+// the cursor's messages as receiveCursor does. As a window's DPI changes it
+// scales the window's client area with the DPI and takes the rect Windows
+// suggests, as Windows asks a window aware of each monitor's DPI to. It
+// answers the window menu's command from the keyboard, as Alt released alone
+// makes, with 0, so that no key waits in the menu's modal loop, as SDL does.
+// Every other message, and every message of a window none has open, as
+// during CreateWindow, Windows answers by default, Alt+F4 a close among them.
 func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
 	case win32.MessageClose:
@@ -173,6 +175,13 @@ func receiveMessage(handle win32.Window, message uint32, wParam, lParam uintptr)
 		}
 	case win32.MessageKeyDown, win32.MessageKeyUp, win32.MessageSystemKeyDown, win32.MessageSystemKeyUp:
 		bufferKey(handle, message, wParam, lParam)
+	case win32.MessageCharacter, win32.MessageUnicodeCharacter:
+		if message == win32.MessageUnicodeCharacter && wParam == win32.UnicodeNoCharacter {
+			return 1
+		}
+		if bufferMessage(handle, message, wParam, lParam) != nil {
+			return 0
+		}
 	case win32.MessageSystemCommand:
 		if wParam&0xFFF0 == win32.SystemCommandKeyMenu {
 			return 0

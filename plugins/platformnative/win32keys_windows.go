@@ -12,14 +12,16 @@ import (
 
 // win32Keyboard is what Windows's input source keeps of the keyboard between
 // pumps: the keys it reported held, the window of the last key it reported,
-// whether the left Control held is AltGr's fake one, and the labels of the
-// layout last read, if read.
+// whether the left Control held is AltGr's fake one, the labels of the
+// layout last read, if read, and the high surrogate of a character typed
+// whose low one is still to come, or 0.
 type win32Keyboard struct {
-	held        [input.KeyMouseLeft]bool
-	window      platform.Window
-	fakeControl bool
-	labels      [input.KeyMouseLeft]rune
-	labelsRead  bool
+	held          [input.KeyMouseLeft]bool
+	window        platform.Window
+	fakeControl   bool
+	labels        [input.KeyMouseLeft]rune
+	labelsRead    bool
+	highSurrogate rune
 }
 
 // keyScancodes is the scancode Windows gives each keyboard key by its place,
@@ -182,11 +184,12 @@ func (keyboard *win32Keyboard) withLeftControl(modifiers input.Modifiers, leftCo
 // the same time is AltGr's fake one, dropped with its repeats and its
 // release, and no Control while it is held; a Print Screen going up, which Windows sends alone, is pressed
 // first; a repeat is a press, which input tells from the keys held. A key
-// cog names none is dropped.
+// cog names none is dropped, and so is one the input method takes, its
+// virtual key VK_PROCESSKEY, as SDL drops it.
 func (state *nativeState) reportKey(received []receivedMessage) {
 	message := received[0]
 	key := decodeKey(message.wParam, message.lParam)
-	if key == input.KeyUnknown {
+	if key == input.KeyUnknown || message.wParam == win32.VirtualKeyProcessKey {
 		return
 	}
 	keyboard := &state.keyboard

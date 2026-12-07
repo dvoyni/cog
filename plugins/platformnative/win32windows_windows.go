@@ -35,13 +35,14 @@ type win32Windows struct {
 // started, titled entry's title, its client area at entry's size in window
 // space times the scale of the monitor Windows places it on, at 800x600 for a
 // zero width or height, resizable, fullscreen over its monitor if entry asks
-// it, and shows and raises it unless entry hides it, where Windows lets the
-// process take the foreground. It reports the window open from the next
-// Pump, at its size in window space, its framebuffer's in pixels, its scale,
-// and its native handle, the HINSTANCE and the HWND, and reads the monitor
-// it is on for MonitorMetrics. Later Pumps report the user's close of it,
-// which keeps it open, its focus and its resizes. It answers why Windows
-// made, sized or put fullscreen no window.
+// it, with no input context, so that no input method takes its keys until a
+// text field is edited there, and shows and raises it unless entry hides it,
+// where Windows lets the process take the foreground. It reports the window
+// open from the next Pump, at its size in window space, its framebuffer's in
+// pixels, its scale, and its native handle, the HINSTANCE and the HWND, and
+// reads the monitor it is on for MonitorMetrics. Later Pumps report the
+// user's close of it, which keeps it open, its focus and its resizes. It
+// answers why Windows made, sized or put fullscreen no window.
 func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) error {
 	if err := startSystem(w.plugin); err != nil {
 		return err
@@ -59,6 +60,7 @@ func (w win32Windows) Open(window platform.Window, entry platform.WindowEntry) e
 		_ = win32.DestroyWindow(handle)
 		return fmt.Errorf("platformnative: sizing a window: %w", err)
 	}
+	win32.DisableInputMethod(handle)
 	opened := win32Window{window: window, handle: handle}
 	if entry.Fullscreen {
 		if opened.floating, err = win32.EnterFullscreen(handle); err != nil {
@@ -161,23 +163,26 @@ func (w win32Windows) Close(window platform.Window) error {
 }
 
 // Pump appends to changes what Open reported since the last Pump, then
-// dispatches every message pending in the main thread's queue, never
-// waiting, and appends what the window procedure received of the windows
-// open meanwhile, in the order Windows sent it: the user's close of a window,
+// dispatches every message pending in the main thread's queue, never waiting,
+// and appends what the window procedure received of the windows open
+// meanwhile, in the order Windows sent it: the user's close of a window,
 // which keeps it open, its gains and losses of the keyboard's focus, and its
 // sizes, when they differ from the sizes last reported, a minimized window
 // 0x0 until it is restored. It keeps a locked cursor's raw motion for the
 // input source, and holds the cursor again, or lets it go, after a change of
 // the focus, a move or a resize. The keys, each gain and loss of the focus,
 // the layout's changes, a locked cursor's motion and the mouse are the input
-// source's, which its next AppendChanges reports in that order, the keys
-// whose release Windows lost released last; until its first AppendChanges,
-// Pump drops what the Pump before it left uncollected there, so a kernel
-// that never runs input's ProcessInput keeps nothing of it. A session end
-// the window procedure held is reported as a close request of every window
-// open, once while it is held, and proceeds at the pump that finds every
-// window closed or SessionEndTimeout passed. Before Windows is started it
-// dispatches nothing.
+// source's, which its next AppendChanges reports in that order, the
+// characters typed in a window while its text input is on among them, the
+// keys whose release Windows lost released last. It places a window's input
+// method again as the window gains the focus, since the input context is the
+// thread's, shared by its windows, and as its DPI changes. Until its first
+// AppendChanges, Pump drops what the Pump before it left uncollected there,
+// so a kernel that never runs input's ProcessInput keeps nothing of it. A
+// session end the window procedure held is reported as a close request of
+// every window open, once while it is held, and proceeds at the pump that
+// finds every window closed or SessionEndTimeout passed. Before Windows is
+// started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if !state.inputCollected {
@@ -200,6 +205,8 @@ func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowCha
 			}
 		case isKeyMessage(received.message):
 			state.reportKey(state.received[index:])
+		case received.message == win32.MessageCharacter || received.message == win32.MessageUnicodeCharacter:
+			state.reportCharacter(received)
 		case received.message == win32.MessageInputLanguageChange:
 			state.reportLayoutChange()
 		default:
@@ -210,7 +217,11 @@ func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowCha
 				refocus = true
 			}
 			state.pumpMouse(received)
-			changes = state.windows[state.find(received.window)].reportWindowState(changes, received.message)
+			opened := &state.windows[state.find(received.window)]
+			changes = opened.reportWindowState(changes, received.message)
+			if received.message == win32.MessageSetFocus || received.message == win32.MessageDPIChanged {
+				opened.textInput.place(opened.handle, opened.reported.sizes.scale)
+			}
 		}
 	}
 	state.received = state.received[:0]
