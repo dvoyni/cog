@@ -27,8 +27,10 @@ through a copy. A validation error is logged with its message, its call
 answering nil, and after a device loss, caused by a Vulkan layer of the tests'
 own on Linux and by DX12's `RemoveDevice` on Windows, gfx recovers and draws
 again with its handles kept. Every behaviour test of the gogpu plugin has its
-counterpart here or in [`platformtest`](../platform/platformtest), the window
-plugins' shared suite, or a documented limit. The guide in
+counterpart here, in [`platformtest`](../platform/platformtest), the window
+plugins' shared suite, or in platformnative, or a documented limit, as
+[platformtest's coverage](../platform/platformtest/docs/coverage.md) lists
+by name. The guide in
 [`docs/README.md`](docs/README.md) says how a game lists it, configures it
 and ships it. The design is in
 [`docs/design.md`](docs/design.md), and the build

@@ -27,15 +27,15 @@ func readAppID() string {
 }
 
 // changeWindow applies to window what differs between previous and next, its
-// entry as last applied and as asked now, in sdl3's order: shown first,
-// titled, taken out of fullscreen before a resize and put into it after, and
-// hidden last. A window shown gets its role with next's title and
-// fullscreen, so its first configure already has them. A size asked becomes
-// the window's floating size, and is the window's at once, reported at the
-// next Pump, since Wayland leaves a floating toplevel's size to the client,
-// unless the window is fullscreen, maximized or tiled, or asked to be
-// fullscreen: the configure taking it out of that state restores it then. A zero width or height leaves the
-// size as it is. It answers an error for a window not open, and why a show
+// entry as last applied and as asked now, in this order: shown first, titled,
+// taken out of fullscreen before a resize and put into it after, and hidden
+// last. A window shown gets its role with next's title and fullscreen, so its
+// first configure already has them. A size asked becomes the window's floating
+// size, and is the window's at once, reported at the next Pump, since Wayland
+// leaves a floating toplevel's size to the client, unless the window is
+// fullscreen, maximized or tiled, or asked to be fullscreen: the configure
+// taking it out of that state restores it then. A zero width or height leaves
+// the size as it is. It answers an error for a window not open, and why a show
 // failed, leaving the window hidden.
 func (c *waylandConnection) changeWindow(window platform.Window, previous, next platform.WindowEntry) error {
 	index := c.findWindow(window)

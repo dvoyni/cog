@@ -25,13 +25,12 @@ func (w x11Windows) Open(window platform.Window, entry platform.WindowEntry) err
 	return w.plugin.native.x11.openWindow(window, entry)
 }
 
-// Change applies to window what differs between previous and next, in
-// sdl3's order: shown, mapped and raised, first; titled, its _NET_WM_NAME
-// and WM_NAME; taken out of fullscreen before a resize and put into it
-// after, through EWMH's _NET_WM_STATE, which a window manager applies; and
-// hidden, withdrawn, last. A size asked while window is fullscreen is
-// applied as it leaves fullscreen. Without a window manager, fullscreen
-// does nothing.
+// Change applies to window what differs between previous and next, in this
+// order: shown, mapped and raised, first; titled, its _NET_WM_NAME and
+// WM_NAME; taken out of fullscreen before a resize and put into it after,
+// through EWMH's _NET_WM_STATE, which a window manager applies; and hidden,
+// withdrawn, last. A size asked while window is fullscreen is applied as it
+// leaves fullscreen. Without a window manager, fullscreen does nothing.
 func (w x11Windows) Change(window platform.Window, previous, next platform.WindowEntry) error {
 	return w.plugin.native.x11.changeWindow(window, previous, next)
 }
