@@ -1,12 +1,9 @@
 # steamcheck plugin
 
-`cmd/steamcheck`' own plugin, listed after storefront and host. Its
-`Init` opens Steam on app 480 with `steamworkshop.NewBackend` and binds the
-backend, answering `steamworkshop.ErrRelaunching` when Steam starts the app
-again, and binds platform's on-screen keyboard, which nothing binds on the
-desktop, and URL opener, which host, listed before it, binds, with
-`steamworkshop.NewOnScreenKeyboard` and `steamworkshop.NewURLOpener`. Once
-host has opened the window, it prints the language and the player's
+`cmd/steamcheck`' own plugin, listed after storefront. It binds nothing:
+the steamworkshop plugin, which `main` lists after host, opens Steam on app
+480 and binds storefront's backend and platform's on-screen keyboard and URL
+opener. Once host has opened the window, it prints the language and the player's
 name, and on each update beat it does what the buttons pressed ask: unlock
 `ACH_WIN_ONE_GAME`, set `NumGames`, show Steam's keyboard and hide it through
 platform's `OnScreenKeyboard`, show Portal 2's store page, and open a web page
@@ -17,7 +14,7 @@ the window.
 
 ```go
 configs := map[kernel.PluginName]any{
-	plugin.PluginName: &plugin.Config{Supervisor: supervisor, ResetStats: true},
+	plugin.PluginName: &plugin.Config{Supervisor: supervisor},
 }
 ```
 
@@ -46,9 +43,6 @@ configs := map[kernel.PluginName]any{
   - `platform.CloseRequestedEvent` (`Handlers.Quit`): it quits
     `Config.Supervisor`, whose kernel closes the window as it stops.
 - **Sockets it declares:** none.
-- **Sockets it binds,** each by `BindSocket`: `storefront.BackendSocket`,
-  with `kernel.Fill` of the backend `steamworkshop.NewBackend` answers;
-  `platform.OnScreenKeyboardSocket`, with
-  `steamworkshop.NewOnScreenKeyboard`, in place of what was bound before;
-  and `platform.URLSocket`, with `steamworkshop.NewURLOpener`, wrapping
-  host's, listed before it, which it hands what the overlay does not take.
+- **Sockets it binds:** none; the steamworkshop plugin binds
+  `storefront.BackendSocket`, `platform.OnScreenKeyboardSocket` and
+  `platform.URLSocket`.

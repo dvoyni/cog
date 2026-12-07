@@ -192,7 +192,7 @@ These are v1's methods and contract, `ShowStorePage` the one v1 gained after the
 - `Language` and `PlayerName` may be called at the same time as each other, and every other call runs alone;
 - `Close` is the last call, and is made by storefront alone.
 
-A backend is bound in an `Init`, wherever its plugin is listed: the headless plugin binds its own, which the game lists, and the game's plugin constructs steamworkshop's and binds it.
+A backend is bound in an `Init`, wherever its plugin is listed: the headless plugin and steamworkshop each bind their own, whichever the game lists.
 
 ### Reports
 
