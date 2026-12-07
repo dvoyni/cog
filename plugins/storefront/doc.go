@@ -1,7 +1,7 @@
 // Package storefront is how a game tells the storefront it ships on what the
 // player has earned, and asks it the player's language, name and the game's
 // store page, without knowing which storefront it is. It is an interface
-// plugin: a backend binds its BackendSocket, storefrontsteam's for Steam or
+// plugin: a backend binds its BackendSocket, steamworkshop's for Steam or
 // package headless's for a game that ships on none.
 //
 // A job holding the read lock on the Storefront resource asks the language

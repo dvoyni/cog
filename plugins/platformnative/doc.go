@@ -9,7 +9,7 @@
 // compositor offers fifo-v1 and either xdg-decoration or the system's
 // libdecor loads, otherwise X11 where DISPLAY is set, otherwise Wayland. A
 // window system forced but missing fails the spawn, naming it. Its URL opener
-// opens URLs with the system's own command, through libs/desktop.
+// opens URLs with the system's own command.
 //
 // Its files are split by system, _windows.go, _darwin.go and _linux.go, and
 // build for Windows, Linux and macOS on amd64 and arm64 alone; elsewhere the

@@ -581,7 +581,7 @@ func TestNavigationMovesTheFocusOfTheFocusedWindow(t *testing.T) {
 // headlessWindows is a plugin that hands the test the windows of the run.
 func headlessWindows(windows **headless.Windows) kernel.Plugin {
 	return testPlugin{name: "windows", init: func(configurator *kernel.Configurator) {
-		configurator.WrapSocket(func(socket platform.WindowsSocket) platform.WindowsSocket {
+		configurator.OverrideSocket(func(socket platform.WindowsSocket, _, _ bool) platform.WindowsSocket {
 			*windows = socket.(*headless.Windows)
 			return socket
 		})

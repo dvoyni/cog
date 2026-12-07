@@ -443,7 +443,7 @@ func (w lockableWindows) EffectiveCursorMode(window platform.Window) platform.Cu
 // set.
 func makeLockingPlugin(isLocked *bool) kernel.Plugin {
 	return testPlugin{name: "locking", init: func(configurator *kernel.Configurator) {
-		configurator.WrapSocket(func(windows platform.WindowsSocket) platform.WindowsSocket {
+		configurator.OverrideSocket(func(windows platform.WindowsSocket, _, _ bool) platform.WindowsSocket {
 			return lockableWindows{WindowsSocket: windows, isLocked: isLocked}
 		})
 	}}

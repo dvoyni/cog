@@ -96,8 +96,8 @@ func (seamPlugin) Name() kernel.PluginName { return "seam" }
 func (seamPlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (p seamPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.WrapSocket[sfx.BackendSocket](func(bound sfx.BackendSocket) sfx.BackendSocket {
-		return seamBackend{BackendSocket: bound, seam: p.seam}
+	configurator.OverrideSocket[sfx.BackendSocket](func(replaced sfx.BackendSocket, _, _ bool) sfx.BackendSocket {
+		return seamBackend{BackendSocket: replaced, seam: p.seam}
 	})
 	return nil
 }

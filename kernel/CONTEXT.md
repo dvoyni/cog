@@ -30,12 +30,8 @@ An implementation a plugin gives a socket.
 _Avoid_: Adapter, provider
 
 **Override**:
-A binding a plugin gives an exclusive socket in place of the bindings of the plugins listed before it, or alone when there are none: an adapter replacing what the system binds. It is not handed what it replaces.
-_Avoid_: Replacement, shadow, last binding wins
-
-**Wrap**:
-What a plugin puts in front of each binding of a socket, holding the binding and handed to the declarer in its place; for tests and tools that must see what a plugin is handed.
-_Avoid_: Decorator, interceptor, middleware
+What a plugin puts in an exclusive socket in front of its binding or in its place, made from what it replaces: the binding, the answer of the override listed before it, or nothing. Overrides of one socket chain in plugin order, the last one's answer the declarer's: an adapter over what the system binds, or a test's harness seeing what a plugin is handed.
+_Avoid_: Replacement, shadow, wrap, decorator, interceptor, middleware
 
 **Description**:
 What a kernel tells of its own composition, fixed from its start: its plugins, resources, sockets, tasks with their lock sets, and events with their handlers in order. It does not tell which tasks a handler schedules.

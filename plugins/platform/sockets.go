@@ -86,8 +86,11 @@ type ReadMountSocket struct {
 
 // URLSocket opens URLs for the URLOpener resource, which at most one plugin
 // binds in its Init with configurator.BindSocket[platform.URLSocket]: the
-// platformnative plugin, through package desktop on Windows, macOS and
-// Linux. With none bound, URLOpener answers
+// platformnative plugin, through the system's own command on Windows, macOS
+// and Linux. An adapter such as a storefront's
+// overrides it with configurator.OverrideSocket[platform.URLSocket], handing
+// what it does not open to the binding it replaces, never to URLOpener, which
+// answers the adapter itself. With none bound, URLOpener answers
 // ErrNoURLOpener. platform calls it from any job reading URLOpener, several
 // at once, so it takes calls from any goroutine.
 type URLSocket interface {

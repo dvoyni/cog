@@ -87,7 +87,7 @@ wgpu-native by name.
 
 **The `nolibraries` build tag** leaves the embedded copies out:
 wgpu-native's, about 3.3 MB on Windows and Linux and 5.4 MB on macOS, and
-Steam's, where a game uses [storefrontsteam](../../storefrontsteam/README.md).
+Steam's, where a game uses [steamworkshop](../../steamworkshop/README.md).
 A shipped game is built with it, so that a library missing from its folder is
 an error, not a copy written to the player's cache. That error fails the
 spawn, naming the file and every folder looked in:
@@ -171,7 +171,7 @@ ls "$REDIST/wgpunative"
 
 Run it in the game's own module. A game on Steam takes Steam's library from
 `$REDIST/steam` and ships it the same way, where
-[storefrontsteam's README](../../storefrontsteam/README.md#steams-library)
+[steamworkshop's README](../../steamworkshop/README.md#steams-library)
 says, signed on macOS as wgpu-native's dylib is.
 
 ### Windows
