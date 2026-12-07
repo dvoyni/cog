@@ -8,7 +8,7 @@ import (
 
 // BackendSocket is the backend seam, wgpu's instance mirrored: exactly one
 // plugin binds it in its Init with configurator.BindSocket[gfx.BackendSocket],
-// gogpu, wgpunative or the headless recording adapter, and a kernel with
+// wgpunative or the headless recording adapter, and a kernel with
 // none panics in Spawn. gfx calls it from Start on, from whichever worker
 // runs the job: it pins nothing, and a backend whose platform wants the
 // surface calls, or the device's replacement, on the main thread pins the

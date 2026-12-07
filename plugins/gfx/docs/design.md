@@ -2,8 +2,8 @@
 
 `github.com/dvoyni/cog/plugins/gfx` is the GPU as a kernel sees it: a super-thin
 mirror of wgpu, in its own types, that draws one frame per beat of the
-render track. A **backend** implements it: the gogpu plugin over our wgpu
-fork, or the **recording adapter** in `plugins/gfx/recording` for tests. gfx owns
+render track. A **backend** implements it: the wgpunative plugin over
+wgpu-native, or the **recording adapter** in `plugins/gfx/recording` for tests. gfx owns
 what is the same for every backend: the handle tables and their descriptors,
 the frame chain, submit order, surfaces following platform's windows,
 the handles of "auto" layouts, readback and
@@ -84,9 +84,8 @@ records nothing, for benchmarks and allocation gates. The vocabulary is in [`CON
 - **Targets:** desktop native first, Vulkan, DX12 and Metal. gfx is designed
   against WebGPU's default limits; features are opt-in. GLES and the web are
   deferred.
-- **Versions are pinned:** our forks of gogpu and wgpu, wgpu at its v0.35.6
-  merge, gputypes v0.9.2, gpucontext v0.32.1. wgpu is pre-1.0 and changes
-  daily.
+- **Versions are pinned:** wgpu-native at v29.0.1.1, our fork's release,
+  whose version wgpunative checks as it loads it.
 
 ## Shape
 
@@ -118,8 +117,8 @@ device's release and the recovery among them, for a backend to pin.
 ([gfx's shape in today's kernel](https://github.com/dvoyni/cog/issues/659),
 [The interface listing](https://github.com/dvoyni/cog/issues/662))
 
-- **One socket.** `BackendSocket` is exclusive and required. gogpu binds
-  it; so does the recording adapter, in a test's plugin.
+- **One socket.** `BackendSocket` is exclusive and required. wgpunative
+  binds it; so does the recording adapter, in a test's plugin.
 - **gfx owns the handle tables.** It allocates each handle, checks its
   generation, and keeps each object's descriptor, slices deep-copied. It hands
   the backend the handle, and the backend keeps its native object at
@@ -149,8 +148,7 @@ device's release and the recovery among them, for a backend to pin.
   surfaces of the windows still open, then the buffers of the maps still
   pending, the device, the adapter and the instance, on the thread the
   backend pins them to, since `Destroy` runs on the kernel's destroy
-  goroutine and gogpu's `HostLoop` stops on the main thread
-  ([gogpu plugin: gfx gets gogpu's adapter and device](https://github.com/dvoyni/cog/issues/743)).
+  goroutine and wgpunative pins them to the main thread.
   The kernel finishes them before any `Destroy`, and main keeps ticking
   pinned jobs until `Done`. Frames in flight finish first, and a beat after
   the release draws nothing. `Destroy` releases only what a `Start` that
@@ -162,17 +160,18 @@ device's release and the recovery among them, for a backend to pin.
 
 ([The interface listing](https://github.com/dvoyni/cog/issues/662))
 
-- **Enums are gfx's own, numbered as gputypes numbers them,** so gogpu
-  converts by cast, checked by a test in the gogpu plugin. They are generated
-  from gputypes v0.9.2, whose `BackendSoftware` is wgpu's software adapter's. Ray tracing, push constants, indirect-count and
+- **Enums are gfx's own, numbered as gputypes numbers them,** as the gogpu
+  plugin, since removed, converted them by cast; wgpunative converts those
+  `webgpu.h` numbers otherwise through tables. They are generated from
+  gputypes v0.9.2. Ray tracing, push constants, indirect-count and
   adapter-specific bits are left out.
 - **Descriptors mirror wgpu's,** with handles in place of objects. **An
   optional part is a value whose zero means none,** never a pointer:
   `Blend`, `DepthStencil`, `Fragment`, `StripIndexFormat`, `ResolveTarget`,
   the depth-stencil attachment, `TimestampWrites`, and the layout entry's five
   kinds, exactly one non-zero. Slices stay where the count has no small bound.
-  Names and shapes follow gogpu's Go API (`Dispatch`, `DrawArgs`, region
-  copies), renamed only where the naming rules require.
+  Names and shapes follow the Go wgpu API gfx was first built on
+  (`Dispatch`, `DrawArgs`, region copies), renamed only where the naming rules require.
 - **Handles** each embed one private `handle`, `struct{ index, generation
   uint32 }`, which gives them `Index()`; they stay distinct types, and a
   table is generic over `~struct{ handle }`. A stale one answers
@@ -213,7 +212,7 @@ device's release and the recovery among them, for a backend to pin.
   takes final WGSL. Hot reload is deferred.
 - **Preprocessing is the backend's,** since the backend owns the WGSL it
   accepts. `Device.PreprocessShader(files, path, defines)` passes the call to
-  `BackendSocket.PreprocessShader`; the gogpu plugin runs v1's preprocessor,
+  `BackendSocket.PreprocessShader`; wgpunative runs v1's preprocessor,
   `libs/shader` (`#include`, `#define`, `#const`, `#if`), and the recording
   adapter answers the file's text as it is. A task calls it holding
   `kernel.Read[Device]` and `kernel.Read[platform.FS]`, then
@@ -224,9 +223,8 @@ device's release and the recovery among them, for a backend to pin.
   loss.
 - **The backend reflects a module once, at its creation,** and keeps the
   result at the module's index; invalid WGSL fails `CreateShaderModule` with
-  its error. gfx parses no WGSL and depends on no shader compiler: the gogpu
-  backend already links naga through wgpu, and reflects with it through
-  `libs/shaderreflection`. A pipeline with a zero `Layout`
+  its error. gfx parses no WGSL and depends on no shader compiler: wgpunative
+  reflects through `libs/shaderreflection`, over our naga fork. A pipeline with a zero `Layout`
   gets an "auto" layout: gfx asks the backend's `ReflectRenderPipelineLayout`
   or `ReflectComputePipelineLayout` for its groups' descriptors, as WebGPU
   builds them, and creates them as explicit layouts, the recording adapter
@@ -271,8 +269,8 @@ device's release and the recovery among them, for a backend to pin.
     and a member of an element of a runtime array are one case;
   - the entry points that use each binding.
 
-  The backend seam's `ReflectBindings` carries the same. gogpu fills it
-  from naga's IR, which holds every struct and array type with its names,
+  The backend seam's `ReflectBindings` carries the same. wgpunative fills
+  it from naga's IR, which holds every struct and array type with its names,
   offsets and strides, and the recording adapter answers what a test
   queues, as for the other reflection calls; render's rendertest queues it
   from the binding declarations `cmd/declarebindings` writes, so it
@@ -297,9 +295,7 @@ device's release and the recovery among them, for a backend to pin.
   surface configure, and the frame behind it, waits for it; and a burst of
   compiles can take every worker from a frame's recording, so the game bounds
   how many run at once.
-- **No pipeline cache of gfx's.** The backend's own disk caches persist on
-  Vulkan and DX12, under `os.UserCacheDir()/gogpu/`, outside platform's `FS`;
-  Metal has none. Each create answers its own handle; sharing pipelines of one
+- **No pipeline cache of gfx's.** Each create answers its own handle; sharing pipelines of one
   descriptor is render's.
 
 ## Frames
@@ -403,9 +399,8 @@ device's release and the recovery among them, for a backend to pin.
   callback of the present before, which the compositor never sends a surface
   hidden before it repainted, until a configure recreates the swapchain. A
   hide and a show both applied between two beats are not seen. So no present
-  follows a hide the pump has applied, on every system whose backend can
-  discard: gogpu's `HostLoop` ends a frame only by presenting it, so the gogpu
-  plugin still presents a window of its own hidden since the acquire.
+  follows a hide the pump has applied, on every system: wgpunative discards
+  the framebuffer.
 
 ## Writes and transient memory
 
@@ -439,30 +434,26 @@ device's release and the recovery among them, for a backend to pin.
   present and before the acquire. A window that is hidden, as its entry
   requests, or has a zero framebuffer is neither configured nor acquired; it
   stays marked, so it is configured on the first frame it is drawable again.
-  A window minimized on Windows has a zero framebuffer, as gogpu reports it,
-  so no beat acquires it
+  A window minimized has a zero framebuffer, as platformnative reports it
+  on every system that reports a minimize, so no beat acquires it
   ([gfx: a minimized window on Windows still counts as drawable](https://github.com/dvoyni/cog/issues/1139)).
-  A surface offering no format yet, as gogpu's Android window before its
-  native window comes, is skipped and stays marked in the same way, with
-  nothing logged.
+  A surface offering no format yet is skipped and stays marked in the same
+  way, with nothing logged.
 - **One surface request for the whole application:**
   `SurfaceRequest{Format, PresentMode}` in `Config.Surface`,
   replaced at runtime with `ExclusiveDevice.RequestSurface`. Zero means
   `BGRA8Unorm` where the surface offers it, else the first format it offers,
-  as Android's `RGBA8Unorm`, with no `LogErr`, and Fifo, which every backend
+  with no `LogErr`, and Fifo, which every backend
   has. sRGB encoding is the last pass's; `BGRA8UnormSrgb` and the present
   modes beyond Fifo are honoured where the backend's surface capabilities
-  offer them, and gogpu's offer the one format gogpu chose for the window,
-  `BGRA8Unorm` on the desktop and `RGBA8Unorm` on Android, and Fifo alone. A
-  part a surface cannot honour falls back to zero's, with a `LogErr` at each
+  offer them. A part a surface cannot honour falls back to zero's, with a `LogErr` at each
   configure
   ([gfx, canvas and the gogpu plugin: a window's framebuffer format is the one its surface offers](https://github.com/dvoyni/cog/issues/1148)). `Device.SurfaceConfiguration(window)` answers what each window
   got, for pipelines to target. Every surface is opaque. HDR is deferred: no
   backend can present it.
 - **Present modes and metronome's presets** pair without enforcement: vsync
   with Fifo, limit and uncapped with Mailbox or Immediate, where the backend
-  offers them: on gogpu, which offers Fifo alone, every preset is held to
-  the display's refresh. On Metal Immediate and Mailbox are the same, and
+  offers them. On Metal Immediate and Mailbox are the same, and
   FifoRelaxed turns vsync off.
 - **Acquire results** reach gfx as an `AcquireStatus` the backend maps from
   its errors: `Suboptimal` draws and marks; `Outdated` draws nothing in that
@@ -577,7 +568,7 @@ device's release and the recovery among them, for a backend to pin.
 - **Handles survive.** On the next beat, instead of a frame, `Draw` schedules
   the recovery, `Tasks.RecoverDevice`, under the write lock. A backend pins
   it when its device replacement touches state its platform keeps on the
-  main thread, as gogpu's does. The recovery: release the device, request a
+  main thread, as wgpunative's does. The recovery: release the device, request a
   new one from the same adapter (a fresh adapter if that fails), recreate
   every object under its old handle from its kept descriptor, in dependency order
   (buffers, textures, samplers, shader modules; views, bind group layouts;
@@ -641,8 +632,8 @@ device's release and the recovery among them, for a backend to pin.
 - **Injection:** `instance.AnswerNext(kind, answer)` makes the next call of a
   kind answer an acquire status, a map failure (`CallKindMapStatus`, never
   recorded, ending the map) or an error, `ErrDeviceLost` included.
-- **Real pixels without a GPU** come from gogpu on wgpu's software adapter,
-  through `Config.ForceFallbackAdapter`, not from here.
+- **Real pixels without a GPU** come from wgpunative on its software
+  adapter, through `Config.ForceFallbackAdapter`, not from here.
 - **A mode that records nothing**
   ([render: the per-frame bar](https://github.com/dvoyni/cog/issues/819)):
   after `instance.DisableRecording()` the adapter answers and checks as
@@ -661,35 +652,6 @@ nothing from gfx beyond a correct barrier when a target is sampled after it
 was rendered, which the backend records
 ([wgpu fork: a texture sampled after its use as an attachment gets its barrier on Vulkan](https://github.com/dvoyni/cog/issues/764)).
 
-## Gaps in the wgpu fork and the gogpu backend
-
-What the backend must do, and what the fork must fix first, are carried by
-the [gogpu map](https://github.com/dvoyni/cog/issues/611):
-
-- binding `BackendSocket`; mapping its errors onto `ErrDeviceLost` and
-  `AcquireStatus`; a device `Release` that releases every object it still
-  holds and drops a framebuffer acquired and not presented; a captured
-  acquire's framebuffer a copy source, drawn offscreen where the surface's
-  cannot be; honouring `ForceFallbackAdapter`; a
-  headless surface for a window with a zero native handle; pixel tests on the
-  software adapter; a test that the enums convert by cast;
-- two swapchains in one frame are unsafe in wgpu's Vulkan backend, so several
-  windows wait on a fix;
-- `Release` races recording on textures, views, samplers, shader modules,
-  layouts and pipelines (a plain `bool`);
-- under `-tags rust`, go-webgpu's `Device` is unsafe from several goroutines;
-- DX12's flip model rejects the sRGB formats wgpu advertises, and its back
-  buffers cannot be copied out, so the backend draws a captured frame
-  offscreen;
-- no backend presents HDR;
-- DX12 types a removed device as `ErrDeviceLost` only at submit, present and
-  the creations that check the device's health, not at a fence wait or a
-  failed resource creation, and Metal never detects loss;
-- DX12's `ClearBuffer` records nothing, so a clear zeroes nothing there;
-- no public query sets or timestamps;
-- whether a minimized or occluded window on macOS holds `nextDrawable`, which
-  has no timeout, is to be checked; if so, platform needs a minimized state.
-
 ## Testing
 
 Two seams, through gfx's public interfaces:
@@ -707,7 +669,7 @@ Two seams, through gfx's public interfaces:
 
 Concurrent behaviour, the frame slot's mutex and parallel recording, runs
 under `go test -race` and is checked by breaking the code it guards. Pixel
-tests through the software adapter are the gogpu plugin's.
+tests through the software adapter are wgpunative's.
 
 ## Out of scope
 

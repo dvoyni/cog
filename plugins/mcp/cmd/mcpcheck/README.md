@@ -1,9 +1,9 @@
 # mcpcheck
 
 `github.com/dvoyni/cog/plugins/mcp/cmd/mcpcheck` checks [mcp](../..)'s tools
-against a real game, by hand. It opens a window through gogpu with ui, canvas,
-sfx over otosound, an ecs world, input and metronome with the tracks `update`
-and `render`, and lists mcp last, at its default address. The game is its plugin,
+against a real game, by hand. It opens a window through platformnative and
+wgpunative with ui, canvas, sfx over otosound, an ecs world, input and
+metronome with the tracks `update` and `render`, and lists mcp last, at its default address. The game is its plugin,
 in [`plugin`](plugin): a counter that each update counts up by one, a line in the
 window for each counter, and a button that plays a looping piano sound and stops
 it, as a gamepad's North button does, Y on an Xbox gamepad, and Space, which the
@@ -55,8 +55,8 @@ overwritten.
 
 4. Call `mcp_architecture` with no arguments. Its `text` opens with `plugins, in
    the order given to Spawn:` and lists `metronome`, `platform`, `input`,
-   `gamepad`, `gfx`, `gogpu`, `render`, `canvas`, `ui`, `sfx`, `otosound`,
-   `ecs`, `mcpcheck` and `mcp`, then the resources, sockets, tasks with their
+   `gamepad`, `gfx`, `platformnative`, `wgpunative`, `render`, `canvas`, `ui`,
+   `sfx`, `otosound`, `ecs`, `mcpcheck` and `mcp`, then the resources, sockets, tasks with their
    locks, events with their handlers, and which tasks never run together.
 5. Call `metronome_time` with `action` `status`. It answers two tracks:
    `update`, `fixedStep`, its `step` a sixtieth of a second, 0.0167, and

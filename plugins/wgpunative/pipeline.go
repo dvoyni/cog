@@ -46,9 +46,8 @@ var vertexFormats = map[gfx.VertexFormat]wgpu.VertexFormat{
 }
 
 // vertexStepModes are wgpu-native's step modes by gfx's: every buffer but an
-// instance one steps per vertex, as in the gogpu plugin, since webgpu.h has
-// no unused buffer and wgpu-native aborts on one of no attributes and no
-// step mode.
+// instance one steps per vertex, since webgpu.h has no unused buffer and
+// wgpu-native aborts on one of no attributes and no step mode.
 var vertexStepModes = map[gfx.VertexStepMode]wgpu.VertexStepMode{
 	gfx.VertexStepModeUndefined:           wgpu.VertexStepModeVertex,
 	gfx.VertexStepModeVertexBufferNotUsed: wgpu.VertexStepModeVertex,

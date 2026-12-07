@@ -7,8 +7,8 @@ places and draws through [canvas](../canvas). The layout engine under it is
 [libs/m](../../libs/m), libs/ui, canvas, [input](../input),
 [metronome](../metronome), [platform](../platform), [render](../render) and
 mcp's [capability](../mcp/capability) contract;
-its demo also imports [gamepad](../gamepad), [gfx](../gfx) and
-[gogpu](../gogpu).
+its demo also imports [gamepad](../gamepad), [gfx](../gfx),
+[platformnative](../platformnative) and [wgpunative](../wgpunative).
 
 ## Features
 

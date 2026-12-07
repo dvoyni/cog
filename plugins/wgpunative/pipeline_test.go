@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -100,10 +101,10 @@ func TestABufferBoundWithoutTheUsageItsLayoutNeedsIsLogged(t *testing.T) {
 	}
 }
 
-// TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverGogpusExplicitOne
+// TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverAnExplicitOne
 // binds a resource of each kind over the layout reflected, as wgpu-native
 // refuses a bind group whose resources its layout does not describe.
-func TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverGogpusExplicitOne(t *testing.T) {
+func TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverAnExplicitOne(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawn(nil, nil)
 
@@ -138,7 +139,7 @@ func TestAComputePipelineIsCreatedOverTheLayoutReflectedAndOverGogpusExplicitOne
 		}
 		used, err := device.CreateBindGroupLayout(gfx.BindGroupLayoutDescriptor{Entries: wgpunative.BindingsLayout})
 		if err != nil {
-			t.Errorf("CreateBindGroupLayout answered %v for the gogpu plugin's layout", err)
+			t.Errorf("CreateBindGroupLayout answered %v for bindingsLayout", err)
 		}
 		layout, err := device.CreatePipelineLayout(gfx.PipelineLayoutDescriptor{BindGroupLayouts: []gfx.BindGroupLayout{empty, used}})
 		if err != nil {
@@ -342,6 +343,35 @@ func TestAnEmptyEntryPointIsTheModulesOneOfItsStage(t *testing.T) {
 		}
 		if _, err := device.CreateComputePipeline(gfx.ComputePipelineDescriptor{Module: squares}); err != nil {
 			t.Errorf("CreateComputePipeline answered %v for an empty entry point of a module of one compute entry point", err)
+		}
+	})
+}
+
+// TestAModuleLabelledWithAColonMakesAPipelineOfAFragmentStage creates a
+// pipeline of a module labelled as render labels its modules, with a colon
+// and no slash, which DX12's DXC failed to compile as it read the label as
+// a file's name: on Windows it asks for DX12. The harness fails the test on
+// the error logged.
+func TestAModuleLabelledWithAColonMakesAPipelineOfAFragmentStage(t *testing.T) {
+	h := newHarness(t)
+	config := &wgpunative.Config{}
+	if runtime.GOOS == "windows" {
+		config.Backend = gfx.BackendDX12
+	}
+	h.mustSpawn(nil, config)
+
+	h.readDevice(func(device gfx.Device) {
+		triangle, err := device.CreateShaderModule(gfx.ShaderModuleDescriptor{Label: "render shader 0.1: triangle.wgsl", WGSL: triangleWGSL})
+		if err != nil {
+			t.Errorf("CreateShaderModule answered %v", err)
+		}
+		if _, err := device.CreateRenderPipeline(gfx.RenderPipelineDescriptor{
+			Vertex: gfx.VertexState{Module: triangle},
+			Fragment: gfx.FragmentState{Module: triangle, Targets: []gfx.ColorTargetState{{
+				Format: gfx.TextureFormatRGBA8Unorm, WriteMask: gfx.ColorWriteFlagAll,
+			}}},
+		}); err != nil {
+			t.Errorf("CreateRenderPipeline answered %v", err)
 		}
 	})
 }
@@ -623,7 +653,7 @@ func TestADescriptorWgpuNativeAbortsOnAnswersAnErrorInstead(t *testing.T) {
 }
 
 // sampledLayout lays out a group of a uniform buffer, a float texture and a
-// filtering sampler, as the gogpu plugin's tests do.
+// filtering sampler.
 var sampledLayout = gfx.BindGroupLayoutDescriptor{Entries: []gfx.BindGroupLayoutEntry{
 	{Binding: 0, Visibility: gfx.ShaderStageFlagFragment, Buffer: gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform}},
 	{Binding: 1, Visibility: gfx.ShaderStageFlagFragment, Texture: gfx.TextureBindingLayout{

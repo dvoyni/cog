@@ -124,11 +124,12 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 const gameName kernel.PluginName = "game"
@@ -262,7 +263,8 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
+		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		wgpunative.NewPlugin(),     // the backend
 		render.NewPlugin(),
 		canvas.NewPlugin(),
 		&game{supervisor: supervisor, files: assets},

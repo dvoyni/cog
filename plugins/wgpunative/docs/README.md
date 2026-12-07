@@ -108,8 +108,7 @@ A game preprocesses WGSL and creates its modules as
 [gfx's guide](../../gfx/docs/README.md#shaders) shows. The preprocessor is
 `libs/shader`, and the reflection that gfx's `ShaderModuleBindings`,
 `ShaderModuleEntryPoints` and "auto" layouts answer is
-`libs/shaderreflection`, over cog's naga fork, both the gogpu plugin's, so
-a shader reflects alike under either. Invalid WGSL answers an error from
+`libs/shaderreflection`, over cog's naga fork. Invalid WGSL answers an error from
 `CreateShaderModule` naming the problem, from naga, before wgpu-native sees
 it.
 
@@ -400,8 +399,8 @@ A bundling tool doing all this is a later effort.
   its place, which is `Driver`; Metal's `VendorID` and `DeviceID` are zero.
 - **`MaxBindGroupsPlusVertexBuffers`** is neither reported nor enforced by
   wgpu-native; gfx checks it in Go.
-- **A vertex buffer gfx calls unused** steps per vertex, as in the gogpu
-  plugin: wgpu-native does not support unused vertex buffers.
+- **A vertex buffer gfx calls unused** steps per vertex: wgpu-native does
+  not support unused vertex buffers.
 - **A clear of zero bytes records nothing:** wgpu-native aborts on one.
 - **Android, iOS and the browser are their own maps:**
   [Android](https://github.com/dvoyni/cog/issues/1215),

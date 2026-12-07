@@ -17,8 +17,8 @@ import (
 	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
-// The draws, dispatches and copies below are the gogpu plugin's tests of the
-// same names, on the adapter pixelConfig asks for.
+// The draws, dispatches and copies below run on the adapter pixelConfig asks
+// for.
 
 // pixelConfig is gfx's config of the tests that read pixels back: the
 // software adapter, WARP on Windows and lavapipe on Linux, skipping the test

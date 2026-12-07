@@ -18,8 +18,8 @@ Cog needs Go 1.27 or later:
 git clone https://github.com/dvoyni/cog
 ```
 
-It builds on forks of gogpu, wgpu, naga and goffi, which Go downloads. To build
-from your own checkout of one, clone it into `../cog_locals` and copy
+It builds on our fork of naga, which Go downloads. To build from your own
+checkout of it, clone it into `../cog_locals` and copy
 [go.work.example](go.work.example) to `go.work`, which git ignores.
 
 ## Find your way
@@ -40,8 +40,8 @@ from your own checkout of one, clone it into `../cog_locals` and copy
 - Test it. A bug's test fails without the fix.
 - Keep a steady frame free of allocations where the part's `AGENT-RULES.md` asks it.
 - Update the docs the change makes wrong.
-- Changes to gogpu, wgpu, naga or goffi go to their own repositories, and reach
-  Cog when its `go.mod` names their new commit.
+- Changes to naga go to its own repository, and reach Cog when its `go.mod`
+  names its new commit.
 
 Before you push:
 

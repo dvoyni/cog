@@ -30,8 +30,8 @@ type Handlers struct {
 	Quit kernel.Sub[platform.CloseRequestedEvent]
 }
 
-// checkState is the private resource of the check: the window gogpu opened,
-// and the stat's value set last.
+// checkState is the private resource of the check: the window platformnative
+// opened, and the stat's value set last.
 type checkState struct {
 	window    platform.Window
 	statValue int32

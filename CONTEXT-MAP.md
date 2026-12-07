@@ -8,7 +8,6 @@
 - [Gfx](./plugins/gfx/CONTEXT.md): the GPU as a kernel sees it, a thin mirror of wgpu that draws one frame per beat of the render track
 - [Platform](./plugins/platform/CONTEXT.md): what the operating system provides, windows and filesystems, declared as interfaces an implementing plugin fills
 - [Input](./plugins/input/CONTEXT.md): what a player does with a keyboard, a mouse and gamepads, as state and events, from sockets that implementing plugins fill
-- [Gogpu](./plugins/gogpu/CONTEXT.md): the plugin that implements gfx, platform and input's keyboard and mouse over our gogpu fork, driven from the kernel's main-thread tick
 - [Mux](./plugins/mux/CONTEXT.md): a game's true state as plain data, shown through timed overrides that catch what is drawn up to it
 - [Render](./plugins/render/CONTEXT.md): the immediate-mode rendering API over gfx, drawing meshes with materials into passes, and loading and sharing the shaders, textures and buffers they use
 - [Canvas](./plugins/canvas/CONTEXT.md): 2D on render, the sprites, shapes, text and meshes a frame records as entries, sorted and drawn through 2D materials
@@ -24,10 +23,10 @@
 - **Kernel → Platform**: windows, the FileSystem and values are kernel resources an implementing plugin installs; the pump is a task pinned to the main thread.
 - **Metronome → Gfx**: gfx's draw chain hangs off a beat of the render track, and the beat stays in flight until the frame is presented.
 - **Platform → Gfx**: gfx keeps one surface per platform window, created from its native handle when the window opens.
-- **Gfx → Gogpu**: gogpu binds gfx's backend seam and pins the gfx tasks its OS needs on the main thread; each call passes through to gogpu's own surfaces and device.
-- **Platform → Gogpu**: gogpu binds platform's window seam; platform's pump is gogpu's host loop pumping its events.
+- **Gfx → Wgpunative**: wgpunative binds gfx's backend seam over wgpu-native and pins the gfx tasks that touch a surface or the device's lifetime on the main thread; its words are gfx's, so it keeps no glossary of its own.
+- **Platform → Platformnative**: platformnative binds platform's window and URL seams over each desktop system's own API, and makes its window calls from platform's pump, pinned to the main thread; its words are platform's, so it keeps no glossary of its own.
 - **Platform → Input**: input's events name platform's windows, and input reads their focus, effective cursor mode and applied cursor position; its task is scheduled after platform's pump.
-- **Input → Gogpu**: gogpu binds input's keyboard and mouse socket, reporting focus changes among the keys.
+- **Input → Platformnative**: platformnative binds input's keyboard and mouse socket, reporting focus changes in order with the keys.
 - **Input → Gamepad**: gamepad binds input's gamepad socket and reads the machine's devices when input's task asks; its words are input's, so it keeps no glossary of its own.
 - **Gfx → Render**: render draws through gfx alone, and none of render's users reaches gfx; render's frame event is published inside gfx's draw event, and its recovery, capture and readback events inside gfx's own.
 - **Platform → Render**: render reads every loaded asset through the FileSystem; bytes that are not files reach it through a memory mount.
@@ -39,4 +38,3 @@
 - **Platform → UI**: the windows' sizes and scales are what ui lays out on.
 - **Storefront → Storefrontsteam**: storefrontsteam is a backend over Steam, which a game's plugin binds to storefront's backend seam; its words are storefront's, so it keeps no glossary of its own.
 - **Platform → Storefrontsteam**: storefrontsteam answers Steam's on-screen keyboard and a URL opener over Steam's overlay, which a game's plugin overrides platform's seams with; its words there are platform's.
-- **Platform → Filesystemsandroid**: filesystemsandroid holds Android's filesystems, the APK's assets and the app's data path, which a game's plugin binds to platform's filesystem seams; its words are platform's, so it keeps no glossary of its own.

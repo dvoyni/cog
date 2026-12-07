@@ -210,8 +210,9 @@ silently.
     socket, `OverrideSocket[T](impl)`, an exclusive socket only: the
     declarer gets `impl` in place of the bindings of the plugins listed
     before it, or alone when nothing else binds it, so one call both fills
-    and overrides. It is how storefrontsteam's on-screen keyboard and URL
-    opener replace the ones the gogpu plugin binds.
+    and overrides. It is how storefrontsteam's URL opener replaces the one
+    platformnative binds, and its on-screen keyboard fills the socket nothing
+    on the desktop binds.
     - It is not handed what it replaces, so an adapter that falls back to
       the system's behaviour carries that fallback itself.
     - Two overrides of one socket, a binding listed after an override, an
@@ -228,7 +229,7 @@ silently.
     answer it, in plugin order, the first listed innermost. A wrap reaches
     the implementation, which the socket otherwise keeps to its declarer, so
     it is for tests and tools: rendertest's harness wraps gfx's instance,
-    the recording one or gogpu's, to answer and check what each shader
+    the recording one or wgpunative's, to answer and check what each shader
     reflects. A nil wrap, a wrap of a socket nobody declares, and a wrap
     answering nil are composition errors.
 
@@ -439,9 +440,10 @@ func main() {
 - **`Supervisor.WaitMainThread()`** blocks until a pinned job may be pending
   or `Done` closes, and answers false once `Done` has closed, so main idles
   without spinning a core between ticks. It may wake with nothing pending.
-- **Platform loops become pinned tasks.** gogpu's per-frame window and GPU
-  work, event polling included, is pinned tasks its plugin schedules from its
-  own timer or vsync events. A pinned job must return: one that never does
+- **Platform loops become pinned tasks.** platformnative's window work,
+  event polling included, runs in platform's and input's pinned tasks and in
+  pinned tasks of its own, and wgpunative's surface and device-lifetime work
+  in the gfx tasks it pins. A pinned job must return: one that never does
   holds the main thread for good.
 - **A kernel's destroy cannot end the main thread,** because no kernel owns
   it. `Quit` does, through `Done`.

@@ -39,13 +39,13 @@ type Tasks struct {
 	// then the backend device, the adapter and the instance. Handlers.Release
 	// schedules it under the write lock, and the kernel runs it before any
 	// Destroy, so a backend pins it when its instance must be released on
-	// the main thread, as gogpu's HostLoop must.
+	// the main thread, as wgpunative does.
 	ReleaseDevice *kernel.Task[kernel.NoArg, kernel.NoResult]
 	// RecoverDevice recovers a lost device in place of a beat's frame: Draw
 	// schedules it under the write lock after the last present. It replaces
 	// the backend device and creates every object again on it, so a backend
 	// pins it when its device replacement touches state its platform keeps
-	// on the main thread, as gogpu's HostLoop does.
+	// on the main thread, as wgpunative does.
 	RecoverDevice *kernel.Task[metronome.Beat, kernel.NoResult]
 }
 

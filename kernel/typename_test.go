@@ -3,6 +3,7 @@ package kernel_test
 import (
 	"errors"
 	"net/http"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -16,16 +17,17 @@ import (
 	"github.com/dvoyni/cog/plugins/ecs"
 	"github.com/dvoyni/cog/plugins/gamepad"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/mux"
 	"github.com/dvoyni/cog/plugins/otosound"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/sfx"
 	"github.com/dvoyni/cog/plugins/storefront"
 	"github.com/dvoyni/cog/plugins/ui"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // taggedBox's type argument is an unnamed struct whose tag looks like a
@@ -85,13 +87,18 @@ var errComposed = errors.New("composed")
 // Every cog plugin, and a game's plugin registering what ecs and mux install
 // per game type, initialized in one kernel: no two resources it holds share a
 // name, and none is named under a package no caller imports. The kernel is
-// never started, so nothing opens a window, a GPU or an audio device.
+// never started, so nothing opens a window, a GPU or an audio device. It is
+// skipped on Linux with no display, where platformnative's Init finds no
+// window system.
 func TestTypeNameNamesEveryResourceOfCogsPluginsDistinctly(t *testing.T) {
+	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		t.Skip("no display for platformnative")
+	}
 	game := &gamePlugin{}
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
 	_, err := supervisor.Spawn(nil, runtime.GOMAXPROCS(0),
-		platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), gfx.NewPlugin(), gogpu.NewPlugin(),
+		platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), gfx.NewPlugin(), platformnative.NewPlugin(), wgpunative.NewPlugin(),
 		render.NewPlugin(), canvas.NewPlugin(), ui.NewPlugin[elementID](), ecs.NewPlugin(), mux.NewPlugin(),
 		sfx.NewPlugin(), otosound.NewPlugin(), storefront.NewPlugin(), game)
 	if !errors.Is(err, errComposed) {

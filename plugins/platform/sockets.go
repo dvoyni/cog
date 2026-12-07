@@ -61,12 +61,11 @@ type OnScreenKeyboardSocket interface {
 
 // WriteFSSocket is the writable filesystem, which at most one plugin binds in
 // its Init with configurator.BindSocket[platform.WriteFSSocket], made by
-// package filesystems: NewDiskWriteFS, on Android over
-// filesystemsandroid.InternalDataPath, or NewLocalStorageWriteFS. It is
+// package filesystems: NewDiskWriteFS or NewLocalStorageWriteFS. It is
 // searched before every read mount, and writes land in it; with none bound,
-// every write fails with ErrNoWriteFS. It is no
-// resource: jobs write through ElevateFileAccess, so the lock on the FS
-// resource keeps readers from seeing a file mid-write.
+// every write fails with ErrNoWriteFS. It is no resource: jobs write through
+// ElevateFileAccess, so the lock on the FS resource keeps readers from seeing
+// a file mid-write.
 type WriteFSSocket interface {
 	WriteFS
 }
@@ -74,7 +73,7 @@ type WriteFSSocket interface {
 // ReadMountSocket is one read-only layer of the FS resource, which any
 // plugin binds in its Init with
 // configurator.BindSocket(platform.ReadMountSocket{...}): an embed.FS, an
-// os.DirFS, filesystemsandroid's AssetFS on Android, any fs.FS. Higher priorities are searched first, equal ones in
+// os.DirFS, any fs.FS. Higher priorities are searched first, equal ones in
 // plugin order, all after the writable filesystem. With a Prefix, a valid
 // path such as "cog.render", the mount's files appear under that folder
 // alone: its "mip.wgsl" is read as "cog.render/mip.wgsl", and a higher layer
@@ -87,8 +86,8 @@ type ReadMountSocket struct {
 
 // URLSocket opens URLs for the URLOpener resource, which at most one plugin
 // binds in its Init with configurator.BindSocket[platform.URLSocket]: the
-// gogpu plugin, through package desktop on Windows, macOS and Linux and an
-// Intent.ACTION_VIEW on Android. With none bound, URLOpener answers
+// platformnative plugin, through package desktop on Windows, macOS and
+// Linux. With none bound, URLOpener answers
 // ErrNoURLOpener. platform calls it from any job reading URLOpener, several
 // at once, so it takes calls from any goroutine.
 type URLSocket interface {

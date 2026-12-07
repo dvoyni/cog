@@ -13,8 +13,8 @@ type openWindowEvent struct {
 }
 
 // harnessPlugin is the harness's own plugin, listed after render: it binds
-// the harness's recording instance and its headless windows, unless gogpu's
-// plugin binds its own on the software adapter, wraps gfx's instance, opens
+// the harness's recording instance and its headless windows, unless platformnative
+// and wgpunative bind their own on the software adapter, wraps gfx's instance, opens
 // windows for it, keeps the job making each opened window's surface, and
 // signals each device recovery once render's handlers of it have run.
 type harnessPlugin struct {
@@ -31,7 +31,7 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 
 // Init binds gfx's BackendSocket to the recording instance and platform's
 // WindowsSocket to the headless windows, but on the software adapter, where
-// gogpu's plugin binds its own; wraps gfx's BackendSocket, whichever binds
+// platformnative and wgpunative bind their own; wraps gfx's BackendSocket, whichever binds
 // it, so its devices are a frame behind and answer reflection from binding
 // declarations, or check them against the adapter's; and subscribes to
 // openWindowEvent; to platform.WindowOpenedEvent, whose in, the plugin

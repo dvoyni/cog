@@ -107,12 +107,13 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 const gameName kernel.PluginName = "game"
@@ -293,7 +294,8 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
+		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		wgpunative.NewPlugin(),     // the backend
 		render.NewPlugin(),
 		&game{supervisor: supervisor, files: assets},
 	); err != nil {
@@ -919,8 +921,8 @@ func recordLitPass(list *render.CommandList, window platform.Window, colour, dep
 
 A **window** is drawn into, never sampled or copied from, with no implicit
 blit: what reaches it is what the last pass into it draws. Its framebuffer is
-`BGRA8Unorm` on gogpu's surfaces on the desktop and `RGBA8Unorm` on Android,
-as `Inventory.FramebufferFormat` answers, so the last pass encodes sRGB in its
+`BGRA8Unorm` where its surface offers it, else the first format the surface
+offers, as `Inventory.FramebufferFormat` answers, so the last pass encodes sRGB in its
 shader, as the quick start's does. A pass into a window with no framebuffer
 this frame, minimized or hidden, even as a resolve target, is skipped
 silently, and so are its draws.
@@ -1440,9 +1442,7 @@ func toggleVsync(k *kernel.Kernel, vsync bool, surface render.Surface) kernel.No
 `Surface` locks gfx's `Device` for write, so its job waits for every job
 holding `Inventory` or `Frame`: it is for a rare toggle. A part a surface
 cannot honour falls back, logged, to the default format, `BGRA8Unorm` or the
-first a surface lacking it offers, and to `Fifo`; gogpu's surfaces offer the
-one format gogpu chose for the window, `BGRA8Unorm` on the desktop and
-`RGBA8Unorm` on Android, and `Fifo` alone today.
+first a surface lacking it offers, and to `Fifo`.
 
 ## Device recovery
 
@@ -1796,11 +1796,13 @@ func findParameter(draw render.InspectedDraw, name string) (render.InspectedPara
 
 ### Pixel tests
 
-A pixel test calls `UseSoftwareAdapter` before `Spawn` to draw on wgpu's
-software adapter, real rendering on the CPU with no GPU, and reads its
+A pixel test calls `UseSoftwareAdapter` before `Spawn` to draw on
+wgpu-native's software adapter, real rendering on the CPU with no GPU, or on
+Metal's on macOS, which has none, and reads its
 texels back through render's readback; it also fails on a stale binding
 declaration. Its package's `TestMain` calls `rendertest.RunMain`, which
-keeps the process's main thread for gogpu, as macOS requires. rendertest's
+keeps the process's main thread for platformnative's window calls, as macOS
+requires. rendertest's
 package documentation says where a pixel test is skipped.
 
 ```go
@@ -1968,7 +1970,7 @@ func TestAWarmFrameOfTheSceneAllocatesNothing(t *testing.T) {
   check those no uniform setter checks with `CheckLayout`.
 - **Leave `@group(3)` alone.**
 - **Encode sRGB in the last pass into a `BGRA8Unorm` or `RGBA8Unorm`
-  window**, as gogpu's are.
+  window.**
 - **Clear only targets of your own.**
 - **Read captures, readbacks, inspections and pass timings in tasks joined
   into their event's out dependency**, and copy what you keep.

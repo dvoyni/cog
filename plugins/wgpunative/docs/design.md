@@ -6,8 +6,8 @@
 Windows (Vulkan and DX12), Linux (Vulkan) and macOS (Metal). It calls
 wgpu-native through a purego binding of its own, with no cgo, and loads it from
 our fork, `dvoyni/wgpu-native`. Its partner on the window side is
-[platformnative](../../platformnative/docs/design.md). Together they replace
-[the gogpu plugin](../../gogpu/docs/design.md) on the desktop.
+[platformnative](../../platformnative/docs/design.md). Together they replaced
+the gogpu plugin on the desktop, which has since been removed.
 
 Status: built, every section, by the tickets of the map: the binding loads
 wgpu-native and calls it
@@ -37,7 +37,7 @@ Each decision links the ticket that holds its detail.
 
 ## Problem
 
-gfx's backend today is the gogpu plugin, over our forks of gogpu, wgpu (the Go
+gfx's backend was the gogpu plugin, over our forks of gogpu, wgpu (the Go
 port) and goffi. We have been fixing the Go port's bugs in forks: naga's MSL
 writer, and Vulkan's present queue. Rust wgpu is more mature.
 
@@ -110,7 +110,7 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   - `Backend gfx.Backend`: the graphics API the adapter is requested on. Zero
     is wgpu-native's choice, which picked Vulkan on an NVIDIA card and WARP on
     CI's Windows runner.
-  - `HardwareAdapterOnly bool`, with the gogpu plugin's meaning. Unset, the
+  - `HardwareAdapterOnly bool`: fail where there is no hardware. Unset, the
     request falls back to the software adapter (WARP, lavapipe) where there is
     no hardware. An adapter whose type is CPU counts as no hardware, as the
     adapter request below says.
@@ -233,8 +233,7 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   adapter where it is the only one, as under WSL; DX12 answers WARP only to
   a forced fallback. Where an unforced request is answered an adapter whose
   type is CPU, the plugin takes it as the software adapter without asking
-  again, since the fallback's request would answer the same one, as gogpu
-  takes the CPU adapter wgpu ranks after a backend's GPUs. With
+  again, since the fallback's request would answer the same one. With
   `HardwareAdapterOnly` set, it releases the adapter and fails with
   `ErrNoAdapter`, naming it.
 - **`AdapterInfo`:** wgpu-native fills `vendor` with the driver's name or
@@ -277,7 +276,7 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **Objects are kept by gfx's indexes:** each device holds a table per kind of
   object, read and written under its mutex, and its `Release` releases what
   they still hold, views before their textures.
-- **Zero means WebGPU's default,** as gogpu's wgpu takes it: a texture's mip
+- **Zero means WebGPU's default:** a texture's mip
   level count, sample count, height and depth are one, a sampler's
   `LodMaxClamp` 32 and its anisotropy one, and a view's mip level and array
   layer counts, and a write's strides, undefined.
@@ -394,20 +393,79 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 
 ([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
 
-- **Preprocessing** is `libs/shader`, gogpu's WGSL preprocessor moved
-  unchanged from `plugins/gogpu/shader`. It uses gfx and the standard library
-  only.
-- **Reflection** is `libs/shaderreflection`, gogpu's reflection over our naga
-  fork, moved from the gogpu plugin. wgpu-native has no reflection beyond an
+- **Preprocessing** is `libs/shader`, the gogpu plugin's WGSL preprocessor
+  moved unchanged from `plugins/gogpu/shader`. It uses gfx and the standard
+  library only.
+- **Reflection** is `libs/shaderreflection`, the gogpu plugin's reflection
+  over our naga fork, moved from it. wgpu-native has no reflection beyond an
   auto layout's `GetBindGroupLayout`.
 - **Invalid WGSL** answers an error from `CreateShaderModule`, through naga:
   the module is reflected before wgpu-native is called, and reaches it only
   once naga takes it. The module and its reflection are stored together at
   its index.
-- **The reflections are the gogpu plugin's:** the "auto" layouts are
-  `GroupLayouts` of the entry points' reflections, and a pipeline's empty
-  entry point is its module's one of the stage, handed to wgpu-native by the
-  name reflected.
+- **The reflections are specified below,** as the gogpu plugin answered
+  them before its removal: the "auto" layouts are `GroupLayouts` of the
+  entry points' reflections, and a pipeline's empty entry point is its
+  module's one of the stage, handed to wgpu-native by the name reflected.
+
+### Reflected layouts
+
+([gogpu plugin: pipeline layouts reflected at module creation](https://github.com/dvoyni/cog/issues/752))
+
+- **A module is reflected once, at its creation:** naga parses and
+  validates its WGSL with every capability allowed, before wgpu-native is
+  handed the module and checks the device's. The reflection keeps each
+  entry point's bindings at the module's index, and goes with it.
+- **A zero layout is WebGPU's "auto":** a group for each from 0 to the last
+  the pipeline's entry points use, one they skip empty, each binding
+  visible to the stages that use it. A buffer's minimum size is its type's,
+  a runtime-sized array counting one element; a sampler is filtering unless
+  it compares; an f32 texture is filterable only when the entry point, or a
+  function it calls, samples it with a sampler. WebGPU refuses a 32-bit
+  float view where a layout says filterable, unless the device has
+  Float32Filterable.
+- **An empty entry point name is the module's one entry point of the
+  stage,** at the pipeline's creation as at its reflection: wgpu-native is
+  handed the name reflected. None, or several, answer an error naming the
+  stage.
+
+### Reflected vertex inputs
+
+([gogpu plugin: vertex inputs reflected at module creation](https://github.com/dvoyni/cog/issues/753))
+
+- **A vertex entry point's inputs are reflected with its bindings:** each
+  argument at a location, and each member at a location of a structure
+  argument, builtins aside, of its scalar type and component count, an f16
+  one as `ScalarTypeFloat16`.
+- **gfx checks them at pipeline creation,** before wgpu-native is called,
+  so an input no attribute feeds, or one fed by a format of another type,
+  is gfx's `ErrVertexMismatch`.
+
+### Named reflection
+
+([gogpu: named reflection from naga's IR](https://github.com/dvoyni/cog/issues/823))
+
+- **A module's bindings are reflected by name with its entry points:** every
+  global naga holds a binding for, in the order the module declares it,
+  with its name, its kind as the "auto" layout's entry of a sampled one,
+  a buffer's type described to its every member and element, and the entry
+  points naga's analysis finds using it, their callees included. naga keeps
+  a global no entry point uses, so a binding only declared is answered with
+  no entry points.
+- **A buffer's type is described recursively from naga's IR**
+  ([gfx and gogpu: recursive reflection of a binding's struct and array types](https://github.com/dvoyni/cog/issues/880)),
+  which holds every struct and array type, so naga's fork is unchanged:
+  each type's size is what naga's layouter gives it, a runtime-sized
+  array's counting one element; a struct's members are at the offsets naga
+  gives; an array's element is described in turn, with naga's stride and
+  its constant count, 0 for a runtime-sized one.
+- **An f32 texture is filterable,** as no entry point's use narrows it,
+  unless multisampled, as WebGPU refuses a filterable multisampled one.
+- **`ReflectBindings` answers a copy** of what the module's reflection
+  keeps, its slices the caller's.
+- **`ReflectEntryPoints` answers each entry point naga holds,** in the order
+  the module declares them, with its name and its stage as gfx's
+  `ShaderStageFlags` flag.
 
 ## Layouts, bind groups and pipelines
 
@@ -418,8 +476,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **Zero means WebGPU's default,** where gfx's zero is not `webgpu.h`'s: a
   binding's view dimension is 2D, a bind group buffer's size the rest of the
   buffer, a render pipeline's sample count one and its sample mask every
-  sample, and every buffer but an instance one steps per vertex, as in the
-  gogpu plugin, since wgpu-native aborts on an unused one. wgpu-native takes
+  sample, and every buffer but an instance one steps per vertex, since
+  wgpu-native aborts on an unused one. wgpu-native takes
   the defaults for zero stencil faces and blend components.
 - **What wgpu-native aborts on is answered in Go:** a value of an enum that
   names none, a layout entry or bind group entry binding nothing, a
@@ -492,8 +550,8 @@ after a run on each system shows it is safe.
     validation errors are logged through `LogErr`, not answered; a call answers
     only what gfx and naga check in Go, and `ErrDeviceLost`". gfx's design says
     so beside "Device loss".
-- **libs:** `libs/shader` and `libs/shaderreflection`, as above. The gogpu
-  plugin and render's tests import them from there. gfx's recording adapter
+- **libs:** `libs/shader` and `libs/shaderreflection`, as above. render's
+  tests import them from there. gfx's recording adapter
   imports neither: it answers a file's text unprocessed and only the
   reflections a test queued.
 - **The redist module** carries the fork's release files, as
@@ -565,18 +623,18 @@ after a run on each system shows it is safe.
 - **The plugin, through gfx's public API,** in a kernel with gfx, platform,
   input, `platformnative` and `wgpunative`. Tests assert only through gfx's `Device` and
   events, and skip where there is no adapter or display. The bar for "done" is
-  the gogpu plugin's behaviour tests, ported:
+  the gogpu plugin's behaviour tests, ported before its removal:
   [platformtest's coverage](../../platform/platformtest/docs/coverage.md)
   lists each by name with its counterpart here, in the shared suite or in
   platformnative, or the documented limit in its place. A good
   test draws a known scene, captures it with `RequestCapture` and checks the
-  image, never the plugin's own state. The draws, dispatches and copies are the gogpu plugin's tests of
-  the same names, read back through copies and maps, and the surfaces' and
+  image, never the plugin's own state. The draws, dispatches and copies are those the gogpu
+  plugin tested, read back through copies and maps, and the surfaces' and
   a known scene's pixels through gfx's capture. The pipeline tests check what
   wgpu-native logs: a pipeline, layout or bind group it takes logs nothing,
   and one it refuses logs its error. The vertex inputs reflected, through gfx, and the layouts, through
   the backend device, as gfx keeps an "auto" layout's descriptors to itself,
-  are compared with those the gogpu plugin's tests hold for the same shaders.
+  are compared with those the gogpu plugin's tests held for the same shaders.
 - **Pixel tests force the fallback adapter** where one exists: WARP on Windows,
   lavapipe on Linux. On macOS they run on Metal, the paravirtual device in CI or
   the real GPU locally, with the tolerance the capture tests allow.
@@ -629,5 +687,5 @@ after a run on each system shows it is safe.
 - **GLES, and 32-bit targets.**
 - **Detecting Metal's GPU timeouts as a loss:** a later follow-up, if hung
   frames show up, through a fork of wgpu-hal.
-- **Retiring the gogpu plugin** and the gogpu, wgpu and goffi forks: the owner
-  decides after all four maps.
+- **Retiring the gogpu plugin** and the gogpu, wgpu and goffi forks: done
+  since, by the owner's decision, before the other three maps.

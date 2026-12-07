@@ -56,9 +56,9 @@ var buttonBindings = [...]buttonBinding{
 	{button: webPageButton, key: input.KeyO, action: "opens Steam's page on its overlay"},
 }
 
-// beginCheck notes window, which gogpu opened, maps each key of buttonBindings
-// to its button on the keyboard gamepad, and prints the language, the player's
-// name and what each button does.
+// beginCheck notes window, which platformnative opened, maps each key of
+// buttonBindings to its button on the keyboard gamepad, and prints the
+// language, the player's name and what each button does.
 func beginCheck(_ *kernel.Kernel, window platform.Window, checkHandle kernel.Write[*checkState], keyboardGamepadHandle kernel.Write[input.KeyboardGamepad], storefrontHandle kernel.Read[storefront.Storefront]) kernel.NoResult {
 	checkHandle.Get().window = window
 	steam := storefrontHandle.Get()
@@ -128,7 +128,8 @@ func printText(_ *kernel.Kernel, char rune) kernel.NoResult {
 	return kernel.NoResult{}
 }
 
-// clearWindow clears the window to clearColor, once gogpu has opened it.
+// clearWindow clears the window to clearColor, once platformnative has opened
+// it.
 func clearWindow(_ *kernel.Kernel, _ render.FrameEvent, frame render.Frame, checkHandle kernel.Read[*checkState]) kernel.NoResult {
 	window := checkHandle.Get().window
 	if window == (platform.Window{}) {

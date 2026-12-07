@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
@@ -242,8 +243,10 @@ func makePixelFiles(t *testing.T, extra map[string][]byte) fstest.MapFS {
 // drawPixels runs h on the software adapter, with files mounted, until every
 // readback record answers in the first frame's recording, given a command
 // list of its own, has been delivered, and answers the bytes of each in the
-// order record answered them. A readback not delivered ready within ten
-// beats fails the test.
+// order record answered them. It steps for a time, not a count of beats, as
+// wgpu-native maps a readback's buffer when the GPU is done, however few
+// beats that took, and a readback not delivered ready within
+// rendertest.Timeout fails the test.
 func drawPixels(t *testing.T, h *rendertest.Harness, files fs.FS, record func(inventory render.Inventory, list *render.CommandList) []render.Readback) [][]byte {
 	t.Helper()
 	h.UseSoftwareAdapter()
@@ -268,7 +271,7 @@ func drawPixels(t *testing.T, h *rendertest.Harness, files fs.FS, record func(in
 			list.End()
 		}
 	}}, plugin)
-	for range 10 {
+	for deadline := time.Now().Add(rendertest.Timeout); time.Now().Before(deadline); {
 		h.Step()
 		if len(plugin.readReadbacks()) >= len(readbacks) {
 			break
@@ -280,7 +283,7 @@ func drawPixels(t *testing.T, h *rendertest.Harness, files fs.FS, record func(in
 	for index, readback := range readbacks {
 		data, ok := delivered[readback]
 		if !ok {
-			t.Fatalf("readback %d, %v, was not delivered ready within ten beats", index, readback)
+			t.Fatalf("readback %d, %v, was not delivered ready within %v", index, readback, rendertest.Timeout)
 		}
 		read[index] = data
 	}

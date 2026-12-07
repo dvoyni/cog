@@ -52,12 +52,13 @@ import (
 	"github.com/dvoyni/cog/libs/m"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/ui"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // GameID is the game's type of element IDs: any comparable type.
@@ -122,7 +123,7 @@ func main() {
 			metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60)),
 			metronome.NewTrack[gfx.RenderEvent]("render", vsync),
 		}},
-		gogpu.PluginName: &gogpu.Config{
+		platformnative.PluginName: &platformnative.Config{
 			MainWindow: platform.WindowEntry{Title: "Menu", Size: platform.Size{Width: 1280, Height: 720}},
 		},
 	}
@@ -131,7 +132,8 @@ func main() {
 		platform.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
-		gogpu.NewPlugin(), // the backend, windows, and keyboard and mouse
+		platformnative.NewPlugin(), // windows, and keyboard and mouse
+		wgpunative.NewPlugin(),     // the backend
 		render.NewPlugin(),
 		canvas.NewPlugin(),
 		ui.NewPlugin[GameID](),

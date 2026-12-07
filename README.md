@@ -63,11 +63,12 @@ import (
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/canvas"
 	"github.com/dvoyni/cog/plugins/gfx"
-	"github.com/dvoyni/cog/plugins/gogpu"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platformnative"
 	"github.com/dvoyni/cog/plugins/render"
+	"github.com/dvoyni/cog/plugins/wgpunative"
 )
 
 // hello is the application's own plugin.
@@ -116,13 +117,13 @@ func main() {
 		metronome.PluginName: &metronome.Config{Tracks: []metronome.Track{
 			metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable()),
 		}},
-		gogpu.PluginName: &gogpu.Config{
+		platformnative.PluginName: &platformnative.Config{
 			MainWindow: platform.WindowEntry{Title: "Hello", Size: platform.Size{Width: 800, Height: 450}},
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(), platform.NewPlugin(), input.NewPlugin(), gfx.NewPlugin(),
-		gogpu.NewPlugin(), render.NewPlugin(), canvas.NewPlugin(),
+		platformnative.NewPlugin(), wgpunative.NewPlugin(), render.NewPlugin(), canvas.NewPlugin(),
 		&hello{supervisor},
 	); err != nil {
 		log.Fatal(err)
@@ -177,11 +178,9 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | ecs | Entities, components and systems | [overview](plugins/ecs/README.md), [guide](plugins/ecs/docs/README.md) |
 | mux | A game's true state, and what is shown catching up with it | [overview](plugins/mux/README.md), [guide](plugins/mux/docs/README.md) |
 | platform | Windows and filesystems | [overview](plugins/platform/README.md), [guide](plugins/platform/docs/README.md) |
-| filesystemsandroid | Android's assets and data path, for platform | [overview](plugins/filesystemsandroid/README.md) |
 | input | Keyboard, mouse and gamepads | [overview](plugins/input/README.md), [guide](plugins/input/docs/README.md) |
 | gamepad | The machine's gamepads, for input | [overview](plugins/gamepad/README.md) |
 | gfx | The GPU, as a thin mirror of wgpu | [overview](plugins/gfx/README.md), [guide](plugins/gfx/docs/README.md) |
-| gogpu | The real GPU, windows, keyboard and mouse | [overview](plugins/gogpu/README.md), [guide](plugins/gogpu/docs/README.md) |
 | platformnative | Windows, keyboard and mouse on the desktop, in Go against each system's own API, with nothing shipped | [overview](plugins/platformnative/README.md), [guide](plugins/platformnative/docs/README.md) |
 | wgpunative | The real GPU on the desktop over wgpu-native, beside platformnative, and shipping a desktop game | [overview](plugins/wgpunative/README.md), [guide](plugins/wgpunative/docs/README.md) |
 | render | Meshes, materials and passes | [overview](plugins/render/README.md), [guide](plugins/render/docs/README.md) |
