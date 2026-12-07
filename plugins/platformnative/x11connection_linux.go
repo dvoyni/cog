@@ -93,6 +93,14 @@ const (
 	x11ReadResources
 	// x11ReadSettings reads the XSETTINGS owner's _XSETTINGS_SETTINGS.
 	x11ReadSettings
+	// x11ReadGrab is a grab of the pointer to a window, the window's XID in
+	// the tag's low 32 bits.
+	x11ReadGrab
+	// x11ReadLockPlace reads where the pointer is in a window as its lock
+	// comes in force, the window's XID in the tag's low 32 bits.
+	x11ReadLockPlace
+	// x11ReadPointerAxes reads which master pointers report where they are.
+	x11ReadPointerAxes
 	x11ReadShift = 61
 )
 
@@ -301,6 +309,12 @@ func (c *x11Connection) decodeReplies() {
 			c.receiveResources(reply)
 		case x11ReadSettings:
 			c.receiveSettings(reply)
+		case x11ReadGrab:
+			c.receiveGrab(uint32(tag), reply)
+		case x11ReadLockPlace:
+			c.receiveLockPlace(uint32(tag), reply)
+		case x11ReadPointerAxes:
+			c.cursor.absolutePointers = x11.AbsolutePointersOf(reply, c.cursor.absolutePointers[:0])
 		}
 	}
 	c.replies = c.replies[:0]

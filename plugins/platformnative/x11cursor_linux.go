@@ -3,7 +3,6 @@
 package platformnative
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -45,28 +44,17 @@ const x11BlankCursorName = "none"
 // padded to four bytes: none set, so that its mask shows nothing.
 var x11BlankBitmap [4]byte
 
-// x11ResourcesReadLength is the most of the root's RESOURCE_MANAGER read,
-// in 32-bit units: more than a desktop's resources take.
-const x11ResourcesReadLength = 1 << 16
-
-// What a reply the cursor's requests are answered with answers, the tag's
-// upper half, its lower the XID of the window it is of.
-const (
-	x11CursorReplyGrab = iota
-	x11CursorReplyPointer
-	x11CursorReplyAxes
-)
-
 // errX11CursorWindowNotOpen is what moving the cursor answers for a window
 // not open.
 var errX11CursorWindowNotOpen = errors.New("platformnative: moving the cursor in a window not open")
 
 // x11Cursor is what X11's connection keeps of the cursor across its windows:
 // how its shapes are found and the cursors made of them, the window the
-// pointer is grabbed to and whether it is locked there, and the replies to
-// the cursor's requests no pump has decoded. Each window's request and the
-// cursor it shows are its x11Window's.
+// pointer is grabbed to and whether it is locked there, and where the last
+// warp went. Each window's request and the cursor it shows are its
+// x11Window's.
 type x11Cursor struct {
+	// theme is the theme the root's RESOURCE_MANAGER names, as last read.
 	theme x11CursorTheme
 	// pictureFormat is RENDER's ARGB32 format a theme's cursors are made
 	// in, 0 where the server has no RENDER, which leaves the core cursor
@@ -83,12 +71,6 @@ type x11Cursor struct {
 	frames       []xcursorFrame
 	frameCursors []uint32
 	frameDelays  []uint32
-	// replyHandler is bufferReply, the handler of each of the cursor's
-	// requests that has a reply, made once, as the connection is, so that a
-	// request allocates nothing, and replies what it buffered since the
-	// last decode, each after its tag.
-	replyHandler x11.ReplyHandler
-	replies      []byte
 	// held is the XID of the window the pointer is grabbed to, the grab in
 	// force, and grabbing that of the window a grab was asked for whose
 	// answer has not come, each 0 while none is.
@@ -113,41 +95,16 @@ type x11Cursor struct {
 }
 
 // startCursor reads, as the connection starts, waiting for the server's
-// answer, the root's RESOURCE_MANAGER, which tells the cursor theme and its
-// size, and RENDER's ARGB32 picture format, which a theme's cursors are
-// made in.
+// answer, RENDER's ARGB32 picture format, which a theme's cursors are made
+// in. The theme is read from the root's RESOURCE_MANAGER with the scale.
 func (c *x11Connection) startCursor() error {
-	c.cursor.replyHandler = c.bufferCursorReply
-	screen := c.conn.Setup().Screen
-	var resources []byte
-	readResources := func(_ uint64, reply []byte) {
-		if reply[0] == x11.KindReply {
-			_, _, value := x11.PropertyValue(reply)
-			resources = slices.Clone(value)
-		}
+	if !c.conn.Extensions().Render.Present {
+		return nil
 	}
-	if err := c.conn.GetProperty(screen.Root, x11.AtomResourceManager, x11ResourcesReadLength, readResources, 0); err != nil {
+	if err := c.conn.QueryPictFormats(func(_ uint64, reply []byte) { c.cursor.pictureFormat, _ = x11.ARGB32FormatOf(reply) }, 0); err != nil {
 		return err
 	}
-	if c.conn.Extensions().Render.Present {
-		readFormats := func(_ uint64, reply []byte) { c.cursor.pictureFormat, _ = x11.ARGB32FormatOf(reply) }
-		if err := c.conn.QueryPictFormats(readFormats, 0); err != nil {
-			return err
-		}
-	}
-	if err := c.conn.Sync(); err != nil {
-		return err
-	}
-	c.cursor.theme = makeX11CursorTheme(resources, screen.Width, screen.Height)
-	return nil
-}
-
-// bufferCursorReply is the handler of each of the cursor's requests that
-// has a reply: it buffers reply, or the error the request failed with,
-// after tag, for holdCursor to decode.
-func (c *x11Connection) bufferCursorReply(tag uint64, reply []byte) {
-	c.cursor.replies = binary.LittleEndian.AppendUint64(c.cursor.replies, tag)
-	c.cursor.replies = append(c.cursor.replies, reply...)
+	return c.conn.Sync()
 }
 
 // setCursor keeps request for window, the window's cursor showing as it
@@ -221,15 +178,14 @@ func (c *x11Connection) dropsWarpMotion(id uint32, x, y float64) bool {
 	return true
 }
 
-// holdCursor decodes the replies to the cursor's requests, then holds the
-// pointer as the request of the window with the focus asks, where it asks
-// Confined or Locked, and lets it go otherwise, as it does for a window
-// closed: a grab confining it to the window, asked again at each call while
-// the server refuses it, and, for Locked, the cursor hidden and the mouse's
-// raw motion reported as the window's. Where the server has no XInput 2, a
-// lock is refused. The pump calls it after reading, as the focus moves.
+// holdCursor holds the pointer as the request of the window with the focus
+// asks, where it asks Confined or Locked, and lets it go otherwise, as it
+// does for a window closed: a grab confining it to the window, asked again
+// at each call while the server refuses it, its answer decoded by
+// receiveGrab, and, for Locked, the cursor hidden and the mouse's raw
+// motion reported as the window's. Where the server has no XInput 2, a lock
+// is refused. The pump calls it after reading, as the focus moves.
 func (c *x11Connection) holdCursor() {
-	c.receiveCursorReplies()
 	target := slices.IndexFunc(c.windows, func(open x11Window) bool {
 		return open.focused && (open.cursor.Mode == platform.CursorModeConfined ||
 			open.cursor.Mode == platform.CursorModeLocked && c.conn.Extensions().XInput.Present)
@@ -241,7 +197,7 @@ func (c *x11Connection) holdCursor() {
 	switch {
 	case target < 0:
 	case cursor.held == 0:
-		if cursor.grabbing == 0 && c.conn.GrabPointer(c.windows[target].id, cursor.replyHandler, x11CursorReplyGrab<<32|uint64(c.windows[target].id)) == nil {
+		if cursor.grabbing == 0 && c.conn.GrabPointer(c.windows[target].id, c.readHandler, x11ReadGrab<<x11ReadShift|uint64(c.windows[target].id)) == nil {
 			cursor.grabbing = c.windows[target].id
 		}
 	case c.windows[target].cursor.Mode == platform.CursorModeLocked && !cursor.locked:
@@ -251,35 +207,27 @@ func (c *x11Connection) holdCursor() {
 	}
 }
 
-// receiveCursorReplies decodes the replies to the cursor's requests, in the
-// order they came: a grab's answer, its window held where the server took
-// it; where the pointer was as a lock came in force; and which master
-// pointers report where they are.
-func (c *x11Connection) receiveCursorReplies() {
-	cursor := &c.cursor
-	for replies := cursor.replies; len(replies) > 0; {
-		tag := binary.LittleEndian.Uint64(replies)
-		size := x11.PacketSize(replies[8:])
-		reply := replies[8 : 8+size]
-		replies = replies[8+size:]
-		id := uint32(tag)
-		switch tag >> 32 {
-		case x11CursorReplyGrab:
-			cursor.grabbing = 0
-			if x11.GrabStatusOf(reply) == x11.GrabSuccess {
-				cursor.held = id
-			}
-		case x11CursorReplyPointer:
-			if x, y, ok := x11.PointerInWindow(reply); ok && cursor.locked && id == cursor.held {
-				cursor.lockX = x
-				cursor.lockY = y
-				cursor.lockPlaced = true
-			}
-		case x11CursorReplyAxes:
-			cursor.absolutePointers = x11.AbsolutePointersOf(reply, cursor.absolutePointers[:0])
-		}
+// receiveGrab handles reply, to a grab of the pointer to the window whose
+// XID is id: the window is held where the server took it, which the next
+// holdCursor lets go again where the window no longer asks it, and
+// otherwise asks again.
+func (c *x11Connection) receiveGrab(id uint32, reply []byte) {
+	c.cursor.grabbing = 0
+	if x11.GrabStatusOf(reply) == x11.GrabSuccess {
+		c.cursor.held = id
 	}
-	cursor.replies = cursor.replies[:0]
+}
+
+// receiveLockPlace handles reply, to a read of where the pointer is in the
+// window whose XID is id as its lock came in force: it keeps it, to put the
+// pointer back there as the lock ends, while that lock holds.
+func (c *x11Connection) receiveLockPlace(id uint32, reply []byte) {
+	cursor := &c.cursor
+	if x, y, ok := x11.PointerInWindow(reply); ok && cursor.locked && id == cursor.held {
+		cursor.lockX = x
+		cursor.lockY = y
+		cursor.lockPlaced = true
+	}
 }
 
 // lockCursor locks the pointer in the window at index, which it is grabbed
@@ -299,8 +247,8 @@ func (c *x11Connection) lockCursor(index int) {
 		_ = c.conn.HideCursor(id)
 	}
 	_ = c.conn.SelectRawMotion(c.conn.Setup().Screen.Root, true)
-	_ = c.conn.QueryPointer(id, cursor.replyHandler, x11CursorReplyPointer<<32|uint64(id))
-	_ = c.conn.QueryPointerAxes(cursor.replyHandler, x11CursorReplyAxes<<32)
+	_ = c.conn.QueryPointer(id, c.readHandler, x11ReadLockPlace<<x11ReadShift|uint64(id))
+	_ = c.conn.QueryPointerAxes(c.readHandler, x11ReadPointerAxes<<x11ReadShift)
 }
 
 // unlockCursor ends the lock of the pointer in the window it is grabbed to,

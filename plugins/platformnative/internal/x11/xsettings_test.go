@@ -84,3 +84,16 @@ func TestAResourceIntegerIsReadFromTheDatabasesLine(t *testing.T) {
 		t.Errorf("reading a resource allocated %v times, want none", allocations)
 	}
 }
+
+// TestAResourceTextIsReadFromTheDatabasesLine reads Xcursor.theme from a
+// resource database as xrdb writes it: its text with no space around it,
+// and none for a resource it lacks or one whose name only starts the same.
+func TestAResourceTextIsReadFromTheDatabasesLine(t *testing.T) {
+	database := []byte("Xcursor.themeName:\tother\n Xcursor.theme :\tAdwaita Dark \nXft.dpi:\t144")
+	if got, ok := ResourceText(database, "Xcursor.theme"); !ok || string(got) != "Adwaita Dark" {
+		t.Errorf("Xcursor.theme read %q, found %v, want Adwaita Dark", got, ok)
+	}
+	if got, ok := ResourceText(database, "Xcursor.size"); ok {
+		t.Errorf("Xcursor.size read %q, want none", got)
+	}
+}

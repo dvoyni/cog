@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/dvoyni/cog/plugins/platformnative/internal/x11"
 )
 
 // x11CursorSearchPath is where libXcursor looks for cursor themes where
@@ -50,7 +52,8 @@ type x11CursorTheme struct {
 func makeX11CursorTheme(resources []byte, width, height uint16) x11CursorTheme {
 	theme := x11CursorTheme{name: os.Getenv("XCURSOR_THEME")}
 	if theme.name == "" {
-		theme.name = string(readX11Resource(resources, "Xcursor.theme"))
+		name, _ := x11.ResourceText(resources, "Xcursor.theme")
+		theme.name = string(name)
 	}
 	if theme.name == "" {
 		theme.name = "default"
@@ -73,10 +76,10 @@ func makeX11CursorTheme(resources []byte, width, height uint16) x11CursorTheme {
 	}
 	theme.size, _ = strconv.Atoi(os.Getenv("XCURSOR_SIZE"))
 	if theme.size <= 0 {
-		theme.size, _ = strconv.Atoi(string(readX11Resource(resources, "Xcursor.size")))
+		theme.size, _ = x11.ResourceInteger(resources, "Xcursor.size")
 	}
 	if theme.size <= 0 {
-		dpi, _ := strconv.Atoi(string(readX11Resource(resources, "Xft.dpi")))
+		dpi, _ := x11.ResourceInteger(resources, "Xft.dpi")
 		theme.size = dpi * 16 / 72
 	}
 	if theme.size <= 0 {
@@ -137,23 +140,6 @@ func readThemeInherits(index []byte) string {
 		}
 	}
 	return ""
-}
-
-// readX11Resource answers the value of the resource named name in
-// resources, the root's RESOURCE_MANAGER, a resource database's text, one
-// "name:\tvalue" a line, as xrdb writes it, with no space around it, and
-// nil where it holds no such resource.
-func readX11Resource(resources []byte, name string) []byte {
-	for line := range bytes.Lines(resources) {
-		rest, found := bytes.CutPrefix(bytes.TrimLeft(line, " \t"), []byte(name))
-		if !found {
-			continue
-		}
-		if rest, found = bytes.CutPrefix(bytes.TrimLeft(rest, " \t"), []byte(":")); found {
-			return bytes.TrimSpace(rest)
-		}
-	}
-	return nil
 }
 
 // xcursorFrame is one image of a cursor file's, a frame of its cursor
