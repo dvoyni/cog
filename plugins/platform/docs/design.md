@@ -332,8 +332,8 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
 - **Who binds it:** no plugin on Windows, macOS and Linux, where
   host binds none; Android's keyboard waits on
   [the Android map](https://github.com/dvoyni/cog/issues/1215).
-  steamworkshop's `NewOnScreenKeyboard`, Steam's floating keyboard, is
-  what a game on Steam binds it with
+  On Steam, the steamworkshop plugin, which a game lists, binds it with
+  Steam's floating keyboard
   ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
 ## Filesystems
@@ -506,9 +506,9 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   that the command did not start. platform keeps holding no OS code.
 - **An adapter binds it after the system's** and is handed the binding it
   replaces. A URL the adapter does not open goes to that binding, never to
-  `URLOpener`, which answers the adapter itself. steamworkshop's
-  `NewURLOpener`, Steam's overlay falling back to the system's opener, is
-  what a game on Steam binds it with
+  `URLOpener`, which answers the adapter itself. On Steam, the
+  steamworkshop plugin, which a game lists after host, binds it with Steam's
+  overlay, falling back to host's opener
   ([#1206](https://github.com/dvoyni/cog/issues/1206),
   [#1255](https://github.com/dvoyni/cog/issues/1255)).
 

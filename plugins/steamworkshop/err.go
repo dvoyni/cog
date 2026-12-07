@@ -7,17 +7,17 @@ import (
 	"fmt"
 )
 
-// ErrRelaunching is what NewBackend answers when the game was started outside
-// Steam and Steam is starting it again through itself. It is no failure of
-// the game: the game's plugin returns it from its Init, main finds it in what
-// Spawn answers with errors.AsType, and the process exits with no message
-// and status 0, leaving the start to Steam. Steam is not opened, so nothing
+// ErrRelaunching is what the plugin's Init answers when the game was started
+// outside Steam and Steam is starting it again through itself. It is no
+// failure of the game: main finds it in what Spawn answers with
+// errors.AsType, and the process exits with no message and status 0, leaving
+// the start to Steam. Steam is not opened, so nothing
 // is left to close. A steam_appid.txt holding the app id beside the
 // executable, as in development, turns the check off.
 //
 // When other kernels already run, Spawn answers it all the same and touches
 // none of them: ending the application, with Supervisor.Quit, is the game's,
-// so the backend is best constructed in the first kernel spawned.
+// so the plugin is best listed in the first kernel spawned.
 // steamworkshop never ends the process itself.
 type ErrRelaunching struct {
 	// AppID is the app Steam starts again.
@@ -28,10 +28,11 @@ func (e ErrRelaunching) Error() string {
 	return fmt.Sprintf("steamworkshop: Steam is relaunching app %d through itself", e.AppID)
 }
 
-// ErrUnavailable is what the first Update of a backend Steam could not be
-// reached for answers: the library is missing, a redist.ErrNotFound naming
-// every folder looked in, or does not load or lacks a function, or Steam
-// would not open, as when its client is not running. The game runs on as if
+// ErrUnavailable is what the first Update of a backend the plugin bound over
+// a Steam it could not reach answers: the library is missing, a
+// redist.ErrNotFound naming every folder looked in, or does not load or
+// lacks a function, or Steam would not open, as when its client is not
+// running. The game runs on as if
 // on no storefront, every call accepted and sent nowhere, and later Updates
 // answer nil, so it is said once.
 type ErrUnavailable struct {
