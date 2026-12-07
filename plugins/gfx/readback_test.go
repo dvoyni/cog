@@ -249,7 +249,7 @@ func TestMapsOfAStaleBufferAnswerErrReleasedBeforeTheBackend(t *testing.T) {
 func TestAMapTheBackendFailsPublishesMapStatusFailedWithItsErrorInLogErr(t *testing.T) {
 	failure := errors.New("map failed")
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindMapStatus, recording.Answer{Error: failure})
+	h.answerBeforeSpawn(recording.CallKindMapStatus, recording.Answer{Error: failure})
 	h.mustSpawn(nil)
 	var buffer gfx.Buffer
 

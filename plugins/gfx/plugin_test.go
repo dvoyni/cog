@@ -87,7 +87,7 @@ func TestRequiredLimitsPassAsGiven(t *testing.T) {
 func TestNoAdapterIsAnErrorFromStart(t *testing.T) {
 	noAdapter := errors.New("no adapter")
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindRequestAdapter, recording.Answer{Error: noAdapter})
+	h.answerBeforeSpawn(recording.CallKindRequestAdapter, recording.Answer{Error: noAdapter})
 
 	if err := h.spawn(nil); !errors.Is(err, noAdapter) {
 		t.Fatalf("Spawn answered %v, want %v", err, noAdapter)
@@ -101,7 +101,7 @@ func TestNoAdapterIsAnErrorFromStart(t *testing.T) {
 func TestNoDeviceIsAnErrorFromStart(t *testing.T) {
 	noDevice := errors.New("no device")
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindRequestDevice, recording.Answer{Error: noDevice})
+	h.answerBeforeSpawn(recording.CallKindRequestDevice, recording.Answer{Error: noDevice})
 
 	if err := h.spawn(nil); !errors.Is(err, noDevice) {
 		t.Fatalf("Spawn answered %v, want %v", err, noDevice)

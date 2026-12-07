@@ -210,7 +210,7 @@ func TestAFailingFinishIsLoggedAndTheRestAreSubmitted(t *testing.T) {
 		}
 	}
 	failure := errors.New("finish failed")
-	h.instance.AnswerNext(recording.CallKindFinish, recording.Answer{Error: failure})
+	h.answerBeforeSpawn(recording.CallKindFinish, recording.Answer{Error: failure})
 	h.mustSpawn(nil)
 	buffers = h.createBuffers(3)
 
@@ -246,7 +246,7 @@ func TestFramesGroupEachFramesSubmissionWithItsAcquiresAndPresents(t *testing.T)
 		encoder, _ := device.Encoder(event.Frame, 1, "")
 		encoder.ClearBuffer(buffers[event.Tick-1], 0, 4)
 	}
-	h.instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusOutdated)})
+	h.answerBeforeSpawn(recording.CallKindAcquireFramebuffer, recording.Answer{Status: uint8(gfx.AcquireStatusOutdated)})
 	h.mustSpawn(nil)
 	first := h.openWindow()
 	second := h.openWindow()

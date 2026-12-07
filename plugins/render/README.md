@@ -40,7 +40,7 @@ or the ECS, and ships no materials.
   render beats apart, each answered with its frame's beat, with the
   picture's size in pixels and the window's in window points.
 - **Tested without a GPU.** `rendertest` runs render in a real kernel on
-  gfx's recording adapter and reads each frame back in render's words, or
+  gfx's recording adapter, the plugin `gfx/recording`, and reads each frame back in render's words, or
   draws on wgpu's software adapter for pixel tests.
 - **Zero allocations per frame** once its pools have grown, which the tests
   assert, but for a fixed count for each material changed after its draw in

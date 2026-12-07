@@ -51,7 +51,7 @@ func (h *Harness) WaitForReceive(what string, channel <-chan struct{}) {
 // without gfx requiring them, for rendertest's tests to turn pass timings on
 // where gfx's device lacks them.
 func (h *Harness) EnableBackendTimestamps() {
-	h.instance.EnableTimestamps()
+	h.useInstance((*recording.Instance).EnableTimestamps)
 }
 
 // RunOnMainThread runs run on the kernel's main thread as the harness runs
