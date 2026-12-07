@@ -182,8 +182,8 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | gamepad | The machine's gamepads, for input | [overview](plugins/gamepad/README.md) |
 | gfx | The GPU, as a thin mirror of wgpu | [overview](plugins/gfx/README.md), [guide](plugins/gfx/docs/README.md) |
 | gogpu | The real GPU, windows, keyboard and mouse | [overview](plugins/gogpu/README.md), [guide](plugins/gogpu/docs/README.md) |
-| sdl3 | Windows, keyboard and mouse on the desktop over SDL3, and shipping a desktop game | [overview](plugins/sdl3/README.md), [guide](plugins/sdl3/docs/README.md) |
-| wgpunative | The real GPU on the desktop over wgpu-native, beside sdl3 | [overview](plugins/wgpunative/README.md), [guide](plugins/wgpunative/docs/README.md) |
+| platformnative | Windows, keyboard and mouse on the desktop, in Go against each system's own API, with nothing shipped | [overview](plugins/platformnative/README.md), [guide](plugins/platformnative/docs/README.md) |
+| wgpunative | The real GPU on the desktop over wgpu-native, beside platformnative, and shipping a desktop game | [overview](plugins/wgpunative/README.md), [guide](plugins/wgpunative/docs/README.md) |
 | render | Meshes, materials and passes | [overview](plugins/render/README.md), [guide](plugins/render/docs/README.md) |
 | canvas | 2D: sprites, shapes, text and meshes | [overview](plugins/canvas/README.md), [guide](plugins/canvas/docs/README.md) |
 | ui | A game's interface | [overview](plugins/ui/README.md), [guide](plugins/ui/docs/README.md) |

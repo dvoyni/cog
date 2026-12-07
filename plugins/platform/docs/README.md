@@ -21,10 +21,10 @@ with [metronome](../../metronome/docs/README.md).
 ## Concepts
 
 ```
-window implementation ──┐  WindowsSocket       (gogpu)
+window implementation ──┐  WindowsSocket       (gogpu, platformnative)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
 read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
-URL opener ─────────────┘  URLSocket           (gogpu, sdl3)
+URL opener ─────────────┘  URLSocket           (gogpu, platformnative)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
@@ -41,7 +41,7 @@ URL opener ─────────────┘  URLSocket           (gogp
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
-| `URLSocket` | The seam that opens URLs, which gogpu or sdl3 binds. Optional. |
+| `URLSocket` | The seam that opens URLs, which gogpu or platformnative binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -55,7 +55,8 @@ URL opener ─────────────┘  URLSocket           (gogp
 | `headless` | Windows for tests, without an operating system: `NewWindows`, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an on-screen keyboard, `NewOnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. |
 
 platform holds no platform code. The window implementation is another plugin
-(gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611)), and the
+(gogpu's, on the [gogpu map](https://github.com/dvoyni/cog/issues/611), or
+[platformnative](../../platformnative/docs/README.md)'s on the desktop), and the
 keyboard and mouse are [input](../../input/docs/README.md)'s. The filesystems
 are adapters the application's own plugin binds.
 
@@ -658,7 +659,7 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 ```
 
 - **The binding opens it.** gogpu's, on Windows, macOS and Linux, and
-  sdl3's ask the system to open the URL with what it has registered for the
+  platformnative's ask the system to open the URL with what it has registered for the
   scheme, the default browser for `https://`, through
   [`libs/desktop`](../../../libs/desktop): `rundll32`, `open` or
   `xdg-open`. Its error says only that the command could not start: a URL

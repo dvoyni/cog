@@ -3,10 +3,10 @@
 `github.com/dvoyni/cog/plugins/platformnative` is the plugin that implements
 [platform](../platform)'s window and URL seams and [input](../input)'s
 keyboard and mouse seam on Windows, Linux (X11 and Wayland) and macOS, in Go
-against each system's own API, beside [wgpunative](../wgpunative), in place of
-[sdl3](../sdl3). It calls Win32 through `syscall`, the X11 wire protocol over
-its socket, and AppKit and libwayland-client through `ebitengine/purego`, with
-no cgo, and ships nothing: every library it loads is the system's.
+against each system's own API, beside [wgpunative](../wgpunative). It calls
+Win32 through `syscall`, the X11 wire protocol over its socket, and AppKit and
+libwayland-client through `ebitengine/purego`, with no cgo, and ships nothing:
+every library it loads is the system's.
 
 Status: a skeleton, with the first windows of Windows and macOS. A kernel
 spawns with it on every system, its URL opener works, and on Linux it picks
@@ -46,7 +46,35 @@ and the map is
   never the plugin itself; on Linux its `Init` picks X11 or Wayland by
   `Config.LinuxWindowSystem` or the start order, and a window system forced
   but missing fails the spawn, naming it. `platform.URLSocket`, with a URL
-  opener over `libs/desktop`, the system's own command, as sdl3's.
+  opener over `libs/desktop`, the system's own command.
 
 It names platform as its dependency, and needs input listed, whose socket it
 binds.
+
+## Shipping
+
+Nothing: a shipped game carries wgpu-native alone, as
+[wgpunative's guide](../wgpunative/docs/README.md#shipping) shows. On Linux a
+player's session needs `libX11.so.6` under X11 and `libwayland-client.so.0`
+under Wayland, with `libdecor-0.so.0` and `libwayland-cursor.so.0` where the
+compositor lacks what they stand in for, which a desktop distribution
+installs; [the guide](docs/README.md#what-a-players-system-needs) names them.
+
+## Limits
+
+- **A Windows modal loop or a macOS live resize freezes the frame** while a
+  window is dragged or resized ([cog#1218](https://github.com/dvoyni/cog/issues/1218)).
+- **Wayland input events allocate** until purego#562 is released, and
+  **Wayland tells no minimize.**
+- **Compositors without `fifo-v1`** run over XWayland by default.
+- **Android, iOS and the browser are their own maps.**
+
+[The guide's Limits](docs/README.md#limits) lists every one.
+
+## Runs on
+
+Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`. Its
+files build for those alone.
+
+See [docs/README.md](docs/README.md) for the guide, and
+[docs/design.md](docs/design.md) for the design and why it is this way.

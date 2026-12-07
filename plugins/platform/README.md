@@ -100,7 +100,7 @@ alone imports input, whose keyboard and mouse seam the plugin binds too.
 - **`URLSocket`** is the seam that opens URLs, taking at most one binding:
   gogpu's, which opens a URL with the system's own command on Windows, macOS
   and Linux, through [`libs/desktop`](../../libs/desktop), and with an
-  `Intent.ACTION_VIEW` on Android, or sdl3's, which opens it through
+  `Intent.ACTION_VIEW` on Android, or platformnative's, which opens it through
   `libs/desktop` alike. **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
