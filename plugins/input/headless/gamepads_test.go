@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/plugins/input"
-	"github.com/dvoyni/cog/plugins/input/headless"
 )
 
 func TestGamepadsAreConnectedPressedMovedAndDisconnected(t *testing.T) {
@@ -78,7 +77,7 @@ func TestNoWindowWithTheFocusPutsGamepadsAtRest(t *testing.T) {
 }
 
 func TestPlayingAGamepadNotConnectedPanics(t *testing.T) {
-	gamepads := headless.NewGamepads()
+	gamepads := newHarness(t).gamepads
 	slot := gamepads.Connect(input.GamepadTypeXbox, "")
 	gamepads.Disconnect(slot)
 	for name, play := range map[string]func(){
