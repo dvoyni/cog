@@ -88,40 +88,50 @@ func (w Window) FirstRect() (x, y, width, height float64) {
 // An input method is stood in for platformnative's tests, since no test
 // drives a real one unattended: a window's content view is made, for the
 // while, of a subclass of the content views' class whose
-// interpretKeyEvents: hands the key's code to a Go function in place of the
-// text input system, which calls the view back as an input method does,
-// through MarkText and CommitText. The pump, the key's event and the text
-// input client's methods stay the plugin's own.
+// interpretKeyEvents: hands the key's code to a Go function first, which
+// takes it, calling the view back as an input method does, through
+// MarkText, CommitText and ReplaceText, or calling nothing as an input
+// method consumes a key, or leaves it to the text input system, which types
+// it as the layout does or binds it to a command. The pump, the key's event
+// and the text input client's methods stay the plugin's own.
 
 // inputMethodViewClassName names the content views' subclass standing an
 // input method in.
 const inputMethodViewClassName = "CogPlatformNativeInputMethodView"
 
 // The subclass standing an input method in, the runtime's object_setClass,
-// which makes the content view of it and of its own class again, and the
+// which makes the content view of it and of its own class again, and
+// objc_msgSendSuper, which leaves a key to the text input system, and the
 // invocation MarkText sends, made by StandInInputMethod on its first call,
-// the Go function taking the keys, and the storage of MarkText's arguments.
+// the Go function taking the keys, the storage of objc_msgSendSuper's
+// receiver and of MarkText's arguments.
 var (
 	inputMethodViewClass uintptr
 	objectSetClass       uintptr
-	inputMethod          func(code uint16)
+	msgSendSuper         uintptr
+	inputMethod          func(code uint16) (took bool)
+	superArgument        struct{ receiver, class uintptr }
 	invokeMarkText       invocation
 	markArgument         uintptr
 	markSelected         nsRange
 	markReplacement      nsRange
 )
 
-// StandInInputMethod has method take, in place of the text input system,
-// each key going down the pump hands w's content view while a field is
-// edited there, by its key code, until StandInInputMethod with nil gives
-// the keys back to the text input system.
-func (w Window) StandInInputMethod(method func(code uint16)) error {
+// StandInInputMethod hands method, before the text input system, each key
+// going down the pump hands w's content view while a field is edited there,
+// by its key code: the text input system gets the key where method answers
+// it did not take it. StandInInputMethod with nil gives every key back to
+// the text input system.
+func (w Window) StandInInputMethod(method func(code uint16) (took bool)) error {
 	if err := startKeyMaking(); err != nil {
 		return err
 	}
 	if inputMethodViewClass == 0 {
 		var err error
 		if objectSetClass, err = symbol(purego.RTLD_DEFAULT, "object_setClass"); err != nil {
+			return err
+		}
+		if msgSendSuper, err = symbol(purego.RTLD_DEFAULT, "objc_msgSendSuper"); err != nil {
 			return err
 		}
 		startText()
@@ -146,11 +156,16 @@ func (w Window) StandInInputMethod(method func(code uint16)) error {
 }
 
 // interpretByStandIn is the standing in views' interpretKeyEvents:, handing
-// the key going down to the input method stood in.
-func interpretByStandIn(_, _, events uintptr) {
-	if inputMethod != nil {
-		inputMethod(KeyCode(send(events, selFirstObject)))
+// the key going down to the input method stood in, and to the text input
+// system, the content views' own interpretKeyEvents:, where it does not take
+// it.
+func interpretByStandIn(view, _, events uintptr) {
+	if inputMethod != nil && inputMethod(KeyCode(send(events, selFirstObject))) {
+		return
 	}
+	superArgument.receiver, superArgument.class = view, contentViewClass
+	words[0], words[1], words[2] = uintptr(unsafe.Pointer(&superArgument)), selInterpretKeyEvents, events
+	call(msgSendSuper, 3)
 }
 
 // MarkText marks text in the field edited in w, as an input method marks
@@ -177,6 +192,17 @@ func (w Window) CommitText(text string) {
 	defer PopPool(pool)
 	startText()
 	send3(send(w.window, selContentView), selInsertText, nsString(text), nsNotFound, 0)
+}
+
+// ReplaceText commits text into the field edited in w in place of the
+// length UTF-16 code units committed from location, as press-and-hold
+// commits the accent chosen in place of the letter held:
+// insertText:replacementRange: of w's content view.
+func (w Window) ReplaceText(text string, location, length int) {
+	pool := PushPool()
+	defer PopPool(pool)
+	startText()
+	send3(send(w.window, selContentView), selInsertText, nsString(text), uintptr(location), uintptr(length))
 }
 
 // Composing answers whether an input method marks text in the field edited

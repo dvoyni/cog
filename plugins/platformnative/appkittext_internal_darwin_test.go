@@ -16,19 +16,29 @@ import (
 
 // The key codes the tests below type.
 const (
-	codeN, codeI, codeK, codeX = 0x2D, 0x22, 0x28, 0x07
-	codeReturn, codeUp, codeF2 = 0x24, 0x7E, 0x78
-	codeF3                     = 0x63
+	codeN, codeI, codeK, codeX, codeE, code2 = 0x2D, 0x22, 0x28, 0x07, 0x0E, 0x13
+	codeReturn, codeUp, codeLeft, codeF2     = 0x24, 0x7E, 0x7B, 0x78
+	codeEscape, codeBackspace, codeF3        = 0x35, 0x33, 0x63
 )
 
+// typedChars are the characters AppKit gives the keys the tests below type,
+// on a US layout, which the text input system types or binds to a command.
+var typedChars = map[uint16]rune{
+	codeN: 'n', codeI: 'i', codeK: 'k', codeX: 'x', codeE: 'e', code2: '2',
+	codeReturn: '\r', codeUp: 0xF700, codeLeft: 0xF702, codeF2: 0xF705,
+	codeEscape: 0x1B, codeBackspace: 0x7F,
+}
+
 // typeThroughAnInputMethod opens a hidden window with a text field edited in
-// it, stands method in for the text input system there, which takes each key
-// going down by its code and calls the window's text input client back, and
-// posts the keys of codes to it, each going down and up, pumped through the window socket as platform does until
-// F3's release posted after them is read, since AppKit may deliver posted
-// events a few pumps late, as it did after this package's quit tests: it
-// answers what the input source reports of them, and the window.
-func typeThroughAnInputMethod(t *testing.T, method func(window appkit.Window, code uint16), codes ...uint16) ([]input.Change, platform.Window) {
+// it, stands method in there before the text input system, which takes each
+// key going down by its code, calling the window's text input client back or
+// nothing, or leaves it to the text input system, and posts the keys of
+// codes to it, each going down and up, pumped through the window socket as
+// platform does until F3's release posted after them is read, since AppKit
+// may deliver posted events a few pumps late, as it did after this package's
+// quit tests: it answers what the input source reports of them, and the
+// window.
+func typeThroughAnInputMethod(t *testing.T, method func(window appkit.Window, code uint16) (took bool), codes ...uint16) ([]input.Change, platform.Window) {
 	t.Helper()
 	if err := appkit.Load(); err != nil {
 		t.Fatal(err)
@@ -52,14 +62,14 @@ func typeThroughAnInputMethod(t *testing.T, method func(window appkit.Window, co
 		window = p.native.windows[0].window
 		native := p.native.windows[0].native
 		source.SetEdited(window, true)
-		errs = append(errs, native.StandInInputMethod(func(code uint16) { method(native, code) }))
+		errs = append(errs, native.StandInInputMethod(func(code uint16) bool { return method(native, code) }))
 		defer native.StandInInputMethod(nil)
 		windows.Pump(nil)
 		source.AppendChanges(nil)
 		for _, code := range codes {
 			errs = append(errs,
-				appkit.PostKey(native, appkit.EventKeyDown, code, 0, false, 0),
-				appkit.PostKey(native, appkit.EventKeyUp, code, 0, false, 0))
+				appkit.PostKey(native, appkit.EventKeyDown, code, 0, false, typedChars[code]),
+				appkit.PostKey(native, appkit.EventKeyUp, code, 0, false, typedChars[code]))
 		}
 		errs = append(errs, appkit.PostKey(native, appkit.EventKeyUp, codeF3, 0, false, 0))
 		last := keyChange(window, input.KeyF3, false)
@@ -91,24 +101,43 @@ func textChange(window platform.Window, char rune) input.Change {
 }
 
 // romaji stands in a Romaji input method, as Japanese's types: N and I
-// mark the composition's kana, Up picks another candidate, F2 it ignores,
-// and Return commits what is marked; with nothing marked, X commits x and
-// Return and F2 type nothing.
-func romaji(native appkit.Window, code uint16) {
-	switch code {
-	case codeN:
+// mark the composition's kana, and while it marks text Up picks another
+// candidate, Return commits it and F2 goes to the text input system, which
+// binds it to no command; with nothing marked, X commits x, and the other
+// keys go to the text input system.
+func romaji(native appkit.Window, code uint16) (took bool) {
+	composing := native.Composing()
+	switch {
+	case code == codeN:
 		native.MarkText("n")
-	case codeI:
+	case code == codeI:
 		native.MarkText("に")
-	case codeUp:
+	case code == codeUp && composing:
 		native.MarkText("日本語")
-	case codeReturn:
-		if native.Composing() {
-			native.CommitText("日本語")
-		}
-	case codeX:
+	case code == codeReturn && composing:
+		native.CommitText("日本語")
+	case code == codeX:
 		native.CommitText("x")
+	default:
+		return false
 	}
+	return true
+}
+
+// pressAndHold stands in press-and-hold's menu of accents, open on E held:
+// E commits e as it is, 2 picks é, which replaces the e, and Escape and Left
+// it takes calling nothing, as the menu closes or moves its choice.
+func pressAndHold(native appkit.Window, code uint16) (took bool) {
+	switch code {
+	case codeE:
+		native.CommitText("e")
+	case code2:
+		native.ReplaceText("é", 0, 1)
+	case codeEscape, codeLeft:
+	default:
+		return false
+	}
+	return true
 }
 
 // TestAKeyBeginningACompositionIsNoPress types N, which the input method
@@ -127,9 +156,10 @@ func TestAKeyBeginningACompositionIsNoPress(t *testing.T) {
 // marks and commits while it types it: it is not pressed, as SDL does not
 // press it, the text it commits reported before its release.
 func TestAKeyMarkingAndCommittingAtOnceIsNoPress(t *testing.T) {
-	changes, window := typeThroughAnInputMethod(t, func(native appkit.Window, _ uint16) {
+	changes, window := typeThroughAnInputMethod(t, func(native appkit.Window, _ uint16) bool {
 		native.MarkText("k")
 		native.CommitText("ｋ")
+		return true
 	}, codeK)
 
 	if want := []input.Change{textChange(window, 'ｋ'), keyChange(window, input.KeyK, false)}; !slices.Equal(changes, want) {
@@ -169,18 +199,55 @@ func TestTheReturnCommittingACompositionReportsTheTextAlone(t *testing.T) {
 	}
 }
 
-// TestAKeyWithNoCompositionIsPressed types X, which the input method commits
-// as it is, and Return and F2, which type nothing, with nothing marked
-// before or after: each is pressed and released, X's press before its text.
-func TestAKeyWithNoCompositionIsPressed(t *testing.T) {
-	changes, window := typeThroughAnInputMethod(t, romaji, codeX, codeReturn, codeF2)
+// TestAKeyTheTextInputSystemTypesOrBindsIsPressed types X, which the input
+// method commits as it is, then Return, F2, Escape, Left and Backspace,
+// which it leaves to the text input system, which binds each to a command,
+// noop: for F2, with nothing marked before or after: each is pressed and
+// released, X's press before its text.
+func TestAKeyTheTextInputSystemTypesOrBindsIsPressed(t *testing.T) {
+	codes := []uint16{codeX, codeReturn, codeF2, codeEscape, codeLeft, codeBackspace}
+	changes, window := typeThroughAnInputMethod(t, romaji, codes...)
 
-	want := []input.Change{
-		keyChange(window, input.KeyX, true), textChange(window, 'x'), keyChange(window, input.KeyX, false),
-		keyChange(window, input.KeyEnter, true), keyChange(window, input.KeyEnter, false),
-		keyChange(window, input.KeyF2, true), keyChange(window, input.KeyF2, false),
+	want := []input.Change{keyChange(window, input.KeyX, true), textChange(window, 'x'), keyChange(window, input.KeyX, false)}
+	for _, key := range []input.Key{input.KeyEnter, input.KeyF2, input.KeyEscape, input.KeyLeft, input.KeyBackspace} {
+		want = append(want, keyChange(window, key, true), keyChange(window, key, false))
 	}
 	if !slices.Equal(changes, want) {
-		t.Errorf("keys with no composition reported %v, want %v", changes, want)
+		t.Errorf("keys the text input system typed or bound reported %v, want %v", changes, want)
+	}
+}
+
+// TestAKeyAnInputMethodConsumesCallingNothingIsNoPress types E, which
+// press-and-hold's menu commits as it is, then Left and Escape, which the
+// menu takes calling none of the client's methods, as it moves its choice
+// and closes: neither is pressed, their releases alone reported, so that a
+// field does not take Escape for its cancel. SDL presses them.
+func TestAKeyAnInputMethodConsumesCallingNothingIsNoPress(t *testing.T) {
+	changes, window := typeThroughAnInputMethod(t, pressAndHold, codeE, codeLeft, codeEscape)
+
+	want := []input.Change{
+		keyChange(window, input.KeyE, true), textChange(window, 'e'), keyChange(window, input.KeyE, false),
+		keyChange(window, input.KeyLeft, false), keyChange(window, input.KeyEscape, false),
+	}
+	if !slices.Equal(changes, want) {
+		t.Errorf("keys the menu consumed reported %v, want %v", changes, want)
+	}
+}
+
+// TestAKeyReplacingCommittedTextIsNoPress types E, then 2, with which
+// press-and-hold's menu picks é in place of the e: 2 is not pressed, as
+// Return picking the accent is not, which a field would take for its submit
+// before the accent; the e taken back is a Backspace pressed and released,
+// before é. SDL presses 2.
+func TestAKeyReplacingCommittedTextIsNoPress(t *testing.T) {
+	changes, window := typeThroughAnInputMethod(t, pressAndHold, codeE, code2)
+
+	want := []input.Change{
+		keyChange(window, input.KeyE, true), textChange(window, 'e'), keyChange(window, input.KeyE, false),
+		keyChange(window, input.KeyBackspace, true), keyChange(window, input.KeyBackspace, false),
+		textChange(window, 'é'), keyChange(window, input.Key2, false),
+	}
+	if !slices.Equal(changes, want) {
+		t.Errorf("2 picking é reported %v, want %v", changes, want)
 	}
 }
