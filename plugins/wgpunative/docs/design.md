@@ -19,7 +19,7 @@ writes and maps ([resources](https://github.com/dvoyni/cog/issues/1245)), and
 each window's surface is created, configured, acquired and presented, its
 frame cleared by a render pass
 ([surfaces](https://github.com/dvoyni/cog/issues/1244)), and it creates shader
-modules, reflected through `libs/shaderreflection`, bind group and pipeline
+modules, reflected through `libs/wgsl/reflection`, bind group and pipeline
 layouts, bind groups, and render and compute pipelines
 ([pipelines](https://github.com/dvoyni/cog/issues/1246)), and its command
 encoders record passes, draws, dispatches, copies, clears and timestamps, so
@@ -393,10 +393,10 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 
 ([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
 
-- **Preprocessing** is `libs/shader`, the gogpu plugin's WGSL preprocessor
+- **Preprocessing** is `libs/wgsl/preprocessor`, the gogpu plugin's WGSL preprocessor
   moved unchanged from `plugins/gogpu/shader`. It uses gfx and the standard
   library only.
-- **Reflection** is `libs/shaderreflection`, the gogpu plugin's reflection
+- **Reflection** is `libs/wgsl/reflection`, the gogpu plugin's reflection
   over our naga fork, moved from it. wgpu-native has no reflection beyond an
   auto layout's `GetBindGroupLayout`.
 - **Invalid WGSL** answers an error from `CreateShaderModule`, through naga:
@@ -550,7 +550,7 @@ after a run on each system shows it is safe.
     validation errors are logged through `LogErr`, not answered; a call answers
     only what gfx and naga check in Go, and `ErrDeviceLost`". gfx's design says
     so beside "Device loss".
-- **libs:** `libs/shader` and `libs/shaderreflection`, as above. render's
+- **libs:** `libs/wgsl/preprocessor` and `libs/wgsl/reflection`, as above. render's
   tests import them from there. gfx's recording adapter
   imports neither: it answers a file's text unprocessed and only the
   reflections a test queued.

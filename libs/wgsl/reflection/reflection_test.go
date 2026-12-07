@@ -1,16 +1,16 @@
-package shaderreflection_test
+package reflection_test
 
 import (
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/dvoyni/cog/libs/shaderreflection"
+	"github.com/dvoyni/cog/libs/wgsl/reflection"
 	"github.com/dvoyni/cog/plugins/gfx"
 )
 
 func TestInvalidWGSLAnswersNagasError(t *testing.T) {
-	if _, err := shaderreflection.Reflect("fn broken( {"); err == nil {
+	if _, err := reflection.Reflect("fn broken( {"); err == nil {
 		t.Error("Reflect answered no error for WGSL that does not parse")
 	}
 }
@@ -90,7 +90,7 @@ func TestEachBindingIsLaidOutAsTheEntryWebGPUsAutoLayoutHolds(t *testing.T) {
 	mix := mustFind(t, module, gfx.ShaderStageFlagCompute, "mix")
 
 	want := []gfx.BindGroupLayoutDescriptor{{}, {Entries: bindingsLayout}}
-	if groups := shaderreflection.GroupLayouts(mix); !reflect.DeepEqual(groups, want) {
+	if groups := reflection.GroupLayouts(mix); !reflect.DeepEqual(groups, want) {
 		t.Errorf("the group layouts are\n%+v\nwant\n%+v", groups, want)
 	}
 }
@@ -99,7 +99,7 @@ func TestAnF32TextureIsLaidOutFilterableOnlyWhenSampled(t *testing.T) {
 	module := mustReflect(t, pickingWGSL)
 
 	for name, want := range map[string]gfx.TextureSampleType{"load": gfx.TextureSampleTypeUnfilterableFloat, "sample": gfx.TextureSampleTypeFloat} {
-		groups := shaderreflection.GroupLayouts(mustFind(t, module, gfx.ShaderStageFlagCompute, name))
+		groups := reflection.GroupLayouts(mustFind(t, module, gfx.ShaderStageFlagCompute, name))
 		if sampleType := groups[0].Entries[0].Texture.SampleType; sampleType != want {
 			t.Errorf("%s lays its picture out of sample type %v, want %v", name, sampleType, want)
 		}
@@ -116,16 +116,16 @@ func TestABindingBothStagesUseIsLaidOutVisibleToBoth(t *testing.T) {
 		Visibility: gfx.ShaderStageFlagVertex | gfx.ShaderStageFlagFragment,
 		Buffer:     gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform, MinBindingSize: 16},
 	}}}}
-	if groups := shaderreflection.GroupLayouts(vertex, fragment); !reflect.DeepEqual(groups, want) {
+	if groups := reflection.GroupLayouts(vertex, fragment); !reflect.DeepEqual(groups, want) {
 		t.Errorf("the group layouts are\n%+v\nwant\n%+v", groups, want)
 	}
 }
 
 // mustReflect answers the reflection of source, failing the test when it
 // answers an error.
-func mustReflect(t *testing.T, source string) shaderreflection.Module {
+func mustReflect(t *testing.T, source string) reflection.Module {
 	t.Helper()
-	module, err := shaderreflection.Reflect(source)
+	module, err := reflection.Reflect(source)
 	if err != nil {
 		t.Fatalf("Reflect answered %v", err)
 	}
@@ -134,7 +134,7 @@ func mustReflect(t *testing.T, source string) shaderreflection.Module {
 
 // mustFind answers module's entry point of stage named name, failing the test
 // when there is none.
-func mustFind(t *testing.T, module shaderreflection.Module, stage gfx.ShaderStageFlags, name string) *shaderreflection.EntryPoint {
+func mustFind(t *testing.T, module reflection.Module, stage gfx.ShaderStageFlags, name string) *reflection.EntryPoint {
 	t.Helper()
 	entryPoint, err := module.EntryPoint(stage, name)
 	if err != nil {

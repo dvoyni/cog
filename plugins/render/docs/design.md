@@ -714,7 +714,7 @@ render offers an agent v1's two gfx tools, `render_capture` and `render_inspecti
 - **Named reflection** ([render: how a material binds its parameters](https://github.com/dvoyni/cog/issues/808)):
   - `Device` answers a shader module's bindings: each one's name, group, number and kind (view dimension, sample type, storage access and format), a buffer struct's size and members (name, offset, size), and the entry points that use it, declared bindings included.
   - The backend seam's reflection carries the same.
-  - wgpunative fills it from naga's IR, through `libs/shaderreflection`.
+  - wgpunative fills it from naga's IR, through `libs/wgsl/reflection`.
   - The recording adapter answers it from queued answers, as it answers gfx's other reflection calls.
   - For `cmd/declarebindings`, `Device` also answers a module's entry points, each with its stage, and a vertex entry point's inputs, which only pipeline creation read before; the seam gains `ReflectEntryPoints`.
 - **`CreatePipelineLayout` checks the layout against the device's limits,** as WebGPU's `createPipelineLayout` does and as gfx's pipeline creations check theirs, so render refuses a shader past them when it is acquired, before any pipeline.
