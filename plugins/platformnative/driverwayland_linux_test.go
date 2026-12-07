@@ -45,15 +45,15 @@ var unbuiltOnWayland = map[string]string{
 
 // unlabelledOnWayland names the test of the suite that reads the labels
 // with nothing made before, which no keymap labels where the compositor
-// offers no seat, as weston's headless backend: what the keyboard of a
-// compositor offering none would send, the driver makes only as a test
-// asks for a key.
+// sends none, as weston's headless backend, which offers no seat, and
+// headless Mutter, whose seat has no keyboard: the keymap a compositor's
+// keyboard would send, the driver makes only as a test asks for a key.
 var unlabelledOnWayland = func() map[string]string {
-	if os.Getenv("WAYLAND_DISPLAY") == "" || platformnative.WaylandOffersSeat() {
+	if os.Getenv("WAYLAND_DISPLAY") == "" || platformnative.WaylandSendsKeymap() {
 		return nil
 	}
 	return map[string]string{
-		"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "the compositor offers no seat, whose keyboard's keymap labels the keys",
+		"EveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot": "the compositor sends no keymap, which its seat's keyboard sends to label the keys",
 	}
 }()
 

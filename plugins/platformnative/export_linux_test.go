@@ -23,11 +23,17 @@ func PickLinuxWindowSystem() (platform.WindowSystem, error) {
 	return startOrder(probeSession(), LinuxWindowSystemAuto)
 }
 
-// WaylandOffersSeat answers whether the compositor at WAYLAND_DISPLAY offers
-// a wl_seat, whose keyboard sends the keymap the keys are labelled by:
-// weston's headless backend offers none.
-func WaylandOffersSeat() bool {
-	return slices.Contains(probeSession().globals, "wl_seat")
+// WaylandSendsKeymap answers whether the compositor at WAYLAND_DISPLAY sends
+// the keymap the keys are labelled by as the plugin connects, its seat's
+// keyboard's: weston's headless backend offers no seat, and headless
+// Mutter's has no keyboard.
+func WaylandSendsKeymap() bool {
+	var c waylandConnection
+	if c.connect() != nil {
+		return false
+	}
+	defer c.disconnect()
+	return c.keyboard.keymap != nil
 }
 
 // RequestWaylandClose feeds p's dispatcher xdg_toplevel.close for window, as
