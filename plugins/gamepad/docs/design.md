@@ -2,8 +2,8 @@
 
 `github.com/dvoyni/cog/plugins/gamepad` fills
 [input](../../input/docs/design.md)'s `GamepadSocket` with the machine's
-gamepads. An application lists it as any plugin; it depends on input and has no
-`Config`. Its words are input's, so it keeps no glossary of its own.
+gamepads. An application lists it beside input, before it or after; it names no
+dependencies and has no `Config`. Its words are input's, so it keeps no glossary of its own.
 
 Status: built; what a Sony gamepad's frame allocates on Windows is not yet
 measured by hand, as [The device code](#the-device-code) says. Decided in
