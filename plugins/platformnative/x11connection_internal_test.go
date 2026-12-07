@@ -19,21 +19,35 @@ const (
 	attributeEventMask           = 1 << 11
 )
 
+// testX11Window is the window the tests open: shown, 320x240.
+var testX11Window = platform.WindowEntry{Title: "platformnative test", Size: platform.Size{Width: 320, Height: 240}}
+
 // openX11Window connects to the X server as the plugin does, disconnected
-// as the test ends, and opens a window shown, skipping where DISPLAY is not
+// as the test ends, and opens testX11Window, skipping where DISPLAY is not
 // set. It answers the connection, with no change left to report, and the
 // window's XID.
 func openX11Window(t *testing.T) (*x11Connection, uint32) {
 	t.Helper()
+	return openX11WindowAs(t, testX11Window)
+}
+
+// openX11WindowAs is openX11Window opening a window as entry asks, once the
+// window manager, if one runs, has handled the last test's windows, whose
+// XIDs the server gives the new connection.
+func openX11WindowAs(t *testing.T, entry platform.WindowEntry) (*x11Connection, uint32) {
+	t.Helper()
 	if os.Getenv("DISPLAY") == "" {
 		t.Skip("DISPLAY is not set")
+	}
+	if err := SettleX11WindowManager(); err != nil {
+		t.Fatal(err)
 	}
 	connection := &x11Connection{}
 	if err := connection.connect(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(connection.disconnect)
-	if err := connection.openWindow(platform.Window{}, platform.WindowEntry{Title: "platformnative test", Size: platform.Size{Width: 320, Height: 240}}); err != nil {
+	if err := connection.openWindow(platform.Window{}, entry); err != nil {
 		t.Fatal(err)
 	}
 	connection.changes = connection.changes[:0]

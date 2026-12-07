@@ -4,17 +4,22 @@ import "encoding/binary"
 
 // The core requests of windows.
 const (
-	opcodeCreateWindow   = 1
-	opcodeDestroyWindow  = 4
-	opcodeMapWindow      = 8
-	opcodeChangeProperty = 18
-	opcodeSendEvent      = 25
+	opcodeCreateWindow    = 1
+	opcodeDestroyWindow   = 4
+	opcodeMapWindow       = 8
+	opcodeUnmapWindow     = 10
+	opcodeConfigureWindow = 12
+	opcodeChangeProperty  = 18
+	opcodeGetProperty     = 20
+	opcodeSendEvent       = 25
 )
 
 // The core events of windows, an event's code as EventCode answers it.
 const (
-	KindDestroyNotify = 17
-	KindClientMessage = 33
+	KindDestroyNotify  = 17
+	KindUnmapNotify    = 18
+	KindPropertyNotify = 28
+	KindClientMessage  = 33
 )
 
 // The event masks a window selects with CreateWindow, and SendEvent sends
@@ -23,12 +28,15 @@ const (
 	EventMaskStructureNotify      = 1 << 17
 	EventMaskSubstructureNotify   = 1 << 19
 	EventMaskSubstructureRedirect = 1 << 20
+	EventMaskPropertyChange       = 1 << 22
 )
 
-// The predefined atoms of the types ChangeProperty writes.
+// The predefined atoms of the types ChangeProperty writes, and of the
+// properties written that have one.
 const (
 	AtomAtom     Atom = 4
 	AtomCardinal Atom = 6
+	AtomWMName   Atom = 39
 )
 
 // The attributes CreateWindow sets, bits of its value mask in the order of
@@ -36,6 +44,13 @@ const (
 const (
 	attributeBackgroundPixmap = 1 << 0
 	attributeEventMask        = 1 << 11
+)
+
+// The values ConfigureWindow sets, bits of its value mask in the order of
+// its values.
+const (
+	configureWidth  = 1 << 2
+	configureHeight = 1 << 3
 )
 
 // EventCode answers the code of the event packet holds, whether the server
@@ -81,6 +96,42 @@ func (c *Conn) MapWindow(window uint32) error {
 	return err
 }
 
+// WithdrawWindow sends the requests withdrawing window, a child of root,
+// as ICCCM asks: it is unmapped, and root is sent a synthetic UnmapNotify of
+// it, which tells the window manager even where the window was unmapped
+// already, minimized.
+func (c *Conn) WithdrawWindow(window, root uint32) error {
+	c.Begin(opcodeUnmapWindow, 0).Uint32(window)
+	if _, err := c.Send(); err != nil {
+		return err
+	}
+	e := c.Begin(opcodeSendEvent, 0) // not propagated
+	e.Uint32(root)
+	e.Uint32(EventMaskSubstructureNotify | EventMaskSubstructureRedirect)
+	e.Uint8(KindUnmapNotify)
+	e.Pad(1)
+	e.Uint16(0) // the sequence number, the server's to write
+	e.Uint32(root)
+	e.Uint32(window)
+	e.Uint8(0) // not from a configure
+	e.Pad(19)
+	_, err := c.Send()
+	return err
+}
+
+// ResizeWindow sends the request resizing window to width by height
+// pixels, which a window manager may apply, change or refuse.
+func (c *Conn) ResizeWindow(window uint32, width, height uint16) error {
+	e := c.Begin(opcodeConfigureWindow, 0)
+	e.Uint32(window)
+	e.Uint16(configureWidth | configureHeight)
+	e.Pad(2)
+	e.Uint32(uint32(width))
+	e.Uint32(uint32(height))
+	_, err := c.Send()
+	return err
+}
+
 // ChangeProperty sends the request replacing window's property with values,
 // 32 bits each, of type kind.
 func (c *Conn) ChangeProperty(window uint32, property, kind Atom, values []uint32) error {
@@ -96,6 +147,61 @@ func (c *Conn) ChangeProperty(window uint32, property, kind Atom, values []uint3
 	}
 	_, err := c.Send()
 	return err
+}
+
+// ChangePropertyString sends the request replacing window's property with
+// text, 8 bits a unit, of type kind: UTF8_STRING for UTF-8.
+func (c *Conn) ChangePropertyString(window uint32, property, kind Atom, text string) error {
+	e := c.Begin(opcodeChangeProperty, 0) // Replace
+	e.Uint32(window)
+	e.Uint32(uint32(property))
+	e.Uint32(uint32(kind))
+	e.Uint8(8) // format
+	e.Pad(3)
+	e.Uint32(uint32(len(text)))
+	e.String(text)
+	_, err := c.Send()
+	return err
+}
+
+// GetProperty sends the request reading window's property, of any type, at
+// most length 32-bit units of it from its start. Its reply, which
+// PropertyValue reads, or the error it fails with, is told to handler,
+// given tag, from the Poll or Sync that reads it.
+func (c *Conn) GetProperty(window uint32, property Atom, length uint32, handler ReplyHandler, tag uint64) error {
+	e := c.Begin(opcodeGetProperty, 0) // not deleted
+	e.Uint32(window)
+	e.Uint32(uint32(property))
+	e.Uint32(0) // AnyPropertyType
+	e.Uint32(0) // from its start
+	e.Uint32(length)
+	_, err := c.Call(handler, tag)
+	return err
+}
+
+// PropertyValue reads reply, a GetProperty's: the property's type, its
+// format, 8, 16 or 32 bits a unit, and the value read, empty where the
+// window has no such property. The value aliases reply.
+func PropertyValue(reply []byte) (kind Atom, format uint8, value []byte) {
+	le := binary.LittleEndian
+	format = reply[1]
+	size := int(le.Uint32(reply[16:])) * int(format) / 8
+	return Atom(le.Uint32(reply[8:])), format, reply[32 : 32+size]
+}
+
+// A PropertyNotify is a PropertyNotify event: window's property Atom was
+// changed, or deleted.
+type PropertyNotify struct {
+	Window  uint32
+	Atom    Atom
+	Deleted bool
+}
+
+// PropertyNotifyOf reads the PropertyNotify packet holds, an event whose
+// code is KindPropertyNotify.
+func PropertyNotifyOf(packet []byte) PropertyNotify {
+	le := binary.LittleEndian
+	return PropertyNotify{Window: le.Uint32(packet[4:]), Atom: Atom(le.Uint32(packet[8:])), Deleted: packet[16] == 1}
 }
 
 // A ClientMessage is a ClientMessage event of format 32, as a window
