@@ -3,7 +3,7 @@ package storefront
 // BackendSocket is the backend seam: one storefront's achievements, stats,
 // player and store page. Exactly one backend binds it in
 // an Init, with configurator.BindSocket[storefront.BackendSocket]:
-// storefrontsteam's, or the headless backend. It is an adapter the game's plugin constructs and
+// steamworkshop's, or the headless backend. It is an adapter the game's plugin constructs and
 // binds, wherever that plugin is listed. A kernel with none panics in Spawn.
 //
 // storefront makes every call one at a time, but for Language and

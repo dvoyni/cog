@@ -1,11 +1,11 @@
 # steamcheck plugin
 
 `cmd/steamcheck`' own plugin, listed after storefront and platformnative. Its
-`Init` opens Steam on app 480 with `storefrontsteam.NewBackend` and binds the
-backend, answering `storefrontsteam.ErrRelaunching` when Steam starts the app
+`Init` opens Steam on app 480 with `steamworkshop.NewBackend` and binds the
+backend, answering `steamworkshop.ErrRelaunching` when Steam starts the app
 again, and overrides platform's on-screen keyboard, which nothing binds on the
 desktop, and URL opener, which platformnative binds, with
-`storefrontsteam.NewOnScreenKeyboard` and `storefrontsteam.NewURLOpener`. Once
+`steamworkshop.NewOnScreenKeyboard` and `steamworkshop.NewURLOpener`. Once
 platformnative has opened the window, it prints the language and the player's
 name, and on each update beat it does what the buttons pressed ask: unlock
 `ACH_WIN_ONE_GAME`, set `NumGames`, show Steam's keyboard and hide it through
@@ -47,8 +47,8 @@ configs := map[kernel.PluginName]any{
     `Config.Supervisor`, whose kernel closes the window as it stops.
 - **Sockets it declares:** none.
 - **Sockets it binds:** `storefront.BackendSocket`, with the backend
-  `storefrontsteam.NewBackend` answers.
+  `steamworkshop.NewBackend` answers.
 - **Sockets it overrides:** `platform.OnScreenKeyboardSocket`, with
-  `storefrontsteam.NewOnScreenKeyboard`, and `platform.URLSocket`, with
-  `storefrontsteam.NewURLOpener`, in front of platformnative's, which it
+  `steamworkshop.NewOnScreenKeyboard`, and `platform.URLSocket`, with
+  `steamworkshop.NewURLOpener`, in front of platformnative's, which it
   hands what the overlay does not take.

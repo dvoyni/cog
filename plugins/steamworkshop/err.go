@@ -1,6 +1,6 @@
 //go:build windows || linux || darwin
 
-package storefrontsteam
+package steamworkshop
 
 import (
 	"errors"
@@ -18,14 +18,14 @@ import (
 // When other kernels already run, Spawn answers it all the same and touches
 // none of them: ending the application, with Supervisor.Quit, is the game's,
 // so the backend is best constructed in the first kernel spawned.
-// storefrontsteam never ends the process itself.
+// steamworkshop never ends the process itself.
 type ErrRelaunching struct {
 	// AppID is the app Steam starts again.
 	AppID uint32
 }
 
 func (e ErrRelaunching) Error() string {
-	return fmt.Sprintf("storefrontsteam: Steam is relaunching app %d through itself", e.AppID)
+	return fmt.Sprintf("steamworkshop: Steam is relaunching app %d through itself", e.AppID)
 }
 
 // ErrUnavailable is what the first Update of a backend Steam could not be
@@ -40,7 +40,7 @@ type ErrUnavailable struct {
 }
 
 func (e ErrUnavailable) Error() string {
-	return fmt.Sprintf("storefrontsteam: running without Steam: %v", e.Err)
+	return fmt.Sprintf("steamworkshop: running without Steam: %v", e.Err)
 }
 
 func (e ErrUnavailable) Unwrap() error { return e.Err }
@@ -67,7 +67,7 @@ type ErrAchievementRefused struct {
 }
 
 func (e ErrAchievementRefused) Error() string {
-	return fmt.Sprintf("storefrontsteam: Steam refused achievement %q", e.Name)
+	return fmt.Sprintf("steamworkshop: Steam refused achievement %q", e.Name)
 }
 
 // ErrStatRefused is what SetStat answers for a stat Steam does not know, one
@@ -79,10 +79,10 @@ type ErrStatRefused struct {
 }
 
 func (e ErrStatRefused) Error() string {
-	return fmt.Sprintf("storefrontsteam: Steam refused stat %q", e.Name)
+	return fmt.Sprintf("steamworkshop: Steam refused stat %q", e.Name)
 }
 
 // errStoreFailed is what Store answers when StoreStats returns false: Steam
 // would not queue the upload. It is private because nothing tests for it:
 // storefront retries a failed upload whatever the cause.
-var errStoreFailed = errors.New("storefrontsteam: StoreStats failed")
+var errStoreFailed = errors.New("steamworkshop: StoreStats failed")

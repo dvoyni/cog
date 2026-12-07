@@ -1,6 +1,6 @@
-# storefrontsteam: design
+# steamworkshop: design
 
-The design of `github.com/dvoyni/cog/plugins/storefrontsteam`, the backend that
+The design of `github.com/dvoyni/cog/plugins/steamworkshop`, the backend that
 implements [storefront](../../storefront/docs/design.md)'s socket over the
 Steamworks flat API, without cgo, on Windows, Linux and macOS, beside the
 on-screen keyboard and URL opener that override
@@ -14,8 +14,8 @@ of its own.
 
 Status: built, every section, ticket by ticket on the
 [map](https://github.com/dvoyni/cog/issues/1044), from
-[storefrontsteam: Steam's library and its bound functions](https://github.com/dvoyni/cog/issues/1065)
-to [storefrontsteam: README and AGENTS.md](https://github.com/dvoyni/cog/issues/1069).
+[steamworkshop: Steam's library and its bound functions](https://github.com/dvoyni/cog/issues/1065)
+to [steamworkshop: README and AGENTS.md](https://github.com/dvoyni/cog/issues/1069).
 steamcheck's steps, *By hand*, are written. On macOS, Steam's overlay
 appeared only preloaded, by step 6, and then its notice, Shift+Tab, the
 achievement's popup and the stat's uploads all worked; the keyboard, the last
@@ -36,20 +36,20 @@ kernels, at once or one after another, and Steam is opened for the process.
 
 ## Solution
 
-storefrontsteam is an adapter, not a plugin. The game's plugin calls
-`storefrontsteam.NewBackend(config)` in its `Init` and binds the result. Steam
+steamworkshop is an adapter, not a plugin. The game's plugin calls
+`steamworkshop.NewBackend(config)` in its `Init` and binds the result. Steam
 opens in the constructor, once for the process. Every later backend shares it,
 and it stays open until the process ends. storefront makes every call and tells
 the kernel's logger of every error.
 
 ```go
-backend, err := storefrontsteam.NewBackend(storefrontsteam.Config{AppID: 480})
+backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: 480})
 if err != nil {
 	return err
 }
 configurator.BindSocket[storefront.BackendSocket](backend)
-configurator.OverrideSocket[platform.OnScreenKeyboardSocket](storefrontsteam.NewOnScreenKeyboard)
-configurator.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener)
+configurator.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
+configurator.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 ```
 
 The two overrides put Steam's floating keyboard and Steam's overlay in place of
@@ -81,7 +81,7 @@ The actor is a **game developer** shipping a game on Steam.
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/storefrontsteam`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, and the `steam` package of the nested `redist` module, which holds Steam's library. It holds no system code: a URL Steam's overlay does not take goes to the URL opener its override replaces. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/steamworkshop`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, and the `steam` package of the nested `redist` module, which holds Steam's library. It holds no system code: a URL Steam's overlay does not take goes to the URL opener its override replaces. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
 - **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
 - **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** a plain value given to the constructor.
@@ -90,7 +90,7 @@ The actor is a **game developer** shipping a game on Steam.
 
 ### Opening Steam
 
-([the last upload and the backend's close](https://github.com/dvoyni/cog/issues/1046), [storefrontsteam: exiting quietly while Steam relaunches the game](https://github.com/dvoyni/cog/issues/1049))
+([the last upload and the backend's close](https://github.com/dvoyni/cog/issues/1046), [steamworkshop: exiting quietly while Steam relaunches the game](https://github.com/dvoyni/cog/issues/1049))
 
 `NewBackend` loads the library, binds every function, asks `SteamAPI_RestartAppIfNecessary`, and opens Steam with `SteamAPI_InitFlat`, in that order. Steam's [API overview](https://partner.steamgames.com/doc/sdk/api) says the third step "should be the first Steamworks function call you make, right before SteamAPI_Init."
 
@@ -106,7 +106,7 @@ The actor is a **game developer** shipping a game on Steam.
 
   ```go
   if _, err := supervisor.Spawn(config, workers, plugins...); err != nil {
-  	if _, relaunching := errors.AsType[storefrontsteam.ErrRelaunching](err); relaunching {
+  	if _, relaunching := errors.AsType[steamworkshop.ErrRelaunching](err); relaunching {
   		return // Steam starts the game again
   	}
   	log.Fatal(err)
@@ -115,12 +115,12 @@ The actor is a **game developer** shipping a game on Steam.
 
   - The process exits with no message and status 0. A `steam_appid.txt` beside the executable turns the check off, as in development. Both are documented on `ErrRelaunching{AppID}`.
   - Nothing is visible by then: platformnative opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
-  - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to construct the backend in the first kernel spawned. storefrontsteam never ends the process.
+  - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to construct the backend in the first kernel spawned. steamworkshop never ends the process.
 - **A spawn that fails** before storefront's `Start` leaves Steam open, and the next construction uses it.
 
 ### One Steam in the process
 
-([storefrontsteam: one Steam in a process of several kernels](https://github.com/dvoyni/cog/issues/1050))
+([steamworkshop: one Steam in a process of several kernels](https://github.com/dvoyni/cog/issues/1050))
 
 - **Opened once,** by the first `NewBackend` that can, and shared by every later one, as otosound shares oto's context. While it is not open, each `NewBackend` tries again, and each kernel is told by its own backend.
 - **Never shut down.** `Close` does nothing, `SteamAPI_Shutdown` is never called, and the process's end closes Steam.
@@ -149,7 +149,7 @@ These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, an
 
 ([storefront and storefrontsteam: Steam's keyboard and overlay override platform's](https://github.com/dvoyni/cog/issues/1206), decided in [text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
-The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. storefrontsteam answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in front of what the system's plugin, platformnative on the desktop, binds. The override is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
+The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. steamworkshop answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in front of what the system's plugin, platformnative on the desktop, binds. The override is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
 
 | Call | Steam | Answers |
 |---|---|---|
@@ -169,11 +169,11 @@ The on-screen keyboard and the URL opener are platform's, one seam for the syste
 
 ([storefront and storefrontsteam: how their reports reach the kernel's logger](https://github.com/dvoyni/cog/issues/1048))
 
-In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchievementRefused{Name}`, `ErrStatRefused{Name}` and `ErrRelaunching{AppID}` are exported, and `errStoreFailed` is private. storefrontsteam never logs: storefront tells each, at the levels its design gives. v1's `ErrInvalidConfig` and `ErrNoAppID` go.
+In `err.go`: `ErrUnavailable{Err}`, `ErrInitFailed{Result, Message}`, `ErrAchievementRefused{Name}`, `ErrStatRefused{Name}` and `ErrRelaunching{AppID}` are exported, and `errStoreFailed` is private. steamworkshop never logs: storefront tells each, at the levels its design gives. v1's `ErrInvalidConfig` and `ErrNoAppID` go.
 
 ### Building without cgo
 
-A build without cgo that links storefrontsteam beside the desktop plugins needs no tag: platformnative and wgpunative call their systems through purego too, so one cgo shim is linked on Linux and macOS. purego carries no such shim on Windows. goffi, under the removed gogpu plugin, once carried a second shim, whose duplicate `_cgo_init` needed `-tags nofakecgo` until our goffi fork's change for cog#1254.
+A build without cgo that links steamworkshop beside the desktop plugins needs no tag: platformnative and wgpunative call their systems through purego too, so one cgo shim is linked on Linux and macOS. purego carries no such shim on Windows. goffi, under the removed gogpu plugin, once carried a second shim, whose duplicate `_cgo_init` needed `-tags nofakecgo` until our goffi fork's change for cog#1254.
 
 ## Testing Decisions
 
@@ -197,7 +197,7 @@ A search of v1's libraries for v1's 16 names found every one in each.
 
 ### By hand
 
-The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/storefrontsteam/cmd/steamcheck` is a command for them: it opens a window through platformnative and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that storefrontsteam imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/steamworkshop/cmd/steamcheck` is a command for them: it opens a window through platformnative and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that steamworkshop imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
 
 ## Out of Scope
 
@@ -210,7 +210,7 @@ The overlay's popup, the keyboard, the store page, the web page in the overlay, 
 
 | v1 | v2 | Why |
 |---|---|---|
-| `steamplatform`, an Extension | `storefrontsteam`, an adapter | storefront alone ends the backend, so there is no second lifecycle to order |
+| `steamplatform`, an Extension | `steamworkshop`, an adapter | storefront alone ends the backend, so there is no second lifecycle to order |
 | opened at `Register` | opened in the constructor | the same place in the order, before gfx's device |
 | `SteamAPI_Shutdown` at the end | never | kernels come and go in one process |
 | one engine | one Steam shared, under a mutex | several kernels |

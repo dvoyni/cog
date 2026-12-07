@@ -921,7 +921,7 @@ gives how.
     alone. They keep the `libraries` and `nolibraries` tags and signing and
     notarizing, and the `.app` packaging carries only wgpu-native's dylib in
     `Contents/Frameworks`.
-  - platform's, input's, storefrontsteam's and the root's docs, and
+  - platform's, input's, steamworkshop's and the root's docs, and
     `libs/desktop/AGENTS.md`, name platformnative where they name sdl3.
   - sdl3's `gogpu-tests.md` became `platformtest`'s
     [coverage doc](../../platform/platformtest/docs/coverage.md).

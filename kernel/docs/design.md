@@ -215,7 +215,7 @@ silently.
     none, and each later one the answer of the one before. The declarer
     gets the last answer, so an override may delegate to what it replaces,
     fall back on it, drop it, or fill a socket nothing binds. One mechanism
-    serves adapters and tests alike: storefrontsteam's URL opener shows web
+    serves adapters and tests alike: steamworkshop's URL opener shows web
     pages in Steam's overlay and hands every other URL to the opener the
     platformnative plugin binds, and rendertest's harness puts itself in
     front of gfx's instance, the recording one or wgpunative's, to answer and check what

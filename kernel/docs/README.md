@@ -354,8 +354,8 @@ the bindings resolve, the kernel calls its override with what it replaces,
 and the declaring plugin gets the answer:
 
 ```go
-// storefrontsteam's URL opener, falling back to the system's:
-c.OverrideSocket[platform.URLSocket](storefrontsteam.NewURLOpener)
+// steamworkshop's URL opener, falling back to the system's:
+c.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 
 // rendertest's harness, which checks every shader gfx compiles:
 c.OverrideSocket[gfx.BackendSocket](func(bound gfx.BackendSocket, _, _ bool) gfx.BackendSocket {

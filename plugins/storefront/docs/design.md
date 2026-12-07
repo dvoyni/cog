@@ -7,7 +7,7 @@ platform Slot carried over and reshaped onto the v2 kernel, mapped in
 [its wayfinder map](https://github.com/dvoyni/cog/issues/1044); each section
 links the ticket that holds its decisions. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md). The backend over Steam is
-[storefrontsteam](../../storefrontsteam/docs/design.md).
+[steamworkshop](../../steamworkshop/docs/design.md).
 
 Status: built, every section, ticket by ticket on the
 [map](https://github.com/dvoyni/cog/issues/1044), from

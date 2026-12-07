@@ -4,11 +4,11 @@
 tells the storefront it ships on what the player has earned, and asks it the
 player's language, name and the game's store page, without knowing which
 storefront it is. It is an interface plugin, as [sfx](../sfx) is: a backend
-binds its socket, [storefrontsteam](../storefrontsteam) on Steam, or the
+binds its socket, [steamworkshop](../steamworkshop) on Steam, or the
 headless backend in `storefront/headless` for a game that ships on none and
 for tests. It imports [kernel](../../kernel) alone, and knows nothing of
 windows or input. A storefront's on-screen keyboard is
-[platform's](../platform), which storefrontsteam's overrides.
+[platform's](../platform), which steamworkshop's overrides.
 
 ## Features
 
@@ -77,7 +77,7 @@ another type than `*Config` panics.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** `BackendSocket`, exclusive and not optional, so a
   kernel no backend binds panics in `Spawn`: bound by the game's plugin with
-  `storefrontsteam.NewBackend` or `headless.NewBackend`.
+  `steamworkshop.NewBackend` or `headless.NewBackend`.
 - **Sockets it binds:** none.
 
 storefront names no dependencies, and a plugin that uses it is listed after
@@ -103,14 +103,14 @@ A refused name marks nothing pending, and the calls after it go on.
 ## Wiring
 
 The game's plugin, listed after storefront, makes the backend in its `Init`
-and binds it. storefrontsteam opens Steam in `NewBackend`, so that Steam is
+and binds it. steamworkshop opens Steam in `NewBackend`, so that Steam is
 open before any plugin's `Start` creates the graphics device:
 
 ```go
 func (p *game) Init(c *kernel.Configurator, _ any) error {
-	backend, err := storefrontsteam.NewBackend(storefrontsteam.Config{AppID: steamAppID})
+	backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: steamAppID})
 	if err != nil {
-		return err // storefrontsteam.ErrRelaunching: main exits quietly
+		return err // steamworkshop.ErrRelaunching: main exits quietly
 	}
 	c.BindSocket(backend)
 	// ...

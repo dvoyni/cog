@@ -1,6 +1,6 @@
 //go:build windows || linux || darwin
 
-package storefrontsteam
+package steamworkshop
 
 import (
 	"errors"

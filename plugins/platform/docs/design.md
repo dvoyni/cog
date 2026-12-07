@@ -58,7 +58,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
 | `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
-| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by storefrontsteam's Steam keyboard, or in a test by `headless.NewOnScreenKeyboard`; platformnative binds none. |
+| `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `headless.NewOnScreenKeyboard`; platformnative binds none. |
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
 | `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by platformnative. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
@@ -332,7 +332,7 @@ built in [platform: the on-screen keyboard as platform's socket](https://github.
 - **Who binds it:** no plugin on Windows, macOS and Linux, where
   platformnative binds none; Android's keyboard waits on
   [the Android map](https://github.com/dvoyni/cog/issues/1215).
-  storefrontsteam's `NewOnScreenKeyboard`, Steam's floating keyboard, is
+  steamworkshop's `NewOnScreenKeyboard`, Steam's floating keyboard, is
   what a game on Steam overrides it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206)).
 
@@ -506,7 +506,7 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   that the command did not start. platform keeps holding no OS code.
 - **An adapter overrides it** and is handed the binding it replaces. A URL
   the adapter does not open goes to that binding, never to `URLOpener`,
-  which answers the adapter itself. storefrontsteam's `NewURLOpener`,
+  which answers the adapter itself. steamworkshop's `NewURLOpener`,
   Steam's overlay falling back to the system's opener, is what a game on
   Steam overrides it with
   ([#1206](https://github.com/dvoyni/cog/issues/1206),

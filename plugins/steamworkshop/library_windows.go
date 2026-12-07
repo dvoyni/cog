@@ -1,6 +1,6 @@
 //go:build windows
 
-package storefrontsteam
+package steamworkshop
 
 import "syscall"
 

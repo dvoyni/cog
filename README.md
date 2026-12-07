@@ -189,7 +189,7 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | sfx | Sound: clips, voices, buses and a listener | [overview](plugins/sfx/README.md), [guide](plugins/sfx/docs/README.md) |
 | otosound | Sound on desktop, for sfx | [overview](plugins/otosound/README.md) |
 | storefront | Achievements, stats and the player | [overview](plugins/storefront/README.md) |
-| storefrontsteam | Steam, for storefront | [overview](plugins/storefrontsteam/README.md) |
+| steamworkshop | Steam, for storefront | [overview](plugins/steamworkshop/README.md) |
 | mcp | An agent attached to the running game | [overview](plugins/mcp/README.md) |
 
 [CONTEXT-MAP.md](CONTEXT-MAP.md) shows how they relate, and

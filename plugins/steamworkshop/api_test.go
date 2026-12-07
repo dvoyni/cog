@@ -1,6 +1,6 @@
 //go:build windows || linux || darwin
 
-package storefrontsteam
+package steamworkshop
 
 import (
 	"compress/gzip"
@@ -78,7 +78,7 @@ func TestTheLibraryOfThisOSLoadsFromTheLibraryDirAndBinds(t *testing.T) {
 	}
 	// Not t.TempDir: Windows cannot remove a library the process holds loaded,
 	// so the directory is removed as far as it can be.
-	directory, err := os.MkdirTemp("", "storefrontsteam")
+	directory, err := os.MkdirTemp("", "steamworkshop")
 	if err != nil {
 		t.Fatal(err)
 	}

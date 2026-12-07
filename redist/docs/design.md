@@ -5,7 +5,7 @@ libraries cog's desktop plugins load, gzipped in plain git, a package per
 library, and `Library`, the loader that finds a library's file for a plugin
 to load. `wgpunative` holds wgpu-native, which
 [wgpunative](../../plugins/wgpunative/docs/design.md) loads, and `steam`
-Steam's library, which [storefrontsteam](../../plugins/storefrontsteam/docs/design.md)
+Steam's library, which [steamworkshop](../../plugins/steamworkshop/docs/design.md)
 loads. The design comes from
 [shipping the desktop libraries](https://github.com/dvoyni/cog/issues/1222)
 and the [shipping research](https://github.com/dvoyni/cog/issues/1219).

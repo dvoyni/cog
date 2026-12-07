@@ -1,4 +1,4 @@
-// Package storefrontsteam is the backend that implements storefront's socket
+// Package steamworkshop is the backend that implements storefront's socket
 // over the Steamworks flat API, beside Steam's on-screen keyboard and a URL
 // opener over Steam's overlay, which a game's plugin gives platform with
 // OverrideSocket over the system's, the URL opener falling back to it.
@@ -14,4 +14,4 @@
 // nolibraries embeds no copy.
 //
 // See docs/design.md.
-package storefrontsteam
+package steamworkshop

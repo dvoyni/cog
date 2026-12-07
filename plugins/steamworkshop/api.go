@@ -1,6 +1,6 @@
 //go:build windows || linux || darwin
 
-package storefrontsteam
+package steamworkshop
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// The values of Steam's flat API that storefrontsteam passes or compares.
+// The values of Steam's flat API that steamworkshop passes or compares.
 const (
 	// errorMessageSize is the size of Steam's SteamErrMsg buffer,
 	// k_cchMaxSteamErrMsg.
@@ -27,7 +27,7 @@ const (
 	overlayToWebPageDefault = 0
 )
 
-// api is the part of the Steamworks flat API storefrontsteam calls, bound with
+// api is the part of the Steamworks flat API steamworkshop calls, bound with
 // purego so the build needs no cgo. The interface accessors are versioned
 // because the flat library exports only the versioned names: these are the
 // versions SDK 1.65 ships, and a newer library keeps exporting them.
@@ -70,7 +70,7 @@ func newAPI(library uintptr) (*api, error) {
 	for _, function := range steam.functions() {
 		symbol, err := findSymbol(library, function.name)
 		if err != nil {
-			return nil, fmt.Errorf("storefrontsteam: Steam's library lacks %s: %w", function.name, err)
+			return nil, fmt.Errorf("steamworkshop: Steam's library lacks %s: %w", function.name, err)
 		}
 		purego.RegisterFunc(function.field, symbol)
 	}
