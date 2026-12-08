@@ -23,7 +23,7 @@ var linkedValue = "unset"
 var builtWithExtra bool
 
 // libraryFiles names firstplugin's library on each system.
-var libraryFiles = map[string]string{"windows": "first.dll", "linux": "libfirst.so", "darwin": "libfirst.dylib"}
+var libraryFiles = map[string]string{"windows": "first.dll", "linux": "libfirst.so", "darwin": "libfirst.dylib", "android": "libfirst.so"}
 
 // lookupEntry is a file the game asks plugin to find.
 type lookupEntry struct {

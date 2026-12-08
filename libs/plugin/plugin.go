@@ -6,7 +6,9 @@
 // Where it looks is fixed by how the game was built. A build tagged cogship,
 // which cmd/cogship makes with every plugin's tree laid beside the executable,
 // looks there, or in a .app's Contents/Frameworks, Contents/Resources or
-// Contents/MacOS by kind. Any other build, go run, go test, the debugger or a
+// Contents/MacOS by kind; on Android, whose APK holds the files, a library is
+// answered by its bare file name, and a resource file or a program is an
+// error. Any other build, go run, go test, the debugger or a
 // plain go build, reads the tree where it is, in the folder of the plugin's
 // source.
 //
@@ -18,6 +20,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/libs/plugin/internal/redisttree"
@@ -27,6 +30,11 @@ import (
 // folder of p's redist tree, "wgpu_native.dll", or an error naming the
 // plugin, the kind, the path and every folder looked in. path is
 // slash-separated and stays under the folder, as an fs.FS path does.
+//
+// In a build tagged cogship for Android, it answers path itself, a bare file
+// name such as "libwgpu_native.so", which Android's dynamic linker finds in
+// the APK, and Resource and Program answer an error pointing at platform's
+// filesystems.NewResourceFS.
 //
 // In a build not tagged cogship, the tree is read in the folder of the source
 // file p's methods were compiled from, and a path held by two of its platform
@@ -84,5 +92,5 @@ func find(p kernel.Plugin, kind redisttree.KindFolder, path string) (string, err
 	if err != nil {
 		return "", fmt.Errorf("plugin: no executable to find %s's %s %q beside: %w", p.Name(), kind, path, err)
 	}
-	return findShipped(p.Name(), executable, kind, path)
+	return findShipped(p.Name(), runtime.GOOS, executable, kind, path)
 }
