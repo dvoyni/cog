@@ -24,7 +24,9 @@
 // main.main returns, and the system's low memory is reported; and
 // its subpackage android holds the APK's assets and the data path, which
 // platform's filesystems read; its input source takes the first finger or
-// stylus as touch and back as KeyBrowserBack, and no other input yet. On
+// stylus as touch, back as KeyBrowserBack, a keyboard's keys by place with
+// their modifiers, the text they type while a field is edited, dead keys
+// included, the layout's labels and changes, and the focus. On
 // each desktop system windows open, close, take
 // their title, size, fullscreen and visibility, and report the user's close,
 // focus, resizes, scale, minimize and monitor; each window's cursor takes

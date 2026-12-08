@@ -92,13 +92,14 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // window as its handle, when it comes, released before it is reported
 // while the window's last one is not; an empty handle as Android takes it
 // back; its sizes where they differ from those last reported, zero while the
-// activity is stopped or has no native window; a forced close request as the
-// activity finishes though the game did not ask it to; the application's
-// suspends and resumes; and the system's low memory; and answers it. A
-// native window Android takes back that it did not report as the window's
-// handle it releases at once. The touch and the keys it decodes into the
-// input source's changes, which its next AppendChanges reports. It allocates
-// nothing once changes, and the input source's, have room.
+// activity is stopped or has no native window; its gains and losses of the
+// focus; a forced close request as the activity finishes though the game did
+// not ask it to; the application's suspends and resumes; and the system's
+// low memory; and answers it. A native window Android takes back that it did
+// not report as the window's handle it releases at once. The touch, the
+// keys, the text typed, the focus and the layout's changes it decodes into
+// the input source's changes, which its next AppendChanges reports. It
+// allocates nothing once changes, and the input source's, have room.
 func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if state.window != (platform.Window{}) && !state.openReported {
@@ -111,6 +112,7 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 	}
 	changes = reportHandle(state, changes)
 	changes = reportSizes(state, changes)
+	changes = reportFocus(state, changes)
 	decodedActivity.records = receivedRecords.Drain(decodedActivity.records[:0])
 	for _, record := range decodedActivity.records {
 		switch record.kind {
@@ -143,6 +145,16 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			}
 		case androidRecordLowMemory:
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeLowMemory})
+		case androidRecordFocus:
+			decodedActivity.focused = record.focused
+			changes = reportFocus(state, changes)
+		case androidRecordLayoutChanged:
+			keyboardLabels.mutex.Lock()
+			decodedActivity.labels = keyboardLabels.labels
+			keyboardLabels.mutex.Unlock()
+			if state.inputCollected {
+				state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeLayout})
+			}
 		default:
 			reportInput(state, record)
 		}
@@ -152,12 +164,15 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 
 // decodedActivityState is the activity's native window as the pump knows it
 // from the records it decoded: the slice it drains receivedRecords into, kept
-// for its room, the window, 0 while it has none, and the sizes last recorded.
-// It is the kernel's main thread's alone.
+// for its room, the window, 0 while it has none, the sizes last recorded,
+// whether it has the focus, and the keys' labels. It is the kernel's main
+// thread's alone.
 type decodedActivityState struct {
 	records []androidRecord
 	window  uintptr
 	sizes   androidSizes
+	focused bool
+	labels  [input.KeyMouseLeft]rune
 }
 
 // decodedActivity is the activity's native window as the pump knows it: one
@@ -200,12 +215,34 @@ func reportSizes(state *nativeState, changes []platform.WindowChange) []platform
 	})
 }
 
+// reportFocus appends to changes, for state's window once reported open,
+// the activity's gain of the focus, or its loss, where it differs from what
+// was last reported, and answers it. It reports it from the input source's
+// next AppendChanges too, once the input source was asked for its changes,
+// so a loss releases the keys held; a loss forgets the modifiers held, and a
+// gain has the next key's meta state tell those held before it.
+func reportFocus(state *nativeState, changes []platform.WindowChange) []platform.WindowChange {
+	focused := decodedActivity.focused
+	if !state.openReported || focused == state.reportedFocus {
+		return changes
+	}
+	state.reportedFocus = focused
+	state.heldModifierKeys = 0
+	state.modifiersBeforeFocus = 0
+	state.focusGained = focused
+	if state.inputCollected {
+		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeFocus, Window: state.window, Focused: focused})
+	}
+	return append(changes, platform.WindowChange{Kind: platform.WindowChangeFocus, Window: state.window, Focused: focused})
+}
+
 // reportInput appends to the input source's changes, for state's window
-// once reported open, what record, a touch's or a key's, tells, once the
-// input source was asked for its changes: a touch down as the pointer's
+// once reported open, what record, a touch's, a key's or text's, tells, once
+// the input source was asked for its changes: a touch down as the pointer's
 // enter and KeyMouseLeft's press, its move, its lift as the release and the
-// leave, each as touch, a cancel as the leave alone, and a key's press or
-// release. A touch's position in pixels is in window space at the scale last
+// leave, each as touch, a cancel as the leave alone, a key's press or
+// release with the modifiers followModifiers finds, and a character typed.
+// A touch's position in pixels is in window space at the scale last
 // recorded.
 func reportInput(state *nativeState, record androidRecord) {
 	if !state.openReported || !state.inputCollected {
@@ -236,8 +273,40 @@ func reportInput(state *nativeState, record androidRecord) {
 		touch.Kind = input.ChangePointerLeave
 		state.inputChanges = append(state.inputChanges, touch)
 	case androidRecordKey:
-		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeKey, Window: state.window, Key: record.key, Pressed: record.pressed})
+		modifiers := followModifiers(state, record)
+		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeKey, Window: state.window, Key: record.key, Pressed: record.pressed, Modifiers: modifiers})
+	case androidRecordText:
+		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeText, Window: state.window, Char: record.character})
 	}
+}
+
+// followModifiers follows the modifier keys held through record, a key's
+// press or release, and answers the modifiers in force once it is applied:
+// those of the modifier keys held, those the meta state of the first key
+// after a focus gain held, each until a key of it is released, and the Caps
+// Lock and Num Lock states of record's meta state. Android's meta state is
+// otherwise not read for what is held: a key adb sends holds none.
+func followModifiers(state *nativeState, record androidRecord) input.Modifiers {
+	if state.focusGained {
+		state.focusGained = false
+		state.modifiersBeforeFocus = readMetaModifiers(record.metaState) &^ (input.ModifierCapsLock | input.ModifierNumLock)
+	}
+	if record.key >= input.KeyLeftShift && record.key <= input.KeyRightSuper {
+		index := record.key - input.KeyLeftShift
+		if record.pressed {
+			state.heldModifierKeys |= 1 << index
+		} else {
+			state.heldModifierKeys &^= 1 << index
+			state.modifiersBeforeFocus &^= modifierKeyModifiers[index]
+		}
+	}
+	modifiers := state.modifiersBeforeFocus | readMetaModifiers(record.metaState)&(input.ModifierCapsLock|input.ModifierNumLock)
+	for index, modifier := range modifierKeyModifiers {
+		if state.heldModifierKeys&(1<<index) != 0 {
+			modifiers |= modifier
+		}
+	}
+	return modifiers
 }
 
 // forgetWindow forgets state's window and what the plugin reported of it,
