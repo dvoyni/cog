@@ -129,7 +129,9 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
-  served by the system's own command on every system.
+  served by the system's own command on every desktop system, and on Android
+  by the Java class's `openURL`
+  ([Android: the Java class](#android-the-java-class)).
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |
@@ -1065,13 +1067,22 @@ whenever the APK holds a dex.
   with the window's size from its metrics, since the view still has the
   size from before a turn; at API 29 the cutout's safe insets, the bars
   and the keyboard told apart at the stable bottom inset, and no size.
+- **Opening a URL:** `openURL` starts `Intent.ACTION_VIEW` on the URL and
+  answers false on an `ActivityNotFoundException`. The URL opener
+  (`urlopener_android.go`) calls it through `hostOpenURL`, on the calling
+  goroutine's thread, which C attaches to Java's VM for the call where it is
+  not, under the mutex the activity alive is kept by, so the activity's
+  `onDestroy` waits for the call. No app taking the URL, another exception,
+  which goes to logcat, and no activity alive each answer an error, and an
+  APK with no Java class `errors.ErrUnsupported`.
 - **Its natives** are C, `hostactivity_android.c`, registered once in the
   process, at the first `ANativeActivity_onCreate`, on the class loaded
   through the activity's class loader, as `FindClass` on Java's main thread
   looks through the system's; an APK with no such class registers nothing.
   Each copies what Java hands it into C storage and calls one Go export,
   which pushes a record: `insetsChanged`'s fourteen ints reach
-  `hostRecordInsets` (`androidinsets_android.go`).
+  `hostRecordInsets` (`androidinsets_android.go`). The method IDs host calls
+  Java through, `openURL`'s, are read there too, and kept for the process.
 - **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
   natives, the insets listener as it was, the window's size added.
 

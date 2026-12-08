@@ -247,7 +247,8 @@ handles none quits.
 A game opens a URL through platform's `URLOpener`, as
 [platform's guide](../../platform/docs/README.md#opening-a-url) shows,
 host opening it with the system's own command, `rundll32`, `open`
-or `xdg-open`.
+or `xdg-open`, and on Android through `Intent.ACTION_VIEW`, answering an
+error where no app on the phone takes the URL.
 
 ## On Android
 

@@ -605,7 +605,9 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
 - **Who binds it:** the host plugin on Windows, macOS and Linux,
   which asks the system to open the URL with its own command, `rundll32
   url.dll,FileProtocolHandler`, `open` or `xdg-open`. Its error says only
-  that the command did not start. platform keeps holding no OS code.
+  that the command did not start. On Android host hands the URL to
+  `Intent.ACTION_VIEW`, and its error says when no app takes it. platform
+  keeps holding no OS code.
 - **An adapter binds it after the system's** and is handed the binding it
   replaces. A URL the adapter does not open goes to that binding, never to
   `URLOpener`, which answers the adapter itself. On Steam, the
