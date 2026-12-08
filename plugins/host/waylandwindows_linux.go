@@ -84,6 +84,10 @@ func (w waylandWindows) Close(window platform.Window) error {
 	return nil
 }
 
+// ReleaseNativeHandle does nothing: a window's wl_surface lasts until it
+// closes, so Wayland never empties a handle.
+func (waylandWindows) ReleaseNativeHandle(platform.Window) {}
+
 // Pump reads what the compositor sent without waiting, and appends to
 // changes the windows opened since the last Pump and the changes the events
 // read make: the user's close of a window as its close request, its

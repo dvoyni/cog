@@ -19,6 +19,9 @@ type eventProcessor struct {
 	// between runs.
 	changes []WindowChange
 	events  []WindowChange
+	// handleReleases are the empty native handles whose NativeHandleEvent's
+	// jobs ReleaseNativeHandle waits for, in the order they were published.
+	handleReleases []handleRelease
 }
 
 // appliedWindow is one window as last applied through the WindowsSocket.
@@ -28,9 +31,11 @@ type appliedWindow struct {
 	cursor CursorRequest
 }
 
-// processEvents is ProcessEvents, the pump task: it applies the request
-// through the bound WindowsSocket, lets it pump, folds the window changes it
-// reports into the window state, then publishes them in order. After them it
+// processEvents is ProcessEvents, the pump task: it lets go, through the bound
+// WindowsSocket, of every empty native handle whose event's jobs have
+// finished, applies the request through it, lets it pump, folds the window
+// changes it reports into the window state, then publishes them in order,
+// keeping each empty handle's event's jobs to wait for. After them it
 // asks the WindowsSocket for the monitor of every window open, in the order
 // the windows opened, and keeps and publishes each one first known or
 // changed. Without a WindowsSocket it does nothing.
@@ -43,6 +48,7 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 	}
 	processor.changes = processor.changes[:0]
 	processor.events = processor.events[:0]
+	processor.releaseNativeHandles(windows, manager)
 	processor.apply(k, windows, manager)
 	processor.changes = windows.Pump(processor.changes)
 	for index := range manager.states {
@@ -73,6 +79,12 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 			k.Publish(ResizeEvent{Window: event.Window, Size: event.Size, FramebufferSize: event.FramebufferSize, Scale: event.Scale})
 		case WindowChangeSafeArea:
 			k.Publish(SafeAreaEvent{Window: event.Window, Area: event.SafeArea})
+		case WindowChangeNativeHandle:
+			_, out := k.Publish(NativeHandleEvent{Window: event.Window, Native: event.Native})
+			if event.Native.IsEmpty() {
+				waiting := slices.IndexFunc(processor.handleReleases, func(release handleRelease) bool { return release.window == event.Window })
+				k.Notify(processor.handleReleases[waiting].finished, out)
+			}
 		case WindowChangeApplicationSuspended:
 			k.Publish(ApplicationSuspendedEvent{})
 		case WindowChangeApplicationResumed:
@@ -171,6 +183,23 @@ func (processor *eventProcessor) fold(k *kernel.Kernel, windows WindowsSocket, m
 		opened.framebufferSize = change.FramebufferSize
 		opened.scale = change.Scale
 		opened.native = change.Native
+	case WindowChangeNativeHandle:
+		index := manager.findState(change.Window)
+		if index < 0 {
+			return
+		}
+		changed := &manager.states[index]
+		empty := change.Native.IsEmpty()
+		// A release waits only while the handle is empty, so an empty change
+		// with one waiting already fails the first test.
+		waiting := slices.ContainsFunc(processor.handleReleases, func(release handleRelease) bool { return release.window == change.Window })
+		if empty == changed.native.IsEmpty() || waiting {
+			panic(fmt.Sprintf("platform: %v's native handle changes from %v to %v, not alternating empty and released", change.Window, changed.native, change.Native))
+		}
+		changed.native = change.Native
+		if empty {
+			processor.handleReleases = append(processor.handleReleases, handleRelease{window: change.Window, finished: kernel.NewSignal()})
+		}
 	case WindowChangeClosed:
 		manager.removeState(change.Window)
 		manager.Close(change.Window)
@@ -209,6 +238,25 @@ func (processor *eventProcessor) fold(k *kernel.Kernel, windows WindowsSocket, m
 	processor.events = append(processor.events, change)
 }
 
+// releaseNativeHandles calls windows' ReleaseNativeHandle for every empty
+// handle whose event's jobs have finished, in the order they were published,
+// and forgets them, as it forgets every one whose window the state no longer
+// knows.
+func (processor *eventProcessor) releaseNativeHandles(windows WindowsSocket, manager *WindowManager) {
+	processor.handleReleases = slices.DeleteFunc(processor.handleReleases, func(release handleRelease) bool {
+		if manager.findState(release.window) < 0 {
+			return true
+		}
+		select {
+		case <-release.finished.C():
+			windows.ReleaseNativeHandle(release.window)
+			return true
+		default:
+			return false
+		}
+	})
+}
+
 // find answers the index of window in applied, or -1 if it is not there.
 func (processor *eventProcessor) find(window Window) int {
 	return slices.IndexFunc(processor.applied, func(a appliedWindow) bool { return a.window == window })
@@ -236,4 +284,12 @@ func (processor *eventProcessor) reapplyCursorMode(k *kernel.Kernel, windows Win
 	}
 	processor.setCursor(k, windows, state.window, cursor)
 	state.cursorMode = windows.EffectiveCursorMode(state.window)
+}
+
+// handleRelease is one window's empty native handle, from the run that folds
+// it, whose NativeHandleEvent's jobs signal finished once that run publishes
+// it.
+type handleRelease struct {
+	window   Window
+	finished *kernel.Signal
 }

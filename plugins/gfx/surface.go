@@ -114,12 +114,18 @@ const (
 	PresentStatusLost
 )
 
-// createSurface creates window's surface from its native handle, under the
-// write lock, and marks it for configuring; a failure goes to LogErr, and
-// window stays without a surface.
+// createSurface creates window's surface from its current native handle,
+// under the write lock, and marks it for configuring; a failure goes to
+// LogErr, and window stays without a surface. A window whose handle is empty,
+// or which has a surface already, as one opened and given its first handle in
+// one pump, creates none and logs nothing.
 func createSurface(k *kernel.Kernel, window platform.Window, manager kernel.Read[*platform.WindowManager], deviceHandle kernel.Write[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)
-	if err := d.instance.CreateSurface(window, manager.Get().Native(window)); err != nil {
+	native := manager.Get().Native(window)
+	if native.IsEmpty() || slices.Contains(d.surfaces, window) {
+		return kernel.NoResult{}
+	}
+	if err := d.instance.CreateSurface(window, native); err != nil {
 		k.Logger().LogErr(fmt.Errorf("gfx: creating the surface of %v: %w", window, err))
 		return kernel.NoResult{}
 	}
@@ -129,12 +135,13 @@ func createSurface(k *kernel.Kernel, window platform.Window, manager kernel.Read
 }
 
 // releaseSurface releases window's surface, under the write lock, after the
-// last present when its window closed, and drops its closing and configuring
-// marks, its lost mark and its configuration; a window without one, its creation failed,
-// releases nothing.
+// last present when its window closed or its native handle went empty, and
+// drops its releasing and configuring marks, its lost mark and its
+// configuration; a window without one, its creation failed, releases
+// nothing.
 func releaseSurface(k *kernel.Kernel, window platform.Window, deviceHandle kernel.Write[Device]) kernel.NoResult {
 	d := deviceHandle.Get().(*device)
-	d.frames.unmarkClosing(window)
+	d.frames.unmarkReleasing(window)
 	d.frames.unmarkUnconfigured(window)
 	d.frames.unmarkLost(window)
 	delete(d.configurations, window)
@@ -174,7 +181,7 @@ func releaseOpenSurfaces(k *kernel.Kernel, _ kernel.NoArg, deviceHandle kernel.W
 // last present and the next acquire. A part of the request the surface's
 // capabilities lack falls back to the default, with a LogErr; a configure
 // that fails goes to LogErr and leaves the window unconfigured, so it is not
-// acquired. A window closing, or whose surface is gone, is skipped. A
+// acquired. A window releasing its surface, or whose surface is gone, is skipped. A
 // surface an acquire answered lost is released and created again from its
 // window's native handle first; a creation that fails goes to LogErr, and
 // the window stays without a surface. A window hidden, or whose framebuffer
@@ -187,7 +194,7 @@ func configureSurfaces(k *kernel.Kernel, _ kernel.NoArg, manager kernel.Read[*pl
 		return kernel.NoResult{}
 	}
 	for _, window := range d.frames.takeUnconfigured() {
-		if !slices.Contains(d.surfaces, window) || d.frames.isClosing(window) {
+		if !slices.Contains(d.surfaces, window) || d.frames.isReleasing(window) {
 			continue
 		}
 		if d.frames.unmarkLost(window) {

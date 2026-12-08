@@ -27,9 +27,10 @@ type framePool struct {
 	// lastPresent is the present of the newest frame, which the next acquire
 	// and every surface release follow.
 	lastPresent kernel.JobHandle
-	// closingWindows are the windows closed whose surfaces are still to be
-	// released: no acquire takes their framebuffers.
-	closingWindows []platform.Window
+	// releasingWindows are the windows closed, or whose native handles went
+	// empty, whose surfaces are still to be released: no acquire takes their
+	// framebuffers.
+	releasingWindows []platform.Window
 	// unconfiguredWindows are the windows whose surfaces are marked for
 	// configuring before the next acquire.
 	unconfiguredWindows []platform.Window
@@ -218,28 +219,29 @@ func (pool *framePool) framebuffer(frame Frame, window platform.Window) TextureV
 	return TextureView{}
 }
 
-// markClosing keeps window from every acquire from now on, and answers the
+// markReleasing keeps window from every acquire from now on, and answers the
 // present its surface's release is to follow.
-func (pool *framePool) markClosing(window platform.Window) kernel.JobHandle {
+func (pool *framePool) markReleasing(window platform.Window) kernel.JobHandle {
 	pool.mutex.Lock()
 	defer pool.mutex.Unlock()
-	pool.closingWindows = append(pool.closingWindows, window)
+	pool.releasingWindows = append(pool.releasingWindows, window)
 	return pool.lastPresent
 }
 
-// isClosing answers whether window is marked closing.
-func (pool *framePool) isClosing(window platform.Window) bool {
+// isReleasing answers whether window is marked releasing.
+func (pool *framePool) isReleasing(window platform.Window) bool {
 	pool.mutex.Lock()
 	defer pool.mutex.Unlock()
-	return slices.Contains(pool.closingWindows, window)
+	return slices.Contains(pool.releasingWindows, window)
 }
 
-// unmarkClosing drops window's closing mark, once its surface is released.
-func (pool *framePool) unmarkClosing(window platform.Window) {
+// unmarkReleasing drops window's releasing mark, once its surface is
+// released.
+func (pool *framePool) unmarkReleasing(window platform.Window) {
 	pool.mutex.Lock()
 	defer pool.mutex.Unlock()
-	if index := slices.Index(pool.closingWindows, window); index >= 0 {
-		pool.closingWindows = slices.Delete(pool.closingWindows, index, index+1)
+	if index := slices.Index(pool.releasingWindows, window); index >= 0 {
+		pool.releasingWindows = slices.Delete(pool.releasingWindows, index, index+1)
 	}
 }
 
@@ -387,7 +389,7 @@ func (p *Plugin) draw(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle
 }
 
 // acquireFramebuffers takes the captures requested into frame, and acquires the
-// framebuffer of every window with a configured surface, not closing, shown and
+// framebuffer of every window with a configured surface, not releasing, shown and
 // with a framebuffer of at least one pixel, under the read lock, as a texture
 // of its configuration, a copy source when the window is captured, and a view
 // of it, telling the backend which are captured; and handles the status the
@@ -413,7 +415,7 @@ func acquireFramebuffers(k *kernel.Kernel, frame Frame, manager kernel.Read[*pla
 	d.frames.setCaptures(frame, captures)
 	for _, window := range d.surfaces {
 		configuration, configured := d.configurations[window]
-		if d.lost.Load() || !configured || d.frames.isClosing(window) || !isWindowDrawable(manager.Get(), window) {
+		if d.lost.Load() || !configured || d.frames.isReleasing(window) || !isWindowDrawable(manager.Get(), window) {
 			if configured && isWindowHidden(manager.Get(), window) {
 				d.frames.markUnconfigured(window)
 			}

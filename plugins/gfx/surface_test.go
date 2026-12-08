@@ -123,6 +123,88 @@ func TestHandlersHoldTheSurfaceSubscriptions(t *testing.T) {
 	if h.handlers.ReleaseSurface == (kernel.Sub[platform.WindowClosedEvent]{}) {
 		t.Error("Handlers.ReleaseSurface is the zero Sub")
 	}
+	if h.handlers.ChangeSurface == (kernel.Sub[platform.NativeHandleEvent]{}) {
+		t.Error("Handlers.ChangeSurface is the zero Sub")
+	}
+}
+
+func TestAnEmptyNativeHandleMidFrameIsPresentedThenReleasedAndLetGo(t *testing.T) {
+	h := newHarness(t)
+	release := make(chan struct{})
+	h.holdFrame = func(gfx.DrawEvent) { <-release }
+	h.mustSpawn(nil)
+	window := h.openWindow()
+	h.waitForSurfaces(1)
+	h.clock.Jump(time.Millisecond)
+	h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)
+
+	h.changeHandle(window, emptyHandle)
+	h.pump()
+	if len(h.windows.released) != 0 {
+		t.Fatalf("let go of the handles of %v with the frame in flight", h.windows.released)
+	}
+	close(release)
+	h.settle()
+	h.waitForCalls(recording.CallKindReleaseSurface, 1)
+	h.pump()
+
+	calls := frameCalls(h.instance.Recording().Calls)
+	want := []recording.CallKind{recording.CallKindAcquireFramebuffer, recording.CallKindPresent, recording.CallKindReleaseSurface}
+	if got := kinds(calls); !slices.Equal(got, want) {
+		t.Fatalf("calls = %v, want %v: the frame in flight presented before the surface's release", got, want)
+	}
+	if presented, released := calls[1].Arguments, calls[2].Arguments; presented != window || released != window {
+		t.Errorf("presented %v and released the surface of %v, want %v's", presented, released, window)
+	}
+	checkNoErrors(t, calls)
+	if want := []platform.Window{window}; !slices.Equal(h.windows.released, want) {
+		t.Errorf("let go of the handles of %v, want %v once its surface was released", h.windows.released, want)
+	}
+
+	h.advance(time.Millisecond)
+	if got := kinds(frameCalls(h.instance.Recording().Calls)); !slices.Equal(got, want) {
+		t.Errorf("calls after the next frame = %v, want %v: nothing acquired without a handle", got, want)
+	}
+}
+
+func TestANewNativeHandleMakesASurfaceFromIt(t *testing.T) {
+	h := newHarness(t)
+	h.mustSpawn(nil)
+	window := h.openWindow()
+	h.waitForSurfaces(1)
+	h.changeHandle(window, emptyHandle)
+	h.waitForCalls(recording.CallKindReleaseSurface, 1)
+	h.pump()
+
+	h.changeHandle(window, givenHandle)
+	created := h.waitForSurfaces(2)[1]
+	h.advance(time.Millisecond)
+
+	if created.Arguments != (recording.CreateSurfaceArguments{Window: window, Native: givenHandle}) || created.Error != nil {
+		t.Fatalf("created a surface %+v, answering %v, want %v's from %+v", created.Arguments, created.Error, window, givenHandle)
+	}
+	if acquired := h.waitForCalls(recording.CallKindAcquireFramebuffer, 1)[0].Arguments.(recording.AcquireFramebufferArguments); acquired.Window != window {
+		t.Errorf("acquired the framebuffer of %v, want %v's on its new surface", acquired.Window, window)
+	}
+}
+
+func TestAWindowOpenedWithAnEmptyHandleMakesNoSurfaceUntilItsFirstHandle(t *testing.T) {
+	h := newHarness(t)
+	h.windows.openEmpty = true
+	h.mustSpawn(nil)
+	window := h.openWindow()
+	h.readDevice(func(gfx.Device) {})
+
+	for _, call := range h.instance.Recording().Calls {
+		if call.Kind == recording.CallKindCreateSurface {
+			t.Fatalf("created a surface %+v from an empty handle", call.Arguments)
+		}
+	}
+
+	h.changeHandle(window, givenHandle)
+	if created := h.waitForSurfaces(1)[0]; created.Arguments != (recording.CreateSurfaceArguments{Window: window, Native: givenHandle}) {
+		t.Errorf("created a surface %+v, want %v's from %+v", created.Arguments, window, givenHandle)
+	}
 }
 
 func TestANewSurfaceIsConfiguredWithBGRA8UnormAndFifoBeforeItsFirstAcquire(t *testing.T) {

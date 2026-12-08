@@ -126,6 +126,10 @@ func (w appKitWindows) Close(window platform.Window) error {
 	return nil
 }
 
+// ReleaseNativeHandle does nothing: a window's layer lasts until it closes,
+// so macOS never empties a handle.
+func (appKitWindows) ReleaseNativeHandle(platform.Window) {}
+
 // MonitorMetrics answers what the screen window is on measures, as last read:
 // its size in pixels, its frame in points times its backing scale, and that
 // scale. It answers false where window is on no screen, and for a window not
