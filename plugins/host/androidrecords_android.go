@@ -63,6 +63,13 @@ const (
 	// androidRecordOrientation tells which way the display faces:
 	// orientation.
 	androidRecordOrientation
+	// androidRecordActivityDestroyed tells that the activity ended while
+	// the process lives, for Android to make it again: what the on-screen
+	// keyboard covered went with it.
+	androidRecordActivityDestroyed
+	// androidRecordActivityCreated tells that Android made an activity, the
+	// first or one made again, for host to make its requests again on it.
+	androidRecordActivityCreated
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for

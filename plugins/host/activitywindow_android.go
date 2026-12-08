@@ -71,8 +71,7 @@ func (w *activityWindow) recordSizes() {
 // awaitRelease waits until the loss numbered loss is acknowledged, dropping
 // the acknowledgements of earlier ones, or main.main has returned, leaving
 // no kernel to release it, or releaseTimeout has passed, when it logs that a
-// surface still held the window, through the kernel's logger, or to stderr
-// before any host plugin was made.
+// surface still held the window, as logWarning logs.
 func (w *activityWindow) awaitRelease(loss uint64) {
 	timeout := time.NewTimer(releaseTimeout)
 	defer timeout.Stop()
@@ -85,15 +84,20 @@ func (w *activityWindow) awaitRelease(loss uint64) {
 		case <-endingProgram.returned:
 			return
 		case <-timeout.C:
-			const message = "host: Android took the activity's native window back while a surface still held it"
-			if logger := w.logger.Load(); logger != nil {
-				logger.LogWarn(message, "waited", releaseTimeout)
-				return
-			}
-			fmt.Fprintf(os.Stderr, "%s, after %v\n", message, releaseTimeout)
+			w.logWarning("host: Android took the activity's native window back while a surface still held it", "waited", releaseTimeout)
 			return
 		}
 	}
+}
+
+// logWarning logs message with the value of key, through the kernel's logger
+// host logs through, or to stderr before any host plugin was made.
+func (w *activityWindow) logWarning(message, key string, value any) {
+	if logger := w.logger.Load(); logger != nil {
+		logger.LogWarn(message, key, value)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "%s: %s %v\n", message, key, value)
 }
 
 // hostNativeWindowCreated is NativeActivity's onNativeWindowCreated: it

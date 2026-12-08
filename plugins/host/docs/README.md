@@ -248,7 +248,8 @@ A game opens a URL through platform's `URLOpener`, as
 [platform's guide](../../platform/docs/README.md#opening-a-url) shows,
 host opening it with the system's own command, `rundll32`, `open`
 or `xdg-open`, and on Android through `Intent.ACTION_VIEW`, answering an
-error where no app on the phone takes the URL.
+error where no app on the phone takes the URL, as
+[Limits](#limits) says of one opened while Android makes the activity again.
 
 ## On Android
 
@@ -305,6 +306,13 @@ main thread, as the activity is first made, and once only in the process.
   `platform.ApplicationResumedEvent`, a new handle and the window's size. A
   trip to the recent apps only pauses the game, which keeps its window and
   is told nothing.
+
+- **An activity made again:** where Android destroys the activity and makes
+  another while the process lives, as "Don't keep activities" may, the game
+  sees the same trip to the background and back, its `main.main` not run
+  again: the on-screen keyboard it showed and the orientations it asked are
+  asked again of the new activity, and a URL opened while none lives opens
+  on it.
 
 - **The end:** when the game's `main.main` returns, as it does once the
   game terminates, host finishes the activity and the process ends, so the
@@ -446,8 +454,9 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android's half turn may give its safe area a beat after its
   orientation:** the `platform.OrientationEvent` comes first, and the
   `platform.SafeAreaEvent` from the same pump or the next.
-- **Android drops orientations asked while it remakes the activity:** a
-  `SetOrientations` between an activity's end and the next asks nothing.
+- **Android opens a URL asked while it remakes the activity on the next
+  one:** an `Open` between an activity's end and the next answers nil and
+  opens the URL as the next one is made, logging where no app takes it.
 - **Android takes touch, back and keyboards alone:** host on Android opens
   the one window, draws in it, survives a trip to the background and takes
   the first finger, back, a keyboard and the on-screen keyboard's typing, as

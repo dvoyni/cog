@@ -48,14 +48,19 @@ static char* copyJavaString(JNIEnv* env, jstring string) {
 	return copy;
 }
 
-// hostAndroidRecordActivity holds a global reference to the activity's Java
-// AssetManager, which Android deletes its own of after onDestroy, so the
-// asset manager outlives the activity, and copies the APK's path,
+// hostAndroidRecordActivity holds a global reference to the application
+// context's Java AssetManager, not the activity's, so the asset manager
+// outlives every activity Android makes again, and copies the APK's path,
 // Context.getPackageCodePath, and the internal data path, which the activity
 // frees as it goes. What it cannot read stays NULL.
 void hostAndroidRecordActivity(ANativeActivity* activity) {
 	JNIEnv* env = activity->env;
-	jobject assets = callObjectMethod(env, activity->clazz, "getAssets", "()Landroid/content/res/AssetManager;");
+	jobject application = callObjectMethod(env, activity->clazz, "getApplicationContext", "()Landroid/content/Context;");
+	jobject assets = NULL;
+	if (application != NULL) {
+		assets = callObjectMethod(env, application, "getAssets", "()Landroid/content/res/AssetManager;");
+		(*env)->DeleteLocalRef(env, application);
+	}
 	if (assets != NULL) {
 		jobject assetsReference = (*env)->NewGlobalRef(env, assets);
 		(*env)->DeleteLocalRef(env, assets);
