@@ -23,6 +23,10 @@ import (
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	// The android subpackage's C, which entrypoint_android.c records the
+	// activity's state through, is linked only where it is imported.
+	_ "github.com/dvoyni/cog/plugins/host/android"
 )
 
 // launchTime and launchLocalTime are what localtime_r reads the system's

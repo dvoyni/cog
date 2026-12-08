@@ -27,7 +27,7 @@ var majorVersionPattern = regexp.MustCompile(`^v[2-9][0-9]*$`)
 
 // zipEpoch is the earliest time a zip entry holds, which every entry cogship
 // adds to an APK is dated, as aapt2 dates its own, so that the time of a
-// build changes no byte of its libraries' entries.
+// build changes no byte of the entries of its libraries and assets.
 var zipEpoch = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // apkOptions is what cogship's Android flags give.
@@ -47,11 +47,11 @@ type apkOptions struct {
 }
 
 // shipAPK builds the command pattern names, with buildFlags, as a c-shared
-// library for android on goarch, and packs it, with every library of the
-// trees of the packages it imports, into output/appName.apk, identified by
-// identifier and signed with the debug key, as options say. It checks
-// options, the toolchain and the trees first, and builds nothing when they
-// fail.
+// library for android on goarch, and packs it, with every library and res
+// file of the trees of the packages it imports, into output/appName.apk,
+// identified by identifier and signed with the debug key, as options say. It
+// checks options, the toolchain and the trees first, and builds nothing when
+// they fail.
 func shipAPK(output, appName, identifier, pattern string, buildFlags []string, goarch string, options apkOptions) error {
 	if goarch != "arm64" {
 		return fmt.Errorf("cogship: an Android APK is built for GOARCH arm64 alone, not %s", goarch)
@@ -93,7 +93,7 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 		libraryName = path.Base(parent)
 	}
 	library := fileCopy{folder: redisttree.AndroidLibraryFolder, path: "lib" + libraryName + ".so"}
-	libraries, err := planAPKLibraries(packages, goarch, library)
+	treeFiles, err := planAPKFiles(packages, goarch, library)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 		return err
 	}
 	unaligned := filepath.Join(work, "unaligned.apk")
-	if err := writeAPK(linked, unaligned, append([]fileCopy{library}, libraries...)); err != nil {
+	if err := writeAPK(linked, unaligned, append([]fileCopy{library}, treeFiles...)); err != nil {
 		return fmt.Errorf("cogship: packing %s: %w", unaligned, err)
 	}
 	aligned := filepath.Join(work, "aligned.apk")
@@ -159,33 +159,37 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	return err
 }
 
-// planAPKLibraries answers the copies that add the libraries, .so files, of
-// the trees of packages for android on goarch to an APK, or an error naming
-// each library in a folder under lib, which Android does not load, or
-// claiming the game's own library's place, and every error planCopies
-// answers. Other files of lib, and every file of res and bin, are left out.
-func planAPKLibraries(packages []listedPackage, goarch string, library fileCopy) ([]fileCopy, error) {
+// planAPKFiles answers the copies that add the files of the trees of
+// packages for android on goarch to an APK: the libraries, .so files, of
+// lib, and every file of res, merged, in the APK's assets. It answers an
+// error naming each library in a folder under lib, which Android does not
+// load, or claiming the game's own library's place, and every error
+// planCopies answers. Other files of lib, and every file of bin, are left
+// out.
+func planAPKFiles(packages []listedPackage, goarch string, library fileCopy) ([]fileCopy, error) {
 	copies, err := planCopies(packages, "android", goarch, "")
 	if err != nil {
 		return nil, err
 	}
-	var libraries []fileCopy
+	var files []fileCopy
 	var problems []error
 	for _, plannedCopy := range copies {
 		switch {
+		case plannedCopy.folder == redisttree.AndroidAssetFolder:
+			files = append(files, plannedCopy)
 		case !strings.HasSuffix(plannedCopy.path, ".so"):
 		case strings.Contains(plannedCopy.path, "/"):
 			problems = append(problems, fmt.Errorf("cogship: %s is a library in a folder under lib, which Android loads no library from", plannedCopy.source))
 		default:
-			libraries = append(libraries, plannedCopy)
+			files = append(files, plannedCopy)
 		}
 	}
 	library.source = "the game's own library"
-	problems = append(problems, checkPlaces(append([]fileCopy{library}, libraries...))...)
+	problems = append(problems, checkPlaces(append([]fileCopy{library}, files...))...)
 	if len(problems) > 0 {
 		return nil, errors.Join(problems...)
 	}
-	return libraries, nil
+	return files, nil
 }
 
 // addSoname answers buildFlags with -extldflags=-Wl,-soname,soname added to
@@ -205,9 +209,10 @@ func addSoname(buildFlags []string, soname string) ([]string, error) {
 }
 
 // writeAPK writes the APK unaligned, a copy of the APK linked with each of
-// libraries added, stored, under its slash-separated folder and path, as
-// Android maps a library out of an APK only when it is stored.
-func writeAPK(linked, unaligned string, libraries []fileCopy) error {
+// files added, stored, under its slash-separated folder and path, as Android
+// maps a library out of an APK only when it is stored, and its asset manager
+// reads a stored asset in place.
+func writeAPK(linked, unaligned string, files []fileCopy) error {
 	reader, err := zip.OpenReader(linked)
 	if err != nil {
 		return err
@@ -224,8 +229,8 @@ func writeAPK(linked, unaligned string, libraries []fileCopy) error {
 			return err
 		}
 	}
-	for _, library := range libraries {
-		if err := addStoredEntry(writer, library.folder+"/"+library.path, library.source); err != nil {
+	for _, treeFile := range files {
+		if err := addStoredEntry(writer, treeFile.folder+"/"+treeFile.path, treeFile.source); err != nil {
 			return err
 		}
 	}

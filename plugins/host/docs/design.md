@@ -976,6 +976,44 @@ wgpunative draws into through Vulkan.
   cursor; `Change` and `SetCursor` do nothing, `SetCursorPosition` answers
   `errors.ErrUnsupported`, and `MonitorMetrics` answers false.
 
+## Android: assets and the data path
+
+([spec-android.md](spec-android.md), *Assets and the data path*;
+[assets and data](https://github.com/dvoyni/cog/issues/1351))
+
+host's public Android-only subpackage, `plugins/host/android`, holds the
+activity's state for platform's filesystems, whose `_android.go` files call
+it, so no Android code is in `libs/plugin` or `filesystems` beyond those
+calls.
+
+- **The state** is recorded by `hostAndroidRecordActivity`, the
+  subpackage's C, `android/activity_android.c`, which the entry point calls
+  at the first `ANativeActivity_onCreate`, before `main.main` starts, and
+  which host's blank import of the subpackage links in. It is its own JNI
+  global reference to the activity's Java `AssetManager`, which Android
+  deletes its own of after `onDestroy`, and the `AAssetManager` over it; the
+  APK's path, `getPackageCodePath`; and a copy of the internal data path,
+  `getFilesDir`, which the activity frees as it goes. Every JNI call is C;
+  the rest is Go through cgo.
+- **`AssetFS`** answers the APK's assets, every file under `assets/` at its
+  path there, as an `fs.FS` that also lists and stats: its names, sizes and
+  listings read once, at the first call, from the APK's zip directory with
+  `archive/zip`, the folders made from the names, as cogship writes no
+  folder entries; and a file's bytes through `AAssetManager_open`, read and
+  sought with `AAsset_read` and `AAsset_seek64`. Nothing changes the index
+  after, so the FS is safe for concurrent use. The index is plain Go, beside
+  the Android files, so its tests run on the desktop.
+- **`DataPath`** answers the internal data path,
+  `/data/user/0/<id>/files`, private to the app and kept across its restarts
+  and updates, against which `filesystems.NewWriteFS` resolves a relative
+  folder and refuses an absolute one.
+- **Where no activity started the program**, as a library loaded otherwise
+  than by NativeActivity, both answer an error saying so; neither panics.
+- **Checked on the device** with a game that opens no window: uidemo's
+  pictures decode from the APK's assets, a nested folder lists and walks,
+  `NewWriteFS("saves")` writes under the data path and keeps its files across
+  a restart and a reinstall, and an absolute folder is refused.
+
 ## Changes beside the plugin
 
 - **gfx** ([hidden windows](https://github.com/dvoyni/cog/issues/1277)):

@@ -9,9 +9,9 @@ import (
 )
 
 // WriteFS is a writable filesystem, for platform's WriteFSSocket; on the
-// desktop it is a folder on disk: every name stays inside the folder,
-// symbolic links included. It keeps the folder open until Close, which the
-// plugin that binds it calls in its Destroy.
+// desktop and on Android it is a folder on disk: every name stays inside the
+// folder, symbolic links included. It keeps the folder open until Close,
+// which the plugin that binds it calls in its Destroy.
 type WriteFS struct {
 	root *os.Root
 	// files is root as an fs.FS, which reads.
@@ -19,10 +19,16 @@ type WriteFS struct {
 }
 
 // NewWriteFS opens folder as a writable filesystem, or answers why it
-// cannot. On the desktop folder is a folder on disk, created with its parents
-// when missing: a relative one resolves against the working directory, here
-// and once, and an absolute one is allowed.
+// cannot. folder is a folder on disk, created with its parents when missing.
+// On the desktop a relative one resolves against the working directory, here
+// and once, and an absolute one is allowed. On Android a relative one
+// resolves against the app's internal data path, private to the app and kept
+// across its restarts and updates, and an absolute one is refused.
 func NewWriteFS(folder string) (*WriteFS, error) {
+	folder, err := resolveWriteFolder(folder)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return nil, err
 	}

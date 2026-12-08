@@ -522,6 +522,11 @@ is.
     write refuses a name `fs.ValidPath` rejects, so nothing is written that
     the overlay could not read back. A directory read mount is an
     `os.Root`'s `FS`, opened and closed the same way.
+  - **On Android** the folder is one on disk as on the desktop, a relative
+    one resolved against the app's internal data path, which host's
+    Android subpackage answers, private to the app and kept across its
+    restarts and updates, and an absolute one refused
+    ([Android's assets and data path](https://github.com/dvoyni/cog/issues/1382)).
   - **In a browser** (`js`) the folder is the key of the page's
     `localStorage` the files are kept under, as v1 did: one JSON document
     under the key, read whole by every call and written whole by every
@@ -543,7 +548,10 @@ is.
     merged, a folder in several listing what each holds and a path held by
     two an error when opened; in a game shipped by cogship, the folder
     cogship merged every plugin's res files into beside the executable,
-    `Contents/Resources` in an `.app`.
+    `Contents/Resources` in an `.app`. On Android it is host's Android
+    subpackage's `AssetFS`, the APK's `assets/`, into which cogship merged
+    every plugin's res files: names, sizes and listings from the APK's zip
+    directory, read once, and a file's bytes through the asset manager.
   - Where it cannot read, the constructor answers an error saying why, never
     a panic: a `-trimpath` build from source, an executable run where its
     source is not, and a browser (`js`), until
@@ -570,12 +578,12 @@ is.
     ([render: hot reload of shaders and loaded assets](https://github.com/dvoyni/cog/issues/821)).
   - Nothing in it is persisted. The overlay and the `FS` API stay as they
     are.
-- **Android has none** until [the Android map](https://github.com/dvoyni/cog/issues/1215)
-  builds them. `filesystemsandroid`, which read the APK's assets and answered
-  the app's data path through the gogpu fork
-  ([#1173](https://github.com/dvoyni/cog/issues/1173)), went with the gogpu
-  plugin; what it found of Android's asset manager and the APK's zip
-  directory is in that issue and in this file's history.
+- **On Android** both constructors call host's public Android-only
+  subpackage, `plugins/host/android`, from their `_android.go` files, which
+  holds the activity's state, as
+  [Assets and data](https://github.com/dvoyni/cog/issues/1351) decided:
+  no Android code is in `libs/plugin`, and Android gains no constructors of
+  its own. Where no activity started the program, both answer an error.
 
 ## URLs
 
