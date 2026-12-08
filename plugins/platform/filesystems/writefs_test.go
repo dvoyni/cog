@@ -12,7 +12,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/filesystems"
 )
@@ -51,18 +50,6 @@ func makeDirectory(t *testing.T, files map[string]string) string {
 	return directory
 }
 
-// newDiskWriteFS opens directory as a DiskWriteFS, closed when the test
-// ends.
-func newDiskWriteFS(t *testing.T, directory string) *filesystems.DiskWriteFS {
-	t.Helper()
-	writable, err := filesystems.NewDiskWriteFS(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { writable.Close() })
-	return writable
-}
-
 // openMount opens directory as a read mount's FS, closed when the test
 // ends.
 func openMount(t *testing.T, directory string) fs.FS {
@@ -75,18 +62,9 @@ func openMount(t *testing.T, directory string) fs.FS {
 	return root.FS()
 }
 
-// bindDisk answers a bind of writable as the writable filesystem and of
-// mounts as read mounts at their index's priority.
-func bindDisk(writable *filesystems.DiskWriteFS, mounts ...fs.FS) func(c *kernel.Configurator) {
-	return func(c *kernel.Configurator) {
-		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
-		bindMounts(mounts...)(c)
-	}
-}
-
-func TestTheDiskWriteFSAndDirectoryMountsPassTestFSAsOneOverlay(t *testing.T) {
-	h := spawn(t, bindDisk(
-		newDiskWriteFS(t, makeDirectory(t, map[string]string{"saves/slot1": "save"})),
+func TestTheWriteFSAndDirectoryMountsPassTestFSAsOneOverlay(t *testing.T) {
+	h := spawn(t, bindWriteFS(
+		newWriteFS(t, makeDirectory(t, map[string]string{"saves/slot1": "save"})),
 		openMount(t, makeDirectory(t, map[string]string{"textures/grass.png": "grass", "readme": "low"})),
 		openMount(t, makeDirectory(t, map[string]string{"textures/stone.png": "stone", "readme": "high"})),
 	))
@@ -102,7 +80,7 @@ func TestTheDiskWriteFSAndDirectoryMountsPassTestFSAsOneOverlay(t *testing.T) {
 
 func TestAMissingDirectoryIsCreatedWithItsParents(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "user", "game")
-	h := spawn(t, bindDisk(newDiskWriteFS(t, directory)))
+	h := spawn(t, bindWriteFS(newWriteFS(t, directory)))
 	if info, err := os.Stat(directory); err != nil || !info.IsDir() {
 		t.Fatalf("the directory stats %v, %v, want a directory", info, err)
 	}
@@ -115,16 +93,29 @@ func TestAMissingDirectoryIsCreatedWithItsParents(t *testing.T) {
 		t.Errorf("the created directory holds %q, %v, want the write", data, err)
 	}
 	file := filepath.Join(makeDirectory(t, map[string]string{"file": "a file"}), "file")
-	if writable, err := filesystems.NewDiskWriteFS(filepath.Join(file, "game")); err == nil {
+	if writable, err := filesystems.NewWriteFS(filepath.Join(file, "game")); err == nil {
 		writable.Close()
 		t.Error("a directory under a file opened")
+	}
+}
+
+func TestARelativeFolderResolvesAgainstTheWorkingDirectoryOnce(t *testing.T) {
+	working := t.TempDir()
+	t.Chdir(working)
+	writable := newWriteFS(t, filepath.Join("user", "game"))
+	t.Chdir(t.TempDir())
+	if err := writable.WriteFile("saves", []byte("save"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(working, "user", "game", "saves")); err != nil || string(data) != "save" {
+		t.Errorf("the folder under the first working directory holds %q, %v, want the write", data, err)
 	}
 }
 
 func TestWritesLandInTheDirectoryAndReadBack(t *testing.T) {
 	directory := t.TempDir()
 	mount := makeDirectory(t, map[string]string{"readme": "mounted"})
-	h := spawn(t, bindDisk(newDiskWriteFS(t, directory), openMount(t, mount)))
+	h := spawn(t, bindWriteFS(newWriteFS(t, directory), openMount(t, mount)))
 	h.writing(func(filesystem platform.WriteFS, _ *platform.Values) {
 		for _, err := range []error{
 			filesystem.MkdirAll("saves/old", 0o755),
@@ -179,7 +170,7 @@ func TestANameOutsideTheDirectoryIsRefused(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(directory, "outside")); err != nil {
 		t.Skipf("symlinks cannot be made here: %v", err)
 	}
-	h := spawn(t, bindDisk(newDiskWriteFS(t, directory)))
+	h := spawn(t, bindWriteFS(newWriteFS(t, directory)))
 	h.writing(func(filesystem platform.WriteFS, _ *platform.Values) {
 		for operation, err := range map[string]error{
 			"writing through a link out":   filesystem.WriteFile("outside/written", []byte("escaped"), 0o644),
@@ -212,7 +203,7 @@ func TestANameOutsideTheDirectoryIsRefused(t *testing.T) {
 
 func TestANameFSWouldNotOpenIsNotWritten(t *testing.T) {
 	directory := makeDirectory(t, map[string]string{"kept": "kept"})
-	h := spawn(t, bindDisk(newDiskWriteFS(t, directory)))
+	h := spawn(t, bindWriteFS(newWriteFS(t, directory)))
 	h.writing(func(filesystem platform.WriteFS, _ *platform.Values) {
 		for operation, err := range map[string]error{
 			"writing ./slot":          filesystem.WriteFile("./slot", []byte("save"), 0o644),
@@ -236,7 +227,7 @@ func TestANameFSWouldNotOpenIsNotWritten(t *testing.T) {
 func TestValuesFlushToTheDiskAndReadBack(t *testing.T) {
 	directory := t.TempDir()
 	defaults := makeDirectory(t, map[string]string{"config.json": `{"volume": 0.8}`})
-	h := spawn(t, bindDisk(newDiskWriteFS(t, directory), openMount(t, defaults)))
+	h := spawn(t, bindWriteFS(newWriteFS(t, directory), openMount(t, defaults)))
 	h.writing(func(filesystem platform.WriteFS, values *platform.Values) {
 		if value, _, err := values.Get(filesystem, "volume"); err != nil || string(value) != "0.8" {
 			t.Errorf("volume gets %s, %v, want the read mount's 0.8", value, err)
@@ -254,7 +245,7 @@ func TestValuesFlushToTheDiskAndReadBack(t *testing.T) {
 		t.Fatalf("the directory's config.json holds %s, %v, want volume 0.5", data, err)
 	}
 
-	h.respawn(bindDisk(newDiskWriteFS(t, directory), openMount(t, defaults)))
+	h.respawn(bindWriteFS(newWriteFS(t, directory), openMount(t, defaults)))
 	h.writing(func(filesystem platform.WriteFS, values *platform.Values) {
 		if value, _, err := values.Get(filesystem, "volume"); err != nil || string(value) != "0.5" {
 			t.Errorf("a new kernel gets volume %s, %v, want the flushed 0.5", value, err)
@@ -275,9 +266,9 @@ func TestValuesFlushToTheDiskAndReadBack(t *testing.T) {
 	}
 }
 
-func TestAClosedDiskWriteFSFailsEveryCall(t *testing.T) {
+func TestAClosedWriteFSFailsEveryCall(t *testing.T) {
 	directory := makeDirectory(t, map[string]string{"kept": "kept"})
-	writable, err := filesystems.NewDiskWriteFS(directory)
+	writable, err := filesystems.NewWriteFS(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
