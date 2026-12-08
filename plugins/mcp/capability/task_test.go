@@ -12,7 +12,7 @@ import (
 	"github.com/dvoyni/cog/plugins/mcp/capability"
 )
 
-// A Task bound with BindSocketIfDeclared answers a call through the Caller,
+// A Task attached with AttachSocket answers a call through the Caller,
 // computed in one job under the read lock its constructor declared.
 func TestATaskAnswersItsCallFromOneJob(t *testing.T) {
 	h, caller := spawnCaller(t)

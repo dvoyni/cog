@@ -66,8 +66,8 @@
 // receives one FlushChanges per flush, multiplies a gain matrix it did not
 // compute, prepares the clips whose bytes it is handed, and answers the
 // device. It knows nothing of handles, buses, priorities, positions, the cap
-// or the equations. Package headless holds the backend that plays nothing,
-// for tests and for runs no one hears.
+// or the equations. Package headless is the plugin binding the backend that
+// plays nothing, for tests and for runs no one hears.
 //
 // See docs/design.md.
 package sfx

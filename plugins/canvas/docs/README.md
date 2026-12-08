@@ -171,7 +171,7 @@ func (p *game) Dependencies() []kernel.PluginName {
 }
 
 func (p *game) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	p.openWindow = configurator.RegisterTask1(openWindow)
 	p.drawScene = configurator.RegisterTask1(drawScene)
 	p.closeWindow = configurator.RegisterTask1(closeWindow)
@@ -1773,8 +1773,8 @@ func reloadOnF5(k *kernel.Kernel, event input.KeyEvent, assets canvas.Assets) ke
 }
 
 func mountForDevelopment(configurator *kernel.Configurator, embedded fs.FS) {
-	configurator.BindSocket(platform.ReadMountSocket{FS: embedded})
-	configurator.BindSocket(platform.ReadMountSocket{FS: os.DirFS("assets"), Priority: 1})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: embedded})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: os.DirFS("assets"), Priority: 1})
 }
 ```
 
@@ -1894,34 +1894,16 @@ func TestATextRecordedFromTheTestIsCulledOutsideTheView(t *testing.T) {
 }
 ```
 
-### Binding declarations for a 2D material of your own
+### A 2D material of your own in tests
 
-gfx's recording adapter parses no WGSL, so the harness answers a shader's
-reflection from its binding declaration, `pulse.wgsl.json` beside
-`pulse.wgsl`, as render's guide says. Generate each with render's
-`cmd/declarebindings`, which reads the shaders as the game does: `-directory`
-mounts the game's `assets` at the root, the shaders' paths are given as the
-game names them, and `-mount` mounts canvas's assets folder under
-`cog.canvas`, beside them, as canvas does. A shader reading its material
-argument is declared for `CANVAS_ARGUMENT` alone, since it compiles only with
-it. In `main.go`:
-
-```go
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -directory assets -mount cog.canvas=$CANVAS_ASSETS shaders/pulse.wgsl shaders/grass.wgsl
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -directory assets -mount cog.canvas=$CANVAS_ASSETS -variantsonly -variant CANVAS_ARGUMENT shaders/dissolve.wgsl
-```
-
-`go generate` expands `$CANVAS_ASSETS` from the environment, the folder of
-canvas's package that `go list` answers, with `/assets` appended; inside this
-repository, a path relative to `main.go` serves as well:
-
-```
-CANVAS_ASSETS=$(go list -f '{{.Dir}}' github.com/dvoyni/cog/plugins/canvas)/assets go generate ./...
-```
-
-Each declaration is written beside its shader, embedded with it, so the
-harness finds it in the game's mount. Run it again whenever a shader's bindings, entry points or inputs
-change; a pixel test catches a declaration gone stale.
+A 2D material's shader needs nothing beside it in a test. The harness
+preprocesses it as the game's device does, its include read from canvas's
+mount under `cog.canvas`, and gfx's recording adapter reflects it through
+`libs/wgsl/reflection`, as wgpunative does, so its bindings and entry points
+are what its WGSL declares. A shader reading its material argument compiles
+only with `CANVAS_ARGUMENT`, which canvas defines for a material that takes
+one. A shader that does not compile fails the test with naga's error,
+naming it.
 
 ### Pixel tests
 
@@ -2091,5 +2073,4 @@ func TestAWarmFrameOfTheSceneAllocatesNothing(t *testing.T) {
   dependency**, and copy what you keep.
 - **Mount the asset folder from disk above the embedded one** to reload in
   development.
-- **In tests, name every report you expect**, and keep each shader's binding
-  declaration beside it, generated with canvas's assets mounted.
+- **In tests, name every report you expect.**

@@ -39,7 +39,7 @@ parallel jobs.
 ## Concepts
 
 ```
- wgpunative.NewPlugin() or recording.NewInstance() ──► BackendSocket
+ wgpunative.NewPlugin() or recording.NewPlugin() ──► BackendSocket
                                                         │
  metronome: RenderEvent, each render beat ───────►     gfx     ◄─── platform: windows,
                                                         │            native handles, sizes
@@ -69,7 +69,7 @@ parallel jobs.
 | `DeviceLostEvent`, `DeviceRecoveredEvent` | A device loss, and gfx's recovery from it under the same handles. |
 | `Handlers` | gfx's handlers, `Draw`, `CreateSurface`, `ResizeSurface`, `ReleaseSurface`, for others to order theirs around. |
 | `Tasks` | The tasks a backend may need on the main thread, for it to pin. gfx schedules them; no one else may. |
-| `recording` | The recording adapter: a backend for tests that records every call instead of drawing. |
+| `recording` | The recording adapter: the plugin `gfx/recording`, a backend for tests, or a server drawing nothing, that records every call instead of drawing. |
 
 gfx draws one frame per render beat and knows nothing of meshes, materials,
 scenes or the ECS. A backend does the GPU work: the wgpunative plugin over
@@ -150,7 +150,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err
 	}
-	c.BindSocket(platform.ReadMountSocket{FS: shaders})
+	c.AttachSocket(platform.ReadMountSocket{FS: shaders})
 	c.InitResource(Scene{})
 	p.openWindow = c.RegisterTask2(openWindow)
 	p.loadScene = c.RegisterTask3(loadScene)
@@ -1321,38 +1321,21 @@ gfx listed before platform or metronome; a config of another type than
 
 The **recording adapter**, `github.com/dvoyni/cog/plugins/gfx/recording`, is a
 backend that draws nothing and records every call gfx makes, as typed
-values, for a test to assert on. A test runs gfx in a real kernel: its own
-plugin binds the adapter and platform's headless windows, and metronome
-paces the render track on a `ManualClock`.
+values, for a test to assert on. It is a plugin, named `gfx/recording`,
+listed in place of wgpunative: its `Init` binds `BackendSocket` to a
+`recording.Instance` of its own and hands it to `Config.TakeInstance`.
+Listed beside wgpunative, the second to bind the socket fails the spawn,
+naming both. A test runs gfx in a real kernel on it, beside
+`platform/headless` for the windows, and metronome paces the render track on
+a `ManualClock`.
 
-```go
-// testBackend binds the recording adapter and headless windows: the backend
-// and window system a test runs gfx on.
-type testBackend struct {
-	instance *recording.Instance
-	windows  *headless.Windows
-}
-
-func (*testBackend) Name() kernel.PluginName          { return "test backend" }
-func (*testBackend) Dependencies() []kernel.PluginName { return nil }
-
-func (b *testBackend) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[gfx.BackendSocket](b.instance)
-	c.BindSocket[platform.WindowsSocket](b.windows)
-	return nil
-}
-
-func (*testBackend) Start(*kernel.Kernel) error { return nil }
-func (*testBackend) Stop(*kernel.Kernel) error  { return nil }
-func (*testBackend) Destroy() error             { return nil }
-```
-
-The test spawns the game against it, and steps the clock while ticking the
+The test spawns the game on the recording plugin and the headless windows,
+takes the recording plugin's instance, and steps the clock while ticking the
 main thread, where platform's pump runs:
 
 ```go
 func TestTheGameDrawsItsTriangle(t *testing.T) {
-	instance := recording.NewInstance()
+	var instance *recording.Instance
 	clock := metronome.NewManualClock()
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
@@ -1361,12 +1344,14 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 			Clock:  clock,
 			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
 		},
+		recording.PluginName: &recording.Config{TakeInstance: func(taken *recording.Instance) { instance = taken }},
 	}
 	if _, err := supervisor.Spawn(config, 2,
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		headless.NewPlugin(), // plugins/platform/headless
 		gfx.NewPlugin(),
-		&testBackend{instance: instance, windows: headless.NewWindows(headless.WindowsOptions{})},
+		recording.NewPlugin(),
 		&game{supervisor: supervisor},
 	); err != nil {
 		t.Fatal(err)
@@ -1416,7 +1401,11 @@ func advance(supervisor *kernel.Supervisor, clock *metronome.ManualClock, d time
 ```
 
 **What it records.** `instance.Recording()` answers a copy of what was
-recorded so far; read it once the beats have settled.
+recorded so far; read it once the beats have settled. `TakeInstance` is
+handed the instance in the plugin's `Init`, before gfx's `Start` requests
+the adapter, so a test that must change the instance before then, queueing
+an answer for the adapter's request, enabling timestamps or recording
+nothing, does it there.
 
 - **`Calls`**: every create and release with its handle and descriptor,
   writes and maps, surface calls with the status an acquire answered,
@@ -1446,15 +1435,19 @@ flags, write, copy and clear alignment, and the pass sequence.
   naming a query set fail the encoder, until the test enables timestamps.
 - **Surfaces** offer `recording.SurfaceCapabilities`: the 8-bit BGRA and
   RGBA formats, sRGB or not, and every present mode.
-- **Reflection** answers no layouts, no vertex inputs and no bindings,
-  unless a test queues them, so an "auto" layout is empty, no vertex check
-  fails and a module declares no binding.
+- **Reflection** is naga's: `CreateShaderModule` reflects the WGSL through
+  `libs/wgsl/reflection`, as wgpunative does, and fails on invalid WGSL
+  with naga's error, naming the module's label. A module's vertex inputs,
+  bindings and entry points are what its WGSL declares, unless a test
+  queues others; an "auto" layout is empty unless a test queues its
+  groups.
 - **Submissions** are indexed from one on each device and finish at once,
   so `GPULatency` is zero.
 - **Preprocessing** answers the file's text as it is.
 
 **Injection.** `instance.AnswerNext(kind, answer)` makes the next call of a
-kind answer something else, in the order queued:
+kind answer something else, in the order queued, from `TakeInstance` or once
+the kernel has spawned:
 
 ```go
 // The next acquire answers Outdated: the window draws nothing that frame.
@@ -1473,7 +1466,7 @@ instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capa
 instance.AnswerNext(recording.CallKindReflectRenderPipelineLayout, recording.Answer{BindGroupLayouts: []gfx.BindGroupLayoutDescriptor{{
 	Entries: []gfx.BindGroupLayoutEntry{{Binding: 0, Visibility: gfx.ShaderStageFlagVertex, Buffer: gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform}}},
 }}})
-// The next module's named reflection is one uniform block.
+// The next named reflection is one uniform block, whatever the module declares.
 instance.AnswerNext(recording.CallKindReflectBindings, recording.Answer{Bindings: []gfx.ShaderBinding{{
 	Name:        "camera",
 	Buffer:      gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform, MinBindingSize: 64},
@@ -1490,9 +1483,10 @@ the recording: once warm, a frame of writes, bind groups, passes and draws
 allocates nothing in the adapter.
 
 ```go
-instance := recording.NewInstance()
-instance.DisableRecording()
-// Spawn against it, and draw a frame to warm up; then:
+config := map[kernel.PluginName]any{
+	recording.PluginName: &recording.Config{TakeInstance: (*recording.Instance).DisableRecording},
+}
+// Spawn with it, and draw a frame to warm up; then:
 if allocations := testing.AllocsPerRun(100, drawFrame); allocations != 0 {
 	t.Errorf("a warm frame allocated %v times", allocations)
 }
@@ -1510,9 +1504,10 @@ timestamps are as many ticks apart as the commands it recorded, its
 beginning among them.
 
 ```go
-instance := recording.NewInstance()
-instance.EnableTimestamps()
-config := map[kernel.PluginName]any{gfx.PluginName: &gfx.Config{RequiredFeatures: gfx.FeatureFlagTimestampQuery}}
+config := map[kernel.PluginName]any{
+	gfx.PluginName:       &gfx.Config{RequiredFeatures: gfx.FeatureFlagTimestampQuery},
+	recording.PluginName: &recording.Config{TakeInstance: (*recording.Instance).EnableTimestamps},
+}
 // A compute pass with two bind groups set writes timestamps 3 ticks apart.
 ```
 
@@ -1520,6 +1515,23 @@ config := map[kernel.PluginName]any{gfx.PluginName: &gfx.Config{RequiredFeatures
 `gfx.Config{ForceFallbackAdapter: true}`, or on macOS, which has none, on
 Metal's, not from the recording adapter.
 Test what records in parallel under `go test -race`.
+
+**A server that draws nothing** lists the recording plugin in place of
+wgpunative, so the plugins it runs that need gfx, such as render, run with
+no GPU and no window. It keeps no call, or its recording would grow with
+every beat:
+
+```go
+supervisor.Spawn(map[kernel.PluginName]any{
+	recording.PluginName: &recording.Config{TakeInstance: (*recording.Instance).DisableRecording},
+}, workerCount,
+	platform.NewPlugin(),
+	metronome.NewPlugin(),
+	gfx.NewPlugin(),
+	recording.NewPlugin(), // binds gfx.BackendSocket, draws nothing
+	server.NewPlugin(),
+)
+```
 
 ## Implementing a backend
 
@@ -1529,7 +1541,7 @@ on, from whichever worker runs the job.
 
 ```go
 func (p *Plugin) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[gfx.BackendSocket](instance{plugin: p})
+	c.BindSocket(kernel.Fill[gfx.BackendSocket](instance{plugin: p}))
 	// Pin the tasks whose backend calls this platform runs on the main thread.
 	tasks, _ := c.Resource[gfx.Tasks]()
 	c.PinToMainThread(tasks.AcquireFramebuffers)

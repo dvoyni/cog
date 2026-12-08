@@ -27,13 +27,13 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 	p.system = system
 	p.native.inputMethodTimeout = config.InputMethodTimeout
 	if system == platform.WindowSystemX11 {
-		configurator.BindSocket[platform.WindowsSocket](x11Windows{unbuiltWindows: newUnbuiltWindows("X11"), plugin: p})
-		configurator.BindSocket[input.KeyboardMouseSocket](x11Input{plugin: p})
+		configurator.BindSocket(kernel.Fill[platform.WindowsSocket](x11Windows{unbuiltWindows: newUnbuiltWindows("X11"), plugin: p}))
+		configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](x11Input{plugin: p}))
 		return nil
 	}
 	p.native.wayland.plainDecorations = config.PlainLinuxDecorations
-	configurator.BindSocket[platform.WindowsSocket](waylandWindows{unbuiltWindows: newUnbuiltWindows("Wayland"), plugin: p})
-	configurator.BindSocket[input.KeyboardMouseSocket](waylandInput{plugin: p})
+	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](waylandWindows{unbuiltWindows: newUnbuiltWindows("Wayland"), plugin: p}))
+	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](waylandInput{plugin: p}))
 	return nil
 }
 

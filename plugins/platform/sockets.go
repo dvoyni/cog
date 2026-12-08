@@ -1,8 +1,9 @@
 package platform
 
 // WindowsSocket is the window seam: it opens, changes and closes
-// operating-system windows and pumps their events. At most one plugin binds
-// it, in its Init, with configurator.BindSocket[platform.WindowsSocket]; a
+// operating-system windows and pumps their events. At most one plugin fills
+// it, in its Init, with
+// configurator.BindSocket(kernel.Fill[platform.WindowsSocket](...)); a
 // kernel with none, such as one spawned only to read the values, applies no
 // window request. Only ProcessEvents calls it, on the main thread.
 type WindowsSocket interface {
@@ -41,9 +42,10 @@ type WindowsSocket interface {
 
 // OnScreenKeyboardSocket is the on-screen keyboard: the keyboard the system
 // or the storefront shows over the game, for a player with no physical one,
-// whose typing arrives as ordinary input. At most one plugin binds it, in its
-// Init, with configurator.BindSocket[platform.OnScreenKeyboardSocket]; with
-// none, the OnScreenKeyboard resource opens nothing and covers nothing.
+// whose typing arrives as ordinary input. At most one plugin fills it, in its
+// Init, with
+// configurator.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](...));
+// with none, the OnScreenKeyboard resource opens nothing and covers nothing.
 // platform calls it on the spot, from the job that holds the resource, on any
 // thread: a keyboard the system shows from one thread alone takes it there
 // itself.
@@ -59,8 +61,8 @@ type OnScreenKeyboardSocket interface {
 	CoveredArea(window Window) Rect
 }
 
-// WriteFSSocket is the writable filesystem, which at most one plugin binds in
-// its Init with configurator.BindSocket[platform.WriteFSSocket], made by
+// WriteFSSocket is the writable filesystem, which at most one plugin fills in
+// its Init with configurator.BindSocket(kernel.Fill[platform.WriteFSSocket](...)), made by
 // package filesystems: NewDiskWriteFS or NewLocalStorageWriteFS. It is
 // searched before every read mount, and writes land in it; with none bound,
 // every write fails with ErrNoWriteFS. It is no resource: jobs write through
@@ -71,8 +73,8 @@ type WriteFSSocket interface {
 }
 
 // ReadMountSocket is one read-only layer of the FS resource, which any
-// plugin binds in its Init with
-// configurator.BindSocket(platform.ReadMountSocket{...}): an embed.FS, an
+// plugin attaches in its Init with
+// configurator.AttachSocket(platform.ReadMountSocket{...}): an embed.FS, an
 // os.DirFS, any fs.FS. Higher priorities are searched first, equal ones in
 // plugin order, all after the writable filesystem. With a Prefix, a valid
 // path such as "cog.render", the mount's files appear under that folder
@@ -85,11 +87,12 @@ type ReadMountSocket struct {
 }
 
 // URLSocket opens URLs for the URLOpener resource, which at most one plugin
-// binds in its Init with configurator.BindSocket[platform.URLSocket]: the
-// host plugin, through the system's own command on Windows, macOS
-// and Linux. An adapter such as a storefront's
-// overrides it with configurator.OverrideSocket[platform.URLSocket], handing
-// what it does not open to the binding it replaces, never to URLOpener, which
+// fills in its Init with
+// configurator.BindSocket(kernel.Fill[platform.URLSocket](...)): the host
+// plugin, through the system's own command on Windows, macOS and Linux. An
+// adapter such as a storefront's, listed after it, wraps it with a
+// configurator.BindSocket[platform.URLSocket] of its own, handing what it
+// does not open to the binding it replaces, never to URLOpener, which
 // answers the adapter itself. With none bound, URLOpener answers
 // ErrNoURLOpener. platform calls it from any job reading URLOpener, several
 // at once, so it takes calls from any goroutine.

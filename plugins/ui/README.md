@@ -190,7 +190,7 @@ its demo also imports [gamepad](../gamepad), [gfx](../gfx),
   `ProcessInput`, on the track that runs ui's update, before it.
 - **Sockets it declares:** none.
 - **Sockets it binds:** mcp's `capability.Socket`, with `ui_inspection`, by
-  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without it.
+  `AttachSocket`, so a kernel that lists no mcp runs without it.
 
 ui is listed after platform, input, render and canvas, and a plugin that takes a `Tree` after
 ui.

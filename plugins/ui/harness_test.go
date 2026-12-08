@@ -241,7 +241,7 @@ func makePicturePlugin(t testing.TB) kernel.Plugin {
 		files[path] = &fstest.MapFile{Data: encoded.Bytes()}
 	}
 	return testPlugin{name: "pictures", init: func(configurator *kernel.Configurator) {
-		configurator.BindSocket(platform.ReadMountSocket{FS: files})
+		configurator.AttachSocket(platform.ReadMountSocket{FS: files})
 	}}
 }
 

@@ -1,10 +1,10 @@
 # steamworkshop: design
 
-The design of `github.com/dvoyni/cog/plugins/steamworkshop`, the backend that
-implements [storefront](../../storefront/docs/design.md)'s socket over the
-Steamworks flat API, without cgo, on Windows, Linux and macOS, beside the
-on-screen keyboard and URL opener that override
-[platform](../../platform/docs/design.md)'s. It is v1's steamplatform carried
+The design of `github.com/dvoyni/cog/plugins/steamworkshop`, the plugin that
+binds [storefront](../../storefront/docs/design.md)'s socket to a backend over
+the Steamworks flat API, without cgo, on Windows, Linux and macOS, and wraps
+[platform](../../platform/docs/design.md)'s on-screen keyboard and URL opener
+with Steam's. It is v1's steamplatform carried
 over and reshaped onto the v2 kernel, mapped in
 [its wayfinder map](https://github.com/dvoyni/cog/issues/1044); each section
 links the ticket that holds its decisions. Its words are storefront's and
@@ -25,6 +25,10 @@ still to come.
 moved the keyboard out of the backend into the on-screen keyboard that
 overrides platform's, and added the URL opener; their steps of steamcheck are
 yet to run against a real Steam.
+[steamworkshop: a plugin binding storefront's backend](https://github.com/dvoyni/cog/issues/1337)
+made it a plugin the game lists, as
+[every implementation is a plugin that binds itself](https://github.com/dvoyni/cog/issues/1330)
+asks, in place of the constructors a game's plugin called and bound.
 
 ## Problem Statement
 
@@ -36,31 +40,29 @@ kernels, at once or one after another, and Steam is opened for the process.
 
 ## Solution
 
-steamworkshop is an adapter, not a plugin. The game's plugin calls
-`steamworkshop.NewBackend(config)` in its `Init` and binds the result. Steam
-opens in the constructor, once for the process. Every later backend shares it,
-and it stays open until the process ends. storefront makes every call and tells
-the kernel's logger of every error.
+steamworkshop is a plugin the game lists after host, configured by its
+`Config`. Steam opens in its `Init`, once for the process, and it binds the
+backend over it to storefront's socket. Every later kernel's plugin shares
+Steam, and it stays open until the process ends. storefront makes every call
+and tells the kernel's logger of every error.
 
 ```go
-backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: 480})
-if err != nil {
-	return err
+config := map[kernel.PluginName]any{
+	steamworkshop.PluginName: &steamworkshop.Config{AppID: 480},
 }
-configurator.BindSocket[storefront.BackendSocket](backend)
-configurator.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
-configurator.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
+_, err := supervisor.Spawn(config, workers,
+	platform.NewPlugin(), host.NewPlugin(), steamworkshop.NewPlugin(), storefront.NewPlugin(), &game{})
 ```
 
-The two overrides put Steam's floating keyboard and Steam's overlay in place of
-what the system's plugin binds to platform, so a game asks platform for a
-keyboard or a link, as it does without Steam.
+Its two other bindings, listed after host, put Steam's floating keyboard and
+Steam's overlay in place of what host binds to platform, so a game asks
+platform for a keyboard or a link, as it does without Steam.
 
 ## User Stories
 
 The actor is a **game developer** shipping a game on Steam.
 
-1. As a game developer, I want to put Steam in by constructing and binding one value, wherever my plugin is listed.
+1. As a game developer, I want to put Steam in by listing one plugin, configured by my app id, and binding nothing myself.
 2. As a game developer, I want Steam's overlay and its achievement popups over my game.
 3. As a game developer, I want a release build started outside Steam to be started again through it, my first process leaving without a word.
 4. As a game developer, I want a `steam_appid.txt` beside the executable to turn that off while I develop.
@@ -81,28 +83,29 @@ The actor is a **game developer** shipping a game on Steam.
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/steamworkshop`, importing storefront, platform, whose sockets it overrides, `ebitengine/purego` v0.11.0, v1's version, and the `steam` package of the nested `redist` module, which holds Steam's library. It holds no system code: a URL Steam's overlay does not take goes to the URL opener its override replaces. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
-- **No plugin:** no `NewPlugin`, `PluginName` or lifecycle, so there is no plugin order to keep.
-- **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that calls `NewBackend` fails to compile.
-- **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** a plain value given to the constructor.
-- **`NewOnScreenKeyboard` and `NewURLOpener`** take what `OverrideSocket` hands an override, and answer a `platform.OnScreenKeyboardSocket` and a `platform.URLSocket`: the game's plugin passes them to `OverrideSocket` themselves, under *Overriding platform's keyboard and URL opener*.
-- **The library:** v1's SDK 1.65 redistributables, `steam_api64.dll`, `libsteam_api.so` and `libsteam_api.dylib`, gzipped in the nested `redist` module's `steam` package, which embeds only the build's own system's copy ([the redist module](https://github.com/dvoyni/cog/issues/1222)). `NewBackend` loads it by its absolute path, never by name, from the first place that holds it: `Config.LibraryDir`, a folder to which it joins the file name for the system; beside the executable, symlinks resolved, or `Contents/Frameworks` when the executable is in a `.app`, where a shipped game copies it; and the embedded copy, written once to `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash the first 12 hex digits of the SHA-256 of the embedded files. The `nolibraries` build tag leaves the embedded copy out, and a library then found nowhere is a `redist.ErrNotFound` naming the file and every folder looked in.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/steamworkshop`, importing kernel, storefront and platform, whose sockets it binds, `ebitengine/purego` v0.11.0, v1's version, and the `steam` package of the nested `redist` module, which holds Steam's library. It holds no system code: a URL Steam's overlay does not take goes to the URL opener it wraps. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
+- **A plugin,** `NewPlugin()`, named `steamworkshop`, as every implementation of a socket is ([every implementation is a plugin that binds itself](https://github.com/dvoyni/cog/issues/1330)): a game lists it and binds none of it. It names no dependencies, since its bindings resolve after every `Init`, and is listed after host, whose URL opener it wraps. It installs no resource, publishes nothing and subscribes to nothing.
+- **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that lists the plugin fails to compile.
+- **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** its part of the kernel's config, under `PluginName`.
+- **Each socket's own type,** `steamBackend` or `unavailableBackend`, `onScreenKeyboard` and `urlOpener`, each in its own file, so no one holding the plugin reaches their methods; the two backends and the URL opener keep a reference to the plugin, which holds what the URL opener wraps, under *Wrapping platform's keyboard and URL opener*.
+- **The backend over no Steam is steamworkshop's own:** `unavailableBackend` has its own methods, accepting everything as storefront/headless's `Backend` does, rather than embedding that `Backend`. That plugin's backend is its implementation of the socket, made and bound by its own `Init`; steamworkshop reuses no other plugin's implementation, and imports no package of storefront's but storefront.
+- **The library:** v1's SDK 1.65 redistributables, `steam_api64.dll`, `libsteam_api.so` and `libsteam_api.dylib`, gzipped in the nested `redist` module's `steam` package, which embeds only the build's own system's copy ([the redist module](https://github.com/dvoyni/cog/issues/1222)). `Init` loads it by its absolute path, never by name, from the first place that holds it: `Config.LibraryDir`, a folder to which it joins the file name for the system; beside the executable, symlinks resolved, or `Contents/Frameworks` when the executable is in a `.app`, where a shipped game copies it; and the embedded copy, written once to `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash the first 12 hex digits of the SHA-256 of the embedded files. The `nolibraries` build tag leaves the embedded copy out, and a library then found nowhere is a `redist.ErrNotFound` naming the file and every folder looked in.
 
 ### Opening Steam
 
 ([the last upload and the backend's close](https://github.com/dvoyni/cog/issues/1046), [steamworkshop: exiting quietly while Steam relaunches the game](https://github.com/dvoyni/cog/issues/1049))
 
-`NewBackend` loads the library, binds every function, asks `SteamAPI_RestartAppIfNecessary`, and opens Steam with `SteamAPI_InitFlat`, in that order. Steam's [API overview](https://partner.steamgames.com/doc/sdk/api) says the third step "should be the first Steamworks function call you make, right before SteamAPI_Init."
+The plugin's `Init` loads the library, binds every function, asks `SteamAPI_RestartAppIfNecessary`, and opens Steam with `SteamAPI_InitFlat`, in that order, then binds the backend. Steam's [API overview](https://partner.steamgames.com/doc/sdk/api) says the third step "should be the first Steamworks function call you make, right before SteamAPI_Init."
 
-| What happens | What `NewBackend` answers |
+| What happens | What `Init` does |
 |---|---|
-| Steam opens | a backend over it |
-| The library is found nowhere, does not load or lacks a function, or the init fails | a backend that accepts everything and sends it nowhere, and no error; its first `Update` answers `ErrUnavailable`, and later ones nil |
-| Steam starts the game again | `ErrRelaunching` |
-| `AppID` is zero | it panics |
+| Steam opens | binds a backend over it |
+| The library is found nowhere, does not load or lacks a function, or the init fails | binds a backend that accepts everything and sends it nowhere, and answers no error; the backend's first `Update` answers `ErrUnavailable`, and later ones nil |
+| Steam starts the game again | answers `ErrRelaunching`, binding nothing |
+| `AppID` is zero | panics |
 
-- **The overlay** needs this order. Steam's [overlay page](https://partner.steamgames.com/doc/features/overlay) says to call `SteamAPI_Init` "prior to initializing the OpenGL/D3D device", "otherwise it won't be able to hook the device creation." Every `Init` runs before any `Start`, and gfx requests its adapter and device in `Start`, so a constructor called in an `Init` is early enough wherever its plugin is listed.
-- **Relaunching** reaches `main` as v1's did, through the error the game's plugin returns from `Init`, which `Spawn` wraps with `%w`:
+- **The overlay** needs this order. Steam's [overlay page](https://partner.steamgames.com/doc/features/overlay) says to call `SteamAPI_Init` "prior to initializing the OpenGL/D3D device", "otherwise it won't be able to hook the device creation." Every `Init` runs before any `Start`, and gfx requests its adapter and device in `Start`, so an `Init` is early enough wherever the plugin is listed.
+- **Relaunching** reaches `main` as v1's did, through the error the plugin's `Init` answers, which `Spawn` wraps with `%w`:
 
   ```go
   if _, err := supervisor.Spawn(config, workers, plugins...); err != nil {
@@ -115,24 +118,24 @@ The actor is a **game developer** shipping a game on Steam.
 
   - The process exits with no message and status 0. A `steam_appid.txt` beside the executable turns the check off, as in development. Both are documented on `ErrRelaunching{AppID}`.
   - Nothing is visible by then: host opens its window when platform's `ProcessEvents` first runs. Steam is not open, so nothing is closed.
-  - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to construct the backend in the first kernel spawned. steamworkshop never ends the process.
-- **A spawn that fails** before storefront's `Start` leaves Steam open, and the next construction uses it.
+  - When other kernels already run, `Spawn` answers the same error and touches none of them: quitting is the game's. The doc says to list the plugin in the first kernel spawned. steamworkshop never ends the process.
+- **A spawn that fails** before storefront's `Start` leaves Steam open, and the next kernel's plugin uses it.
 
 ### One Steam in the process
 
 ([steamworkshop: one Steam in a process of several kernels](https://github.com/dvoyni/cog/issues/1050))
 
-- **Opened once,** by the first `NewBackend` that can, and shared by every later one, as otosound shares oto's context. While it is not open, each `NewBackend` tries again, and each kernel is told by its own backend.
+- **Opened once,** by the first plugin's `Init` that can, and shared by every later one, as otosound shares oto's context. While it is not open, each `Init` tries again, and each kernel is told by its own backend.
 - **Never shut down.** `Close` does nothing, `SteamAPI_Shutdown` is never called, and the process's end closes Steam.
   - Steam's [API page](https://partner.steamgames.com/doc/api/steam_api) says "You should call this during process shutdown if possible." The pages read say nothing of opening Steam again after it, which a game that destroys its last kernel and spawns the next would need.
   - No unlock depends on it. storefront uploads before `Close`, and [ISteamUserStats](https://partner.steamgames.com/doc/api/ISteamUserStats) says "Steam will make another attempt to store the stats on game exit, if there are any changes."
-- **The config that opened Steam is in force.** A later `NewBackend` with another `AppID` panics, a process being one Steam app. `ResetStats` acts only in the call that opens Steam, so that a later kernel does not wipe what the first has unlocked.
-- **One package mutex** is taken by `NewBackend`, every backend method, and every call of the on-screen keyboard and the URL opener, while it calls Steam: the URL opener lets it go before it hands a URL to the opener it replaced, which reaches no Steam and may take a while to start a process. It does not depend on what Steam promises: the API page calls `SteamAPI_RunCallbacks` "safe to call from multiple threads simultaneously" and says nothing of the other calls. It also serializes `Language` and `PlayerName`, so the concurrency the socket allows never reaches Steam.
+- **The config that opened Steam is in force.** A later `Init` with another `AppID` panics, a process being one Steam app. `ResetStats` acts only in the call that opens Steam, so that a later kernel does not wipe what the first has unlocked.
+- **One package mutex** is taken by `Init` while it opens Steam, every backend method, and every call of the on-screen keyboard and the URL opener, while it calls Steam: the URL opener lets it go before it hands a URL to the opener it replaced, which reaches no Steam and may take a while to start a process. It does not depend on what Steam promises: the API page calls `SteamAPI_RunCallbacks` "safe to call from multiple threads simultaneously" and says nothing of the other calls. It also serializes `Language` and `PlayerName`, so the concurrency the socket allows never reaches Steam.
 - **Two kernels** pump and upload on their own intervals, each upload carrying both kernels' changes, which is harmless.
 
 ### The calls
 
-These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, and `ActivateGameOverlayToWebPage` for the URL opener, each a field of one private `api` struct bound with purego. No callback is read, so no Steam struct's layout is mirrored. v1's keyboard calls are the on-screen keyboard's, under *Overriding platform's keyboard and URL opener*.
+These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, and `ActivateGameOverlayToWebPage` for the URL opener, each a field of one private `api` struct bound with purego. No callback is read, so no Steam struct's layout is mirrored. v1's keyboard calls are the on-screen keyboard's, under *Wrapping platform's keyboard and URL opener*.
 
 | Method | Steam | Answers |
 |---|---|---|
@@ -141,15 +144,15 @@ These are v1's, through 17 of v1's 18 functions, all but `SteamAPI_Shutdown`, an
 | `Store` | `StoreStats` | the private `errStoreFailed` on false; the outcome of one Steam accepted is a callback nothing reads |
 | `Language` | `GetCurrentGameLanguage` | v1's table to BCP 47, `""` for a code not in it |
 | `PlayerName` | `GetPersonaName` | the name the player's friends see |
-| `ShowStorePage` | `IsOverlayEnabled`, then `ActivateGameOverlayToStore` with no flag; with the overlay off, `steam://store/<id>`, then `https://store.steampowered.com/app/<id>/`, through the URL opener `NewURLOpener` answered | whether one opened: the overlay always, a link when the URL opener opened it, and none with the overlay off when the game did not override platform's URL socket with it. A backend that could not reach Steam opens the links alone |
+| `ShowStorePage` | `IsOverlayEnabled`, then `ActivateGameOverlayToStore` with no flag; with the overlay off, `steam://store/<id>`, then `https://store.steampowered.com/app/<id>/`, through the plugin's URL opener | whether one opened: the overlay always, a link when the URL opener opened it, and none with the overlay off when no host is listed before the plugin. A backend that could not reach Steam opens the links alone |
 | `Update` | `SteamAPI_RunCallbacks` | `ErrUnavailable` once when Steam was not reached, otherwise nil |
 | `Close` | none | nothing |
 
-### Overriding platform's keyboard and URL opener
+### Wrapping platform's keyboard and URL opener
 
 ([storefront and storefrontsteam: Steam's keyboard and overlay override platform's](https://github.com/dvoyni/cog/issues/1206), decided in [text input and URLs](https://github.com/dvoyni/cog/issues/1188))
 
-The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. steamworkshop answers a value for each, and the game's plugin gives platform each with `OverrideSocket`, in front of what the system's plugin, host on the desktop, binds. The override is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it.
+The on-screen keyboard and the URL opener are platform's, one seam for the system's and Steam's. The plugin binds both with `BindSocket`, listed after the system's plugin, host on the desktop, so its bindings wrap what host binds rather than fill the sockets with `kernel.Fill`. Each binding is handed what it replaces ([#1255](https://github.com/dvoyni/cog/issues/1255), [#1331](https://github.com/dvoyni/cog/issues/1331)): the URL opener keeps it and hands it every URL the overlay does not take, and the keyboard drops it. Listed before host, host's `kernel.Fill` refuses the socket the plugin bound first, and `Spawn` panics naming both.
 
 | Call | Steam | Answers |
 |---|---|---|
@@ -158,12 +161,12 @@ The on-screen keyboard and the URL opener are platform's, one seam for the syste
 | keyboard `CoveredArea(window)` | none | the empty rect: Steam does not tell, and its keyboard floats beside the field |
 | URL opener `Open(url)` | `IsOverlayEnabled`, then `ActivateGameOverlayToWebPage` in its default mode, for an `http` or `https` URL; otherwise the replaced URL opener, the system's | nil from the overlay, which tells nothing of the page; the replaced opener's error otherwise, or `platform.ErrNoURLOpener` when nothing was bound |
 
-- **Steam at each call.** Neither holds Steam: each reaches the process's Steam, which `NewBackend` opens, under the package mutex, so it may be made before or after the backend. While Steam is not open, the keyboard opens nothing and answers false, and the URL opener hands every URL to the one it replaced.
+- **Steam at each call.** Neither holds Steam: each reaches the process's Steam, which the plugin's `Init` opens, under the package mutex. While Steam is not open, the keyboard opens nothing and answers false, and the URL opener hands every URL to the one it replaced.
 - **The keyboard takes no window,** since Steam's takes none. It is given `field` in window space, whole points, where Steam places its keyboard by the window's pixels: the two are one on a Steam Deck, whose scale is 1.
 - **The overlay opens web pages alone.** A URL of another scheme, such as `steam://` or `mailto:`, goes to the replaced opener with the overlay on, as with it off. It goes to the replaced opener, not platform's `URLOpener` resource, which answers the Steam opener itself.
-- **The store page falls back through the URL opener.** With the overlay off or Steam not open, a backend's `ShowStorePage` opens its links through the same opener a game overrides platform's URL socket with, so it carries no browser code of its own. It reaches that opener, not platform's `URLOpener` resource: only a job holding the resource's lock reaches it, and a backend is called by storefront, under storefront's lock alone. The opener is the value behind the resource once the game overrides ([#1206](https://github.com/dvoyni/cog/issues/1206)).
-- **The backend finds the opener process-wide.** A backend is made in `Init`, before the kernel calls the override, so `NewURLOpener` keeps the opener it answers for a declared socket beside the process's Steam, under the package mutex, and every backend opens the store page through the last one. A game that does not override platform's URL socket with it gets the store page in the overlay alone, and `ShowStorePage` answers false otherwise ([#1255](https://github.com/dvoyni/cog/issues/1255)).
-- **A test hands the URL opener a recording opener** in place of the system's, as the kernel hands it the one it replaces.
+- **The store page falls back through the URL opener.** With the overlay off or Steam not open, a backend's `ShowStorePage` opens its links through the plugin's URL opener, the one it binds platform's URL socket to, so it carries no browser code of its own. It reaches that opener, not platform's `URLOpener` resource: only a job holding the resource's lock reaches it, and a backend is called by storefront, under storefront's lock alone. The opener is the value behind the resource ([#1206](https://github.com/dvoyni/cog/issues/1206)).
+- **The plugin holds what the URL opener wraps.** The backend is bound in `Init`, and the kernel calls the URL opener's binding once every `Init` has run, so the binding keeps what it is handed in the plugin, which the backend and the URL opener each reach through their reference to it; nothing of it is the process's, and each kernel's backend opens the store page through its own kernel's host. With no host listed, the URL opener wraps nothing: a URL the overlay does not take answers `platform.ErrNoURLOpener`, and `ShowStorePage` with the overlay off answers false ([#1255](https://github.com/dvoyni/cog/issues/1255)).
+- **A test lists a plugin binding a recording opener** before steamworkshop, as a game lists host, so the URL opener is handed it.
 
 ### Errors
 
@@ -179,25 +182,25 @@ A build without cgo that links steamworkshop beside the desktop plugins needs no
 
 ([storefront and storefrontsteam: how they are tested on v2](https://github.com/dvoyni/cog/issues/1051))
 
-No test opens Steam. Opening takes the function that loads the library, a test fills `api` with fakes, and the process-wide state is reset between tests. v1 had no tests.
+No test opens Steam. The plugin holds the function that loads the library, and a test spawns a kernel listing the plugin over a fake `api`, after a plugin standing in for host and before one declaring the three sockets as storefront and platform do, which hands the test what each answers; the process-wide state is reset between tests. v1 had no tests.
 
 | What is proved | Case |
 |---|---|
 | Opening | a library that does not load and a failed init each give a backend that accepts everything and answers `ErrUnavailable` from its first `Update` only; a relaunch gives `ErrRelaunching` and opens nothing; a zero `AppID` panics |
-| Sharing | a second backend reuses the open Steam; another `AppID` panics; `ResetStats` acts once; a construction after a failed one tries again; after one backend's `Close`, another's calls still reach Steam |
+| Sharing | a second backend reuses the open Steam; another `AppID` panics; `ResetStats` acts once; a kernel's plugin after a failed one tries again; after one backend's `Close`, another's calls still reach Steam |
 | Serializing | calls from two kernels' jobs never overlap, under `-race`, seen to fail with the mutex taken out |
 | Calls | each method against the fake `api`, the refusals and `errStoreFailed` among them |
 | Language | a mapped code, and an unknown one answering `""` |
 | Symbols | every name bound is found in all three libraries of `redist/steam`, on any OS, and the library of the OS running the test loads and binds, from `LibraryDir` and from the embedded copy |
 | The keyboard | it opens Steam's floating keyboard beside the field and answers what Steam answers, false outside Big Picture; it hides it, covers nothing, and with no Steam open opens nothing |
 | The URL opener | a web page opens in the overlay when it is enabled; with it off, with Steam not open, or for another scheme, the system opens the URL and its error is answered |
-| Overriding | a game overriding platform's sockets with both, over a system's bindings, composes; the kernel's description shows the overrides, and platform's resources reach Steam |
+| Wrapping | listed after a system's plugin, beside platform, the kernel's description shows each of platform's sockets bound by the system's plugin, then steamworkshop, and platform's resources reach Steam; listed before it, `Spawn` panics naming both; with no host, a URL the overlay does not take answers `platform.ErrNoURLOpener` |
 
 A search of v1's libraries for v1's 16 names found every one in each.
 
 ### By hand
 
-The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/steamworkshop/cmd/steamcheck` is a command for them: it opens a window through host and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that steamworkshop imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
+The overlay's popup, the keyboard, the store page, the web page in the overlay, the relaunch and real uploads need Steam. `plugins/steamworkshop/cmd/steamcheck` is a command for them: it lists steamworkshop after host, opens a window through host and wgpunative on Steam's test app 480, prints the language and the player's name, and on a key each unlocks an achievement, sets a stat, shows and hides the keyboard through platform, shows a store page, and opens a web page through platform. It is a command of its own, so that steamworkshop imports neither the window and GPU plugins nor render, and its plugin is a package of its own beside `main`. Its README gives numbered steps, each saying what to do and what should appear, for Windows, Linux and macOS.
 
 ## Out of Scope
 
@@ -210,8 +213,8 @@ The overlay's popup, the keyboard, the store page, the web page in the overlay, 
 
 | v1 | v2 | Why |
 |---|---|---|
-| `steamplatform`, an Extension | `steamworkshop`, an adapter | storefront alone ends the backend, so there is no second lifecycle to order |
-| opened at `Register` | opened in the constructor | the same place in the order, before gfx's device |
+| `steamplatform`, an Extension | `steamworkshop`, a plugin binding storefront's and platform's sockets | every implementation of a socket is a plugin the game lists; storefront alone ends the backend |
+| opened at `Register` | opened in `Init` | the same place in the order, before gfx's device |
 | `SteamAPI_Shutdown` at the end | never | kernels come and go in one process |
 | one engine | one Steam shared, under a mutex | several kernels |
 | `ErrNoAppID`, `ErrInvalidConfig`, `WithAppID`, `WithResetStats` | a panic; a typed `Config` | v2's composition errors and plain configs |

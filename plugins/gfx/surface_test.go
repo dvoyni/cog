@@ -89,7 +89,7 @@ func assertSurfaceReleasedBeforeTheDevice(t *testing.T, h *harness, window platf
 func TestAFailedSurfaceIsLoggedAndNeverReleased(t *testing.T) {
 	failure := errors.New("no surface")
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindCreateSurface, recording.Answer{Error: failure})
+	h.answerBeforeSpawn(recording.CallKindCreateSurface, recording.Answer{Error: failure})
 	h.mustSpawn(nil)
 	window := h.openWindow()
 	h.waitForSurfaces(1)
@@ -195,7 +195,7 @@ func TestASurfaceIsConfiguredOnceAcrossFrames(t *testing.T) {
 
 func TestAPartTheSurfaceLacksFallsBackWithALogErr(t *testing.T) {
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
+	h.answerBeforeSpawn(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
 		Formats:      []gfx.TextureFormat{gfx.TextureFormatRGBA8Unorm, gfx.TextureFormatBGRA8Unorm},
 		PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
 		AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeOpaque},
@@ -226,7 +226,7 @@ func TestASurfaceLackingBGRA8UnormTakesTheFirstFormatItOffers(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newHarness(t)
-			h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
+			h.answerBeforeSpawn(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
 				Formats:      []gfx.TextureFormat{gfx.TextureFormatRGBA8Unorm, gfx.TextureFormatRGBA8UnormSrgb},
 				PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
 				AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeInherit},
@@ -250,7 +250,7 @@ func TestASurfaceLackingBGRA8UnormTakesTheFirstFormatItOffers(t *testing.T) {
 
 func TestASurfaceOfferingNoFormatYetIsConfiguredOnceItOffersOne(t *testing.T) {
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
+	h.answerBeforeSpawn(recording.CallKindSurfaceCapabilities, recording.Answer{Capabilities: gfx.SurfaceCapabilities{
 		PresentModes: []gfx.PresentMode{gfx.PresentModeFifo},
 		AlphaModes:   []gfx.CompositeAlphaMode{gfx.CompositeAlphaModeOpaque},
 	}})
@@ -278,7 +278,7 @@ func TestASurfaceOfferingNoFormatYetIsConfiguredOnceItOffersOne(t *testing.T) {
 func TestAFailingConfigureIsLoggedAndItsWindowNotAcquired(t *testing.T) {
 	failure := errors.New("no configure")
 	h := newHarness(t)
-	h.instance.AnswerNext(recording.CallKindConfigureSurface, recording.Answer{Error: failure})
+	h.answerBeforeSpawn(recording.CallKindConfigureSurface, recording.Answer{Error: failure})
 	h.mustSpawn(nil)
 	window := h.openWindow()
 	h.waitForSurfaces(1)

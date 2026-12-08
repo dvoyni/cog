@@ -1,9 +1,10 @@
 package sfx
 
 // BackendSocket is the backend seam: a dumb, allocation-free sink with a fixed
-// table of slots. Exactly one plugin or adapter binds it in an Init, with
-// configurator.BindSocket[sfx.BackendSocket]: otosound, or the headless
-// backend. A kernel with none panics in Spawn.
+// table of slots. Exactly one plugin fills it in its Init, with
+// configurator.BindSocket(kernel.Fill[sfx.BackendSocket](...)): otosound, or
+// sfx/headless; a test's plugin listed after it may wrap it. A kernel with
+// none panics in Spawn.
 //
 // sfx calls it from its Start and from the flush alone, one call at a time, so
 // a backend needs no lock of its own against sfx's calls; whatever else it

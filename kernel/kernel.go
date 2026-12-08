@@ -1,7 +1,6 @@
 package kernel
 
 import (
-	"fmt"
 	"reflect"
 
 	"github.com/dvoyni/cog/kernel/container"
@@ -32,12 +31,12 @@ type Kernel struct {
 	// is never changed once the kernel starts.
 	resources map[reflect.Type]*resource
 	// sockets holds every declared socket by its type, socketBindings
-	// every value bound, and socketOverrides every override, each in plugin
-	// order. Only Init adds to them; the bindings resolve, overridden, once
-	// every plugin has initialized, and the two are dropped then.
-	sockets         map[reflect.Type]resolvableSocket
-	socketBindings  []socketBinding
-	socketOverrides []socketOverride
+	// every binding, and socketAttachments every value attached, each in
+	// plugin order. Only Init adds to them; they resolve once every plugin
+	// has initialized, and the two lists are dropped then.
+	sockets           map[reflect.Type]resolvableSocket
+	socketBindings    []socketBinding
+	socketAttachments []socketAttachment
 	// dispatchers holds the dispatcher of every event type, each as its
 	// *dispatcher[E], its handlers sorted once every plugin has initialized.
 	dispatchers map[reflect.Type]eventDispatcher
@@ -215,30 +214,23 @@ func (k *Kernel) init() error {
 	return nil
 }
 
-// resolveSockets hands every declared socket its bindings, overridden, once
-// every plugin has initialized, and records in k's description the plugins
-// binding and overriding each. A binding of a socket no plugin declares is a
-// composition error, and panics, unless BindSocketIfDeclared made it, which
-// is dropped; so is a binding or an override a socket refuses, and an
-// override answering nil. An override of a socket no plugin declares is
-// called with declared unset, and its answer dropped.
+// resolveSockets hands every declared socket its bindings or attachments
+// once every plugin has initialized, and records in k's description the
+// plugins that gave each its values; a socket panics on what it refuses. A
+// binding of a socket no plugin declares is called with declared unset, its
+// answer dropped, and a value attached to one is dropped.
 func (k *Kernel) resolveSockets() {
-	for _, binding := range k.socketBindings {
-		if _, declared := k.sockets[binding.socket]; !declared && !binding.ifDeclared {
-			panic(fmt.Sprintf("kernel: plugin %q binds socket %v, which no plugin declares", binding.plugin, binding.socket))
-		}
-	}
 	for i := range k.description.Sockets {
 		socket := &k.description.Sockets[i]
-		k.sockets[socket.Type].resolve(k.socketBindings, k.socketOverrides, socket)
+		k.sockets[socket.Type].resolve(k.socketBindings, k.socketAttachments, socket)
 	}
-	for _, override := range k.socketOverrides {
-		if _, declared := k.sockets[override.socket]; !declared {
-			override.undeclared()
+	for _, binding := range k.socketBindings {
+		if _, declared := k.sockets[binding.socket]; !declared {
+			binding.invoke(nil, nil, false)
 		}
 	}
 	k.socketBindings = nil
-	k.socketOverrides = nil
+	k.socketAttachments = nil
 }
 
 // destroy takes k down: it runs Stop on every plugin in reverse, then makes

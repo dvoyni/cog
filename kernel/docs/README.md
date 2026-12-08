@@ -302,7 +302,8 @@ Initializing the same type twice panics.
 
 A socket binds plugins to each other. The plugin that needs an
 implementation declares the socket of its type in `Init`, and the plugins
-that implement it bind to it in theirs:
+that implement it bind an exclusive socket, or attach to a socket of any
+number, in theirs:
 
 ```go
 // platform, which needs the windows and the files:
@@ -310,72 +311,95 @@ windows := c.DeclareExclusiveSocket[platform.WindowsSocket](true) // optional, a
 mounts := c.DeclareSocket[platform.ReadMountSocket](true)         // optional, any number
 
 // host, which implements the windows:
-c.BindSocket[platform.WindowsSocket](implementation)
+c.BindSocket(kernel.Fill[platform.WindowsSocket](implementation))
 // a game, which ships its assets:
-c.BindSocket(platform.ReadMountSocket{FS: assets})
+c.AttachSocket(platform.ReadMountSocket{FS: assets})
 ```
 
-- **The declaration's handle is the only way to the bindings.**
-  `ExclusiveSocket.Get` answers the binding, or the zero `T` for an optional
-  socket left unbound; `Socket.GetAll` answers the bindings in plugin order.
-  `Socket.Entries` answers the same bindings in the same order, each a
-  `SocketEntry` with the binding's `Value` and the `Plugin` that bound it,
-  for a declarer that must know who bound what, as mcp's broker prefixes
-  each tool with its plugin's name. A socket takes no lock and has no lookup, so no task reaches an
-  implementation but through the resources the declaring plugin installs.
-- **Bindings resolve after every `Init` and before any `Start`**, so the
-  order of plugins in `Spawn` does not matter to them, but for the order of
-  the overrides of one socket (below). `Get`, `GetAll` and `Entries` panic in `Init`: keep the handle,
-  and read it from `Start` on, or when the resource is used.
+- **The declaration's handle is the only way to the socket's values.**
+  `ExclusiveSocket.Get` answers what its bindings answered, or the zero `T`
+  for an optional socket left unbound; `Socket.GetAll` answers the values
+  attached, in plugin order. `Socket.Entries` answers the same values in the
+  same order, each a `SocketEntry` with the `Value` and the `Plugin` that
+  attached it, for a declarer that must know who attached what, as mcp's
+  broker prefixes each tool with its plugin's name. A socket takes no lock
+  and has no lookup, so no task reaches an implementation but through the
+  resources the declaring plugin installs.
+- **Bindings and attachments resolve after every `Init` and before any
+  `Start`**, so the declarer may be listed anywhere; only the plugins
+  binding one exclusive socket keep their order among themselves (below).
+  `Get`, `GetAll` and `Entries` panic in `Init`: keep the handle, and read
+  it from `Start` on, or when the resource is used.
 - **A socket is its type**, named with the suffix `Socket`. Two sockets of
   one interface need two named types. Go infers `T` from the value, so a
-  concrete value bound to an interface socket names `T`:
-  `BindSocket[platform.WindowsSocket](implementation)`.
+  concrete value for an interface socket names `T`:
+  `kernel.Fill[platform.WindowsSocket](implementation)`.
+- **No socket has a default implementation:** a game lists the plugin that
+  implements it, a headless one included.
 - **Composition errors panic** at `Spawn`, naming the socket and the
-  plugins: declaring one twice, two bindings of an exclusive socket, none of
-  one that is not optional, a binding nobody declares, other than one made
-  with `BindSocketIfDeclared` (below), and a nil binding.
-- **A socket that may be absent** is bound with `BindSocketIfDeclared`. It
-  binds as `BindSocket` does, but when no plugin declares the socket the
-  binding is dropped instead of panicking, so listing the declaring plugin
-  is what turns it on: every mcp provider binds its capabilities this way,
-  and a game that does not list mcp still runs. A nil binding, or two
-  bindings of an exclusive socket, still panic. Only the check against a
-  misspelt or missing socket is lost, and only where this call is used.
+  plugins: declaring one twice, an exclusive socket with no binding or a
+  socket of any number with nothing attached when it is not optional, and
+  the refusals below.
 
-  ```go
-  c.BindSocketIfDeclared(capability.Func("world", "Lists the worlds...", world, capability.ReadOnly()))
-  ```
+### Binding an exclusive socket
 
-### Overrides
-
-A plugin that adapts what another binds overrides an exclusive socket. Once
-the bindings resolve, the kernel calls its override with what it replaces,
-and the declaring plugin gets the answer:
+`BindSocket[T](func(replaced T, bound, declared bool) T)` binds an exclusive
+socket. Once every `Init` has run, the kernel calls each binding of the
+socket in plugin order, and the declaring plugin gets the last answer:
 
 ```go
-// steamworkshop's URL opener, falling back to the system's:
-c.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
+// host, the sole implementation, refusing another:
+c.BindSocket(kernel.Fill[platform.WindowsSocket](win32Windows{plugin: p}))
+
+// steamworkshop's URL opener, listed after host, falling back to host's:
+c.BindSocket(func(replaced platform.URLSocket, _, _ bool) platform.URLSocket {
+	p.replacedURLOpener = replaced
+	return urlOpener{plugin: p}
+})
 
 // rendertest's harness, which checks every shader gfx compiles:
-c.OverrideSocket[gfx.BackendSocket](func(bound gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
-	return checkingInstance{BackendSocket: bound}
+c.BindSocket(func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
+	return checkingInstance{BackendSocket: replaced}
 })
 ```
 
-- **It is handed what it replaces**: the socket's binding, with `bound`
-  set, or the zero value with `bound` unset when nothing binds it, so an
-  override can fill a socket alone. It may delegate to what it replaces,
-  fall back on it, or drop it.
-- **Overrides chain in plugin order.** Each later override of the socket is
-  handed the answer of the one before, the first listed innermost, wherever
-  the binder is listed.
-- **A socket nobody declares** does not panic: the override is called with
-  `declared` unset, and its answer dropped.
-- **Composition errors panic** at `Spawn`, naming the socket and the
-  plugins: a nil override, an override of a socket taking any number of
-  bindings, and a declared socket's override answering nil.
-- **The description shows it**: `bound by host, overridden by game, harness`.
+- **It is handed what it replaces**: the zero value with `bound` unset for
+  the first binding, the answer of the one before with `bound` set for each
+  later one. It may fill the socket, delegate to what it replaces, fall
+  back on it, or drop it.
+- **Filling takes `kernel.Fill`**, a binding that answers its value and
+  panics when the socket was bound before: two window systems listed
+  together fail at `Spawn`.
+- **Order matters among the plugins binding one socket,** and only there: a
+  binding that wraps another is listed after it.
+- **A binding that panics** is a composition error naming the socket, the
+  plugin, the plugins bound before it and the panic's value:
+  `kernel: plugin "platform/headless" binding platform.WindowsSocket panicked: the socket is already bound, by "host"`.
+- **A socket nobody declares** does not panic: the binding is called with
+  `declared` unset, and its answer dropped, so a plugin offering an
+  implementation does not force its declarer into the game.
+- **Composition errors panic** at `Spawn`: a nil binding, a binding of a
+  socket taking any number of values, and a declared socket's binding
+  answering nil.
+- **The description shows the bindings in their order**: `bound by host,
+  steamworkshop`.
+
+### Attaching to a socket of any number
+
+`AttachSocket[T](value)` adds a value to a socket declared with
+`DeclareSocket`. Any plugin attaches values, the game's included:
+
+```go
+c.AttachSocket(capability.Func("world", "Lists the worlds...", world, capability.ReadOnly()))
+```
+
+- **A socket nobody declares drops the value**, so listing the declaring
+  plugin is what turns it on: every mcp provider attaches its capabilities,
+  and a game that does not list mcp still runs.
+- **Composition errors panic**: a nil value, and an attachment to an
+  exclusive socket.
+- **The description shows the attachments by plugin**: `bound by render,
+  canvas, game`.
 
 ## Tasks
 

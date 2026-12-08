@@ -78,8 +78,10 @@ cameras or the ECS.
 - **`BackendSocket`** is the seam, with `FlushChanges`, `VoiceStart`,
   `VoiceUpdate`, `VoiceParams`, `VoiceSlot`, `PreparedClip`, `Prepared`,
   `LoopRegion` and `ClipID`, which only a backend sees.
-- **`headless.NewBackend(sampleRate)`**, in the `headless` subpackage, is the
-  backend that plays nothing, an adapter a plugin binds.
+- **`headless.NewPlugin()`**, in the `headless` subpackage, is the plugin
+  binding the backend that plays nothing, listed in place of otosound, its
+  `Config` the rate its device reports and `TakeBackend`, which hands a test
+  the backend.
 - **`loopregion.Read`**, in the `loopregion` subpackage, reads a clip's loop
   tags into a `LoopRegion`, for every backend to run one arithmetic.
 - **`sfxtest.Harness`**, in the `sfxtest` subpackage, runs sfx in a real
@@ -105,16 +107,16 @@ cameras or the ECS.
   `sfx_voices`'s task to a private event of `capability`'s, which no plugin
   orders around.
 - **Sockets it declares:** `BackendSocket`, exclusive and not optional, so a
-  kernel no backend binds panics in `Spawn`: bound by otosound, or by a
-  plugin binding `headless.NewBackend`.
+  kernel no backend binds panics in `Spawn`: bound by otosound, or by the
+  headless backend's plugin.
 - **Sockets it binds:** mcp's `capability.Socket`, its read-only capability
   `voices`, which an agent calls as `sfx_voices`, through
-  `BindSocketIfDeclared`, so a kernel that lists no mcp drops it.
+  `AttachSocket`, so a kernel that lists no mcp drops it.
 
 sfx is listed after platform, and a plugin that records into sfx or
 schedules its flush is listed after sfx, since its `Init` reads `sfx.Tasks`.
-otosound is listed beside sfx, in either order; the plugin binding the
-headless backend may be listed anywhere.
+otosound or the headless backend is listed beside sfx, in either order, and
+never both: each fills the socket, refusing one bound before.
 
 See [docs/README.md](docs/README.md) for the guide with examples,
 [docs/design.md](docs/design.md) for the design and why it is this way, and

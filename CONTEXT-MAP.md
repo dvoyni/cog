@@ -36,5 +36,5 @@
 - **Canvas → UI**: ui draws through canvas alone, as one task's command list narrowed to each element, and sets canvas cameras; its screen is what a camera shows, by canvas's own projection, and a root's layer is a canvas layer.
 - **Metronome → UI**: an update beat is one round of reacting, declaring and layout, each step of it inside the beat's publication.
 - **Platform → UI**: the windows' sizes and scales are what ui lays out on.
-- **Storefront → Steamworkshop**: steamworkshop is a backend over Steam, which a game's plugin binds to storefront's backend seam; its words are storefront's, so it keeps no glossary of its own.
-- **Platform → Steamworkshop**: steamworkshop answers Steam's on-screen keyboard and a URL opener over Steam's overlay, which a game's plugin overrides platform's seams with; its words there are platform's.
+- **Storefront → Steamworkshop**: steamworkshop is a plugin the game lists, which binds a backend over Steam to storefront's backend seam; its words are storefront's, so it keeps no glossary of its own.
+- **Platform → Steamworkshop**: steamworkshop, listed after host, wraps platform's on-screen keyboard and URL opener seams with Steam's keyboard and a URL opener over Steam's overlay, which hands what the overlay does not take to host's; its words there are platform's.

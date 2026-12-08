@@ -40,7 +40,7 @@ or the ECS, and ships no materials.
   render beats apart, each answered with its frame's beat, with the
   picture's size in pixels and the window's in window points.
 - **Tested without a GPU.** `rendertest` runs render in a real kernel on
-  gfx's recording adapter and reads each frame back in render's words, or
+  gfx's recording adapter, the plugin `gfx/recording`, and reads each frame back in render's words, or
   draws on wgpu's software adapter for pixel tests.
 - **Zero allocations per frame** once its pools have grown, which the tests
   assert, but for a fixed count for each material changed after its draw in
@@ -97,10 +97,10 @@ or the ECS, and ships no materials.
   render track, and the one scheduling the background decode jobs of the
   textures `AcquireTextureInBackground` queued, kept in no `Handlers` field, as no plugin orders around them.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.ReadMountSocket`, its built-in assets under
+- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, its built-in assets under
   the prefix `cog.render`, at the lowest priority; and mcp's
   `capability.Socket`, with `render_inspection` and `render_capture`, by
-  `BindSocketIfDeclared`, so a kernel that lists no mcp runs without them.
+  `AttachSocket`, so a kernel that lists no mcp runs without them.
 
 render is listed after gfx, platform and metronome, and a plugin that draws
 is listed after render.

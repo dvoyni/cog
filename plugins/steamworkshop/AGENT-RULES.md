@@ -10,8 +10,8 @@
 
 ## Tests
 
-- No test opens Steam, which a machine running the suite may not have: a test of the library loads and binds one of `redist/steam` and calls none of its functions, and a test of a backend opens a fake Steam, calling `openBackend` with `fakeSteam.load` through `fakeSteam.open` or `mustOpenBackend`, and leaves the process with no Steam open through `forgetProcessSteam`. What only a real Steam shows, the overlay, the keyboard, the relaunch and real uploads, is a step of `cmd/steamcheck/README.md`.
+- No test opens Steam, which a machine running the suite may not have: a test of the library loads and binds one of `redist/steam` and calls none of its functions, and a test of what the plugin binds opens a fake Steam through the plugin, spawning it over `fakeSteam.load` with `fakeSteam.open`, `mustSpawn` or `spawn`, and leaves the process with no Steam open through `forgetProcessSteam`. What only a real Steam shows, the overlay, the keyboard, the relaunch and real uploads, is a step of `cmd/steamcheck/README.md`.
 
 ## Docs
 
-- A change to `Config`, `NewBackend`'s answers or the errors is carried into the doc comments, `doc.go`, `README.md` and `docs/design.md` together. The README's every Go block compiles verbatim in a scratch folder of the repository, beside the declarations it leaves out.
+- A change to `Config`, to what the plugin's `Init` answers and binds, or to the errors is carried into the doc comments, `doc.go`, `README.md` and `docs/design.md` together. The README's every Go block compiles verbatim in a scratch folder of the repository, beside the declarations it leaves out.

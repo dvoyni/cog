@@ -3,8 +3,8 @@
 `github.com/dvoyni/cog/plugins/gfx` is the GPU as a kernel sees it: a super-thin
 mirror of wgpu, in its own types, that draws one frame per beat of the
 render track. A **backend** implements it: the wgpunative plugin over
-wgpu-native, or the **recording adapter** in `plugins/gfx/recording` for tests. gfx owns
-what is the same for every backend: the handle tables and their descriptors,
+wgpu-native, or the **recording adapter**, the plugin `gfx/recording` in
+`plugins/gfx/recording`, for tests. gfx owns what is the same for every backend: the handle tables and their descriptors,
 the frame chain, submit order, surfaces following platform's windows,
 the handles of "auto" layouts, readback and
 capture, and recovery after a device loss. It knows nothing of materials,
@@ -58,8 +58,9 @@ The backend reflects shader modules:
 its seam declares `ReflectRenderPipelineLayout`,
 `ReflectComputePipelineLayout`, `ReflectVertexInputs` and
 `ReflectBindings`, the named reflection `Device.ShaderModuleBindings`
-answers, which the recording adapter answers with the layouts, inputs and
-bindings a test queues. The backend
+answers. The recording adapter reflects a module's WGSL through
+`libs/wgsl/reflection`, as wgpunative does, answering its inputs, bindings
+and entry points, and the layouts a test queues. The backend
 preprocesses shaders too, through `Device.PreprocessShader`, which the
 recording adapter answers with the file's text as it is. Standalone encoders are finished
 and submitted by their owner. The recording adapter has a mode that
@@ -118,7 +119,9 @@ device's release and the recovery among them, for a backend to pin.
 [The interface listing](https://github.com/dvoyni/cog/issues/662))
 
 - **One socket.** `BackendSocket` is exclusive and required. wgpunative
-  binds it; so does the recording adapter, in a test's plugin.
+  binds it; so does the recording adapter's plugin, `gfx/recording`, each
+  with `kernel.Fill`, so a kernel listing both fails at `Spawn` naming
+  them.
 - **gfx owns the handle tables.** It allocates each handle, checks its
   generation, and keeps each object's descriptor, slices deep-copied. It hands
   the backend the handle, and the backend keeps its native object at
@@ -224,7 +227,8 @@ device's release and the recovery among them, for a backend to pin.
 - **The backend reflects a module once, at its creation,** and keeps the
   result at the module's index; invalid WGSL fails `CreateShaderModule` with
   its error. gfx parses no WGSL and depends on no shader compiler: wgpunative
-  reflects through `libs/wgsl/reflection`, over our naga fork. A pipeline with a zero `Layout`
+  and the recording adapter reflect through `libs/wgsl/reflection`, over our
+  naga fork. A pipeline with a zero `Layout`
   gets an "auto" layout: gfx asks the backend's `ReflectRenderPipelineLayout`
   or `ReflectComputePipelineLayout` for its groups' descriptors, as WebGPU
   builds them, and creates them as explicit layouts, the recording adapter
@@ -271,15 +275,15 @@ device's release and the recovery among them, for a backend to pin.
 
   The backend seam's `ReflectBindings` carries the same. wgpunative fills
   it from naga's IR, which holds every struct and array type with its names,
-  offsets and strides, and the recording adapter answers what a test
-  queues, as for the other reflection calls; render's rendertest queues it
-  from the binding declarations `cmd/declarebindings` writes, so it
-  answers what the software adapter does. `ShaderBinding.Clone` copies a
+  offsets and strides, through `libs/wgsl/reflection`, and the recording
+  adapter reflects the same, so a test on it, render's rendertest among
+  them, sees what the software adapter answers; an answer a test queues
+  wins over it. `ShaderBinding.Clone` copies a
   binding to its every member and element, for an adapter answering a copy
   of what it keeps.
 
-  A caller that describes a module whole, as render's
-  `cmd/declarebindings` writes its binding declarations, also reads
+  A caller that describes a module whole, as render checks the entry
+  points a material names, also reads
   `Device.ShaderModuleEntryPoints(module)`, each entry point's name and
   stage as a `ShaderEntryPoint`, its stage one `ShaderStageFlags` flag, in
   the order the module declares them, and
@@ -591,9 +595,14 @@ device's release and the recovery among them, for a backend to pin.
 
 ([The headless recording adapter](https://github.com/dvoyni/cog/issues/670))
 
-- **An adapter, not a plugin:** `recording.NewInstance()` answers an
-  `BackendSocket` the test's own plugin binds. The test reads
-  `instance.Recording()` once the kernel has settled.
+- **A plugin,** `recording.NewPlugin()`, named `gfx/recording`
+  ([gfx/recording: a plugin binding gfx's backend](https://github.com/dvoyni/cog/issues/1336)),
+  listed by a test, or a server that draws nothing, in place of
+  wgpunative. Its `Init` fills `BackendSocket` with a `recording.Instance`
+  of its own and hands it to `Config.TakeInstance`, before any `Start`, so
+  a test queues answers, enables timestamps or disables the recording
+  before gfx requests the adapter, and reads `instance.Recording()` once
+  the kernel has settled. Nothing outside the package makes an `Instance`.
 - **It records what reaches the socket,** as typed values: every create and
   release with its handle and descriptor, writes and maps, surface calls with
   the status answered, and each submission as its command buffers, each
@@ -608,6 +617,14 @@ device's release and the recovery among them, for a backend to pin.
 - **It checks a fixed subset of what wgpu rejects:** a handle missing at its
   index, usage flags, write and copy alignment, pass state. It answers what a
   real backend would.
+- **It reflects each module's WGSL**
+  ([gfx/recording reflects WGSL through libs/wgsl/reflection](https://github.com/dvoyni/cog/issues/1344))
+  through `libs/wgsl/reflection`, at `CreateShaderModule`, as wgpunative
+  does: invalid WGSL fails the creation with naga's error, naming the
+  module's label, and `ReflectVertexInputs`, `ReflectBindings` and
+  `ReflectEntryPoints` answer what naga reflects, unless a test queued an
+  answer of its own. The "auto" layouts it does not build: the pipeline
+  layout reflections answer what a test queues, none otherwise.
 - **Features:** every feature but `FeatureFlagTimestampQuery`; a device
   requiring one it lacks is refused, as wgpu refuses it. `CreateQuerySet`
   answers `ErrQuerySetsUnavailable`, timestamp writes or a resolve naming
@@ -632,7 +649,8 @@ device's release and the recovery among them, for a backend to pin.
   to; textures hold no texels; captures complete zero-filled.
 - **Injection:** `instance.AnswerNext(kind, answer)` makes the next call of a
   kind answer an acquire status, a map failure (`CallKindMapStatus`, never
-  recorded, ending the map) or an error, `ErrDeviceLost` included.
+  recorded, ending the map), a reflection in place of the module's own, or
+  an error, `ErrDeviceLost` included.
 - **Real pixels without a GPU** come from wgpunative on its software
   adapter, through `Config.ForceFallbackAdapter`, not from here.
 - **A mode that records nothing**
@@ -656,8 +674,9 @@ was rendered, which the backend records.
 
 Two seams, through gfx's public interfaces:
 
-- **gfx in a real kernel.** A test plugin binds the recording adapter and
-  platform's headless windows adapter, and metronome paces the render track
+- **gfx in a real kernel.** The test lists the recording plugin, taking
+  its instance through `Config.TakeInstance`, beside `platform/headless`,
+  which binds the windows, and metronome paces the render track
   on a `ManualClock`. Tests assert only through the `Recording`, gfx's events
   and what `Device` answers: the frame chain and its order, submit order,
   encoder errors, surface marks and configures, acquire statuses, maps and

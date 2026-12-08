@@ -6,19 +6,9 @@ import "github.com/dvoyni/cog/plugins/platform"
 
 // onScreenKeyboard is the platform.OnScreenKeyboardSocket over the process's
 // Steam: Steam's floating keyboard while Steam is open, and none while it is
-// not. It holds nothing, since Steam is the process's.
+// not. It holds nothing, since Steam is the process's, and the plugin's
+// binding drops the keyboard bound before it.
 type onScreenKeyboard struct{}
-
-// NewOnScreenKeyboard answers Steam's floating keyboard, which the game's
-// plugin gives platform in its Init with
-// configurator.OverrideSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard),
-// in place of the system's: it takes the parameters of an override and
-// ignores them, the system's keyboard included. It reaches the Steam
-// NewBackend opens, at each call, so it may be made before or after the
-// backend, and opens nothing while Steam is not open.
-func NewOnScreenKeyboard(platform.OnScreenKeyboardSocket, bool, bool) platform.OnScreenKeyboardSocket {
-	return &onScreenKeyboard{}
-}
 
 // Show opens Steam's floating keyboard of one line beside field, with
 // ShowFloatingGamepadTextInput, and answers whether it opened: it types into

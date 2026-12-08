@@ -9,8 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/dvoyni/cog/plugins/storefront"
 )
 
 // The interfaces the fake hands out, each its own, so a call on the wrong
@@ -30,8 +28,10 @@ var openingCalls = []string{"RestartAppIfNecessary 480", "InitFlat",
 // fakeSteam is the Steam the tests open in place of the library: an api whose
 // functions record every call, in order, and answer what its fields say, and
 // note when two calls are in it at once. Its fields are set before the
-// backend is opened.
+// plugin opens it.
 type fakeSteam struct {
+	// loadErr is what loading the library answers; nil loads it.
+	loadErr error
 	// relaunches is what RestartAppIfNecessary answers.
 	relaunches bool
 	// initResult and initMessage are what SteamAPI_InitFlat answers and
@@ -62,8 +62,12 @@ type fakeSteam struct {
 	overlapped      atomic.Bool
 }
 
-// load answers f's api, as loadAPI answers the library's.
-func (f *fakeSteam) load() (*api, error) {
+// load answers f's api, as loadAPI answers the library's, or f.loadErr
+// when it is set.
+func (f *fakeSteam) load(string) (*api, error) {
+	if f.loadErr != nil {
+		return nil, f.loadErr
+	}
 	return &api{
 		restartAppIfNecessary: func(appID uint32) bool {
 			f.record("RestartAppIfNecessary %d", appID)
@@ -125,7 +129,7 @@ func (f *fakeSteam) load() (*api, error) {
 }
 
 // Open is the system's URL opener over f, which the Steam URL opener
-// replaces: it records the URL among f's calls, as the system asked to open
+// wraps: it records the URL among f's calls, as the system asked to open
 // it, apart from Steam's, and fails for one of unopenableURLs.
 func (f *fakeSteam) Open(url string) error {
 	f.callMutex.Lock()
@@ -137,14 +141,14 @@ func (f *fakeSteam) Open(url string) error {
 	return nil
 }
 
-// open opens a backend over f with config in a process with no Steam open,
-// failing the test on an error, and forgets the calls opening made.
-func (f *fakeSteam) open(t *testing.T, config Config) storefront.BackendSocket {
+// open spawns the plugin over f with config in a process with no Steam open,
+// as mustSpawn does, and forgets the calls opening made.
+func (f *fakeSteam) open(t *testing.T, config Config) boundSockets {
 	t.Helper()
 	forgetProcessSteam(t)
-	backend := mustOpenBackend(t, config, f)
+	bound := mustSpawn(t, config, f)
 	f.callList = nil
-	return backend
+	return bound
 }
 
 // wantCalls fails the test unless f's calls so far are want, and forgets
@@ -170,20 +174,6 @@ func (f *fakeSteam) record(format string, args ...any) {
 	f.callsInProgress.Add(-1)
 }
 
-// mustOpenBackend opens a backend over steam with config, in the process as
-// the test's calls so far left it, failing the test on an error, and
-// overrides the system's URL opener over steam with NewURLOpener's, as a
-// game does.
-func mustOpenBackend(t *testing.T, config Config, steam *fakeSteam) storefront.BackendSocket {
-	t.Helper()
-	backend, err := openBackend(config, steam.load)
-	if err != nil {
-		t.Fatalf("openBackend answered %v", err)
-	}
-	NewURLOpener(steam, true, true)
-	return backend
-}
-
 // forgetProcessSteam leaves the process with no Steam open, now and when the
 // test ends, so that each test opens a Steam of its own.
 func forgetProcessSteam(t *testing.T) {
@@ -191,7 +181,6 @@ func forgetProcessSteam(t *testing.T) {
 		steamMutex.Lock()
 		defer steamMutex.Unlock()
 		processSteam = nil
-		processURLOpener = nil
 	}
 	forget()
 	t.Cleanup(forget)

@@ -17,19 +17,25 @@ import (
 	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
-// harness is the test's plugin and the supervisor's logger: it binds a
-// recording.Instance in its Init, unless told not to, and numberedWindows,
-// and runs a function over the Device under its read or write lock, or over
-// the WindowManager under its write lock, and ProcessEvents, on demand. It
+// harness is the test's plugin and the supervisor's logger: it lists the
+// recording plugin before itself, unless told not to, taking its
+// recording.Instance, binds numberedWindows over the windows of
+// platform/headless, listed before it, and runs a function over the Device
+// under its read or write lock, or over the WindowManager under its write
+// lock, and ProcessEvents, on demand. It
 // spawns metronome with a render track on a ManualClock, and handles every
 // DrawEvent, keeping each.
 type harness struct {
 	t          *testing.T
 	supervisor *kernel.Supervisor
 	kernel     *kernel.Kernel
-	instance   *recording.Instance
-	windows    *numberedWindows
-	clock      *metronome.ManualClock
+	// instance is the recording plugin's, nil until the spawn's Init hands
+	// it over; instanceUses are what answerBeforeSpawn queued, each run on it
+	// once handed over.
+	instance     *recording.Instance
+	instanceUses []func(instance *recording.Instance)
+	windows      *numberedWindows
+	clock        *metronome.ManualClock
 	// render is the render track's pacing, metronome.Variable() unless a test
 	// sets it before spawning.
 	render metronome.Settings
@@ -50,7 +56,8 @@ type harness struct {
 	// joined into each CapturedEvent's out dependency. It is set before
 	// spawning.
 	readCapture func(event gfx.CapturedEvent, device gfx.Device)
-	// unbound leaves BackendSocket without a binding.
+	// unbound lists no recording plugin, leaving BackendSocket without a
+	// binding.
 	unbound bool
 	// wrapDevice, when set, wraps each device the recording adapter answers,
 	// for a test to change how calls behave around it. It is set before
@@ -146,6 +153,8 @@ func (adapter wrappingAdapter) RequestDevice(descriptor gfx.DeviceDescriptor) (g
 // each opened window's is its number, counted from 1, so a test tells them
 // apart.
 type numberedWindows struct {
+	// Windows are the headless plugin's, which it hands the harness as the
+	// kernel spawns.
 	*headless.Windows
 	// openedCount is how many windows Pump has reported opened; only the
 	// main thread reads and writes it.
@@ -171,14 +180,12 @@ func (*harness) Name() kernel.PluginName { return "test" }
 func (*harness) Dependencies() []kernel.PluginName { return []kernel.PluginName{gfx.PluginName} }
 
 func (h *harness) Init(c *kernel.Configurator, config any) error {
-	switch {
-	case h.unbound:
-	case h.wrapDevice != nil:
-		c.BindSocket[gfx.BackendSocket](wrappingInstance{BackendSocket: h.instance, wrapDevice: h.wrapDevice})
-	default:
-		c.BindSocket[gfx.BackendSocket](h.instance)
+	if h.wrapDevice != nil {
+		c.BindSocket(func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
+			return wrappingInstance{BackendSocket: replaced, wrapDevice: h.wrapDevice}
+		})
 	}
-	c.BindSocket[platform.WindowsSocket](h.windows)
+	c.BindSocket(func(platform.WindowsSocket, bool, bool) platform.WindowsSocket { return h.windows }) // numbers the headless windows it replaces
 	h.handlers, h.handlersFound = c.Resource[gfx.Handlers]()
 	h.tasks, h.tasksFound = c.Resource[gfx.Tasks]()
 	if h.pinTasks {
@@ -292,9 +299,10 @@ func (h *harness) Destroy() error {
 }
 
 // beatAtStop is the plugin harness.beatAtStop lists before gfx: its Stop
-// waits for instance to record its release, then publishes a RenderEvent.
+// waits for the harness's instance to record its release, then publishes a
+// RenderEvent.
 type beatAtStop struct {
-	instance *recording.Instance
+	harness *harness
 }
 
 func (beatAtStop) Name() kernel.PluginName { return "beat at stop" }
@@ -307,7 +315,7 @@ func (beatAtStop) Start(*kernel.Kernel) error { return nil }
 
 func (b beatAtStop) Stop(k *kernel.Kernel) error {
 	deadline := time.Now().Add(5 * time.Second)
-	for !slices.ContainsFunc(b.instance.Recording().Calls, func(call recording.Call) bool { return call.Kind == recording.CallKindReleaseInstance }) {
+	for !slices.ContainsFunc(b.harness.instance.Recording().Calls, func(call recording.Call) bool { return call.Kind == recording.CallKindReleaseInstance }) {
 		if time.Now().After(deadline) {
 			return errors.New("the instance was not released in 5s")
 		}
@@ -329,15 +337,13 @@ func (*harness) LogWarn(source kernel.KernelID, message string, args ...any) {}
 
 func (*harness) LogDebug(source kernel.KernelID, message string, args ...any) {}
 
-// newHarness answers a harness with a fresh recording instance and a
-// supervisor that quits when the test ends, failing the test on every error
-// logged and not taken.
+// newHarness answers a harness with a supervisor that quits when the test
+// ends, failing the test on every error logged and not taken.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{
 		t:           t,
-		instance:    recording.NewInstance(),
-		windows:     &numberedWindows{Windows: headless.NewWindows(headless.WindowsOptions{})},
+		windows:     &numberedWindows{},
 		clock:       metronome.NewManualClock(),
 		render:      metronome.Variable(),
 		workerCount: 2,
@@ -352,8 +358,9 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// spawn spawns platform, metronome with the render track, gfx with config,
-// and the harness, and answers Spawn's error.
+// spawn spawns platform, platform/headless, metronome with the render track,
+// gfx with config, the recording plugin, unless unbound, and the harness, and
+// answers Spawn's error.
 func (h *harness) spawn(config *gfx.Config) error {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
@@ -362,16 +369,45 @@ func (h *harness) spawn(config *gfx.Config) error {
 			Clock:  h.clock,
 			Tracks: []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", h.render)},
 		},
+		recording.PluginName: &recording.Config{TakeInstance: h.takeInstance},
+		headless.PluginName:  &headless.Config{TakeWindows: func(windows *headless.Windows) { h.windows.Windows = windows }},
 	}
-	plugins := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin(), h}
+	plugins := []kernel.Plugin{platform.NewPlugin(), headless.NewPlugin(), metronome.NewPlugin(), gfx.NewPlugin()}
+	if !h.unbound {
+		plugins = append(plugins, recording.NewPlugin())
+	}
+	plugins = append(plugins, h)
 	if h.beatAtStop {
-		plugins = slices.Insert(plugins, 0, kernel.Plugin(beatAtStop{instance: h.instance}))
+		plugins = slices.Insert(plugins, 0, kernel.Plugin(beatAtStop{harness: h}))
 	}
 	id, err := h.supervisor.Spawn(configs, h.workerCount, plugins...)
 	if err == nil {
 		h.kernel = h.supervisor.GetKernel(id)
 	}
 	return err
+}
+
+// answerBeforeSpawn makes the next call of kind the recording instance takes
+// answer answer, queued on the instance as the spawn hands it over, for a
+// call gfx makes from its Start or the first beats. It is called before
+// spawning, and fails the test after: then the test calls
+// h.instance.AnswerNext.
+func (h *harness) answerBeforeSpawn(kind recording.CallKind, answer recording.Answer) {
+	h.t.Helper()
+	if h.instance != nil {
+		h.t.Fatal("answerBeforeSpawn after the spawn")
+	}
+	h.instanceUses = append(h.instanceUses, func(instance *recording.Instance) { instance.AnswerNext(kind, answer) })
+}
+
+// takeInstance keeps instance, the recording plugin's, and runs on it each
+// use answerBeforeSpawn queued, in order.
+func (h *harness) takeInstance(instance *recording.Instance) {
+	h.instance = instance
+	for _, use := range h.instanceUses {
+		use(instance)
+	}
+	h.instanceUses = nil
 }
 
 // mustSpawn spawns as spawn does, and fails the test on an error.

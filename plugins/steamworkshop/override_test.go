@@ -4,9 +4,11 @@ package steamworkshop
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,25 +17,30 @@ import (
 	"github.com/dvoyni/cog/plugins/platform/headless"
 )
 
-func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteamsFallingBackToTheSystems(t *testing.T) {
+func TestThePluginWrapsPlatformsKeyboardAndURLOpenerFallingBackToTheSystems(t *testing.T) {
+	forgetProcessSteam(t)
 	steam := &fakeSteam{opensTextInput: true, overlayEnabled: true}
-	steam.open(t, Config{AppID: 480})
-	game := &overridingGame{steam: steam}
+	game := &platformGame{}
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
-	id, err := supervisor.Spawn(nil, 2, platform.NewPlugin(), systemPlugin{}, game)
+	config := map[kernel.PluginName]any{PluginName: &Config{AppID: 480}}
+	id, err := supervisor.Spawn(config, 2, platform.NewPlugin(), headless.NewPlugin(), systemPlugin{}, &Plugin{loadSteamAPI: steam.load}, game)
 	if err != nil {
 		t.Fatal(err)
 	}
+	steam.wantCalls(t, openingCalls...)
 	k := supervisor.GetKernel(id)
-	for _, socket := range []reflect.Type{reflect.TypeFor[platform.OnScreenKeyboardSocket](), reflect.TypeFor[platform.URLSocket]()} {
+	for socket, want := range map[reflect.Type][]kernel.PluginName{
+		reflect.TypeFor[platform.OnScreenKeyboardSocket](): {headless.PluginName, PluginName},
+		reflect.TypeFor[platform.URLSocket]():              {"system", PluginName},
+	} {
 		index := slices.IndexFunc(k.Describe().Sockets, func(described kernel.SocketDescription) bool { return described.Type == socket })
 		if index < 0 {
 			t.Fatalf("the description has no %v", socket)
 		}
 		described := k.Describe().Sockets[index]
-		if !slices.Equal(described.Binders, []kernel.PluginName{"system"}) || !slices.Equal(described.Overriders, []kernel.PluginName{"game"}) {
-			t.Errorf("%v is bound by %v and overridden by %v, want bound by system and overridden by game", socket, described.Binders, described.Overriders)
+		if !slices.Equal(described.Binders, want) {
+			t.Errorf("%v is bound by %v, want by %v", socket, described.Binders, want)
 		}
 	}
 	var opened bool
@@ -59,12 +66,29 @@ func TestAGameOverridesPlatformsKeyboardAndURLOpenerWithSteamsFallingBackToTheSy
 		"IsOverlayEnabled 4", "ActivateGameOverlayToWebPage 3 https://example.com/news 0")
 }
 
+func TestListedBeforeHostSpawnPanicsNamingBoth(t *testing.T) {
+	forgetProcessSteam(t)
+	steam := &fakeSteam{}
+	supervisor := kernel.NewSupervisor(nil)
+	t.Cleanup(supervisor.Quit)
+	defer func() {
+		message := fmt.Sprint(recover())
+		if !strings.Contains(message, `"system"`) || !strings.Contains(message, `"steamworkshop"`) {
+			t.Fatalf("Spawn panicked with %q, want a panic naming the system's plugin and steamworkshop", message)
+		}
+	}()
+	config := map[kernel.PluginName]any{PluginName: &Config{AppID: 480}}
+	_, _ = supervisor.Spawn(config, 1, &Plugin{loadSteamAPI: steam.load}, systemURLPlugin{opener: steam},
+		&socketDeclarer{bound: &boundSockets{}})
+}
+
 // errSystemURLOpener is what the system's URL opener of systemPlugin answers,
 // so a URL reaching it shows.
 var errSystemURLOpener = errors.New("the system's URL opener was reached")
 
-// systemPlugin binds platform's keyboard and URL opener as a system's plugin
-// does: the headless keyboard, and a URL opener that opens nothing.
+// systemPlugin binds platform's URL opener as a system's plugin does, with
+// one that opens nothing, beside platform/headless, which binds the system's
+// keyboard.
 type systemPlugin struct{}
 
 func (systemPlugin) Name() kernel.PluginName { return "system" }
@@ -72,8 +96,7 @@ func (systemPlugin) Name() kernel.PluginName { return "system" }
 func (systemPlugin) Dependencies() []kernel.PluginName { return nil }
 
 func (systemPlugin) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard())
-	c.BindSocket[platform.URLSocket](systemURLOpener{})
+	c.BindSocket(kernel.Fill[platform.URLSocket](systemURLOpener{}))
 	return nil
 }
 
@@ -89,26 +112,23 @@ type systemURLOpener struct{}
 
 func (systemURLOpener) Open(string) error { return errSystemURLOpener }
 
-// useOverridesEvent asks overridingGame to run its use under platform's
+// useOverridesEvent asks platformGame to run its use under platform's
 // keyboard and URL opener.
 type useOverridesEvent struct{}
 
-// overridingGame is a game's plugin that overrides platform's keyboard and
-// URL opener with Steam's, and on useOverridesEvent runs use with them.
-type overridingGame struct {
-	steam *fakeSteam
-	use   func(keyboard platform.WriteOnScreenKeyboard, opener platform.URLOpener)
+// platformGame is a game's plugin that binds nothing, and on
+// useOverridesEvent runs use with platform's keyboard and URL opener.
+type platformGame struct {
+	use func(keyboard platform.WriteOnScreenKeyboard, opener platform.URLOpener)
 }
 
-func (*overridingGame) Name() kernel.PluginName { return "game" }
+func (*platformGame) Name() kernel.PluginName { return "game" }
 
-func (*overridingGame) Dependencies() []kernel.PluginName {
+func (*platformGame) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName}
 }
 
-func (g *overridingGame) Init(c *kernel.Configurator, _ any) error {
-	c.OverrideSocket[platform.OnScreenKeyboardSocket](NewOnScreenKeyboard)
-	c.OverrideSocket[platform.URLSocket](NewURLOpener)
+func (g *platformGame) Init(c *kernel.Configurator, _ any) error {
 	use := c.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboard kernel.Write[platform.OnScreenKeyboard], opener kernel.Read[platform.URLOpener]) kernel.NoResult {
 		g.use(platform.ElevateOnScreenKeyboard(keyboard), opener.Get())
 		return kernel.NoResult{}
@@ -119,11 +139,11 @@ func (g *overridingGame) Init(c *kernel.Configurator, _ any) error {
 	return nil
 }
 
-func (*overridingGame) Start(*kernel.Kernel) error { return nil }
+func (*platformGame) Start(*kernel.Kernel) error { return nil }
 
-func (*overridingGame) Stop(*kernel.Kernel) error { return nil }
+func (*platformGame) Stop(*kernel.Kernel) error { return nil }
 
-func (*overridingGame) Destroy() error { return nil }
+func (*platformGame) Destroy() error { return nil }
 
 // waitForJob ticks supervisor's main thread until k's job out has finished,
 // failing the test after 5 s.

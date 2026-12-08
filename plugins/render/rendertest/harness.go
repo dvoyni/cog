@@ -2,6 +2,7 @@ package rendertest
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -37,12 +38,15 @@ const Timeout = 5 * time.Second * raceSlowdown
 
 // Harness runs render in a real kernel on a fake GPU, for render's tests and
 // those of the plugins that draw with it. Spawn spawns, through a
-// kernel.Supervisor, platform on headless windows, metronome with a render
-// track, and any AddTrack declared, on a metronome.ManualClock, gfx on its
-// recording adapter, render, and the test's own plugins after render; Step
-// draws one beat. The fake GPU is a frame behind: it finishes the work
-// submitted in one beat when the next Step begins, so a frame's GPULatency
-// reads FrameInterval and a readback lands a beat after its submit.
+// kernel.Supervisor, platform on platform/headless's windows and on-screen
+// keyboard, metronome with a render track, and any AddTrack declared, on a
+// metronome.ManualClock, gfx on its recording adapter, the gfx/recording
+// plugin, render, and the test's own plugins after render; Step draws one
+// beat. The fake GPU is a frame behind: it finishes the work submitted in one
+// beat when the next Step begins, so a frame's GPULatency reads FrameInterval
+// and a readback lands a beat after its submit. A test's shaders are real
+// WGSL, which the harness preprocesses through libs/wgsl/preprocessor and the
+// recording adapter reflects through libs/wgsl/reflection, as wgpunative does.
 //
 // It is strict: the test fails on every error the kernel logged, checked after
 // each Step and when the test ends, unless it is a render.Report of a kind the
@@ -55,9 +59,16 @@ type Harness struct {
 	clock      *metronome.ManualClock
 	// tracks are what Spawn declares on metronome: the render track, then
 	// those AddTrack added.
-	tracks   []metronome.Track
-	instance *recording.Instance
+	tracks []metronome.Track
+	// instance is the recording plugin's, nil until the spawn's Init hands
+	// it over, and on the software adapter; instanceUses are what useInstance
+	// was given before then, each run on it once handed over.
+	instance     *recording.Instance
+	instanceUses []func(instance *recording.Instance)
+	// windows and keyboard are the headless plugin's, which it hands the
+	// harness as Spawn spawns it; nil on the software adapter.
 	windows  *headless.Windows
+	keyboard *headless.OnScreenKeyboard
 	// tickMainThread is the supervisor's TickMainThread, made a func once,
 	// so a tick allocates nothing.
 	tickMainThread func()
@@ -66,21 +77,18 @@ type Harness struct {
 	// sends once it has, so a Step allocates nothing.
 	advanceRequests chan struct{}
 	checkAdvanced   func() bool
-	// recordingDisabled is set by RecordNothing, when gfx's recording
-	// adapter keeps no call, so Step reads no frames back.
+	// recordingDisabled is set by RecordNothing, for takeInstance to have
+	// gfx's recording adapter keep no call, and Step read no frames back.
 	recordingDisabled bool
 	// recovered is signalled once each device recovery's
 	// render.RecoveredEvent handlers have run, which LoseDevice waits for.
 	recovered *kernel.Signal
-	// declarations is the catalog of the binding declarations answering the
-	// reflection of the shaders compiled on instance.
-	declarations *declarationCatalog
 	// timestampsEnabled is set by EnableTimestamps, for Spawn to have gfx
-	// require them.
+	// require them and takeInstance give them to the recording instance.
 	timestampsEnabled bool
 	// softwareAdapter is set by UseSoftwareAdapter, for Spawn to list
 	// host and wgpunative, on wgpu-native's software adapter, in
-	// place of the recording instance and the headless windows.
+	// place of the recording plugin and the headless windows.
 	softwareAdapter bool
 	// mainThread is RunMain's, which UseSoftwareAdapter takes for the
 	// harness to run the kernel's main thread on the process's; nil without
@@ -107,12 +115,14 @@ type Harness struct {
 	// them.
 	frameNotes []frameNote
 	// mutex guards logged, the errors logged and not yet checked; reports,
-	// every render.Report logged; and beat, the beat of the last FrameEvent
-	// published.
-	mutex   sync.Mutex
-	logged  []error
-	reports []render.Report
-	beat    metronome.Beat
+	// every render.Report logged; beat, the beat of the last FrameEvent
+	// published; and answeredBindings, the bindings each module's
+	// reflection answered, for Frames to name a bind group's parameters.
+	mutex            sync.Mutex
+	logged           []error
+	reports          []render.Report
+	beat             metronome.Beat
+	answeredBindings map[gfx.ShaderModule][]gfx.ShaderBinding
 }
 
 // NewHarness answers a harness whose kernel is not yet spawned. When the test
@@ -121,14 +131,12 @@ type Harness struct {
 func NewHarness(t testing.TB) *Harness {
 	t.Helper()
 	h := &Harness{
-		t:         t,
-		clock:     metronome.NewManualClock(),
-		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
-		instance:  recording.NewInstance(),
-		windows:   headless.NewWindows(headless.WindowsOptions{}),
-		recovered: kernel.NewSignal(),
+		t:                t,
+		clock:            metronome.NewManualClock(),
+		tracks:           []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
+		recovered:        kernel.NewSignal(),
+		answeredBindings: map[gfx.ShaderModule][]gfx.ShaderBinding{},
 	}
-	h.declarations = newDeclarationCatalog(h)
 	h.supervisor = kernel.NewSupervisor(logHandler{harness: h})
 	h.tickMainThread = h.supervisor.TickMainThread
 	h.advanceRequests = make(chan struct{})
@@ -141,14 +149,20 @@ func NewHarness(t testing.TB) *Harness {
 }
 
 // Spawn spawns platform, metronome with a variable track named render and
-// those AddTrack added, gfx, render with config, the harness's own plugin, and
-// plugins, in that order, so the test's plugins are listed after render. It
-// fails the test when the spawn fails.
+// those AddTrack added, gfx, platform/headless and the gfx/recording plugin
+// but on the software adapter, render with config, the harness's own plugin,
+// and plugins, in that order, so the test's plugins are listed after render.
+// It fails the test when the spawn fails.
 func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 	h.t.Helper()
 	configs := map[kernel.PluginName]any{
 		render.PluginName:    config,
 		metronome.PluginName: &metronome.Config{Clock: h.clock, Tracks: h.tracks},
+		recording.PluginName: &recording.Config{TakeInstance: h.takeInstance},
+		headless.PluginName: &headless.Config{
+			TakeWindows:          func(windows *headless.Windows) { h.windows = windows },
+			TakeOnScreenKeyboard: func(keyboard *headless.OnScreenKeyboard) { h.keyboard = keyboard },
+		},
 	}
 	// Metal has no software adapter, so on macOS the harness draws on
 	// Metal's own.
@@ -167,6 +181,8 @@ func (h *Harness) Spawn(config *render.Config, plugins ...kernel.Plugin) {
 			runtime.LockOSThread()
 		}
 		renderStack = append(renderStack, input.NewPlugin(), host.NewPlugin(), wgpunative.NewPlugin())
+	} else {
+		renderStack = append(renderStack, headless.NewPlugin(), recording.NewPlugin())
 	}
 	renderStack = append(renderStack, render.NewPlugin(), harnessPlugin{harness: h})
 	var id kernel.KernelID
@@ -196,7 +212,7 @@ func (h *Harness) Step() {
 	h.mutex.Lock()
 	note := frameNote{beat: h.beat, reports: slices.Clone(h.reports[firstReport:])}
 	h.mutex.Unlock()
-	if !h.recordingDisabled {
+	if !h.softwareAdapter && !h.recordingDisabled {
 		for range len(h.instance.Recording().Frames()) - len(h.frameNotes) {
 			h.frameNotes = append(h.frameNotes, note)
 		}
@@ -244,6 +260,37 @@ func (h *Harness) SetFocused(window platform.Window, focused bool) {
 	h.windows.SetFocused(window, focused)
 }
 
+// Windows answers platform/headless's windows, for a test to resize one, give
+// it a safe area or move it to another monitor. It is called after Spawn, and
+// fails the test before it or on the software adapter, whose windows are the
+// system's.
+func (h *Harness) Windows() *headless.Windows {
+	h.t.Helper()
+	switch {
+	case h.kernel == nil:
+		h.t.Fatal("rendertest: reaching the headless windows before Spawn")
+	case h.softwareAdapter:
+		h.t.Fatal("rendertest: reaching the headless windows on the software adapter")
+	}
+	return h.windows
+}
+
+// OnScreenKeyboard answers platform/headless's on-screen keyboard, which
+// every kernel the harness spawns binds but on the software adapter: it always
+// opens, and a test reads the field it is shown beside and sets the area it
+// covers. It is called after Spawn, and fails the test before it or on the
+// software adapter, which binds none.
+func (h *Harness) OnScreenKeyboard() *headless.OnScreenKeyboard {
+	h.t.Helper()
+	switch {
+	case h.kernel == nil:
+		h.t.Fatal("rendertest: reaching the headless on-screen keyboard before Spawn")
+	case h.softwareAdapter:
+		h.t.Fatal("rendertest: reaching the headless on-screen keyboard on the software adapter")
+	}
+	return h.keyboard
+}
+
 // EnableTimestamps gives the fake GPU timestamp queries, so a test turns
 // render's pass timings on: gfx requires FeatureFlagTimestampQuery, and
 // gfx's recording adapter writes each pass's timestamps a nanosecond apart
@@ -257,24 +304,17 @@ func (h *Harness) EnableTimestamps() {
 	case h.softwareAdapter:
 		h.t.Fatal("rendertest: enabling the fake GPU's timestamps on the software adapter")
 	}
-	h.instance.EnableTimestamps()
 	h.timestampsEnabled = true
 }
 
 // UseSoftwareAdapter has Spawn run render on wgpu-native's software adapter,
 // real rendering on the CPU, in place of gfx's recording adapter, for pixel
 // tests: it lists input, host and wgpunative after gfx, with gfx's
-// ForceFallbackAdapter, and binds neither the recording instance nor the
-// headless windows, which wgpunative's instance and host's window
-// system replace. macOS has no software adapter, Metal having none, so there
+// ForceFallbackAdapter, in place of platform/headless and the gfx/recording
+// plugin, whose windows host's window system replaces and whose instance
+// wgpunative's replaces. macOS has no software adapter, Metal having none, so there
 // render runs on Metal's own. A test draws into textures and reads them back
 // through render's readback; nothing is recorded, so Frames answers no frame.
-//
-// The harness still wraps gfx's instance: a shader compiled answers what
-// the adapter reflects of it, and a binding declaration that differs from
-// that fails the test, naming the shader and the first binding that
-// differs, so a stale declaration is caught. A shader compiled with no
-// declaration fails the test as on the recording adapter.
 //
 // host makes every window call on the kernel's main thread. When
 // the test binary's TestMain calls RunMain, that is the process's main
@@ -314,7 +354,6 @@ func (h *Harness) RecordNothing() {
 	if h.kernel != nil {
 		h.t.Fatal("rendertest: recording nothing after Spawn")
 	}
-	h.instance.DisableRecording()
 	h.recordingDisabled = true
 }
 
@@ -336,7 +375,9 @@ func (h *Harness) LoseDevice() {
 		h.t.Fatal("rendertest: losing the device on the software adapter")
 	}
 	h.ExpectError(func(logged error) bool { return errors.Is(logged, gfx.ErrDeviceLost) })
-	h.declarations.queueAnswer(recording.CallKindAcquireFramebuffer, recording.Answer{Error: gfx.ErrDeviceLost})
+	h.useInstance(func(instance *recording.Instance) {
+		instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Error: gfx.ErrDeviceLost})
+	})
 	h.Step()
 	h.Step()
 	h.tickUntil("the device's recovery", makeReceiveCheck(h.recovered.C()))
@@ -383,8 +424,14 @@ func (h *Harness) ExpectError(match func(error) bool) {
 // calls. On the software adapter nothing is recorded, so it answers no
 // frame: a pixel test reads its texels back through render's readback.
 func (h *Harness) Frames() []render.Inspection {
+	if h.softwareAdapter {
+		return nil
+	}
 	recorded := h.instance.Recording()
-	reader := newFrameReader(recorded.Calls, h.declarations.findAnsweredBindings())
+	h.mutex.Lock()
+	answeredBindings := maps.Clone(h.answeredBindings)
+	h.mutex.Unlock()
+	reader := newFrameReader(recorded.Calls, answeredBindings)
 	frameCalls := recorded.FrameCalls()
 	var inspections []render.Inspection
 	for index, frame := range recorded.Frames() {
@@ -404,6 +451,35 @@ func (h *Harness) Reports() []render.Report {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 	return slices.Clone(h.reports)
+}
+
+// takeInstance keeps instance, the recording plugin's, handed over in its
+// Init, before gfx requests the adapter: it enables its timestamps and
+// disables its recording as EnableTimestamps and RecordNothing asked, and
+// runs on it each use useInstance was given before then, in order.
+func (h *Harness) takeInstance(instance *recording.Instance) {
+	h.instance = instance
+	if h.timestampsEnabled {
+		instance.EnableTimestamps()
+	}
+	if h.recordingDisabled {
+		instance.DisableRecording()
+	}
+	for _, use := range h.instanceUses {
+		use(instance)
+	}
+	h.instanceUses = nil
+}
+
+// useInstance runs use on the recording instance: now when the spawn has
+// handed it over, or as it does when called before, so a call made before
+// Spawn reaches the instance before gfx requests the adapter.
+func (h *Harness) useInstance(use func(instance *recording.Instance)) {
+	if h.instance == nil {
+		h.instanceUses = append(h.instanceUses, use)
+		return
+	}
+	use(h.instance)
 }
 
 // noteBeat keeps beat as the beat of the last FrameEvent published.

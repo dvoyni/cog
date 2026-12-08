@@ -66,7 +66,8 @@ size is its frames × channels × 4 bytes, so the default limit holds about
 - **Events it publishes:** none.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `sfx.BackendSocket`, exclusive and not optional, with
+- **Sockets it binds:** `sfx.BackendSocket`, exclusive and not optional, by
+  `BindSocket` with `kernel.Fill`, refusing one bound before, with
   a private backend over the plugin, never the plugin itself: its `Voices`,
   which sfx calls from its `Start`, sizes the handoff ring and the mixer's
   voice table and then takes the device; its `Emit` publishes each flush's

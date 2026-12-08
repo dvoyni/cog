@@ -1,30 +1,33 @@
-// Package headless holds a platform.WindowsSocket and a
-// platform.OnScreenKeyboardSocket without an operating system, for tests.
-// NewWindows answers windows that open and close as
-// platform asks, with zero native handles, so platform publishes
-// WindowOpenedEvent and WindowClosedEvent and a backend that sees a zero
-// handle draws without a window. A window has the focus from its opening until
-// another opens or a test moves it with SetFocused, which platform publishes as
-// FocusEvent. A test resizes a window with Resize, which platform publishes as
-// ResizeEvent, sets its safe area with SetSafeArea, which platform publishes
-// as SafeAreaEvent, moves it to another monitor with SetMonitorMetrics, which
-// platform publishes as MonitorMetricsEvent, and reads whether the request
-// hid it with IsHidden. Every window opens on the monitor WindowsOptions
-// names, a Full HD one at scale 1 unless it names one.
+// Package headless is the plugin platform/headless, which fills
+// platform.WindowsSocket and platform.OnScreenKeyboardSocket without an
+// operating system, for tests and a game with no window.
 //
-// NewOnScreenKeyboard answers a platform.OnScreenKeyboardSocket that opens in
-// any window it is shown in: a test reads the field it was last shown beside
-// with ShownField, and sets the area it covers while shown with
-// SetCoveredArea.
+// Its Windows open and close as platform asks, with zero native handles, so
+// platform publishes WindowOpenedEvent and WindowClosedEvent and a backend
+// that sees a zero handle draws without a window. A window has the focus from
+// its opening until another opens or a test moves it with SetFocused, which
+// platform publishes as FocusEvent. A test resizes a window with Resize, which
+// platform publishes as ResizeEvent, sets its safe area with SetSafeArea,
+// which platform publishes as SafeAreaEvent, moves it to another monitor with
+// SetMonitorMetrics, which platform publishes as MonitorMetricsEvent, and
+// reads whether the request hid it with IsHidden. Every window opens on the
+// monitor Config.Windows names, a Full HD one at scale 1 unless it names one.
 //
-// Each is an adapter, not a plugin: the test's own plugin makes it and binds
-// it in its Init.
+// Its OnScreenKeyboard opens in any window it is shown in: a test reads the
+// field it was last shown beside with ShownField, and sets the area it covers
+// while shown with SetCoveredArea.
 //
-//	func (p *test) Init(c *kernel.Configurator, _ any) error {
-//		c.BindSocket[platform.WindowsSocket](headless.NewWindows(headless.WindowsOptions{}))
-//		c.BindSocket[platform.OnScreenKeyboardSocket](headless.NewOnScreenKeyboard())
-//		return nil
+// A test lists the plugin, which binds itself, and takes the windows and the
+// keyboard through its Config:
+//
+//	var windows *headless.Windows
+//	configs := map[kernel.PluginName]any{
+//		headless.PluginName: &headless.Config{TakeWindows: func(taken *headless.Windows) { windows = taken }},
 //	}
+//	supervisor.Spawn(configs, 2, platform.NewPlugin(), headless.NewPlugin(), test)
+//
+// It fills each socket with kernel.Fill, so listed beside another window
+// system, such as host, the spawn fails, naming both.
 //
 // See ../docs/design.md.
 package headless

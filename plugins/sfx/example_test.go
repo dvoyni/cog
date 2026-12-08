@@ -33,9 +33,8 @@ import (
 //
 // The example composes the kernel a game does, rather than sfxtest's
 // harness, which needs a test: platform with the clip in a memory mount,
-// metronome on a clock it steps, sfx, and the game's own plugin, which binds
-// the headless backend and schedules its recorder and then sfx's flush on
-// each beat.
+// metronome on a clock it steps, sfx, the headless backend, and the game's
+// own plugin, which schedules its recorder and then sfx's flush on each beat.
 func Example_playAStolenVoiceAgain() {
 	clip, err := os.ReadFile("headless/testdata/pianoroll.ogg")
 	if err != nil {
@@ -58,7 +57,7 @@ func Example_playAStolenVoiceAgain() {
 			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(64))},
 		},
 	}
-	if _, err := supervisor.Spawn(configs, 2, platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin(), game); err != nil {
+	if _, err := supervisor.Spawn(configs, 2, platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin(), headless.NewPlugin(), game); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -122,8 +121,7 @@ func (*retryingGame) Dependencies() []kernel.PluginName {
 }
 
 func (g *retryingGame) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
-	configurator.BindSocket(platform.ReadMountSocket{FS: g.clips})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: g.clips})
 	tasks, _ := configurator.Resource[sfx.Tasks]()
 	flush := tasks.Flush
 	record := configurator.RegisterTask2(func(_ *kernel.Kernel, delta time.Duration, queue kernel.Write[sfx.Queue], voices kernel.Read[sfx.LiveVoices]) kernel.NoResult {

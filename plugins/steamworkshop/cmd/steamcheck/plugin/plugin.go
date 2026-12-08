@@ -1,10 +1,10 @@
 // Package plugin is cmd/steamcheck's own plugin, listed after storefront and
-// host: it binds steamworkshop's backend on Steam's test app 480,
-// overrides platform's on-screen keyboard and URL opener with Steam's, and,
-// once host has opened the window, prints the language and the
-// player's name, and on a button each unlocks an achievement, sets a stat,
-// shows and hides Steam's keyboard through platform, shows a store page, and
-// opens a web page through platform.
+// the steamworkshop plugin, which binds storefront's backend and platform's
+// on-screen keyboard and URL opener: once host has opened the window, it
+// prints the language and the player's name, and on a button each unlocks
+// an achievement, sets a stat, shows and hides Steam's keyboard through
+// platform, shows a store page, and opens a web page through platform. It
+// binds nothing.
 package plugin
 
 import (
@@ -13,32 +13,22 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
-	"github.com/dvoyni/cog/plugins/steamworkshop"
 	"github.com/dvoyni/cog/plugins/storefront"
 )
 
 // PluginName is the plugin's name.
 const PluginName kernel.PluginName = "steamcheck"
 
-// steamTestAppID is Spacewar, the app Steam gives every developer to test
-// with, which any Steam account may run.
-const steamTestAppID = 480
-
 // Config is the plugin's part of the kernel's config, under PluginName.
 type Config struct {
 	// Supervisor is quit when the player asks to close the window. It must
 	// not be nil.
 	Supervisor *kernel.Supervisor
-	// ResetStats clears the stats and achievements the Steam account holds
-	// for app 480 as Steam opens, as steamworkshop.Config.ResetStats does,
-	// so that the achievement can be unlocked, and its popup seen, again.
-	ResetStats bool
 }
 
-// Plugin is the command's plugin: it binds the backend over Steam, overrides
-// platform's on-screen keyboard and URL opener with Steam's, and schedules platform's pump, input's ProcessInput, what the buttons pressed
-// ask and storefront's pump on each update beat, and the window's clear on
-// each frame.
+// Plugin is the command's plugin: it schedules platform's pump, input's
+// ProcessInput, what the buttons pressed ask and storefront's pump on each
+// update beat, and the window's clear on each frame.
 type Plugin struct{}
 
 // NewPlugin returns the plugin.
@@ -53,27 +43,14 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, input.PluginName, storefront.PluginName}
 }
 
-// Init opens Steam on app 480 with steamworkshop.NewBackend and binds the
-// backend to storefront.BackendSocket, answering NewBackend's error, which is
-// steamworkshop.ErrRelaunching when Steam starts the app again; overrides
-// platform.OnScreenKeyboardSocket, which nothing on the desktop binds, and
-// platform.URLSocket, which host binds, with steamworkshop's
-// NewOnScreenKeyboard and NewURLOpener; installs the check's state and
-// Handlers; and subscribes the handlers Handlers holds. A
-// config of another type than *Config, or a nil Config.Supervisor, is a
-// composition error, and panics.
+// Init installs the check's state and Handlers, and subscribes the handlers
+// Handlers holds. A config of another type than *Config, or a nil
+// Config.Supervisor, is a composition error, and panics.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
 	if pluginConfig.Supervisor == nil {
 		panic("steamcheck: Config.Supervisor is nil")
 	}
-	backend, err := steamworkshop.NewBackend(steamworkshop.Config{AppID: steamTestAppID, ResetStats: pluginConfig.ResetStats})
-	if err != nil {
-		return err
-	}
-	configurator.BindSocket[storefront.BackendSocket](backend)
-	configurator.OverrideSocket[platform.OnScreenKeyboardSocket](steamworkshop.NewOnScreenKeyboard)
-	configurator.OverrideSocket[platform.URLSocket](steamworkshop.NewURLOpener)
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	inputTasks, _ := configurator.Resource[input.Tasks]()

@@ -145,9 +145,7 @@ func TestATextureReloadedAtAnotherSizeGetsANewGfxTextureItsMaterialsRebindToOrUn
 	albedoPNG, _ := makePNG(t, 4, 4, 255)
 	widePNG, wideTexels := makePNG(t, 8, 2, 255)
 	tinyPNG, _ := makePNG(t, 1, 1, 255)
-	files := makeDrawFiles(t)
-	putFile(t, files, "material.wgsl", []byte("// material.wgsl"))
-	putFile(t, files, "material.wgsl.json", []byte(materialDeclaration))
+	files := newShaderFiles(t, map[string]string{"material.wgsl": materialWGSL})
 	putFile(t, files, "albedo.png", albedoPNG)
 	putFile(t, files, "detail.png", albedoPNG)
 	var scene parameterScene
@@ -225,9 +223,7 @@ func TestABufferReloadedAtAnotherSizeGetsANewGfxBufferAMeshWhoseRangeNoLongerFit
 	h := rendertest.NewHarness(t)
 	h.ExpectReport(render.ReportKindDrawSkipped)
 	h.ExpectReport(render.ReportKindParameterRefused)
-	files := makeDrawFiles(t)
-	putFile(t, files, "material.wgsl", []byte("// material.wgsl"))
-	putFile(t, files, "material.wgsl.json", []byte(materialDeclaration))
+	files := newShaderFiles(t, map[string]string{"material.wgsl": materialWGSL})
 	putFile(t, files, "quad.vertices", make([]byte, 48))
 	putFile(t, files, "lights.bin", make([]byte, 32))
 	var scene parameterScene
@@ -374,9 +370,7 @@ func TestABindGroupOfPassParametersNamingATextureReloadedAtAnotherSizeIsReleased
 	h := rendertest.NewHarness(t)
 	environmentPNG, _ := makePNG(t, 4, 4, 255)
 	widePNG, _ := makePNG(t, 8, 2, 255)
-	files := makeDrawFiles(t)
-	putFile(t, files, "parameters.wgsl", []byte("// parameters.wgsl"))
-	putFile(t, files, "parameters.wgsl.json", []byte(parametersDeclaration))
+	files := newShaderFiles(t, map[string]string{"parameters.wgsl": parametersWGSL})
 	putFile(t, files, "environment.png", environmentPNG)
 	var scene passParameterScene
 	var environment render.Texture

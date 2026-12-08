@@ -162,7 +162,7 @@ func (p *game) Dependencies() []kernel.PluginName {
 }
 
 func (p *game) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	configurator.InitResource(Scene{})
 	p.openWindow = configurator.RegisterTask2(openWindow)
 	p.loadScene = configurator.RegisterTask2(loadScene)
@@ -505,7 +505,7 @@ read mount and keeps as a resource of its own, and load from there by path:
 ```go
 func initModelLoader(configurator *kernel.Configurator) {
 	memory := filesystems.NewMemoryFS()
-	configurator.BindSocket(platform.ReadMountSocket{FS: memory, Prefix: "models"})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: memory, Prefix: "models"})
 	configurator.InitResource(memory)
 }
 
@@ -1658,9 +1658,10 @@ render's parameters.
 ### The harness
 
 `rendertest.NewHarness(t)` runs render in a real kernel on a fake GPU.
-`Spawn(config, plugins...)` spawns platform on headless windows, metronome
-with a render track on a `ManualClock`, gfx on its recording adapter, render
-with `config`, and the test's own plugins after render. `Step` draws one
+`Spawn(config, plugins...)` spawns platform on `platform/headless`'s windows
+and on-screen keyboard, metronome with a render track on a `ManualClock`, gfx
+on its recording adapter, the plugin `gfx/recording`, render with `config`,
+and the test's own plugins after render. `Step` draws one
 beat and returns once it has finished, its frame presented. The fake GPU is
 a frame behind: it finishes the work submitted in one beat when the next
 `Step` begins, so a readback lands a beat after its submit.
@@ -1716,15 +1717,11 @@ func TestTheSceneDrawsTheQuadWithItsTexture(t *testing.T) {
 func TestAMissingTextureIsReportedOnceAndTheQuadStillDraws(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	h.ExpectReport(render.ReportKindLoadFailed)
-	files := fstest.MapFS{}
-	for _, name := range []string{"quad.wgsl", "quad.wgsl.json"} {
-		data, err := os.ReadFile(filepath.Join("assets", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = &fstest.MapFile{Data: data}
+	quad, err := os.ReadFile(filepath.Join("assets", "quad.wgsl"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	h.Spawn(nil, newScenePlugin(files))
+	h.Spawn(nil, newScenePlugin(fstest.MapFS{"quad.wgsl": {Data: quad}}))
 	for range 3 {
 		h.Step()
 	}
@@ -1743,32 +1740,25 @@ func TestAMissingTextureIsReportedOnceAndTheQuadStillDraws(t *testing.T) {
 it is given, and returns once gfx has made its surface.
 `SetFocused(window, focused)` gives it the focus or takes it away, as the next
 pump reports.
+`Windows()` answers `platform/headless`'s windows, for a test to resize one,
+give it a safe area or move it to another monitor, and `OnScreenKeyboard()`
+its on-screen keyboard, which every kernel the harness spawns binds and which
+always opens: a test reads the field it is shown beside and sets the area it
+covers. Neither serves on the software adapter.
 `LengthenNextAcquire(d)` makes the next acquire take `d` longer by the
 clock, for a test of `AcquireWait`, and `LengthenNext(stopwatch, d)` does
 so for the next measurement of any stopwatch a plugin made from metronome's
 `Clock`, such as canvas's of its sorting and drawing.
 
-### Binding declarations and cmd/declarebindings
+### Shaders in tests
 
-gfx's recording adapter parses no WGSL, so the harness answers a shader's
-reflection from its **binding declaration**, `lit.wgsl.json` beside
-`lit.wgsl`, whose format rendertest's package documentation gives. A shader
-compiled with no declaration fails the test, so a plugin embeds each
-declaration beside its shader. `cmd/declarebindings` generates them from the
-shaders themselves, through render's real path on wgpu's software adapter,
-from a `//go:generate` line beside the shaders, a `-variant` for each define
-set:
-
-```go
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -variant SKINNED,JOINTS=4u lit.wgsl unlit.wgsl
-```
-
-A shader including a file another plugin mounts is declared with that
-plugin's folder mounted by `-mount PREFIX=DIRECTORY`, as canvas's guide shows
-for a 2D material.
-
-Run `go generate` again whenever a shader's bindings, entry points or inputs
-change; a pixel test catches a declaration gone stale.
+A test's shaders are real WGSL, and nothing sits beside them. The harness
+preprocesses each through `libs/wgsl/preprocessor`, as a device does, and
+gfx's recording adapter reflects it through `libs/wgsl/reflection`, over
+naga, as wgpunative does, so a shader's bindings, entry points and vertex
+inputs are what its WGSL declares, the same on the recording adapter as on
+the software one. A shader that does not compile fails the test: render
+reports naga's error, naming the shader.
 
 ### Reading a frame back
 
@@ -1799,8 +1789,7 @@ func findParameter(draw render.InspectedDraw, name string) (render.InspectedPara
 A pixel test calls `UseSoftwareAdapter` before `Spawn` to draw on
 wgpu-native's software adapter, real rendering on the CPU with no GPU, or on
 Metal's on macOS, which has none, and reads its
-texels back through render's readback; it also fails on a stale binding
-declaration. Its package's `TestMain` calls `rendertest.RunMain`, which
+texels back through render's readback. Its package's `TestMain` calls `rendertest.RunMain`, which
 keeps the process's main thread for host's window calls, as macOS
 requires. rendertest's
 package documentation says where a pixel test is skipped.
@@ -1840,7 +1829,7 @@ func (*tintPlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p *tintPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: os.DirFS("testdata")})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: os.DirFS("testdata")})
 	drawn := false
 	draw := configurator.RegisterTask2(drawTint)
 	// keep hands the texels to the test, outside the kernel, so it stays a
@@ -1893,8 +1882,7 @@ func drawTint(k *kernel.Kernel, _ kernel.NoArg, inventory render.Inventory, fram
 }
 ```
 
-`testdata/tint.wgsl`, its declaration generated beside it by a
-`//go:generate` line in the test file:
+`testdata/tint.wgsl`:
 
 ```wgsl
 @vertex
@@ -1978,5 +1966,4 @@ func TestAWarmFrameOfTheSceneAllocatesNothing(t *testing.T) {
 - **Save paths, not handles.**
 - **Mount the asset folder from disk above the embedded one** to reload in
   development.
-- **In tests, name every report you expect**, and keep a binding declaration
-  beside every shader.
+- **In tests, name every report you expect.**

@@ -209,9 +209,9 @@ backend or a game's sound.
   - It imports no ECS, no renderer and no camera.
 - **An interface plugin,** as gfx is. sfx holds the queue, the voice table, the clip table, the buses, the listener and every equation, and declares the socket a backend binds.
   - otosound is a plugin of its own, as wgpunative is.
-  - The headless backend is an adapter, as gfx's recording adapter and platform's headless windows are: a constructor a test's plugin, or an application's own, calls and binds.
+  - The headless backend is a plugin of its own too, `sfx/headless`, which a test, or a silent server, lists in place of otosound, by the root rule that code implementing a socket is a plugin binding itself.
 - **`sfx.PluginName`** is `"sfx"`. sfx names platform in its `Dependencies` and is listed after it, since its flush reads `platform.FS`. A plugin that records into sfx or schedules its flush is listed after sfx, since its `Init` reads `sfx.Tasks`.
-- **A game composes one backend:** otosound, or the headless backend in tests and in runs no one hears. There is no knob selecting a backend, and a composition with none panics in `Spawn`.
+- **A game composes one backend:** otosound, or the headless backend in tests and in runs no one hears. There is no knob selecting a backend, a composition listing both panics in `Spawn` naming them, and a composition with none panics in `Spawn`.
 - **`Config`,** under `PluginName`, given as a pointer and read with `kernel.PluginConfigOrDefault`:
   - `MaxVoices`, how many voices may exist at once; zero means 64 (see *The voice: its handle, the cap and stealing*);
   - `MaxBuses`, how many buses exist, `Master` among them; zero means 32. v1 fixed the count at 32; the root `AGENT-RULES.md` rule that a count a plugin is tuned by is a field of its `Config` makes it one.
@@ -235,7 +235,7 @@ backend or a game's sound.
   - There is no `Handlers` resource, since sfx subscribes to nothing of its own: the handler `capability.Task` subscribes to schedule `sfx_voices`'s task is of a private event of `capability`'s, which no plugin orders around.
 - **Events it publishes:** `VoiceEndedEvent{Voice, Reason}`, from inside the flush (see *Endings*).
 - **Events it subscribes to:** none of its own.
-- **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It binds one: mcp's `capability.Socket`, with its capability `voices`, through `BindSocketIfDeclared`, which drops the binding in a kernel that lists no mcp (see *Agent tool*).
+- **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It attaches to one: mcp's `capability.Socket`, with its capability `voices`, through `AttachSocket`, which drops the attachment in a kernel that lists no mcp (see *Agent tool*).
 - **Where things live:** `sockets.go` holds `BackendSocket` alone. `FlushChanges`, `VoiceStart`, `VoiceUpdate`, `VoiceParams`, `PreparedClip`, `Prepared`, `VoiceSlot` and `LoopRegion`, which v1 declared beside its `Backend` interface, are in files of their own. The flush's body is a named function in `tasks.go`. The handles, `Voice` and the backend's `ClipID`, are collected in `handles.go`, as the root `AGENT-RULES.md` collects a package's handle types. v1's `internal/` package and the friend functions it needed go: v2 has one package, and unexported methods do their work.
 - **Lifetime:**
   - sfx reads the bound backend from its socket in `Start`, keeps it in its private resource beside the flush's scratch, and calls `Voices(n)` there, before any flush. That is when otosound opens its player.
@@ -681,7 +681,7 @@ defects ([the prototype](https://github.com/dvoyni/cog/issues/304)):
 
   ```go
   generated := filesystems.NewMemoryFS()
-  c.BindSocket(platform.ReadMountSocket{FS: generated, Priority: 2, Prefix: "generated"})
+  c.AttachSocket(platform.ReadMountSocket{FS: generated, Priority: 2, Prefix: "generated"})
   c.InitResource(generated)
   // later, in a job: generated.Put("voice.ogg", ogg), then queue.Play("generated/voice.ogg", 0, sfx.VoiceOptions{})
   ```
@@ -950,9 +950,9 @@ handles, buses, priorities, positions, the cap or the equations.
 #### The socket
 
 ```go
-// BackendSocket is the backend seam. Exactly one plugin or adapter binds it in
-// an Init, with configurator.BindSocket[sfx.BackendSocket]: otosound, or the
-// headless backend. A kernel with none panics in Spawn.
+// BackendSocket is the backend seam. Exactly one plugin fills it in its Init,
+// with configurator.BindSocket(kernel.Fill[sfx.BackendSocket](...)):
+// otosound, or sfx/headless. A kernel with none panics in Spawn.
 type BackendSocket interface {
 	// Voices tells the backend how many slots exist. Called once, in sfx's
 	// Start, before any Emit. Slots are numbered [0, n), and sfx stops a slot
@@ -1124,16 +1124,19 @@ outcome rather than an exemption.
 
 ([sfx on the kernel](https://github.com/dvoyni/cog/issues/948) item 4, [reports](https://github.com/dvoyni/cog/issues/952), [how sfx, otosound and the headless backend are tested](https://github.com/dvoyni/cog/issues/951), from v1's [How a game tests its sound](https://github.com/dvoyni/cog/issues/467))
 
-- **An adapter, not a plugin:** `headless.NewBackend(sampleRate int) *headless.Backend` in `plugins/sfx/headless`, a `sfx.BackendSocket` for a test's plugin, or an application's own, to bind, as platform's headless windows and gfx's recording adapter are bound. It answers its concrete type, as `headless.NewWindows` and `recording.NewInstance()` do. `sampleRate` is what v1's nosound `Config` held, the rate its `Device` reports, so a test can assert a rate with no device; zero means 48000, and a negative rate panics, as a composition error.
+- **A plugin, `headless.NewPlugin()`,** named `sfx/headless` for its path, which binds `sfx.BackendSocket` in its `Init` with `kernel.Fill` to a `*headless.Backend`, by the root rule that code implementing a socket is a plugin binding itself. A test lists it, and so does a silent server, a build of the game no one hears, in place of otosound:
 
   ```go
-  func (p *headlessPlugin) Init(c *kernel.Configurator, config any) error {
-  	c.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
-  	return nil
-  }
+  supervisor.Spawn(config, workerCount,
+  	platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin(),
+  	headless.NewPlugin(), // in place of otosound
+  	game,
+  )
   ```
 
-  v1's nosound was a plugin with a `Config` and a subscription to app's `UpdateEvent` that reported its dropped loop regions. With clip facts crossing back to sfx and nothing left to report, the adapter needs neither.
+  - **Its `Config`** is `SampleRate`, what v1's nosound `Config` held, the rate its `Device` reports, so a test can assert a rate with no device, zero meaning 48000 and a negative rate panicking in `Init` as a composition error; and `TakeBackend func(*Backend)`, which `Init` hands the backend it binds, so a test reaches it, as the `gfx/recording` plugin hands its instance back through `Config.TakeInstance`. Nothing outside the package constructs the backend.
+  - **It names no dependencies,** as otosound does: it reads no other plugin's resource, and the binding resolves after every `Init`. It refuses a backend bound before it, so a kernel listing it beside otosound panics in `Spawn`, naming both; a test's plugin wrapping it, as the guide's `absentDevice` does, is listed after it.
+  - v1's nosound also subscribed to app's `UpdateEvent` to report its dropped loop regions. With clip facts crossing back to sfx and nothing left to report, the plugin subscribes to nothing.
 - **It records nothing.** It is a pure sink: every start, update, stop and destroy is accepted and kept nowhere, and `Voices(n)` keeps the number nowhere, since there is no table to size when nothing is mixed. The live voice view is sfx's and is the same whatever backend was composed; putting a view in the silent backend would give it only to the composition that needs it least.
 - **But it cannot install nothing,** because a voice waiting on its clip starts when the clip installs: if the headless backend installed nothing, no voice under it would ever play.
 - **`Prepare` reads the Ogg headers and the stream's length, and decodes no samples.** It keeps the sample rate, channels, duration and loop region, and nothing else, and answers `done=true`, so nothing ever appears in `TakePrepared`. `Install` mints a non-zero ID from a counter that never repeats; nothing else about a clip is kept.
@@ -1161,7 +1164,7 @@ outcome rather than an exemption.
 - **Rejected:**
   - instant success with a zero duration, which makes the playhead and the duration fiction and silently removes `ReasonFinished` from every test;
   - decoding fully and discarding, which buys real durations that parsing the header already gives exactly, and charges a test suite 595× for them on a music-length clip.
-- **It is a precedent as v1's nosound was:** fill the socket, keep what the contract must be able to report, keep nothing else, as gfx's recording adapter and platform's headless windows do for their sockets.
+- **It is a precedent as v1's nosound was:** fill the socket, keep what the contract must be able to report, keep nothing else.
 
 ### Agent tool
 
@@ -1176,7 +1179,7 @@ which nothing changed.
 
 #### The capability
 
-- **A read-only `capability.Task`, named `voices`,** from `plugins/mcp/capability`, bound in sfx's `Init` with `configurator.BindSocketIfDeclared`, so a game that lists no mcp drops the binding and a game that lists it gets the tool. The broker prefixes the name with the plugin that bound it, so the agent sees `sfx_voices`.
+- **A read-only `capability.Task`, named `voices`,** from `plugins/mcp/capability`, attached in sfx's `Init` with `configurator.AttachSocket`, so a game that lists no mcp drops the attachment and a game that lists it gets the tool. The broker prefixes the name with the plugin that bound it, so the agent sees `sfx_voices`.
 - **One call is one job under read locks** of the views it answers from and of the ring. It runs between flushes, never inside one, and beside any other reader, so it describes the last flush and costs none: voices are retained and sit still between flushes, so there is nothing to step.
 - **One capability, not several,** as in v1: its parts are one answer to one question, and split, an agent would take three calls to learn that it heard nothing because there is no device.
 - **It answers alike over every backend,** otosound or the headless backend, since everything it reads is sfx's: an agent on otosound hears the game no better than one on the headless backend.
@@ -1220,11 +1223,11 @@ testing story; it is the testing story.
 **Four seams, each tested at its own cost:**
 
 - **`plugins/sfx/sfxtest`, a harness after canvastest,** serving sfx's own tests and a game's:
-  - `NewHarness(t)` and `Spawn(config, plugins...)`, composing platform with a memory mount, sfx with the given `*sfx.Config`, the headless backend unless `UseBackend` or `UsePluginBackend` says otherwise, and metronome on a `ManualClock`, the test's plugins after them, the harness's own plugin scheduling the flush unless `UsePluginFlush` leaves it to one of them;
+  - `NewHarness(t)` and `Spawn(config, plugins...)`, composing platform with a memory mount, sfx with the given `*sfx.Config`, the headless backend's plugin unless `UseBackend` or `UsePluginBackend` says otherwise, and metronome on a `ManualClock`, the test's plugins after them, the harness's own plugin scheduling the flush unless `UsePluginFlush` leaves it to one of them;
   - `UseBackend(backend sfx.BackendSocket)`, before `Spawn`, binding a fake backend instead of the headless one, for the tests of a device not ready, a device arriving and prepares answering `done=false`;
-  - `UsePluginBackend()`, before `Spawn`, binding no backend, so a plugin among the test's binds the socket, after rendertest's `UseSoftwareAdapter`: otosound's kernel tests use it with otosound's plugin over its fake device;
+  - `UsePluginBackend()`, before `Spawn`, listing no backend, so a plugin among the test's binds the socket, after rendertest's `UseSoftwareAdapter`: otosound's kernel tests use it with otosound's plugin over its fake device;
   - `UsePluginFlush()`, before `Spawn`, scheduling no flush, so a plugin among the test's that schedules `Tasks.Flush`, as every game's own does, is spawned whole and flushes once a beat, while `Record`'s records still run in each step, in a job of their own before its beat;
-  - `Configure(name kernel.PluginName, config any)`, before `Spawn`, putting a plugin of the test's config into the kernel's config: otosound's kernel tests give otosound's `*Config` with it, a short `DeviceRetry` or another rate;
+  - `Configure(name kernel.PluginName, config any)`, before `Spawn`, putting the config of a plugin of the test's, or of the headless backend's, into the kernel's config: otosound's kernel tests give otosound's `*Config` with it, a short `DeviceRetry` or another rate, and a test of the headless backend's rate its `*headless.Config`;
   - `Mount(path, bytes)`, putting clip bytes into the memory mount;
   - `Record(func(sfx.Queue))`, recording from the test for the next step, so a test records without writing a plugin;
   - `Step()`, which advances a fixed-step track on the `ManualClock`, its handler scheduling the recorders and then `Tasks.Flush` with the beat's `Delta + Lost`, as a game schedules it, so a plugin of the test's that schedules the flush too would flush twice a beat: a game's own plugin is spawned under `UsePluginFlush`;
@@ -1237,7 +1240,7 @@ testing story; it is the testing story.
   v1's probe plugins, its fixed `TimeStep` and its seven identical copies of an empty permanent-filesystem adapter go: v2's writable filesystem is optional, and harness packages are allowed where v1's architecture tests forbade a `soundtest`.
 - **Plain package tests of the arithmetic,** with no kernel, as `kernel/AGENT-RULES.md` asks of a module with an interface of its own: the distance models, the cone gain, azimuth and elevation, equal-power panning and the 2D rotation, pinned against W3C's published numbers, every one with a tolerance.
 - **otosound's own,** plain package tests in otosound that render to a buffer through v1's fake device, so they run in CI with no sound card, proving each obligation for otosound, and its kernel tests on sfxtest through `UsePluginBackend`. No test opens a real device. They are otosound's design's.
-- **The headless backend's package tests,** proving its few obligations: that durations come from the headers, and that `Device` is constant. v1's nosound tests move here.
+- **The headless backend's package tests,** proving its few obligations: that durations come from the headers, and that `Device` is constant, each on a backend the package's `export_test.go` constructs with no kernel, beside the plugin's own tests of its `Config`, which take the backend through `TakeBackend`. v1's nosound tests move here.
 
 **What a test asserts, and never asserts.**
 
@@ -1363,7 +1366,7 @@ own obligations in its own package.
 Every change below is forced by a v2 rule or a missing v1 dependency, or was the owner's choice at the handover, and each
 names the map ticket that decided it. Everything else is v1's.
 
-- **v1's sound Slot is the interface plugin sfx,** its Port and Adapters a socket and backends: `Backend` and `BackendPort` are `sfx.BackendSocket`, exclusive and required, so a missing backend panics in `Spawn` where v1 failed with `ErrMissingAdapter`. otosound is a plugin; v1's nosound is the headless backend, an adapter made with `headless.NewBackend(sampleRate)`, which takes what nosound's `Config` held ([#948](https://github.com/dvoyni/cog/issues/948), from [#946](https://github.com/dvoyni/cog/issues/946)). The glossary's *Backend* replaces v1's *Adapter* ([#945](https://github.com/dvoyni/cog/issues/945)).
+- **v1's sound Slot is the interface plugin sfx,** its Port and Adapters a socket and backends: `Backend` and `BackendPort` are `sfx.BackendSocket`, exclusive and required, so a missing backend panics in `Spawn` where v1 failed with `ErrMissingAdapter`. otosound is a plugin; v1's nosound is the headless backend, a plugin too, `headless.NewPlugin()`, whose `Config` takes what nosound's held ([#948](https://github.com/dvoyni/cog/issues/948), from [#946](https://github.com/dvoyni/cog/issues/946)). The glossary's *Backend* replaces v1's *Adapter* ([#945](https://github.com/dvoyni/cog/issues/945)).
 - **The flush is a task the game schedules,** `Tasks.Flush` given `Delta + Lost`, where v1's ran last on app's `UpdateEvent` through `.Last()`, which v2 has no counterpart for. v1's per-tick guarantees hold per flush, and an operation recorded outside the flush's order lands in the next one. Passing the lost time keeps playheads in step after a stall, where v1's lagged ([#948](https://github.com/dvoyni/cog/issues/948)).
 - **The resources are `Queue`, `LiveVoices`, `ClipTable`, `BusVolumes`, `Listener` and `DeviceView`,** v1's `Voices`, `Clips` and `Buses` renamed because a type name is not a bare plural; each a private type aliased in `resources.go` after `Tasks`, with no `Handlers` since sfx subscribes to nothing. `Params` and `ListenerParams` are `VoiceOptions` and `ListenerOptions`, since a struct that is only a call's parameter is named `…Options` ([#948](https://github.com/dvoyni/cog/issues/948)).
 - **The flush is one task,** the backend kept in a private resource beside the scratch ([#948](https://github.com/dvoyni/cog/issues/948)). v1's `lastFlush`, `endingsHeld` and `voicesCmd` went with the MCP provider there, which left eight handles; the ring comes back with the provider below as a ninth, a private resource of its own, so the flush is registered with `RegisterTask` and an `Access` constructor rather than `RegisterTask8` ([#1089](https://github.com/dvoyni/cog/issues/1089)).
@@ -1380,7 +1383,7 @@ names the map ticket that decided it. Everything else is v1's.
 - **Tests run on `sfxtest`,** a harness over the headless backend and a `ManualClock`, where v1 wrote probe plugins and seven permanent-filesystem fixtures; v1's cases move by name. `-race` replaces `-count=10`, a steady flush gains an allocation gate v1 never had, and there is still no conformance suite, on v1's merits rather than its architecture tests ([#951](https://github.com/dvoyni/cog/issues/951)).
 - **The seam's `Batch` is `FlushChanges`,** the changes one flush hands the backend, and `Emit` takes `changes *FlushChanges`, since the kernel's glossary already defines *Batch* as the jobs one publication's handlers schedule (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **`ErrLoopRegionIgnored` is declared once, in sfx,** with a `Path` beside v1's `Start`, `End`, `Frames` and `Err`: a backend answers it from `PreparedClip.LoopRegionErr()` with no path, and sfx fills the path in when it reports it, so the copy each backend declared goes. The Ogg header errors stay in each backend's `err.go`, and sfx wraps them in `ErrClipFailed`, which carries the path (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
-- **The headless backend is made by `headless.NewBackend(sampleRate int)`,** answering its concrete type as `platform/headless` and `gfx/recording` do; zero means 48000, a negative rate panics as a composition error, and its `Device.Name` is `"headless"`, where nosound's was `"nosound"` (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
+- **The headless backend is a plugin, `headless.NewPlugin()`,** its `Config` the `SampleRate` nosound's held, zero meaning 48000 and a negative rate panicking as a composition error, and its `Device.Name` is `"headless"`, where nosound's was `"nosound"` (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)). It was first an adapter, `headless.NewBackend(sampleRate)`, that a test's plugin or an application's own made and bound; it became a plugin binding itself, a test taking the backend through `Config.TakeBackend`, when every implementation of a socket did ([#1333](https://github.com/dvoyni/cog/issues/1333), under [#1330](https://github.com/dvoyni/cog/issues/1330)).
 - **`sfxtest` gains `Read`, `UseBackend`, `UsePluginBackend` and `ExpectError`** beside `NewHarness`, `Spawn`, `Mount`, `Record`, `Step`, `Endings` and `Reports`: a test reads the views in a job holding their read locks after a step; binds a fake backend before `Spawn`, for a device not ready, a device arriving and prepares answering `done=false`; or binds none, so a plugin among its own binds the socket, as otosound's kernel tests do; and an error it did not expect fails it, as rendertest's does (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **`sfxtest` gains `UsePluginFlush`,** since every game schedules `Tasks.Flush` itself and the harness's plugin does too, so a game's plugin spawned under the harness flushed twice a beat and its tests drove its recorder through `Record` instead. Under it the harness schedules no flush, a plugin among the test's does, and `Record`'s records run in a job of their own before each beat, so they still land in its flush; the harness's track stays the one a game's plugin schedules from (decided during the burst, [#974](https://github.com/dvoyni/cog/issues/974)).
 - **Carried-over test names keep their case, with v1's dropped words replaced:** `Nosound` by `Headless`, `Tick` by `Flush`, `Adapter` by `Backend`, `EnginePause` by `Pause`, `Sound` and `Slot`, where they mean v1's sound Slot, by `Sfx`, and the seam's `Batch` by `FlushChanges`; `Slot` meaning a voice slot stays (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
@@ -1390,4 +1393,4 @@ names the map ticket that decided it. Everything else is v1's.
 - **Every time a game gives or reads is a `time.Duration`:** `Play`'s and `Seek`'s offsets, a `VoiceEntry`'s `Playhead` and `Duration`, and `ClipInfo.Duration`, where v1 gave the game `float32` seconds. The seam's values, `VoiceStart.Offset`, `LoopRegion` and `PreparedClip.Duration()`, seen only by sfx and its backends, stay as v1 had them (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **`Device.Latency` is the length of the output buffer in force,** which is all oto offers, where v1 promised the device's own output latency (decided at the map's handover, [#945](https://github.com/dvoyni/cog/issues/945)).
 - **jssound and ecsaudio are out of scope** ([#945](https://github.com/dvoyni/cog/issues/945)), and so was the MCP provider, until mcp's map brought it back ([#1082](https://github.com/dvoyni/cog/issues/1082)).
-- **v1's `sound_voices` is `sfx_voices`,** a read-only `capability.Task` bound with `BindSocketIfDeclared`, where v1's was an `mcp.Func` dispatching `voicesCmd`, a command sound kept to itself so that its response was no game-facing type; the command goes. The ring of endings is v1's, each ending keeping its clip's path, but sized by `Config.EndingsHeld`, zero meaning 32, where v1 fixed it at 32, by the rule that a count a plugin is tuned by is a field of its `Config`; and stamped with sfx's own count of its flushes, a `uint64` from 1, where v1's carried app's tick, since sfx sees no beat. The answer keeps v1's fields, `azimuth` and `elevation` among them, its listener's axes forward and up, and gains each bus whose volume is not 1 ([#1089](https://github.com/dvoyni/cog/issues/1089)).
+- **v1's `sound_voices` is `sfx_voices`,** a read-only `capability.Task` attached with `AttachSocket`, where v1's was an `mcp.Func` dispatching `voicesCmd`, a command sound kept to itself so that its response was no game-facing type; the command goes. The ring of endings is v1's, each ending keeping its clip's path, but sized by `Config.EndingsHeld`, zero meaning 32, where v1 fixed it at 32, by the rule that a count a plugin is tuned by is a field of its `Config`; and stamped with sfx's own count of its flushes, a `uint64` from 1, where v1's carried app's tick, since sfx sees no beat. The answer keeps v1's fields, `azimuth` and `elevation` among them, its listener's axes forward and up, and gains each bus whose volume is not 1 ([#1089](https://github.com/dvoyni/cog/issues/1089)).
