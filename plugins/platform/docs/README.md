@@ -22,7 +22,7 @@ with [metronome](../../metronome/docs/README.md).
 
 ```
 window implementation ──┐  WindowsSocket       (host)
-writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
+writable filesystem ────┤  WriteFSSocket       (filesystems.NewWriteFS)
 read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
 URL opener ─────────────┘  URLSocket           (host)
                               │
@@ -50,7 +50,7 @@ URL opener ─────────────┘  URLSocket           (host
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
-| `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
+| `filesystems` | The writable filesystem, `NewWriteFS`, and the memory mount, `NewMemoryFS`. |
 | `headless` | The plugin `platform/headless`, for tests: it binds `Windows`, without an operating system, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an `OnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. Its `Config` hands both to the test, through `TakeWindows` and `TakeOnScreenKeyboard`. |
 
 platform holds no platform code. The window implementation is another plugin,
@@ -98,7 +98,7 @@ type Player struct{ X, Y float32 }
 // track and quits when its window closes.
 type game struct {
 	supervisor *kernel.Supervisor
-	writable   *filesystems.DiskWriteFS
+	writable   *filesystems.WriteFS
 	update     *kernel.Task[metronome.UpdateEvent, kernel.NoResult]
 	close      *kernel.Task[platform.Window, kernel.NoResult]
 }
@@ -115,7 +115,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err
 	}
-	p.writable, err = filesystems.NewDiskWriteFS(filepath.Join(configDirectory, "mygame"))
+	p.writable, err = filesystems.NewWriteFS(filepath.Join(configDirectory, "mygame"))
 	if err != nil {
 		return err
 	}
@@ -395,18 +395,16 @@ and any number of **read mounts**, each at a priority. The filesystems are
 adapters, not plugins, so one application mixes them freely:
 
 ```go
-// on desktop
-writable, err := filesystems.NewDiskWriteFS(userDirectory) // created when missing
-// in a browser (js)
-writable, err := filesystems.NewLocalStorageWriteFS("mygame")
+// a folder, created when missing; in a browser, the localStorage key
+writable, err := filesystems.NewWriteFS("saves")
 
 c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
 c.AttachSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
 c.AttachSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
 ```
 
-A disk filesystem and an `os.Root` hold their directory open: the plugin that
-made them closes them in its `Destroy`. [The filesystems
+The writable filesystem and an `os.Root` hold their folder open: the plugin
+that made them closes them in its `Destroy`. [The filesystems
 package](#the-filesystems-package) has what each adapter does.
 
 platform stacks the layers into the **`FS` resource**, an alias of `fs.FS`:
@@ -443,53 +441,29 @@ save := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, filesy
 
 ## The filesystems package
 
-`github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable filesystems,
-each a `platform.WriteFSSocket` the application's own plugin makes in its
-`Init`, binds, and closes when it holds something open, and the memory
-mount, a read mount whose files are put in at run time. Other read mounts
-need no adapter: any `fs.FS` binds as it is.
+`github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable
+filesystem, the `platform.WriteFSSocket` the application's own plugin makes
+in its `Init`, binds, and closes in its `Destroy`, and the memory mount, a
+read mount whose files are put in at run time. Other read mounts need no
+adapter: any `fs.FS` binds as it is.
 
-| Constructor | Where the files are | Builds | Close |
-|---|---|---|---|
-| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop. | `Close`, in the binding plugin's `Destroy`. |
-| `NewLocalStorageWriteFS(key) (*LocalStorageWriteFS, error)` | The page's `localStorage`, under `key`. | `js` only. | Nothing to close. |
+`NewWriteFS(folder) (*WriteFS, error)` is one call for every system, so a
+game makes its writable filesystem with the same code on each, as
+[the quick start](#quick-start) does, and closes it in its `Destroy`; every call
+after `Close` fails. What `folder` names is the system's:
 
-A game picks one by build target, with a file per tag:
+| System | Where the files are |
+|---|---|
+| Desktop | A folder on disk: a relative one against the working directory, an absolute one as it is. |
+| Browser (`js`) | The page's `localStorage`, under the key `folder`. |
 
-```go
-//go:build !js
+### WriteFS on the desktop
 
-func newWriteFS() (platform.WriteFSSocket, func() error, error) {
-	configDirectory, err := os.UserConfigDir()
-	if err != nil {
-		return nil, nil, err
-	}
-	writable, err := filesystems.NewDiskWriteFS(filepath.Join(configDirectory, "mygame"))
-	if err != nil {
-		return nil, nil, err
-	}
-	return writable, writable.Close, nil
-}
-```
-
-```go
-//go:build js
-
-func newWriteFS() (platform.WriteFSSocket, func() error, error) {
-	writable, err := filesystems.NewLocalStorageWriteFS("mygame")
-	if err != nil {
-		return nil, nil, err
-	}
-	return writable, func() error { return nil }, nil
-}
-```
-
-### DiskWriteFS
-
-- **The directory is created** with its parents when missing. A relative
-  directory resolves against the working directory, once, when it is made.
-  A directory that cannot be created or opened is the constructor's error.
-- **Every name stays inside the directory**, symbolic links included: it is
+- **The folder is created** with its parents when missing. A relative
+  folder resolves against the working directory, once, when it is made; an
+  absolute one is allowed. A folder that cannot be created or opened is the
+  constructor's error.
+- **Every name stays inside the folder**, symbolic links included: it is
   an `os.Root`. A name that climbs out, `../saves`, or a link pointing
   outside fails.
 - **A name `fs.ValidPath` rejects is refused** with `fs.ErrInvalid`, such as
@@ -497,13 +471,14 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
   could not read back.
 - **It reads as fast as the disk**: `ReadFile`, `ReadDir` and `Stat` take the
   short path through the `os.Root`.
-- **It holds the directory open** until `Close`; every call after it fails.
+- **It holds the folder open** until `Close`; every call after it fails.
 - **A directory read mount** is an `os.Root`'s `FS`, opened with
   `os.OpenRoot(directory)` and closed the same way, by the plugin that bound
   it.
 
-### LocalStorageWriteFS
+### WriteFS in a browser
 
+- **The folder is the `localStorage` key** the files are kept under.
 - **One JSON document under one key**, as v1 kept it: every call reads it
   whole and every change writes it whole, so what one page wrote survives a
   reload. Two filesystems on one key see each other's files.
@@ -523,8 +498,10 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
   over the quota fails and leaves the files as they were.
 - **A key holding what is not a document** fails every call, and is never
   overwritten.
-- **The constructor fails** for an empty key, or a page without
+- **The constructor fails** for an empty folder, or a page without
   `localStorage`.
+- **`Close` releases nothing**, as nothing is open, but every call after it
+  fails all the same, with `fs.ErrClosed`; the files stay under the key.
 
 ### MemoryFS
 

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/filesystems"
 )
@@ -29,31 +28,10 @@ func localStorageKey(t *testing.T) string {
 	return key
 }
 
-// newLocalStorageWriteFS answers the LocalStorageWriteFS under key.
-func newLocalStorageWriteFS(t *testing.T, key string) *filesystems.LocalStorageWriteFS {
-	t.Helper()
-	writable, err := filesystems.NewLocalStorageWriteFS(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return writable
-}
-
-// bindLocalStorage answers a bind of writable as the writable filesystem
-// and of mounts as read mounts.
-func bindLocalStorage(writable *filesystems.LocalStorageWriteFS, mounts ...fs.FS) func(c *kernel.Configurator) {
-	return func(c *kernel.Configurator) {
-		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
-		for _, mount := range mounts {
-			c.AttachSocket(platform.ReadMountSocket{FS: mount})
-		}
-	}
-}
-
 func TestWritesToLocalStorageReadBackAndPassTestFS(t *testing.T) {
 	key := localStorageKey(t)
 	mount := fstest.MapFS{"readme": {Data: []byte("mounted")}, "textures/grass.png": {Data: []byte("grass")}}
-	h := spawn(t, bindLocalStorage(newLocalStorageWriteFS(t, key), mount))
+	h := spawn(t, bindWriteFS(newWriteFS(t, key), mount))
 	h.writing(func(filesystem platform.WriteFS, _ *platform.Values) {
 		for _, err := range []error{
 			filesystem.MkdirAll("saves/old", 0o755),
@@ -79,7 +57,7 @@ func TestWritesToLocalStorageReadBackAndPassTestFS(t *testing.T) {
 		t.Error("a write reached the read mount")
 	}
 
-	h.respawn(bindLocalStorage(newLocalStorageWriteFS(t, key), mount))
+	h.respawn(bindWriteFS(newWriteFS(t, key), mount))
 	h.reading(func(filesystem platform.FS, _ *platform.Values) {
 		if err := fstest.TestFS(filesystem, "saves/slot1", "saves/slot2", "saves/log", "readme", "worlds/1/map", "textures/grass.png", "empty"); err != nil {
 			t.Error(err)
@@ -103,7 +81,7 @@ func TestWritesToLocalStorageReadBackAndPassTestFS(t *testing.T) {
 }
 
 func TestLocalStorageRefusesWhatADiskWould(t *testing.T) {
-	writable := newLocalStorageWriteFS(t, localStorageKey(t))
+	writable := newWriteFS(t, localStorageKey(t))
 	for _, err := range []error{
 		writable.WriteFile("kept", []byte("kept"), 0o644),
 		writable.MkdirAll("folder/inner", 0o755),
@@ -145,7 +123,7 @@ func TestLocalStorageRefusesWhatADiskWould(t *testing.T) {
 func TestValuesFlushToLocalStorageAndReadBack(t *testing.T) {
 	key := localStorageKey(t)
 	defaults := fstest.MapFS{"config.json": {Data: []byte(`{"volume": 0.8}`)}}
-	h := spawn(t, bindLocalStorage(newLocalStorageWriteFS(t, key), defaults))
+	h := spawn(t, bindWriteFS(newWriteFS(t, key), defaults))
 	h.writing(func(filesystem platform.WriteFS, values *platform.Values) {
 		if value, _, err := values.Get(filesystem, "volume"); err != nil || string(value) != "0.8" {
 			t.Errorf("volume gets %s, %v, want the read mount's 0.8", value, err)
@@ -161,7 +139,7 @@ func TestValuesFlushToLocalStorageAndReadBack(t *testing.T) {
 		t.Fatal("the flush left the key empty")
 	}
 
-	h.respawn(bindLocalStorage(newLocalStorageWriteFS(t, key), defaults))
+	h.respawn(bindWriteFS(newWriteFS(t, key), defaults))
 	h.reading(func(filesystem platform.FS, values *platform.Values) {
 		if value, _, err := values.Get(filesystem, "volume"); err != nil || string(value) != "0.5" {
 			t.Errorf("a new kernel gets volume %s, %v, want the flushed 0.5", value, err)
@@ -172,7 +150,7 @@ func TestValuesFlushToLocalStorageAndReadBack(t *testing.T) {
 func TestACorruptLocalStorageKeyFailsEveryCall(t *testing.T) {
 	key := localStorageKey(t)
 	js.Global().Get("localStorage").Call("setItem", key, "{not json")
-	writable := newLocalStorageWriteFS(t, key)
+	writable := newWriteFS(t, key)
 	if err := openError(writable, "kept"); err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("opening under a corrupt key fails with %v, want the corruption", err)
 	}
@@ -185,15 +163,38 @@ func TestACorruptLocalStorageKeyFailsEveryCall(t *testing.T) {
 }
 
 func TestLocalStorageNeedsAKeyAndAPageWithIt(t *testing.T) {
-	if _, err := filesystems.NewLocalStorageWriteFS(""); err == nil {
-		t.Error("an empty key is accepted")
+	if _, err := filesystems.NewWriteFS(""); err == nil {
+		t.Error("an empty folder, the key, is accepted")
 	}
 	object := js.Global().Get("Object")
 	descriptor := object.Call("getOwnPropertyDescriptor", js.Global(), "localStorage")
 	object.Call("defineProperty", js.Global(), "localStorage", map[string]any{"value": js.Undefined(), "configurable": true})
 	defer object.Call("defineProperty", js.Global(), "localStorage", descriptor)
-	if _, err := filesystems.NewLocalStorageWriteFS("cog.test.missing"); err == nil {
+	if _, err := filesystems.NewWriteFS("cog.test.missing"); err == nil {
 		t.Error("a page without localStorage is accepted")
+	}
+}
+
+func TestAClosedLocalStorageWriteFSFailsEveryCallAndKeepsItsFiles(t *testing.T) {
+	key := localStorageKey(t)
+	writable := newWriteFS(t, key)
+	if err := writable.WriteFile("kept", []byte("kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writable.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.ReadFile(writable, "kept"); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("reading after Close fails with %v, want a closed filesystem", err)
+	}
+	if err := writable.WriteFile("written", []byte("late"), 0o644); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("writing after Close fails with %v, want a closed filesystem", err)
+	}
+	if data, err := fs.ReadFile(newWriteFS(t, key), "kept"); err != nil || string(data) != "kept" {
+		t.Errorf("a new filesystem on the key reads kept as %q, %v, want it kept", data, err)
+	}
+	if _, err := fs.Stat(newWriteFS(t, key), "written"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a write after Close stats %v, want it missing", err)
 	}
 }
 
@@ -207,7 +208,7 @@ func openError(filesystem fs.FS, name string) error {
 }
 
 func TestAWriteOverTheQuotaFailsAndKeepsTheFiles(t *testing.T) {
-	writable := newLocalStorageWriteFS(t, localStorageKey(t))
+	writable := newWriteFS(t, localStorageKey(t))
 	if err := writable.WriteFile("kept", []byte("kept"), 0o644); err != nil {
 		t.Fatal(err)
 	}
