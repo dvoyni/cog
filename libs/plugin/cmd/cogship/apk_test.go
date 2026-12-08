@@ -169,13 +169,15 @@ func TestAndroidFlagsForAnotherSystemAndAnAndroidGameWithoutAnAppFailWithNothing
 	}
 }
 
-func TestAnAPKTakesEveryTopLibraryOfLibAndEveryResFileInItsAssets(t *testing.T) {
+func TestAnAPKTakesEveryTopLibraryAndDexOfLibAndEveryResFileInItsAssets(t *testing.T) {
 	module := t.TempDir()
 	writeFile(t, filepath.Join(module, "first", "redist", "android", "lib", "libfirst.so"), "first")
 	writeFile(t, filepath.Join(module, "first", "redist", "android", "lib", "classes.dex"), "dex")
+	writeFile(t, filepath.Join(module, "first", "redist", "android", "lib", "First.java"), "source")
 	writeFile(t, filepath.Join(module, "first", "redist", "all", "res", "notice.txt"), "notice")
 	writeFile(t, filepath.Join(module, "first", "redist", "all", "res", "pictures", "icons", "close.png"), "close")
 	writeFile(t, filepath.Join(module, "second", "redist", "android_arm64", "lib", "libsecond.so"), "second")
+	writeFile(t, filepath.Join(module, "second", "redist", "android", "lib", "second.dex"), "dex")
 	writeFile(t, filepath.Join(module, "second", "redist", "android", "res", "sounds", "click.ogg"), "click")
 	writeFile(t, filepath.Join(module, "second", "redist", "all", "bin", "tool"), "tool")
 	writeFile(t, filepath.Join(module, "second", "redist", "linux", "lib", "liblinux.so"), "linux")
@@ -186,10 +188,12 @@ func TestAnAPKTakesEveryTopLibraryOfLibAndEveryResFileInItsAssets(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := []fileCopy{
+		{filepath.Join(module, "first", "redist", "android", "lib", "classes.dex"), "", "classes.dex", 0o644},
 		{filepath.Join(module, "first", "redist", "android", "lib", "libfirst.so"), "lib/arm64-v8a", "libfirst.so", 0o644},
 		{filepath.Join(module, "first", "redist", "all", "res", "notice.txt"), "assets", "notice.txt", 0o644},
 		{filepath.Join(module, "first", "redist", "all", "res", "pictures", "icons", "close.png"), "assets", "pictures/icons/close.png", 0o644},
 		{filepath.Join(module, "second", "redist", "android_arm64", "lib", "libsecond.so"), "lib/arm64-v8a", "libsecond.so", 0o644},
+		{filepath.Join(module, "second", "redist", "android", "lib", "second.dex"), "", "classes2.dex", 0o644},
 		{filepath.Join(module, "second", "redist", "android", "res", "sounds", "click.ogg"), "assets", "sounds/click.ogg", 0o644},
 	}
 	if !slices.Equal(files, want) {
@@ -197,8 +201,8 @@ func TestAnAPKTakesEveryTopLibraryOfLibAndEveryResFileInItsAssets(t *testing.T) 
 	}
 }
 
-func TestALibraryInAFolderOrNamedAsTheGamesFailsNamingIt(t *testing.T) {
-	for _, file := range []string{"first/redist/android/lib/arm/libfirst.so", "first/redist/all/lib/LibGame.so"} {
+func TestALibraryOrDexInAFolderOrALibraryNamedAsTheGamesFailsNamingIt(t *testing.T) {
+	for _, file := range []string{"first/redist/android/lib/arm/libfirst.so", "first/redist/android/lib/java/classes.dex", "first/redist/all/lib/LibGame.so"} {
 		t.Run(file, func(t *testing.T) {
 			module := t.TempDir()
 			writeFile(t, filepath.Join(module, filepath.FromSlash(file)), "library")
