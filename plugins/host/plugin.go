@@ -16,7 +16,7 @@ const PluginName kernel.PluginName = "host"
 // runs over, on Linux by the start order, and binds platform.WindowsSocket
 // and input.KeyboardMouseSocket to that system's own window system and input
 // source over the plugin, and platform.URLSocket to a URL opener of the
-// system's own command; its Start and Stop start and stop the system on the
+// system's own command, or on Android of its Java class; its Start and Stop start and stop the system on the
 // main thread.
 type Plugin struct {
 	// system is the window system the plugin runs over, which every native

@@ -1,6 +1,8 @@
-// The natives of host's Java class, which hostactivity_android.c holds.
+// The natives of host's Java class, and host's calls into it, which
+// hostactivity_android.c holds.
 
 #include <android/native_activity.h>
+#include <stdint.h>
 
 // hostRegisterActivityNatives registers the natives of host's Java class,
 // loaded through the activity's class loader, since FindClass on Java's main
@@ -9,3 +11,21 @@
 // ANativeActivity_onCreate: the class, and so its natives, outlive every
 // activity.
 void hostRegisterActivityNatives(ANativeActivity* activity);
+
+// hostURLOpening is how hostOpenURL ends.
+typedef enum {
+	// hostURLOpened: an app took the URL.
+	hostURLOpened,
+	// hostURLNotTaken: no app takes it, as an ActivityNotFoundException says.
+	hostURLNotTaken,
+	// hostURLFailed: Java threw another exception, which went to logcat, or
+	// the thread could not attach to Java's VM.
+	hostURLFailed,
+	// hostURLUnsupported: the APK holds no host Java class to open it.
+	hostURLUnsupported,
+} hostURLOpening;
+
+// hostOpenURL opens the URL of those UTF-16 code units through the activity's
+// HostActivity.openURL, on the calling thread, attaching it to Java's VM for
+// the call where it is not. The activity must stay alive through the call.
+hostURLOpening hostOpenURL(ANativeActivity* activity, const uint16_t* url, int32_t length);
