@@ -1,8 +1,11 @@
 package com.dvoyni.cog;
 
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.DisplayCutout;
@@ -12,7 +15,8 @@ import android.view.WindowInsets;
 /**
  * The activity of a cog game's APK, which cogship's manifest names: the
  * framework's NativeActivity, which runs the game's library, telling host
- * what covers its window. host's entry point registers its natives. Its
+ * what covers its window and opening URLs for it. host's entry point
+ * registers its natives. Its
  * compiled classes.dex, beside it, is rebuilt by go generate in host's
  * folder; see ../../../docs/design.md, "Android: the Java class".
  */
@@ -51,6 +55,20 @@ public class HostActivity extends NativeActivity {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         trimMemory(level);
+    }
+
+    /**
+     * Opens url with the app that takes it, such as the browser for https://,
+     * through Intent.ACTION_VIEW, and answers false when no app takes it.
+     * host calls it from any thread.
+     */
+    public boolean openURL(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
     }
 
     /**

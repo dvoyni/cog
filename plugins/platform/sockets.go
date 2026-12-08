@@ -98,7 +98,8 @@ type ReadMountSocket struct {
 // URLSocket opens URLs for the URLOpener resource, which at most one plugin
 // fills in its Init with
 // configurator.BindSocket(kernel.Fill[platform.URLSocket](...)): the host
-// plugin, through the system's own command on Windows, macOS and Linux. An
+// plugin, through the system's own command on Windows, macOS and Linux, and
+// through Intent.ACTION_VIEW on Android. An
 // adapter such as a storefront's, listed after it, wraps it with a
 // configurator.BindSocket[platform.URLSocket] of its own, handing what it
 // does not open to the binding it replaces, never to URLOpener, which
