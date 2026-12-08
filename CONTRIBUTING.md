@@ -57,9 +57,7 @@ host or wgpunative also runs their tests on X11 under openbox, and on
 Wayland under weston's headless backend and headless Mutter, as the window
 system steps of [test.yml](.github/workflows/test.yml) do. A change to
 concurrent code also runs under `go test -race`. With a `go.work`, run
-them with `GOWORK=off` too: that is what CI builds. The nested `redist` module,
-which `./...` leaves out, runs its own from `redist/`, and its library packages
-once more with `-tags nolibraries`.
+them with `GOWORK=off` too: that is what CI builds.
 
 ## Send it
 
