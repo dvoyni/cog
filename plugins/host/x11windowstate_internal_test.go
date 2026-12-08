@@ -234,9 +234,7 @@ func TestAPumpThroughMinimizesAndRestoresAllocatesNothing(t *testing.T) {
 // out, reading its size on the server as another client: the window
 // manager makes it the screen's size, keeps it while fullscreen, and the
 // plugin has it take the size asked as it leaves. It skips where no window
-// manager runs, since one applies fullscreen. platformtest's test of the
-// same name checks it through what platform reports, once the plugin
-// reports resizes.
+// manager runs, since one applies fullscreen.
 func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhileOnTheServer(t *testing.T) {
 	connection, id := openX11WindowAs(t, testX11Window)
 	if err := checkX11WindowManager(connection.conn); err != nil {
