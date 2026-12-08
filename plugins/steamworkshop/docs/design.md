@@ -30,9 +30,8 @@ made it a plugin the game lists, as
 [every implementation is a plugin that binds itself](https://github.com/dvoyni/cog/issues/1330)
 asks, in place of the constructors a game's plugin called and bound.
 [steamworkshop carries Steam's library in its redist tree](https://github.com/dvoyni/cog/issues/1341)
-moved the library out of the nested `redist` module into the plugin's own
-tree, found through [libs/plugin](../../../libs/plugin/docs/design.md), and
-took `Config.LibraryDir` away.
+put the library in the plugin's own tree, found through
+[libs/plugin](../../../libs/plugin/docs/design.md).
 
 ## Problem Statement
 

@@ -4,11 +4,11 @@
 //
 //	go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
 //	go tool cogship -o dist ./mygame
-//	go tool cogship -o dist -app "My Game" ./mygame
+//	go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 //
 // Usage:
 //
-//	cogship -o FOLDER [-app NAME] PACKAGE [-- BUILD FLAGS]
+//	cogship -o FOLDER [-app NAME -id IDENTIFIER] PACKAGE [-- BUILD FLAGS]
 //
 // It builds PACKAGE, a command, with go build -tags cogship and the build
 // flags after --, such as -ldflags=-H=windowsgui, for the GOOS and GOARCH go
@@ -24,9 +24,15 @@
 //
 // With -app, for GOOS darwin alone, it builds FOLDER/NAME.app instead: the
 // executable, named NAME, in its Contents/MacOS, beside a minimal
-// Contents/Info.plist naming it, and the files of each tree's lib in
-// Contents/Frameworks, of res in Contents/Resources and of bin in
-// Contents/MacOS. It signs nothing.
+// Contents/Info.plist naming it and giving IDENTIFIER as its bundle
+// identifier, and the files of each tree's lib in Contents/Frameworks, of res
+// in Contents/Resources and of bin in Contents/MacOS. It signs nothing.
+//
+// -id, which -app requires and which is given only with it, is the game's
+// identifier in reverse domain order, com.example.mygame: two or more words
+// joined by dots, each an ASCII letter followed by ASCII letters and digits,
+// the form macOS, iOS and Android each accept, since each names an app by
+// one.
 package main
 
 import (
@@ -41,7 +47,7 @@ import (
 )
 
 // usage is the line errUsage and -h print.
-const usage = "usage: cogship -o FOLDER [-app NAME] PACKAGE [-- BUILD FLAGS]"
+const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER] PACKAGE [-- BUILD FLAGS]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -63,6 +69,7 @@ func run(arguments []string) error {
 	}
 	output := flags.String("o", "", "the folder to build the game into, with every plugin's files beside it")
 	appName := flags.String("app", "", "the name of a macOS .app to build the game into, in the folder -o names")
+	identifier := flags.String("id", "", "the game's identifier in reverse domain order, com.example.mygame, which -app requires")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
@@ -70,15 +77,15 @@ func run(arguments []string) error {
 	if *output == "" || len(afterFlags) == 0 || len(afterFlags) > 1 && afterFlags[1] != "--" {
 		return errUsage
 	}
-	return ship(*output, *appName, afterFlags[0], afterFlags[min(len(afterFlags), 2):])
+	return ship(*output, *appName, *identifier, afterFlags[0], afterFlags[min(len(afterFlags), 2):])
 }
 
 // ship builds the command pattern names, with buildFlags and the tag cogship,
-// into output, or into the .app named appName in output when appName is not
-// empty, and copies every tree of the packages it imports beside it, or in the
-// .app's folders. It checks appName and the trees first, and builds and copies
-// nothing when they fail.
-func ship(output, appName, pattern string, buildFlags []string) error {
+// into output, or into the .app named appName and identified by identifier in
+// output when appName is not empty, and copies every tree of the packages it
+// imports beside it, or in the .app's folders. It checks appName, identifier
+// and the trees first, and builds and copies nothing when they fail.
+func ship(output, appName, identifier, pattern string, buildFlags []string) error {
 	printedTarget, err := runGo("env", "GOOS", "GOARCH")
 	if err != nil {
 		return err
@@ -92,6 +99,12 @@ func ship(output, appName, pattern string, buildFlags []string) error {
 	}
 	if appName != "" && target[0] != "darwin" {
 		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, not %s", target[0])
+	}
+	if (appName == "") != (identifier == "") {
+		return errors.New("cogship: -app and -id are given together, an .app being known by its identifier")
+	}
+	if appName != "" && !isIdentifier(identifier) {
+		return fmt.Errorf("cogship: -id %q is no identifier: two or more words joined by dots, each an ASCII letter followed by ASCII letters and digits", identifier)
 	}
 	buildFlags = addCogshipTag(buildFlags)
 	packages, err := listPackages(pattern, buildFlags)
@@ -121,7 +134,7 @@ func ship(output, appName, pattern string, buildFlags []string) error {
 		return err
 	}
 	if appName != "" {
-		if err := writeInfoPlist(filepath.Join(contentsFolder, "Info.plist"), appName); err != nil {
+		if err := writeInfoPlist(filepath.Join(contentsFolder, "Info.plist"), appName, identifier); err != nil {
 			return fmt.Errorf("cogship: %w", err)
 		}
 	}
@@ -146,6 +159,28 @@ func addCogshipTag(buildFlags []string) []string {
 		tags = append(tags, strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' })...)
 	}
 	return append(kept, "-tags="+strings.Join(tags, ","))
+}
+
+// isIdentifier reports whether identifier is two or more words joined by
+// dots, each an ASCII letter followed by ASCII letters and digits.
+func isIdentifier(identifier string) bool {
+	words := strings.Split(identifier, ".")
+	if len(words) < 2 {
+		return false
+	}
+	for _, word := range words {
+		if word == "" {
+			return false
+		}
+		for index, character := range word {
+			letter := 'a' <= character && character <= 'z' || 'A' <= character && character <= 'Z'
+			digit := '0' <= character && character <= '9'
+			if !letter && (index == 0 || !digit) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // runGo runs the go command with arguments and answers what it printed, or
