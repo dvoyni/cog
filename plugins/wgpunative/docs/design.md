@@ -683,7 +683,9 @@ after a run on each system shows it is safe.
     under weston's headless backend.
   - macOS: the paravirtual Metal device.
 
-  Builds are checked at `CGO_ENABLED=0` and `1`.
+  Builds are checked at `CGO_ENABLED=0` and `1`, and for android/arm64
+  with cgo, the runner's NDK's clang as `CC` and `CXX`, built and vetted
+  with no device.
 
 ## Out of scope
 

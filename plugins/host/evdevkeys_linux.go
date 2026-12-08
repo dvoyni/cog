@@ -6,7 +6,9 @@ import "github.com/dvoyni/cog/plugins/input"
 
 // keyEvdevCodes is the evdev code Linux gives each keyboard key by its
 // place, as linux/input-event-codes.h numbers them, indexed by the Key:
-// what Wayland's wl_keyboard.key carries, and XKB's keycode less 8. Context
+// what Wayland's wl_keyboard.key carries, XKB's keycode less 8, and an
+// Android key event's scan code, since Android is Linux and this file alone
+// of Linux's builds for it. Context
 // Menu is KEY_COMPOSE, the key beside the right Super, Yen KEY_YEN and
 // Browser Back KEY_BACK, as SDL maps them.
 var keyEvdevCodes = [input.KeyMouseLeft]uint8{

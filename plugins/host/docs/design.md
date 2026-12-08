@@ -97,8 +97,12 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **Nothing of ours is shipped for windows and input.** The system's own
   libraries are used through purego wherever they give the proper behaviour,
   with a fallback where some systems lack one.
-- **No cgo:** every build works at `CGO_ENABLED=0` for windows, linux and
-  darwin on amd64 and arm64.
+- **No cgo on the desktop:** every build works at `CGO_ENABLED=0` for
+  windows, linux and darwin on amd64 and arm64.
+- **Android on arm64, with cgo:** its files are `_android`, and cgo is on
+  for Android builds alone. Go builds `_linux` files for Android too, so the
+  X11 and Wayland files, the Linux input method's and the Linux system's
+  take `!android`, and only the evdev key table's builds for both.
 - **No allocations per event:**
   - The pump in steady state, and the input path, allocate nothing. Buffers
     and argument arrays are reused.
@@ -988,6 +992,9 @@ gives how.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
 - **A session end is held for at most `SessionEndTimeout`.**
+- **Android builds but does not run yet:** its window system and input
+  source are not built, so `Init` fails the spawn there until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
 
 ## Testing
 
@@ -1101,6 +1108,9 @@ through them is checked by hand.
 - **amd64 on macOS:** the same packages run as `GOARCH=amd64` under Rosetta
   on the macOS runner.
 - **Builds** are checked at `CGO_ENABLED=0` and `1`.
+- **Android:** an ubuntu-latest job builds and vets host, wgpunative,
+  platform and its filesystems for android/arm64 with cgo, the runner's NDK's
+  clang as `CC` and `CXX`. No device runs in CI.
 
 ## Research
 
@@ -1117,8 +1127,9 @@ Each system's calls, measurements and sources:
 
 ## Out of scope
 
-- **Android, iOS and the browser:** their own maps
-  ([Android](https://github.com/dvoyni/cog/issues/1215),
+- **Android beyond its build, iOS and the browser:** their own maps
+  ([Android](https://github.com/dvoyni/cog/issues/1348), whose host part
+  is [spec-android.md](spec-android.md),
   [iOS](https://github.com/dvoyni/cog/issues/1216),
   [the browser](https://github.com/dvoyni/cog/issues/1217)).
 - **What cog never took from SDL:** clipboard, dialogs, menus beyond what a
