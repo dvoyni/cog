@@ -29,6 +29,10 @@ yet to run against a real Steam.
 made it a plugin the game lists, as
 [every implementation is a plugin that binds itself](https://github.com/dvoyni/cog/issues/1330)
 asks, in place of the constructors a game's plugin called and bound.
+[steamworkshop carries Steam's library in its redist tree](https://github.com/dvoyni/cog/issues/1341)
+moved the library out of the nested `redist` module into the plugin's own
+tree, found through [libs/plugin](../../../libs/plugin/docs/design.md), and
+took `Config.LibraryDir` away.
 
 ## Problem Statement
 
@@ -83,13 +87,13 @@ The actor is a **game developer** shipping a game on Steam.
 
 ([storefront: the last upload and the backend's close when a kernel is destroyed](https://github.com/dvoyni/cog/issues/1046))
 
-- **A package of its own,** `github.com/dvoyni/cog/plugins/steamworkshop`, importing kernel, storefront and platform, whose sockets it binds, `ebitengine/purego` v0.11.0, v1's version, and the `steam` package of the nested `redist` module, which holds Steam's library. It holds no system code: a URL Steam's overlay does not take goes to the URL opener it wraps. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
+- **A package of its own,** `github.com/dvoyni/cog/plugins/steamworkshop`, importing kernel, storefront and platform, whose sockets it binds, `ebitengine/purego` v0.11.0, v1's version, and `libs/plugin`, which finds Steam's library in the plugin's own `redist` tree. It holds no system code: a URL Steam's overlay does not take goes to the URL opener it wraps. It is a package beside storefront, not a subpackage of it, since it brings purego and Steam's libraries.
 - **A plugin,** `NewPlugin()`, named `steamworkshop`, as every implementation of a socket is ([every implementation is a plugin that binds itself](https://github.com/dvoyni/cog/issues/1330)): a game lists it and binds none of it. It names no dependencies, since its bindings resolve after every `Init`, and is listed after host, whose URL opener it wraps. It installs no resource, publishes nothing and subscribes to nothing.
 - **Build tags:** `windows || linux || darwin`, with a `doc.go` that has none. A build for another OS that lists the plugin fails to compile.
-- **`Config{AppID uint32, ResetStats bool, LibraryDir string}`,** its part of the kernel's config, under `PluginName`.
+- **`Config{AppID uint32, ResetStats bool}`,** its part of the kernel's config, under `PluginName`.
 - **Each socket's own type,** `steamBackend` or `unavailableBackend`, `onScreenKeyboard` and `urlOpener`, each in its own file, so no one holding the plugin reaches their methods; the two backends and the URL opener keep a reference to the plugin, which holds what the URL opener wraps, under *Wrapping platform's keyboard and URL opener*.
 - **The backend over no Steam is steamworkshop's own:** `unavailableBackend` has its own methods, accepting everything as storefront/headless's `Backend` does, rather than embedding that `Backend`. That plugin's backend is its implementation of the socket, made and bound by its own `Init`; steamworkshop reuses no other plugin's implementation, and imports no package of storefront's but storefront.
-- **The library:** v1's SDK 1.65 redistributables, `steam_api64.dll`, `libsteam_api.so` and `libsteam_api.dylib`, gzipped in the nested `redist` module's `steam` package, which embeds only the build's own system's copy ([the redist module](https://github.com/dvoyni/cog/issues/1222)). `Init` loads it by its absolute path, never by name, from the first place that holds it: `Config.LibraryDir`, a folder to which it joins the file name for the system; beside the executable, symlinks resolved, or `Contents/Frameworks` when the executable is in a `.app`, where a shipped game copies it; and the embedded copy, written once to `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash the first 12 hex digits of the SHA-256 of the embedded files. The `nolibraries` build tag leaves the embedded copy out, and a library then found nowhere is a `redist.ErrNotFound` naming the file and every folder looked in.
+- **The library:** v1's SDK 1.65 redistributables, byte for byte, in plain files in the plugin's own `redist` tree, as the root `AGENT-RULES.md` lays it out ([plugins carry their own files](https://github.com/dvoyni/cog/issues/1345)): `windows_amd64/lib/steam_api64.dll`, `linux_amd64/lib/libsteam_api.so` and the universal `darwin/lib/libsteam_api.dylib`. `Init` loads it by the absolute path `plugin.Library` answers, never by name: in a game built with `go tool cogship`, which ships it, beside the executable, or in `Contents/Frameworks` when the executable is in a `.app`; in any other build, in the plugin's source folder, so `go run` and `go test` need nothing. A library not found there, as on Windows or Linux on arm64, which the tree holds none for, is `plugin.Library`'s error, naming every folder looked in. No `Config` field names another folder: a game ships the plugin's tree through cogship, not a library of its own choosing.
 
 ### Opening Steam
 
@@ -100,7 +104,7 @@ The plugin's `Init` loads the library, binds every function, asks `SteamAPI_Rest
 | What happens | What `Init` does |
 |---|---|
 | Steam opens | binds a backend over it |
-| The library is found nowhere, does not load or lacks a function, or the init fails | binds a backend that accepts everything and sends it nowhere, and answers no error; the backend's first `Update` answers `ErrUnavailable`, and later ones nil |
+| The library is not found, does not load or lacks a function, or the init fails | binds a backend that accepts everything and sends it nowhere, and answers no error; the backend's first `Update` answers `ErrUnavailable`, and later ones nil |
 | Steam starts the game again | answers `ErrRelaunching`, binding nothing |
 | `AppID` is zero | panics |
 
@@ -191,7 +195,7 @@ No test opens Steam. The plugin holds the function that loads the library, and a
 | Serializing | calls from two kernels' jobs never overlap, under `-race`, seen to fail with the mutex taken out |
 | Calls | each method against the fake `api`, the refusals and `errStoreFailed` among them |
 | Language | a mapped code, and an unknown one answering `""` |
-| Symbols | every name bound is found in all three libraries of `redist/steam`, on any OS, and the library of the OS running the test loads and binds, from `LibraryDir` and from the embedded copy |
+| Symbols | every name bound is found in all three libraries of the plugin's `redist` tree, on any OS, and the library of the OS running the test loads from the tree through `plugin.Library` and binds |
 | The keyboard | it opens Steam's floating keyboard beside the field and answers what Steam answers, false outside Big Picture; it hides it, covers nothing, and with no Steam open opens nothing |
 | The URL opener | a web page opens in the overlay when it is enabled; with it off, with Steam not open, or for another scheme, the system opens the URL and its error is answered |
 | Wrapping | listed after a system's plugin, beside platform, the kernel's description shows each of platform's sockets bound by the system's plugin, then steamworkshop, and platform's resources reach Steam; listed before it, `Spawn` panics naming both; with no host, a URL the overlay does not take answers `platform.ErrNoURLOpener` |

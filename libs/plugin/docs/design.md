@@ -7,11 +7,12 @@ laid beside its executable. Together they replace the nested module
 `Config.LibraryDir`.
 
 Status: `Library`, `Resource` and `Program` are built
-([#1338](https://github.com/dvoyni/cog/issues/1338)); cogship and taking
-`redist` apart are not. steamworkshop's part, once blocked by
-steamworkshop becoming a plugin, as the root `AGENT-RULES.md` asks of all code
-that implements a socket, is unblocked: it is one
-([#1337](https://github.com/dvoyni/cog/issues/1337)).
+([#1338](https://github.com/dvoyni/cog/issues/1338)), and steamworkshop
+carries Steam's library in its own tree
+([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
+became a plugin, as the root `AGENT-RULES.md` asks of all code that
+implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337));
+cogship and the rest of taking `redist` apart are not.
 
 ## Problem
 
@@ -180,7 +181,7 @@ go tool cogship -o dist -app "My Game" ./mygame
 2. wgpunative carries wgpu-native in its `redist` tree, without
    `Config.LibraryDir`.
 3. steamworkshop carries Steam's library in its `redist` tree, without
-   `Config.LibraryDir`. Blocked by steamworkshop becoming a plugin.
+   `Config.LibraryDir`.
 4. The nested module `redist` removed, with its tags, the `go.mod` lines, the
    Layout exception and its docs. Blocked by 2 and 3.
 5. cogship: the executable and the trees beside it, in a folder.

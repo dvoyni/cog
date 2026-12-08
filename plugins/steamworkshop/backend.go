@@ -23,7 +23,7 @@ func openBackend(plugin *Plugin, config Config) (storefront.BackendSocket, error
 		}
 		return &steamBackend{plugin: plugin, steam: processSteam}, nil
 	}
-	steamAPI, err := plugin.loadSteamAPI(config.LibraryDir)
+	steamAPI, err := plugin.loadSteamAPI()
 	if err != nil {
 		return &unavailableBackend{plugin: plugin, unavailable: ErrUnavailable{Err: err}}, nil
 	}

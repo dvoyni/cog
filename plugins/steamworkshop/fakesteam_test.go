@@ -64,7 +64,7 @@ type fakeSteam struct {
 
 // load answers f's api, as loadAPI answers the library's, or f.loadErr
 // when it is set.
-func (f *fakeSteam) load(string) (*api, error) {
+func (f *fakeSteam) load() (*api, error) {
 	if f.loadErr != nil {
 		return nil, f.loadErr
 	}

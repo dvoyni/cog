@@ -24,9 +24,9 @@ and GPU plugins nor render. Its plugin is in [`plugin`](plugin).
 | Right trigger | P | shows Portal 2's store page, app 620: Spacewar has none |
 | Left trigger | O | opens Steam's page on its overlay, `https://partner.steamgames.com/doc/features/overlay` |
 
-Steam's library is the copy the build embeds, written to the user's cache on
-the first run, and `steam_appid.txt` is looked for in the folder the command
-runs in, so the steps build it into a folder of its own with that file and run
+Steam's library is read from steamworkshop's `redist` tree in this checkout,
+which the build's source names, and `steam_appid.txt` is looked for in the
+folder the command runs in, so the steps build it into a folder of its own with that file and run
 it from there.
 
 ## Steps
