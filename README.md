@@ -72,7 +72,7 @@ import (
 )
 
 // hello is the application's own plugin.
-type hello struct{ supervisor *kernel.Supervisor }
+type hello struct{}
 
 func (*hello) Name() kernel.PluginName { return "hello" }
 
@@ -80,21 +80,18 @@ func (*hello) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{platform.PluginName, canvas.PluginName}
 }
 
-func (h *hello) Init(configurator *kernel.Configurator, _ any) error {
+func (*hello) Init(configurator *kernel.Configurator, _ any) error {
 	// Each frame, draw once canvas is ready for it.
 	draw := configurator.RegisterTask1(draw)
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event canvas.FrameEvent) (canvas.FrameEvent, kernel.JobHandle) {
 		return event, ex.Join(in, ex.Schedule(draw, kernel.NoArg{}, event.Ready).Handle())
 	})
-	// Read the window's events each frame, and quit when it is closed.
+	// Read the window's events each frame: closing the window, which platform
+	// does unless a handler cancels the request, ends the application.
 	tasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := tasks.ProcessEvents
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat gfx.RenderEvent) (gfx.RenderEvent, kernel.JobHandle) {
 		return beat, ex.Join(in, ex.Schedule(processEvents, kernel.NoArg{}).Handle())
-	})
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-		h.supervisor.Terminate()
-		return event, in
 	})
 	return nil
 }
@@ -124,7 +121,7 @@ func main() {
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(), platform.NewPlugin(), input.NewPlugin(), gfx.NewPlugin(),
 		host.NewPlugin(), wgpunative.NewPlugin(), render.NewPlugin(), canvas.NewPlugin(),
-		&hello{supervisor},
+		&hello{},
 	); err != nil {
 		log.Fatal(err)
 	}

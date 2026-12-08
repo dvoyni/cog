@@ -266,17 +266,19 @@ gives how.
 ([quit](https://github.com/dvoyni/cog/issues/1271))
 
 - **A quit the system asks for is a close request on every open window:**
-  platform's existing `CloseRequestedEvent`, each one. The seam does not
-  change.
+  platform's `CloseRequestedEvent`, each one, which closes its window unless
+  a handler cancels it, the last close terminating the application
+  ([platform's ADR 0001](../../platform/docs/adr/0001-a-close-request-nobody-cancels-closes-and-the-last-close-terminates.md)).
 - **A user's quit can be refused.** On ⌘Q or the Dock's Quit, the plugin
   answers `applicationShouldTerminate:` with `NSTerminateCancel` and
-  publishes the close requests. The game quits by closing its windows, or
-  refuses by ignoring them.
+  reports the close requests unforced. The game quits as its windows close,
+  or refuses by cancelling the requests.
 - **A session end cannot be refused.** That is a logout, restart or shutdown:
   on macOS told apart by the quit Apple event's `kAEQuitReason`, on Windows
-  `WM_QUERYENDSESSION`. The plugin publishes the close requests and holds
-  the system until every window has closed or `SessionEndTimeout` passes,
-  then lets the session proceed:
+  `WM_QUERYENDSESSION`. The plugin reports the close requests `Forced`, and
+  holds the system until every window has closed, as they do when the game
+  terminates, or `SessionEndTimeout` passes, so a cancel only delays it, then
+  lets the session proceed:
   - **macOS:** `applicationShouldTerminate:` suspends the quit Apple event
     with `suspendCurrentAppleEvent` and answers `NSTerminateCancel`, and the
     system waits on the event's reply. Once every window has closed or the

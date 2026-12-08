@@ -178,6 +178,9 @@ type harness struct {
 	mutex        sync.Mutex
 	published    []any
 	errors       []error
+	// cancelCloses has the harness's own handler, after its recorders, set
+	// every close request's Cancel.
+	cancelCloses bool
 }
 
 func (h *harness) Name() kernel.PluginName { return "test" }
@@ -244,6 +247,12 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	subscribeRecord[platform.LowMemoryEvent](c, h)
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
+		h.mutex.Lock()
+		defer h.mutex.Unlock()
+		event.Cancel = h.cancelCloses
+		return event, in
+	})
 	return nil
 }
 
@@ -396,6 +405,21 @@ func (h *harness) wait(out kernel.JobHandle) {
 		}
 		runtime.Gosched()
 	}
+}
+
+// awaitTermination ticks the main thread until the supervisor is done, and
+// answers false when that takes over 5s.
+func (h *harness) awaitTermination() bool {
+	h.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); runtime.Gosched() {
+		h.supervisor.TickMainThread()
+		select {
+		case <-h.supervisor.Done():
+			return true
+		default:
+		}
+	}
+	return false
 }
 
 // takePublished answers the events published since the last call.
@@ -559,7 +583,7 @@ func TestHandleKeptPastCloseNamesNothing(t *testing.T) {
 	}
 }
 
-func TestCloseRequestedClosesNothing(t *testing.T) {
+func TestACloseRequestNobodyCancelsClosesTheWindowAndTheLastTerminates(t *testing.T) {
 	h := spawn(t, newFake())
 	window := h.open(platform.WindowEntry{Title: "main"})
 	h.pump()
@@ -570,14 +594,70 @@ func TestCloseRequestedClosesNothing(t *testing.T) {
 	if got, want := h.takePublished(), []any{platform.CloseRequestedEvent{Window: window}}; !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)
 	}
+	if !h.awaitTermination() {
+		t.Fatal("the application runs on after its last window's close request, want it terminated")
+	}
+}
+
+func TestTheCloseOfOneOfTwoWindowsClosesThatOneAlone(t *testing.T) {
+	h := spawn(t, newFake())
+	closed := h.open(platform.WindowEntry{Title: "closed"})
+	kept := h.open(platform.WindowEntry{Title: "kept"})
+	h.pump()
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: closed})
+	h.pump()
+	h.pump()
+	want := []any{platform.CloseRequestedEvent{Window: closed}, platform.WindowClosedEvent{Window: closed}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pumps published %v, want %v", got, want)
+	}
+	if _, ok := h.entry(closed); ok {
+		t.Error("the window asked to close kept its entry")
+	}
+	if !h.manager.IsOpen(kept) {
+		t.Error("the other window closed with the one asked to close")
+	}
+	if h.supervisor.GetKernel(h.kernel.ID()) == nil {
+		t.Fatal("the close of one of two windows ended the kernel")
+	}
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: kept})
+	h.pump()
+	if !h.awaitTermination() {
+		t.Fatal("the application runs on after the close request of the window left, want it terminated")
+	}
+}
+
+func TestACancelledCloseRequestKeepsTheWindowAndTheApplication(t *testing.T) {
+	h := spawn(t, newFake())
+	h.cancelCloses = true
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window},
+		platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window, Forced: true},
+	)
+	h.pump()
+	h.pump()
+	want := []any{platform.CloseRequestedEvent{Window: window}, platform.CloseRequestedEvent{Window: window, Forced: true}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pumps published %v, want %v", got, want)
+	}
 	if !h.manager.IsOpen(window) {
-		t.Fatal("a close request closed the window")
+		t.Error("a cancelled close request closed the window")
 	}
 	if _, ok := h.entry(window); !ok {
-		t.Fatal("a close request removed the window's entry")
+		t.Error("a cancelled close request removed the window's entry")
 	}
 	if got, want := h.fake.calls, []string{"open main"}; !slices.Equal(got, want) {
-		t.Fatalf("the fake was called %v, want %v", got, want)
+		t.Errorf("the fake was called %v, want %v", got, want)
+	}
+	if h.supervisor.GetKernel(h.kernel.ID()) == nil {
+		t.Fatal("a cancelled close request ended the kernel")
 	}
 }
 

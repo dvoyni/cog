@@ -145,13 +145,23 @@ From [Several windows, and which window an event belongs to](https://github.com/
   native handle is valid, or empty, `WindowClosedEvent` once it is gone,
   including a window the OS closed by itself. gfx creates and releases
   surfaces on them, and on `NativeHandleEvent`.
-- **Closing is the application's.** `CloseRequestedEvent` only asks; nothing
-  closes until the entry is removed. Quitting is the supervisor's
-  ([Quitting](https://github.com/dvoyni/cog/issues/633)): no window plugin
-  quits as the last window closes. A quit the system asks for,
-  such as macOS's ⌘Q or the end of the user's session, is a close request
-  on every open window, which the application cannot tell from the user's
-  close ([quit](https://github.com/dvoyni/cog/issues/1271)).
+- **A close request nobody cancels closes its window, and the last close
+  terminates the application**
+  ([ADR 0001](adr/0001-a-close-request-nobody-cancels-closes-and-the-last-close-terminates.md)).
+  platform reads `CloseRequestedEvent` back from `Publish`: with no handler,
+  or `Cancel` still false after the last, it removes the window's entry, so
+  the window closes on the next run with a `WindowClosedEvent`, and when no
+  entry is left it calls `Kernel.Terminate`. A minimal game quits from its
+  close box with no code, and the close box of one of several windows closes
+  that one alone. A handler that sets `Cancel` takes the close over: nothing
+  closes, and its plugin closes or terminates later, deciding in a job,
+  since a handler reads no resource. A quit the system asks for, such as
+  macOS's ⌘Q or the end of the user's session, is a close request on every
+  open window ([quit](https://github.com/dvoyni/cog/issues/1271)).
+  `Forced` marks one the system carries out whatever the application does,
+  such as a session's end: on it `Cancel` only delays, the window system
+  holding the system until the application terminates or its deadline
+  passes. ⌘Q and the Dock's Quit are unforced, and `Cancel` cancels them.
 
 ## The pump
 
@@ -195,7 +205,7 @@ and low memory, which are no window's.
 | Event | Carries |
 |---|---|
 | `WindowOpenedEvent`, `WindowClosedEvent` | see Windows |
-| `CloseRequestedEvent` | the user asked to close the window |
+| `CloseRequestedEvent` | the user or the system asked to close the window: `Cancel`, which a handler sets to keep it, and `Forced`, a quit the system carries out whatever the application does |
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |

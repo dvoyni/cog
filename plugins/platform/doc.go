@@ -28,7 +28,8 @@
 // FocusEvent, ResizeEvent, SafeAreaEvent and OrientationEvent in the order the
 // changes arrived, then a MonitorMetricsEvent for each window whose monitor is
 // first known or changed, which the window state answers as MonitorMetrics. A close request
-// closes nothing: the application calls Close. Beside the entry, SetCursorShape, SetCursorHidden
+// no handler cancels closes its window, and the last window's close calls
+// Kernel.Terminate. Beside the entry, SetCursorShape, SetCursorHidden
 // and SetCursorMode request the cursor's shape, visibility and mode;
 // RequestedCursorShape answers the shape last set, the default shape before
 // any, and nothing else of the request is read back. The window state answers

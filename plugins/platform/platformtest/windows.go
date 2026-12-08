@@ -18,7 +18,7 @@ import (
 var windowTests = []suiteTest{
 	{"WindowsOpenAndCloseThroughTheWindowManager", testWindowsOpenAndCloseThroughTheWindowManager},
 	{"AnOpenedWindowsNativeHandleIsItsWindowSystems", testAnOpenedWindowsNativeHandleIsItsWindowSystems},
-	{"TheUsersCloseIsReportedAndKeepsTheWindow", testTheUsersCloseIsReportedAndKeepsTheWindow},
+	{"TheUsersCloseClosesItsWindowAloneAndTheLastTerminates", testTheUsersCloseClosesItsWindowAloneAndTheLastTerminates},
 	{"WhatAWindowHadYetToReportGoesWithItsClose", testWhatAWindowHadYetToReportGoesWithItsClose},
 	{"ConfigMainWindowOpensAtStart", testConfigMainWindowOpensAtStart},
 	{"AKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain", testAKernelQuitsWithAWindowOpenAndTheNextOpensOneAgain},
@@ -119,22 +119,41 @@ func testAnOpenedWindowsNativeHandleIsItsWindowSystems(t *testing.T, driver Driv
 	}
 }
 
-func testTheUsersCloseIsReportedAndKeepsTheWindow(t *testing.T, driver Driver) {
+// testTheUsersCloseClosesItsWindowAloneAndTheLastTerminates makes the
+// user's close of one of two windows, which no handler cancels: that window
+// closes and the other stays, and the close of the one left terminates the
+// application.
+func testTheUsersCloseClosesItsWindowAloneAndTheLastTerminates(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
-	window := h.openWindow(testWindow)
+	closed := h.openWindow(testWindow)
+	kept := h.openWindow(testWindow)
 
-	h.call(func() error { return driver.RequestClose(window) })
+	h.call(func() error { return driver.RequestClose(closed) })
+	h.pump(nil)
 	h.pump(nil)
 
-	if published := h.takePublished(); !slices.Equal(published, []any{platform.CloseRequestedEvent{Window: window}}) {
-		t.Errorf("the user's close published %v, want the close requested", published)
+	want := []any{platform.CloseRequestedEvent{Window: closed}, platform.WindowClosedEvent{Window: closed}}
+	if published := h.takePublished(); !slices.Equal(published, want) {
+		t.Errorf("the user's close published %v, want %v", published, want)
 	}
 	h.pump(func(manager *platform.WindowManager) {
-		if !manager.IsOpen(window) {
-			t.Error("the window closed at the user's close")
+		if !manager.IsOpen(kept) {
+			t.Error("the other window closed at the user's close of one")
 		}
 	})
+
+	h.call(func() error { return driver.RequestClose(kept) })
+	h.pump(nil)
+	if published := h.takePublished(); !slices.Equal(published, []any{platform.CloseRequestedEvent{Window: kept}}) {
+		t.Errorf("the user's close of the window left published %v, want the close requested", published)
+	}
+	h.quitted = true
+	terminated := false
+	RunOnMainThread(func() { terminated = h.tickUntil(h.supervisor.Done()) })
+	if !terminated {
+		t.Error("the application runs on 5s after the close of its last window, want it terminated")
+	}
 }
 
 // testWhatAWindowHadYetToReportGoesWithItsClose closes a window whose key,
