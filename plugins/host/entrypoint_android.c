@@ -1,9 +1,9 @@
 // The entry point: NativeActivity loads the game's library and calls
-// ANativeActivity_onCreate, which at its first call in the process starts the
-// game's main.main through hostStartProgram, entrypoint_android.go, as
-// docs/design.md's "Android: the entry point and logs" says. Android never
-// unloads the library, so a later call, for an activity the system made
-// again, starts nothing.
+// ANativeActivity_onCreate, which sets the activity's callbacks and, at its
+// first call in the process, starts the game's main.main through
+// hostStartProgram, entrypoint_android.go, as docs/design.md's "Android: the
+// entry point and logs" says. Android never unloads the library, so a later
+// call, for an activity the system made again, starts nothing.
 
 #include <dlfcn.h>
 #include <jni.h>
@@ -93,7 +93,23 @@ static javaText readCacheFolder(JNIEnv* env, jobject activity) {
 	return copyJavaString(env, path);
 }
 
+// readResizedWindowSizes is onNativeWindowResized: the window's sizes are
+// read again, as hostReadWindowSizes, activitywindow_android.go, reads them.
+static void readResizedWindowSizes(ANativeActivity* activity, ANativeWindow* window) {
+	hostReadWindowSizes(activity);
+}
+
+// readContentWindowSizes is onContentRectChanged: the window's sizes are
+// read again, the content rect aside, as hostReadWindowSizes reads them.
+static void readContentWindowSizes(ANativeActivity* activity, const ARect* rect) {
+	hostReadWindowSizes(activity);
+}
+
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedState, size_t savedStateSize) {
+	activity->callbacks->onNativeWindowCreated = hostNativeWindowCreated;
+	activity->callbacks->onNativeWindowResized = readResizedWindowSizes;
+	activity->callbacks->onContentRectChanged = readContentWindowSizes;
+	activity->callbacks->onConfigurationChanged = hostReadWindowSizes;
 	if (programStarted) {
 		return;
 	}

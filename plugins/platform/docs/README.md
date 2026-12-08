@@ -208,6 +208,7 @@ manager.Close(window)
   | `WindowSystemX11` | `Display*` | the window's XID |
   | `WindowSystemWayland` | `wl_display*` | `wl_surface*` |
   | `WindowSystemMacOS` | 0 | the `CAMetalLayer` of the window's Metal view |
+  | `WindowSystemAndroid` | 0 | the activity's `ANativeWindow*` |
 
   The zero `WindowSystem` names none, as for the headless plugin's windows.
 - **The native handle goes and comes.** On Android the system takes a

@@ -1,6 +1,6 @@
 // Package wgpunative is the plugin that implements gfx's backend over
-// wgpu-native, the C API of Rust's wgpu, on Windows, Linux and macOS, called
-// through purego with no cgo. A game lists it beside host,
+// wgpu-native, the C API of Rust's wgpu, on Windows, Linux, macOS and
+// Android, called through purego, with no cgo but on Android. A game lists it beside host,
 // configured with a *Config under PluginName.
 //
 // Its Init loads wgpu-native v29.0.1.1 from the lib folder of the plugin's
@@ -20,7 +20,8 @@
 //
 // Its files build for Windows, Linux and macOS on amd64 and arm64, and for
 // Android on arm64 with cgo, alone; elsewhere the package holds this comment.
-// On Android it does not draw yet: its tree carries no wgpu-native there.
+// On Android it draws through Vulkan, into the activity's ANativeWindow, and
+// an APK carries wgpu-native among its libraries.
 //
 // See docs/README.md for the guide and docs/design.md for the design.
 package wgpunative

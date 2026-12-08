@@ -269,6 +269,12 @@ main thread, as the activity is first made, and once only in the process.
   adb shell am start -n com.example.mygame/android.app.NativeActivity --esa cog.args -internal,-mcp
   ```
 
+- **The window:** a game has one window, the activity's, full screen. It
+  opens with an empty native handle and a zero size; its handle and its
+  size come as Android gives the activity its window, and every turn of the
+  phone is a resize. Its scale is the phone's density over 160, 1.75 at
+  280 dpi.
+
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
   leaves at `/data/local/tmp`, which an app cannot write, and UTC.
@@ -348,11 +354,14 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android's `time.Local` is fixed at launch:** its offset is the phone's
   as the game started, so a game running as summer time begins keeps the
   old offset.
-- **Android starts a game but opens no window yet:** host builds for
-  android/arm64 with cgo and starts the game's `main.main`, as
-  [On Android](#on-android) says, but its window system and input source
-  there are not built, so its `Init` fails the spawn until
-  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's window takes nothing its entry asks:** the game's one window
+  is the activity's, full screen at the phone's size and density, whatever
+  its title, size, fullscreen and hiding; there is no cursor.
+- **Android draws but is not built beyond:** host on Android opens the one
+  window and draws in it, as [On Android](#on-android) says, but a trip to
+  the background is not handled, the game never told it suspends, and no
+  input reaches it, until [cog on Android](https://github.com/dvoyni/cog/issues/1348)
+  builds them.
 - **iOS and the browser are not this plugin's:** they are their own maps,
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217). cog runs on

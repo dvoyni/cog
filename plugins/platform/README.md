@@ -26,8 +26,8 @@ removed.
   reused. A handle kept past its window's close names nothing.
 - **`NativeHandle`** is what the operating system names an open window by,
   which gfx makes its surface from: its **`WindowSystem`**,
-  `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland` or
-  `WindowSystemMacOS`, the zero one naming none, and the `Display` and
+  `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland`,
+  `WindowSystemMacOS` or `WindowSystemAndroid`, the zero one naming none, and the `Display` and
   `Window` that system puts there; **empty**, its system named and its
   `Window` 0, while the system has taken it back, as `IsEmpty` tells.
 - **`*WindowManager`** holds every window: what the application wants it to
