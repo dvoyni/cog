@@ -7,7 +7,8 @@ import "github.com/dvoyni/cog/plugins/input"
 // keyAndroidCodes is the key code Android gives each keyboard key at its US
 // place, as android/keycodes.h numbers them, indexed by the Key, 0 for a key
 // with none: what a key event with no scan code, such as adb's input
-// keyevent's, is placed by, and the key code a key's label is read for.
+// keyevent's, is placed by, and the location key code the layout's key code
+// of a key's place is asked for, through which its label is read.
 // Delete is KEYCODE_FORWARD_DEL and Backspace KEYCODE_DEL, Home and End
 // KEYCODE_MOVE_HOME and KEYCODE_MOVE_END, the arrows the D-pad's, Print
 // Screen KEYCODE_SYSRQ, Pause KEYCODE_BREAK and Context Menu KEYCODE_MENU, as

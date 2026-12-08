@@ -285,3 +285,44 @@ func TestALayoutChangeReportsItAndTheLabelsReadLast(t *testing.T) {
 		t.Errorf("KeyMouseLeft's label is %q, want none", label)
 	}
 }
+
+// TestEachLabelIsReadThroughTheKeyCodeTheLayoutGivesItsPlace feeds the
+// labels a German layout's places, which give Y's place KEYCODE_Z, Z's
+// KEYCODE_Y and minus's KEYCODE_SLASH, typing ß, and none for the rest, as
+// Android answers below API 33: each place is labelled by its layout's key
+// code, the rest by their US key codes, a dead key by its accent, Enter and
+// a key code past the table by none, and a layout change is reported once.
+func TestEachLabelIsReadThroughTheKeyCodeTheLayoutGivesItsPlace(t *testing.T) {
+	windows, source, _ := openAndroidWindow(t)
+	var layout [input.KeyMouseLeft]int32
+	layout[input.KeyY] = int32(keyAndroidCodes[input.KeyZ])
+	layout[input.KeyZ] = int32(keyAndroidCodes[input.KeyY])
+	layout[input.KeyMinus] = int32(keyAndroidCodes[input.KeySlash])
+	layout[input.KeyA] = 300
+	var characters [len(androidCodeKeys)]int32
+	characters[keyAndroidCodes[input.KeyQ]] = 'q'
+	characters[keyAndroidCodes[input.KeyY]] = 'y'
+	characters[keyAndroidCodes[input.KeyZ]] = 'z'
+	characters[keyAndroidCodes[input.KeyEnter]] = '\n'
+	characters[keyAndroidCodes[input.KeyMinus]] = '-'
+	characters[keyAndroidCodes[input.KeyEqual]] = '´' | combiningAccent
+	characters[keyAndroidCodes[input.KeySlash]] = 'ß'
+
+	recordLabels(&layout, &characters)
+	recordLabels(&layout, &characters)
+	windows.Pump(nil)
+	changes := source.AppendChanges(nil)
+
+	if want := []input.Change{{Kind: input.ChangeLayout}}; !slices.Equal(changes, want) {
+		t.Errorf("the labels written twice reported\n%+v\nwant\n%+v", changes, want)
+	}
+	want := map[input.Key]rune{
+		input.KeyY: 'z', input.KeyZ: 'y', input.KeyMinus: 'ß', input.KeyQ: 'q',
+		input.KeyEqual: '´', input.KeyEnter: 0, input.KeyA: 0,
+	}
+	for key, label := range want {
+		if got := source.Label(key); got != label {
+			t.Errorf("%v is labelled %q, want %q", key, got, label)
+		}
+	}
+}
