@@ -17,31 +17,32 @@ import (
 )
 
 const (
-	// shadedDeclaration declares a shader whose material binds a texture,
-	// its sampler and three uniform blocks, with two fragment functions, and
-	// reshadedDeclaration the same shader after an edit: the tint block
+	// shadedWGSL is a shader whose material binds a texture, its sampler
+	// and three uniform blocks, with two fragment functions, and
+	// reshadedWGSL the same shader after an edit: the tint block
 	// moved first, the sampler, the wind block and the outline function
 	// gone, and the fog block grown.
-	shadedDeclaration = `{
-		"bindings": [
-			{"group": 1, "binding": 0, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 1, "name": "albedo_sampler", "sampler": {"type": "filtering"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 2, "name": "tint", "buffer": {"type": "uniform", "size": 32, "members": [{"name": "color", "offset": 0, "size": 16}, {"name": "strength", "offset": 16, "size": 4}]}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 3, "name": "fog", "buffer": {"type": "uniform", "size": 16}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 4, "name": "wind", "buffer": {"type": "uniform", "size": 16}, "entryPoints": ["fragment_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}, {"name": "fragment_outline", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
-	reshadedDeclaration = `{
-		"bindings": [
-			{"group": 1, "binding": 0, "name": "tint", "buffer": {"type": "uniform", "size": 32, "members": [{"name": "color", "offset": 0, "size": 16}, {"name": "strength", "offset": 16, "size": 4}]}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 1, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 2, "name": "fog", "buffer": {"type": "uniform", "size": 32}, "entryPoints": ["fragment_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
+	shadedWGSL = positionVertexWGSL + `@group(1) @binding(0) var albedo: texture_2d<f32>;
+@group(1) @binding(1) var albedo_sampler: sampler;
+struct Tint { color: vec4f, strength: f32 }
+@group(1) @binding(2) var<uniform> tint: Tint;
+@group(1) @binding(3) var<uniform> fog: vec4f;
+@group(1) @binding(4) var<uniform> wind: vec4f;
+@fragment fn fragment_main() -> @location(0) vec4f {
+	return textureSample(albedo, albedo_sampler, vec2f(0.5)) * tint.color + fog + wind;
+}
+@fragment fn fragment_outline() -> @location(0) vec4f {
+	return vec4f(0.0);
+}
+`
+	reshadedWGSL = positionVertexWGSL + `struct Tint { color: vec4f, strength: f32 }
+@group(1) @binding(0) var<uniform> tint: Tint;
+@group(1) @binding(1) var albedo: texture_2d<f32>;
+@group(1) @binding(2) var<uniform> fog: mat2x4f;
+@fragment fn fragment_main() -> @location(0) vec4f {
+	return textureLoad(albedo, vec2i(0), 0) * tint.color + fog[0];
+}
+`
 )
 
 // countMadePipelines answers how many pipelines each frame h inspected made.
@@ -56,10 +57,8 @@ func countMadePipelines(h *rendertest.Harness) []int {
 func TestChangingAnIncludedFileReloadsEveryVariantIncludingItAtTheNextFramesStartAndNoOther(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	memory := filesystems.NewMemoryFS()
-	putFile(t, memory, "lit.wgsl", []byte("#include ./common.wgsl\nfn lit() {}\n"))
-	putFile(t, memory, "lit.wgsl.json", []byte(plainDeclaration))
-	putFile(t, memory, "unlit.wgsl", []byte("fn unlit() {}\n"))
-	putFile(t, memory, "unlit.wgsl.json", []byte(plainDeclaration))
+	putFile(t, memory, "lit.wgsl", []byte("#include ./common.wgsl\nfn lit() {}\n"+plainWGSL))
+	putFile(t, memory, "unlit.wgsl", []byte("fn unlit() {}\n"+plainWGSL))
 	putFile(t, memory, "common.wgsl", []byte("fn common() {}\n"))
 	files := &openCountingFS{files: memory}
 	shadows := render.ShaderDefine{Name: "SHADOWS"}
@@ -80,7 +79,7 @@ func TestChangingAnIncludedFileReloadsEveryVariantIncludingItAtTheNextFramesStar
 				putFile(t, memory, "common.wgsl", []byte("fn common() { return; }\n"))
 			case 1:
 				putFile(t, memory, "shadow.wgsl", []byte("fn shadow() {}\n"))
-				putFile(t, memory, "lit.wgsl", []byte("#include ./common.wgsl\n#include ./shadow.wgsl\nfn lit() {}\n"))
+				putFile(t, memory, "lit.wgsl", []byte("#include ./common.wgsl\n#include ./shadow.wgsl\nfn lit() {}\n"+plainWGSL))
 			case 2:
 				putFile(t, memory, "shadow.wgsl", []byte("fn shadow() { return; }\n"))
 			}
@@ -133,9 +132,7 @@ func TestAReloadedShadersPipelinesAreMadeAgainAtTheirNextDrawAndItsMaterialsBind
 	h := rendertest.NewHarness(t)
 	h.ExpectReport(render.ReportKindParameterRefused)
 	h.ExpectReport(render.ReportKindMaterialRefused)
-	files := makeDrawFiles(t)
-	putFile(t, files, "shaded.wgsl", []byte("fn shaded() {}\n"))
-	putFile(t, files, "shaded.wgsl.json", []byte(shadedDeclaration))
+	files := newShaderFiles(t, map[string]string{"shaded.wgsl": shadedWGSL})
 	albedoPNG, _ := makePNG(t, 4, 4, 255)
 	wideAlbedoPNG, _ := makePNG(t, 8, 4, 255)
 	putFile(t, files, "albedo.png", albedoPNG)
@@ -170,9 +167,8 @@ func TestAReloadedShadersPipelinesAreMadeAgainAtTheirNextDrawAndItsMaterialsBind
 		afterFrame: func(frameIndex int, inventory render.Inventory) {
 			if frameIndex < 3 {
 				// The edit, undone, then made again.
-				declaration := []string{reshadedDeclaration, shadedDeclaration, reshadedDeclaration}[frameIndex]
-				putFile(t, files, "shaded.wgsl", []byte(strings.Repeat("\n", frameIndex+1)+"fn shaded() {}\n"))
-				putFile(t, files, "shaded.wgsl.json", []byte(declaration))
+				source := []string{reshadedWGSL, shadedWGSL, reshadedWGSL}[frameIndex]
+				putFile(t, files, "shaded.wgsl", []byte(strings.Repeat("\n", frameIndex+1)+source))
 				if frameIndex == 0 {
 					// The texture, reloaded at another size beside the edit, refills
 					// the materials it resolves and leaves the outline one refused.
@@ -245,8 +241,7 @@ func TestAShaderThatFailsToReloadKeepsDrawingWithItsLastGoodModuleReportedOncePe
 	h := rendertest.NewHarness(t)
 	h.ExpectReport(render.ReportKindLoadFailed)
 	files := makeDrawFiles(t)
-	putFile(t, files, "lit.wgsl", []byte("fn lit() {}\n"))
-	putFile(t, files, "lit.wgsl.json", []byte(plainDeclaration))
+	putFile(t, files, "lit.wgsl", []byte("fn lit() {}\n"+plainWGSL))
 	var scene drawScene
 	var lit render.Shader
 	var material render.Material
@@ -267,7 +262,7 @@ func TestAShaderThatFailsToReloadKeepsDrawingWithItsLastGoodModuleReportedOncePe
 		afterFrame: func(frameIndex int, inventory render.Inventory) {
 			switch frameIndex {
 			case 0:
-				putFile(t, files, "lit.wgsl", []byte("#include ./extra.wgsl\nfn lit() {}\n"))
+				putFile(t, files, "lit.wgsl", []byte("#include ./extra.wgsl\nfn lit() {}\n"+plainWGSL))
 				inventory.ReloadChanged()
 			case 1:
 				inventory.ReloadChanged()
@@ -307,8 +302,7 @@ func TestAMaterialOfAShaderThatFailedAtItsAcquireDrawsOnceAReloadCompilesIt(t *t
 	h.ExpectReport(render.ReportKindLoadFailed)
 	h.ExpectReport(render.ReportKindDrawSkipped)
 	files := makeDrawFiles(t)
-	putFile(t, files, "lit.wgsl", []byte("#include ./common.wgsl\nfn lit() {}\n"))
-	putFile(t, files, "lit.wgsl.json", []byte(plainDeclaration))
+	putFile(t, files, "lit.wgsl", []byte("#include ./common.wgsl\nfn lit() {}\n"+plainWGSL))
 	var scene drawScene
 	var material render.Material
 	h.Spawn(nil, &loaderPlugin{

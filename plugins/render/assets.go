@@ -14,10 +14,8 @@ const (
 )
 
 // embeddedAssets are render's built-in assets, its shaders among them, in
-// its assets folder, each shader's binding declaration beside it, which
-// cmd/declarebindings generates.
+// its assets folder.
 //
-//go:generate go run ./cmd/declarebindings assets/mipshader.wgsl
 //go:embed assets
 var embeddedAssets embed.FS
 

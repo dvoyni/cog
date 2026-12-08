@@ -2,11 +2,9 @@ package headless
 
 // Backend is a storefront.BackendSocket over no storefront: every unlock,
 // stat and upload succeeds and goes nowhere, it has no language or player
-// name to answer and no store page to open. It records nothing.
+// name to answer and no store page to open. It records nothing. The Plugin
+// makes it and binds it, and hands it to Config.TakeBackend.
 type Backend struct{}
-
-// NewBackend answers a headless backend.
-func NewBackend() *Backend { return &Backend{} }
 
 // UnlockAchievement accepts the unlock and sends it nowhere.
 func (*Backend) UnlockAchievement(name string) error { return nil }

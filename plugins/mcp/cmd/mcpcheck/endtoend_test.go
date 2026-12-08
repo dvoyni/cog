@@ -85,7 +85,7 @@ func newAgentSession(t *testing.T) *agentSession {
 	address := pickLocalAddress(t)
 	h := uitest.NewHarness[plugin.ElementID](t)
 	h.Spawn(nil, nil, nil,
-		sfx.NewPlugin(), headlessSoundPlugin{}, ecs.NewPlugin(), plugin.NewPlugin(),
+		sfx.NewPlugin(), headless.NewPlugin(), ecs.NewPlugin(), plugin.NewPlugin(),
 		configuredBroker{Plugin: mcp.NewPlugin(), config: &mcp.Config{Addr: address}})
 	h.OpenWindow(platform.Size{Width: 480, Height: 320})
 	h.Step()
@@ -513,25 +513,6 @@ type voicesAnswer struct {
 type architectureAnswer struct {
 	Text string `json:"text"`
 }
-
-// headlessSoundPlugin binds sfx's headless backend, in place of otosound's
-// device.
-type headlessSoundPlugin struct{}
-
-func (headlessSoundPlugin) Name() kernel.PluginName { return "headlesssound" }
-
-func (headlessSoundPlugin) Dependencies() []kernel.PluginName { return nil }
-
-func (headlessSoundPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket[sfx.BackendSocket](headless.NewBackend(0))
-	return nil
-}
-
-func (headlessSoundPlugin) Start(*kernel.Kernel) error { return nil }
-
-func (headlessSoundPlugin) Stop(*kernel.Kernel) error { return nil }
-
-func (headlessSoundPlugin) Destroy() error { return nil }
 
 // configuredBroker is mcp, initialized with config in place of the kernel's,
 // which the harness fills for its own plugins alone.

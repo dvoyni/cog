@@ -5,7 +5,8 @@ super-thin mirror of wgpu, in its own types, that draws one frame per beat of
 the render track. It depends on nothing but [kernel](../../kernel),
 [metronome](../metronome) and [platform](../platform). A backend implements
 it: the [wgpunative](../wgpunative) plugin over wgpu-native, or the
-recording adapter in its `recording` package for tests. It knows nothing of
+recording adapter, the plugin `gfx/recording` in its `recording` package,
+for tests and a server that draws nothing. It knows nothing of
 materials, scenes or the ECS.
 
 Status: being built. Every declaration is in this module. The device comes

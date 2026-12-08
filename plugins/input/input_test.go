@@ -346,7 +346,7 @@ func TestTwoKeyboardMiceBoundPanic(t *testing.T) {
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(supervisor.Quit)
 	defer func() {
-		want := `input.KeyboardMouseSocket, declared by plugin "input", has 2 bindings`
+		want := `plugin "second" binding input.KeyboardMouseSocket panicked: the socket is already bound, by "fake"`
 		if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), want) {
 			t.Fatalf("Spawn panicked with %v, want a panic saying %q", recovered, want)
 		}
@@ -362,7 +362,7 @@ func (*secondKeyboardMouse) Name() kernel.PluginName { return "second" }
 func (*secondKeyboardMouse) Dependencies() []kernel.PluginName { return nil }
 
 func (*secondKeyboardMouse) Init(c *kernel.Configurator, _ any) error {
-	c.BindSocket[input.KeyboardMouseSocket](newFake())
+	c.BindSocket(kernel.Fill[input.KeyboardMouseSocket](newFake()))
 	return nil
 }
 

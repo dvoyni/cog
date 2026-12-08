@@ -37,7 +37,8 @@ guide's [limits](docs/README.md#limits); the design is in
   system stops after gfx has released its surfaces on
   `platform.ReleaseNativeHandlesEvent`.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.WindowsSocket` and
+- **Sockets it binds,** each by `BindSocket` with `kernel.Fill`, refusing one
+  bound before: `platform.WindowsSocket` and
   `input.KeyboardMouseSocket`, each with a window system or an input source
   of the system it runs over, Win32, AppKit, X11 or Wayland, over the plugin,
   never the plugin itself; on Linux its `Init` picks X11 or Wayland by

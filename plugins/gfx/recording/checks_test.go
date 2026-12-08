@@ -784,7 +784,7 @@ func createObjects(t *testing.T, device gfx.BackendDevice, bufferUsage gfx.Buffe
 	}))
 	mustSucceed(t, device.CreateTextureView(live.view, live.texture, gfx.TextureViewDescriptor{}))
 	mustSucceed(t, device.CreateSampler(live.sampler, gfx.SamplerDescriptor{}))
-	mustSucceed(t, device.CreateShaderModule(live.module, gfx.ShaderModuleDescriptor{}))
+	mustSucceed(t, device.CreateShaderModule(live.module, gfx.ShaderModuleDescriptor{Label: "objects", WGSL: objectsWGSL}))
 	mustSucceed(t, device.CreateBindGroupLayout(live.groupLayout, gfx.BindGroupLayoutDescriptor{Entries: []gfx.BindGroupLayoutEntry{
 		{Binding: 0, Buffer: gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform}},
 		{Binding: 1, Sampler: gfx.SamplerBindingLayout{Type: gfx.SamplerBindingTypeFiltering}},
@@ -800,6 +800,15 @@ func createObjects(t *testing.T, device gfx.BackendDevice, bufferUsage gfx.Buffe
 	mustSucceed(t, device.CreateComputePipeline(live.computePipeline, gfx.ComputePipelineDescriptor{Layout: live.pipelineLayout, Module: live.module, EntryPoint: "cs"}))
 	return live
 }
+
+// objectsWGSL is the WGSL of createObjects' module: a vertex entry point,
+// vs, reading a vec3<f32> at location 0; a fragment one, fs, reading a
+// uniform tint; and a compute one, cs.
+const objectsWGSL = `@group(0) @binding(0) var<uniform> tint: vec4f;
+@vertex fn vs(@location(0) position: vec3f) -> @builtin(position) vec4f { return vec4f(position, 1.0); }
+@fragment fn fs() -> @location(0) vec4f { return tint; }
+@compute @workgroup_size(1) fn cs() {}
+`
 
 // renderPipelineDescriptor answers a pipeline of live's layout and module, in
 // both stages.

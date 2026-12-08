@@ -31,13 +31,12 @@ type handDrawnInstance struct {
 // shader at, its include beside it.
 const handDrawnShaderPath = "hand-drawn/default.wgsl"
 
-// makeHandDrawnFiles answers canvas's default shader, its include and
-// their binding declarations, under hand-drawn/, for handDrawnUser to
-// mount with no canvas spawned.
+// makeHandDrawnFiles answers canvas's default shader and its include, under
+// hand-drawn/, for handDrawnUser to mount with no canvas spawned.
 func makeHandDrawnFiles(t testing.TB) fstest.MapFS {
 	t.Helper()
 	files := fstest.MapFS{}
-	for _, name := range []string{"default.wgsl", "default.wgsl.json", "canvas.wgsl"} {
+	for _, name := range []string{"default.wgsl", "canvas.wgsl"} {
 		addModuleFile(t, files, "assets/"+name)
 		files["hand-drawn/"+name] = files["assets/"+name]
 		delete(files, "assets/"+name)
@@ -81,7 +80,7 @@ func (*handDrawnUser) Dependencies() []kernel.PluginName {
 }
 
 func (u *handDrawnUser) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: u.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: u.files})
 	u.instances = make([]handDrawnInstance, len(u.sprites))
 	u.runLength = len(u.sprites)
 	if u.switchPeriod != 0 {

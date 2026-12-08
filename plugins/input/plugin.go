@@ -31,9 +31,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init declares the optional exclusive sockets of the keyboard and mouse and of
 // the gamepads, and installs *State, *HiddenPointers, *FingerMice, KeyboardGamepad,
 // EditedTextFields and Tasks. ProcessInput is registered pinned to the main thread and scheduled nowhere. The kernel reports a socket
-// bound twice. It binds input_state, a read-only capability.Task answering what
+// bound twice. It attaches input_state, a read-only capability.Task answering what
 // State holds, and input_send, a capability.Func queueing an agent's steps for
-// ProcessInput to fold, with BindSocketIfDeclared, so a kernel that lists no
+// ProcessInput to fold, with AttachSocket, so a kernel that lists no
 // mcp runs without them. input_send's call reaches its queue through a private
 // event, whose handler schedules the task that queues it.
 func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
@@ -54,8 +54,8 @@ func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event sendEvent) (sendEvent, kernel.JobHandle) {
 		return scheduleQueueSend(ex, in, event, queueSendTask)
 	})
-	configurator.BindSocketIfDeclared(capability.Task(configurator, "state", stateDescription, makeAnswerState, capability.ReadOnly()))
-	configurator.BindSocketIfDeclared(capability.Func("send", sendDescription, send))
+	configurator.AttachSocket(capability.Task(configurator, "state", stateDescription, makeAnswerState, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Func("send", sendDescription, send))
 	return nil
 }
 

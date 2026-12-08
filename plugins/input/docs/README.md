@@ -404,19 +404,22 @@ the keyboard and mouse or theirs from a gamepad.
 
 ## Testing
 
-A test binds the headless windows and the headless keyboard, mouse and gamepads
-from a plugin of its own, and plays them:
+A test lists the `input/headless` plugin, which binds a headless keyboard, mouse
+and gamepads, and `platform/headless` for the windows, each handing its doubles
+over through its `Config`, and plays them:
 
 ```go
-func (p *test) Init(c *kernel.Configurator, _ any) error {
-	p.keyboardMouse = headless.NewKeyboardMouse() // plugins/input/headless
-	p.gamepads = headless.NewGamepads()
-	c.BindSocket[platform.WindowsSocket](headlesswindows.NewWindows(headlesswindows.WindowsOptions{})) // plugins/platform/headless
-	c.BindSocket[input.KeyboardMouseSocket](p.keyboardMouse)
-	c.BindSocket[input.GamepadSocket](p.gamepads)
-	// ... schedules ProcessEvents, then ProcessInput
-	return nil
+config := map[kernel.PluginName]any{
+	headless.PluginName: &headless.Config{ // plugins/input/headless
+		TakeKeyboardMouse: func(taken *headless.KeyboardMouse) { keyboardMouse = taken },
+		TakeGamepads:      func(taken *headless.Gamepads) { gamepads = taken },
+	},
+	headlesswindows.PluginName: &headlesswindows.Config{ // plugins/platform/headless
+		TakeWindows: func(taken *headlesswindows.Windows) { windows = taken },
+	},
 }
+supervisor.Spawn(config, workerCount, platform.NewPlugin(), input.NewPlugin(),
+	headlesswindows.NewPlugin(), headless.NewPlugin(), &test{}) // test schedules ProcessEvents, then ProcessInput
 ```
 
 ```go

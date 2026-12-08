@@ -20,8 +20,8 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 	}
 	p.system = platform.WindowSystemMacOS
 	p.native.sessionEnd = sessionEnd{timeout: config.SessionEndTimeout}
-	configurator.BindSocket[platform.WindowsSocket](appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p})
-	configurator.BindSocket[input.KeyboardMouseSocket](appKitInput{plugin: p})
+	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p}))
+	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](appKitInput{plugin: p}))
 	return nil
 }
 

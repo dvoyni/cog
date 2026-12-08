@@ -189,12 +189,10 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	movedCount := 0
 	// movedY is where the field lies once moved clear of the on-screen keyboard.
 	var movedY float32
-	keyboardPlugin, keyboard := makeKeyboardPlugin()
 	bind := func(keys ui.WriteFocusKeys) {
 		keys.SetKeys(ui.NavigationDismiss, input.KeyHome, input.KeyGamepadCancel)
 	}
 	h.Spawn(nil, nil, nil,
-		keyboardPlugin,
 		makeFocusKeysPlugin(&bind),
 		testPlugin{name: "mapping", init: func(configurator *kernel.Configurator) {
 			joinReacting(configurator, configurator.RegisterTask2(func(_ *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[input.KeyboardGamepad], state kernel.Read[*input.State]) kernel.NoResult {
@@ -239,7 +237,7 @@ func expectEditingAllocatesNothing(t *testing.T, id gameID) {
 	lineKey := input.KeyUp
 	rect, _ := h.Rect(id)
 	movedY = rect.Y - 5
-	keyboard.SetCoveredArea(window, platform.Rect{Y: rect.Max().Y - 5, Width: 320, Height: 240})
+	h.OnScreenKeyboard().SetCoveredArea(window, platform.Rect{Y: rect.Max().Y - 5, Width: 320, Height: 240})
 	inside := platform.Point{X: rect.X + 20, Y: rect.Y + 5}
 	past := platform.Point{X: rect.Max().X + 40, Y: inside.Y}
 	tap := func(keys ...input.Key) {

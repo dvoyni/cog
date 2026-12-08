@@ -17,27 +17,29 @@ import (
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 )
 
-// parametersDeclaration declares the pass and draw parameter tests' shader,
+// parametersWGSL is the pass and draw parameter tests' shader,
 // parameters.wgsl: in @group(0), a camera's uniform block its vertex
 // function reads, a storage buffer no function reads, and an environment
 // texture with its sampler; in @group(1), an albedo texture; and in
 // @group(2), an object's uniform block, a storage buffer of rows no function
 // reads, and a mask texture array with its sampler.
-const parametersDeclaration = `{
-	"bindings": [
-		{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64}, "entryPoints": ["vertex_main"]},
-		{"group": 0, "binding": 1, "name": "light_grid", "buffer": {"type": "read-only-storage", "size": 16}},
-		{"group": 0, "binding": 2, "name": "environment", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-		{"group": 0, "binding": 3, "name": "environment_sampler", "sampler": {"type": "filtering"}, "entryPoints": ["fragment_main"]},
-		{"group": 1, "binding": 0, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-		{"group": 2, "binding": 0, "name": "object", "buffer": {"type": "uniform", "size": 16}, "entryPoints": ["vertex_main"]},
-		{"group": 2, "binding": 1, "name": "rows", "buffer": {"type": "read-only-storage", "size": 16}},
-		{"group": 2, "binding": 2, "name": "mask", "texture": {"sampleType": "float", "viewDimension": "2d-array"}, "entryPoints": ["fragment_main"]},
-		{"group": 2, "binding": 3, "name": "mask_sampler", "sampler": {"type": "filtering"}, "entryPoints": ["fragment_main"]}
-	],
-	"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-	"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-}`
+const parametersWGSL = `@group(0) @binding(0) var<uniform> camera: mat4x4f;
+@group(0) @binding(1) var<storage, read> light_grid: array<vec4f>;
+@group(0) @binding(2) var environment: texture_2d<f32>;
+@group(0) @binding(3) var environment_sampler: sampler;
+@group(1) @binding(0) var albedo: texture_2d<f32>;
+@group(2) @binding(0) var<uniform> object: vec4f;
+@group(2) @binding(1) var<storage, read> rows: array<vec4f>;
+@group(2) @binding(2) var mask: texture_2d_array<f32>;
+@group(2) @binding(3) var mask_sampler: sampler;
+@vertex fn vertex_main(@location(0) position: vec3f) -> @builtin(position) vec4f {
+	return camera * vec4f(position, 1.0) + object;
+}
+@fragment fn fragment_main() -> @location(0) vec4f {
+	let uv = vec2f(0.5);
+	return textureSample(environment, environment_sampler, uv) + textureLoad(albedo, vec2i(0), 0) + textureSample(mask, mask_sampler, uv, 0);
+}
+`
 
 // passParameterScene is what the pass and draw parameter tests draw, beside
 // a drawScene: two materials of parameters.wgsl, a 4×4 colour texture, one
@@ -64,11 +66,11 @@ func makePassParameterScene(inventory render.Inventory) passParameterScene {
 	return scene
 }
 
-// spawnPassParameterHarness spawns h as spawnDeclaredHarness does, with
+// spawnPassParameterHarness spawns h as spawnShaderHarness does, with
 // parameters.wgsl and passreading.wgsl.
 func spawnPassParameterHarness(t *testing.T, h *rendertest.Harness, config *render.Config, frameCount int, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) {
 	t.Helper()
-	spawnDeclaredHarness(t, h, config, map[string]string{"parameters.wgsl": parametersDeclaration, "passreading.wgsl": passReadingDeclaration}, frameCount, duringFrame)
+	spawnShaderHarness(t, h, config, map[string]string{"parameters.wgsl": parametersWGSL, "passreading.wgsl": passReadingWGSL}, frameCount, duringFrame)
 }
 
 // findEveryPassCommands answers the commands of each pass labelled label gfx
@@ -528,9 +530,7 @@ func TestListsSettingPassAndDrawParametersAtOnceBindTheirOwnValues(t *testing.T)
 	var made sync.Once
 	var scene passParameterScene
 	var nextOrder atomic.Int32
-	files := makeDrawFiles(t)
-	putFile(t, files, "parameters.wgsl", []byte("// parameters.wgsl"))
-	putFile(t, files, "parameters.wgsl.json", []byte(parametersDeclaration))
+	files := newShaderFiles(t, map[string]string{"parameters.wgsl": parametersWGSL})
 	h.Spawn(&render.Config{TemporaryChunkSize: 1024}, &loaderPlugin{files: files, recordingTaskCount: listCount, duringFrame: func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		made.Do(func() { scene = makePassParameterScene(inventory) })
 		order := nextOrder.Add(1)

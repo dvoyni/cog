@@ -6,9 +6,10 @@ standard library and [kernel](../../kernel). It holds no platform code: it
 declares interfaces that implementing plugins fill, and owns the logic that is
 the same for every implementation. Its [`filesystems`](filesystems) package
 holds the writable filesystems an application binds and the memory mount, and
-its [`headless`](headless) package the windows a test binds, without an
-operating system, which take the focus as they open and as the test says,
-and an on-screen keyboard whose covered area the test sets. Its
+its [`headless`](headless) package the plugin `platform/headless`, which a
+test lists, binding windows without an operating system, which take the focus
+as they open and as the test says, and an on-screen keyboard whose covered
+area the test sets. Its
 [`platformtest`](platformtest) package is the suite every window plugin
 passes, run from the plugin's own test through a `Driver` it implements; it
 alone imports input, whose keyboard and mouse seam the plugin binds too. Its
@@ -19,8 +20,8 @@ removed.
 ## Shape
 
 - **`WindowsSocket`** is the window seam, which the implementing plugin binds,
-  host's among them. It takes at most one binding; a kernel without it applies
-  no window request. **`WindowChange`** is what it reports.
+  host's among them, or `platform/headless` in a test. It takes at most one
+  binding; a kernel without it applies no window request. **`WindowChange`** is what it reports.
 - **`Window`** is an opaque, pointer-free handle from a counter that is never
   reused. A handle kept past its window's close names nothing.
 - **`NativeHandle`** is what the operating system names an open window by,
@@ -67,11 +68,11 @@ removed.
   desktop systems never. Keys, text, the pointer
   and scroll are [input](../input)'s.
 - **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
-  one binding, such as steamworkshop's, Steam's keyboard; host
-  binds none, a desktop having none. Every plugin reaches it
-  through the **`OnScreenKeyboard`** resource, whose `CoveredArea(window)`
-  answers the **`Rect`** it covers in window space, empty while it is
-  closed. Under its write lock, **`ElevateOnScreenKeyboard`** gives the
+  one binding, such as steamworkshop's, Steam's keyboard, or
+  `platform/headless`'s in a test; host binds none, a desktop having none.
+  Every plugin reaches it through the **`OnScreenKeyboard`** resource, whose
+  `CoveredArea(window)` answers the **`Rect`** it covers in window space,
+  empty while it is closed. Under its write lock, **`ElevateOnScreenKeyboard`** gives the
   **`WriteOnScreenKeyboard`**: `Show(window, field)` opens it beside the
   field being edited and answers whether it opened, and `Hide(window)`
   closes it. Its calls reach the binding on the spot. With none bound,
@@ -99,11 +100,10 @@ removed.
   are written by `Flush`, and by platform when a window closes, through a
   temporary file renamed over it, so a write cut off midway leaves the old
   file.
-- **`URLSocket`** is the seam that opens URLs, taking at most one binding:
-  host's, which opens a URL with the system's own command on
-  Windows, macOS and Linux. An adapter, such as
-  steamworkshop's, overrides it, handing what it does not open to the
-  binding it replaces. **`URLOpener`**
+- **`URLSocket`** is the seam that opens URLs, exclusive: host fills it,
+  opening a URL with the system's own command on Windows, macOS and Linux.
+  An adapter, such as steamworkshop's, listed after host, binds it too,
+  handing what it does not open to the binding it replaces. **`URLOpener`**
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
   error, or **`ErrNoURLOpener`** when nothing is bound.
@@ -184,8 +184,8 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 		return err
 	}
 	p.writable = writable
-	c.BindSocket[platform.WriteFSSocket](writable)
-	c.BindSocket(platform.ReadMountSocket{FS: assets}) // its embed.FS
+	c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
+	c.AttachSocket(platform.ReadMountSocket{FS: assets}) // its embed.FS
 	// ...
 }
 

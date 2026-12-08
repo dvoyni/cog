@@ -1,8 +1,5 @@
 package canvas_test
 
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings testdata/tint.wgsl testdata/rawcolour.wgsl testdata/grass.wgsl
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -variantsonly -variant CANVAS_ARGUMENT testdata/dissolve.wgsl
-
 import (
 	"image/color"
 	"os"
@@ -29,13 +26,13 @@ const (
 	grassShaderPath     = "testdata/grass.wgsl"
 )
 
-// newMaterialMounter answers a file mounter of the test materials' shaders,
-// their binding declarations and canvas's include they include, at their
-// paths in the module, which the include's path is relative to.
+// newMaterialMounter answers a file mounter of the test materials' shaders
+// and canvas's include they include, at their paths in the module, which
+// the include's path is relative to.
 func newMaterialMounter(t testing.TB) *fileMounter {
 	t.Helper()
 	files := fstest.MapFS{}
-	for _, path := range []string{tintShaderPath, tintShaderPath + ".json", rawColourShaderPath, rawColourShaderPath + ".json", grassShaderPath, grassShaderPath + ".json", "assets/canvas.wgsl"} {
+	for _, path := range []string{tintShaderPath, rawColourShaderPath, grassShaderPath, "assets/canvas.wgsl"} {
 		addModuleFile(t, files, path)
 	}
 	return &fileMounter{files: files}

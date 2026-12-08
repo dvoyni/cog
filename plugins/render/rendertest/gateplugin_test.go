@@ -17,42 +17,48 @@ import (
 // gatecompute.wgsl's step reads a uniform block of parameters and writes a
 // storage buffer of values.
 const (
-	gateMeshDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64, "members": [{"name": "view_projection", "offset": 0, "size": 64}]}, "entryPoints": ["vertex_main"]},
-			{"group": 1, "binding": 0, "name": "albedo", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 1, "name": "albedo_sampler", "sampler": {"type": "filtering"}, "entryPoints": ["fragment_main"]},
-			{"group": 1, "binding": 2, "name": "tint", "buffer": {"type": "uniform", "size": 16, "members": [{"name": "value", "offset": 0, "size": 16}]}, "entryPoints": ["fragment_main"]},
-			{"group": 2, "binding": 0, "name": "object", "buffer": {"type": "uniform", "size": 16, "members": [{"name": "value", "offset": 0, "size": 16}]}, "entryPoints": ["vertex_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}, {"location": 1, "type": "vec4<f32>"}]}
-	}`
-	gateVerticesDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64, "members": [{"name": "view_projection", "offset": 0, "size": 64}]}, "entryPoints": ["vertex_main"]},
-			{"group": 2, "binding": 0, "name": "rows", "buffer": {"type": "read-only-storage", "size": 16}, "entryPoints": ["vertex_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": []}
-	}`
-	gateTextureDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "camera", "buffer": {"type": "uniform", "size": 64, "members": [{"name": "view_projection", "offset": 0, "size": 64}]}, "entryPoints": ["vertex_main"]},
-			{"group": 2, "binding": 0, "name": "mask", "texture": {"sampleType": "float", "viewDimension": "2d"}, "entryPoints": ["fragment_main"]},
-			{"group": 2, "binding": 1, "name": "mask_sampler", "sampler": {"type": "filtering"}, "entryPoints": ["fragment_main"]}
-		],
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}, {"location": 1, "type": "vec4<f32>"}]}
-	}`
-	gateComputeDeclaration = `{
-		"bindings": [
-			{"group": 0, "binding": 0, "name": "parameters", "buffer": {"type": "uniform", "size": 16, "members": [{"name": "count", "offset": 0, "size": 16}]}, "entryPoints": ["step"]},
-			{"group": 2, "binding": 0, "name": "values", "buffer": {"type": "storage", "size": 16}, "entryPoints": ["step"]}
-		],
-		"entryPoints": [{"name": "step", "stage": "compute"}]
-	}`
+	gateMeshWGSL = gateCameraWGSL + `struct Block { value: vec4f }
+@group(1) @binding(0) var albedo: texture_2d<f32>;
+@group(1) @binding(1) var albedo_sampler: sampler;
+@group(1) @binding(2) var<uniform> tint: Block;
+@group(2) @binding(0) var<uniform> object: Block;
+@vertex fn vertex_main(@location(0) position: vec3f, @location(1) offset: vec4f) -> @builtin(position) vec4f {
+	return camera.view_projection * vec4f(position, 1.0) + offset + object.value;
+}
+@fragment fn fragment_main() -> @location(0) vec4f {
+	return textureSample(albedo, albedo_sampler, vec2f(0.5)) * tint.value;
+}
+`
+	gateVerticesWGSL = gateCameraWGSL + `@group(2) @binding(0) var<storage, read> rows: array<vec4f>;
+@vertex fn vertex_main(@builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
+	return camera.view_projection * rows[instance];
+}
+` + plainFragmentWGSL
+	gateTextureWGSL = gateCameraWGSL + `@group(2) @binding(0) var mask: texture_2d<f32>;
+@group(2) @binding(1) var mask_sampler: sampler;
+@vertex fn vertex_main(@location(0) position: vec3f, @location(1) offset: vec4f) -> @builtin(position) vec4f {
+	return camera.view_projection * vec4f(position, 1.0) + offset;
+}
+@fragment fn fragment_main() -> @location(0) vec4f {
+	return textureSample(mask, mask_sampler, vec2f(0.5));
+}
+`
+	gateComputeWGSL = `struct Parameters { count: vec4u }
+@group(0) @binding(0) var<uniform> parameters: Parameters;
+@group(2) @binding(0) var<storage, read_write> values: array<vec4f>;
+@compute @workgroup_size(64) fn step(@builtin(global_invocation_id) id: vec3u) {
+	if id.x < parameters.count.x {
+		values[id.x] += vec4f(1.0);
+	}
+}
+`
 )
+
+// gateCameraWGSL is the camera uniform block the gate's draw shaders read
+// in @group(0).
+const gateCameraWGSL = `struct Camera { view_projection: mat4x4f }
+@group(0) @binding(0) var<uniform> camera: Camera;
+`
 
 // gateRowCount is how many rows of gateVector each list's temporary buffer of
 // rows holds, read by gatevertices.wgsl at instance_index.
@@ -172,7 +178,7 @@ func (*gatePlugin) Dependencies() []kernel.PluginName {
 }
 
 func (p *gatePlugin) Init(configurator *kernel.Configurator, _ any) error {
-	configurator.BindSocket(platform.ReadMountSocket{FS: p.files})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	setup := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, inventory render.Inventory) kernel.NoResult {
 		p.makeScene(inventory)
 		return kernel.NoResult{}

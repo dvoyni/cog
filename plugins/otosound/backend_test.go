@@ -129,16 +129,21 @@ func TestPrepareConvertsToTheDeviceRateWithoutReportingIt(t *testing.T) {
 }
 
 // Both backends read one clip's facts identically: the fixture prepared here
-// and under the headless backend answers the same duration, channels, rate
-// and loop region, a malformed region's error included.
+// and under the headless backend, taken from sfxtest's harness, answers the
+// same duration, channels, rate and loop region, a malformed region's error
+// included.
 func TestOtosoundAndTheHeadlessBackendReportOneClipIdentically(t *testing.T) {
+	var headlessBackend *headless.Backend
+	h := sfxtest.NewHarness(t)
+	h.Configure(headless.PluginName, &headless.Config{TakeBackend: func(backend *headless.Backend) { headlessBackend = backend }})
+	h.Spawn(nil)
 	for name, encoded := range map[string][]byte{
 		"untagged":  readFixture(t),
 		"tagged":    retagClip(t, readFixture(t), "LOOPSTART=11025", "LOOPEND=33075"),
 		"malformed": retagClip(t, readFixture(t), "LOOPSTART=11025", "LOOPEND=48705"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			want, _, err := headless.NewBackend(0).Prepare(nil, encoded)
+			want, _, err := headlessBackend.Prepare(nil, encoded)
 			if err != nil {
 				t.Fatalf("preparing the clip under the headless backend: %v", err)
 			}

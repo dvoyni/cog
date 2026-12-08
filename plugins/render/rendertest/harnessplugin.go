@@ -12,11 +12,10 @@ type openWindowEvent struct {
 	size platform.Size
 }
 
-// harnessPlugin is the harness's own plugin, listed after render: it binds
-// the harness's recording instance and its headless windows, unless host
-// and wgpunative bind their own on the software adapter, wraps gfx's instance, opens
-// windows for it, keeps the job making each opened window's surface, and
-// signals each device recovery once render's handlers of it have run.
+// harnessPlugin is the harness's own plugin, listed after render: it wraps
+// gfx's instance, the gfx/recording plugin's or wgpunative's, opens windows
+// for it, keeps the job making each opened window's surface, and signals each
+// device recovery once render's handlers of it have run.
 type harnessPlugin struct {
 	harness *Harness
 }
@@ -29,11 +28,9 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{render.PluginName}
 }
 
-// Init binds gfx's BackendSocket to the recording instance and platform's
-// WindowsSocket to the headless windows, but on the software adapter, where
-// host and wgpunative bind their own; overrides gfx's
-// BackendSocket in front of whichever binds it, so its devices are a frame behind and answer reflection from binding
-// declarations, or check them against the adapter's; and subscribes to
+// Init binds gfx's BackendSocket, wrapping whichever of the gfx/recording
+// plugin and wgpunative, listed before it, filled it, so its devices are a
+// frame behind and its shaders preprocessed for real; and subscribes to
 // openWindowEvent; to platform.WindowOpenedEvent, whose in, the plugin
 // being listed after gfx, is the job making the window's surface; and to
 // render.FrameEvent, to note each frame's beat for Frames; and to
@@ -41,11 +38,7 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 // is render's publication of render.RecoveredEvent, every handler of it
 // run, which LoseDevice waits for.
 func (p harnessPlugin) Init(configurator *kernel.Configurator, _ any) error {
-	if !p.harness.softwareAdapter {
-		configurator.BindSocket[gfx.BackendSocket](p.harness.instance)
-		configurator.BindSocket[platform.WindowsSocket](p.harness.windows)
-	}
-	configurator.OverrideSocket[gfx.BackendSocket](func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
+	configurator.BindSocket[gfx.BackendSocket](func(replaced gfx.BackendSocket, _, _ bool) gfx.BackendSocket {
 		return harnessInstance{BackendSocket: replaced, harness: p.harness}
 	})
 	openWindow := configurator.RegisterTask1(func(k *kernel.Kernel, size platform.Size, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {

@@ -71,8 +71,8 @@ type echoEvent struct {
 // wait has ended, so a Stop that did not wait for it would be seen.
 const waitLinger = 50 * time.Millisecond
 
-// provider is a fake providing plugin: it installs an inventory and binds its
-// capabilities with BindSocketIfDeclared, as every provider does:
+// provider is a fake providing plugin: it installs an inventory and attaches its
+// capabilities with AttachSocket, as every provider does:
 //
 //   - "items", read-only, answers the names at the indices asked for;
 //   - "rename", writing, names one item;
@@ -116,7 +116,7 @@ func (*provider) Dependencies() []kernel.PluginName { return nil }
 
 func (p *provider) Init(c *kernel.Configurator, _ any) error {
 	c.InitResource(inventory{names: []string{"sword", "shield", "lamp"}})
-	c.BindSocketIfDeclared(capability.Task(c, "items", "Lists the names of the items at the indices asked for.",
+	c.AttachSocket(capability.Task(c, "items", "Lists the names of the items at the indices asked for.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
 			items := access.Read[inventory]()
 			return func(k *kernel.Kernel, request itemsRequest) (itemsResponse, error) {
@@ -129,7 +129,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return response, nil
 			}
 		}, capability.ReadOnly()))
-	c.BindSocketIfDeclared(capability.Task(c, "rename", "Names an item.",
+	c.AttachSocket(capability.Task(c, "rename", "Names an item.",
 		func(access *kernel.Access) func(k *kernel.Kernel, request renameRequest) (renameResponse, error) {
 			items := access.Write[inventory]()
 			return func(k *kernel.Kernel, request renameRequest) (renameResponse, error) {
@@ -139,7 +139,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return renameResponse{Previous: previous}, nil
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "fail", "Fails.",
+	c.AttachSocket(capability.Task(c, "fail", "Fails.",
 		func(*kernel.Access) func(k *kernel.Kernel, request failRequest) (emptyMessage, error) {
 			return func(k *kernel.Kernel, request failRequest) (emptyMessage, error) {
 				if request.Unavailable {
@@ -148,13 +148,13 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return emptyMessage{}, errFake
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "panic", "Panics.",
+	c.AttachSocket(capability.Task(c, "panic", "Panics.",
 		func(*kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 				panic("the fake panics")
 			}
 		}))
-	c.BindSocketIfDeclared(capability.Task(c, "hold", "Answers once the test lets it.",
+	c.AttachSocket(capability.Task(c, "hold", "Answers once the test lets it.",
 		func(*kernel.Access) func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			return func(k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 				p.holdStarted <- struct{}{}
@@ -162,7 +162,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 				return emptyMessage{}, nil
 			}
 		}, capability.ReadOnly()))
-	c.BindSocketIfDeclared(capability.Func("echo", "Answers the text asked for, from a task.",
+	c.AttachSocket(capability.Func("echo", "Answers the text asked for, from a task.",
 		func(ctx context.Context, k *kernel.Kernel, request echoMessage) (echoMessage, error) {
 			slot := capability.MakeSlot[echoMessage, echoMessage](request)
 			k.Publish(echoEvent{slot: slot})
@@ -177,7 +177,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event echoEvent) (echoEvent, kernel.JobHandle) {
 		return event, ex.Schedule(echo, event.slot, in).Handle()
 	})
-	c.BindSocketIfDeclared(capability.Func("wait", "Waits until the call gives up.",
+	c.AttachSocket(capability.Func("wait", "Waits until the call gives up.",
 		func(ctx context.Context, k *kernel.Kernel, request emptyMessage) (emptyMessage, error) {
 			p.waitsRunning.Add(1)
 			defer p.waitsRunning.Add(-1)
@@ -186,7 +186,7 @@ func (p *provider) Init(c *kernel.Configurator, _ any) error {
 			time.Sleep(waitLinger)
 			return response, err
 		}, capability.ReadOnly()))
-	c.BindSocketIfDeclared(capability.Func("explode", "Panics.",
+	c.AttachSocket(capability.Func("explode", "Panics.",
 		func(context.Context, *kernel.Kernel, emptyMessage) (emptyMessage, error) {
 			panic("the fake explodes")
 		}))
@@ -265,7 +265,7 @@ type steerResponse struct {
 // bindSteer binds "steer", which answers the heading and marker of its
 // request.
 func bindSteer(c *kernel.Configurator) {
-	c.BindSocketIfDeclared(capability.Task(c, "steer", "Steers.",
+	c.AttachSocket(capability.Task(c, "steer", "Steers.",
 		func(*kernel.Access) func(k *kernel.Kernel, request steerRequest) (steerResponse, error) {
 			return func(k *kernel.Kernel, request steerRequest) (steerResponse, error) {
 				return steerResponse{Heading: request.Heading, Marker: request.Marker}, nil

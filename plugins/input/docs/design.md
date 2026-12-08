@@ -7,7 +7,7 @@ host plugin fills the keyboard and mouse, and the
 [gamepad plugin](../../gamepad/docs/design.md) the gamepads. A game reads input
 alone for all three.
 
-Status: built, with `headless.NewKeyboardMouse` and `headless.NewGamepads`.
+Status: built, with the `input/headless` plugin.
 Decided in [platform: gamepads](https://github.com/dvoyni/cog/issues/979), with the keyboard
 gamepad and OK and cancel added in
 [ui: focus and navigation](https://github.com/dvoyni/cog/issues/987) and hiding
@@ -46,8 +46,8 @@ is in [`CONTEXT.md`](../CONTEXT.md).
 
 | Type | Kind | What it is |
 |---|---|---|
-| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by host, or in a test by `headless.NewKeyboardMouse`. |
-| `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `headless.NewGamepads`. |
+| `KeyboardMouseSocket` | optional exclusive socket | Reports the keyboard and mouse changes since the last run, labels keys, and is told where text fields are edited. Bound by host, or in a test by `input/headless`. |
+| `GamepadSocket` | optional exclusive socket | Reports the gamepad changes since the last run, and names gamepads. Bound by the gamepad plugin, or in a test by `input/headless`. |
 | `Gamepad` | handle | One connected gamepad, from a counter that is never reused. |
 | `State` | resource | Input levels as of the last run. |
 | `KeyboardGamepad` | resource | The map from keys to the keyboard gamepad's buttons and stick directions, written by the game through `ElevateKeyboardGamepad`. |
@@ -537,7 +537,7 @@ carry over, `input_send` to act and `input_state` to look, as v1's
 [`_legacy/bundles/input/docs/specs/mcp.md`](https://github.com/dvoyni/cog/blob/v1-final/_legacy/bundles/input/docs/specs/mcp.md) gives them but for what follows.
 
 - **input binds each** of `plugins/mcp/capability` with
-  `BindSocketIfDeclared`, so a game that does not list mcp runs without them,
+  `AttachSocket`, so a game that does not list mcp runs without them,
   and the broker names them `input_` for the plugin that bound them.
 
 ### `input_send`
@@ -626,26 +626,30 @@ were. Windows, `FocusEvent`, `ResizeEvent` and the cursor stayed in platform.
 
 ## Testing
 
-- **`plugins/input/headless.NewGamepads()`** answers a `GamepadSocket` without a
-  device, an adapter the test's own plugin binds: the test connects gamepads,
-  presses buttons and moves sticks, each call naming the slot its connection
-  answered.
-- **`plugins/input/headless.NewKeyboardMouse()`** answers a
-  `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
+- **`plugins/input/headless`** is a plugin, `input/headless`, that a test
+  lists in place of host and gamepad: it binds both sockets with
+  `kernel.Fill`, so listed beside either it fails the spawn naming both, and
+  hands the test the devices it binds through its `Config`'s
+  `TakeKeyboardMouse` and `TakeGamepads`
+  ([#1330](https://github.com/dvoyni/cog/issues/1330)).
+- **Its `Gamepads`** is a `GamepadSocket` without a device: the test connects
+  gamepads, presses buttons and moves sticks, each call naming the slot its
+  connection answered.
+- **Its `KeyboardMouse`** is a `KeyboardMouseSocket` the same way: the test moves the pointer, presses keys,
   types, scrolls, and reports a window's gain or loss of the focus among its
   keys with `SetFocused`. It keeps what input tells it of the text fields
   edited, which the test reads with `IsEdited` and `EditedArea`. A scroll is where the pointer is, with the modifiers of
   the keys held and those `SetModifiers` set, as of a Shift whose key no window
   was told of. ui's test harness uses both
   ([ui: testing](https://github.com/dvoyni/cog/issues/990)).
-- **The focus of a test's windows** is `platform/headless`'s: a window takes it
+- **The focus of a test's windows** is those of the plugin `platform/headless`: a window takes it
   as it opens, and `Windows.SetFocused` moves it. A test that changes the focus
   under a key held tells both, as the operating system's implementation reports
   each change twice.
 - **input's own tests** assert through `State` and the events alone, and what
   the keyboard and mouse source was told of the text fields edited, over a fake
   of platform's and input's sockets, which reports the raw changes of each run
-  and records what it is told, and over the headless windows, keyboard and mouse.
+  and records what it is told, and over `platform/headless` and the headless keyboard and mouse.
 - **The [Agent tools](#agent-tools)** are tested without the broker, through
   `plugins/mcp/capability`'s test helper, which calls a capability bound in a
   kernel by its plugin and name, on input's own kernels with the headless

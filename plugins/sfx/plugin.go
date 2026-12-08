@@ -66,7 +66,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // panics in Spawn; installs the Queue, LiveVoices, the ClipTable,
 // BusVolumes, the Listener, DeviceView, the flush's private resource, the
 // private ring of endings and Tasks, Flush registered and scheduled nowhere;
-// and binds the read-only capability voices with BindSocketIfDeclared, so a
+// and attaches the read-only capability voices with AttachSocket, so a
 // kernel that lists no mcp drops it. A config of another type than *Config,
 // or a negative MaxVoices, MaxBuses or EndingsHeld, is a composition error,
 // and panics.
@@ -94,7 +94,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(newFlushState(p.backend, p.maxVoices))
 	configurator.InitResource(newEndingRing(endingsHeld))
 	configurator.InitResource(Tasks{Flush: configurator.RegisterTask(makeFlushBody)})
-	configurator.BindSocketIfDeclared(capability.Task(configurator, voicesName, fmt.Sprintf(voicesDescription, endingsHeld), listVoices, capability.ReadOnly()))
+	configurator.AttachSocket(capability.Task(configurator, voicesName, fmt.Sprintf(voicesDescription, endingsHeld), listVoices, capability.ReadOnly()))
 	return nil
 }
 

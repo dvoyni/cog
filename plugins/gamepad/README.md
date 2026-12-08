@@ -41,7 +41,8 @@ input's, in [CONTEXT.md](../input/CONTEXT.md).
 - **Events it publishes:** none.
 - **Events it subscribes to:** none, so it has no `Handlers` resource.
 - **Sockets it declares:** none.
-- **Sockets it binds:** `input.GamepadSocket`, with a private device source over the
+- **Sockets it binds:** `input.GamepadSocket`, by `BindSocket` with
+  `kernel.Fill`, refusing one bound before, with a private device source over the
   plugin: `ProcessInput` asks it on the main thread, and each time it reads the
   devices and reports what changed.
 
@@ -62,8 +63,8 @@ supervisor.Spawn(config, workerCount,
 )
 ```
 
-A test lists none of it, and binds
-[input's headless gamepads](../input/README.md) instead.
+A test lists none of it, and lists
+[input's headless plugin](../input/headless/README.md) instead.
 
 ## Building
 

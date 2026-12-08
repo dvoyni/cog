@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -17,8 +16,6 @@ import (
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
 )
-
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings testdata/pixels/encoded.wgsl testdata/pixels/defaults.wgsl testdata/pixels/block.wgsl
 
 // pixelBlock is block.wgsl's uniform block as Go lays it out: offset's
 // alignment of 8 needs no padding after scale, tint's of 16 needs a word
@@ -177,53 +174,13 @@ func TestAReadbackAnswersTheBytesOfItsBufferRangeAndItsTextureRegion(t *testing.
 	}
 }
 
-func TestADeclarationThatDiffersFromTheRealReflectionFailsNamingTheShaderAndWhatDiffersFirst(t *testing.T) {
-	declaration, err := os.ReadFile("testdata/pixels/block.wgsl.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range []struct {
-		name, declared, stale, want string
-	}{
-		{"of a block's size", `"size": 48`, `"size": 64`, "binding \"block\" at group 1, binding 0, is declared\n"},
-		{"of a binding's name", `"name": "block"`, `"name": "settings"`, "binding \"block\" at group 1, binding 0, is declared\n"},
-		{"of a binding's group", `"group": 1`, `"group": 0`, `binding "block" at group 0, binding 0, is declared and not reflected`},
-		{"of an entry point's stage", `"stage": "fragment"`, `"stage": "compute"`, "the entry points are declared"},
-		{"of a vertex entry point's inputs", `"vertex_main": []`, `"vertex_main": [{"location": 0, "type": "f32"}]`, `the inputs of vertex entry point "vertex_main" are declared`},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if strings.Count(string(declaration), test.declared) != 1 {
-				t.Fatalf("block.wgsl.json holds %q other than once", test.declared)
-			}
-			stale := strings.Replace(string(declaration), test.declared, test.stale, 1)
-			fake := &fakeTest{TB: t}
-			h := rendertest.NewHarness(fake)
-			h.UseSoftwareAdapter()
-			files := makePixelFiles(t, map[string][]byte{"block.wgsl.json": []byte(stale)})
-			h.Spawn(nil, &loaderPlugin{files: files, duringFrame: func(frameIndex int, inventory render.Inventory, _ render.Frame) {
-				if frameIndex == 0 {
-					inventory.AcquireShader("block.wgsl")
-				}
-			}})
-
-			h.Step()
-
-			failures := fake.takeFailures()
-			if len(failures) != 1 || !strings.Contains(failures[0], "block.wgsl.json is stale for block.wgsl:") || !strings.Contains(failures[0], test.want) {
-				t.Errorf("the harness failed the test with %q, want one failure naming block.wgsl and saying %q", failures, test.want)
-			}
-		})
-	}
-}
-
-// makePixelFiles answers the pixel tests' shaders and their declarations,
-// read from testdata/pixels, with extra beside them, an extra file of the
-// same name in their place.
+// makePixelFiles answers the pixel tests' shaders, read from
+// testdata/pixels, with extra beside them.
 func makePixelFiles(t *testing.T, extra map[string][]byte) fstest.MapFS {
 	t.Helper()
 	shaders := os.DirFS("testdata/pixels")
 	files := fstest.MapFS{}
-	paths, err := fs.Glob(shaders, "*.wgsl*")
+	paths, err := fs.Glob(shaders, "*.wgsl")
 	if err != nil {
 		t.Fatal(err)
 	}

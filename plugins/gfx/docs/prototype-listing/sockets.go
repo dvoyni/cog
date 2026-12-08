@@ -3,7 +3,7 @@ package gfx
 import "github.com/dvoyni/cog/platform"
 
 // InstanceSocket is the backend seam, wgpu's instance mirrored: exactly one
-// plugin binds it in its Init with configurator.BindSocket[gfx.InstanceSocket],
+// plugin binds it in its Init with configurator.BindSocket(kernel.Fill[gfx.InstanceSocket](...)),
 // gogpu or the headless recording adapter, and a kernel with none panics in
 // Spawn. gfx calls it from Start on.
 //

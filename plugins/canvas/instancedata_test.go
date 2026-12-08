@@ -1,18 +1,24 @@
 package canvas
 
 import (
-	"encoding/json"
 	"os"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/dvoyni/cog/libs/m"
+	"github.com/dvoyni/cog/libs/wgsl/preprocessor"
+	"github.com/dvoyni/cog/libs/wgsl/reflection"
+	"github.com/dvoyni/cog/plugins/gfx"
 )
 
 func TestInstanceDataIsLaidOutAsTheIncludesCanvasInstanceData(t *testing.T) {
-	// The declaration cmd/declarebindings generated from the include.
-	contents, err := os.ReadFile("assets/canvas.wgsl.json")
+	// The include as gfx's backends reflect it.
+	source, err := preprocessor.Preprocess(os.DirFS("assets"), "canvas.wgsl", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reflected, err := reflection.Reflect(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,24 +26,12 @@ func TestInstanceDataIsLaidOutAsTheIncludesCanvasInstanceData(t *testing.T) {
 		Offset uintptr
 		Size   uintptr
 	}
-	type binding struct {
-		Name   string
-		Buffer struct {
-			Element struct {
-				Size    uintptr
-				Members []member
-			}
-		}
+	bindings := reflected.Bindings()
+	index := slices.IndexFunc(bindings, func(binding gfx.ShaderBinding) bool { return binding.Name == "canvas_instances" })
+	if index < 0 || bindings[index].Type.Element == nil {
+		t.Fatal("the include declares no array canvas_instances")
 	}
-	var declaration struct{ Bindings []binding }
-	if err := json.Unmarshal(contents, &declaration); err != nil {
-		t.Fatal(err)
-	}
-	index := slices.IndexFunc(declaration.Bindings, func(declared binding) bool { return declared.Name == "canvas_instances" })
-	if index < 0 {
-		t.Fatal("the include declares no binding canvas_instances")
-	}
-	element := declaration.Bindings[index].Buffer.Element
+	element := bindings[index].Type.Element
 
 	instanceType := reflect.TypeFor[instanceData]()
 	var fields []member
@@ -47,10 +41,10 @@ func TestInstanceDataIsLaidOutAsTheIncludesCanvasInstanceData(t *testing.T) {
 		}
 	}
 	var members []member
-	for _, declared := range element.Members {
-		members = append(members, member{Offset: declared.Offset, Size: declared.Size})
+	for _, reflectedMember := range element.Members {
+		members = append(members, member{Offset: uintptr(reflectedMember.Offset), Size: uintptr(reflectedMember.Type.Size)})
 	}
-	if instanceType.Size() != element.Size || !slices.Equal(fields, members) {
+	if uint64(instanceType.Size()) != element.Size || !slices.Equal(fields, members) {
 		t.Errorf("instanceData is %d bytes of the fields at their offsets and sizes %v, want CanvasInstanceData's %d bytes of %v", instanceType.Size(), fields, element.Size, members)
 	}
 }

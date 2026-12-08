@@ -38,8 +38,6 @@ type fake struct {
 	// monitors is what MonitorMetrics answers for each window, and unknown
 	// for a window missing.
 	monitors map[platform.Window]platform.MonitorMetrics
-	// keyboard is bound as the on-screen keyboard, unless nil.
-	keyboard platform.OnScreenKeyboardSocket
 }
 
 func newFake() *fake {
@@ -58,16 +56,13 @@ func (*fake) Dependencies() []kernel.PluginName { return nil }
 
 func (f *fake) Init(c *kernel.Configurator, config any) error {
 	if f.installWindows {
-		c.BindSocket[platform.WindowsSocket](f)
+		c.BindSocket(kernel.Fill[platform.WindowsSocket](f))
 	}
 	if f.installWritable {
-		c.BindSocket[platform.WriteFSSocket](f.writable)
+		c.BindSocket(kernel.Fill[platform.WriteFSSocket](f.writable))
 	}
 	for _, mount := range f.mounts {
-		c.BindSocket(mount)
-	}
-	if f.keyboard != nil {
-		c.BindSocket[platform.OnScreenKeyboardSocket](f.keyboard)
+		c.AttachSocket(mount)
 	}
 	return nil
 }
@@ -281,10 +276,17 @@ func spawn(t *testing.T, f *fake) *harness {
 // spawnConfigured spawns as spawn does, platform configured with config.
 func spawnConfigured(t *testing.T, f *fake, config platform.Config) *harness {
 	t.Helper()
+	return spawnWith(t, f, map[kernel.PluginName]any{platform.PluginName: &config})
+}
+
+// spawnWith spawns the fake, platform, plugins and the harness, configured
+// with configs. The supervisor quits when the test ends.
+func spawnWith(t *testing.T, f *fake, configs map[kernel.PluginName]any, plugins ...kernel.Plugin) *harness {
+	t.Helper()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Quit)
-	id, err := h.supervisor.Spawn(map[kernel.PluginName]any{platform.PluginName: &config}, 2, f, platform.NewPlugin(), h)
+	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{f, platform.NewPlugin()}, append(plugins, h)...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -951,27 +953,27 @@ func TestSpawnPanicsOnASeamBoundWrongly(t *testing.T) {
 	}{
 		{"two window implementations", func() []kernel.Plugin {
 			return []kernel.Plugin{newFake(), &secondInstaller{func(c *kernel.Configurator) {
-				c.BindSocket[platform.WindowsSocket](newFake())
+				c.BindSocket(kernel.Fill[platform.WindowsSocket](newFake()))
 			}}, platform.NewPlugin()}
-		}, "platform.WindowsSocket, declared by plugin \"platform\", has 2 bindings"},
+		}, `plugin "second" binding platform.WindowsSocket panicked: the socket is already bound, by "fake"`},
 		{"two writable filesystems", func() []kernel.Plugin {
 			return []kernel.Plugin{newFake(), &secondInstaller{func(c *kernel.Configurator) {
-				c.BindSocket[platform.WriteFSSocket](&memoryFileSystem{MapFS: fstest.MapFS{}})
+				c.BindSocket(kernel.Fill[platform.WriteFSSocket](&memoryFileSystem{MapFS: fstest.MapFS{}}))
 			}}, platform.NewPlugin()}
-		}, "has 2 bindings"},
+		}, `plugin "second" binding platform.WriteFSSocket panicked: the socket is already bound, by "fake"`},
 		{"a read mount without a FileSystem", func() []kernel.Plugin {
 			return []kernel.Plugin{newFake(), platform.NewPlugin(), &secondInstaller{func(c *kernel.Configurator) {
-				c.BindSocket(platform.ReadMountSocket{Priority: 3})
+				c.AttachSocket(platform.ReadMountSocket{Priority: 3})
 			}}}
 		}, "priority 3 has no FS"},
 		{"a read mount with an invalid prefix", func() []kernel.Plugin {
 			return []kernel.Plugin{newFake(), platform.NewPlugin(), &secondInstaller{func(c *kernel.Configurator) {
-				c.BindSocket(platform.ReadMountSocket{FS: fstest.MapFS{}, Prefix: "cog.render/"})
+				c.AttachSocket(platform.ReadMountSocket{FS: fstest.MapFS{}, Prefix: "cog.render/"})
 			}}}
 		}, `prefix "cog.render/" is no valid path`},
 		{"a read mount prefixed with the root", func() []kernel.Plugin {
 			return []kernel.Plugin{newFake(), platform.NewPlugin(), &secondInstaller{func(c *kernel.Configurator) {
-				c.BindSocket(platform.ReadMountSocket{FS: fstest.MapFS{}, Prefix: "."})
+				c.AttachSocket(platform.ReadMountSocket{FS: fstest.MapFS{}, Prefix: "."})
 			}}}
 		}, `prefix "." is no valid path`},
 	} {

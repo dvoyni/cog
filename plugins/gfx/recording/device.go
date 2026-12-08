@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/dvoyni/cog/libs/wgsl/reflection"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 )
@@ -25,7 +26,7 @@ type device struct {
 	textures         objectRegistry[gfx.TextureDescriptor]
 	textureViews     objectRegistry[textureView]
 	samplers         objectRegistry[gfx.SamplerDescriptor]
-	shaderModules    objectRegistry[gfx.ShaderModuleDescriptor]
+	shaderModules    objectRegistry[reflection.Module]
 	bindGroupLayouts objectRegistry[gfx.BindGroupLayoutDescriptor]
 	bindGroups       objectRegistry[gfx.BindGroupDescriptor]
 	pipelineLayouts  objectRegistry[gfx.PipelineLayoutDescriptor]
@@ -137,10 +138,17 @@ func (d *device) ReleaseQuerySet(querySet gfx.QuerySet) {
 // TimestampPeriod answers TimestampPeriod.
 func (*device) TimestampPeriod() float32 { return TimestampPeriod }
 
-// CreateShaderModule records the creation and keeps module at its index.
+// CreateShaderModule records the creation, reflects the module's WGSL
+// through libs/wgsl/reflection, whose naga parses and validates it, as
+// wgpunative does, and keeps its reflection at module's index. Invalid WGSL
+// answers naga's error, naming the module by its label.
 func (d *device) CreateShaderModule(module gfx.ShaderModule, descriptor gfx.ShaderModuleDescriptor) error {
+	reflected, reflectErr := reflection.Reflect(descriptor.WGSL)
 	return d.instance.record(CallKindCreateShaderModule, CreateShaderModuleArguments{Module: module, Descriptor: descriptor}, func() error {
-		return d.shaderModules.store(module.Index(), descriptor)
+		if reflectErr != nil {
+			return fmt.Errorf("recording: the WGSL of shader module %q: %w", descriptor.Label, reflectErr)
+		}
+		return d.shaderModules.store(module.Index(), reflected)
 	}).Error
 }
 
@@ -248,9 +256,9 @@ func (d *device) ReleaseRenderPipeline(pipeline gfx.RenderPipeline) {
 }
 
 // ReflectRenderPipelineLayout records the reflection and answers the
-// BindGroupLayouts AnswerNext queued, copied, or none: the adapter parses no
-// WGSL, so a test queues the layouts a real backend would reflect. An error
-// when a module is missing.
+// BindGroupLayouts AnswerNext queued, copied, or none: the adapter builds no
+// "auto" layout of what it reflected, so a test queues the layouts a real
+// backend would. An error when a module is missing.
 func (d *device) ReflectRenderPipelineLayout(descriptor gfx.RenderPipelineDescriptor) ([]gfx.BindGroupLayoutDescriptor, error) {
 	answer := d.instance.record(CallKindReflectRenderPipelineLayout, descriptor, func() error {
 		if _, err := d.shaderModules.require(descriptor.Vertex.Module, "the vertex module"); err != nil {
@@ -272,37 +280,43 @@ func (d *device) ReflectComputePipelineLayout(descriptor gfx.ComputePipelineDesc
 	return cloneLayouts(answer.BindGroupLayouts), answer.Error
 }
 
-// ReflectVertexInputs records the reflection and answers the VertexInputs
-// AnswerNext queued, copied, or none, as ReflectRenderPipelineLayout does;
-// an error when module is missing.
+// ReflectVertexInputs records the reflection and answers the inputs module's
+// vertex entry point named entryPoint, or its one vertex entry point when
+// entryPoint is empty, reads at a location, as reflected at the module's
+// creation, or a copy of the VertexInputs AnswerNext queued in their place;
+// an error when module is missing or has no such entry point.
 func (d *device) ReflectVertexInputs(module gfx.ShaderModule, entryPoint string) ([]gfx.VertexInput, error) {
-	answer := d.instance.record(CallKindReflectVertexInputs, ReflectVertexInputsArguments{Module: module, EntryPoint: entryPoint}, func() error {
-		_, err := d.shaderModules.require(module, "the vertex module")
-		return err
-	})
-	return slices.Clone(answer.VertexInputs), answer.Error
+	arguments := ReflectVertexInputsArguments{Module: module, EntryPoint: entryPoint}
+	return d.reflectModule(CallKindReflectVertexInputs, arguments, module, "the vertex module",
+		func(reflected reflection.Module) ([]gfx.VertexInput, error) {
+			vertex, err := reflected.EntryPoint(gfx.ShaderStageFlagVertex, entryPoint)
+			if err != nil {
+				return nil, err
+			}
+			return slices.Clone(vertex.VertexInputs), nil
+		},
+		func(answer Answer) []gfx.VertexInput { return slices.Clone(answer.VertexInputs) })
 }
 
-// ReflectBindings records the reflection and answers the Bindings AnswerNext
-// queued, copied, or none, as ReflectRenderPipelineLayout does; an error
-// when module is missing.
+// ReflectBindings records the reflection and answers a copy of every binding
+// module declares, as reflected at its creation, or of the Bindings
+// AnswerNext queued in their place; an error when module is missing.
 func (d *device) ReflectBindings(module gfx.ShaderModule) ([]gfx.ShaderBinding, error) {
-	answer := d.instance.record(CallKindReflectBindings, module, func() error {
-		_, err := d.shaderModules.require(module, "the reflected module")
-		return err
-	})
-	return cloneBindings(answer.Bindings), answer.Error
+	return d.reflectModule(CallKindReflectBindings, module, module, "the reflected module",
+		func(reflected reflection.Module) ([]gfx.ShaderBinding, error) { return reflected.Bindings(), nil },
+		func(answer Answer) []gfx.ShaderBinding { return cloneBindings(answer.Bindings) })
 }
 
-// ReflectEntryPoints records the reflection and answers the EntryPoints
-// AnswerNext queued, copied, or none, as ReflectRenderPipelineLayout does;
-// an error when module is missing.
+// ReflectEntryPoints records the reflection and answers the name and stage of
+// each entry point module declares, as reflected at its creation, or a copy
+// of the EntryPoints AnswerNext queued in their place; an error when module
+// is missing.
 func (d *device) ReflectEntryPoints(module gfx.ShaderModule) ([]gfx.ShaderEntryPoint, error) {
-	answer := d.instance.record(CallKindReflectEntryPoints, module, func() error {
-		_, err := d.shaderModules.require(module, "the reflected module")
-		return err
-	})
-	return slices.Clone(answer.EntryPoints), answer.Error
+	return d.reflectModule(CallKindReflectEntryPoints, module, module, "the reflected module",
+		func(reflected reflection.Module) ([]gfx.ShaderEntryPoint, error) {
+			return reflected.ShaderEntryPoints(), nil
+		},
+		func(answer Answer) []gfx.ShaderEntryPoint { return slices.Clone(answer.EntryPoints) })
 }
 
 // CreateComputePipeline records the creation and keeps pipeline at its
@@ -402,9 +416,9 @@ func (d *device) MapStatus(buffer gfx.Buffer) (ready bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if err := d.instance.takeAnswer(CallKindMapStatus).Error; err != nil {
+	if answer, _ := d.instance.takeAnswer(CallKindMapStatus); answer.Error != nil {
 		object.mapped = false
-		return false, err
+		return false, answer.Error
 	}
 	return true, nil
 }
@@ -544,7 +558,7 @@ func (d *device) ConfigureSurface(window platform.Window, configuration gfx.Surf
 // not configured.
 func (d *device) AcquireFramebuffer(window platform.Window, texture gfx.Texture, view gfx.TextureView, captured bool) (status gfx.AcquireStatus, err error) {
 	arguments := AcquireFramebufferArguments{Window: window, Texture: texture, View: view, Captured: captured}
-	answer := d.instance.recordAnswered(CallKindAcquireFramebuffer, arguments, func(answer Answer) error {
+	answer := d.instance.recordAnswered(CallKindAcquireFramebuffer, arguments, func(answer Answer, _ bool) error {
 		windowSurface, exists := d.instance.surfaces[window]
 		if !exists {
 			return fmt.Errorf("recording: acquiring the framebuffer of %v, which has no surface", window)
@@ -718,6 +732,27 @@ func (d *device) requireView[R role](view gfx.TextureView, usage gfx.TextureUsag
 		return fmt.Errorf("recording: %s: the view at index %d lacks usage %#x", role, view.Index(), usage&^viewUsage)
 	}
 	return nil
+}
+
+// reflectModule records a reflection of kind with arguments, and answers what
+// reflect answers of module's reflection, or what queued answers of the
+// answer AnswerNext queued for kind in its place; an error, for role, when
+// module is missing.
+func (d *device) reflectModule[A, T any](kind CallKind, arguments A, module gfx.ShaderModule, role string, reflect func(reflected reflection.Module) (T, error), queued func(answer Answer) T) (T, error) {
+	var answered T
+	answer := d.instance.recordAnswered(kind, arguments, func(answer Answer, isQueued bool) error {
+		reflected, err := d.shaderModules.require(module, role)
+		switch {
+		case err != nil:
+			return err
+		case isQueued:
+			answered = queued(answer)
+			return nil
+		}
+		answered, err = reflect(reflected)
+		return err
+	})
+	return answered, answer.Error
 }
 
 // cloneLayouts answers a copy of layouts, their entries copied, so a test

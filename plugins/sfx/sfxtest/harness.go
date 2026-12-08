@@ -12,6 +12,7 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/platform/filesystems"
 	"github.com/dvoyni/cog/plugins/sfx"
+	"github.com/dvoyni/cog/plugins/sfx/headless"
 )
 
 // StepInterval is the clock time Step advances by, one beat of the harness's
@@ -29,12 +30,13 @@ const workerCount = 2
 
 // Harness runs sfx in a real kernel over the headless backend, for sfx's
 // tests and those of a game's sound. Spawn spawns, through a
-// kernel.Supervisor, platform with a memory mount, metronome with a
-// fixed-step track on a metronome.ManualClock, sfx, the harness's own
-// plugin, which binds the backend UseBackend gave, or else the headless
-// backend, unless UsePluginBackend leaves the socket to a plugin of the
-// test's, and schedules sfx's flush, unless UsePluginFlush leaves it to a
-// plugin of the test's, and the test's plugins after it; Step steps one beat.
+// kernel.Supervisor, in this order: platform with a memory mount; metronome
+// with a fixed-step track on a metronome.ManualClock; sfx; the headless
+// backend's plugin; the harness's own plugin, which schedules sfx's flush;
+// and the test's plugins. UseBackend lists a backend of the test's in place
+// of the headless one, UsePluginBackend lists none, leaving the socket to a
+// plugin of the test's, and UsePluginFlush leaves the flush to a plugin of
+// the test's. Step steps one beat.
 //
 // It is strict: the test fails on every error the kernel logged, checked
 // after each Step and when the test ends, unless a match given ExpectError
@@ -45,7 +47,7 @@ type Harness struct {
 	kernel     *kernel.Kernel
 	clock      *metronome.ManualClock
 	// backend is what UseBackend gave, which the harness's plugin binds in
-	// place of a headless backend; nil without UseBackend.
+	// place of the headless backend's plugin; nil without UseBackend.
 	backend sfx.BackendSocket
 	// errorMatches are the matches ExpectError was given; only the test's
 	// goroutine reads and writes them.
@@ -53,8 +55,8 @@ type Harness struct {
 	// memory is the memory mount Mount puts clip bytes in, bound at the root
 	// of platform's FS.
 	memory *filesystems.MemoryFS
-	// pluginBackend is set by UsePluginBackend, for the harness's plugin to
-	// bind no backend.
+	// pluginBackend is set by UsePluginBackend, for Spawn to list no
+	// backend.
 	pluginBackend bool
 	// pluginFlush is set by UsePluginFlush, for the harness's plugin to
 	// schedule no flush and Step to run the records before the beat.
@@ -102,9 +104,9 @@ func NewHarness(t testing.TB) *Harness {
 }
 
 // UseBackend has the harness's plugin bind backend to sfx's BackendSocket in
-// place of a headless backend: a fake one, say, that answers its prepares
-// with done=false or reports a device that is not ready. It is called before
-// Spawn, and fails the test after it.
+// place of the headless backend's plugin: a fake one, say, that answers its
+// prepares with done=false or reports a device that is not ready. It is
+// called before Spawn, and fails the test after it.
 func (h *Harness) UseBackend(backend sfx.BackendSocket) {
 	h.t.Helper()
 	if h.kernel != nil {
@@ -113,10 +115,11 @@ func (h *Harness) UseBackend(backend sfx.BackendSocket) {
 	h.backend = backend
 }
 
-// Spawn spawns platform, metronome, sfx with config, the harness's own
+// Spawn spawns platform, metronome, sfx with config, the headless backend's
+// plugin, unless UseBackend or UsePluginBackend was called, the harness's own
 // plugin and plugins, in that order, so the test's plugins are listed after
-// sfx, each with the config Configure gave it. It fails the test when the
-// spawn fails.
+// sfx and the backend, each with the config Configure gave it. It fails the
+// test when the spawn fails.
 //
 // The harness's plugin schedules sfx's flush on each beat itself, so a plugin
 // among plugins that schedules the flush too, as a game's own does, would
@@ -130,7 +133,16 @@ func (h *Harness) Spawn(config *sfx.Config, plugins ...kernel.Plugin) {
 		Clock:  h.clock,
 		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(int(time.Second / StepInterval)))},
 	}
-	stack := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin(), harnessPlugin{harness: h}}
+	stack := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin()}
+	var backend sfx.BackendSocket
+	switch {
+	case h.pluginBackend:
+	case h.backend != nil:
+		backend = h.backend
+	default:
+		stack = append(stack, headless.NewPlugin())
+	}
+	stack = append(stack, harnessPlugin{harness: h, backend: backend})
 	id, err := h.supervisor.Spawn(configs, workerCount, append(stack, plugins...)...)
 	if err != nil {
 		h.t.Fatal(err)
@@ -138,7 +150,7 @@ func (h *Harness) Spawn(config *sfx.Config, plugins ...kernel.Plugin) {
 	h.kernel = h.supervisor.GetKernel(id)
 }
 
-// UsePluginBackend has Spawn bind no backend, so a plugin among the test's
+// UsePluginBackend has Spawn list no backend, so a plugin among the test's
 // binds sfx's BackendSocket, as otosound's kernel tests bind otosound's over
 // its fake device. It is called before Spawn, and fails the test after.
 func (h *Harness) UsePluginBackend() {
@@ -163,8 +175,9 @@ func (h *Harness) UsePluginFlush() {
 }
 
 // Configure puts config under name in the kernel's config, for a plugin
-// among the test's: otosound's *otosound.Config, say, with a short
-// DeviceRetry. It is called before Spawn, and fails the test after it, or
+// among the test's, or for the headless backend's: otosound's
+// *otosound.Config, say, with a short DeviceRetry, or a *headless.Config
+// with another SampleRate. It is called before Spawn, and fails the test after it, or
 // for sfx or metronome, whose configs Spawn gives.
 func (h *Harness) Configure(name kernel.PluginName, config any) {
 	h.t.Helper()

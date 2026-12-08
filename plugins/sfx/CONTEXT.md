@@ -7,7 +7,7 @@ Sfx is sound as a kernel sees it: clips played as voices, grouped on buses, hear
 ### The device
 
 **Backend**:
-What implements sfx over a real or silent device: the otosound plugin, or the headless backend, which a test or an application binds. It is handed what to mix and computes none of it.
+What implements sfx over a real or silent device: the otosound plugin, or the headless backend's plugin, which a test or an application lists. It is handed what to mix and computes none of it.
 _Avoid_: Adapter, driver, implementation
 
 **Headless backend**:

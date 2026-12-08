@@ -121,8 +121,8 @@ func TestLayersBoundAfterPlatformAreSearched(t *testing.T) {
 	t.Cleanup(h.supervisor.Quit)
 	writable := &memoryFileSystem{MapFS: fstest.MapFS{"saves/slot1": {Data: []byte("save")}}}
 	late := &secondInstaller{func(c *kernel.Configurator) {
-		c.BindSocket[platform.WriteFSSocket](writable)
-		c.BindSocket(platform.ReadMountSocket{FS: fstest.MapFS{"readme": {Data: []byte("late")}}})
+		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
+		c.AttachSocket(platform.ReadMountSocket{FS: fstest.MapFS{"readme": {Data: []byte("late")}}})
 	}}
 	id, err := h.supervisor.Spawn(nil, 2, f, platform.NewPlugin(), h, late)
 	if err != nil {
