@@ -32,7 +32,7 @@ plugin's behaviour tests pass ported
 and guides say how a game lists, configures and ships it
 ([READMEs and guides](https://github.com/dvoyni/cog/issues/1251)), and it
 carries wgpu-native in its own `redist` tree, found through `libs/plugin`
-and shipped by cogship, with no `Config.LibraryDir`
+and shipped by cogship
 ([its redist tree](https://github.com/dvoyni/cog/issues/1339)). The design
 is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).

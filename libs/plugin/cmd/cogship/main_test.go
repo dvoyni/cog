@@ -65,7 +65,7 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 	t.Setenv("GOOS", "darwin")
 	t.Setenv("GOARCH", "arm64")
 	output := t.TempDir()
-	err := run([]string{"-o", output, "-app", "Game & Co", "./testdata/game", "--", "-tags=extra", "-ldflags=-X main.linkedValue=linked"})
+	err := run([]string{"-o", output, "-app", "Game & Co", "-id", "com.example.gameandco", "./testdata/game", "--", "-tags=extra", "-ldflags=-X main.linkedValue=linked"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +87,8 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 <dict>
 	<key>CFBundleExecutable</key>
 	<string>Game &amp; Co</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.example.gameandco</string>
 	<key>CFBundleName</key>
 	<string>Game &amp; Co</string>
 	<key>CFBundlePackageType</key>
@@ -115,17 +117,24 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 	})
 }
 
-func TestAnAppForAnotherSystemOrNamedByNoFileNameFailsWithNothingBuilt(t *testing.T) {
-	for _, test := range []struct{ goos, app, wantNamed string }{
-		{"windows", "Game", "windows"},
-		{"darwin", "Games/Game", "Games/Game"},
-		{"darwin", "..", ".."},
+func TestAnAppForAnotherSystemNamedByNoFileNameOrWithoutAnIdentifierFailsWithNothingBuilt(t *testing.T) {
+	for _, test := range []struct{ goos, app, identifier, wantNamed string }{
+		{"windows", "Game", "com.example.game", "windows"},
+		{"darwin", "Games/Game", "com.example.game", "Games/Game"},
+		{"darwin", "..", "com.example.game", ".."},
+		{"darwin", "Game", "", "-id"},
+		{"darwin", "", "com.example.game", "-app"},
+		{"darwin", "Game", "game", `"game"`},
+		{"darwin", "Game", "com.example.game-co", "game-co"},
+		{"darwin", "Game", "com.example.game_co", "game_co"},
+		{"darwin", "Game", "com.example.2game", "2game"},
+		{"darwin", "Game", "com..game", "com..game"},
 	} {
-		t.Run(test.goos+" "+test.app, func(t *testing.T) {
+		t.Run(test.goos+" "+test.app+" "+test.identifier, func(t *testing.T) {
 			t.Setenv("GOOS", test.goos)
 			t.Setenv("GOARCH", "amd64")
 			output := filepath.Join(t.TempDir(), "dist")
-			err := run([]string{"-o", output, "-app", test.app, "./testdata/game"})
+			err := run([]string{"-o", output, "-app", test.app, "-id", test.identifier, "./testdata/game"})
 			if err == nil || !strings.Contains(err.Error(), test.wantNamed) {
 				t.Errorf("answered %v, want an error naming %s", err, test.wantNamed)
 			}

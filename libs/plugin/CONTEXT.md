@@ -10,7 +10,7 @@ _Avoid_: Redistributable, dependency, asset (a game's own file, read through pla
 
 **Redist tree**:
 The folder of a plugin's carried files, `redist/` in the plugin's own folder, sorted by platform folder and then kind folder.
-_Avoid_: Bundle, payload, the redist module (the nested module it replaced)
+_Avoid_: Bundle, payload
 
 **Platform folder**:
 A folder of a redist tree that says which systems a carried file is for: every system, one system, or one system and architecture.

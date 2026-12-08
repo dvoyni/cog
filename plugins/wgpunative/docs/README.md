@@ -240,7 +240,7 @@ The layout:
 ```
 MyGame.app/
   Contents/
-    Info.plist                   naming MyGame, the executable
+    Info.plist                   naming MyGame, the executable, and com.example.mygame
     MacOS/
       MyGame                     the game, named for the .app, arm64 and x86_64 joined
     Frameworks/
@@ -255,8 +255,8 @@ MyGame.app/
 executables with `lipo`** into the arm64 one, which becomes the game's:
 
 ```bash
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o build/arm64 -app MyGame .
-CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go tool cogship -o build/amd64 -app MyGame .
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o build/arm64 -app MyGame -id com.example.mygame .
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go tool cogship -o build/amd64 -app MyGame -id com.example.mygame .
 APP=dist/MyGame.app
 mkdir -p dist && rm -rf "$APP" && cp -R build/arm64/MyGame.app "$APP"
 lipo -create -output "$APP/Contents/MacOS/MyGame" build/arm64/MyGame.app/Contents/MacOS/MyGame build/amd64/MyGame.app/Contents/MacOS/MyGame
@@ -265,9 +265,9 @@ lipo -archs "$APP/Contents/MacOS/MyGame"   # x86_64 arm64
 
 **2. Write the game's own `Contents/Info.plist`** in place of the minimal
 one cogship writes, which names the executable and the app `MyGame`, as
-`-app` does, with the package type `APPL` and high-resolution drawing, and no
-identifier, version or icon. The game's own names the same executable, the
-game and its version:
+`-app` does, with the identifier `-id` gives, the package type `APPL` and
+high-resolution drawing, and no version or icon. The game's own names the
+same executable and identifier, the game and its version:
 
 ```bash
 cat > "$APP/Contents/Info.plist" <<'EOF'
