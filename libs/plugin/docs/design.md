@@ -8,12 +8,14 @@ laid beside its executable. Together they replace the nested module
 
 Status: `Library`, `Resource` and `Program` are built
 ([#1338](https://github.com/dvoyni/cog/issues/1338)), cogship builds a
-game into a folder ([#1340](https://github.com/dvoyni/cog/issues/1340)), and
-steamworkshop carries Steam's library in its own tree
+game into a folder ([#1340](https://github.com/dvoyni/cog/issues/1340)),
+wgpunative carries wgpu-native in its own tree
+([#1339](https://github.com/dvoyni/cog/issues/1339)), and steamworkshop
+carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
 implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337));
-cogship's `.app` and the rest of taking `redist` apart are not.
+cogship's `.app` and removing the nested module `redist` are not.
 
 ## Problem
 

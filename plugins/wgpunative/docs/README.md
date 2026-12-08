@@ -2,8 +2,9 @@
 
 How a game runs gfx on the wgpunative plugin, beside
 [host](../../host/docs/README.md), on Windows (Vulkan and
-DX12), Linux (Vulkan) and macOS (Metal), and how a game ships there, with
-wgpu-native the one library it carries. The design behind it is in
+DX12), Linux (Vulkan) and macOS (Metal), and how a game ships there through
+`go tool cogship`, with wgpu-native the one library it carries. The design
+behind it is in
 [`design.md`](design.md). It assumes [gfx's guide](../../gfx/docs/README.md):
 a game draws through gfx's `Device` alone, and wgpunative is the backend
 under it.
@@ -46,10 +47,6 @@ The plugin's part of the kernel's config is a `*wgpunative.Config`:
   as under WSL.
 - **`FrameLatency`:** the most frames each window's surface queues ahead of
   the display; zero is 2, wgpu's default.
-- **`LibraryDir`:** a folder holding wgpu-native, the plugin joining the
-  system's file name to it: `wgpu_native.dll`, `libwgpu_native.so` or
-  `libwgpu_native.dylib`. Empty, or a folder without the file, goes on to
-  the shipped place and the embedded copy.
 
 The device is gfx's to configure: `gfx.Config`'s `PowerPreference`,
 `RequiredFeatures` and `RequiredLimits` reach wgpunative, a feature or limit
@@ -59,22 +56,28 @@ GPU. Metal has none, so on macOS it fails the spawn with `ErrNoAdapter`.
 
 ## Where wgpu-native is found
 
-The plugin's `Init` looks in this order, and the first file it finds is the
-one loaded:
+wgpu-native is in the plugin's own folder, in its `redist` tree, as plain
+files the module carries, one for each system, beside its licence, the MIT
+notice a player must be able to read:
 
-1. `Config.LibraryDir`, if set;
-2. beside the executable, symlinks resolved, or in `Contents/Frameworks`
-   when the executable is in a `.app`'s `Contents/MacOS`;
-3. the copy embedded in the build, written once to the user's cache folder,
-   `os.UserCacheDir()`, under `cog/wgpu_native-29.0.1.1-cog.3-<hash>/`, and
-   loaded from there. The hash is the first 12 hex digits of the SHA-256 of
-   the embedded files, so two architectures, or two builds of one version,
-   never share a folder.
+| System | In `plugins/wgpunative/redist/` |
+|---|---|
+| Windows, amd64 and arm64 | `windows_amd64/lib/wgpu_native.dll` and `windows_arm64/lib/wgpu_native.dll` |
+| Linux, amd64 and arm64 | `linux_amd64/lib/libwgpu_native.so` and `linux_arm64/lib/libwgpu_native.so` |
+| macOS, one universal file | `darwin/lib/libwgpu_native.dylib` |
+| every system | `all/res/licenses/wgpu-native.txt`, the licence |
 
-So `go run`, `go test` and CI need nothing: the third place always has a copy.
-The cache folders are `~/Library/Caches/cog` on macOS, `$XDG_CACHE_HOME/cog`
-or `~/.cache/cog` on Linux, and `%LocalAppData%\cog` on Windows; deleting
-them only makes the next run write them again.
+The plugin's `Init` finds its system's file through `libs/plugin`'s
+`plugin.Library`, in the one place fixed by how the game was built:
+
+- **`go run`, `go test`, the debugger and a plain `go build`** read it where
+  it is, in the plugin's folder: in the module cache, or in a checkout that
+  `go.work` or a `replace` names. They need no step. Such an executable finds
+  it through the folder its source was built from, so it runs only where
+  that source is: a game is shipped through cogship.
+- **A build `go tool cogship` made** finds it beside the executable, or in
+  its `.app`'s `Contents/Frameworks`, where cogship laid it, as
+  [Shipping](#shipping) shows.
 
 The file is wgpu-native v29.0.1.1 from cog's fork, `dvoyni/wgpu-native`, its
 release `v29.0.1.1-cog.3`: upstream's, with a lost device reported instead of
@@ -85,15 +88,11 @@ spawn, naming it, as does a second file when the process already loaded one.
 The plugin always loads its file by absolute path, never a system's
 wgpu-native by name.
 
-**The `nolibraries` build tag** leaves the embedded copies out:
-wgpu-native's, about 3.3 MB on Windows and Linux and 5.4 MB on macOS, and
-Steam's, where a game uses [steamworkshop](../../steamworkshop/README.md).
-A shipped game is built with it, so that a library missing from its folder is
-an error, not a copy written to the player's cache. That error fails the
-spawn, naming the file and every folder looked in:
+A file missing from where the build looks fails the spawn, naming the file
+and the folders looked in:
 
 ```
-kernel: plugin "wgpunative" failed to init: wgpu: redist: libwgpu_native.dylib is in none of the folders looked in (/Users/me/mygame/build), and this build embeds no copy of it
+kernel: plugin "wgpunative" failed to init: plugin: wgpunative's lib "libwgpu_native.dylib" is not in the folder looked in, /Users/me/mygame/dist/MyGame.app/Contents/Frameworks, where cogship lays it
 ```
 
 A Windows build made with `-H=windowsgui` has no console to print that error
@@ -140,76 +139,54 @@ in between.
 
 ## Shipping
 
-A shipped game is built with `-tags nolibraries` and carries wgpu-native
-where the plugin looks: beside the executable on Windows and Linux, and in
-its `.app`'s `Contents/Frameworks` on macOS. On macOS that is not a choice:
-the hardened runtime a notarized game runs under loads no library written at
-run time, as the embedded copy is, nor any not signed with the game's own
-Team ID. wgpu-native is the one library a game ships:
+A game ships through cogship, cog's command that builds it with the
+`cogship` tag and lays every plugin's `redist` tree beside the executable,
+wgpu-native's among them, so that the plugin finds its file there. A game
+takes it through its go.mod's `tool` directive, so it is the version of cog
+the game builds with, and so are the files it lays:
+
+```bash
+go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
+```
+
+It builds for the `GOOS` and `GOARCH` of the environment, as `go build`
+does, passing on `go build`'s flags given after `--`. On macOS that is not a
+choice: the hardened runtime a notarized game runs under loads no library
+not signed with the game's own Team ID, so wgpu-native must be in the `.app`,
+signed with it. wgpu-native is the one library a game ships:
 [host](../../host/docs/README.md#nothing-shipped), its
 windows, keys and mouse, loads only the system's own.
 
-| System | The folder | wgpu-native | It needs |
+| System | Where cogship lays wgpu-native | Its licence | It needs |
 |---|---|---|---|
-| Windows, amd64 and arm64 | `MyGame\`, beside `mygame.exe` | `wgpu_native.dll` | nothing: it is linked with the static C runtime, so no Visual C++ runtime is installed |
-| Linux, amd64 and arm64 | `MyGame/`, beside `mygame` | `libwgpu_native.so` | glibc 2.28, `libgcc_s.so.1` and `libvulkan.so.1` |
-| macOS, one universal build | `MyGame.app/Contents/Frameworks/` | `libwgpu_native.dylib`, one universal file | nothing |
+| Windows, amd64 and arm64 | `wgpu_native.dll`, beside `mygame.exe` | `licenses\wgpu-native.txt`, beside it | nothing: it is linked with the static C runtime, so no Visual C++ runtime is installed |
+| Linux, amd64 and arm64 | `libwgpu_native.so`, beside `mygame` | `licenses/wgpu-native.txt`, beside it | glibc 2.28, `libgcc_s.so.1` and `libvulkan.so.1` |
+| macOS, one universal build | `MyGame.app/Contents/Frameworks/libwgpu_native.dylib`, one universal file | `MyGame.app/Contents/Resources/licenses/wgpu-native.txt` | nothing |
 
-### The files
-
-The files are the ones the plugin checks its version against, wgpu-native
-v29.0.1.1 from cog's fork's release `v29.0.1.1-cog.3`. They are in the
-`redist` module, gzipped, each system's in a folder named for it, and a game
-takes them from the module its own build uses, so that they are always the
-version its plugin loads:
-
-```bash
-REDIST=$(go list -m -f '{{.Dir}}' github.com/dvoyni/cog/redist)
-ls "$REDIST/wgpunative"
-# darwin  linux_amd64  linux_arm64  windows_amd64  windows_arm64 …
-```
-
-Run it in the game's own module. A game on Steam takes Steam's library from
-`$REDIST/steam` and ships it the same way, where
+cogship signs nothing: signing, and notarizing on macOS, are the steps below.
+A game on Steam ships Steam's library too, where
 [steamworkshop's README](../../steamworkshop/README.md#steams-library)
 says, signed on macOS as wgpu-native's dylib is.
 
 ### Windows
 
-Built from any system with Go, from a shell with `gunzip` (macOS, Linux, or
-Git Bash and WSL on Windows), for amd64, or arm64 with `ARCH=arm64`:
+From any system with Go, for amd64, or arm64 with `ARCH=arm64`:
 
 ```bash
 ARCH=amd64
-REDIST=$(go list -m -f '{{.Dir}}' github.com/dvoyni/cog/redist)
-GAME=dist/MyGame-windows-$ARCH
-mkdir -p $GAME
-CGO_ENABLED=0 GOOS=windows GOARCH=$ARCH go build -tags nolibraries -ldflags=-H=windowsgui -o $GAME/mygame.exe .
-gunzip -c "$REDIST/wgpunative/windows_$ARCH/wgpu_native.dll.gz" > $GAME/wgpu_native.dll
+CGO_ENABLED=0 GOOS=windows GOARCH=$ARCH go tool cogship -o dist/MyGame-windows-$ARCH . -- -ldflags=-H=windowsgui
 ```
 
 `-H=windowsgui` opens no console window beside the game; leave it out to keep
-one, with the game's stdout and stderr in it. From PowerShell on Windows,
-which has no `gunzip`:
+one, with the game's stdout and stderr in it. From PowerShell on Windows:
 
 ```powershell
 $arch = "amd64"
-$redist = go list -m -f '{{.Dir}}' github.com/dvoyni/cog/redist
-$game = "$PWD\dist\MyGame-windows-$arch"
-New-Item -ItemType Directory -Force $game | Out-Null
 $env:CGO_ENABLED = "0"; $env:GOOS = "windows"; $env:GOARCH = $arch
-go build -tags nolibraries "-ldflags=-H=windowsgui" -o "$game\mygame.exe" .
+go tool cogship -o "dist\MyGame-windows-$arch" . -- "-ldflags=-H=windowsgui"
 # The variables last for the rest of the window's session; clear them so a
 # later go run or go test builds for this machine again.
 Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH
-function Expand-Gzip($from, $to) {
-    $in = [IO.File]::OpenRead($from)
-    $gzip = [IO.Compression.GZipStream]::new($in, [IO.Compression.CompressionMode]::Decompress)
-    $out = [IO.File]::Create($to)
-    $gzip.CopyTo($out)
-    $out.Dispose(); $gzip.Dispose(); $in.Dispose()
-}
-Expand-Gzip "$redist\wgpunative\windows_$arch\wgpu_native.dll.gz" "$game\wgpu_native.dll"
 ```
 
 The folder is the game: zip it, or hand it to an installer or a store. It
@@ -237,12 +214,8 @@ From any system with Go, for amd64, or arm64 with `ARCH=arm64`:
 
 ```bash
 ARCH=amd64
-REDIST=$(go list -m -f '{{.Dir}}' github.com/dvoyni/cog/redist)
-GAME=dist/MyGame-linux-$ARCH
-mkdir -p $GAME
-CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -tags nolibraries -o $GAME/mygame .
-gunzip -c "$REDIST/wgpunative/linux_$ARCH/libwgpu_native.so.gz" > $GAME/libwgpu_native.so
-tar -C dist -czf $GAME.tar.gz MyGame-linux-$ARCH
+CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go tool cogship -o dist/MyGame-linux-$ARCH .
+tar -C dist -czf dist/MyGame-linux-$ARCH.tar.gz MyGame-linux-$ARCH
 ```
 
 The executable needs no `$ORIGIN` nor `LD_LIBRARY_PATH`: the plugin opens
@@ -271,29 +244,27 @@ MyGame.app/
     MacOS/
       mygame                     the game, arm64 and x86_64 joined
     Frameworks/
-      libwgpu_native.dylib       from redist, already universal
-    Resources/                   the icon, and the game's own files
+      libwgpu_native.dylib       from the plugin's tree, already universal
+    Resources/
+      licenses/
+        wgpu-native.txt          wgpu-native's licence
+      …                          the icon, and the game's own files
 ```
 
-**1. Build both architectures and join them with `lipo`:**
+**1. Build an `.app` for each architecture with cogship, and join their
+executables with `lipo`** into the arm64 one, which becomes the game's:
 
 ```bash
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o build/arm64 -app MyGame .
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go tool cogship -o build/amd64 -app MyGame .
 APP=dist/MyGame.app
-mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nolibraries -o build/mygame-arm64 .
-CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags nolibraries -o build/mygame-amd64 .
-lipo -create -output "$APP/Contents/MacOS/mygame" build/mygame-arm64 build/mygame-amd64
+mkdir -p dist && rm -rf "$APP" && cp -R build/arm64/MyGame.app "$APP"
+lipo -create -output "$APP/Contents/MacOS/mygame" build/arm64/MyGame.app/Contents/MacOS/mygame build/amd64/MyGame.app/Contents/MacOS/mygame
 lipo -archs "$APP/Contents/MacOS/mygame"   # x86_64 arm64
 ```
 
-**2. Add wgpu-native:**
-
-```bash
-REDIST=$(go list -m -f '{{.Dir}}' github.com/dvoyni/cog/redist)
-gunzip -c "$REDIST/wgpunative/darwin/libwgpu_native.dylib.gz" > "$APP/Contents/Frameworks/libwgpu_native.dylib"
-```
-
-**3. Write `Contents/Info.plist`,** naming the executable and the game:
+**2. Write the game's own `Contents/Info.plist`** in place of the minimal
+one cogship writes, naming the executable, the game and its version:
 
 ```bash
 cat > "$APP/Contents/Info.plist" <<'EOF'
@@ -328,7 +299,7 @@ plutil -lint "$APP/Contents/Info.plist"
 An icon is `Contents/Resources/MyGame.icns`, named by a `CFBundleIconFile`
 key of `MyGame`.
 
-**4. Sign from the inside out,** the library first and the app last, with
+**3. Sign from the inside out,** the library first and the app last, with
 the game's Developer ID Application certificate and a secure timestamp, and
 the app with the hardened runtime (`--options runtime`). Signing replaces the
 ad hoc signature wgpu-native is released with, which carries no Team ID, and
@@ -346,7 +317,7 @@ codesign --verify --strict --deep --verbose=2 "$APP"
 holds. A Steam game signs `libsteam_api.dylib` beside `libwgpu_native.dylib`,
 before the app.
 
-**5. Notarize and staple.** Store the notary's credentials once, under a
+**4. Notarize and staple.** Store the notary's credentials once, under a
 profile name, with an app-specific password made at
 [account.apple.com](https://account.apple.com); then zip the app, submit it,
 staple the ticket, and zip it again for players:
@@ -366,12 +337,12 @@ A submission answered Invalid tells why with
 `.dmg` can be notarized and stapled in place of the zip.
 
 **Checking a build without a Developer ID.** Signing ad hoc, `--sign -`,
-runs steps 1 to 4 on any Mac, and `codesign --verify` passes, but no ad hoc
+runs steps 1 to 3 on any Mac, and `codesign --verify` passes, but no ad hoc
 signature has a Team ID, so under `--options runtime` the game fails at
 start, naming `libwgpu_native.dylib` with "mapping process and mapped file
 (non-platform) have different Team IDs". The same error from a Developer ID
-build names a library left unsigned by step 4. To run an ad hoc build, sign
-in place of step 4 with no `--options runtime`:
+build names a library left unsigned by step 3. To run an ad hoc build, sign
+in place of step 3 with no `--options runtime`:
 
 ```bash
 codesign --force --sign - "$APP/Contents/Frameworks/libwgpu_native.dylib"
@@ -379,8 +350,6 @@ codesign --force --sign - "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 open "$APP"
 ```
-
-A bundling tool doing all this is a later effort.
 
 ## Limits
 
