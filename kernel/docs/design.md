@@ -25,7 +25,7 @@ shape that cannot is wrong.
   stays on the caller's stack.
 - **`Broadcast`** allocates nothing, so an event published into other
   kernels is never boxed into an `any`.
-- **Exempt:** `Spawn`, `Destroy`, plugin `Init`/`Start`/`Stop`/`Destroy`,
+- **Exempt:** `Spawn`, quitting, plugin `Init`/`Start`/`Stop`/`Destroy`,
   and `Kernel.Describe` and its `String` are cold paths and allocate freely
   (see Description). Logging is too: `LogWarn`/`LogDebug` take
   `...any`, and boxing those args allocates at the call site, so they do not
@@ -44,8 +44,8 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 
 | Type         | Role                                                              |
 |--------------|-------------------------------------------------------------------|
-| `Supervisor` | Spawns and destroys kernels, runs pinned jobs on the main thread, ends the application (`Spawn`, `GetKernel`, `Destroy`, `Broadcast`, `TickMainThread`, `WaitMainThread`, `Quit`, `Done`); owns the one `LogHandler`. |
-| `Kernel`     | Runtime handle given to handlers, tasks and the main loop: `ID`, `Publish`, `Notify`, `Logger`, `Describe`. It manages no kernels and schedules nothing directly. |
+| `Supervisor` | Spawns and quits kernels, runs pinned jobs on the main thread, terminates the application (`Spawn`, `GetKernel`, `QuitKernel`, `Broadcast`, `TickMainThread`, `WaitMainThread`, `Terminate`, `Done`); owns the one `LogHandler`. |
+| `Kernel`     | Runtime handle given to handlers, tasks and the main loop: `ID`, `Quit`, `Terminate`, `Publish`, `Notify`, `Logger`, `Describe`. It quits itself or terminates the application, manages no other kernel, and schedules nothing directly. |
 | `Logger`     | A kernel's way to the `LogHandler`, from `Kernel.Logger()`, or `Configurator.Logger()` for a value a plugin makes in `Init`: `LogErr`, `LogWarn`, `LogDebug`, their `Once` forms and `ForgetLogOnce`. |
 | `Signal`     | Reusable completion signal for code outside the kernel; armed by `Kernel.Notify`, read through `C()`. |
 | `Executor`   | One publication's work batch, handed to its handlers: `Schedule`, `ScheduleAfter`, `Join`, `Publish`. |
@@ -66,12 +66,22 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
   pinned jobs by calling `TickMainThread` until `Done` closes (see The main
   thread and pacing).
 
-### Spawn and destroy
+### Spawn, quit and terminate
 
-Kernels come and go on demand. Only the `Supervisor` spawns, destroys and
-quits: a kernel does not manage kernels. A plugin that needs to is given
-the `*Supervisor` in its config, and every Supervisor method is safe from its
-jobs and handlers.
+Kernels come and go on demand. Only the `Supervisor` spawns, and only it
+reaches another kernel: a kernel does not manage kernels. A plugin that needs
+to is given the `*Supervisor` in its config, and every Supervisor method is
+safe from its jobs and handlers. A kernel can still end itself or the
+application, as the supervisor would:
+
+| | One kernel | The application |
+|---|---|---|
+| From the kernel | `Kernel.Quit()` | `Kernel.Terminate()` |
+| From the supervisor | `Supervisor.QuitKernel(id)` | `Supervisor.Terminate()` |
+
+**Quit** always means one kernel, and **terminate** always the application.
+The kernel's two forward to the supervisor's, so a plugin that only ends its
+own kernel or the application needs no supervisor in its config.
 
 - **Spawn** runs every plugin's `Init`, then every `Start`, on the calling
   goroutine. The kernel is running when it returns. If any of them fails, the
@@ -80,22 +90,23 @@ jobs and handlers.
   nothing is left behind. Registration is paid on every spawn.
 - **A pinned job waits for its kernel to be live.** One a `Start` or a `Stop`
   schedules while `Spawn` runs goes to the main thread as `Spawn` returns. A
-  `Spawn` that fails, or that `Quit` refuses, runs those jobs itself on its
+  `Spawn` that fails, or that `Terminate` refuses, runs those jobs itself on its
   own goroutine as it waits for them: main spawns its kernels before it
   ticks, so the main thread is often the one waiting on `Spawn`, and a pinned
   job of a timer's first beat would otherwise wait on it for good.
-- **Destroy** never waits, so a kernel can destroy itself from its own job. The
+- **Quit** never waits, so a kernel can quit itself from its own job. The
   kernel stops being reachable, calls `Stop` on its plugins in reverse, finishes
   the jobs it already has (including those `Stop` scheduled), calls `Destroy`
-  on its plugins in reverse, then is removed.
-  Other kernels are not told.
+  on its plugins in reverse, then is removed. The supervisor and its other
+  kernels run on, and are not told.
 - **Failure is the LogHandler's call.** The kernel never ends itself over an
   error. `LogErr` is told, and a LogHandler that wants the failing kernel gone
-  calls `Destroy(source)`, or `Quit` if the game cannot live without it.
-- **Quit** is the only end. It destroys every live kernel, refuses further
-  spawns, and closes `Done` once all are gone. Running out of kernels does not
-  end the application, since a game may destroy its last kernel just to spawn
-  the next.
+  calls `QuitKernel(source)`, or `Terminate` if the game cannot live without
+  it.
+- **Terminate** is the only end. It quits every live kernel, refuses further
+  spawns, and closes `Done` once all are gone. It never waits either, so a
+  kernel's own job may terminate. Running out of kernels does not end the
+  application, since a game may quit its last kernel just to spawn the next.
 
 A kernel's config is given to `Spawn`, its constructor:
 `Spawn(config map[PluginName]any, workerCount, plugins...) (KernelID, error)`.
@@ -106,8 +117,8 @@ and panics.
 
 **Kernels are named by ID.** `Spawn` answers a `KernelID` from a counter the
 supervisor increments atomically, so it is unique for the process's life and
-never reused. `GetKernel`, `Destroy` and every log line take it. An
-ID kept past its kernel's destroy names no kernel, rather than whichever was
+never reused. `GetKernel`, `QuitKernel` and every log line take it. An
+ID kept past its kernel's quit names no kernel, rather than whichever was
 spawned next. A plugin that needs another kernel's ID is given it in its
 config, as it is given the supervisor.
 
@@ -400,11 +411,11 @@ func (ex *Executor) Publish[E any](in JobHandle, event E) (E, JobHandle)
 - **Workers.** Each kernel runs its jobs on its own `workerCount` goroutines,
   started before the first `Start` and ended once the kernel has drained. An
   idle worker parks and is woken when a job becomes ready.
-- **Destroy completes.** A destroyed kernel is removed once its plugins'
+- **Quit completes.** A kernel that quits is removed once its plugins'
   `Stop` has run and every job it has, including those `Stop` scheduled, has
   finished. From the moment the `Stop`s return, `Publish` publishes nothing,
   so the jobs left can only run out. That includes pinned jobs, so a kernel's
-  destroy waits on the main thread to tick them, except the destroy of a
+  quit waits on the main thread to tick them, except the teardown of a
   failed `Spawn`, which runs them itself.
 
 ### Sequential kernels
@@ -455,11 +466,11 @@ func main() {
   pinned tasks of its own, and wgpunative's surface and device-lifetime work
   in the gfx tasks it pins. A pinned job must return: one that never does
   holds the main thread for good.
-- **A kernel's destroy cannot end the main thread,** because no kernel owns
-  it. `Quit` does, through `Done`.
-- **Main ticks until `Done`.** A kernel being destroyed waits for its pinned
-  jobs, so a main loop that stops ticking early leaves that destroy, and so
-  `Quit`, waiting for good.
+- **A kernel's quit cannot end the main thread,** because no kernel owns
+  it. `Terminate` does, through `Done`.
+- **Main ticks until `Done`.** A kernel quitting waits for its pinned
+  jobs, so a main loop that stops ticking early leaves that quit, and so
+  `Terminate`, waiting for good.
 
 ### Waiting from outside
 
@@ -484,7 +495,7 @@ game.Notify(sig, done) // signals once done finishes, or now if it has
 - **Only outside code waits, and never the main thread.** A task or handler
   blocking on a `Signal` can deadlock the kernel. The main thread blocking on
   one can deadlock a pinned job the waited-on work depends on.
-- **A `*Kernel` kept past its destroy** stays safe to call: `Publish`
+- **A `*Kernel` kept past its quit** stays safe to call: `Publish`
   publishes nothing and `Notify` signals at once.
 
 ## Events
@@ -617,8 +628,8 @@ ID. The kernel formats nothing and writes nothing itself.
 The LogHandler is the only place errors go, and it is also what decides what they
 mean. There is no error handler and no verdict: the kernel forwards the error
 and carries on. A LogHandler that wants a failing kernel gone calls
-`Supervisor.Destroy(source)`, and one that wants the application gone calls
-`Quit` or panics. An application that wants the errors back implements a
+`Supervisor.QuitKernel(source)`, and one that wants the application gone calls
+`Terminate` or panics. An application that wants the errors back implements a
 LogHandler that keeps them. `LogWarn` and `LogDebug` are slog-style.
 
 A job whose body panics is recovered, and the panic passed to `LogErr` with

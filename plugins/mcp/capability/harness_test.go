@@ -320,7 +320,7 @@ func spawn(t *testing.T, plugins ...kernel.Plugin) *harness {
 		laterArmed:  make(chan struct{}, 2),
 	}}
 	supervisor := kernel.NewSupervisor(h)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	id, err := supervisor.Spawn(nil, 2, append([]kernel.Plugin{h.provider}, plugins...)...)
 	if err != nil {
 		t.Fatal(err)

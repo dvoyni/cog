@@ -33,7 +33,7 @@ func TestThePluginRunsWithNoConfig(t *testing.T) {
 func spawnWithGfx(t *testing.T, config *recording.Config) {
 	t.Helper()
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	configs := map[kernel.PluginName]any{}
 	if config != nil {
 		configs[recording.PluginName] = config

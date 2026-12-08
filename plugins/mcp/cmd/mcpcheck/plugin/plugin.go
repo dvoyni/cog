@@ -25,7 +25,8 @@ const PluginName kernel.PluginName = "mcpcheck"
 
 // Config is the plugin's part of the kernel's config, under PluginName.
 type Config struct {
-	// Supervisor is quit once a window has closed; nil quits nothing.
+	// Supervisor is terminated once a window has closed; nil terminates
+	// nothing.
 	Supervisor *kernel.Supervisor
 }
 

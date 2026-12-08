@@ -126,8 +126,8 @@ type Harness struct {
 }
 
 // NewHarness answers a harness whose kernel is not yet spawned. When the test
-// ends, it quits the supervisor, waits for every kernel to be destroyed, and
-// checks the errors logged.
+// ends, it terminates the supervisor, waits for every kernel to be
+// destroyed, and checks the errors logged.
 func NewHarness(t testing.TB) *Harness {
 	t.Helper()
 	h := &Harness{
@@ -510,12 +510,12 @@ func (h *Harness) checkLogged() {
 	}
 }
 
-// quit quits the supervisor and ticks the main thread, for the pinned jobs
+// quit terminates the supervisor and ticks the main thread, for the pinned jobs
 // still to run, until every kernel is destroyed, and then unlocks the
 // goroutine from the OS thread Spawn locked it to.
 func (h *Harness) quit() {
 	h.t.Helper()
-	h.supervisor.Quit()
+	h.supervisor.Terminate()
 	h.tickUntil("the supervisor's quit", makeReceiveCheck(h.supervisor.Done()))
 	close(h.advanceRequests)
 	if h.softwareAdapter && h.mainThread == nil {

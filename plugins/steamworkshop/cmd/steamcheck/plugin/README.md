@@ -9,7 +9,7 @@ name, and on each update beat it does what the buttons pressed ask: unlock
 platform's `OnScreenKeyboard`, show Portal 2's store page, and open a web page
 through platform's `URLOpener`, a keyboard pressing them through the keyboard
 gamepad. It clears the window each frame, so that Steam's overlay
-has frames to draw over, and quits the supervisor when the player asks to close
+has frames to draw over, and terminates the supervisor when the player asks to close
 the window.
 
 ```go
@@ -40,7 +40,7 @@ configs := map[kernel.PluginName]any{
     `Pump`.
   - `input.TextEvent` (`Handlers.PrintText`): it prints what was typed.
   - `render.FrameEvent` (`Handlers.Clear`): it clears the window.
-  - `platform.CloseRequestedEvent` (`Handlers.Quit`): it quits
+  - `platform.CloseRequestedEvent` (`Handlers.Quit`): it terminates
     `Config.Supervisor`, whose kernel closes the window as it stops.
 - **Sockets it declares:** none.
 - **Sockets it binds:** none; the steamworkshop plugin binds

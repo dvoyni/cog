@@ -93,7 +93,7 @@ func spawnWithOptions(t *testing.T, options headless.WindowsOptions) *harness {
 	t.Helper()
 	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	configs := map[kernel.PluginName]any{
 		headless.PluginName: &headless.Config{Windows: options, TakeWindows: func(windows *headless.Windows) { h.windows = windows }},
 	}

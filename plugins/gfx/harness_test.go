@@ -354,7 +354,7 @@ func newHarness(t *testing.T) *harness {
 			t.Errorf("logged %v", err)
 		}
 	})
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	return h
 }
 
@@ -603,11 +603,11 @@ func (h *harness) waitForSubmissions(count int) {
 	}
 }
 
-// quit quits the supervisor and ticks the main thread, for the pinned jobs
+// quit terminates the supervisor and ticks the main thread, for the pinned jobs
 // still to run, until every kernel is destroyed.
 func (h *harness) quit() {
 	h.t.Helper()
-	h.supervisor.Quit()
+	h.supervisor.Terminate()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		h.supervisor.TickMainThread()

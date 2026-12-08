@@ -70,7 +70,7 @@ func spawn(t *testing.T, bind func(c *kernel.Configurator)) *harness {
 	t.Helper()
 	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	h.respawn(bind)
 	return h
 }
@@ -80,7 +80,7 @@ func spawn(t *testing.T, bind func(c *kernel.Configurator)) *harness {
 func (h *harness) respawn(bind func(c *kernel.Configurator)) {
 	h.t.Helper()
 	if h.kernel != nil {
-		h.supervisor.Destroy(h.kernel.ID())
+		h.supervisor.QuitKernel(h.kernel.ID())
 	}
 	h.bind = bind
 	id, err := h.supervisor.Spawn(nil, 2, platform.NewPlugin(), h)

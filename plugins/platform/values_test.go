@@ -180,7 +180,7 @@ func TestAHandlerOrderedBeforeTheValuesFlushIsFlushedWithIt(t *testing.T) {
 	f := newFake()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	closing := &secondInstaller{func(c *kernel.Configurator) {
 		handlers, _ := c.Resource[platform.Handlers]()
 		markClosed := c.RegisterTask2(func(k *kernel.Kernel, _ kernel.NoArg, filesystem kernel.Write[platform.FS], values kernel.Write[*platform.Values]) kernel.NoResult {

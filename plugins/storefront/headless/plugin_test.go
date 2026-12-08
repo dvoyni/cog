@@ -90,7 +90,7 @@ func spawn(t *testing.T, logHandler kernel.LogHandler, after ...kernel.Plugin) (
 	var backend *headless.Backend
 	supervisor := kernel.NewSupervisor(logHandler)
 	t.Cleanup(func() {
-		supervisor.Quit()
+		supervisor.Terminate()
 		waitFor(t, supervisor.Done(), "the kernel was not destroyed")
 	})
 	configs := map[kernel.PluginName]any{
@@ -127,7 +127,7 @@ func TestStorefrontRunsOnTheHeadlessBackend(t *testing.T) {
 	_, out := k.Publish(playEvent{})
 	k.Notify(signal, out)
 	waitFor(t, signal.C(), "the game's jobs did not finish")
-	supervisor.Quit()
+	supervisor.Terminate()
 	waitFor(t, supervisor.Done(), "the kernel was not destroyed")
 	player.mutex.Lock()
 	defer player.mutex.Unlock()

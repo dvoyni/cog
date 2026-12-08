@@ -50,7 +50,7 @@ func TestSpawnHandsOutTheAllocationRange(t *testing.T) {
 	type small [1]uint64
 	var w World[small]
 	s := kernel.NewSupervisor(nil)
-	quitAfter(t, s)
+	terminateAfter(t, s)
 	_, err := s.Spawn(nil, 1, NewPlugin(), testPlugin{init: func(c *kernel.Configurator) {
 		RegisterWorld[small](c, WorldOptions{FirstIndex: 10, LastIndex: 12})
 		w = declare[World[small]](c)
@@ -121,7 +121,7 @@ func TestDespawnRemovesEveryComponent(t *testing.T) {
 
 func TestRegisterWorldCompositionErrors(t *testing.T) {
 	s := kernel.NewSupervisor(nil)
-	quitAfter(t, s)
+	terminateAfter(t, s)
 	spawnWith := func(plugins ...kernel.Plugin) { s.Spawn(nil, 1, plugins...) }
 	expectPanic(t, "before the ecs plugin", func() {
 		spawnWith(testPlugin{init: func(c *kernel.Configurator) { RegisterWorld[game](c, WorldOptions{}) }})

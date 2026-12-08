@@ -258,7 +258,7 @@ func TestStoppingAnswersTheCallsInFlightAndAcceptsNoMore(t *testing.T) {
 	<-fake.waitStarted
 	<-fake.holdStarted
 
-	h.supervisor.Destroy(k.ID())
+	h.supervisor.QuitKernel(k.ID())
 	for range 2 {
 		result := <-answers
 		if result == nil {

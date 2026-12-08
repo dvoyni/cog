@@ -159,7 +159,7 @@ func (h *errorLogHandler) logged() []error {
 func TestScheduleForeignTaskIsLogged(t *testing.T) {
 	handler := &errorLogHandler{}
 	s := NewSupervisor(handler)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	foreign := newTestConfigurator().RegisterTask(nothing)
 	id, err := s.Spawn(nil, runtime.GOMAXPROCS(0), hookPlugin{init: func(c *Configurator) {
 		c.Subscribe(func(k *Kernel, ex *Executor, in JobHandle, e tick) (tick, JobHandle) {
