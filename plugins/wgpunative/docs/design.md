@@ -206,7 +206,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   `v29.0.1.1-cog.3`, each system's under `lib/`, as
   [the guide](README.md#where-wgpu-native-is-found) lists them, and its
   licence under `all/res/`. The Windows DLLs, linked with the static C
-  runtime, need no Visual C++ runtime, and macOS has one universal file. The
+  runtime, need no Visual C++ runtime, and macOS's is the arm64 slice of the
+  fork's, taken with `lipo -thin arm64`, cog running on Apple silicon alone. The
   package's `.gitattributes` keeps the tree byte for byte, and its test names
   each library's SHA-256.
 - **`Init` loads `plugin.Library(p, wgpu.LibraryFile)` once for the

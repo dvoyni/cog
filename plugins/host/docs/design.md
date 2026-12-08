@@ -1114,8 +1114,6 @@ through them is checked by hand.
     `cursor-shape`, fractional scale and text-input-v3.
 - **arm64:** `ubuntu-24.04-arm` (Xvfb and weston) and `windows-11-arm` jobs
   run `host`, `platformtest` and wgpunative.
-- **amd64 on macOS:** the same packages run as `GOARCH=amd64` under Rosetta
-  on the macOS runner.
 - **Builds** are checked at `CGO_ENABLED=0` and `1`.
 
 ## Research
