@@ -917,12 +917,11 @@ func TestACoveredMacOSWindowIsSkippedWithoutLogging(t *testing.T) {
 	}
 }
 
-// TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile is
-// platformtest's round trip of the same name over a window cleared and
-// presented every beat, on Wayland alone: there a window leaves fullscreen
-// only at the next frame drawn in it, so the suite's test, whose window draws
-// none, skips there and covers every other system. The test skips where the compositor applies no
-// fullscreen.
+// TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile is the
+// round trip of fullscreen over a window cleared and presented every beat,
+// on Wayland alone, where a window leaves fullscreen only at the next frame
+// drawn in it: host's own tests cover Windows and X11. The test skips where
+// the compositor applies no fullscreen.
 func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
 	h := newHarness(t)
 	h.mustSpawnWithWindows(nil, nil)
@@ -930,7 +929,7 @@ func TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) 
 	var system platform.WindowSystem
 	h.pump(func(manager *platform.WindowManager) { system = manager.Native(window).System })
 	if system != platform.WindowSystemWayland {
-		t.Skip("platformtest's test of the same name covers leaving fullscreen off Wayland")
+		t.Skip("host's own tests cover leaving fullscreen off Wayland, on Windows and X11")
 	}
 	goFullscreenAndBack(t, h, window)
 }

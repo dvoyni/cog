@@ -232,10 +232,11 @@ var (
 )
 
 // The core request the driver makes that the plugin does not, and what its
-// reply tells of a window unmapped.
+// reply tells of a window unmapped and of one the server shows.
 const (
 	opcodeGetWindowAttributes = 3
 	mapStateUnmapped          = 0
+	mapStateViewable          = 2
 )
 
 // ReadX11Title answers window's title as the server holds it for the window
@@ -267,26 +268,36 @@ func ReadX11Shown(p *Plugin, window platform.Window) (bool, bool, error) {
 	}
 	id := connection.windows[index].id
 	for deadline := time.Now().Add(250 * time.Millisecond); ; time.Sleep(5 * time.Millisecond) {
-		var mapState byte
-		failed := error(nil)
-		connection.conn.Begin(opcodeGetWindowAttributes, 0).Uint32(id)
-		if _, err := connection.conn.Call(func(_ uint64, reply []byte) {
-			if reply[0] == x11.KindError {
-				failed = x11.ErrorOf(reply)
-				return
-			}
-			mapState = reply[26]
-		}, 0); err != nil {
-			return false, true, err
-		}
-		if err := connection.conn.Sync(); err != nil {
+		mapState, err := readX11MapState(connection.conn, id)
+		if err != nil {
 			return false, true, err
 		}
 		shown := mapState != mapStateUnmapped
-		if failed != nil || shown || !x11WindowManager || time.Now().After(deadline) {
-			return shown, true, failed
+		if shown || !x11WindowManager || time.Now().After(deadline) {
+			return shown, true, nil
 		}
 	}
+}
+
+// readX11MapState answers the map state the server gives window, after a
+// round trip of conn, and the error the server answered the request with.
+func readX11MapState(conn *x11.Conn, window uint32) (byte, error) {
+	var mapState byte
+	var failed error
+	conn.Begin(opcodeGetWindowAttributes, 0).Uint32(window)
+	if _, err := conn.Call(func(_ uint64, reply []byte) {
+		if reply[0] == x11.KindError {
+			failed = x11.ErrorOf(reply)
+			return
+		}
+		mapState = reply[26]
+	}, 0); err != nil {
+		return 0, err
+	}
+	if err := conn.Sync(); err != nil {
+		return 0, err
+	}
+	return mapState, failed
 }
 
 // MinimizeX11 has the window manager minimize window, or restore it where

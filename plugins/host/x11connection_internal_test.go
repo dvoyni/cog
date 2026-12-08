@@ -39,7 +39,10 @@ func openX11Window(t *testing.T) (*x11Connection, uint32) {
 
 // openX11WindowAs is openX11Window opening a window as entry asks, once the
 // window manager, if one runs, has handled the last test's windows, whose
-// XIDs the server gives the new connection.
+// XIDs the server gives the new connection. A window shown is answered once
+// the server shows it: a window manager places the window in its frame,
+// moving it on the screen, before it maps it, so a pointer the test puts in
+// the window stays where it was put.
 func openX11WindowAs(t *testing.T, entry platform.WindowEntry) (*x11Connection, uint32) {
 	t.Helper()
 	if os.Getenv("DISPLAY") == "" {
@@ -55,6 +58,20 @@ func openX11WindowAs(t *testing.T, entry platform.WindowEntry) (*x11Connection, 
 	t.Cleanup(connection.disconnect)
 	if err := connection.openWindow(platform.Window{}, entry); err != nil {
 		t.Fatal(err)
+	}
+	if !entry.Hidden {
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			mapState, err := readX11MapState(connection.conn, connection.windows[0].id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mapState == mapStateViewable {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the server showed the window in no 5s")
+			}
+		}
 	}
 	connection.changes = connection.changes[:0]
 	return connection, connection.windows[0].id

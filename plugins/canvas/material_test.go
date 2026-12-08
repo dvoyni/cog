@@ -89,11 +89,15 @@ func TestAFragmentOnlyMaterialTintsSpritesAndShapesAlike(t *testing.T) {
 
 func TestEachBlendConstructorBlendsAsItsNameSaysOverAKnownColour(t *testing.T) {
 	// A fill of raw (0.2, 0.4, 0, 0.6), premultiplied, is drawn in a column
-	// of each blend over an opaque fill of raw (0.8, 0.2, 1), unencoded, so
-	// each column shows its blend's sum in bytes: normal, source + 0.4 of
-	// the destination; additive, their sum; multiply, their product + 0.4
-	// of the destination; screen, source + the destination × (1 − source);
-	// opaque, the source; and the zero blend, normal's.
+	// of each blend over an opaque fill of raw (205, 50, 255) / 255,
+	// unencoded, so each column shows its blend's sum in bytes: normal,
+	// source + 0.4 of the destination; additive, their sum; multiply, their
+	// product + 0.4 of the destination; screen, source + the destination ×
+	// (1 − source); opaque, the source; and the zero blend, normal's. Each
+	// term of each sum is a whole byte, the source's bytes multiples of 51
+	// and the destination's of 5: an adapter may round each term to the
+	// destination's bytes before adding them, as lavapipe does, which turns
+	// a sum of terms between bytes a byte away from the exact one.
 	source := [4]float32{0.2, 0.4, 0, 0.6}
 	blends := []struct {
 		name  string
@@ -101,9 +105,9 @@ func TestEachBlendConstructorBlendsAsItsNameSaysOverAKnownColour(t *testing.T) {
 		want  color.NRGBA
 	}{
 		{"normal", canvas.BlendNormal(), color.NRGBA{R: 133, G: 122, B: 102, A: 255}},
-		{"additive", canvas.BlendAdditive(), color.NRGBA{R: 255, G: 153, B: 255, A: 255}},
-		{"multiply", canvas.BlendMultiply(), color.NRGBA{R: 122, G: 41, B: 102, A: 255}},
-		{"screen", canvas.BlendScreen(), color.NRGBA{R: 214, G: 133, B: 255, A: 255}},
+		{"additive", canvas.BlendAdditive(), color.NRGBA{R: 255, G: 152, B: 255, A: 255}},
+		{"multiply", canvas.BlendMultiply(), color.NRGBA{R: 123, G: 40, B: 102, A: 255}},
+		{"screen", canvas.BlendScreen(), color.NRGBA{R: 215, G: 132, B: 255, A: 255}},
 		{"opaque", canvas.BlendOpaque(), color.NRGBA{R: 51, G: 102, A: 255}},
 		{"zero", render.BlendState{}, color.NRGBA{R: 133, G: 122, B: 102, A: 255}},
 	}
@@ -118,7 +122,7 @@ func TestEachBlendConstructorBlendsAsItsNameSaysOverAKnownColour(t *testing.T) {
 		descriptors: descriptors,
 		record: func(list canvas.CommandList, assets canvas.Assets, materials []canvas.Material, frame int) {
 			if frame == 0 {
-				assets.SetMaterialUniform(materials[0], "raw_colour", [4]float32{0.8, 0.2, 1, 1})
+				assets.SetMaterialUniform(materials[0], "raw_colour", [4]float32{205.0 / 255, 50.0 / 255, 1, 1})
 				for _, material := range materials[1:] {
 					assets.SetMaterialUniform(material, "raw_colour", source)
 				}
@@ -132,7 +136,7 @@ func TestEachBlendConstructorBlendsAsItsNameSaysOverAKnownColour(t *testing.T) {
 
 	picture := captureHarnessDrawing(t, canvastest.NewHarness(t), nil, func(canvas.CommandList) {}, recorder, mounter)
 
-	probes := []probe{{"the destination between the columns", m.Vec2{X: columnX(0) + 45}, color.NRGBA{R: 204, G: 51, B: 255, A: 255}}}
+	probes := []probe{{"the destination between the columns", m.Vec2{X: columnX(0) + 45}, color.NRGBA{R: 205, G: 50, B: 255, A: 255}}}
 	for index, blend := range blends {
 		probes = append(probes, probe{blend.name + "'s column", m.Vec2{X: columnX(index) + 20}, blend.want})
 	}
