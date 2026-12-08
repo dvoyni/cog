@@ -84,7 +84,8 @@ func converted[To, From ~uint32](values []From) []To {
 
 // surfaceSource answers, in c's block, the source chained to a surface's
 // descriptor for native's window system: an HWND on Windows, an Xlib window
-// on X11, a wl_surface on Wayland, and a CAMetalLayer on macOS. Any other
+// on X11, a wl_surface on Wayland, a CAMetalLayer on macOS, and an
+// ANativeWindow on Android. Any other
 // system, or a handle naming no window, answers an error.
 func surfaceSource(c *wgpu.Caller, native platform.NativeHandle) (*wgpu.ChainedStruct, error) {
 	if native.Window == 0 {
@@ -113,6 +114,11 @@ func surfaceSource(c *wgpu.Caller, native platform.NativeHandle) (*wgpu.ChainedS
 		source := wgpu.New[wgpu.SurfaceSourceMetalLayer](c)
 		source.Chain.SType = wgpu.STypeSurfaceSourceMetalLayer
 		source.Layer = native.Window
+		return &source.Chain, nil
+	case platform.WindowSystemAndroid:
+		source := wgpu.New[wgpu.SurfaceSourceAndroidNativeWindow](c)
+		source.Chain.SType = wgpu.STypeSurfaceSourceAndroidNativeWindow
+		source.Window = native.Window
 		return &source.Chain, nil
 	}
 	return nil, fmt.Errorf("window system %d has no surface source", native.System)

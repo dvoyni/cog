@@ -2,7 +2,7 @@
 
 How a game runs gfx on the wgpunative plugin, beside
 [host](../../host/docs/README.md), on Windows (Vulkan and
-DX12), Linux (Vulkan) and macOS (Metal), and how a game ships there through
+DX12), Linux (Vulkan), macOS (Metal) and Android (Vulkan), and how a game ships there through
 `go tool cogship`, with wgpu-native the one library it carries. The design
 behind it is in
 [`design.md`](design.md). It assumes [gfx's guide](../../gfx/docs/README.md):
@@ -65,6 +65,7 @@ notice a player must be able to read:
 | Windows, amd64 and arm64 | `windows_amd64/lib/wgpu_native.dll` and `windows_arm64/lib/wgpu_native.dll` |
 | Linux, amd64 and arm64 | `linux_amd64/lib/libwgpu_native.so` and `linux_arm64/lib/libwgpu_native.so` |
 | macOS, one universal file | `darwin/lib/libwgpu_native.dylib` |
+| Android, arm64 | `android_arm64/lib/libwgpu_native.so` |
 | every system | `all/res/licenses/wgpu-native.txt`, the licence |
 
 The plugin's `Init` finds its system's file through `libs/plugin`'s
@@ -162,6 +163,7 @@ windows, keys and mouse, loads only the system's own.
 | Windows, amd64 and arm64 | `wgpu_native.dll`, beside `mygame.exe` | `licenses\wgpu-native.txt`, beside it | nothing: it is linked with the static C runtime, so no Visual C++ runtime is installed |
 | Linux, amd64 and arm64 | `libwgpu_native.so`, beside `mygame` | `licenses/wgpu-native.txt`, beside it | glibc 2.28, `libgcc_s.so.1` and `libvulkan.so.1` |
 | macOS, one universal build | `MyGame.app/Contents/Frameworks/libwgpu_native.dylib`, one universal file | `MyGame.app/Contents/Resources/licenses/wgpu-native.txt` | nothing |
+| Android, arm64 | `lib/arm64-v8a/libwgpu_native.so`, in `mygame.apk` beside the game's library | not yet in the APK: cogship packs no `res` files until [#1382](https://github.com/dvoyni/cog/issues/1382) | Vulkan |
 
 cogship signs nothing: signing, and notarizing on macOS, are the steps below.
 A game on Steam ships Steam's library too, where
@@ -374,9 +376,9 @@ open "$APP"
 - **A vertex buffer gfx calls unused** steps per vertex: wgpu-native does
   not support unused vertex buffers.
 - **A clear of zero bytes records nothing:** wgpu-native aborts on one.
-- **Android builds but does not draw yet:** wgpunative builds for
-  android/arm64 with cgo, but its tree carries no wgpu-native for it until
-  [cog on Android](https://github.com/dvoyni/cog/issues/1348) does.
+- **Android draws through Vulkan alone,** into a surface that offers
+  RGBA8Unorm, which gfx takes, and only the Inherit alpha mode, which
+  wgpu-native's automatic alpha mode takes.
 - **iOS and the browser are their own maps:**
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217); GLES and 32-bit

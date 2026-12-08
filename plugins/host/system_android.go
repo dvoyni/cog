@@ -3,27 +3,34 @@
 package host
 
 import (
-	"errors"
-
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// errAndroidUnbuilt is what Init fails the spawn with on Android, whose
-// window system and input source the plugin has yet to implement.
-var errAndroidUnbuilt = errors.New("host: Android's window system is not built yet")
-
-// nativeState is what Android's window system shares with its input source:
-// nothing yet, as neither is built.
-type nativeState struct{}
-
-// bindSystem binds nothing and answers errAndroidUnbuilt, which fails the
-// spawn.
-func bindSystem(*kernel.Configurator, *Plugin, *Config) error {
-	return errAndroidUnbuilt
+// nativeState is what Android's window system keeps of its one window:
+// platform's name for it, the zero Window while none is open, whether Pump
+// reported it open and its first native handle, and the sizes it last
+// reported of it.
+type nativeState struct {
+	window         platform.Window
+	openReported   bool
+	handleReported bool
+	reportedSizes  androidSizes
 }
 
-// startSystem does nothing: the spawn failed in bindSystem.
+// bindSystem binds Android's window system to platform.WindowsSocket, over p,
+// which runs over platform.WindowSystemAndroid. It binds no input source yet,
+// ignores config, and fails no spawn.
+func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
+	p.system = platform.WindowSystemAndroid
+	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}))
+	return nil
+}
+
+// startSystem does nothing: the activity's native window is the process's,
+// told by NativeActivity's callbacks whether or not a plugin runs.
 func startSystem(*Plugin) error { return nil }
 
-// stopSystem does nothing: the spawn failed in bindSystem.
-func stopSystem(*Plugin) {}
+// stopSystem forgets p's window and what the plugin reported of it, leaving
+// the activity's native window as it is.
+func stopSystem(p *Plugin) { p.native = nativeState{} }
