@@ -8,11 +8,13 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/dvoyni/cog/libs/plugin/internal/redisttree"
 )
 
 func TestASourceFolderNotOnThisMachineIsAnErrorSayingSo(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "gone", "plugin.go")
-	_, err := findInSource("treeplugin", file, kindFolderLibrary, "system.txt")
+	_, err := findInSource("treeplugin", file, redisttree.KindFolderLibrary, "system.txt")
 	if err == nil || !strings.Contains(err.Error(), "not on this machine") {
 		t.Errorf("a source folder not on this machine answered %v, want an error saying so", err)
 	}

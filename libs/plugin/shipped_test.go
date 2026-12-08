@@ -5,35 +5,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dvoyni/cog/libs/plugin/internal/redisttree"
 )
 
-func TestBesideAnExecutableInAFolderEveryKindIsItsFolder(t *testing.T) {
-	folder := filepath.Join(string(filepath.Separator)+"games", "mygame")
-	for _, kind := range []kindFolder{kindFolderLibrary, kindFolderResource, kindFolderProgram} {
-		if got := shippedFolder(filepath.Join(folder, "mygame.exe"), kind); got != folder {
-			t.Errorf("%s: %s, want %s", kind, got, folder)
-		}
+func TestBesideAnExecutableInAnAppALibraryIsFoundInItsFrameworks(t *testing.T) {
+	contents := filepath.Join(t.TempDir(), "My Game.app", "Contents")
+	want := filepath.Join(contents, "Frameworks", "libgame.dylib")
+	if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestInAnAppEachKindHasItsFolderOfContents(t *testing.T) {
-	contents := filepath.Join(string(filepath.Separator)+"Applications", "My Game.app", "Contents")
+	if err := os.WriteFile(want, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	executable := filepath.Join(contents, "MacOS", "mygame")
-	for kind, want := range map[kindFolder]string{
-		kindFolderLibrary:  filepath.Join(contents, "Frameworks"),
-		kindFolderResource: filepath.Join(contents, "Resources"),
-		kindFolderProgram:  filepath.Join(contents, "MacOS"),
-	} {
-		if got := shippedFolder(executable, kind); got != want {
-			t.Errorf("%s: %s, want %s", kind, got, want)
-		}
-	}
-}
-
-func TestAMacOSFolderOutsideAnAppIsAFolder(t *testing.T) {
-	folder := filepath.Join(string(filepath.Separator)+"games", "Contents", "MacOS")
-	if got := shippedFolder(filepath.Join(folder, "mygame"), kindFolderLibrary); got != folder {
-		t.Errorf("%s, want %s", got, folder)
+	if got, err := findShipped("treeplugin", executable, redisttree.KindFolderLibrary, "libgame.dylib"); err != nil || got != want {
+		t.Errorf("answered %s (%v), want %s", got, err, want)
 	}
 }
 
@@ -47,10 +34,10 @@ func TestAShippedFileIsAnsweredAndAMissingOneNamesItsFolder(t *testing.T) {
 	if err := os.WriteFile(want, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := findShipped("treeplugin", executable, kindFolderResource, "licenses/notice.txt"); err != nil || got != want {
+	if got, err := findShipped("treeplugin", executable, redisttree.KindFolderResource, "licenses/notice.txt"); err != nil || got != want {
 		t.Errorf("answered %s (%v), want %s", got, err, want)
 	}
-	_, err := findShipped("treeplugin", executable, kindFolderResource, "missing.txt")
+	_, err := findShipped("treeplugin", executable, redisttree.KindFolderResource, "missing.txt")
 	if err == nil {
 		t.Fatal("a missing file answered no error")
 	}

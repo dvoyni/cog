@@ -1,0 +1,1 @@
+secondplugin linux_amd64/res

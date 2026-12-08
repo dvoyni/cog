@@ -20,16 +20,7 @@ import (
 	"path/filepath"
 
 	"github.com/dvoyni/cog/kernel"
-)
-
-// kindFolder is a kind folder of a redist tree, lib, res or bin, named as it
-// is there.
-type kindFolder string
-
-const (
-	kindFolderLibrary  kindFolder = "lib"
-	kindFolderResource kindFolder = "res"
-	kindFolderProgram  kindFolder = "bin"
+	"github.com/dvoyni/cog/libs/plugin/internal/redisttree"
 )
 
 // Library answers the absolute path of the library at path under the lib
@@ -43,14 +34,14 @@ const (
 // folder is not, answers an error saying so: a game is shipped through
 // cogship.
 func Library(p kernel.Plugin, path string) (string, error) {
-	return find(p, kindFolderLibrary, path)
+	return find(p, redisttree.KindFolderLibrary, path)
 }
 
 // Resource answers the absolute path of the file at path under the res folder
 // of p's redist tree, "licenses/wgpu-native.txt", as Library answers a
 // library's.
 func Resource(p kernel.Plugin, path string) (string, error) {
-	return find(p, kindFolderResource, path)
+	return find(p, redisttree.KindFolderResource, path)
 }
 
 // Program answers the absolute path of the program at path under the bin
@@ -60,7 +51,7 @@ func Resource(p kernel.Plugin, path string) (string, error) {
 // os.UserCacheDir()/cog/bin-<hash>/<path>, the hash the first 12 hex digits
 // of the SHA-256 of its bytes, marks the copy executable and answers it.
 func Program(p kernel.Plugin, path string) (string, error) {
-	file, err := find(p, kindFolderProgram, path)
+	file, err := find(p, redisttree.KindFolderProgram, path)
 	if err != nil || builtByCogship {
 		return file, err
 	}
@@ -69,7 +60,7 @@ func Program(p kernel.Plugin, path string) (string, error) {
 
 // find answers the file at path under the kind folder of p's tree, beside the
 // executable in a build tagged cogship and in p's source folder in any other.
-func find(p kernel.Plugin, kind kindFolder, path string) (string, error) {
+func find(p kernel.Plugin, kind redisttree.KindFolder, path string) (string, error) {
 	if p == nil {
 		return "", errNoPlugin
 	}
