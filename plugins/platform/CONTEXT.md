@@ -26,11 +26,11 @@ The window the implementing plugin opens at start, from its configuration.
 _Avoid_: Primary window, root window
 
 **Window request**:
-What the application wants its windows to be: which exist, and each one's title, size, fullscreen, visibility and cursor request.
+What the application wants its windows to be: which exist, and each one's title, size, fullscreen, visibility, orientations and cursor request.
 _Avoid_: Window config, window descriptor
 
 **Window state**:
-What a window currently is: open or not yet, its sizes, scale, focus, safe area, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
+What a window currently is: open or not yet, its sizes, scale, focus, safe area, orientation, the monitor metrics of the monitor it is on, effective cursor mode and the cursor position last applied.
 _Avoid_: Window info, window status
 
 **Close request**:

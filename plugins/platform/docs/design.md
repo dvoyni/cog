@@ -93,17 +93,18 @@ From [Several windows, and which window an event belongs to](https://github.com/
   the window state. A job writes it under the write lock; the window state
   in it is written only by the pump, and read by any job under the read lock.
 - **The window request** holds, per desired window, its entry, title, size,
-  fullscreen and visibility, and beside it the window's cursor request.
+  fullscreen, visibility and orientations, and beside it the window's cursor
+  request.
   - **open:** `Open` adds an entry and answers its `Window` at once; the OS
     window is created on the next pump run;
   - **change:** `Change` replaces the whole entry, and `SetTitle`, `SetSize`,
-    `SetFullscreen` and `SetHidden` set one field;
+    `SetFullscreen`, `SetHidden` and `SetOrientations` set one field;
   - **close:** `Close` removes the entry.
 
   The pump applies only what changed, so repeated writes in one frame cost
   one OS call. Titles live in the resource.
 - **The window state**, per window: open or not yet, window size, framebuffer
-  size, scale, focus, safe area, effective cursor mode, the cursor position
+  size, scale, focus, safe area, orientation, effective cursor mode, the cursor position
   last applied with a count of those applied, and the native handle gfx
   creates its `Surface` from. `AppendWindows` answers every window it knows,
   and `FirstOpenWindow` the first opened of those open, allocating nothing
@@ -175,6 +176,7 @@ which are no window's.
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
 | `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
+| `OrientationEvent` | which way the window's display faces, once after the window opens and on each turn, before the turn's resize and safe area; the window state holds it before it is published. Desktop systems and headless never publish it |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 | `ReleaseNativeHandlesEvent`, `StopWindowSystemEvent` | nothing; see below |
 
@@ -224,6 +226,38 @@ Android 15 gives no way out, so a game must be told what they cover.
 - **The on-screen keyboard is no part of it**, so the whole layout does not
   jump when typing starts.
 - **headless** reports the safe area a test gives with `SetSafeArea`.
+
+## Orientation
+
+From [Orientation on Android](https://github.com/dvoyni/cog/issues/1356), on
+the [Android map](https://github.com/dvoyni/cog/issues/1348): a game chooses
+which way a phone may turn, and hears that it turned.
+
+- **`OrientationFlags`** holds `OrientationFlagLandscape` and
+  `OrientationFlagPortrait`, each both sides of its axis, both together any,
+  so the player's rotation lock is respected. One side alone is not offered.
+- **The request is the window's**, `WindowEntry.Orientations`, set by
+  `SetOrientations` beside `SetFullscreen` and `SetHidden`: Android's activity
+  has one, and iOS orients per scene. The package gives the orientations at
+  launch, so a game never turns as it opens; a request changes them later, as
+  a portrait menu before a landscape match. Zero asks nothing: the window
+  system is not asked. A window system applies it from the pump; desktop
+  systems ignore it; headless keeps it as the rest of the entry.
+- **`OrientationEvent{Window, Orientation, Reversed}`**, carried by
+  `WindowChangeOrientation`, says which way the display faces: `Orientation`
+  holds exactly one flag, a change holding any other panicking the pump, and
+  `Reversed` is reverse landscape or upside-down portrait, so a half turn
+  publishes it too and the values do not hang on the device's natural
+  orientation. Landscape is the device turned a quarter counterclockwise from
+  upright portrait, its top edge on the player's left; reversed landscape a
+  quarter clockwise, its top on the right; reversed portrait upside down.
+- **The implementation orders it.** It reports the orientation once after the
+  window opens, with its first value, and on a turn before the turn's resize,
+  sizes swapped on a quarter turn, and its safe area, from one `Pump`; the
+  pump publishes them in that order, so a resize handler already knows the
+  orientation.
+- **The window state holds it**, `Orientation(window)`; zero flags is not
+  known, which desktop systems and headless always answer.
 
 ## Monitor
 
