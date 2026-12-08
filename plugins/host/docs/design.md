@@ -940,6 +940,42 @@ system's own.
   was, and the gogpu fork's bootstrap, `bootstrap_android.c`; `time.Local`
   and `TMPDIR` as gomobile sets them.
 
+## Android: the window
+
+([spec-android.md](spec-android.md), *The window and its lifecycle*;
+[the surface](https://github.com/dvoyni/cog/issues/1350))
+
+Android gives an activity one window, its `ANativeWindow`, which
+wgpunative draws into through Vulkan.
+
+- **The callbacks** are set by `ANativeActivity_onCreate` at every call, for
+  the activity the system made: `onNativeWindowCreated` is Go's
+  `hostNativeWindowCreated`, and `onNativeWindowResized`,
+  `onContentRectChanged` and `onConfigurationChanged` reach
+  `hostReadWindowSizes` (`activitywindow_android.go`). They run on Java's
+  main thread, and write into `shownWindow`, one for the process, under its
+  mutex, never held through a call to Android: the native window, which
+  host takes a reference to with `ANativeWindow_acquire`, letting go of the
+  one held before, and its sizes. Java's thread alone writes it, so it reads
+  it without the mutex.
+- **The sizes** are read as the window is created, resized, its content
+  rect changes and the configuration changes: the framebuffer is the
+  window's buffer, `ANativeWindow_getWidth` and `_getHeight`, the scale the
+  configuration's density over 160, 160 where it gives none, and the size
+  in window space the framebuffer over the scale, rounded.
+- **One window,** the activity's (`androidwindows_android.go`). It opens
+  with an empty native handle, `WindowSystemAndroid` with `Window` 0, and a
+  zero size, whatever its entry asks; a second `Open` while it is open is an
+  error. Each `Pump` reads `shownWindow` under its mutex, allocating
+  nothing: the first native window it finds becomes the window's handle
+  through `WindowChangeNativeHandle`, `Window` the `ANativeWindow*` and
+  `Display` 0, and sizes that differ from those last reported a
+  `WindowChangeResize`. A turn is no relaunch, as cogship's manifest lists
+  every configuration change, so it is a resize.
+- **No counterpart:** the title, the size asked, fullscreen, hiding and the
+  cursor; `Change` and `SetCursor` do nothing, `SetCursorPosition` answers
+  `errors.ErrUnsupported`, and `MonitorMetrics` answers false.
+
 ## Changes beside the plugin
 
 - **gfx** ([hidden windows](https://github.com/dvoyni/cog/issues/1277)):
@@ -1042,11 +1078,13 @@ system's own.
 - **A session end is held for at most `SessionEndTimeout`.**
 - **Android's `time.Local` is fixed at launch:** a change of the zone's
   offset while the game runs, as summer time begins, is not followed.
-- **Android starts a game but opens no window yet:** its entry point runs
-  `main.main`, with its logs in logcat and its launch arguments, but its
-  window system and input source are not built, so `Init` fails the spawn
-  there until [cog on Android](https://github.com/dvoyni/cog/issues/1348)
-  builds them.
+- **Android's window takes nothing its entry asks:** its title, size,
+  fullscreen and hiding have no counterpart, nor has the cursor.
+- **Android draws but is not built beyond:** its one window draws, at the
+  activity's size and density, but a trip to the background is not
+  handled, the native handle never emptied nor the application suspended,
+  and no input source is bound, until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
 
 ## Testing
 

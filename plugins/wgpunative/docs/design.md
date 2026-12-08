@@ -321,7 +321,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   - Windows: `WGPUSurfaceSourceWindowsHWND`;
   - X11: `WGPUSurfaceSourceXlibWindow`;
   - Wayland: `WGPUSurfaceSourceWaylandSurface`;
-  - macOS: `WGPUSurfaceSourceMetalLayer`.
+  - macOS: `WGPUSurfaceSourceMetalLayer`;
+  - Android: `WGPUSurfaceSourceAndroidNativeWindow`.
 - **The surfaces are the plugin's,** by window, created on the instance and
   kept across a recovery: each device configures, acquires and presents them
   through the plugin's `Caller`, under its mutex, never the device's, so an
@@ -331,7 +332,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **Configure** chains `WGPUSurfaceConfigurationExtras` for
   `Config.FrameLatency`. It configures the frames as render attachments and,
   where the surface offers it, copy sources, for gfx's capture; opaque where
-  the surface offers it, else wgpu-native's automatic alpha mode.
+  the surface offers it, else wgpu-native's automatic alpha mode, which
+  takes Inherit, all Android's surface offers.
 - **Acquire statuses** map to gfx's:
   - SuccessOptimal is Acquired, and SuccessSuboptimal is Suboptimal.
   - Outdated, Lost and Timeout map to gfx's statuses of the same names.
@@ -689,7 +691,8 @@ after a run on each system shows it is safe.
 
 ## Out of scope
 
-- **Android, iOS and the browser:** their own maps.
+- **iOS and the browser:** their own maps; Android beyond the surface is
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348)'s.
 - **GLES, and 32-bit targets.**
 - **Detecting Metal's GPU timeouts as a loss:** a later follow-up, if hung
   frames show up, through a fork of wgpu-hal.

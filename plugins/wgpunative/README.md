@@ -2,9 +2,9 @@
 
 `github.com/dvoyni/cog/plugins/wgpunative` is the plugin that implements
 [gfx](../gfx)'s backend over [wgpu-native](https://github.com/gfx-rs/wgpu-native),
-the C API of Rust's wgpu, on Windows, Linux and macOS, beside
+the C API of Rust's wgpu, on Windows, Linux, macOS and Android, beside
 [host](../host). It calls wgpu-native through a binding of its
-own over `ebitengine/purego` v0.11.0, with no cgo, and loads the library it
+own over `ebitengine/purego` v0.11.0, with no cgo but on Android, and loads the library it
 carries in its own `redist` tree, which [`libs/plugin`](../../libs/plugin)
 finds. It imports [kernel](../../kernel), `libs/plugin`, gfx,
 [platform](../platform),
@@ -113,6 +113,8 @@ own.
 - **macOS:** `libwgpu_native.dylib`, one universal file, alone in the
   `.app`'s `Contents/Frameworks`, the game's two architectures joined with
   `lipo`, signed from the inside out and notarized.
+- **Android:** `libwgpu_native.so` among the APK's libraries, in
+  `lib/arm64-v8a`, drawing through Vulkan.
 
 [The guide's Shipping](docs/README.md#shipping) gives each command.
 
@@ -147,8 +149,8 @@ own.
 
 ## Runs on
 
-Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`. Its
-files build for those alone.
+Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`,
+and Android on arm64 with cgo. Its files build for those alone.
 
 See [docs/README.md](docs/README.md) for the guide, and
 [docs/design.md](docs/design.md) for the design and why it is this way.

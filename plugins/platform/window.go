@@ -85,6 +85,8 @@ const (
 	WindowSystemWayland
 	// WindowSystemMacOS is macOS's Cocoa, drawn through Metal.
 	WindowSystemMacOS
+	// WindowSystemAndroid is Android's NativeActivity, drawn through Vulkan.
+	WindowSystemAndroid
 )
 
 // NativeHandle is what the operating system names a window by, which gfx
@@ -96,11 +98,11 @@ type NativeHandle struct {
 	// System is the window system the window belongs to.
 	System WindowSystem
 	// Display is the HINSTANCE on Windows, the Display* on X11, the
-	// wl_display* on Wayland, and 0 on macOS.
+	// wl_display* on Wayland, and 0 on macOS and Android.
 	Display uintptr
 	// Window is the HWND on Windows, the window's XID on X11, the
-	// wl_surface* on Wayland, and on macOS the CAMetalLayer of the window's
-	// Metal view.
+	// wl_surface* on Wayland, on macOS the CAMetalLayer of the window's
+	// Metal view, and on Android the activity's ANativeWindow*.
 	Window uintptr
 }
 
