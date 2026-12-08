@@ -40,6 +40,7 @@ type apkOptions struct {
 	orientation string
 	version     string
 	permissions []string
+	icons       []string // the files -icon names
 	// givenFlags names each Android flag given, which another system
 	// refuses.
 	givenFlags []string
@@ -63,6 +64,13 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	}
 	if _, ok := androidScreenOrientations[options.orientation]; !ok {
 		return fmt.Errorf("cogship: -android-orientation %q is none of landscape, portrait and any", options.orientation)
+	}
+	icons, warnings, err := makeLauncherIcons(options.icons)
+	if err != nil {
+		return err
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, warning)
 	}
 	toolchain, err := findAndroidToolchain(options, os.Getenv, exec.LookPath)
 	if err != nil {
@@ -113,8 +121,16 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	if err := os.WriteFile(manifest, written, 0o644); err != nil {
 		return fmt.Errorf("cogship: %w", err)
 	}
+	androidResourceFolder := filepath.Join(work, "res")
+	if err := writeLauncherIcons(androidResourceFolder, icons); err != nil {
+		return fmt.Errorf("cogship: %w", err)
+	}
+	compiled := filepath.Join(work, "compiled.zip")
+	if _, err := runProgram(toolchain.aapt2, nil, "compile", "--dir", androidResourceFolder, "-o", compiled); err != nil {
+		return err
+	}
 	linked := filepath.Join(work, "linked.apk")
-	if _, err := runProgram(toolchain.aapt2, nil, "link", "-o", linked, "--manifest", manifest, "-I", toolchain.androidJar); err != nil {
+	if _, err := runProgram(toolchain.aapt2, nil, "link", "-o", linked, "--manifest", manifest, "-I", toolchain.androidJar, compiled); err != nil {
 		return err
 	}
 	keystore, err := toolchain.prepareDebugKeystore()
