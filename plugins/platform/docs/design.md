@@ -358,8 +358,8 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
 - **The application's plugins give platform's sockets layers in `Init`,**
   listed anywhere in `Spawn`. Filesystems are adapters, not plugins, so one
   application mixes them freely. Any plugin attaches read mounts,
-  `AttachSocket(platform.ReadMountSocket{FS, Priority, Prefix})`: an `embed.FS`, an
-  `os.Root`'s `FS`. At most one binds the writable filesystem,
+  `AttachSocket(platform.ReadMountSocket{FS, Priority, Prefix})`: a resource
+  filesystem, an `embed.FS`, an `os.Root`'s `FS`. At most one binds the writable filesystem,
   `BindSocket(kernel.Fill[platform.WriteFSSocket](writable))`; two is a composition error
   the kernel reports. Without one, the `FS` resource reads the read mounts
   alone and every write fails with `ErrNoWriteFS`; without any layer, every
@@ -437,9 +437,9 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
 
 From [disk: read-mount directories and the writable directory](https://github.com/dvoyni/cog/issues/654).
 `github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable
-filesystems and the memory mount, each a constructor the binding plugin
-calls in its `Init`. Other read mounts need none: any `fs.FS` binds as it
-is.
+filesystems, the resource filesystem and the memory mount, each a
+constructor the binding plugin calls in its `Init`. Other read mounts need
+none: any `fs.FS` binds as it is.
 
 - **`NewDiskWriteFS(directory)`** keeps the files in a directory on disk,
   created with its parents when missing; a relative directory resolves
@@ -456,6 +456,25 @@ is.
   over a directory, and a directory is removed only empty. `localStorage`
   keeps a few megabytes per origin, so it suits values and saves; a write
   over the quota fails and leaves the files as they were.
+- **`NewResourceFS(p)`**, a **resource filesystem**, is a read mount of
+  plugin `p`'s resource files
+  ([filesystems: NewResourceFS over a plugin's resource files](https://github.com/dvoyni/cog/issues/1371)),
+  so a game carries its own files in its plugin's redist tree, as every
+  plugin carries its own, and an `embed.FS` still binds beside it.
+  - It is an adapter like the others: the plugin is a constructor argument,
+    not a `Config`, and the game's plugin binds it, with itself.
+  - It is `libs/plugin`'s `ResourceFS`, which reads as `plugin.Resource`
+    looks: run from source, `p`'s own `redist/{<GOOS>_<GOARCH>,<GOOS>,all}/res`
+    merged, a folder in several listing what each holds and a path held by
+    two an error when opened; in a game shipped by cogship, the folder
+    cogship merged every plugin's res files into beside the executable,
+    `Contents/Resources` in an `.app`.
+  - Where it cannot read, the constructor answers an error saying why, never
+    a panic: a `-trimpath` build from source, an executable run where its
+    source is not, and a browser (`js`), until
+    [cog in the browser](https://github.com/dvoyni/cog/issues/1217) builds
+    one.
+  - It holds nothing open, and reads the disk as each file is opened.
 - **`NewMemoryFS()`**, a **memory mount**, keeps files in memory, for bytes
   that are not files, such as a glTF's embedded images, which render then
   loads by path ([render: what render loads, how a second load shares the first, and when an asset is freed](https://github.com/dvoyni/cog/issues/806)).

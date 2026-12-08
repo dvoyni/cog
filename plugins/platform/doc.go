@@ -12,7 +12,8 @@
 // mounts are attached with
 // configurator.AttachSocket(platform.ReadMountSocket{...}). The filesystems
 // are adapters the application's own plugin binds and attaches: any fs.FS as
-// a read mount, and a writable filesystem from package filesystems. Every
+// a read mount, its own resource files among them through package
+// filesystems, and a writable filesystem from that package. Every
 // socket is optional, so a kernel of the files alone can read the values;
 // platform puts the files behind the FS resource, which without a writable
 // filesystem writes nothing, failing with ErrNoWriteFS.
