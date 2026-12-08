@@ -24,6 +24,8 @@ const (
 	// androidRecordResumed tells that the activity started again after it
 	// stopped.
 	androidRecordResumed
+	// androidRecordInsets tells what covers the window's edges: insets.
+	androidRecordInsets
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for
@@ -37,6 +39,8 @@ type androidRecord struct {
 	loss   uint64
 	// sizes is an androidRecordResize's.
 	sizes androidSizes
+	// insets is an androidRecordInsets's.
+	insets androidInsets
 }
 
 // receivedRecords is the records Android's threads push, in the order they were

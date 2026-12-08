@@ -18,6 +18,10 @@ var androidScreenOrientations = map[string]string{
 	"any":       "fullUser",
 }
 
+// hostActivityName is the class of host's NativeActivity subclass, whose dex
+// host's redist tree carries: the activity of an APK holding a dex.
+const hostActivityName = "com.dvoyni.cog.HostActivity"
+
 // androidManifestOptions is what an APK's manifest says of its game.
 type androidManifestOptions struct {
 	identifier  string
@@ -29,12 +33,18 @@ type androidManifestOptions struct {
 	version     string // empty for none
 	versionCode int64
 	permissions []string
+	hasCode     bool // the APK holds a dex
 }
 
-// makeAndroidManifest answers the AndroidManifest.xml of an APK holding no
-// dex, whose activity is the framework's NativeActivity loading the game's
-// library.
+// makeAndroidManifest answers the AndroidManifest.xml of an APK whose
+// activity loads the game's library: host's NativeActivity subclass, with
+// the application's code, when the APK holds a dex, otherwise the
+// framework's NativeActivity, with none.
 func makeAndroidManifest(options androidManifestOptions) []byte {
+	activity := "android.app.NativeActivity"
+	if options.hasCode {
+		activity = hostActivityName
+	}
 	var manifest strings.Builder
 	fmt.Fprintf(&manifest, `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -53,13 +63,13 @@ func makeAndroidManifest(options androidManifestOptions) []byte {
 	fmt.Fprintf(&manifest, `  <application
       android:label="%s"
       android:icon="@mipmap/%s"
-      android:hasCode="false"
+      android:hasCode="%t"
       android:extractNativeLibs="false"
       android:appCategory="game"
       android:enableOnBackInvokedCallback="false"
       android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
     <activity
-        android:name="android.app.NativeActivity"
+        android:name="%s"
         android:exported="true"
         android:launchMode="singleTask"
         android:screenOrientation="%s"
@@ -72,7 +82,7 @@ func makeAndroidManifest(options androidManifestOptions) []byte {
     </activity>
   </application>
 </manifest>
-`, escapeAndroidText(options.appName), launcherIconName, androidScreenOrientations[options.orientation], androidConfigChanges, escapeAndroidText(options.libraryName))
+`, escapeAndroidText(options.appName), launcherIconName, options.hasCode, activity, androidScreenOrientations[options.orientation], androidConfigChanges, escapeAndroidText(options.libraryName))
 	return []byte(manifest.String())
 }
 

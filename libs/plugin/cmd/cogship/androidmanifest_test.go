@@ -60,6 +60,16 @@ func TestWithoutAVersionTheManifestHasNoVersionNameAndAnyOrientationIsFullUser(t
 	}
 }
 
+func TestWithADexTheManifestHasCodeAndHostsActivity(t *testing.T) {
+	written := string(makeAndroidManifest(androidManifestOptions{identifier: "com.example.game", appName: "Game", libraryName: "game", minLevel: 29, targetLevel: 35, orientation: "any", versionCode: 1, hasCode: true}))
+	for _, want := range []string{`android:hasCode="true"`, `<activity
+        android:name="com.dvoyni.cog.HostActivity"`} {
+		if !strings.Contains(written, want) {
+			t.Errorf("the manifest is\n%s\nwant it to hold %s", written, want)
+		}
+	}
+}
+
 func TestTextIsEscapedForXMLAndForAapt2(t *testing.T) {
 	for text, want := range map[string]string{
 		"Game & Co":   "Game &amp; Co",

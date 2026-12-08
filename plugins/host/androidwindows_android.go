@@ -92,9 +92,13 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // while the window's last one is not; an empty handle as Android takes it
 // back; its sizes where they differ from those last reported, zero while the
 // activity is stopped or has no native window; and the application's
-// suspends and resumes; and answers it. A native window Android takes back
-// that it did not report as the window's handle it releases at once. It
-// allocates nothing once changes has room.
+// suspends and resumes; then its safe area, where it differs from the one
+// last reported and the window has a size; and answers it. The safe area
+// follows every record decoded, and waits for insets that fit the sizes, so
+// that a turn, whose insets Android tells before its sizes, gives one. A
+// native window Android takes back that it did not report
+// as the window's handle it releases at once. It allocates nothing once
+// changes has room.
 func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if state.window != (platform.Window{}) && !state.openReported {
@@ -133,19 +137,32 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeApplicationSuspended})
 		case androidRecordResumed:
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeApplicationResumed})
+		case androidRecordInsets:
+			decodedActivity.insets = record.insets
 		}
 	}
-	return changes
+	// Insets wait for the framebuffer of the size they were told for, as
+	// Android tells a turn's insets before its size, unless told for none.
+	insets := decodedActivity.insets
+	framebuffer := decodedActivity.sizes.framebuffer
+	if (insets.width != 0 || insets.height != 0) && (int(insets.width) != framebuffer.Width || int(insets.height) != framebuffer.Height) {
+		return changes
+	}
+	decodedActivity.coveredArea = insets.coveredArea(decodedActivity.sizes)
+	return reportSafeArea(state, changes)
 }
 
 // decodedActivityState is the activity's native window as the pump knows it
 // from the records it decoded: the slice it drains receivedRecords into, kept
-// for its room, the window, 0 while it has none, and the sizes last recorded.
-// It is the kernel's main thread's alone.
+// for its room, the window, 0 while it has none, the sizes and the insets
+// last recorded, and the area the on-screen keyboard covers, in window space,
+// which follows them where they fit. It is the kernel's main thread's alone.
 type decodedActivityState struct {
-	records []androidRecord
-	window  uintptr
-	sizes   androidSizes
+	records     []androidRecord
+	window      uintptr
+	sizes       androidSizes
+	insets      androidInsets
+	coveredArea platform.Rect
 }
 
 // decodedActivity is the activity's native window as the pump knows it: one
@@ -186,6 +203,22 @@ func reportSizes(state *nativeState, changes []platform.WindowChange) []platform
 		FramebufferSize: decodedActivity.sizes.framebuffer,
 		Scale:           decodedActivity.sizes.scale,
 	})
+}
+
+// reportSafeArea appends to changes, for state's window once reported open
+// and while it has a size, the safe area the insets last recorded leave of
+// the sizes last recorded, where it differs from the one last reported, and
+// answers it.
+func reportSafeArea(state *nativeState, changes []platform.WindowChange) []platform.WindowChange {
+	if !state.openReported || decodedActivity.sizes.size == (platform.Size{}) {
+		return changes
+	}
+	area := decodedActivity.insets.safeArea(decodedActivity.sizes)
+	if area == state.reportedSafeArea {
+		return changes
+	}
+	state.reportedSafeArea = area
+	return append(changes, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: state.window, SafeArea: area})
 }
 
 // forgetWindow forgets state's window and what the plugin reported of it,
