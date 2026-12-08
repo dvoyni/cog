@@ -27,9 +27,10 @@
 // system's low memory is reported; and its subpackage android holds the
 // APK's assets and the data path, which platform's filesystems read; its
 // input source takes the first finger or stylus as touch and back as
-// KeyBrowserBack, and no other input yet. On each desktop system windows
-// open, close, take
-// their title, size, fullscreen and visibility, and report the user's close,
+// KeyBrowserBack, and the on-screen keyboard's edits, which its Java class's
+// hidden field takes, as typed text and KeyBackspace presses, and no other
+// input yet; it binds platform's on-screen keyboard. On each desktop system
+// windows open, close, take their title, size, fullscreen and visibility, and report the user's close,
 // focus, resizes, scale, minimize and monitor; each window's cursor takes
 // every shape, hides, is Confined and Locked, and warps; and the input
 // source reports keys, mouse and text, with the layout's labels and changes,

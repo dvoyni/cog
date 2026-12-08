@@ -44,7 +44,9 @@ guide's [limits](docs/README.md#limits); the design is in
   never the plugin itself; on Linux its `Init` picks X11 or Wayland by
   `Config.LinuxWindowSystem` or the start order, and a window system forced
   but missing fails the spawn, naming it. `platform.URLSocket`, with a URL
-  opener that runs the system's own command.
+  opener that runs the system's own command. On Android,
+  `platform.OnScreenKeyboardSocket` too, with the system's on-screen
+  keyboard over its Java class's hidden field.
 
 It names platform as its dependency, and needs input listed, whose socket it
 binds.

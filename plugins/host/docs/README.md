@@ -312,6 +312,16 @@ main thread, as the activity is first made, and once only in the process.
   Back is `input.KeyBrowserBack`, and leaves the app open: the game decides
   what it does. The volume keys and every other key stay the phone's.
 
+- **The on-screen keyboard:** platform's `OnScreenKeyboard.Show` shows the
+  phone's keyboard, docked at the window's bottom whatever the field, and
+  answers true; `Hide` hides it. What the player types arrives as
+  `input.TextEvent`s, and a deletion as `input.KeyBackspace`'s press and
+  release, each character deleted one, however the keyboard made the edit,
+  so a field reads it as it reads a desktop keyboard. `CoveredArea` answers
+  the band the keyboard covers at the window's bottom, which ui keeps the
+  edited field clear of. The keyboard proposes no words, and its action key,
+  ✓ or Done, does nothing.
+
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
   leaves at `/data/local/tmp`, which an app cannot write, and UTC.
@@ -400,19 +410,25 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   about 0.4 s on a moto g06, before Android kills the process: a game saves
   at its suspend, and at the request only what it can at once.
 - **No desktop suspends or resumes a game,** and there is no on-screen
-  keyboard: platform's `OnScreenKeyboard.Show` answers false.
+  keyboard on the desktop: platform's `OnScreenKeyboard.Show` answers false
+  there.
 - **Android's `time.Local` is fixed at launch:** its offset is the phone's
   as the game started, so a game running as summer time begins keeps the
   old offset.
 - **Android's window takes nothing its entry asks:** the game's one window
   is the activity's, full screen at the phone's size and density, whatever
   its title, size, fullscreen and hiding; there is no cursor.
-- **Android takes touch and back alone:** host on Android opens the one
+- **Android takes touch, back and the on-screen keyboard alone:** host on Android opens the one
   window, draws in it, survives a trip to the background and takes the
-  first finger and back, as [On Android](#on-android) says, but other
-  fingers, a mouse, a keyboard's keys, typed text and the on-screen
-  keyboard reach no game, until
+  first finger, back and the on-screen keyboard's typing, as
+  [On Android](#on-android) says, but other fingers, a mouse, and a hardware
+  keyboard's keys and text reach no game, until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's on-screen keyboard composes nothing:** a word the keyboard
+  composes, as some layouts do, arrives letter by letter as it is typed, and
+  a rewrite of it as Backspaces and the new text; there is no preedit. Its
+  action key does nothing, and a keyboard the player closes leaves the field
+  edited until the game ends the edit.
 - **Android 10 may tell a turn's safe area twice:** on API 29 a turn can
   give a passing `platform.SafeAreaEvent` for the old size before the one
   for the new size.
