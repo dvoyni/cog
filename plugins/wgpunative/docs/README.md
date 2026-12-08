@@ -64,7 +64,7 @@ notice a player must be able to read:
 |---|---|
 | Windows, amd64 and arm64 | `windows_amd64/lib/wgpu_native.dll` and `windows_arm64/lib/wgpu_native.dll` |
 | Linux, amd64 and arm64 | `linux_amd64/lib/libwgpu_native.so` and `linux_arm64/lib/libwgpu_native.so` |
-| macOS, one universal file | `darwin/lib/libwgpu_native.dylib` |
+| macOS, arm64 | `darwin_arm64/lib/libwgpu_native.dylib` |
 | Android, arm64 | `android_arm64/lib/libwgpu_native.so` |
 | every system | `all/res/licenses/wgpu-native.txt`, the licence |
 
@@ -162,7 +162,7 @@ windows, keys and mouse, loads only the system's own.
 |---|---|---|---|
 | Windows, amd64 and arm64 | `wgpu_native.dll`, beside `mygame.exe` | `licenses\wgpu-native.txt`, beside it | nothing: it is linked with the static C runtime, so no Visual C++ runtime is installed |
 | Linux, amd64 and arm64 | `libwgpu_native.so`, beside `mygame` | `licenses/wgpu-native.txt`, beside it | glibc 2.28, `libgcc_s.so.1` and `libvulkan.so.1` |
-| macOS, one universal build | `MyGame.app/Contents/Frameworks/libwgpu_native.dylib`, one universal file | `MyGame.app/Contents/Resources/licenses/wgpu-native.txt` | nothing |
+| macOS, arm64 | `MyGame.app/Contents/Frameworks/libwgpu_native.dylib` | `MyGame.app/Contents/Resources/licenses/wgpu-native.txt` | nothing |
 | Android, arm64 | `lib/arm64-v8a/libwgpu_native.so`, in `mygame.apk` beside the game's library | `assets/licenses/wgpu-native.txt`, in the APK | Vulkan |
 
 cogship signs nothing: signing, and notarizing on macOS, are the steps below.
@@ -233,8 +233,8 @@ as it is.
 
 ### macOS: the .app
 
-A game for macOS ships as an `.app`, one universal bundle for Apple silicon
-and Intel, on macOS 13 and later, Go 1.27's floor; a bare executable started
+A game for macOS ships as an `.app` for Apple silicon, the one Mac cog runs
+on, on macOS 13 and later, Go 1.27's floor; a bare executable started
 by a process with no terminal in front may open behind other windows (see
 [Limits](#limits)). These steps need a Mac, with Xcode's command line tools.
 The layout:
@@ -244,25 +244,22 @@ MyGame.app/
   Contents/
     Info.plist                   naming MyGame, the executable, and com.example.mygame
     MacOS/
-      MyGame                     the game, named for the .app, arm64 and x86_64 joined
+      MyGame                     the game, named for the .app
     Frameworks/
-      libwgpu_native.dylib       from the plugin's tree, already universal
+      libwgpu_native.dylib       from the plugin's tree
     Resources/
       licenses/
         wgpu-native.txt          wgpu-native's licence
       …                          the icon, and the game's own files
 ```
 
-**1. Build an `.app` for each architecture with cogship, and join their
-executables with `lipo`** into the arm64 one, which becomes the game's:
+**1. Build the `.app` with cogship,** for arm64, the one `GOARCH` its `-app`
+takes:
 
 ```bash
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o build/arm64 -app MyGame -id com.example.mygame .
-CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go tool cogship -o build/amd64 -app MyGame -id com.example.mygame .
 APP=dist/MyGame.app
-mkdir -p dist && rm -rf "$APP" && cp -R build/arm64/MyGame.app "$APP"
-lipo -create -output "$APP/Contents/MacOS/MyGame" build/arm64/MyGame.app/Contents/MacOS/MyGame build/amd64/MyGame.app/Contents/MacOS/MyGame
-lipo -archs "$APP/Contents/MacOS/MyGame"   # x86_64 arm64
+rm -rf "$APP"
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o dist -app MyGame -id com.example.mygame .
 ```
 
 **2. Write the game's own `Contents/Info.plist`** in place of the minimal
@@ -329,8 +326,8 @@ staple the ticket, and zip it again for players:
 
 ```bash
 xcrun notarytool store-credentials mygame-notary --apple-id you@example.com --team-id TEAMID   # asks for the password
-ditto -c -k --keepParent "$APP" build/MyGame-notarize.zip
-xcrun notarytool submit build/MyGame-notarize.zip --keychain-profile mygame-notary --wait
+ditto -c -k --keepParent "$APP" dist/MyGame-notarize.zip
+xcrun notarytool submit dist/MyGame-notarize.zip --keychain-profile mygame-notary --wait
 xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
 spctl --assess --type execute --verbose=4 "$APP"   # accepted, source=Notarized Developer ID

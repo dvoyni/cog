@@ -96,11 +96,16 @@ func TestAPressCapturesTheMouseUntilTheLastReleaseWhichEndsTheLeaveHeldOff(t *te
 		windows.Pump(nil)
 		source.AppendChanges(nil)
 	})
+	// Windows sends the window capturing the mouse a move of the system's
+	// pointer as the capture changes, at a time of its own, which the plugin
+	// reports as a drag outside the window; the test makes no move, so moves
+	// are left out of what it compares.
 	pump := func(make func()) (changes []input.Change, captured win32.Window) {
 		platformtest.RunOnMainThread(func() {
 			make()
 			windows.Pump(nil)
-			changes, captured = source.AppendChanges(nil), capturing()
+			changes = slices.DeleteFunc(source.AppendChanges(nil), func(change input.Change) bool { return change.Kind == input.ChangePointerMove })
+			captured = capturing()
 		})
 		return changes, captured
 	}

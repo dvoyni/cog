@@ -117,22 +117,23 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 	})
 }
 
-func TestAnAppForAnotherSystemNamedByNoFileNameOrWithoutAnIdentifierFailsWithNothingBuilt(t *testing.T) {
-	for _, test := range []struct{ goos, app, identifier, wantNamed string }{
-		{"windows", "Game", "com.example.game", "windows"},
-		{"darwin", "Games/Game", "com.example.game", "Games/Game"},
-		{"darwin", "..", "com.example.game", ".."},
-		{"darwin", "Game", "", "-id"},
-		{"darwin", "", "com.example.game", "-app"},
-		{"darwin", "Game", "game", `"game"`},
-		{"darwin", "Game", "com.example.game-co", "game-co"},
-		{"darwin", "Game", "com.example.game_co", "game_co"},
-		{"darwin", "Game", "com.example.2game", "2game"},
-		{"darwin", "Game", "com..game", "com..game"},
+func TestAnAppForAnotherSystemOrArchitectureNamedByNoFileNameOrWithoutAnIdentifierFailsWithNothingBuilt(t *testing.T) {
+	for _, test := range []struct{ goos, goarch, app, identifier, wantNamed string }{
+		{"windows", "amd64", "Game", "com.example.game", "windows"},
+		{"darwin", "amd64", "Game", "com.example.game", "arm64"},
+		{"darwin", "arm64", "Games/Game", "com.example.game", "Games/Game"},
+		{"darwin", "arm64", "..", "com.example.game", ".."},
+		{"darwin", "arm64", "Game", "", "-id"},
+		{"darwin", "arm64", "", "com.example.game", "-app"},
+		{"darwin", "arm64", "Game", "game", `"game"`},
+		{"darwin", "arm64", "Game", "com.example.game-co", "game-co"},
+		{"darwin", "arm64", "Game", "com.example.game_co", "game_co"},
+		{"darwin", "arm64", "Game", "com.example.2game", "2game"},
+		{"darwin", "arm64", "Game", "com..game", "com..game"},
 	} {
-		t.Run(test.goos+" "+test.app+" "+test.identifier, func(t *testing.T) {
+		t.Run(test.goos+" "+test.goarch+" "+test.app+" "+test.identifier, func(t *testing.T) {
 			t.Setenv("GOOS", test.goos)
-			t.Setenv("GOARCH", "amd64")
+			t.Setenv("GOARCH", test.goarch)
 			output := filepath.Join(t.TempDir(), "dist")
 			err := run([]string{"-o", output, "-app", test.app, "-id", test.identifier, "./testdata/game"})
 			if err == nil || !strings.Contains(err.Error(), test.wantNamed) {

@@ -5,6 +5,7 @@ package appkit
 import (
 	"errors"
 	"sync"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -137,8 +138,10 @@ type LayoutSwitch struct {
 // SwitchLayout selects the keyboard layout installed whose input source ID
 // is id, such as "com.apple.keylayout.German", as the user does from the
 // input menu, enabling it first where the user has not, and answers the
-// switch, which Restore takes back. It answers ErrNoLayout where none is
-// installed, and an error where the system refused it. The layout is
+// switch, which Restore takes back, once the system told every application
+// of what it enabled and selected, the application included, as
+// observeSwitches says. It answers ErrNoLayout where none is installed, and
+// an error where the system refused it or did not tell it. The layout is
 // selected for every application, until Restore.
 func SwitchLayout(id string) (LayoutSwitch, error) {
 	pool := PushPool()
@@ -163,7 +166,9 @@ func SwitchLayout(id string) (LayoutSwitch, error) {
 	if found == 0 {
 		return LayoutSwitch{}, ErrNoLayout
 	}
+	observeSwitches()
 	switched := LayoutSwitch{previous: call(tisCopyCurrentKeyboardInputSource, 0), selected: found}
+	enabledBefore := enabledNotices
 	words[0], words[1] = found, propertyInputSourceIsEnabled
 	if !boolResult(cfCall1(cfBooleanGetValue, call(tisGetInputSourceProperty, 2))) {
 		if int32(cfCall1(tisEnableInputSource, found)) != 0 {
@@ -173,25 +178,124 @@ func SwitchLayout(id string) (LayoutSwitch, error) {
 		switched.enabled = true
 	}
 	send(found, selRetain)
-	if int32(cfCall1(tisSelectInputSource, found)) != 0 {
+	if switched.enabled {
+		if err := awaitTold(&enabledNotices, enabledBefore); err != nil {
+			switched.Restore()
+			return LayoutSwitch{}, err
+		}
+	}
+	if err := selectTold(found); err != nil {
 		switched.Restore()
-		return LayoutSwitch{}, errors.New("appkit: the system would not select the keyboard layout")
+		return LayoutSwitch{}, err
 	}
 	return switched, nil
 }
 
 // Restore selects the input source selected before s, and disables the
-// layout s selected where s enabled it, answering an error where the system
-// refused to select it.
+// layout s selected where s enabled it, each once the system told every
+// application of it, answering an error where the system refused to select
+// it or did not tell it. Where the source before is selected already, the
+// system tells nothing of it, and Restore waits for nothing.
 func (s LayoutSwitch) Restore() error {
-	status := int32(cfCall1(tisSelectInputSource, s.previous))
+	err := selectTold(s.previous)
 	if s.enabled {
+		enabledBefore := enabledNotices
 		cfCall1(tisDisableInputSource, s.selected)
+		err = errors.Join(err, awaitTold(&enabledNotices, enabledBefore))
 	}
 	cfCall1(cfRelease, s.previous)
 	cfCall1(cfRelease, s.selected)
-	if status != 0 {
-		return errors.New("appkit: the system would not select the input source before the switch again")
+	return err
+}
+
+// errNotSelected is what selectTold answers where the system would not
+// select the input source.
+var errNotSelected = errors.New("appkit: the system would not select the input source")
+
+// selectTold selects source, where it is not selected, and runs the main
+// run loop until the application was told of it, by the layout's
+// notification, with source selected: where the system selected another
+// meanwhile, as it does for a source it had not enabled yet as it was
+// selected, it selects source again. It answers an error where the system
+// refused it, or did not tell it within switchTimeout.
+func selectTold(source uintptr) error {
+	for deadline := time.Now().Add(switchTimeout); !isCurrent(source); {
+		notices := layoutNotices
+		if int32(cfCall1(tisSelectInputSource, source)) != 0 {
+			return errNotSelected
+		}
+		if err := awaitTold(&layoutNotices, notices); err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return errSwitchNotTold
+		}
+	}
+	return nil
+}
+
+// isCurrent answers whether source is the keyboard input source selected.
+func isCurrent(source uintptr) bool {
+	current := call(tisCopyCurrentKeyboardInputSource, 0)
+	if current == 0 {
+		return false
+	}
+	defer cfCall1(cfRelease, current)
+	words[0] = current
+	words[1] = source
+	return boolResult(call(cfEqual, 2))
+}
+
+// switchTimeout is how long a switch of the layout, or its restore, waits
+// for the system to tell every application of what it did.
+const switchTimeout = 30 * time.Second
+
+// errSwitchNotTold is what a switch of the layout answers where the system
+// did not tell every application of it within switchTimeout.
+var errSwitchNotTold = errors.New("appkit: the system did not tell the change of the keyboard's input sources within 30s")
+
+// enabledNotices counts the notifications of the input sources enabled,
+// which a switch waits on as it enables or disables one.
+var enabledNotices uint64
+
+// enabledObserver is the observer of the notification of the input sources
+// enabled, its address the token CFNotificationCenterAddObserver keeps, and
+// enabledSourcesChanged its name, HIToolbox's
+// kTISNotifyEnabledKeyboardInputSourcesChanged, read by loadKeyboard.
+var (
+	enabledObserver       byte
+	enabledSourcesChanged uintptr
+)
+
+// enabledObserving observes the notification of the input sources enabled
+// once per process.
+var enabledObserving sync.Once
+
+// observeSwitches observes the distributed notification of the input
+// sources enabled, which a switch of the layout waits on beside the
+// layout's notification the application observes: the system serves the
+// input sources in a process of its own, which tells every application of
+// a change some time after the call making it returns, the later the busier
+// the machine, and a source disabled while selected has the system select
+// another. A switch waiting on them enables a source and selects it, and
+// selects the one before and disables it, each once the change before was
+// told, and returns once the application was told of the source selected,
+// its pump reading the layout anew at its next run.
+func observeSwitches() {
+	enabledObserving.Do(func() {
+		addDistributedObserver(&enabledObserver, purego.NewCallback(func(_, _, _, _, _ uintptr) { enabledNotices++ }), enabledSourcesChanged)
+	})
+}
+
+// awaitTold runs the main run loop until the count notices has moved from
+// before, by peeking, which leaves every event queued, answering
+// errSwitchNotTold where it has not within switchTimeout.
+func awaitTold(notices *uint64, before uint64) error {
+	for deadline := time.Now().Add(switchTimeout); *notices == before; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			return errSwitchNotTold
+		}
+		send4(application, selNextEvent, eventMaskAny, distantPast, defaultRunLoopMode, 0)
 	}
 	return nil
 }

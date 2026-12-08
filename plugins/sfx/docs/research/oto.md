@@ -85,7 +85,7 @@ A module requiring oto and `jfreymuth/oggvorbis` through cog's two `replace` lin
 | `windows/amd64` | builds | builds |
 | `darwin/arm64` | builds | builds |
 | `linux/amd64` | builds | builds |
-| `linux/arm64`, `darwin/amd64`, `windows/arm64` | builds | not tried |
+| `linux/arm64`, `windows/arm64` | builds | not tried |
 
 The README still lists Windows, macOS and Linux as "no Cgo required". On macOS, oto opens `AudioToolbox.framework` at run time with `purego.Dlopen` (`O:api_darwin.go:87`). On Linux, oto talks to PulseAudio through the pure-Go `jfreymuth/pulse`. When no server is reachable it falls back to ALSA, loading `libasound.so.2` (or `libasound.so`) at run time through purego (`O:driver_alsa_unix.go:76`). Only a FreeBSD build at `CGO_ENABLED=0` needs an extra `-gcflags` (README, *Linux, FreeBSD, OpenBSD*).
 

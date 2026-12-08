@@ -238,9 +238,11 @@ type inspectionUser struct {
 	delivered chan inspection
 	late      chan error
 	// mutex guards last, the event that delivered the last inspection, which its handler
-	// writes and the frame's reads, each in the job of the task publishing its event.
-	mutex sync.Mutex
-	last  ui.InspectedEvent
+	// writes and the frame's reads, each in the job of the task publishing its event, and
+	// readLate, whether the frame's has had it read late.
+	mutex    sync.Mutex
+	last     ui.InspectedEvent
+	readLate bool
 }
 
 func newInspectionUser() *inspectionUser {
@@ -284,10 +286,14 @@ func (u *inspectionUser) subscribe(configurator *kernel.Configurator) {
 		if event.Tick == u.askCanvasInFrame {
 			out = ex.Join(out, ex.Schedule(askCanvas, kernel.NoArg{}, event.Ready).Handle())
 		}
+		// The inspection is read late at the first frame two or more after the one it
+		// inspected, once it was delivered, which on a busy machine is as late as that.
 		u.mutex.Lock()
 		last := u.last
+		late := last != (ui.InspectedEvent{}) && !u.readLate && event.Tick >= last.Beat.Tick+2
+		u.readLate = u.readLate || late
 		u.mutex.Unlock()
-		if last != (ui.InspectedEvent{}) && last.Beat.Tick+2 == event.Tick {
+		if late {
 			out = ex.Join(out, ex.Schedule(readLate, last, event.Ready).Handle())
 		}
 		return event, out
@@ -333,6 +339,10 @@ func TestAFrameIsInspectedWithNoUpdateBeforeIt(t *testing.T) {
 }
 
 // The harness asks for nothing here, so what is asked is the plugin's own.
+// maxInspectionSteps is how many frames a test steps at most for an inspection to be
+// delivered: a guard against one never delivered, far past the GPU's readback.
+const maxInspectionSteps = 100
+
 func TestAFrameAskedForIsInspectedByUICanvasAndRenderAlike(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -342,11 +352,13 @@ func TestAFrameAskedForIsInspectedByUICanvasAndRenderAlike(t *testing.T) {
 	}{
 		{"in an update", func(user *inspectionUser) { user.askInUpdate = 3 }, 3, 3},
 		{"while a frame is recorded", func(user *inspectionUser) { user.askInFrame = 3 }, 4, 4},
-		// Canvas and render inspect frame 3, which ui had drawn when it was asked.
+		// Canvas and render inspect frame 3, which ui had drawn when it was asked, so ui
+		// asks canvas again once that one is delivered, which follows the GPU's readback: a
+		// later frame, how much later RequestInspection leaves open.
 		{"while canvas inspects an earlier frame", func(user *inspectionUser) {
 			user.askCanvasInFrame = 2
 			user.askInFrame = 3
-		}, 4, 5},
+		}, 4, math.MaxUint64},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			user := newInspectionUser()
@@ -361,9 +373,16 @@ func TestAFrameAskedForIsInspectedByUICanvasAndRenderAlike(t *testing.T) {
 				tree.Add(0, declarePanel(tree, red, width, 10).ID(1))
 			})
 
-			for range 8 {
+			// Frames are stepped until the inspection is delivered, which follows the GPU's
+			// readback, at least eight, and two more, the first of which reads it late.
+			for step := 0; step < 8 || len(user.delivered) == 0; step++ {
+				if step == maxInspectionSteps {
+					t.Fatalf("no inspection was delivered in %d frames", maxInspectionSteps)
+				}
 				h.Step()
 			}
+			h.Step()
+			h.Step()
 
 			written := user.receive(t)
 			if written.Canvas.Beat != written.Beat || written.Canvas.Render.Beat != written.Beat {
@@ -386,8 +405,8 @@ func TestAFrameAskedForIsInspectedByUICanvasAndRenderAlike(t *testing.T) {
 				if err == nil {
 					t.Error("the inspection was read once its event's jobs had run")
 				}
-			default:
-				t.Error("no inspection was read late")
+			case <-time.After(rendertest.Timeout):
+				t.Errorf("no inspection was read late in %v", rendertest.Timeout)
 			}
 		})
 	}

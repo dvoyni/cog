@@ -18,7 +18,9 @@ import (
 // v29.0.1.1-cog.3 at github.com/dvoyni/wgpu-native, our fork's: each
 // library's path in the tree, the release asset it was taken from and its
 // SHA-256, as the release lists it, and the library's own SHA-256, so that a
-// later swap of the files is checked against it.
+// later swap of the files is checked against it. The macOS library is the
+// arm64 slice of the asset's universal file, taken with lipo -thin arm64, as
+// cog runs on Apple silicon alone.
 var release = map[string]struct{ asset, assetSHA256, sha256 string }{
 	"windows_amd64/lib/wgpu_native.dll": {
 		"wgpu-windows-x86_64-msvc-release.zip", "778ed0d6ecb59d98a1871b0eeb740c839d935946e4a2a466874162c89d771ba0",
@@ -40,9 +42,9 @@ var release = map[string]struct{ asset, assetSHA256, sha256 string }{
 		"wgpu-android-aarch64-release.zip", "740a28732e6d77d506eb14469fab67c54df53545071f4906bad3879521580943",
 		"2baea33fba4cab9038139478aa76c93e1ce09728cf81a7fb8cd856989a0108b9",
 	},
-	"darwin/lib/libwgpu_native.dylib": {
+	"darwin_arm64/lib/libwgpu_native.dylib": {
 		"wgpu-macos-universal-release.zip", "5fab062e575a4dc58e82a80266228989228dc0b32c18d75f28dcd91c9c922942",
-		"6e942af086b0955e985d0cc037af1500a1bface73d1fb7d75d139870fb1f7d23",
+		"b4bc4c4c8e061774d8f7ed13d8160fca4b17fa6d8fc55b40aff7706fd7bc2619",
 	},
 }
 

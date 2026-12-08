@@ -17,7 +17,7 @@ var (
 	selWindowDidChangeScreen, selScreen                     uintptr
 	selMiniaturize, selOrderFront                           uintptr
 	selDefaultCenter, selAddObserverSelectorNameObject      uintptr
-	selRemoveObserver, selPerformOnMainThread               uintptr
+	selRemoveObserver                                       uintptr
 )
 
 // windowStateSelectors pairs each selector variable of a window's state with
@@ -33,7 +33,6 @@ var windowStateSelectors = []struct {
 	{&selMiniaturize, "miniaturize:"}, {&selOrderFront, "orderFront:"},
 	{&selDefaultCenter, "defaultCenter"}, {&selAddObserverSelectorNameObject, "addObserver:selector:name:object:"},
 	{&selRemoveObserver, "removeObserver:"},
-	{&selPerformOnMainThread, "performSelectorOnMainThread:withObject:waitUntilDone:"},
 }
 
 // classNSNotificationCenter is NSNotificationCenter, looked up by
@@ -146,19 +145,4 @@ func (w Window) Minimize() {
 // finished in 5s for a window minimized while hidden.
 func (w Window) Restore() {
 	send1(w.window, selOrderFront, 0)
-}
-
-// TellFocus has w's delegate sent windowDidBecomeKey:, or
-// windowDidResignKey: when focused is false, as AppKit does as w becomes the
-// key window or stops being it, for a test to make a change of focus that
-// AppKit makes for no application it does not activate, as one started
-// unattended. It is performed on the main thread's run loop, which the pump
-// runs once the events posted before it are read, so it falls in order
-// after them, as AppKit tells it.
-func (w Window) TellFocus(focused bool) {
-	selector := selWindowDidResignKey
-	if focused {
-		selector = selWindowDidBecomeKey
-	}
-	send3(w.delegate, selPerformOnMainThread, selector, 0, 0)
 }
