@@ -55,7 +55,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `ProcessEvents` | pinned task | The pump. |
 | `FS` | alias of `fs.FS`, resource | Read access to files: the overlay, which only reads. |
 | `WriteFS`, `ElevateFileAccess` | interface, function | Write access to files: the overlay that writes, which `ElevateFileAccess` gives from the write handle on `FS` alone. |
-| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
+| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewWriteFS`. |
 | `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `platform/headless`; host binds none. |
@@ -472,25 +472,30 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
 
 From [disk: read-mount directories and the writable directory](https://github.com/dvoyni/cog/issues/654).
 `github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable
-filesystems and the memory mount, each a constructor the binding plugin
+filesystem and the memory mount, each a constructor the binding plugin
 calls in its `Init`. Other read mounts need none: any `fs.FS` binds as it
 is.
 
-- **`NewDiskWriteFS(directory)`** keeps the files in a directory on disk,
-  created with its parents when missing; a relative directory resolves
-  against the working directory, once. Every name stays inside it, symbolic
-  links included: it is an `os.Root`, open until `Close`, which the binding
-  plugin calls in its `Destroy`. A write refuses a name `fs.ValidPath`
-  rejects, so nothing is written that the overlay could not read back. A
-  directory read mount is an `os.Root`'s `FS`, opened and closed the same
-  way.
-- **`NewLocalStorageWriteFS(key)`** (`js`) keeps the files in the page's
-  `localStorage`, as v1 did: one JSON document under the key, read whole by
-  every call and written whole by every change, so it survives a reload. It
-  follows the disk's rules: a file's directory must exist, nothing is written
-  over a directory, and a directory is removed only empty. `localStorage`
-  keeps a few megabytes per origin, so it suits values and saves; a write
-  over the quota fails and leaves the files as they were.
+- **`NewWriteFS(folder)`** is the writable filesystem, one call for every
+  system, so a game makes it with the same code on each: a `*WriteFS`, its
+  type declared once per system, which the binding plugin closes in its
+  `Destroy`. What `folder` names is the system's:
+  - **On the desktop** it keeps the files in a folder on disk, created with
+    its parents when missing; a relative folder resolves against the working
+    directory, once, and an absolute one is allowed. Every name stays inside
+    it, symbolic links included: it is an `os.Root`, open until `Close`. A
+    write refuses a name `fs.ValidPath` rejects, so nothing is written that
+    the overlay could not read back. A directory read mount is an
+    `os.Root`'s `FS`, opened and closed the same way.
+  - **In a browser** (`js`) the folder is the key of the page's
+    `localStorage` the files are kept under, as v1 did: one JSON document
+    under the key, read whole by every call and written whole by every
+    change, so it survives a reload; `Close` releases nothing, yet every call
+    after it fails as on the desktop. It follows the disk's rules: a file's
+    directory must exist, nothing is written over a directory, and a
+    directory is removed only empty.
+    `localStorage` keeps a few megabytes per origin, so it suits values and
+    saves; a write over the quota fails and leaves the files as they were.
 - **`NewMemoryFS()`**, a **memory mount**, keeps files in memory, for bytes
   that are not files, such as a glTF's embedded images, which render then
   loads by path ([render: what render loads, how a second load shares the first, and when an asset is freed](https://github.com/dvoyni/cog/issues/806)).
