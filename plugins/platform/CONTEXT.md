@@ -9,6 +9,18 @@ Platform is what the operating system provides to a kernel: windows and filesyst
 **Window**:
 One operating-system window, named by a handle that names nothing once the window is closed.
 
+**Native handle**:
+What the window system names a window by, which gfx draws into. It is set when the window opens; on Android it goes while the application is in the background and comes back as another, while the window stays open.
+_Avoid_: Surface (gfx's), native window
+
+**Orientation**:
+Which way a window's display faces the player: landscape or portrait, each the right way up or reversed. Landscape is the device turned a quarter counterclockwise from upright portrait, its top edge on the player's left, and reversed landscape a quarter clockwise, its top on the right; reversed portrait is upside down.
+_Avoid_: Rotation (a sprite's), screen orientation
+
+**Orientations**:
+The orientations a window allows the system to turn it to.
+_Avoid_: Rotation lock, screen orientation
+
 **Main window**:
 The window the implementing plugin opens at start, from its configuration.
 _Avoid_: Primary window, root window
@@ -22,8 +34,12 @@ What a window currently is: open or not yet, its sizes, scale, focus, safe area,
 _Avoid_: Window info, window status
 
 **Close request**:
-The user's or the system's ask that a window close, which closes nothing: the window closes only once the application removes it from the window request, and stays if the application ignores the ask. A quit the system asks for, such as macOS's ⌘Q or the end of the user's session, is a close request on every open window.
+The user's or the system's ask that a window close. Unless a plugin cancels it, the window closes, and the last window's close terminates the application; a plugin that cancels it takes the close over and closes or terminates later. A quit the system asks for, such as macOS's ⌘Q, the end of the user's session or Android ending the app, is a close request on every open window; a forced one, which the system carries out whatever the application does, a cancel only delays.
 _Avoid_: Quit event, close event
+
+**Low memory**:
+The system's warning that it is short of memory and may end the application, on which plugins free what they can rebuild.
+_Avoid_: Memory pressure, trim, memory warning
 
 **Decorations**:
 The frame around a window's content that lets the user move, resize and close it: its title bar, borders and resize edges, drawn by the system or for it. They lie outside the window's size, and a fullscreen window has none.
@@ -87,8 +103,12 @@ _Avoid_: Mount point, read FS, layer
 A read mount held in memory, into which its owner puts files and from which it removes them at run time; nothing in it is persisted.
 _Avoid_: Blob, VFS, memory filesystem, in-memory FS
 
+**Resource filesystem**:
+A read mount of a plugin's resource files, wherever the build put them: the plugin's own redist tree when run from source, every plugin's merged resource files in a shipped game, the APK's assets on Android.
+_Avoid_: Asset filesystem, asset mount, res FS
+
 **Writable filesystem**:
-The one persistent layer writes land in, searched before every read mount; without it, nothing can be written.
+The one persistent layer writes land in, searched before every read mount, kept in a folder the game names on every system: on disk, in the app's data on Android, in `localStorage` in a browser; without it, nothing can be written.
 _Avoid_: Permanent filesystem, permanent FS, save directory
 
 **Values**:
