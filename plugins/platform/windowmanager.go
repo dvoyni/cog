@@ -225,7 +225,9 @@ func (m *WindowManager) SafeArea(window Window) Rect {
 	return state.currentSafeArea()
 }
 
-// Native answers the native handle of window, valid while it is open.
+// Native answers window's current native handle, valid while it is open and
+// until the next NativeHandleEvent of window, and empty while the system has
+// taken it back.
 func (m *WindowManager) Native(window Window) NativeHandle { return m.state(window).native }
 
 // IsFocused answers whether window has the keyboard focus.

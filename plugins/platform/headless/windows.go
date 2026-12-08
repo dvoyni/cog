@@ -121,6 +121,10 @@ func (w *Windows) Close(window platform.Window) error {
 	return nil
 }
 
+// ReleaseNativeHandle does nothing: a headless window's zero native handle is
+// never emptied.
+func (w *Windows) ReleaseNativeHandle(window platform.Window) {}
+
 // Pump appends the windows opened and resized, their safe areas and the
 // changes of the focus since the last Pump to changes, and answers it.
 func (w *Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {

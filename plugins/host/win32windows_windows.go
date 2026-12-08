@@ -151,6 +151,10 @@ func (w win32Windows) Close(window platform.Window) error {
 	return nil
 }
 
+// ReleaseNativeHandle does nothing: a window's HWND lasts until it closes, so
+// Windows never empties a handle.
+func (win32Windows) ReleaseNativeHandle(platform.Window) {}
+
 // Pump appends to changes what Open reported since the last Pump, then
 // dispatches every message pending in the main thread's queue, never waiting,
 // and appends what the window procedure received of the windows open

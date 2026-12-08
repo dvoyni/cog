@@ -1,9 +1,23 @@
 package platform
 
 // WindowOpenedEvent is published once Window's operating-system window exists
-// and its native handle is valid.
+// and its native handle is valid, or empty while the system has given it
+// none: NativeHandleEvent tells the first then.
 type WindowOpenedEvent struct {
 	Window Window
+}
+
+// NativeHandleEvent is published when Window's native handle changes after it
+// opened, with the handle as the window state now holds it: empty when the
+// system has taken it back, as Android does while the application is in the
+// background, and another when the system gives one again. A plugin holding
+// what it made over the old handle, as gfx's surface, schedules its release
+// on an empty one, after anything still using it, as a frame in flight:
+// platform tells the window system the handle is let go only once every job
+// of the event's handlers has finished.
+type NativeHandleEvent struct {
+	Window Window
+	Native NativeHandle
 }
 
 // WindowClosedEvent is published once Window's operating-system window is

@@ -115,13 +115,35 @@ From [Several windows, and which window an event belongs to](https://github.com/
   enum, since a window plugin picks X11 or Wayland at run time, as
   host does, and gfx cannot tell from the build which surface to
   make. What each system puts in `Display` and
-  `Window` is written on those fields, and an implementation that makes
-  gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
-  for tests and the headless plugin. The Android, iOS and browser maps add
-  theirs without changing the design.
+  `Window` is written on those fields. A handle is **empty**, its system
+  named and its `Window` 0, while the system has taken it back
+  (`NativeHandle.IsEmpty`). The zero `WindowSystem` names none, for tests
+  and the headless plugin, whose zero handle is not empty. The Android, iOS
+  and browser maps add theirs without changing the design.
+- **The native handle goes and comes**
+  ([cog on Android](https://github.com/dvoyni/cog/issues/1348)). On Android
+  the window stays while its `ANativeWindow` goes in the background and comes
+  back as another, so the window system reports `WindowChangeNativeHandle`,
+  empty when the system takes the handle back, and platform publishes it as
+  `NativeHandleEvent{Window, Native}`, `WindowManager.Native` answering the
+  current one. A window may open with an empty handle and a zero size, its
+  first handle coming through the change. The system may take the handle
+  only once nothing uses it, so platform waits for the jobs of an empty
+  handle's event, as gfx's surface release after the last present, as its
+  stop waits for `ReleaseNativeHandlesEvent`'s, and then calls
+  `WindowsSocket.ReleaseNativeHandle(window)` from its pump, at the start of
+  the first run after they finish, so every window call stays in the pump;
+  with no jobs, at the next run. A window closed meanwhile is not released:
+  its `Close` lets go of everything. A window's handles alternate, an empty
+  one after one that is not, and another only once the empty one is
+  released, which is what keeps gfx's release before the next creation;
+  a window system that breaks it panics the pump. Desktop systems and
+  headless never empty a handle, and their `ReleaseNativeHandle` does
+  nothing.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
-  native handle is valid, `WindowClosedEvent` once it is gone, including a
-  window the OS closed by itself. gfx creates and releases surfaces on them.
+  native handle is valid, or empty, `WindowClosedEvent` once it is gone,
+  including a window the OS closed by itself. gfx creates and releases
+  surfaces on them, and on `NativeHandleEvent`.
 - **Closing is the application's.** `CloseRequestedEvent` only asks; nothing
   closes until the entry is removed. Quitting is the supervisor's
   ([Quitting](https://github.com/dvoyni/cog/issues/633)): no window plugin
@@ -144,12 +166,14 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
   (`ex.Join(in, processEvents)`), so the track's in-flight limit sees it.
   Otherwise each beat queues another pump behind a blocked main thread.
 - **One run:**
-  1. apply the window request's changes through the `WindowsSocket`;
-  2. let it pump the OS's pending events, and collect the window changes they
-     made, the focus changes among them, and the application's suspends and
-     resumes;
-  3. fold them into the `WindowManager` under its write lock;
-  4. publish the events, in the order the changes arrived.
+  1. let go, through the `WindowsSocket`, of every empty native handle whose
+     event's jobs have finished;
+  2. apply the window request's changes through the `WindowsSocket`;
+  3. let it pump the OS's pending events, and collect the window changes they
+     made, the focus and native handle changes among them, and the
+     application's suspends and resumes;
+  4. fold them into the `WindowManager` under its write lock;
+  5. publish the events, in the order the changes arrived.
 
   Without a window implementation a run does nothing.
 
@@ -174,6 +198,7 @@ which are no window's.
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
+| `NativeHandleEvent` | the window's new native handle, empty while the system has taken it back; the window state holds it before it is published. See Windows |
 | `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 | `ReleaseNativeHandlesEvent`, `StopWindowSystemEvent` | nothing; see below |

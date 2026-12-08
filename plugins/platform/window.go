@@ -69,8 +69,9 @@ const (
 
 // NativeHandle is what the operating system names a window by, which gfx
 // creates its surface from: the window system, the display or instance, and
-// the window. A window implementation that makes gfx's surface itself names
-// the system alone and leaves Display and Window 0.
+// the window. It is empty, its system named and its Window 0, while the
+// system has taken the window's handle back, as Android does while the
+// application is in the background; IsEmpty tells.
 type NativeHandle struct {
 	// System is the window system the window belongs to.
 	System WindowSystem
@@ -81,4 +82,11 @@ type NativeHandle struct {
 	// wl_surface* on Wayland, and on macOS the CAMetalLayer of the window's
 	// Metal view.
 	Window uintptr
+}
+
+// IsEmpty answers whether h is empty: its System named and its Window 0, so
+// the window has no handle to draw into until the system gives it another.
+// The zero NativeHandle, of a window of no operating system, is not empty.
+func (h NativeHandle) IsEmpty() bool {
+	return h.System != 0 && h.Window == 0
 }

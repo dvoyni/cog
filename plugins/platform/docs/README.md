@@ -214,7 +214,7 @@ manager.Close(window)
 
 - **`Open` answers the `Window` at once.** The window opens on the next run,
   which publishes `WindowOpenedEvent`; from then its `Native` handle is valid,
-  for gfx to make a surface from.
+  for gfx to make a surface from, unless it is empty.
 - **The native handle names its window system.** `NativeHandle.System` says
   what its `Display` and `Window` hold:
 
@@ -226,8 +226,21 @@ manager.Close(window)
   | `WindowSystemMacOS` | 0 | the `CAMetalLayer` of the window's Metal view |
 
   The zero `WindowSystem` names none, as for the headless plugin's windows.
-  An implementation that makes gfx's surface itself leaves `Display` and
-  `Window` 0.
+- **The native handle goes and comes.** On Android the system takes a
+  window's handle back while the application is in the background, and
+  gives another when it returns, while the window stays open, the same
+  `Window`. Each change publishes `NativeHandleEvent{Window, Native}`,
+  `Native` **empty** while the system has it, its `System` named and its
+  `Window` 0, as `NativeHandle.IsEmpty` tells; `WindowManager.Native`
+  answers the current handle, valid until the next `NativeHandleEvent`. A
+  window may even open with an empty handle and a zero size. gfx releases
+  the window's surface on an empty handle, after the frame in flight is
+  presented, and makes another on the new handle, so a game drawing through
+  render or canvas needs nothing. A plugin holding something else of its own
+  over a handle releases it in a job its handler of an empty
+  `NativeHandleEvent` schedules: platform lets the system take the handle
+  only once every job of the event has finished. Desktop systems never
+  empty a handle.
 - **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`) and
   `Change` answer false for a window that names no entry.
 - **`CloseRequestedEvent` closes nothing.** The user asked; the application
@@ -262,18 +275,20 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 
 `main` keeps ticking the main thread, where the pump runs. Each run:
 
-1. applies what changed in the window request through the `WindowsSocket`:
+1. lets go, through the `WindowsSocket`, of every empty native handle whose
+   `NativeHandleEvent`'s jobs have finished;
+2. applies what changed in the window request through the `WindowsSocket`:
    opens, changes and closes windows, sets cursors, moves the cursor;
-2. pumps the operating system's events;
-3. folds the window changes they made into the window state, under its write
+3. pumps the operating system's events;
+4. folds the window changes they made into the window state, under its write
    lock;
-4. asks the `WindowsSocket` for the monitor of every window open, and keeps
+5. asks the `WindowsSocket` for the monitor of every window open, and keeps
    in the window state each one first known or changed;
-5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `ApplicationSuspendedEvent`
-   and `ApplicationResumedEvent`, in the order the changes happened, then a
-   `MonitorMetricsEvent` for each monitor kept, in the order the windows
-   opened.
+6. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
+   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `NativeHandleEvent`,
+   `ApplicationSuspendedEvent` and `ApplicationResumedEvent`, in the order
+   the changes happened, then a `MonitorMetricsEvent` for each monitor kept,
+   in the order the windows opened.
 
 A kernel without a window implementation pumps nothing, so one spawned only to
 read files needs none. A game that reads the keyboard and mouse schedules
@@ -643,8 +658,16 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
 - **`Open`, `Change`, `Close`** apply the window request. `Open` reports the
   window open with a `WindowChangeOpened` from a later `Pump`, carrying its
   sizes, scale and `NativeHandle`, its `System` set to the window system the
-  window is in. `Change` gets the entry as last applied and
+  window is in, or an empty handle and zero sizes when the system has given
+  the window none yet. `Change` gets the entry as last applied and
   as requested.
+- **`ReleaseNativeHandle`** lets the system take back a handle the
+  implementation reported empty with a `WindowChangeNativeHandle`: the pump
+  calls it once nothing uses the old handle, after every job of its
+  `NativeHandleEvent`, and never for a window closed first. A window's
+  handles alternate, empty and not, and a new one comes only after the
+  empty one is released; the pump panics on any other. An implementation
+  that never empties a handle, as every desktop one, does nothing in it.
 - **`SetCursor`, `EffectiveCursorMode`, `SetCursorPosition`** apply the
   cursor request and answer the mode in force, which the pump asks after
   every `Pump`.
@@ -654,7 +677,8 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
   it finds, or what it keeps, at each call, and needs to tell no change
   itself.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, the focus changes and safe areas among them, and the
+  changes they make, the focus changes, safe areas and native handles among
+  them, and the
   application's suspends and resumes, as `WindowChange`s. An implementation
   that knows no safe area, as on desktop, reports none, and the window's
   whole area is its safe area; one that does reports it with a
