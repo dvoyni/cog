@@ -1,7 +1,7 @@
 // Package firstplugin is one of cogship's test plugins: it does nothing in a
 // kernel, and carries a redist tree, a licence notice for every system, a
-// library for each of windows, linux and darwin, and one for windows on arm64
-// alone, which cogship lays beside the test game.
+// library for each of windows, linux, darwin and android, and one for windows
+// on arm64 alone, which cogship lays beside the test game or in its APK.
 package firstplugin
 
 import "github.com/dvoyni/cog/kernel"
