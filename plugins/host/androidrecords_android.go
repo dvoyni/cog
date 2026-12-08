@@ -47,10 +47,19 @@ const (
 	// system gesture takes it.
 	androidRecordTouchCancel
 	// androidRecordKey tells that key was pressed, or released where pressed
-	// is false.
+	// is false, its key event's meta state metaState.
 	androidRecordKey
 	// androidRecordInsets tells what covers the window's edges: insets.
 	androidRecordInsets
+	// androidRecordText tells that character was typed while a text field
+	// was edited.
+	androidRecordText
+	// androidRecordLayoutChanged tells that the keys' labels changed, as a
+	// keyboard came, went or changed layout: keyboardLabels holds them.
+	androidRecordLayoutChanged
+	// androidRecordFocus tells that the activity's window gained the focus,
+	// or lost it where focused is false.
+	androidRecordFocus
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for
@@ -66,9 +75,14 @@ type androidRecord struct {
 	sizes androidSizes
 	// position is a touch's, in pixels from the window's top left.
 	position platform.Point
-	// key and pressed are an androidRecordKey's.
-	key     input.Key
-	pressed bool
+	// key, pressed and metaState are an androidRecordKey's.
+	key       input.Key
+	pressed   bool
+	metaState int32
+	// character is an androidRecordText's.
+	character rune
+	// focused is an androidRecordFocus's.
+	focused bool
 	// insets is an androidRecordInsets's.
 	insets androidInsets
 }

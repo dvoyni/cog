@@ -1124,10 +1124,11 @@ activity alive, set at every `ANativeActivity_onCreate` and cleared at its
   `TRIM_MEMORY_BACKGROUND`, 40, and above; `TRIM_MEMORY_UI_HIDDEN` below it
   is the suspend, and since API 34 only those two come.
 
-## Android: touch and back
+## Android: touch, back and keys
 
 ([spec-android.md](spec-android.md), *The entry point and the threads*,
-*Input*; the research's
+*Input*; [the hardware keyboard](https://github.com/dvoyni/cog/issues/1363);
+the research's
 [input queue](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#the-input-queue))
 
 Android hands a NativeActivity its input through an `AInputQueue`, and holds
@@ -1148,11 +1149,10 @@ Android's input dispatch and lag every touch.
 - **Each event** is offered to the input method,
   `AInputQueue_preDispatchEvent`, which finishes the ones it takes, then
   recorded and finished at once, with the handled answer: every motion and
-  back handled, so the system never finishes the activity on back, and any
-  other key the system's, so the volume keys stay the phone's. The keys of a
-  keyboard join the handled ones as host reports them
-  ([cog#1384](https://github.com/dvoyni/cog/issues/1384)); until then a key
-  marked handled would reach no one.
+  every key host reports handled, back among them, so the system never
+  finishes the activity on back nor on Escape, and any other key the
+  system's, so the volume, media and power keys stay the phone's with no
+  list.
 - **A motion** is read in one C call, `readMotion`
   (`motionreading_android.c`), into package storage: its action and each of
   its first 16 pointers' ID, tool type and position in pixels, so the thread
@@ -1163,20 +1163,57 @@ Android's input dispatch and lag every touch.
   follow it; `ACTION_CANCEL`, as a system gesture takes the touch, cancels
   it. Other fingers, other tools such as a mouse, hovers and the batched
   samples of the event's history are dropped.
+- **A key** is read in one C call, `readKey` (`keyreading_android.c`), and
+  placed by its scan code, its evdev code, through `evdevkeys_linux.go`'s
+  table, so it keeps its place whatever the layout; one with none, as adb's
+  `input keyevent` sends, or one the evdev table names no key for, by its
+  key code through `androidkeys_android.go`'s table of key codes at their US
+  places, `KEYCODE_BACK` as `KeyBrowserBack`. A key neither names is not
+  reported. `AKEY_EVENT_ACTION_DOWN` is a press, a repeat as input tells
+  from the keys held, and `_UP` a release; `ACTION_MULTIPLE` is the
+  system's.
+- **Text and labels** come from `KeyCharacterMap`, through JNI on the input
+  thread (`keyreading_android.c`), which attaches to the VM once, as it
+  starts, for its life, and deletes every local reference it makes, as it
+  never returns to Java. At each press it loads the character map of the
+  key's device, `KeyCharacterMap.load`, kept as a global reference and
+  compared by identity: a new object is another device or a layout changed.
+  While a text field is edited, as `SetEdited` sets, and neither Control
+  nor Meta is held, the press types `get(keyCode, metaState)` of that map;
+  a dead key's accent, `COMBINING_ACCENT` set, is kept until the next
+  character, which `getDeadChar` combines with it, or each is typed where
+  they do not combine, a key typing nothing, such as Shift, keeping it; a
+  control character is not typed. The labels are the unshifted characters,
+  a dead key's accent included, of each key's US-place key code in the
+  character map of the last full keyboard (`KeyCharacterMap.FULL`, but the
+  virtual keyboard) a key was pressed on, or of Android's virtual keyboard,
+  read as the thread starts. The thread reads them anew where that map
+  changes, and as `onConfigurationChanged` wakes it, as a keyboard comes or
+  goes, falling back to the virtual keyboard's as `load` does for a device
+  gone; where they differ it writes them to a table under a mutex and
+  records a layout change, which the pump copies the table at.
+- **The focus** is NativeActivity's `onWindowFocusChanged`, recorded on
+  Java's thread.
 - **The records** are pushed to `receivedRecords`, in order with Java's
   thread's: a touch's down, move, lift and cancel, with its position in
-  pixels, and back's press and release, from `AKEY_EVENT_ACTION_DOWN` and
-  `_UP` of `AKEYCODE_BACK`.
+  pixels; a key's press and release, with its meta state; a character
+  typed; a layout change; and the focus's gain and loss.
 - **The pump** decodes them for the window open, once input asked for its
   changes, into the input source's (`androidinput_android.go`), which its
   next `AppendChanges` reports, allocating nothing once they have room: a
   touch's down as the pointer's `ChangePointerEnter` and `KeyMouseLeft`'s
   press, its moves, its lift as the release and `ChangePointerLeave`, each
   of `PointerKindTouch`, at the position over the scale last recorded; a
-  cancel as the leave alone, input making up the release; and back as
-  `KeyBrowserBack`. A press of back held is a repeat, as input tells from the
-  keys held. `Label` answers 0, and `SetEdited` and `SetEditedArea` do
-  nothing.
+  cancel as the leave alone, input making up the release; a key's press
+  and release; a character typed as `ChangeText`; a layout change as
+  `ChangeLayout`, `Label` answering from the table it copied; and the focus
+  as `WindowChangeFocus` and `ChangeFocus`, reported as the window opens
+  where the activity has it, a loss releasing the keys held. A key's
+  modifiers are those of the modifier keys host saw held, with Caps Lock
+  and Num Lock from its meta state; Android's meta state tells what is held
+  only at the first key after a focus gain, for modifiers held before it,
+  each until a key of it is released, as a key adb sends holds none.
+  `SetEditedArea` does nothing.
 - **Back stays a key** at a target of 35 and above through cogship's
   manifest, `enableOnBackInvokedCallback="false"`.
 - **Ported from** the gogpu fork's `inputthread_android.go`, its loop as it
@@ -1330,15 +1367,20 @@ calls.
   offset while the game runs, as summer time begins, is not followed.
 - **Android's window takes nothing its entry asks:** its title, size,
   fullscreen and hiding have no counterpart, nor has the cursor.
-- **Android takes touch and back alone:** its one window draws, at the
-  activity's size and density, survives a trip to the background, and takes
-  the first finger or stylus as touch and back as `KeyBrowserBack`; other
-  fingers, a mouse, other keys, typed text and the on-screen keyboard reach
-  no game until
+- **Android takes touch, back and a keyboard alone:** its one window draws,
+  at the activity's size and density, survives a trip to the background,
+  and takes the first finger or stylus as touch, back as `KeyBrowserBack`,
+  and a keyboard's keys, text and labels; other fingers, a mouse and the
+  on-screen keyboard reach no game until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
 - **Android 10 may tell a turn's safe area twice:** API 29 tells insets
   without their window's size, so one told before the turn's size gives a
   passing safe area of the old size.
+- **Android's labels follow the last keyboard typed on:** they are read
+  from the character map of the last full keyboard a key was pressed on,
+  so with one attached they are the virtual keyboard's, US, until its first
+  key, and a layout changed in the settings, which no callback NativeActivity
+  forwards tells, is read at the keyboard's next key.
 - **Android takes the native window back after 2 s:** a surface not
   released 2 s after Android took its window back is logged and left to
   wgpu as the window goes.
