@@ -10,12 +10,14 @@ Status: `Library`, `Resource` and `Program` are built
 ([#1338](https://github.com/dvoyni/cog/issues/1338)), cogship builds a
 game into a folder ([#1340](https://github.com/dvoyni/cog/issues/1340)),
 wgpunative carries wgpu-native in its own tree
-([#1339](https://github.com/dvoyni/cog/issues/1339)), and steamworkshop
+([#1339](https://github.com/dvoyni/cog/issues/1339)), steamworkshop
 carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
-implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337));
-cogship's `.app` and removing the nested module `redist` are not.
+implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337)),
+and cogship builds a macOS `.app`
+([#1343](https://github.com/dvoyni/cog/issues/1343)); removing the nested
+module `redist` is not.
 
 ## Problem
 
@@ -135,7 +137,9 @@ go tool cogship -o dist -app "My Game" ./mygame
    The same flags go to the `go list` of step 1, so that it lists what the
    build imports, and a `-tags` among them is joined with `cogship` into one.
    With `-app` on macOS, it goes into `<-o>/<name>.app/Contents/MacOS/`,
-   beside a minimal `Contents/Info.plist`.
+   named `<name>`, beside a minimal `Contents/Info.plist` naming it, the
+   package type `APPL` and high-resolution drawing. `-app` for another
+   `GOOS`, or with a name that is no file name, is an error.
 3. **The trees:** each package's `all`, `<GOOS>` and `<GOOS>_<GOARCH>`
    folders, copied by kind to the places the table above gives, keeping
    their paths under the kind. The table is one function, in

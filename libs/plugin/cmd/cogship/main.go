@@ -4,10 +4,11 @@
 //
 //	go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
 //	go tool cogship -o dist ./mygame
+//	go tool cogship -o dist -app "My Game" ./mygame
 //
 // Usage:
 //
-//	cogship -o FOLDER PACKAGE [-- BUILD FLAGS]
+//	cogship -o FOLDER [-app NAME] PACKAGE [-- BUILD FLAGS]
 //
 // It builds PACKAGE, a command, with go build -tags cogship and the build
 // flags after --, such as -ldflags=-H=windowsgui, for the GOOS and GOARCH go
@@ -20,6 +21,12 @@
 // other at 0644. Two files for one place, a symbolic link, and two paths
 // differing only in case are each an error naming the files, and then nothing
 // is built or copied.
+//
+// With -app, for GOOS darwin alone, it builds FOLDER/NAME.app instead: the
+// executable, named NAME, in its Contents/MacOS, beside a minimal
+// Contents/Info.plist naming it, and the files of each tree's lib in
+// Contents/Frameworks, of res in Contents/Resources and of bin in
+// Contents/MacOS. It signs nothing.
 package main
 
 import (
@@ -34,7 +41,7 @@ import (
 )
 
 // usage is the line errUsage and -h print.
-const usage = "usage: cogship -o FOLDER PACKAGE [-- BUILD FLAGS]"
+const usage = "usage: cogship -o FOLDER [-app NAME] PACKAGE [-- BUILD FLAGS]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -55,6 +62,7 @@ func run(arguments []string) error {
 		flags.PrintDefaults()
 	}
 	output := flags.String("o", "", "the folder to build the game into, with every plugin's files beside it")
+	appName := flags.String("app", "", "the name of a macOS .app to build the game into, in the folder -o names")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
@@ -62,13 +70,15 @@ func run(arguments []string) error {
 	if *output == "" || len(afterFlags) == 0 || len(afterFlags) > 1 && afterFlags[1] != "--" {
 		return errUsage
 	}
-	return ship(*output, afterFlags[0], afterFlags[min(len(afterFlags), 2):])
+	return ship(*output, *appName, afterFlags[0], afterFlags[min(len(afterFlags), 2):])
 }
 
 // ship builds the command pattern names, with buildFlags and the tag cogship,
-// into output, and copies every tree of the packages it imports beside it. It
-// checks the trees first, and builds and copies nothing when they fail.
-func ship(output, pattern string, buildFlags []string) error {
+// into output, or into the .app named appName in output when appName is not
+// empty, and copies every tree of the packages it imports beside it, or in the
+// .app's folders. It checks appName and the trees first, and builds and copies
+// nothing when they fail.
+func ship(output, appName, pattern string, buildFlags []string) error {
 	printedTarget, err := runGo("env", "GOOS", "GOARCH")
 	if err != nil {
 		return err
@@ -76,6 +86,12 @@ func ship(output, pattern string, buildFlags []string) error {
 	target := strings.Fields(string(printedTarget))
 	if len(target) != 2 {
 		return fmt.Errorf("cogship: go env GOOS GOARCH printed %q, not a GOOS and a GOARCH", printedTarget)
+	}
+	if strings.ContainsAny(appName, `/\`) || appName == "." || appName == ".." {
+		return fmt.Errorf("cogship: -app %q is no file name, which an .app and its executable are named by", appName)
+	}
+	if appName != "" && target[0] != "darwin" {
+		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, not %s", target[0])
 	}
 	buildFlags = addCogshipTag(buildFlags)
 	packages, err := listPackages(pattern, buildFlags)
@@ -86,6 +102,13 @@ func ship(output, pattern string, buildFlags []string) error {
 	if err != nil {
 		return fmt.Errorf("cogship: %w", err)
 	}
+	buildOutput := executableFolder + string(filepath.Separator)
+	var contentsFolder string
+	if appName != "" {
+		contentsFolder = filepath.Join(executableFolder, appName+".app", "Contents")
+		executableFolder = filepath.Join(contentsFolder, "MacOS")
+		buildOutput = filepath.Join(executableFolder, appName)
+	}
 	copies, err := planCopies(packages, target[0], target[1], executableFolder)
 	if err != nil {
 		return err
@@ -94,8 +117,13 @@ func ship(output, pattern string, buildFlags []string) error {
 		return fmt.Errorf("cogship: %w", err)
 	}
 	buildArguments := append([]string{"build"}, buildFlags...)
-	if _, err := runGo(append(buildArguments, "-o", executableFolder+string(filepath.Separator), pattern)...); err != nil {
+	if _, err := runGo(append(buildArguments, "-o", buildOutput, pattern)...); err != nil {
 		return err
+	}
+	if appName != "" {
+		if err := writeInfoPlist(filepath.Join(contentsFolder, "Info.plist"), appName); err != nil {
+			return fmt.Errorf("cogship: %w", err)
+		}
 	}
 	return copyFiles(copies)
 }
