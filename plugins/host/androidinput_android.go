@@ -30,7 +30,10 @@ func (i androidInput) AppendChanges(changes []input.Change) []input.Change {
 
 // Label answers the character key types, unshifted, in the character map of
 // the last full physical keyboard a key was pressed on, or of Android's
-// virtual keyboard before any, as the Pump decoded it last, or 0.
+// virtual keyboard before any, as the Pump decoded it last, or 0. Below API
+// 33 it is the character of the key code of key's place in the US layout,
+// so a key a layout moves by scan code, as German's Y, is labelled as on a
+// US keyboard, a limit in host's design.
 func (androidInput) Label(key input.Key) rune {
 	if key >= input.KeyMouseLeft {
 		return 0
