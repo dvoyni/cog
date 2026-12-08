@@ -988,6 +988,14 @@ wgpunative draws into through Vulkan.
   - **The sizes** are zero, at the scale last read, while the activity is
     stopped or has no native window, so a size read while it is stopped,
     such as a turn's, waits for its start.
+  - **A rotation,** from the Java class, records which way the display
+    faces: its one flag and `Reversed`, made of Android's `ROTATION_` and
+    whether the display is landscape at `ROTATION_0`, its mode's physical
+    size telling it. Counted in quarter turns counterclockwise from upright
+    portrait, one more on a display natural in landscape, an odd count is
+    landscape and two or more reversed: a phone's `ROTATION_90` is
+    landscape, its top on the player's left, and `ROTATION_270` reversed
+    landscape.
 - **The sizes** are read as the window is created, resized, its content
   rect changes and the configuration changes: the framebuffer is the
   window's buffer, `ANativeWindow_getWidth` and `_getHeight`, the scale the
@@ -1016,6 +1024,16 @@ wgpunative draws into through Vulkan.
   - **Sizes** that differ from those last reported are a
     `WindowChangeResize`. A turn is no relaunch, as cogship's manifest
     lists every configuration change, so it is a resize.
+  - **The orientation** that differs from the one last reported is a
+    `WindowChangeOrientation`, before the resize and the safe area of the
+    same turn: the Java class tells a quarter turn's before its size, so it
+    waits for a framebuffer it fits, landscape no taller than wide and
+    portrait no wider than tall, or for the next resize or safe area the
+    pump reports, which it goes before; a window with no size, as while
+    stopped, fits none. The first comes before the window's first resize.
+    A quarter turn gives one orientation, one resize and one safe area from
+    one `Pump`; a half turn, which changes no size, the orientation and, from
+    the same or the next `Pump`, the safe area.
   - **The suspend and the resume** are `WindowChangeApplicationSuspended`
     and `WindowChangeApplicationResumed`. Going home, Android destroys the
     native window and stops the activity, so the game sees the 0x0 resize,
@@ -1034,13 +1052,29 @@ wgpunative draws into through Vulkan.
     stopped, reports none. The keyboard's bottom inset is kept as the area
     it covers, a band up from the window's bottom, for platform's on-screen
     keyboard socket.
+- **Orientations asked:** `Open`, and `Change` where they differ, ask the
+  activity for the entry's orientations through the Java class's
+  `requestOrientations`, which posts `setRequestedOrientation` to Java's
+  main thread: `userLandscape`, `userPortrait` or `fullUser` for both,
+  each within the player's rotation lock; zero asks nothing. C's
+  `hostRequestOrientations` (`hostactivity_android.c`) makes the call on
+  the kernel's main thread, attached to the VM for it and detached after,
+  under the mutex `onDestroy` takes, on the activity alive; with none, as
+  between an activity's end and the next, it asks nothing.
 - **No counterpart:** the title, the size asked, fullscreen, hiding and the
-  cursor; `Change` and `SetCursor` do nothing, `SetCursorPosition` answers
-  `errors.ErrUnsupported`, and `MonitorMetrics` answers false.
+  cursor; `Change` does nothing beyond the orientations and `SetCursor`
+  nothing, `SetCursorPosition` answers `errors.ErrUnsupported`, and
+  `MonitorMetrics` answers false.
 - **Checked on the moto g06:** portrait's safe area leaves out the 70 px
   cutout at the top and the 42 px navigation bar at the bottom, 40 and 24
   points at a scale of 1.75; landscape's the cutout at the left and the bar
-  at the bottom; each turn gives one resize and one safe area.
+  at the bottom; each turn gives one resize and one safe area. A quarter
+  turn through `user_rotation`, rotation lock on, gives the orientation,
+  the resize with the sizes swapped and the safe area from one `Pump`, no
+  relaunch, and wgpunative draws at the new size unstretched; a half turn
+  the orientation with `Reversed` changed and the safe area;
+  `SetOrientations(OrientationFlagPortrait)` from landscape turns the
+  activity to portrait.
 
 ## Android: the Java class
 
@@ -1060,21 +1094,33 @@ whenever the APK holds a dex.
   writes its version into the dex; JDK 21 and 25 make the same bytes. CI
   rebuilds it with JDK 21 and fails where it differs from the committed one.
 - **What it holds:** `onTrimMemory`, which hands `trimMemory` the level,
-  as the app's end and low memory below says; and the insets listener, on
+  as the app's end and low memory below says; the insets listener, on
   the decor view, which hands
   `insetsChanged` the display cutout's, the visible system bars' and the
   keyboard's insets in pixels, from `WindowInsets.getInsets` from API 30,
   with the window's size from its metrics, since the view still has the
   size from before a turn; at API 29 the cutout's safe insets, the bars
-  and the keyboard told apart at the stable bottom inset, and no size.
+  and the keyboard told apart at the stable bottom inset, and no size;
+  the rotation report, which hands `rotationChanged` the default display's
+  rotation and whether its mode's physical size, which no turn changes, is
+  wider than tall, where the rotation differs from the one it last told:
+  at `onCreate`, at `onConfigurationChanged` before NativeActivity reads
+  the sizes, in the insets listener before the insets, as a half turn
+  changes no configuration, and from a display listener, registered from
+  `onCreate` to `onDestroy`, for a half turn that changes no inset either;
+  and `requestOrientations`, which posts `setRequestedOrientation` to
+  Java's main thread.
 - **Its natives** are C, `hostactivity_android.c`, registered once in the
   process, at the first `ANativeActivity_onCreate`, on the class loaded
   through the activity's class loader, as `FindClass` on Java's main thread
   looks through the system's; an APK with no such class registers nothing.
   Each copies what Java hands it into C storage and calls one Go export,
   which pushes a record: `insetsChanged`'s fourteen ints reach
-  `hostRecordInsets` (`androidinsets_android.go`), and `trimMemory`'s level
-  `hostRecordTrimMemory` (`activitywindow_android.go`).
+  `hostRecordInsets` (`androidinsets_android.go`), `trimMemory`'s level
+  `hostRecordTrimMemory` (`activitywindow_android.go`), and
+  `rotationChanged`'s rotation `hostRecordRotation`
+  (`androidorientation_android.go`). The C file also holds
+  `hostRequestOrientations`, the one call into the class.
 - **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
   natives, the insets listener as it was, the window's size added.
 
@@ -1328,8 +1374,16 @@ calls.
   kills the process whatever host holds.
 - **Android's `time.Local` is fixed at launch:** a change of the zone's
   offset while the game runs, as summer time begins, is not followed.
-- **Android's window takes nothing its entry asks:** its title, size,
-  fullscreen and hiding have no counterpart, nor has the cursor.
+- **Android's window takes nothing its entry asks but its orientations:**
+  its title, size, fullscreen and hiding have no counterpart, nor has the
+  cursor.
+- **Android's half turn may give its safe area a `Pump` after its
+  orientation:** the Java class tells the rotation and the insets one
+  after the other, and a `Pump` between them reports the orientation
+  alone.
+- **Android's orientations asked while no activity lives are dropped:**
+  between an activity's end and the one Android makes again, a
+  `SetOrientations` asks nothing.
 - **Android takes touch and back alone:** its one window draws, at the
   activity's size and density, survives a trip to the background, and takes
   the first finger or stylus as touch and back as `KeyBrowserBack`; other
