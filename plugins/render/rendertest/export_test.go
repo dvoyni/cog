@@ -20,9 +20,9 @@ func (h *Harness) RecordedFrames() []recording.Frame {
 
 // AnswerNext makes the next call of kind gfx's recording adapter takes
 // answer answer, for rendertest's tests to give a shader's reflection an
-// answer of their own, or an error, in place of its declaration's.
+// answer of their own, or an error, in place of what the adapter reflects.
 func (h *Harness) AnswerNext(kind recording.CallKind, answer recording.Answer) {
-	h.declarations.queueAnswer(kind, answer)
+	h.useInstance(func(instance *recording.Instance) { instance.AnswerNext(kind, answer) })
 }
 
 // ExpectLoggedError makes err, logged wrapped or not, fail no test, for

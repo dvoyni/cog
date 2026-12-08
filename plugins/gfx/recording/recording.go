@@ -188,7 +188,8 @@ var SurfaceCapabilities = gfx.SurfaceCapabilities{
 // present, Capabilities for a surface's capabilities, zero for
 // SurfaceCapabilities, BindGroupLayouts for a pipeline's reflection,
 // VertexInputs for a vertex entry point's, Bindings and EntryPoints for a
-// module's, each none when nil, Error for any call.
+// module's, each in place of what the module's WGSL reflects and none when
+// nil, Error for any call.
 type Answer struct {
 	Status           uint8
 	Capabilities     gfx.SurfaceCapabilities

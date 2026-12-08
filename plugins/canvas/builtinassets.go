@@ -62,13 +62,8 @@ const (
 )
 
 // embeddedAssets are canvas's built-in assets: its include, its materials'
-// shaders and its viewport quads', in its assets folder, each shader's binding
-// declaration beside it, which render's cmd/declarebindings generates, the
-// SDF and text materials' of their define sets alone, as they compile only
-// with CANVAS_ARGUMENT.
+// shaders and its viewport quads', in its assets folder.
 //
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings assets/canvas.wgsl assets/default.wgsl assets/viewport.wgsl
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -variantsonly -variant CANVAS_ARGUMENT assets/sdf.wgsl assets/text.wgsl
 //go:embed assets
 var embeddedAssets embed.FS
 

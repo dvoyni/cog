@@ -142,7 +142,7 @@ type Device interface {
 	// ShaderModuleEntryPoints answers every entry point module declares, in
 	// the order it declares them, as the backend reflected them at the
 	// module's creation: each one's name and stage. It is for a caller that
-	// describes a module whole, as render's cmd/declarebindings does. The
+	// describes a module whole, as render checks a material's entry points. The
 	// slice answered is the caller's to keep.
 	ShaderModuleEntryPoints(module ShaderModule) ([]ShaderEntryPoint, error)
 	// ShaderModuleVertexInputs answers the inputs module's vertex entry point

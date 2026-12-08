@@ -2,6 +2,7 @@ package rendertest
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -43,7 +44,9 @@ const Timeout = 5 * time.Second * raceSlowdown
 // plugin, render, and the test's own plugins after render; Step draws one
 // beat. The fake GPU is a frame behind: it finishes the work submitted in one
 // beat when the next Step begins, so a frame's GPULatency reads FrameInterval
-// and a readback lands a beat after its submit.
+// and a readback lands a beat after its submit. A test's shaders are real
+// WGSL, which the harness preprocesses through libs/wgsl/preprocessor and the
+// recording adapter reflects through libs/wgsl/reflection, as wgpunative does.
 //
 // It is strict: the test fails on every error the kernel logged, checked after
 // each Step and when the test ends, unless it is a render.Report of a kind the
@@ -80,9 +83,6 @@ type Harness struct {
 	// recovered is signalled once each device recovery's
 	// render.RecoveredEvent handlers have run, which LoseDevice waits for.
 	recovered *kernel.Signal
-	// declarations is the catalog of the binding declarations answering the
-	// reflection of the shaders compiled on instance.
-	declarations *declarationCatalog
 	// timestampsEnabled is set by EnableTimestamps, for Spawn to have gfx
 	// require them and takeInstance give them to the recording instance.
 	timestampsEnabled bool
@@ -115,12 +115,14 @@ type Harness struct {
 	// them.
 	frameNotes []frameNote
 	// mutex guards logged, the errors logged and not yet checked; reports,
-	// every render.Report logged; and beat, the beat of the last FrameEvent
-	// published.
-	mutex   sync.Mutex
-	logged  []error
-	reports []render.Report
-	beat    metronome.Beat
+	// every render.Report logged; beat, the beat of the last FrameEvent
+	// published; and answeredBindings, the bindings each module's
+	// reflection answered, for Frames to name a bind group's parameters.
+	mutex            sync.Mutex
+	logged           []error
+	reports          []render.Report
+	beat             metronome.Beat
+	answeredBindings map[gfx.ShaderModule][]gfx.ShaderBinding
 }
 
 // NewHarness answers a harness whose kernel is not yet spawned. When the test
@@ -129,12 +131,12 @@ type Harness struct {
 func NewHarness(t testing.TB) *Harness {
 	t.Helper()
 	h := &Harness{
-		t:         t,
-		clock:     metronome.NewManualClock(),
-		tracks:    []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
-		recovered: kernel.NewSignal(),
+		t:                t,
+		clock:            metronome.NewManualClock(),
+		tracks:           []metronome.Track{metronome.NewTrack[gfx.RenderEvent]("render", metronome.Variable())},
+		recovered:        kernel.NewSignal(),
+		answeredBindings: map[gfx.ShaderModule][]gfx.ShaderBinding{},
 	}
-	h.declarations = newDeclarationCatalog(h)
 	h.supervisor = kernel.NewSupervisor(logHandler{harness: h})
 	h.tickMainThread = h.supervisor.TickMainThread
 	h.advanceRequests = make(chan struct{})
@@ -314,12 +316,6 @@ func (h *Harness) EnableTimestamps() {
 // render runs on Metal's own. A test draws into textures and reads them back
 // through render's readback; nothing is recorded, so Frames answers no frame.
 //
-// The harness still wraps gfx's instance: a shader compiled answers what
-// the adapter reflects of it, and a binding declaration that differs from
-// that fails the test, naming the shader and the first binding that
-// differs, so a stale declaration is caught. A shader compiled with no
-// declaration fails the test as on the recording adapter.
-//
 // host makes every window call on the kernel's main thread. When
 // the test binary's TestMain calls RunMain, that is the process's main
 // thread, which runs the harness's Spawn, each tick and its quit. Without
@@ -379,7 +375,9 @@ func (h *Harness) LoseDevice() {
 		h.t.Fatal("rendertest: losing the device on the software adapter")
 	}
 	h.ExpectError(func(logged error) bool { return errors.Is(logged, gfx.ErrDeviceLost) })
-	h.declarations.queueAnswer(recording.CallKindAcquireFramebuffer, recording.Answer{Error: gfx.ErrDeviceLost})
+	h.useInstance(func(instance *recording.Instance) {
+		instance.AnswerNext(recording.CallKindAcquireFramebuffer, recording.Answer{Error: gfx.ErrDeviceLost})
+	})
 	h.Step()
 	h.Step()
 	h.tickUntil("the device's recovery", makeReceiveCheck(h.recovered.C()))
@@ -430,7 +428,10 @@ func (h *Harness) Frames() []render.Inspection {
 		return nil
 	}
 	recorded := h.instance.Recording()
-	reader := newFrameReader(recorded.Calls, h.declarations.findAnsweredBindings())
+	h.mutex.Lock()
+	answeredBindings := maps.Clone(h.answeredBindings)
+	h.mutex.Unlock()
+	reader := newFrameReader(recorded.Calls, answeredBindings)
 	frameCalls := recorded.FrameCalls()
 	var inspections []render.Inspection
 	for index, frame := range recorded.Frames() {

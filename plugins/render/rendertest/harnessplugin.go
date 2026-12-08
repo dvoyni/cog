@@ -30,9 +30,8 @@ func (harnessPlugin) Dependencies() []kernel.PluginName {
 
 // Init binds gfx's BackendSocket, wrapping whichever of the gfx/recording
 // plugin and wgpunative, listed before it, filled it, so its devices are a
-// frame behind and answer reflection from binding declarations, or check them
-// against the adapter's; and subscribes to openWindowEvent; to
-// platform.WindowOpenedEvent, whose in, the plugin
+// frame behind and its shaders preprocessed for real; and subscribes to
+// openWindowEvent; to platform.WindowOpenedEvent, whose in, the plugin
 // being listed after gfx, is the job making the window's surface; and to
 // render.FrameEvent, to note each frame's beat for Frames; and to
 // gfx.DeviceRecoveredEvent, whose in, the plugin being listed after render,

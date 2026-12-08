@@ -30,15 +30,15 @@ func spawnGateHarness(t testing.TB, h *rendertest.Harness, scenario gateScenario
 }
 
 // makeGateFiles answers the draw tests' files with the gate's shaders and
-// passreading.wgsl, each beside its declaration.
+// passreading.wgsl.
 func makeGateFiles(t testing.TB) *filesystems.MemoryFS {
 	t.Helper()
-	return makeDeclaredFiles(t, map[string]string{
-		"gatemesh.wgsl":     gateMeshDeclaration,
-		"gatevertices.wgsl": gateVerticesDeclaration,
-		"gatetexture.wgsl":  gateTextureDeclaration,
-		"gatecompute.wgsl":  gateComputeDeclaration,
-		"passreading.wgsl":  passReadingDeclaration,
+	return newShaderFiles(t, map[string]string{
+		"gatemesh.wgsl":     gateMeshWGSL,
+		"gatevertices.wgsl": gateVerticesWGSL,
+		"gatetexture.wgsl":  gateTextureWGSL,
+		"gatecompute.wgsl":  gateComputeWGSL,
+		"passreading.wgsl":  passReadingWGSL,
 	})
 }
 
