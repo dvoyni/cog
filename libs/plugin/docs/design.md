@@ -13,8 +13,12 @@ carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
 implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337)),
-and cogship builds a macOS `.app`
-([#1343](https://github.com/dvoyni/cog/issues/1343)).
+cogship builds a macOS `.app`
+([#1343](https://github.com/dvoyni/cog/issues/1343)), and cogship builds
+a signed Android APK
+([#1373](https://github.com/dvoyni/cog/issues/1373)), from
+[host's Android spec](../../../plugins/host/docs/spec-android.md), whose
+dex files, assets, icons and `-test` are still to come.
 
 ## Problem
 
@@ -86,8 +90,13 @@ one file.
 |---|---|---|---|
 | Windows, Linux, or macOS outside an `.app` | its folder | its folder | its folder |
 | macOS, in `<name>.app/Contents/MacOS/` | `Contents/Frameworks/` | `Contents/Resources/` | `Contents/MacOS/` |
+| Android, a library in an APK | the APK's `lib/arm64-v8a/` | none | none |
 
-The executable's path is `os.Executable`, its symbolic links resolved.
+The executable's path is `os.Executable`, its symbolic links resolved. On
+Android, where the APK holds the files, `Library` answers the bare file name,
+which the dynamic linker finds among the APK's libraries, and `Resource` and
+`Program` answer an error pointing at platform's
+`filesystems.NewResourceFS`, which reads a resource file there.
 
 ### Any other build
 
@@ -120,6 +129,7 @@ A command, `libs/plugin/cmd/cogship`, which a game takes through go.mod's
 go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
 go tool cogship -o dist ./mygame
 go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
+GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 ```
 
 1. **The plugins:** `go list -deps -tags cogship` of the package, for the
@@ -147,7 +157,55 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
      an error naming both, and nothing is copied.
    - A symbolic link, or two paths differing only in case, is an error.
    - A file from `bin` gets mode `0755`, every other `0644`.
-4. **It never signs.** Signing and notarizing an `.app` are later work.
+4. **It never signs** an executable or an `.app`. Signing and notarizing an
+   `.app` are later work.
+
+### An Android APK
+
+Under `GOOS=android`, for `arm64` alone, `-app` and `-id` make
+`<-o>/<name>.apk`, both required, since Android has no folder form; the
+Android flags are refused for any other `GOOS`. It only builds: installing
+and launching stay with adb, in cogship's guide.
+
+- **The library:** the command built `-buildmode=c-shared` with cgo on,
+  named `lib<command>.so` after the command's folder, as `go build` names an
+  executable, with that soname through `-extldflags`, since Go's linker sets
+  none; `CC` and `CXX` the NDK's `clang` and `clang++` (`clang.exe`, never
+  the `.cmd` wrappers, which cmd.exe's command-line limit breaks) with
+  `--target=aarch64-linux-android<min-sdk>`, unless set.
+- **The trees:** every `.so` at the top of a tree's `lib` stored in
+  `lib/arm64-v8a/`, beside the game's library; one in a folder under `lib`,
+  which Android loads nothing from, or named as the game's, is an error. Any
+  other file of `lib`, and the `res` and `bin` folders, stay out of the APK.
+- **The manifest:** `package` from `-id`, `label` from `-app`;
+  `minSdkVersion` from `-android-min-sdk` (29 by default, below refused) and
+  `targetSdkVersion` from `-android-target-sdk` (35 by default, below the
+  minimum refused); `versionName` from `-version`, and `versionCode` the
+  build time in minutes, so it never goes down; a `uses-permission` for each
+  `-permission`. The application holds no Java code (`hasCode="false"`), the
+  game app category, libraries loaded unextracted from the APK, back kept a
+  key (`enableOnBackInvokedCallback="false"`) and the fullscreen theme with
+  no title. Its activity is the framework's `NativeActivity`, its
+  `android.app.lib_name` the game's library, `singleTask`, exported, the
+  launcher's, handling every configuration change Android 15 has in place,
+  `fontWeightAdjustment` and `grammaticalGender` included, its
+  `screenOrientation` from `-android-orientation`: `landscape`, `portrait`
+  or `any`, written `userLandscape`, `userPortrait` and `fullUser`, so each
+  follows the rotation lock. Text is escaped for XML and for aapt2, which
+  reads a backslash and quotes as escapes and a leading `@` or `?` as a
+  reference.
+- **Packing:** aapt2 links the manifest against the target SDK's
+  `android.jar`; cogship copies its output with `archive/zip` and adds the
+  libraries, stored; `zipalign -P 16` aligns them to 16 KiB pages; and
+  apksigner, run as `java -jar apksigner.jar`, signs with the debug key,
+  `~/.android/debug.keystore`, alias `androiddebugkey`, password `android`,
+  made with keytool when missing: the only key.
+- **The toolchain:** `-android-sdk`, else `ANDROID_HOME`, else an error
+  naming both; `-android-ndk`, else `ANDROID_NDK_HOME`, else the newest under
+  the SDK's `ndk`; `-jdk`, else `JAVA_HOME`, else `java` and `keytool` on
+  `PATH`; the newest build-tools under the SDK; `android.jar` of the target
+  SDK. A missing part is an error naming where cogship looked and the
+  `sdkmanager` package that gives it, and nothing is built.
 
 ## Testing
 
@@ -161,7 +219,11 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 - **cogship:** builds a test game in `testdata` importing two test plugins
   with trees, for each of windows, linux and darwin, and checks every file's
   place and mode; then a collision and a symbolic link, which fail with
-  nothing copied.
+  nothing copied. With an Android SDK, which `ANDROID_HOME` names, it ships
+  the test game into an APK and checks its entries, their storage and
+  alignment, its manifest through aapt2 and its signature; the manifest's
+  writing, the toolchain's lookup and its errors, the refused flags and
+  levels, and the libraries taken from the trees are tested without one.
 - **wgpunative and steamworkshop:** their suites pass as now, finding their
   libraries in their own trees.
 
@@ -178,5 +240,6 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 
 - **Signing and notarizing** an `.app`, and signing a Windows executable.
 - **An installer,** a Steam depot, or any store's upload.
-- **Android, iOS and the browser,** whose packages are not a folder beside an
+- **iOS and the browser,** whose packages are not a folder beside an
   executable. Their plugins' trees wait for those maps.
+- **An Android App Bundle** and release signing.

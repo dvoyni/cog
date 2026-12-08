@@ -34,7 +34,12 @@ const infoPlistFormat = `<?xml version="1.0" encoding="UTF-8"?>
 // executable is named appName too, identified by identifier, whose letters,
 // digits and dots need no escaping.
 func writeInfoPlist(file, appName, identifier string) error {
-	var escapedApp strings.Builder
-	xml.EscapeText(&escapedApp, []byte(appName)) // a strings.Builder fails no write
-	return os.WriteFile(file, fmt.Appendf(nil, infoPlistFormat, escapedApp.String(), identifier), 0o644)
+	return os.WriteFile(file, fmt.Appendf(nil, infoPlistFormat, escapeXML(appName), identifier), 0o644)
+}
+
+// escapeXML answers text escaped as XML's text or an attribute's value.
+func escapeXML(text string) string {
+	var escaped strings.Builder
+	xml.EscapeText(&escaped, []byte(text)) // a strings.Builder fails no write
+	return escaped.String()
 }
