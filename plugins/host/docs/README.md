@@ -118,8 +118,9 @@ environment variable overrides any of it.
   saw it, and the input method counts as gone until the next text field.
   Zero is 200 ms.
 - **`SessionEndTimeout`:** on Windows and macOS, how long a logout, restart
-  or shutdown is held for the game to end, as [Quitting](#quitting) says.
-  Zero is 5 s.
+  or shutdown is held for the game to end, as [Quitting](#quitting) says,
+  and on Android how long a swipe from the recent apps is, as
+  [On Android](#on-android) says. Zero is 5 s.
 
 wgpunative's `Config` is its own:
 [wgpunative's guide](../../wgpunative/docs/README.md#configuring).
@@ -282,6 +283,19 @@ main thread, as the activity is first made, and once only in the process.
   trip to the recent apps only pauses the game, which keeps its window and
   is told nothing.
 
+- **The end:** when the game's `main.main` returns, as it does once the
+  game terminates, host finishes the activity and the process ends, so the
+  next launch starts the game afresh. A swipe from the recent apps is a
+  `platform.CloseRequestedEvent` with `Forced` set: the game saves then,
+  and the process ends once `main.main` returns or
+  `Config.SessionEndTimeout` has passed, whatever the game does, or sooner,
+  as [Limits](#limits) says. A process Android kills in the background is
+  told nothing: a game saves at its suspend.
+
+- **Low memory:** `platform.LowMemoryEvent` comes as Android warns that it
+  is short of memory, at `onLowMemory`; `onTrimMemory`, which `adb shell am
+  send-trim-memory` sends, is not reported yet, as [Limits](#limits) says.
+
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
   leaves at `/data/local/tmp`, which an app cannot write, and UTC.
@@ -360,7 +374,15 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
     `.app`, which comes forward, and a run from a terminal comes forward too.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
-- **A session end is held for at most `SessionEndTimeout`.**
+- **A session end is held for at most `SessionEndTimeout`,** and so is
+  Android's swipe from the recent apps, before the process ends.
+- **Android's `onTrimMemory` is not reported yet:** only `onLowMemory`
+  gives `platform.LowMemoryEvent`, until host's Java class forwards
+  `onTrimMemory`, which NativeActivity does not.
+- **Android kills a swiped-away game about 1 s after the swipe:** the
+  game's forced close request leaves it well under `SessionEndTimeout`,
+  about 0.4 s on a moto g06, before Android kills the process: a game saves
+  at its suspend, and at the request only what it can at once.
 - **No desktop suspends or resumes a game,** and there is no on-screen
   keyboard: platform's `OnScreenKeyboard.Show` answers false.
 - **Android's `time.Local` is fixed at launch:** its offset is the phone's
