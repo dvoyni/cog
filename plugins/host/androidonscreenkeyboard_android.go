@@ -4,8 +4,6 @@ package host
 
 /*
 #include <stdint.h>
-
-#include "hostactivity_android.h"
 */
 import "C"
 
@@ -25,18 +23,20 @@ import (
 type androidOnScreenKeyboard struct{}
 
 // Show shows the on-screen keyboard over the activity, posting it to Java's
-// main thread, and answers whether it asked: false while no activity lives
-// or the activity is the framework's NativeActivity, with no hidden field.
-// window and field are not read: Android has one window, and the keyboard
-// docks at its bottom, whatever the field.
+// main thread, and answers whether it asked: false where the activity is the
+// framework's NativeActivity, with no hidden field. While no activity lives
+// it answers true, and the one Android makes again shows it, as it does when
+// the keyboard was shown over the one before. window and field are not read:
+// Android has one window, and the keyboard docks at its bottom, whatever the
+// field.
 func (androidOnScreenKeyboard) Show(platform.Window, platform.Rect) bool {
-	return setKeyboardShown(true)
+	return currentActivity.setKeyboardShown(true)
 }
 
 // Hide hides the on-screen keyboard over the activity, posting it to Java's
-// main thread; it does nothing while no activity lives.
+// main thread, and keeps the next activity Android makes from showing it.
 func (androidOnScreenKeyboard) Hide(platform.Window) {
-	setKeyboardShown(false)
+	currentActivity.setKeyboardShown(false)
 }
 
 // CoveredArea answers the area the on-screen keyboard covers in window, in
@@ -44,15 +44,6 @@ func (androidOnScreenKeyboard) Hide(platform.Window) {
 // the window's bottom, and empty for a window not open.
 func (androidOnScreenKeyboard) CoveredArea(window platform.Window) platform.Rect {
 	return keyboardCoveredArea.read(window)
-}
-
-// setKeyboardShown calls the activity's showKeyboard, where shown is true,
-// or hideKeyboard, holding the program's end's mutex, so the activity's
-// onDestroy waits for the call, and answers whether it called it.
-func setKeyboardShown(shown bool) bool {
-	endingProgram.mutex.Lock()
-	defer endingProgram.mutex.Unlock()
-	return endingProgram.activity != nil && bool(C.hostSetKeyboardShown(endingProgram.activity, C.bool(shown)))
 }
 
 // hostRecordTextEdit is the Java class's textEdited, through

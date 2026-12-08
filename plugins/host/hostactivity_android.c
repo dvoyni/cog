@@ -2,14 +2,19 @@
 // redist/android/lib/HostActivity.java, as docs/design.md's "Android: the
 // Java class" says: each copies what Java hands it into C storage and calls
 // one Go export, on Java's main thread. Beside them, host's calls into the
-// class, from any thread, through the method IDs read as the natives are
-// registered, or, for requestOrientations, found at the call.
+// class, from any thread, on host's own global reference to the activity
+// alive, through the VM and the method IDs kept as the natives are
+// registered, which outlive every activity.
 
 #include <jni.h>
 #include <stdint.h>
 
 #include "_cgo_export.h"
 #include "hostactivity_android.h"
+
+// javaVM is the process's Java VM, kept at the first activity: every
+// activity's is the same.
+static JavaVM* javaVM;
 
 // openURL is HostActivity.openURL's method ID, NULL when the APK holds no
 // such class. It outlives every activity, as the class does.
@@ -43,6 +48,10 @@ static jmethodID showKeyboard;
 
 static jmethodID hideKeyboard;
 
+// requestOrientations is HostActivity.requestOrientations, which
+// hostRegisterActivityNatives finds, NULL where the APK holds no such class.
+static jmethodID requestOrientations;
+
 // rotationChanged is HostActivity.rotationChanged: the display's rotation,
 // one of Surface's ROTATION_ values, and whether the display is wider than
 // tall at ROTATION_0.
@@ -63,6 +72,7 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 		{"textEdited", "(I[B)V", (void*)textEdited},
 		{"rotationChanged", "(IZ)V", (void*)rotationChanged},
 	};
+	javaVM = activity->vm;
 	JNIEnv* env = activity->env;
 	jclass activityClass = (*env)->GetObjectClass(env, activity->clazz);
 	jmethodID getClassLoader = (*env)->GetMethodID(env, activityClass, "getClassLoader", "()Ljava/lang/ClassLoader;");
@@ -79,6 +89,7 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 		openURL = (*env)->GetMethodID(env, hostActivityClass, "openURL", "(Ljava/lang/String;)Z");
 		showKeyboard = (*env)->GetMethodID(env, hostActivityClass, "showKeyboard", "()V");
 		hideKeyboard = (*env)->GetMethodID(env, hostActivityClass, "hideKeyboard", "()V");
+		requestOrientations = (*env)->GetMethodID(env, hostActivityClass, "requestOrientations", "(I)V");
 		(*env)->DeleteLocalRef(env, hostActivityClass);
 	}
 	(*env)->DeleteLocalRef(env, name);
@@ -87,23 +98,50 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 	(*env)->DeleteLocalRef(env, activityClass);
 }
 
-hostURLOpening hostOpenURL(ANativeActivity* activity, const uint16_t* url, int32_t length) {
+jobject hostNewActivityReference(ANativeActivity* activity) {
+	return (*activity->env)->NewGlobalRef(activity->env, activity->clazz);
+}
+
+void hostDeleteActivityReference(jobject activity) {
+	JNIEnv* env;
+	if ((*javaVM)->GetEnv(javaVM, (void**)&env, JNI_VERSION_1_6) == JNI_OK) {
+		(*env)->DeleteGlobalRef(env, activity);
+	}
+}
+
+// attachThread answers the calling thread's JNIEnv, attaching the thread to
+// the VM where it is not, as attached then tells, or NULL where it cannot.
+static JNIEnv* attachThread(bool* attached) {
+	JNIEnv* env;
+	jint status = (*javaVM)->GetEnv(javaVM, (void**)&env, JNI_VERSION_1_6);
+	*attached = status == JNI_EDETACHED;
+	if (*attached) {
+		status = (*javaVM)->AttachCurrentThread(javaVM, &env, NULL);
+	}
+	return status == JNI_OK ? env : NULL;
+}
+
+// detachThread detaches the calling thread from the VM where attachThread
+// attached it, as attached tells.
+static void detachThread(bool attached) {
+	if (attached) {
+		(*javaVM)->DetachCurrentThread(javaVM);
+	}
+}
+
+hostURLOpening hostOpenURL(jobject activity, const uint16_t* url, int32_t length) {
 	if (openURL == NULL) {
 		return hostURLUnsupported;
 	}
-	JavaVM* vm = activity->vm;
-	JNIEnv* env;
-	int attached = 0;
-	if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) {
-		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
-			return hostURLFailed;
-		}
-		attached = 1;
+	bool attached;
+	JNIEnv* env = attachThread(&attached);
+	if (env == NULL) {
+		return hostURLFailed;
 	}
 	hostURLOpening opening = hostURLFailed;
 	jstring urlString = (*env)->NewString(env, (const jchar*)url, length);
 	if (urlString != NULL) {
-		jboolean opened = (*env)->CallBooleanMethod(env, activity->clazz, openURL, urlString);
+		jboolean opened = (*env)->CallBooleanMethod(env, activity, openURL, urlString);
 		opening = opened ? hostURLOpened : hostURLNotTaken;
 		(*env)->DeleteLocalRef(env, urlString);
 	}
@@ -112,57 +150,37 @@ hostURLOpening hostOpenURL(ANativeActivity* activity, const uint16_t* url, int32
 		(*env)->ExceptionClear(env);
 		opening = hostURLFailed;
 	}
-	if (attached) {
-		(*vm)->DetachCurrentThread(vm);
-	}
+	detachThread(attached);
 	return opening;
 }
 
-bool hostSetKeyboardShown(ANativeActivity* activity, bool shown) {
+bool hostSetKeyboardShown(jobject activity, bool shown) {
 	jmethodID method = shown ? showKeyboard : hideKeyboard;
 	if (method == NULL) {
 		return false;
 	}
-	JavaVM* vm = activity->vm;
-	JNIEnv* env;
-	jint status = (*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6);
-	bool attached = status == JNI_EDETACHED;
-	if (attached) {
-		status = (*vm)->AttachCurrentThread(vm, &env, NULL);
-	}
-	if (status != JNI_OK) {
+	bool attached;
+	JNIEnv* env = attachThread(&attached);
+	if (env == NULL) {
 		return false;
 	}
-	(*env)->CallVoidMethod(env, activity->clazz, method);
+	(*env)->CallVoidMethod(env, activity, method);
 	bool called = !(*env)->ExceptionCheck(env);
 	(*env)->ExceptionClear(env);
-	if (attached) {
-		(*vm)->DetachCurrentThread(vm);
-	}
+	detachThread(attached);
 	return called;
 }
 
-void hostRequestOrientations(ANativeActivity* activity, int32_t screenOrientation) {
-	JavaVM* vm = activity->vm;
-	JNIEnv* env;
-	int attached = 0;
-	if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
-		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
-			return;
-		}
-		attached = 1;
+void hostRequestOrientations(jobject activity, int32_t screenOrientation) {
+	if (requestOrientations == NULL) {
+		return;
 	}
-	jclass class = (*env)->GetObjectClass(env, activity->clazz);
-	jmethodID method = (*env)->GetMethodID(env, class, "requestOrientations", "(I)V");
-	(*env)->DeleteLocalRef(env, class);
-	if (method == NULL) {
-		// An activity that is the framework's NativeActivity.
-		(*env)->ExceptionClear(env);
-	} else {
-		(*env)->CallVoidMethod(env, activity->clazz, method, (jint)screenOrientation);
-		(*env)->ExceptionClear(env);
+	bool attached;
+	JNIEnv* env = attachThread(&attached);
+	if (env == NULL) {
+		return;
 	}
-	if (attached) {
-		(*vm)->DetachCurrentThread(vm);
-	}
+	(*env)->CallVoidMethod(env, activity, requestOrientations, (jint)screenOrientation);
+	(*env)->ExceptionClear(env);
+	detachThread(attached);
 }
