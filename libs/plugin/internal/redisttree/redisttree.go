@@ -34,6 +34,10 @@ const AndroidLibraryFolder = "lib/arm64-v8a"
 // android.AssetFS answers.
 const AndroidAssetFolder = "assets"
 
+// AndroidCodeFolder is the folder of an APK, its root, that cogship lays
+// the dex files of every tree in, where Android loads an APK's code.
+const AndroidCodeFolder = ""
+
 // PlatformFolders answers the platform folders of a redist tree a build for
 // goos and goarch takes: <goos>_<goarch>, <goos> and all, in that order.
 func PlatformFolders(goos, goarch string) []string {

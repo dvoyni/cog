@@ -92,8 +92,12 @@ launching stay with adb:
 
 ```sh
 adb install -r "dist/My Game.apk"
-adb shell am start -n com.example.mygame/android.app.NativeActivity
+adb shell am start -n com.example.mygame/com.dvoyni.cog.HostActivity
 ```
+
+The activity is host's, `com.dvoyni.cog.HostActivity`, as its tree carries
+its Java class: an APK of a game that, unlike every cog game, carries no
+dex is started as `com.example.mygame/android.app.NativeActivity`.
 
 - **The library:** `go build -buildmode=c-shared -tags cogship` of the
   command, with cgo on, named `lib<command>.so` after the command's folder,
@@ -109,11 +113,17 @@ adb shell am start -n com.example.mygame/android.app.NativeActivity
   an error. Every file of the trees' `res` folders is stored in the APK's
   `assets/`, merged as beside an executable, where platform's
   `filesystems.NewResourceFS` reads it: `plugin.Resource` answers an error
-  there, as no folder holds it. The other files of `lib`, and the trees'
-  `bin`, are not in the APK.
+  there, as no folder holds it. Every `.dex` at the top of a tree's `lib`,
+  such as host's Java class, is stored at the APK's root as `classes.dex`,
+  `classes2.dex` and on, in the order of the packages; one in a folder
+  under `lib` is an error. The other files of `lib`, such as a dex's Java
+  source, and the trees' `bin`, are not in the APK.
 - **The manifest:** `package` from `-id`, `label` from `-app`, and its
-  activity the framework's `NativeActivity` loading the game's library, the
-  APK holding no Java code (`hasCode="false"`): `singleTask`, exported, the
+  activity loading the game's library: with a dex in the APK, which then
+  has Java code (`hasCode="true"`), host's `com.dvoyni.cog.HostActivity`,
+  a subclass of the framework's `NativeActivity`; with none, the
+  framework's `NativeActivity` itself (`hasCode="false"`). It is
+  `singleTask`, exported, the
   launcher's; every configuration change handled in place, so a turn never
   relaunches the game; the fullscreen theme with no title; the game app
   category; libraries loaded from the APK unextracted; and back kept a key
@@ -126,7 +136,7 @@ adb shell am start -n com.example.mygame/android.app.NativeActivity
   file that is no PNG or not square, and two files of one size, are an
   error, and then nothing is built.
 - **Packing:** aapt2 compiles the launcher icons and links them with the
-  manifest, cogship adds the libraries and the assets stored,
+  manifest, cogship adds the libraries, the dex files and the assets stored,
   `zipalign -P 16` aligns the libraries to 16 KiB pages, and apksigner signs the APK
   with the debug key, `~/.android/debug.keystore`, alias `androiddebugkey`,
   password `android`, made with keytool when missing, as Android Studio makes

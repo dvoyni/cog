@@ -19,6 +19,7 @@
 
 #include "_cgo_export.h"
 #include "android/activity_android.h"
+#include "hostactivity_android.h"
 
 // programStarted is set once main.main started: it runs once per process.
 static int programStarted;
@@ -159,6 +160,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedSt
 	programStarted = 1;
 	JNIEnv* env = activity->env;
 	hostAndroidRecordActivity(activity);
+	hostRegisterActivityNatives(activity);
 	int32_t argumentCount;
 	javaText* arguments = readLaunchArguments(env, activity->clazz, &argumentCount);
 	javaText cacheFolder = readCacheFolder(env, activity->clazz);

@@ -19,13 +19,16 @@
 // to logcat under CogLog, and takes os.Args from the launch intent's cog.args;
 // there the game's one window is the activity's, which draws at its size and
 // density, its native handle emptied and given again as the activity goes to
-// the background and back, which suspends and resumes the application; a
-// swipe from the recent apps is a forced close request, the process ends as
-// main.main returns, and the system's low memory is reported; and
-// its subpackage android holds the APK's assets and the data path, which
-// platform's filesystems read; its input source takes the first finger or
-// stylus as touch and back as KeyBrowserBack, and no other input yet. On
-// each desktop system windows open, close, take
+// the background and back, which suspends and resumes the application, its
+// safe area kept clear of the display cutout and the system bars, as its
+// Java class, a NativeActivity subclass carried compiled in its redist tree
+// and rebuilt by go generate, tells it; a swipe from the recent apps is a
+// forced close request, the process ends as main.main returns, and the
+// system's low memory is reported; and its subpackage android holds the
+// APK's assets and the data path, which platform's filesystems read; its
+// input source takes the first finger or stylus as touch and back as
+// KeyBrowserBack, and no other input yet. On each desktop system windows
+// open, close, take
 // their title, size, fullscreen and visibility, and report the user's close,
 // focus, resizes, scale, minimize and monitor; each window's cursor takes
 // every shape, hides, is Confined and Locked, and warps; and the input
@@ -35,3 +38,5 @@
 //
 // See docs/README.md for the guide and docs/design.md for the design.
 package host
+
+//go:generate go run ./internal/generate

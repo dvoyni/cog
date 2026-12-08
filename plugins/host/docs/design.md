@@ -4,7 +4,8 @@
 [platform](../../platform/docs/design.md)'s window seam and URL seam and
 [input](../../input/docs/design.md)'s keyboard and mouse seam on Windows, Linux
 (X11 and Wayland) and macOS. It is written in Go against each system's own API
-and ships nothing beside the game. Its partner on the GPU side is
+and ships nothing beside the game but, on Android, its Java class. Its
+partner on the GPU side is
 [wgpunative](../../wgpunative/docs/design.md). It replaced sdl3, the plugin
 over SDL3, removed once this plugin passed the shared suite
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)).
@@ -96,7 +97,9 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **Everything in Go** where a system's API is reached without a C library.
 - **Nothing of ours is shipped for windows and input.** The system's own
   libraries are used through purego wherever they give the proper behaviour,
-  with a fallback where some systems lack one.
+  with a fallback where some systems lack one. Android alone takes a file of
+  ours, the Java class's dex, which its redist tree carries
+  ([Android: the Java class](#android-the-java-class)).
 - **No cgo on the desktop:** every build works at `CGO_ENABLED=0` for
   windows, linux and darwin on amd64 and arm64.
 - **Android on arm64, with cgo:** its files are `_android`, and cgo is on
@@ -1019,9 +1022,58 @@ wgpunative draws into through Vulkan.
     the empty handle and the suspend; coming back, the resume, the new
     handle and the sizes, as a lock does on the moto g06. A trip to the
     recent apps only pauses the activity, so it reports nothing.
+  - **Insets,** from the Java class, are kept with their window's size in
+    pixels, and the pump reports the safe area of the last ones once all
+    the records are decoded, where it differs from the last one reported,
+    through `WindowChangeSafeArea`: the window less the display cutout and
+    the visible system bars, the deeper of the two at each edge, the gesture
+    zones and a hidden status bar left out, in window space. Android tells a
+    turn's insets before its new size, so insets told for another size wait
+    for theirs, and a turn gives one resize and one safe area; at API 29,
+    which tells no size, insets fit any. A window with no size, as while
+    stopped, reports none. The keyboard's bottom inset is kept as the area
+    it covers, a band up from the window's bottom, for platform's on-screen
+    keyboard socket.
 - **No counterpart:** the title, the size asked, fullscreen, hiding and the
   cursor; `Change` and `SetCursor` do nothing, `SetCursorPosition` answers
   `errors.ErrUnsupported`, and `MonitorMetrics` answers false.
+- **Checked on the moto g06:** portrait's safe area leaves out the 70 px
+  cutout at the top and the 42 px navigation bar at the bottom, 40 and 24
+  points at a scale of 1.75; landscape's the cutout at the left and the bar
+  at the bottom; each turn gives one resize and one safe area.
+
+## Android: the Java class
+
+([spec-android.md](spec-android.md), *The Java class*;
+[shipping](https://github.com/dvoyni/cog/issues/1352))
+
+What NativeActivity does not tell native code, its Java subclass does:
+`com.dvoyni.cog.HostActivity`, the activity cogship's manifest names
+whenever the APK holds a dex.
+
+- **The source and its dex** are host's redist tree's,
+  `redist/android/lib/HostActivity.java` and the `classes.dex` beside it,
+  committed, which cogship stores at the APK's root and which a game's
+  machine never compiles. `go generate` in host's folder rebuilds it,
+  `internal/generate`: `javac --release 11` against `android.jar` of API 35,
+  then d8 of build-tools 37.0.0 at a minimum of API 29, both pinned, as d8
+  writes its version into the dex; JDK 21 and 25 make the same bytes. CI
+  rebuilds it with JDK 21 and fails where it differs from the committed one.
+- **What it holds:** the insets listener, on the decor view, which hands
+  `insetsChanged` the display cutout's, the visible system bars' and the
+  keyboard's insets in pixels, from `WindowInsets.getInsets` from API 30,
+  with the window's size from its metrics, since the view still has the
+  size from before a turn; at API 29 the cutout's safe insets, the bars
+  and the keyboard told apart at the stable bottom inset, and no size.
+- **Its natives** are C, `hostactivity_android.c`, registered once in the
+  process, at the first `ANativeActivity_onCreate`, on the class loaded
+  through the activity's class loader, as `FindClass` on Java's main thread
+  looks through the system's; an APK with no such class registers nothing.
+  Each copies what Java hands it into C storage and calls one Go export,
+  which pushes a record: `insetsChanged`'s fourteen ints reach
+  `hostRecordInsets` (`androidinsets_android.go`).
+- **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
+  natives, the insets listener as it was, the window's size added.
 
 ## Android: the app's end and low memory
 
@@ -1283,6 +1335,9 @@ calls.
   fingers, a mouse, other keys, typed text and the on-screen keyboard reach
   no game until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android 10 may tell a turn's safe area twice:** API 29 tells insets
+  without their window's size, so one told before the turn's size gives a
+  passing safe area of the old size.
 - **Android takes the native window back after 2 s:** a surface not
   released 2 s after Android took its window back is logged and left to
   wgpu as the window goes.
@@ -1401,7 +1456,9 @@ through them is checked by hand.
 - **Builds** are checked at `CGO_ENABLED=0` and `1`.
 - **Android:** an ubuntu-latest job builds and vets host, wgpunative,
   platform and its filesystems for android/arm64 with cgo, the runner's NDK's
-  clang as `CC` and `CXX`. No device runs in CI.
+  clang as `CC` and `CXX`; another rebuilds host's `classes.dex` from its
+  Java source, failing where it differs from the committed one. No device
+  runs in CI.
 
 ## Research
 

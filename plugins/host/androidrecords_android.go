@@ -49,6 +49,8 @@ const (
 	// androidRecordKey tells that key was pressed, or released where pressed
 	// is false.
 	androidRecordKey
+	// androidRecordInsets tells what covers the window's edges: insets.
+	androidRecordInsets
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for
@@ -67,6 +69,8 @@ type androidRecord struct {
 	// key and pressed are an androidRecordKey's.
 	key     input.Key
 	pressed bool
+	// insets is an androidRecordInsets's.
+	insets androidInsets
 }
 
 // receivedRecords is the records Android's threads push, in the order they were
