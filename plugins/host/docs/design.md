@@ -1284,10 +1284,17 @@ Android's input dispatch and lag every touch.
   character, which `getDeadChar` combines with it, or each is typed where
   they do not combine, a key typing nothing, such as Shift, keeping it; a
   control character is not typed. The labels are the unshifted characters,
-  a dead key's accent included, of each key's US-place key code in the
-  character map of the last full keyboard (`KeyCharacterMap.FULL`, but the
-  virtual keyboard) a key was pressed on, or of Android's virtual keyboard,
-  read as the thread starts. The thread reads them anew where that map
+  a dead key's accent included, in the character map of the last full
+  keyboard (`KeyCharacterMap.FULL`, but the virtual keyboard) a key was
+  pressed on, or of Android's virtual keyboard, read as the thread starts,
+  of the key code that keyboard's layout gives each key's place: from API
+  33, `InputDevice.getKeyCodeForKeyLocation` of the place's US key code, so
+  that a layout remapping places by scan code, as German gives Y's place
+  `KEYCODE_Z` and minus's `KEYCODE_SLASH`, labels them `z` and `ß`; below
+  33, where it answers none, and for the virtual keyboard, which moves no
+  place, the US key code itself. The thread reads the characters of every key code below 256
+  and composes the labels from them in Go (`recordLabels`), into package
+  storage. The thread reads them anew where that map
   changes, and as `onConfigurationChanged` wakes it, as a keyboard comes or
   goes, falling back to the virtual keyboard's as `load` does for a device
   gone; where they differ it writes them to a table under a mutex and
@@ -1597,6 +1604,13 @@ native window, the window never closed and `main.main` not run again.
 - **Android 10 may tell a turn's safe area twice:** API 29 tells insets
   without their window's size, so one told before the turn's size gives a
   passing safe area of the old size.
+- **Android before 13 labels a key moved by scan code by its US place:**
+  below API 33, which has no `InputDevice.getKeyCodeForKeyLocation`, a
+  key's label is read through its place's US key code, so a layout that
+  remaps places by scan code, as German swaps Y and Z and puts ß on minus,
+  labels them `y`, `z` and `-` while they type `z`, `y` and `ß`; a key the
+  layout keeps by key code, as German's `ö` on semicolon, is labelled
+  right.
 - **Android's labels follow the last keyboard typed on:** they are read
   from the character map of the last full keyboard a key was pressed on,
   so with one attached they are the virtual keyboard's, US, until its first

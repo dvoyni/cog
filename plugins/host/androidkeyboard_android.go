@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unicode"
+	"unsafe"
 
 	"github.com/dvoyni/cog/plugins/input"
 )
@@ -117,17 +118,45 @@ func (k *androidKeyboard) typeKey(reading *C.keyReading) {
 	recordText(character)
 }
 
-// readLabels reads the label of every keyboard key from labelMap: the
-// character its key code at its US place types with no meta state, a dead
-// key's accent, or 0 for one typing a control character, as Enter and Tab,
-// or none; and records a layout change where they differ from those read
-// last.
+// readLabels reads the label of every keyboard key from labelMap, through
+// the key code its device's layout gives the key's place, and records them,
+// as recordLabels does. Android's virtual keyboard moves no place, so for it
+// the places' US key codes are read, with no call to the system.
 func (k *androidKeyboard) readLabels() {
-	C.readCharacters(&k.labelMap, &labelKeyCodes[0], C.int32_t(len(labelKeyCodes)), &labelCharacters[0])
+	if k.labelMap.deviceID == virtualKeyboardID {
+		clear(layoutKeyCodes[:])
+	} else {
+		C.readLayoutKeyCodes(&k.labelMap, (*C.int32_t)(unsafe.Pointer(&locationKeyCodes[0])), C.int32_t(len(locationKeyCodes)), (*C.int32_t)(unsafe.Pointer(&layoutKeyCodes[0])))
+	}
+	C.readKeyCodeCharacters(&k.labelMap, C.int32_t(len(keyCodeCharacters)), (*C.int32_t)(unsafe.Pointer(&keyCodeCharacters[0])))
+	recordLabels(&layoutKeyCodes, &keyCodeCharacters)
+}
+
+// recordText records character typed, unless it is a control one, as
+// Backspace and Enter type.
+func recordText(character int32) {
+	if character >= ' ' && character != 0x7F {
+		receivedRecords.Push(androidRecord{kind: androidRecordText, character: rune(character)})
+	}
+}
+
+// recordLabels writes the label of every keyboard key, the character
+// characters, indexed by key code, holds for the key code layoutKeyCodes
+// gives its place, or, where that is 0, for the key code of its place in the
+// US layout: a dead key's accent, or 0 for a control character, as Enter and
+// Tab type, for none and for a key code past the table. It records a layout
+// change where they differ from those written last.
+func recordLabels(layoutKeyCodes *[input.KeyMouseLeft]int32, characters *[len(androidCodeKeys)]int32) {
 	keyboardLabels.mutex.Lock()
 	changed := false
-	for key, character := range labelCharacters {
-		label := rune(character & combiningAccentMask)
+	for key, keyCode := range layoutKeyCodes {
+		if keyCode == 0 {
+			keyCode = int32(keyAndroidCodes[key])
+		}
+		var label rune
+		if keyCode > 0 && int(keyCode) < len(characters) {
+			label = rune(characters[keyCode] & combiningAccentMask)
+		}
 		if unicode.IsControl(label) {
 			label = 0
 		}
@@ -140,25 +169,23 @@ func (k *androidKeyboard) readLabels() {
 	}
 }
 
-// recordText records character typed, unless it is a control one, as
-// Backspace and Enter type.
-func recordText(character int32) {
-	if character >= ' ' && character != 0x7F {
-		receivedRecords.Push(androidRecord{kind: androidRecordText, character: rune(character)})
-	}
-}
-
-// labelKeyCodes is the key code of each keyboard key at its US place, 0 for
-// none, and labelCharacters what readLabels reads for each, in package
-// storage, as every pointer handed to a cgo call is.
-var labelKeyCodes = func() (codes [input.KeyMouseLeft]C.int32_t) {
+// locationKeyCodes is the key code of each keyboard key's place in the US
+// layout, 0 for none, which the layout's key code of the place is asked for;
+// layoutKeyCodes the key code the layout gives each place, 0 where Android
+// answers none, as below API 33; and keyCodeCharacters the character the
+// labels' map types for each key code with no meta state: what readLabels
+// reads, in package storage, as every pointer handed to a cgo call is, and
+// of Go's int32, which a test can feed recordLabels with.
+var locationKeyCodes = func() (codes [input.KeyMouseLeft]int32) {
 	for key, code := range keyAndroidCodes {
-		codes[key] = C.int32_t(code)
+		codes[key] = int32(code)
 	}
 	return codes
 }()
 
-var labelCharacters [input.KeyMouseLeft]C.int32_t
+var layoutKeyCodes [input.KeyMouseLeft]int32
+
+var keyCodeCharacters [len(androidCodeKeys)]int32
 
 // keyLabels is the label of each keyboard key, as the input thread read it
 // last, under mutex: the input thread writes it, and the pump copies it as it

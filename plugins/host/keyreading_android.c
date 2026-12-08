@@ -5,13 +5,17 @@
 #include "keyreading_android.h"
 
 // env is the input thread's JNI environment, and the rest KeyCharacterMap's
-// class, a global reference, and the methods host calls of it.
+// and InputDevice's classes, global references, and the methods host calls
+// of them, keyCodeForLocationMethod NULL below API 33, which has none.
 static JNIEnv* env;
 static jclass characterMapClass;
 static jmethodID loadMethod;
 static jmethodID getMethod;
 static jmethodID keyboardTypeMethod;
 static jmethodID deadCharMethod;
+static jclass inputDeviceClass;
+static jmethodID getDeviceMethod;
+static jmethodID keyCodeForLocationMethod;
 
 void readKey(const AInputEvent* event, keyReading* reading) {
 	reading->action = AKeyEvent_getAction(event);
@@ -49,6 +53,20 @@ int attachCharacterMaps(JavaVM* vm) {
 	if (clearException() || loadMethod == NULL || getMethod == NULL || keyboardTypeMethod == NULL || deadCharMethod == NULL) {
 		return 0;
 	}
+	class = (*env)->FindClass(env, "android/view/InputDevice");
+	if (clearException() || class == NULL) {
+		return 0;
+	}
+	inputDeviceClass = (*env)->NewGlobalRef(env, class);
+	(*env)->DeleteLocalRef(env, class);
+	getDeviceMethod = (*env)->GetStaticMethodID(env, inputDeviceClass, "getDevice", "(I)Landroid/view/InputDevice;");
+	if (clearException() || getDeviceMethod == NULL) {
+		return 0;
+	}
+	keyCodeForLocationMethod = (*env)->GetMethodID(env, inputDeviceClass, "getKeyCodeForKeyLocation", "(I)I");
+	if (clearException()) {
+		keyCodeForLocationMethod = NULL;
+	}
 	return 1;
 }
 
@@ -79,9 +97,32 @@ int32_t readCharacter(const characterMap* loaded, int32_t keyCode, int32_t metaS
 	return clearException() ? 0 : character;
 }
 
-void readCharacters(const characterMap* loaded, const int32_t* keyCodes, int32_t count, int32_t* characters) {
+void readKeyCodeCharacters(const characterMap* loaded, int32_t count, int32_t* characters) {
+	for (int32_t keyCode = 1; keyCode < count; keyCode++) {
+		characters[keyCode] = readCharacter(loaded, keyCode, 0);
+	}
+}
+
+void readLayoutKeyCodes(const characterMap* loaded, const int32_t* locationKeyCodes, int32_t count, int32_t* layoutKeyCodes) {
+	jobject device = NULL;
+	if (keyCodeForLocationMethod != NULL) {
+		device = (*env)->CallStaticObjectMethod(env, inputDeviceClass, getDeviceMethod, loaded->deviceID);
+		if (clearException()) {
+			device = NULL;
+		}
+	}
 	for (int32_t i = 0; i < count; i++) {
-		characters[i] = keyCodes[i] == 0 ? 0 : readCharacter(loaded, keyCodes[i], 0);
+		int32_t keyCode = 0;
+		if (device != NULL && locationKeyCodes[i] != 0) {
+			keyCode = (*env)->CallIntMethod(env, device, keyCodeForLocationMethod, locationKeyCodes[i]);
+			if (clearException()) {
+				keyCode = 0;
+			}
+		}
+		layoutKeyCodes[i] = keyCode;
+	}
+	if (device != NULL) {
+		(*env)->DeleteLocalRef(env, device);
 	}
 }
 

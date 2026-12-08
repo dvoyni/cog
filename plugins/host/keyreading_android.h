@@ -34,7 +34,9 @@ typedef struct {
 void readKey(const AInputEvent* event, keyReading* reading);
 
 // attachCharacterMaps attaches the calling thread to vm for the thread's
-// life and looks KeyCharacterMap's methods up, answering 0 when it cannot.
+// life and looks KeyCharacterMap's and InputDevice's methods up, answering
+// 0 when it cannot; InputDevice's getKeyCodeForKeyLocation alone may be
+// missing, as it is below API 33.
 // The calls below are made on that thread alone, once it answered 1.
 int attachCharacterMaps(JavaVM* vm);
 
@@ -52,10 +54,18 @@ int32_t readKeyboardType(const characterMap* loaded);
 // COMBINING_ACCENT set, or 0 for none.
 int32_t readCharacter(const characterMap* loaded, int32_t keyCode, int32_t metaState);
 
-// readCharacters reads into characters the character loaded types for each
-// of count key codes in keyCodes with no meta state, as readCharacter does,
-// 0 for a key code of 0.
-void readCharacters(const characterMap* loaded, const int32_t* keyCodes, int32_t count, int32_t* characters);
+// readKeyCodeCharacters reads into characters, indexed by key code, the
+// character loaded types for each key code from 1 to below count with no
+// meta state, as readCharacter does, leaving the key code 0's as it is.
+void readKeyCodeCharacters(const characterMap* loaded, int32_t count, int32_t* characters);
+
+// readLayoutKeyCodes reads into layoutKeyCodes the key code the layout of
+// loaded's device gives the place of each of count key codes in
+// locationKeyCodes, each the key code of a place in the US layout:
+// InputDevice.getKeyCodeForKeyLocation, from API 33. It reads 0 for a
+// location key code of 0, and for every one below API 33, where the device
+// is gone, or where the call fails.
+void readLayoutKeyCodes(const characterMap* loaded, const int32_t* locationKeyCodes, int32_t count, int32_t* layoutKeyCodes);
 
 // combineDeadCharacter answers the character accent, a dead key's, makes
 // of character, KeyCharacterMap.getDeadChar, or 0 for none.
