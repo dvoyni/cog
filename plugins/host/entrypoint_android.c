@@ -110,7 +110,10 @@ static void readContentWindowSizes(ANativeActivity* activity, const ARect* rect)
 }
 
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedState, size_t savedStateSize) {
+	activity->callbacks->onStart = hostRecordActivityStart;
+	activity->callbacks->onStop = hostRecordActivityStop;
 	activity->callbacks->onNativeWindowCreated = hostNativeWindowCreated;
+	activity->callbacks->onNativeWindowDestroyed = hostLoseNativeWindow;
 	activity->callbacks->onNativeWindowResized = readResizedWindowSizes;
 	activity->callbacks->onContentRectChanged = readContentWindowSizes;
 	activity->callbacks->onConfigurationChanged = hostReadWindowSizes;

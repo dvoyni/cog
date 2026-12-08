@@ -275,6 +275,13 @@ main thread, as the activity is first made, and once only in the process.
   phone is a resize. Its scale is the phone's density over 160, 1.75 at
   280 dpi.
 
+- **The background:** going home or locking the phone, the game sees its
+  window resized to 0x0, its native handle emptied, as gfx releases its
+  surface, and `platform.ApplicationSuspendedEvent`; coming back,
+  `platform.ApplicationResumedEvent`, a new handle and the window's size. A
+  trip to the recent apps only pauses the game, which keeps its window and
+  is told nothing.
+
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
   leaves at `/data/local/tmp`, which an app cannot write, and UTC.
@@ -362,11 +369,14 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android's window takes nothing its entry asks:** the game's one window
   is the activity's, full screen at the phone's size and density, whatever
   its title, size, fullscreen and hiding; there is no cursor.
-- **Android draws but is not built beyond:** host on Android opens the one
-  window and draws in it, as [On Android](#on-android) says, but a trip to
-  the background is not handled, the game never told it suspends, and no
-  input reaches it, until [cog on Android](https://github.com/dvoyni/cog/issues/1348)
-  builds them.
+- **Android draws but takes no input:** host on Android opens the one
+  window, draws in it and survives a trip to the background, as
+  [On Android](#on-android) says, but no input reaches it, until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds it.
+- **Android takes the native window back after 2 s:** a surface the game
+  has not released 2 s after Android took its window back, such as one a
+  frame longer than that still draws into, is logged and lost as the window
+  goes.
 - **iOS and the browser are not this plugin's:** they are their own maps,
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217). cog runs on
