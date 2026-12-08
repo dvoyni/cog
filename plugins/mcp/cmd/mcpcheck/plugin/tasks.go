@@ -110,23 +110,3 @@ func mapKeys(_ *kernel.Kernel, _ kernel.NoArg, keyboardGamepad kernel.Write[inpu
 	input.ElevateKeyboardGamepad(keyboardGamepad).MapButton(input.KeySpace, input.KeyGamepadNorth)
 	return kernel.NoResult{}
 }
-
-// closeWindowOnRequest is Handlers.CloseWindow: after in, it schedules
-// closeWindowTask with the window to close, and returns its job.
-func closeWindowOnRequest(ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent, closeWindowTask *kernel.Task[platform.Window, kernel.NoResult]) (platform.CloseRequestedEvent, kernel.JobHandle) {
-	return event, ex.Schedule(closeWindowTask, event.Window, in).Handle()
-}
-
-// closeWindow closes window.
-func closeWindow(_ *kernel.Kernel, window platform.Window, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-	manager.Get().Close(window)
-	return kernel.NoResult{}
-}
-
-// quit is Handlers.Quit: it terminates supervisor, unless there is none.
-func quit(in kernel.JobHandle, event platform.WindowClosedEvent, supervisor *kernel.Supervisor) (platform.WindowClosedEvent, kernel.JobHandle) {
-	if supervisor != nil {
-		supervisor.Terminate()
-	}
-	return event, in
-}

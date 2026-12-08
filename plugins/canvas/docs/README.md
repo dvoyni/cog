@@ -153,13 +153,12 @@ const (
 type openEvent struct{}
 
 // game opens a window and draws its scene into it each render beat, from
-// files, its read mount.
+// files, its read mount. platform closes the window at its close box, and
+// ends the application as it closes.
 type game struct {
-	supervisor  *kernel.Supervisor
-	files       fs.FS
-	openWindow  *kernel.Task[kernel.NoArg, kernel.NoResult]
-	drawScene   *kernel.Task[canvas.FrameEvent, kernel.NoResult]
-	closeWindow *kernel.Task[platform.Window, kernel.NoResult]
+	files      fs.FS
+	openWindow *kernel.Task[kernel.NoArg, kernel.NoResult]
+	drawScene  *kernel.Task[canvas.FrameEvent, kernel.NoResult]
 }
 
 func (p *game) Name() kernel.PluginName { return gameName }
@@ -174,7 +173,6 @@ func (p *game) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.AttachSocket(platform.ReadMountSocket{FS: p.files})
 	p.openWindow = configurator.RegisterTask1(openWindow)
 	p.drawScene = configurator.RegisterTask1(drawScene)
-	p.closeWindow = configurator.RegisterTask1(closeWindow)
 
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event openEvent) (openEvent, kernel.JobHandle) {
 		return event, ex.Schedule(p.openWindow, kernel.NoArg{}, in).Handle()
@@ -188,15 +186,6 @@ func (p *game) Init(configurator *kernel.Configurator, _ any) error {
 	processEvents := tasks.ProcessEvents
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat gfx.RenderEvent) (gfx.RenderEvent, kernel.JobHandle) {
 		return beat, ex.Join(in, ex.Schedule(processEvents, kernel.NoArg{}).Handle())
-	})
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-		return event, ex.Schedule(p.closeWindow, event.Window, in).Handle()
-	})
-	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-		if p.supervisor != nil {
-			p.supervisor.Terminate()
-		}
-		return event, in
 	})
 	return nil
 }
@@ -235,12 +224,6 @@ func drawScene(k *kernel.Kernel, event canvas.FrameEvent, list canvas.CommandLis
 	return kernel.NoResult{}
 }
 
-// closeWindow closes the window the user asked to close.
-func closeWindow(k *kernel.Kernel, window platform.Window, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-	manager.Get().Close(window)
-	return kernel.NoResult{}
-}
-
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -267,7 +250,7 @@ func main() {
 		wgpunative.NewPlugin(),     // the backend
 		render.NewPlugin(),
 		canvas.NewPlugin(),
-		&game{supervisor: supervisor, files: assets},
+		&game{files: assets},
 	); err != nil {
 		panic(err)
 	}

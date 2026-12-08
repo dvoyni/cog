@@ -13,8 +13,8 @@ const (
 	// WindowChangeClosed reports that a window closed by itself, without its
 	// entry being removed.
 	WindowChangeClosed
-	// WindowChangeCloseRequested reports that the user asked to close a
-	// window.
+	// WindowChangeCloseRequested reports that the user or the system asked
+	// to close a window: Forced.
 	WindowChangeCloseRequested
 	// WindowChangeFocus reports that a window gained or lost the keyboard
 	// focus: Focused.
@@ -65,6 +65,10 @@ type WindowChange struct {
 	Native          NativeHandle
 	// Focused is a WindowChangeFocus's: false when the focus is lost.
 	Focused bool
+	// Forced is a WindowChangeCloseRequested's, as CloseRequestedEvent
+	// carries it: true for a quit the system carries out whatever the
+	// application does.
+	Forced bool
 	// SafeArea is a WindowChangeSafeArea's, in window space: the part of the
 	// window the system leaves uncovered.
 	SafeArea Rect

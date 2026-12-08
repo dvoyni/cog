@@ -27,13 +27,26 @@ type WindowClosedEvent struct {
 	Window Window
 }
 
-// CloseRequestedEvent is published when the user asks to close Window. It
-// closes nothing: the window closes once the application removes its entry.
-// A quit the system asks for, such as macOS's ⌘Q or the end of the user's
-// session, is a close request of every open window, which the application
-// cannot tell from the user's close.
+// CloseRequestedEvent is published when the user or the system asks to close
+// Window. Unless a handler sets Cancel, platform removes the window's entry
+// once the last handler returns, so the window closes on the next
+// ProcessEvents run with a WindowClosedEvent, and when that leaves no entry it
+// calls Kernel.Terminate: a game that handles nothing quits from its close
+// box. A quit the system asks for, such as macOS's ⌘Q or the end of the
+// user's session, is a close request of every open window.
 type CloseRequestedEvent struct {
 	Window Window
+	// Cancel, set by a handler, keeps the window: its plugin takes the close
+	// over, and closes the window or terminates the application later, from a
+	// job, since a handler reads no resource. On a Forced request it only
+	// delays: the window system holds the system until the application
+	// terminates or its own deadline passes, and the application ends then
+	// whatever it does.
+	Cancel bool
+	// Forced marks a quit the system carries out whatever the application
+	// does, such as the end of the user's session: the time to save, not to
+	// ask. macOS's ⌘Q and the user's close of a window are unforced.
+	Forced bool
 }
 
 // ResizeEvent is published when Window's size, framebuffer size or scale

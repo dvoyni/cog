@@ -37,7 +37,7 @@ func collectCloseRequests(windows win32Windows) []platform.WindowChange {
 // TestASessionEndIsHeldUntilEveryWindowCloses opens two windows and sends
 // each WM_QUERYENDSESSION, as Windows does at a logout: each is answered
 // FALSE, holding the session, both carry a block reason, and the pump
-// reports one close request of each window. Closing the first leaves the
+// reports one forced close request of each window. Closing the first leaves the
 // second holding the session; once both are closed the session end is let
 // go, so the next one, to the first window opened again, is held anew, its
 // close request reported again.
@@ -83,11 +83,11 @@ func TestASessionEndIsHeldUntilEveryWindowCloses(t *testing.T) {
 		t.Error("a window open carries no block reason after WM_QUERYENDSESSION, want both to")
 	}
 	want := []platform.WindowChange{
-		{Kind: platform.WindowChangeCloseRequested, Window: opened[0]},
-		{Kind: platform.WindowChangeCloseRequested, Window: opened[1]},
+		{Kind: platform.WindowChangeCloseRequested, Window: opened[0], Forced: true},
+		{Kind: platform.WindowChangeCloseRequested, Window: opened[1], Forced: true},
 	}
 	if !slices.Equal(requested, want) {
-		t.Errorf("a session end reported %v, want one close request of each window open, %v", requested, want)
+		t.Errorf("a session end reported %v, want one forced close request of each window open, %v", requested, want)
 	}
 	if !secondBlockedAlone {
 		t.Error("the second window carries no block reason once the first closed, want it holding the session until it closes")
@@ -144,13 +144,13 @@ func TestASessionEndIsLetGoOnceItsTimeoutPasses(t *testing.T) {
 		t.Errorf("the block reasons were destroyed after %v, want them held for the timeout, %v", held, timeout)
 	}
 	want := []platform.WindowChange{
-		{Kind: platform.WindowChangeCloseRequested, Window: opened[0]},
-		{Kind: platform.WindowChangeCloseRequested, Window: opened[1]},
-		{Kind: platform.WindowChangeCloseRequested, Window: opened[0]},
-		{Kind: platform.WindowChangeCloseRequested, Window: opened[1]},
+		{Kind: platform.WindowChangeCloseRequested, Window: opened[0], Forced: true},
+		{Kind: platform.WindowChangeCloseRequested, Window: opened[1], Forced: true},
+		{Kind: platform.WindowChangeCloseRequested, Window: opened[0], Forced: true},
+		{Kind: platform.WindowChangeCloseRequested, Window: opened[1], Forced: true},
 	}
 	if !slices.Equal(requested, want) {
-		t.Errorf("two session ends, the first let go by its timeout, reported %v, want a close request of each window for each, %v", requested, want)
+		t.Errorf("two session ends, the first let go by its timeout, reported %v, want a forced close request of each window for each, %v", requested, want)
 	}
 }
 
