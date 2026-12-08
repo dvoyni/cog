@@ -51,6 +51,8 @@ const (
 	androidRecordKey
 	// androidRecordInsets tells what covers the window's edges: insets.
 	androidRecordInsets
+	// androidRecordText tells that character was typed.
+	androidRecordText
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for
@@ -69,6 +71,8 @@ type androidRecord struct {
 	// key and pressed are an androidRecordKey's.
 	key     input.Key
 	pressed bool
+	// character is an androidRecordText's.
+	character rune
 	// insets is an androidRecordInsets's.
 	insets androidInsets
 }

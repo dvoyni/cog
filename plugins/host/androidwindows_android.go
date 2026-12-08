@@ -99,9 +99,11 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // answers it. The safe area follows every record decoded, and waits for
 // insets that fit the sizes, so that a turn, whose insets Android tells
 // before its sizes, gives one. A native window Android takes back that it did
-// not report as the window's handle it releases at once. The touch and the
-// keys it decodes into the input source's changes, which its next
-// AppendChanges reports. It allocates nothing once changes, and the input
+// not report as the window's handle it releases at once. The area the
+// on-screen keyboard covers follows the safe area's insets, for the
+// on-screen keyboard's CoveredArea. The touch, the keys and the typed text it
+// decodes into the input source's changes, which its next AppendChanges
+// reports. It allocates nothing once changes, and the input
 // source's, have room.
 func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
@@ -160,21 +162,19 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 	if (insets.width != 0 || insets.height != 0) && (int(insets.width) != framebuffer.Width || int(insets.height) != framebuffer.Height) {
 		return changes
 	}
-	decodedActivity.coveredArea = insets.coveredArea(decodedActivity.sizes)
+	keyboardCoveredArea.write(state.window, insets.coveredArea(decodedActivity.sizes))
 	return reportSafeArea(state, changes)
 }
 
 // decodedActivityState is the activity's native window as the pump knows it
 // from the records it decoded: the slice it drains receivedRecords into, kept
-// for its room, the window, 0 while it has none, the sizes and the insets
-// last recorded, and the area the on-screen keyboard covers, in window space,
-// which follows them where they fit. It is the kernel's main thread's alone.
+// for its room, the window, 0 while it has none, and the sizes and the insets
+// last recorded. It is the kernel's main thread's alone.
 type decodedActivityState struct {
-	records     []androidRecord
-	window      uintptr
-	sizes       androidSizes
-	insets      androidInsets
-	coveredArea platform.Rect
+	records []androidRecord
+	window  uintptr
+	sizes   androidSizes
+	insets  androidInsets
 }
 
 // decodedActivity is the activity's native window as the pump knows it: one
@@ -218,12 +218,12 @@ func reportSizes(state *nativeState, changes []platform.WindowChange) []platform
 }
 
 // reportInput appends to the input source's changes, for state's window
-// once reported open, what record, a touch's or a key's, tells, once the
-// input source was asked for its changes: a touch down as the pointer's
-// enter and KeyMouseLeft's press, its move, its lift as the release and the
-// leave, each as touch, a cancel as the leave alone, and a key's press or
-// release. A touch's position in pixels is in window space at the scale last
-// recorded.
+// once reported open, what record, a touch's, a key's or typed text's,
+// tells, once the input source was asked for its changes: a touch down as
+// the pointer's enter and KeyMouseLeft's press, its move, its lift as the
+// release and the leave, each as touch, a cancel as the leave alone, a key's
+// press or release, and a character typed. A touch's position in pixels is
+// in window space at the scale last recorded.
 func reportInput(state *nativeState, record androidRecord) {
 	if !state.openReported || !state.inputCollected {
 		return
@@ -254,6 +254,8 @@ func reportInput(state *nativeState, record androidRecord) {
 		state.inputChanges = append(state.inputChanges, touch)
 	case androidRecordKey:
 		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeKey, Window: state.window, Key: record.key, Pressed: record.pressed})
+	case androidRecordText:
+		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeText, Window: state.window, Char: record.character})
 	}
 }
 

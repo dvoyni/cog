@@ -1064,14 +1064,22 @@ whenever the APK holds a dex.
   keyboard's insets in pixels, from `WindowInsets.getInsets` from API 30,
   with the window's size from its metrics, since the view still has the
   size from before a turn; at API 29 the cutout's safe insets, the bars
-  and the keyboard told apart at the stable bottom inset, and no size.
+  and the keyboard told apart at the stable bottom inset, and no size. And
+  the on-screen keyboard's hidden field, with `showKeyboard` and
+  `hideKeyboard`, as [Android: the on-screen keyboard and
+  typing](#android-the-on-screen-keyboard-and-typing) says.
 - **Its natives** are C, `hostactivity_android.c`, registered once in the
   process, at the first `ANativeActivity_onCreate`, on the class loaded
   through the activity's class loader, as `FindClass` on Java's main thread
   looks through the system's; an APK with no such class registers nothing.
   Each copies what Java hands it into C storage and calls one Go export,
   which pushes a record: `insetsChanged`'s fourteen ints reach
-  `hostRecordInsets` (`androidinsets_android.go`).
+  `hostRecordInsets` (`androidinsets_android.go`), and `textEdited`'s count
+  and bytes `hostRecordTextEdit` (`androidonscreenkeyboard_android.go`).
+- **host's calls into it** are C too, `hostSetKeyboardShown`, from any
+  thread, which attaches the thread to the VM for the call where it is not,
+  through method IDs found as the natives are registered, none where the
+  class is not.
 - **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
   natives, the insets listener as it was, the window's size added.
 
@@ -1179,6 +1187,54 @@ Android's input dispatch and lag every touch.
 - **Ported from** the gogpu fork's `inputthread_android.go`, its loop as it
   was, with the motion read in C and the first-finger rule moved onto the
   thread.
+
+## Android: the on-screen keyboard and typing
+
+([spec-android.md](spec-android.md), *Input*; the research's
+[typed text](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#typed-text-the-keyboard-and-the-insets))
+
+NativeActivity's own `ANativeActivity_showSoftInput` types nothing: its
+content view has no input connection. The keyboard types into a field of
+the Java class's instead, whose edits host reports, and host binds
+platform's on-screen keyboard socket over it
+(`androidonscreenkeyboard_android.go`).
+
+- **The hidden field** is an `EditText` of 1×1 pixel, added with
+  `addContentView` and never drawn over, as the game draws the whole window:
+  text with no suggestions, `IME_ACTION_DONE` with no extract UI and no
+  full screen, so a landscape keyboard leaves the window in view. It is
+  disabled and unfocusable while the keyboard is hidden, so a physical key
+  brings no keyboard back to type into it.
+- **`Show`** calls the class's `showKeyboard` through JNI, which posts to
+  Java's main thread: the field emptied, enabled and focused, and
+  `showSoftInput`. **`Hide`** calls `hideKeyboard`: `hideSoftInputFromWindow`,
+  the field disabled, and `restartInput`. Each is made holding the program
+  end's mutex, with the activity alive, so its `onDestroy` waits for the
+  call; with none alive, or a framework NativeActivity, whose class has no
+  such method, `Show` answers false. Neither waits for Java's thread. The
+  window and the field are not read: Android has one window, and the
+  keyboard docks at its bottom.
+- **An edit** is told by a `TextWatcher`, which diffs the field's text
+  against what host was last told, in Java, by UTF-16 units stepped back off
+  a surrogate pair: the code points after the common start deleted, then the
+  rest inserted, as UTF-8, through `textEdited(int deleted, byte[]
+  inserted)`, so Go copies bytes and builds no string. Del in the empty
+  field, which edits nothing of it, deletes what the game's field held
+  before the keyboard was shown: one. The action key does nothing, and
+  keeps the keyboard shown, which the field's own action would hide.
+- **The records:** `hostRecordTextEdit` pushes, on Java's main thread, a
+  `KeyBackspace` press and release for each code point deleted, then a
+  typed character for each one inserted, a byte that is no UTF-8 as
+  `utf8.RuneError`. The pump decodes them for the window open into the
+  input source's changes, `ChangeKey` and `ChangeText`, allocating nothing.
+- **The covered area** is the keyboard's bottom inset as the pump last
+  decoded it, with the window open then, under a mutex of its own
+  (`coveredareastate_android.go`), since platform calls `CoveredArea` on
+  any thread: a band up from the window's bottom, empty for a window not
+  open, and once the keyboard is hidden.
+- **Ported from** the gogpu fork's `GoGPUActivity.java`, its field, show and
+  hide as they were, with the diff moved from Go to Java, as SDL does it,
+  and the action key no longer reported.
 
 ## Android: assets and the data path
 
@@ -1329,12 +1385,18 @@ calls.
   offset while the game runs, as summer time begins, is not followed.
 - **Android's window takes nothing its entry asks:** its title, size,
   fullscreen and hiding have no counterpart, nor has the cursor.
-- **Android takes touch and back alone:** its one window draws, at the
-  activity's size and density, survives a trip to the background, and takes
-  the first finger or stylus as touch and back as `KeyBrowserBack`; other
-  fingers, a mouse, other keys, typed text and the on-screen keyboard reach
-  no game until
+- **Android takes touch, back and the on-screen keyboard alone:** its one
+  window draws, at the activity's size and density, survives a trip to the
+  background, and takes the first finger or stylus as touch, back as
+  `KeyBrowserBack`, and the on-screen keyboard's edits as typed text and
+  `KeyBackspace`; other fingers, a mouse, and a hardware keyboard's keys and
+  text reach no game until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's on-screen keyboard composes nothing:** its edits reach the
+  game as they change the hidden field, so a word a layout composes arrives
+  letter by letter and its rewrite as Backspaces and new text, with no
+  preedit. The action key does nothing, and a keyboard the player closes,
+  with back or its own key, is not told: the field stays edited.
 - **Android 10 may tell a turn's safe area twice:** API 29 tells insets
   without their window's size, so one told before the turn's size gives a
   passing safe area of the old size.
