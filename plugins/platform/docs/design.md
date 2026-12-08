@@ -737,7 +737,15 @@ Three seams, each through the interfaces an implementation installs:
 - **Windows.** A kernel spawned with platform and a fake that binds
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
   through the `WindowManager` and the published events: window open and close,
-  focus, resizes, the cursor and its positions. A window plugin over an
+  focus, resizes, the cursor and its positions; a close request nobody
+  cancels closing its window and, the last, terminating, one of two closing
+  that one alone, a cancelled one keeping both, and `Forced` reaching the
+  handler; a native handle's change published and answered, an empty one
+  released only once its event's jobs finish, a window opening with an
+  empty handle and a zero size, and handles that do not alternate
+  panicking; the orientations asked, and the orientation published before
+  the resize and the safe area of its turn; and low memory, once, in order
+  with the window changes. A window plugin over an
   operating system passes `platformtest`, the shared suite, through its
   `Driver`
   ([the shared window suite](#the-shared-window-suite)).
@@ -746,9 +754,11 @@ Three seams, each through the interfaces an implementation installs:
   listings, priority and writes; values read once through the overlay,
   flushed to the writable layer, and on a window's close, with the missing
   and corrupt cases, and with no layer bound. Each adapter passes them
-  bound by a test plugin in a kernel of platform: the disk one against
+  bound by a test plugin in a kernel of platform: `NewWriteFS` against
   temporary directories, the `localStorage` one under Node
-  (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`).
+  (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`), and
+  `NewResourceFS` over libs/plugin's test plugin and its tree, from source
+  and under the `cogship` tag.
 - **URLs.** A kernel of platform and a game's plugin over `platform/headless`
   opens a URL through `URLOpener`: a binding of the test's records
   it and its error is answered, and with none bound the answer is
