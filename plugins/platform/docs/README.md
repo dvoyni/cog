@@ -228,15 +228,16 @@ manager.Close(window)
   The zero `WindowSystem` names none, as for the headless plugin's windows.
   An implementation that makes gfx's surface itself leaves `Display` and
   `Window` 0.
-- **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`) and
-  `Change` answer false for a window that names no entry.
+- **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`,
+  `SetOrientations`) and `Change` answer false for a window that names no
+  entry.
 - **`CloseRequestedEvent` closes nothing.** The user asked; the application
   calls `Close`, or not. The window closes on the next run, which publishes
   `WindowClosedEvent`. A window the operating system closes by itself
   publishes it too. Its `Window` names nothing from then on.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
-  `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `MonitorMetrics`,
+  `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `Orientation`, `MonitorMetrics`,
   `EffectiveCursorMode`, `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
   `FirstOpenWindow`, the first opened of those open, the zero `Window` when
   none is, allocating nothing however many are open.
@@ -270,8 +271,9 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 4. asks the `WindowsSocket` for the monitor of every window open, and keeps
    in the window state each one first known or changed;
 5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `ApplicationSuspendedEvent`
-   and `ApplicationResumedEvent`, in the order the changes happened, then a
+   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `OrientationEvent`,
+   `ApplicationSuspendedEvent` and `ApplicationResumedEvent`, in the order the
+   changes happened, then a
    `MonitorMetricsEvent` for each monitor kept, in the order the windows
    opened.
 
@@ -328,6 +330,29 @@ or the navigation bar, while backgrounds still cover the whole window.
   area was never reported publishes none: its whole window changes with
   `ResizeEvent`.
 - **Gesture zones and a hidden status bar don't count**: they cover nothing.
+
+## Orientation
+
+A window allows the orientations its package gives it at launch, and
+`SetOrientations` changes them at run time, as a portrait menu before a
+landscape match:
+
+```go
+manager.Get().SetOrientations(window, platform.OrientationFlagLandscape)
+```
+
+`OrientationFlagLandscape` and `OrientationFlagPortrait` each allow both sides
+of their axis, and both together any, within the player's rotation lock. Zero
+asks nothing, and desktop systems ignore the request.
+
+`OrientationEvent` says which way the display faces: once after the window
+opens, and on each turn, before the turn's `ResizeEvent` and `SafeAreaEvent`,
+so a resize handler already knows it. `Orientation` holds one flag, and
+`Reversed` turns it to its other side: landscape is the device turned a
+quarter counterclockwise from upright portrait, its top edge on the player's
+left, and reversed landscape a quarter clockwise, its top on the right;
+reversed portrait is upside down. `Orientation(window)` answers the current
+one, and zero flags where none is known, as always on desktop systems.
 
 ## The cursor
 

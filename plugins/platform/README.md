@@ -31,11 +31,11 @@ removed.
   `Window` that system puts there.
 - **`*WindowManager`** holds every window: what the application wants it to
   be, set whole with `Change` or a field at a time with `SetTitle`,
-  `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
+  `SetSize`, `SetFullscreen`, `SetHidden` and `SetOrientations`, its cursor, a field at a time
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
   currently is, the effective cursor mode, `EffectiveCursorMode`, the
-  monitor it is on, `MonitorMetrics`, and its safe area, `SafeArea`, among
-  it.
+  monitor it is on, `MonitorMetrics`, its safe area, `SafeArea`, and which
+  way its display faces, `Orientation`, among it.
   `RequestedCursorShape` answers the shape last set, the default shape before
   any. `SetCursorPosition` moves the cursor on the next pump run, and
   `AppliedCursorPosition` answers where it was last moved, with a count of the
@@ -49,6 +49,10 @@ removed.
   visible system bars, as the window implementation reports it with a
   `WindowChangeSafeArea`, and the whole window, following its size, until it
   reports one, as on desktop.
+- **`OrientationFlags`** are a window's orientations,
+  `OrientationFlagLandscape` and `OrientationFlagPortrait`, each both sides of
+  its axis: those it allows, and, one flag and whether it is reversed, the
+  one it faces.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main
@@ -59,7 +63,8 @@ removed.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
   **`CloseRequestedEvent`**, **`FocusEvent`**, **`ResizeEvent`**,
   **`SafeAreaEvent`**, when the implementation reports a safe area other than
-  the one the window had,
+  the one the window had, **`OrientationEvent`**, before the resize and the
+  safe area of a turn,
   **`ApplicationSuspendedEvent`** and **`ApplicationResumedEvent`** are what
   the pump publishes, in the order the changes happened, and
   **`MonitorMetricsEvent`** after them, when a window's monitor is first known
@@ -124,8 +129,8 @@ removed.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
-  `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
-  and `MonitorMetricsEvent`; and from `Stop`, `ReleaseNativeHandlesEvent`,
+  `SafeAreaEvent`, `OrientationEvent`, `ApplicationSuspendedEvent`,
+  `ApplicationResumedEvent` and `MonitorMetricsEvent`; and from `Stop`, `ReleaseNativeHandlesEvent`,
   for what plugins made over windows' native handles to be released, and
   then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
   system's plugin to stop.

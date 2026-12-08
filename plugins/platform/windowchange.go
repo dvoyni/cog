@@ -28,6 +28,12 @@ const (
 	WindowChangeApplicationResumed
 	// WindowChangeSafeArea reports a window's safe area: SafeArea.
 	WindowChangeSafeArea
+	// WindowChangeOrientation reports which way a window's display faces:
+	// Orientation and Reversed. It is reported once after the window opens,
+	// with its first value, and on each turn, before the resize and the safe
+	// area of the same turn, from the same Pump. Desktop systems never report
+	// it.
+	WindowChangeOrientation
 )
 
 // WindowChange is one raw change the WindowsSocket reports from its Pump,
@@ -50,4 +56,9 @@ type WindowChange struct {
 	// SafeArea is a WindowChangeSafeArea's, in window space: the part of the
 	// window the system leaves uncovered.
 	SafeArea Rect
+	// Orientation and Reversed are a WindowChangeOrientation's, as
+	// OrientationEvent carries them: Orientation holds exactly one flag, and
+	// any other panics.
+	Orientation OrientationFlags
+	Reversed    bool
 }

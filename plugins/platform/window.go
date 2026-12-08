@@ -39,7 +39,27 @@ type WindowEntry struct {
 	Fullscreen bool
 	// Hidden keeps the window off screen. The zero entry is a visible window.
 	Hidden bool
+	// Orientations are the orientations the system may turn the window to,
+	// within the player's rotation lock. Zero asks nothing: the window system
+	// is not asked, and the window keeps those it has, the package's until
+	// others are asked. Desktop systems ignore it.
+	Orientations OrientationFlags
 }
+
+// OrientationFlags is a set of orientations, which way a window's display
+// faces the player, each flag both sides of its axis: the orientations a
+// window allows, or, holding exactly one flag, the one it faces.
+type OrientationFlags uint8
+
+const (
+	// OrientationFlagLandscape is landscape: the device turned a quarter
+	// counterclockwise from upright portrait, its top edge on the player's
+	// left, or, reversed, a quarter clockwise, its top edge on the right.
+	OrientationFlagLandscape OrientationFlags = 1 << iota
+	// OrientationFlagPortrait is portrait: the device upright, or, reversed,
+	// upside down.
+	OrientationFlagPortrait
+)
 
 // MonitorMetrics is what the monitor a window is on measures: the area
 // fullscreen covers and the scale windows take there.
