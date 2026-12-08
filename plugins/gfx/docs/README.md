@@ -1435,9 +1435,12 @@ flags, write, copy and clear alignment, and the pass sequence.
   naming a query set fail the encoder, until the test enables timestamps.
 - **Surfaces** offer `recording.SurfaceCapabilities`: the 8-bit BGRA and
   RGBA formats, sRGB or not, and every present mode.
-- **Reflection** answers no layouts, no vertex inputs and no bindings,
-  unless a test queues them, so an "auto" layout is empty, no vertex check
-  fails and a module declares no binding.
+- **Reflection** is naga's: `CreateShaderModule` reflects the WGSL through
+  `libs/wgsl/reflection`, as wgpunative does, and fails on invalid WGSL
+  with naga's error, naming the module's label. A module's vertex inputs,
+  bindings and entry points are what its WGSL declares, unless a test
+  queues others; an "auto" layout is empty unless a test queues its
+  groups.
 - **Submissions** are indexed from one on each device and finish at once,
   so `GPULatency` is zero.
 - **Preprocessing** answers the file's text as it is.
@@ -1463,7 +1466,7 @@ instance.AnswerNext(recording.CallKindSurfaceCapabilities, recording.Answer{Capa
 instance.AnswerNext(recording.CallKindReflectRenderPipelineLayout, recording.Answer{BindGroupLayouts: []gfx.BindGroupLayoutDescriptor{{
 	Entries: []gfx.BindGroupLayoutEntry{{Binding: 0, Visibility: gfx.ShaderStageFlagVertex, Buffer: gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform}}},
 }}})
-// The next module's named reflection is one uniform block.
+// The next named reflection is one uniform block, whatever the module declares.
 instance.AnswerNext(recording.CallKindReflectBindings, recording.Answer{Bindings: []gfx.ShaderBinding{{
 	Name:        "camera",
 	Buffer:      gfx.BufferBindingLayout{Type: gfx.BufferBindingTypeUniform, MinBindingSize: 64},

@@ -40,7 +40,6 @@ func newDissolveMounter(t testing.TB) *fileMounter {
 	mounter := newMaterialMounter(t)
 	files := mounter.files.(fstest.MapFS)
 	addModuleFile(t, files, dissolveShaderPath)
-	addModuleFile(t, files, dissolveShaderPath+".json")
 	addSolidFile(t, files, "white.png", 4, 4, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 	return mounter
 }

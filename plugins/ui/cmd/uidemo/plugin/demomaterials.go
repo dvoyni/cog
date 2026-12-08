@@ -7,10 +7,8 @@ import (
 	"github.com/dvoyni/cog/plugins/canvas"
 )
 
-// embeddedShaders are the shaders of the demo's 2D materials, in its assets folder, each
-// with its binding declaration beside it, which render's cmd/declarebindings generates.
+// embeddedShaders are the shaders of the demo's 2D materials, in its assets folder.
 //
-//go:generate go run github.com/dvoyni/cog/plugins/render/cmd/declarebindings -directory assets -mount cog.canvas=../../../../canvas/assets shaders/grey.wgsl
 //go:embed assets
 var embeddedShaders embed.FS
 

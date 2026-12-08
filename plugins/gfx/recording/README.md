@@ -4,7 +4,10 @@
 plugin, named `gfx/recording`, that binds gfx's backend to an `Instance`
 recording every call gfx makes instead of drawing. A test lists it in place
 of wgpunative and asserts on what reached the backend; a server that draws
-nothing lists it so the plugins it runs that need gfx run with no GPU.
+nothing lists it so the plugins it runs that need gfx run with no GPU. It
+reflects each shader module's WGSL through `libs/wgsl/reflection`, as
+wgpunative does, so a module's bindings, entry points and vertex inputs are
+what its WGSL declares, and invalid WGSL fails with naga's error.
 
 ```go
 var instance *recording.Instance

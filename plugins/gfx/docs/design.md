@@ -58,8 +58,9 @@ The backend reflects shader modules:
 its seam declares `ReflectRenderPipelineLayout`,
 `ReflectComputePipelineLayout`, `ReflectVertexInputs` and
 `ReflectBindings`, the named reflection `Device.ShaderModuleBindings`
-answers, which the recording adapter answers with the layouts, inputs and
-bindings a test queues. The backend
+answers. The recording adapter reflects a module's WGSL through
+`libs/wgsl/reflection`, as wgpunative does, answering its inputs, bindings
+and entry points, and the layouts a test queues. The backend
 preprocesses shaders too, through `Device.PreprocessShader`, which the
 recording adapter answers with the file's text as it is. Standalone encoders are finished
 and submitted by their owner. The recording adapter has a mode that
@@ -226,7 +227,8 @@ device's release and the recovery among them, for a backend to pin.
 - **The backend reflects a module once, at its creation,** and keeps the
   result at the module's index; invalid WGSL fails `CreateShaderModule` with
   its error. gfx parses no WGSL and depends on no shader compiler: wgpunative
-  reflects through `libs/wgsl/reflection`, over our naga fork. A pipeline with a zero `Layout`
+  and the recording adapter reflect through `libs/wgsl/reflection`, over our
+  naga fork. A pipeline with a zero `Layout`
   gets an "auto" layout: gfx asks the backend's `ReflectRenderPipelineLayout`
   or `ReflectComputePipelineLayout` for its groups' descriptors, as WebGPU
   builds them, and creates them as explicit layouts, the recording adapter
@@ -273,15 +275,15 @@ device's release and the recovery among them, for a backend to pin.
 
   The backend seam's `ReflectBindings` carries the same. wgpunative fills
   it from naga's IR, which holds every struct and array type with its names,
-  offsets and strides, and the recording adapter answers what a test
-  queues, as for the other reflection calls; render's rendertest queues it
-  from the binding declarations `cmd/declarebindings` writes, so it
-  answers what the software adapter does. `ShaderBinding.Clone` copies a
+  offsets and strides, through `libs/wgsl/reflection`, and the recording
+  adapter reflects the same, so a test on it, render's rendertest among
+  them, sees what the software adapter answers; an answer a test queues
+  wins over it. `ShaderBinding.Clone` copies a
   binding to its every member and element, for an adapter answering a copy
   of what it keeps.
 
-  A caller that describes a module whole, as render's
-  `cmd/declarebindings` writes its binding declarations, also reads
+  A caller that describes a module whole, as render checks the entry
+  points a material names, also reads
   `Device.ShaderModuleEntryPoints(module)`, each entry point's name and
   stage as a `ShaderEntryPoint`, its stage one `ShaderStageFlags` flag, in
   the order the module declares them, and
@@ -615,6 +617,14 @@ device's release and the recovery among them, for a backend to pin.
 - **It checks a fixed subset of what wgpu rejects:** a handle missing at its
   index, usage flags, write and copy alignment, pass state. It answers what a
   real backend would.
+- **It reflects each module's WGSL**
+  ([gfx/recording reflects WGSL through libs/wgsl/reflection](https://github.com/dvoyni/cog/issues/1344))
+  through `libs/wgsl/reflection`, at `CreateShaderModule`, as wgpunative
+  does: invalid WGSL fails the creation with naga's error, naming the
+  module's label, and `ReflectVertexInputs`, `ReflectBindings` and
+  `ReflectEntryPoints` answer what naga reflects, unless a test queued an
+  answer of its own. The "auto" layouts it does not build: the pipeline
+  layout reflections answer what a test queues, none otherwise.
 - **Features:** every feature but `FeatureFlagTimestampQuery`; a device
   requiring one it lacks is refused, as wgpu refuses it. `CreateQuerySet`
   answers `ErrQuerySetsUnavailable`, timestamp writes or a resolve naming
@@ -639,7 +649,8 @@ device's release and the recovery among them, for a backend to pin.
   to; textures hold no texels; captures complete zero-filled.
 - **Injection:** `instance.AnswerNext(kind, answer)` makes the next call of a
   kind answer an acquire status, a map failure (`CallKindMapStatus`, never
-  recorded, ending the map) or an error, `ErrDeviceLost` included.
+  recorded, ending the map), a reflection in place of the module's own, or
+  an error, `ErrDeviceLost` included.
 - **Real pixels without a GPU** come from wgpunative on its software
   adapter, through `Config.ForceFallbackAdapter`, not from here.
 - **A mode that records nothing**

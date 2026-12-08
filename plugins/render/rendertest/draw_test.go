@@ -25,30 +25,20 @@ const drawOrder render.Order = 10
 // location 2 beside plain.wgsl's input; fullscreen.wgsl reads no input; and
 // sprites.wgsl reads a vec4<f32> at location 0 alone.
 const (
-	plainDeclaration = `{
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
-	choiceDeclaration = `{
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}, {"name": "fragment_outline", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
-	depthDeclaration = `{
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}]}
-	}`
-	instancedDeclaration = `{
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec3<f32>"}, {"location": 1, "type": "vec4<f32>"}, {"location": 2, "type": "f32"}]}
-	}`
-	fullscreenDeclaration = `{
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": []}
-	}`
-	spritesDeclaration = `{
-		"entryPoints": [{"name": "vertex_main", "stage": "vertex"}, {"name": "fragment_main", "stage": "fragment"}],
-		"vertexInputs": {"vertex_main": [{"location": 0, "type": "vec4<f32>"}]}
-	}`
+	plainWGSL      = positionVertexWGSL + plainFragmentWGSL
+	choiceWGSL     = plainWGSL + "@fragment fn fragment_outline() -> @location(0) vec4f { return vec4f(0.0); }\n"
+	depthWGSL      = positionVertexWGSL
+	instancedWGSL  = "@vertex fn vertex_main(@location(0) position: vec3f, @location(1) color: vec4f, @location(2) size: f32) -> @builtin(position) vec4f { return vec4f(position * size, 1.0) + color; }\n" + plainFragmentWGSL
+	fullscreenWGSL = "@vertex fn vertex_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f { return vec4f(f32(index), 0.0, 0.0, 1.0); }\n" + plainFragmentWGSL
+	spritesWGSL    = "@vertex fn vertex_main(@location(0) corner: vec4f) -> @builtin(position) vec4f { return corner; }\n" + plainFragmentWGSL
+)
+
+// positionVertexWGSL is a vertex function, vertex_main, reading a vec3<f32>
+// at location 0, and plainFragmentWGSL a fragment function, fragment_main,
+// reading nothing: the parts most of the tests' shaders share.
+const (
+	positionVertexWGSL = "@vertex fn vertex_main(@location(0) position: vec3f) -> @builtin(position) vec4f { return vec4f(position, 1.0); }\n"
+	plainFragmentWGSL  = "@fragment fn fragment_main() -> @location(0) vec4f { return vec4f(1.0); }\n"
 )
 
 // positionLayout is a vertex layout of one vec3<f32> at location 0.
@@ -64,20 +54,18 @@ type drawScene struct {
 	indexedMesh, plainMesh render.Mesh
 }
 
-// makeDrawFiles answers the files of the draw tests' shaders, each beside
-// its declaration.
+// makeDrawFiles answers the files of the draw tests' shaders.
 func makeDrawFiles(t testing.TB) *filesystems.MemoryFS {
 	files := filesystems.NewMemoryFS()
-	for name, declaration := range map[string]string{
-		"plain.wgsl":      plainDeclaration,
-		"choice.wgsl":     choiceDeclaration,
-		"depth.wgsl":      depthDeclaration,
-		"instanced.wgsl":  instancedDeclaration,
-		"fullscreen.wgsl": fullscreenDeclaration,
-		"sprites.wgsl":    spritesDeclaration,
+	for name, source := range map[string]string{
+		"plain.wgsl":      plainWGSL,
+		"choice.wgsl":     choiceWGSL,
+		"depth.wgsl":      depthWGSL,
+		"instanced.wgsl":  instancedWGSL,
+		"fullscreen.wgsl": fullscreenWGSL,
+		"sprites.wgsl":    spritesWGSL,
 	} {
-		putFile(t, files, name, []byte("// "+name))
-		putFile(t, files, name+".json", []byte(declaration))
+		putFile(t, files, name, []byte(source))
 	}
 	return files
 }
