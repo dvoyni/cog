@@ -3,6 +3,7 @@
 package host
 
 /*
+#include <stdint.h>
 #include <android/native_activity.h>
 #include <android/native_window.h>
 */
@@ -68,9 +69,10 @@ func (w *activityWindow) recordSizes() {
 }
 
 // awaitRelease waits until the loss numbered loss is acknowledged, dropping
-// the acknowledgements of earlier ones, or releaseTimeout has passed, when it
-// logs that a surface still held the window, through the kernel's logger, or
-// to stderr before any host plugin was made.
+// the acknowledgements of earlier ones, or main.main has returned, leaving
+// no kernel to release it, or releaseTimeout has passed, when it logs that a
+// surface still held the window, through the kernel's logger, or to stderr
+// before any host plugin was made.
 func (w *activityWindow) awaitRelease(loss uint64) {
 	timeout := time.NewTimer(releaseTimeout)
 	defer timeout.Stop()
@@ -80,6 +82,8 @@ func (w *activityWindow) awaitRelease(loss uint64) {
 			if released == loss {
 				return
 			}
+		case <-endingProgram.returned:
+			return
 		case <-timeout.C:
 			const message = "host: Android took the activity's native window back while a surface still held it"
 			if logger := w.logger.Load(); logger != nil {
@@ -158,4 +162,27 @@ func hostRecordActivityStart(*C.ANativeActivity) {
 	shownWindow.stopped = false
 	receivedRecords.Push(androidRecord{kind: androidRecordResumed})
 	shownWindow.recordSizes()
+}
+
+// trimMemoryBackground is Android's ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
+// the lowest level of onTrimMemory that is low memory.
+const trimMemoryBackground = 40
+
+// hostRecordLowMemory is NativeActivity's onLowMemory: it records low memory.
+//
+//export hostRecordLowMemory
+func hostRecordLowMemory(*C.ANativeActivity) {
+	receivedRecords.Push(androidRecord{kind: androidRecordLowMemory})
+}
+
+// hostRecordTrimMemory is for the activity's onTrimMemory, which
+// NativeActivity does not forward, for host's Java class to call: it records
+// low memory at level TRIM_MEMORY_BACKGROUND and above.
+// TRIM_MEMORY_UI_HIDDEN, below, is the suspend.
+//
+//export hostRecordTrimMemory
+func hostRecordTrimMemory(level C.int32_t) {
+	if level >= trimMemoryBackground {
+		receivedRecords.Push(androidRecord{kind: androidRecordLowMemory})
+	}
 }

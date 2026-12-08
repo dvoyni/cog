@@ -24,6 +24,12 @@ const (
 	// androidRecordResumed tells that the activity started again after it
 	// stopped.
 	androidRecordResumed
+	// androidRecordCloseRequested tells that the activity is finishing
+	// though the game did not ask it to, such as at a swipe from the recent
+	// apps: a forced close request of the window open.
+	androidRecordCloseRequested
+	// androidRecordLowMemory tells that the system is short of memory.
+	androidRecordLowMemory
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for

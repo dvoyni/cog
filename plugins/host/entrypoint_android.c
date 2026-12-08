@@ -109,6 +109,30 @@ static void readContentWindowSizes(ANativeActivity* activity, const ARect* rect)
 	hostReadWindowSizes(activity);
 }
 
+// isActivityFinishing answers the activity's isFinishing(), or false, clearing
+// the exception, when the method is missing or throws.
+static jboolean isActivityFinishing(JNIEnv* env, jobject activity) {
+	jclass class = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, class, "isFinishing", "()Z");
+	(*env)->DeleteLocalRef(env, class);
+	if (method == NULL) {
+		(*env)->ExceptionClear(env);
+		return JNI_FALSE;
+	}
+	jboolean finishing = (*env)->CallBooleanMethod(env, activity, method);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		return JNI_FALSE;
+	}
+	return finishing;
+}
+
+// endActivity is onDestroy: hostEndActivity, programend_android.go, is told
+// whether the activity is finishing.
+static void endActivity(ANativeActivity* activity) {
+	hostEndActivity(activity, isActivityFinishing(activity->env, activity->clazz));
+}
+
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedState, size_t savedStateSize) {
 	activity->callbacks->onStart = hostRecordActivityStart;
 	activity->callbacks->onStop = hostRecordActivityStop;
@@ -117,6 +141,9 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedSt
 	activity->callbacks->onNativeWindowResized = readResizedWindowSizes;
 	activity->callbacks->onContentRectChanged = readContentWindowSizes;
 	activity->callbacks->onConfigurationChanged = hostReadWindowSizes;
+	activity->callbacks->onLowMemory = hostRecordLowMemory;
+	activity->callbacks->onDestroy = endActivity;
+	hostKeepActivity(activity);
 	if (programStarted) {
 		return;
 	}
