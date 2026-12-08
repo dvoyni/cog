@@ -7,12 +7,13 @@ laid beside its executable. Together they replace the nested module
 `Config.LibraryDir`.
 
 Status: `Library`, `Resource` and `Program` are built
-([#1338](https://github.com/dvoyni/cog/issues/1338)), and steamworkshop
-carries Steam's library in its own tree
+([#1338](https://github.com/dvoyni/cog/issues/1338)), cogship builds a
+game into a folder ([#1340](https://github.com/dvoyni/cog/issues/1340)), and
+steamworkshop carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
 implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337));
-cogship and the rest of taking `redist` apart are not.
+cogship's `.app` and the rest of taking `redist` apart are not.
 
 ## Problem
 
@@ -129,11 +130,14 @@ go tool cogship -o dist -app "My Game" ./mygame
    tree, whether it is cog's or another module's.
 2. **The executable:** `go build -tags cogship`, with any flags after `--`
    passed on, such as `-ldflags=-H=windowsgui`, into the folder `-o` names.
+   The same flags go to the `go list` of step 1, so that it lists what the
+   build imports, and a `-tags` among them is joined with `cogship` into one.
    With `-app` on macOS, it goes into `<-o>/<name>.app/Contents/MacOS/`,
    beside a minimal `Contents/Info.plist`.
 3. **The trees:** each package's `all`, `<GOOS>` and `<GOOS>_<GOARCH>`
    folders, copied by kind to the places the table above gives, keeping
-   their paths under the kind.
+   their paths under the kind. The table is one function, in
+   `libs/plugin/internal/redisttree`, that both cogship and the library call.
    - Two files for one place, from two platform folders or two plugins, is
      an error naming both, and nothing is copied.
    - A symbolic link, or two paths differing only in case, is an error.

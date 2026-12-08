@@ -11,20 +11,21 @@ import (
 	"testing"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/plugin/internal/redisttree"
 	"github.com/dvoyni/cog/libs/plugin/testdata/treeplugin"
 )
 
 // findCall is one of the calls the tests make for a kind: Library, Resource,
 // or, for bin, find itself, since Program would copy into the user's cache.
 type findCall struct {
-	kind kindFolder
+	kind redisttree.KindFolder
 	find func(kernel.Plugin, string) (string, error)
 }
 
 var findCalls = []findCall{
-	{kindFolderLibrary, Library},
-	{kindFolderResource, Resource},
-	{kindFolderProgram, func(p kernel.Plugin, path string) (string, error) { return find(p, kindFolderProgram, path) }},
+	{redisttree.KindFolderLibrary, Library},
+	{redisttree.KindFolderResource, Resource},
+	{redisttree.KindFolderProgram, func(p kernel.Plugin, path string) (string, error) { return find(p, redisttree.KindFolderProgram, path) }},
 }
 
 func TestEachCallAnswersTheFileOfThisMachinesPlatformFolder(t *testing.T) {
