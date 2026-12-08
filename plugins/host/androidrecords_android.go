@@ -51,6 +51,9 @@ const (
 	androidRecordKey
 	// androidRecordInsets tells what covers the window's edges: insets.
 	androidRecordInsets
+	// androidRecordOrientation tells which way the display faces:
+	// orientation.
+	androidRecordOrientation
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for
@@ -71,6 +74,8 @@ type androidRecord struct {
 	pressed bool
 	// insets is an androidRecordInsets's.
 	insets androidInsets
+	// orientation is an androidRecordOrientation's.
+	orientation androidOrientation
 }
 
 // receivedRecords is the records Android's threads push, in the order they were

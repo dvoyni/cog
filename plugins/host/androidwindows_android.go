@@ -34,22 +34,28 @@ type androidWindows struct {
 
 // Open opens window as the activity's, the one window there is, and reports
 // it open from the next Pump with an empty native handle and zero sizes,
-// whatever its entry asks: its title, size, fullscreen and hiding have no
+// whatever its entry asks but its orientations, which Android is asked to
+// turn the activity to: its title, size, fullscreen and hiding have no
 // counterpart on Android. Its handle and its sizes come from the same Pump
 // where Android has given the activity its native window, otherwise from
 // later ones. It answers an error while another window is open.
-func (w androidWindows) Open(window platform.Window, _ platform.WindowEntry) error {
+func (w androidWindows) Open(window platform.Window, entry platform.WindowEntry) error {
 	state := &w.plugin.native
 	if state.window != (platform.Window{}) {
 		return fmt.Errorf("host: opening %v while %v is open: Android has one window", window, state.window)
 	}
 	state.window = window
+	requestOrientations(entry.Orientations)
 	return nil
 }
 
-// Change does nothing: a window's title, size, fullscreen and hiding have no
-// counterpart on Android.
-func (androidWindows) Change(platform.Window, platform.WindowEntry, platform.WindowEntry) error {
+// Change asks Android to turn the activity only to next's orientations
+// where they differ from previous's, zero asking nothing; a window's title,
+// size, fullscreen and hiding have no counterpart on Android.
+func (androidWindows) Change(_ platform.Window, previous, next platform.WindowEntry) error {
+	if next.Orientations != previous.Orientations {
+		requestOrientations(next.Orientations)
+	}
 	return nil
 }
 
@@ -94,11 +100,15 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // back; its sizes where they differ from those last reported, zero while the
 // activity is stopped or has no native window; a forced close request as the
 // activity finishes though the game did not ask it to; the application's
-// suspends and resumes; and the system's low memory; then its safe area,
-// where it differs from the one last reported and the window has a size; and
-// answers it. The safe area follows every record decoded, and waits for
-// insets that fit the sizes, so that a turn, whose insets Android tells
-// before its sizes, gives one. A native window Android takes back that it did
+// suspends and resumes; and the system's low memory; then which way the
+// display faces, where it differs from the one last reported and fits the
+// window's size; then its safe area, where it differs from the one last
+// reported and the window has a size; and answers it. The orientation goes
+// before the next sizes or safe area reported, or waits for sizes it fits,
+// and the safe area follows every record decoded, and waits for insets that
+// fit the sizes, so that a quarter turn, whose orientation and insets
+// Android tells before its sizes, gives its orientation, its sizes and its
+// safe area together. A native window Android takes back that it did
 // not report as the window's handle it releases at once. The touch and the
 // keys it decodes into the input source's changes, which its next
 // AppendChanges reports. It allocates nothing once changes, and the input
@@ -149,14 +159,22 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeLowMemory})
 		case androidRecordInsets:
 			decodedActivity.insets = record.insets
+		case androidRecordOrientation:
+			decodedActivity.orientation = record.orientation
 		default:
 			reportInput(state, record)
 		}
 	}
+	// An orientation waits for a framebuffer it fits, as Android tells a
+	// turn's before its size, and a window with no size, as while stopped,
+	// fits none, unless a resize or a safe area reports it first.
+	framebuffer := decodedActivity.sizes.framebuffer
+	if decodedActivity.orientation.fits(framebuffer) {
+		changes = reportOrientation(state, changes)
+	}
 	// Insets wait for the framebuffer of the size they were told for, as
 	// Android tells a turn's insets before its size, unless told for none.
 	insets := decodedActivity.insets
-	framebuffer := decodedActivity.sizes.framebuffer
 	if (insets.width != 0 || insets.height != 0) && (int(insets.width) != framebuffer.Width || int(insets.height) != framebuffer.Height) {
 		return changes
 	}
@@ -167,14 +185,16 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 // decodedActivityState is the activity's native window as the pump knows it
 // from the records it decoded: the slice it drains receivedRecords into, kept
 // for its room, the window, 0 while it has none, the sizes and the insets
-// last recorded, and the area the on-screen keyboard covers, in window space,
-// which follows them where they fit. It is the kernel's main thread's alone.
+// last recorded, the area the on-screen keyboard covers, in window space,
+// which follows them where they fit, and which way the display faces as last
+// recorded. It is the kernel's main thread's alone.
 type decodedActivityState struct {
 	records     []androidRecord
 	window      uintptr
 	sizes       androidSizes
 	insets      androidInsets
 	coveredArea platform.Rect
+	orientation androidOrientation
 }
 
 // decodedActivity is the activity's native window as the pump knows it: one
@@ -201,12 +221,13 @@ func reportHandle(state *nativeState, changes []platform.WindowChange) []platfor
 }
 
 // reportSizes appends to changes, for state's window once reported open,
-// the sizes last recorded where they differ from those last reported, and
-// answers it.
+// the sizes last recorded where they differ from those last reported, after
+// the orientation, as reportOrientation reports it, and answers it.
 func reportSizes(state *nativeState, changes []platform.WindowChange) []platform.WindowChange {
 	if !state.openReported || decodedActivity.sizes == state.reportedSizes {
 		return changes
 	}
+	changes = reportOrientation(state, changes)
 	state.reportedSizes = decodedActivity.sizes
 	return append(changes, platform.WindowChange{
 		Kind:            platform.WindowChangeResize,
@@ -259,8 +280,8 @@ func reportInput(state *nativeState, record androidRecord) {
 
 // reportSafeArea appends to changes, for state's window once reported open
 // and while it has a size, the safe area the insets last recorded leave of
-// the sizes last recorded, where it differs from the one last reported, and
-// answers it.
+// the sizes last recorded, where it differs from the one last reported,
+// after the orientation, as reportOrientation reports it, and answers it.
 func reportSafeArea(state *nativeState, changes []platform.WindowChange) []platform.WindowChange {
 	if !state.openReported || decodedActivity.sizes.size == (platform.Size{}) {
 		return changes
@@ -269,8 +290,26 @@ func reportSafeArea(state *nativeState, changes []platform.WindowChange) []platf
 	if area == state.reportedSafeArea {
 		return changes
 	}
+	changes = reportOrientation(state, changes)
 	state.reportedSafeArea = area
 	return append(changes, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: state.window, SafeArea: area})
+}
+
+// reportOrientation appends to changes, for state's window once reported
+// open, which way the display faces as last recorded, where it differs from
+// the one last reported, and answers it.
+func reportOrientation(state *nativeState, changes []platform.WindowChange) []platform.WindowChange {
+	orientation := decodedActivity.orientation
+	if !state.openReported || orientation == (androidOrientation{}) || orientation == state.reportedOrientation {
+		return changes
+	}
+	state.reportedOrientation = orientation
+	return append(changes, platform.WindowChange{
+		Kind:        platform.WindowChangeOrientation,
+		Window:      state.window,
+		Orientation: orientation.flag,
+		Reversed:    orientation.reversed,
+	})
 }
 
 // forgetWindow forgets state's window and what the plugin reported of it,
