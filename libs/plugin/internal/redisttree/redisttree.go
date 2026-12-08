@@ -29,6 +29,11 @@ var KindFolders = []KindFolder{KindFolderLibrary, KindFolderResource, KindFolder
 // linker finds each by its bare file name. An APK lays out no program.
 const AndroidLibraryFolder = "lib/arm64-v8a"
 
+// AndroidAssetFolder is the folder of an APK that cogship lays the res files
+// of every tree in, merged, which Android's asset manager reads and host's
+// android.AssetFS answers.
+const AndroidAssetFolder = "assets"
+
 // PlatformFolders answers the platform folders of a redist tree a build for
 // goos and goarch takes: <goos>_<goarch>, <goos> and all, in that order.
 func PlatformFolders(goos, goarch string) []string {
@@ -40,10 +45,18 @@ func PlatformFolders(goos, goarch string) []string {
 // executableFolder, executableFolder itself, or, when it is a .app's
 // Contents/MacOS, Contents/Frameworks for lib, Contents/Resources for res and
 // Contents/MacOS for bin; on Android, which has no executable folder, the
-// APK's AndroidLibraryFolder for lib, and none for res and bin.
+// APK's AndroidLibraryFolder for lib, its AndroidAssetFolder for res, and
+// none for bin.
 func ShippedFolder(goos, executableFolder string, kind KindFolder) (string, bool) {
 	if goos == "android" {
-		return AndroidLibraryFolder, kind == KindFolderLibrary
+		switch kind {
+		case KindFolderLibrary:
+			return AndroidLibraryFolder, true
+		case KindFolderResource:
+			return AndroidAssetFolder, true
+		default:
+			return "", false
+		}
 	}
 	contentsFolder := filepath.Dir(executableFolder)
 	if filepath.Base(executableFolder) != "MacOS" || filepath.Base(contentsFolder) != "Contents" || filepath.Ext(filepath.Dir(contentsFolder)) != ".app" {

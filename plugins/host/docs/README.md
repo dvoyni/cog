@@ -272,6 +272,11 @@ main thread, as the activity is first made, and once only in the process.
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
   leaves at `/data/local/tmp`, which an app cannot write, and UTC.
+- **Files:** platform's `filesystems.NewResourceFS` reads the APK's assets,
+  every plugin's resource files, and `filesystems.NewWriteFS` keeps a
+  relative folder under the app's private data, both through host's
+  subpackage `plugins/host/android`, as
+  [platform's guide](../../platform/docs/README.md#on-android) says.
 
 ## Limits
 
