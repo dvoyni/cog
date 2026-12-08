@@ -157,7 +157,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
       LinuxWindowSystem     LinuxWindowSystem    // ignored on Windows and macOS
       PlainLinuxDecorations bool                 // libdecor's Cairo plugin, GTK kept out
       InputMethodTimeout    time.Duration        // zero: 200 ms, the wait for an IME's answer
-      SessionEndTimeout     time.Duration        // zero: 5 s, the hold on a session end
+      SessionEndTimeout     time.Duration        // zero: 5 s, the hold on a session end or Android's forced finish
   }
   ```
 
@@ -955,7 +955,8 @@ wgpunative draws into through Vulkan.
   `onNativeWindowDestroyed` `hostNativeWindowCreated` and
   `hostLoseNativeWindow`, and
   `onNativeWindowResized`, `onContentRectChanged` and
-  `onConfigurationChanged` reach `hostReadWindowSizes`. They run on Java's
+  `onConfigurationChanged` reach `hostReadWindowSizes`; `onLowMemory` and
+  `onDestroy` are the app's end's, below. They run on Java's
   main thread, which alone keeps `shownWindow`, one for the process, with no
   lock: the native window, which host takes a reference to with
   `ANativeWindow_acquire`, its sizes, and whether the activity is stopped.
@@ -972,7 +973,8 @@ wgpunative draws into through Vulkan.
   - **The window destroyed** records zero sizes, then the window's loss,
     numbered, and waits, holding no lock, for the loss's acknowledgement on
     a one-slot channel, at most 2 s, which is under Android's 5 s for a
-    callback. Past it, it logs through the kernel's logger, made the one
+    callback, and not once `main.main` has returned, leaving no kernel to
+    release it. Past it, it logs through the kernel's logger, made the one
     host logs through by `Init`, or to stderr before any host plugin was
     made, that a surface still held the window, and returns; Android may
     then destroy it under the surface. An acknowledgement of an earlier
@@ -1020,6 +1022,52 @@ wgpunative draws into through Vulkan.
 - **No counterpart:** the title, the size asked, fullscreen, hiding and the
   cursor; `Change` and `SetCursor` do nothing, `SetCursorPosition` answers
   `errors.ErrUnsupported`, and `MonitorMetrics` answers false.
+
+## Android: the app's end and low memory
+
+([spec-android.md](spec-android.md), *The window and its lifecycle*;
+[the app's end](https://github.com/dvoyni/cog/issues/1362))
+
+An activity ends at its `onDestroy`, which `ANativeActivity_onCreate` sets
+to C's `endActivity`, `entrypoint_android.c`: it reads the activity's
+`isFinishing()` through JNI and hands it to Go's `hostEndActivity`,
+`programend_android.go`. `endingProgram`, one for the process, keeps the
+activity alive, set at every `ANativeActivity_onCreate` and cleared at its
+`onDestroy` under a mutex, and a channel closed as `main.main` returns.
+
+- **The game ending on its own:** as `main.main` returns, on the kernel's
+  main thread, host closes the channel and calls `ANativeActivity_finish`
+  on the activity alive. Its `onDestroy`, finishing once `main.main`
+  returned, publishes nothing and ends the process with exit 0, so the next
+  launch starts a new one and runs `main.main` again: Android keeps a
+  process whose activity finished, and `main.main` runs once in it.
+- **A finishing the game did not ask for,** an `onDestroy` with
+  `isFinishing()` before `main.main` returned, as a swipe from the recent
+  apps or a task removed, records a
+  forced close request, which the `Pump` reports for the window open as
+  `WindowChangeCloseRequested` with `Forced`. `onDestroy` then waits, holding
+  no lock, until `main.main` returns or `Config.SessionEndTimeout`, zero 5 s,
+  has passed, and ends the process with exit 0 either way: a game that
+  cancels the request only delays its end, as at a desktop session's end.
+  With no window open, the request is dropped and the wait the same. A
+  removed task's process is killed by Android itself about 1 s after the
+  removal, whatever the wait (measured on the moto g06, Android 15: the
+  close request came 0.76 s after the removal and the kill, "remove task",
+  0.4 s after it), so the wait reaches `SessionEndTimeout` only where
+  Android lets it.
+- **An `onDestroy` not finishing,** an activity the system makes again,
+  ends nothing.
+- **Logs at the end:** before it exits, `hostEndLogs`, `logcat_android.c`,
+  points fd 1 and 2 at `/dev/null`, closing the pipes' writing ends, and
+  waits, at most 1 s, for the logs' thread to send what it had not read, so
+  the game's last lines reach logcat.
+- **Low memory:** `onLowMemory`, `hostRecordLowMemory`, records low memory,
+  which the `Pump` reports as `WindowChangeLowMemory`, published as
+  `platform.LowMemoryEvent`. `onTrimMemory`, which NativeActivity does not
+  forward, is for host's Java class, not built yet, to hand to
+  `hostRecordTrimMemory`, which records low memory at
+  `TRIM_MEMORY_BACKGROUND`, 40, and above; `TRIM_MEMORY_UI_HIDDEN` below it
+  is the suspend, and since API 34 only those two come.
 
 ## Android: assets and the data path
 
@@ -1158,7 +1206,14 @@ calls.
   cursor's first image.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
-- **A session end is held for at most `SessionEndTimeout`.**
+- **A session end is held for at most `SessionEndTimeout`,** and so is
+  Android's finishing the game did not ask for, before the process ends.
+- **Android's `onTrimMemory` is not reported yet:** NativeActivity does not
+  forward it, and host's Java class, which is to, is not built.
+- **Android kills a removed task about 1 s after its removal:** a swipe
+  from the recent apps gives the game well under `SessionEndTimeout`, about
+  0.4 s after its forced close request on the moto g06, before Android
+  kills the process whatever host holds.
 - **Android's `time.Local` is fixed at launch:** a change of the zone's
   offset while the game runs, as summer time begins, is not followed.
 - **Android's window takes nothing its entry asks:** its title, size,

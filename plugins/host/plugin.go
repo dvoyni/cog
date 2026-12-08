@@ -50,7 +50,11 @@ type Config struct {
 	// forced close request, which a game's cancel only delays. Zero means
 	// 5 s. Once its windows have closed, as they do when it terminates, or
 	// the timeout has passed, the session proceeds, and on macOS AppKit ends
-	// the process.
+	// the process. On Android it is how long the activity's finishing that
+	// the game did not ask for, such as a swipe from the recent apps, is held
+	// for main.main to return, the window sent a forced close request, before
+	// the process ends, though Android kills a removed task's process about
+	// 1 s after its removal whatever the timeout.
 	SessionEndTimeout time.Duration
 }
 
