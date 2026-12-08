@@ -162,8 +162,8 @@ why, where there is none. These need more:
 | gogpu's test | Counterpart, or the limit in its place |
 |---|---|
 | `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored` (`minimize_windows_test.go`) | wgpunative's test of the same name, on Windows, and platformtest's `AMinimizedWindowIsZeroSizedUntilRestored` wherever a minimize is made. Limit: Wayland tells a window no minimize (host's design, *Documented limits*). |
-| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: host binds no on-screen keyboard, and platform answers one of none bound alike. Which plugin opens it on a phone is the Android map's question. |
-| `TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose` (`onscreenkeyboard_test.go`) | None needed: host binds no on-screen keyboard to share its windows with other threads, and platform's, with none bound, touches no window. |
+| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: host binds no on-screen keyboard on a desktop, and platform answers one of none bound alike. On Android host binds the phone's. |
+| `TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose` (`onscreenkeyboard_test.go`) | None needed: host binds no on-screen keyboard on a desktop to share its windows with other threads, and platform's, with none bound, touches no window. |
 | `TestADesktopWindowsSafeAreaIsTheWholeWindow` (`insets_test.go`) | platformtest's `ADesktopWindowsSafeAreaIsTheWholeWindow` |
 | `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | Limit: a phone's cutout and system bars; no desktop covers a window with either, and Android is its own map (host's design, *Out of scope*). |
 | `TestTheKeyboardsInsetsAreItsCoveredAreaAndLeaveTheSafeArea` (`insets_test.go`) | Limit: a phone's on-screen keyboard, which no desktop shows; Android's map. |

@@ -2,7 +2,8 @@
 // redist/android/lib/HostActivity.java, as docs/design.md's "Android: the
 // Java class" says: each copies what Java hands it into C storage and calls
 // one Go export, on Java's main thread. Beside them, host's calls into the
-// class, through the method IDs read as the natives are registered.
+// class, from any thread, through the method IDs read as the natives are
+// registered.
 
 #include <jni.h>
 #include <stdint.h>
@@ -25,6 +26,23 @@ static void insetsChanged(JNIEnv* env, jclass class, jintArray insets) {
 	hostRecordInsets(values);
 }
 
+// textEdited is HostActivity.textEdited: the on-screen keyboard deleted
+// that many characters from the end of the hidden field's text host was last
+// told, then appended inserted, UTF-8.
+static void textEdited(JNIEnv* env, jclass class, jint deleted, jbyteArray inserted) {
+	jsize length = (*env)->GetArrayLength(env, inserted);
+	jbyte* bytes = (*env)->GetByteArrayElements(env, inserted, NULL);
+	hostRecordTextEdit(deleted, (char*)bytes, length);
+	(*env)->ReleaseByteArrayElements(env, inserted, bytes, JNI_ABORT);
+}
+
+// showKeyboard and hideKeyboard are HostActivity's methods of those names,
+// which hostRegisterActivityNatives finds, NULL where the APK holds no such
+// class.
+static jmethodID showKeyboard;
+
+static jmethodID hideKeyboard;
+
 // trimMemory is HostActivity.trimMemory: the level of a trim of memory
 // Android asked, one of ComponentCallbacks2's TRIM_MEMORY_ levels.
 static void trimMemory(JNIEnv* env, jclass class, jint level) {
@@ -35,6 +53,7 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 	static const JNINativeMethod natives[] = {
 		{"insetsChanged", "([I)V", (void*)insetsChanged},
 		{"trimMemory", "(I)V", (void*)trimMemory},
+		{"textEdited", "(I[B)V", (void*)textEdited},
 	};
 	JNIEnv* env = activity->env;
 	jclass activityClass = (*env)->GetObjectClass(env, activity->clazz);
@@ -50,6 +69,8 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 	} else {
 		(*env)->RegisterNatives(env, hostActivityClass, natives, sizeof(natives) / sizeof(natives[0]));
 		openURL = (*env)->GetMethodID(env, hostActivityClass, "openURL", "(Ljava/lang/String;)Z");
+		showKeyboard = (*env)->GetMethodID(env, hostActivityClass, "showKeyboard", "()V");
+		hideKeyboard = (*env)->GetMethodID(env, hostActivityClass, "hideKeyboard", "()V");
 		(*env)->DeleteLocalRef(env, hostActivityClass);
 	}
 	(*env)->DeleteLocalRef(env, name);
@@ -87,4 +108,28 @@ hostURLOpening hostOpenURL(ANativeActivity* activity, const uint16_t* url, int32
 		(*vm)->DetachCurrentThread(vm);
 	}
 	return opening;
+}
+
+bool hostSetKeyboardShown(ANativeActivity* activity, bool shown) {
+	jmethodID method = shown ? showKeyboard : hideKeyboard;
+	if (method == NULL) {
+		return false;
+	}
+	JavaVM* vm = activity->vm;
+	JNIEnv* env;
+	jint status = (*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6);
+	bool attached = status == JNI_EDETACHED;
+	if (attached) {
+		status = (*vm)->AttachCurrentThread(vm, &env, NULL);
+	}
+	if (status != JNI_OK) {
+		return false;
+	}
+	(*env)->CallVoidMethod(env, activity->clazz, method);
+	bool called = !(*env)->ExceptionCheck(env);
+	(*env)->ExceptionClear(env);
+	if (attached) {
+		(*vm)->DetachCurrentThread(vm);
+	}
+	return called;
 }

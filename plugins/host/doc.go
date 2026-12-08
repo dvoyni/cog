@@ -30,9 +30,12 @@
 // input source takes the first finger or stylus as touch, back as
 // KeyBrowserBack, a keyboard's keys by place with their modifiers, the text
 // they type while a field is edited, dead keys included, the layout's labels
-// and changes, and the focus. On each desktop system windows open, close,
-// take their title, size, fullscreen and visibility, and report the user's
-// close, focus, resizes, scale, minimize and monitor; each window's cursor takes
+// and changes, the focus, and the on-screen keyboard's edits, which its Java
+// class's hidden field takes, as typed text and KeyBackspace presses; it
+// binds platform's on-screen keyboard. On each desktop system windows open,
+// close, take their title, size, fullscreen and visibility, and report the
+// user's close, focus, resizes, scale, minimize and monitor; each window's
+// cursor takes
 // every shape, hides, is Confined and Locked, and warps; and the input
 // source reports keys, mouse and text, with the layout's labels and changes,
 // an input method's text committed by the edited field. It passes the shared

@@ -51,8 +51,8 @@ const (
 	androidRecordKey
 	// androidRecordInsets tells what covers the window's edges: insets.
 	androidRecordInsets
-	// androidRecordText tells that character was typed while a text field
-	// was edited.
+	// androidRecordText tells that character was typed, by a keyboard while a
+	// text field was edited, or by the on-screen keyboard.
 	androidRecordText
 	// androidRecordLayoutChanged tells that the keys' labels changed, as a
 	// keyboard came, went or changed layout: keyboardLabels holds them.
