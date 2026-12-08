@@ -30,7 +30,10 @@ errors are logged and a device loss recovered, tested on Vulkan and DX12
 plugin's behaviour tests pass ported
 ([ported tests](https://github.com/dvoyni/cog/issues/1250)), and the READMEs
 and guides say how a game lists, configures and ships it
-([READMEs and guides](https://github.com/dvoyni/cog/issues/1251)). The design
+([READMEs and guides](https://github.com/dvoyni/cog/issues/1251)), and it
+carries wgpu-native in its own `redist` tree, found through `libs/plugin`
+and shipped by cogship, with no `Config.LibraryDir`
+([its redist tree](https://github.com/dvoyni/cog/issues/1339)). The design
 is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
 Each decision links the ticket that holds its detail.
@@ -103,10 +106,6 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 ([the desktop plugins](https://github.com/dvoyni/cog/issues/1221))
 
 - `NewPlugin()`, configured by a `*Config`:
-  - `LibraryDir string`: a folder, to which the plugin joins its own file name
-    for the system (`wgpu_native.dll`, `libwgpu_native.so`,
-    `libwgpu_native.dylib`). Empty means the shipped place, as in
-    [redist's Finding a library](../../../redist/docs/design.md#finding-a-library).
   - `Backend gfx.Backend`: the graphics API the adapter is requested on. Zero
     is wgpu-native's choice, which picked Vulkan on an NVIDIA card and WARP on
     CI's Windows runner.
@@ -197,27 +196,31 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 
 ## Loading wgpu-native
 
-([shipping the desktop libraries](https://github.com/dvoyni/cog/issues/1222))
+([shipping the desktop libraries](https://github.com/dvoyni/cog/issues/1222),
+[its redist tree](https://github.com/dvoyni/cog/issues/1339))
 
-- `Load` looks where [redist's `Library.Find`](../../../redist/docs/design.md#finding-a-library) looks:
-  1. `Config.LibraryDir`;
-  2. beside the executable or in `Contents/Frameworks`;
-  3. the embedded copy from the nested `redist` module, written to the user's
-     cache folder.
-
-  The `nolibraries` tag leaves the embedded copy out.
-- **The plugin's `Init` loads it,** once for the process, and fails the spawn
-  with an error naming the file. A later `Load` that finds another file is an
-  error naming both: a process holds one wgpu-native.
+- **The plugin carries wgpu-native in its `redist` tree,** as
+  [libs/plugin's design](../../../libs/plugin/docs/design.md) specifies, in
+  plain files: the fork's release files
+  ([#1236](https://github.com/dvoyni/cog/issues/1236)) from
+  `v29.0.1.1-cog.3`, each system's under `lib/`, as
+  [the guide](README.md#where-wgpu-native-is-found) lists them, and its
+  licence under `all/res/`. The Windows DLLs, linked with the static C
+  runtime, need no Visual C++ runtime, and macOS has one universal file. The
+  package's `.gitattributes` keeps the tree byte for byte, and its test names
+  each library's SHA-256.
+- **`Init` loads `plugin.Library(p, wgpu.LibraryFile)` once for the
+  process,** where libs/plugin looks, nothing searched and no folder
+  configured, and fails the spawn with an error naming the file. A later
+  `Load` of another file is an error naming both: a process holds one
+  wgpu-native.
 - **`wgpuGetVersion()`** is checked for an exact match. It packs the release
   tag's first four numbers into a `uint32` (v29.0.1.1 is `0x1D000101`), so the
   fork's tags keep upstream's four numbers.
-- **The `redist` module holds the fork's release files**
-  ([#1236](https://github.com/dvoyni/cog/issues/1236)), from
-  `v29.0.1.1-cog.3`: the Windows DLLs, linked with the static C runtime, need
-  no Visual C++ runtime, and macOS has one universal file. The embedded
-  copy's `Version` names that release, so its cache folder says which build
-  it holds.
+- **A game ships through `go tool cogship`,** which lays the tree beside the
+  executable, or `lib` in a `.app`'s `Contents/Frameworks` and `res` in its
+  `Contents/Resources`. It signs nothing: the guide's steps sign the library
+  and the `.app`.
 
 ## The adapter and the device
 
@@ -554,8 +557,9 @@ after a run on each system shows it is safe.
   tests import them from there. gfx's recording adapter
   imports neither: it answers a file's text unprocessed and only the
   reflections a test queued.
-- **The redist module** carries the fork's release files, as
-  [its design](../../../redist/docs/design.md) says.
+- **libs/plugin** finds the fork's release files in the plugin's `redist`
+  tree, and cogship lays the tree beside a shipped game, as
+  [its design](../../../libs/plugin/docs/design.md) says.
 
 ## The fork
 
@@ -595,8 +599,8 @@ after a run on each system shows it is safe.
     the lost device alive, and on DX12, which gives one device per adapter,
     every new device then came back removed, so gfx could not recover.
 
-  Its release tags keep upstream's four numbers: the `redist` module holds
-  `v29.0.1.1-cog.3`'s files.
+  Its release tags keep upstream's four numbers: the plugin's `redist` tree
+  holds `v29.0.1.1-cog.3`'s files.
 - **Each fix is offered upstream** as a PR following wgpu-native's
   `CONTRIBUTING.md`, after or beside
   [#641](https://github.com/gfx-rs/wgpu-native/pull/641). If upstream takes them

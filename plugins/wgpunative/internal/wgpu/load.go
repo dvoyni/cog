@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/dvoyni/cog/redist/wgpunative"
 	"github.com/ebitengine/purego"
 )
 
@@ -50,24 +49,16 @@ var loaded struct {
 	path string
 }
 
-// Load loads wgpu-native once for the process: it finds the library as the
-// redist module's wgpunative.Find does, in libraryDir if it is not empty,
-// beside the executable or in a .app's Contents/Frameworks, and else the copy
-// the build embeds; it opens that file by its absolute path, checks its
-// wgpuGetVersion is Version, and resolves every function the binding calls.
-// It answers an error naming the file when the file cannot be found or
-// opened, when it is another version, an ErrVersion, or when it lacks a
-// function, and the binding stays unloaded.
+// Load loads wgpu-native once for the process from the library at path: it
+// opens that file, checks its wgpuGetVersion is Version, and resolves every
+// function the binding calls. It answers an error naming the file when
+// the file cannot be opened, when it is another version, an ErrVersion, or
+// when it lacks a function, and the binding stays unloaded.
 //
-// Once a library has loaded, a later Load that finds the same file does
-// nothing, and one that finds another answers an error naming both: a process
-// holds one wgpu-native. No call of the binding is made before a Load has
-// answered nil.
-func Load(libraryDir string) error {
-	path, err := wgpunative.Find(libraryDir)
-	if err != nil {
-		return fmt.Errorf("wgpu: %w", err)
-	}
+// Once a library has loaded, a later Load of the same file does nothing, and
+// one of another answers an error naming both: a process holds one
+// wgpu-native. No call of the binding is made before a Load has answered nil.
+func Load(path string) error {
 	loaded.Lock()
 	defer loaded.Unlock()
 	if loaded.path != "" {
