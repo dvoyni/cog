@@ -2,7 +2,11 @@
 
 package host
 
-import "github.com/dvoyni/cog/kernel/container"
+import (
+	"github.com/dvoyni/cog/kernel/container"
+	"github.com/dvoyni/cog/plugins/input"
+	"github.com/dvoyni/cog/plugins/platform"
+)
 
 // androidRecordKind says what an androidRecord tells.
 type androidRecordKind uint8
@@ -24,6 +28,21 @@ const (
 	// androidRecordResumed tells that the activity started again after it
 	// stopped.
 	androidRecordResumed
+	// androidRecordTouchDown tells that the first finger or stylus touched
+	// the window at position, in pixels.
+	androidRecordTouchDown
+	// androidRecordTouchMove tells that the touch moved to position, in
+	// pixels.
+	androidRecordTouchMove
+	// androidRecordTouchUp tells that the touch lifted at position, in
+	// pixels.
+	androidRecordTouchUp
+	// androidRecordTouchCancel tells that the touch was cancelled, as a
+	// system gesture takes it.
+	androidRecordTouchCancel
+	// androidRecordKey tells that key was pressed, or released where pressed
+	// is false.
+	androidRecordKey
 )
 
 // androidRecord is one thing Android told host on a thread of its own, for
@@ -37,6 +56,11 @@ type androidRecord struct {
 	loss   uint64
 	// sizes is an androidRecordResize's.
 	sizes androidSizes
+	// position is a touch's, in pixels from the window's top left.
+	position platform.Point
+	// key and pressed are an androidRecordKey's.
+	key     input.Key
+	pressed bool
 }
 
 // receivedRecords is the records Android's threads push, in the order they were
