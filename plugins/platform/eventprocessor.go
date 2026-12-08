@@ -55,6 +55,9 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		if manager.findState(change.Window) < 0 {
 			panic(fmt.Sprintf("platform: a window change names %v, which the window implementation was not asked to open or reported closed", change.Window))
 		}
+		if change.Kind == WindowChangeOrientation && change.Orientation != OrientationFlagLandscape && change.Orientation != OrientationFlagPortrait {
+			panic(fmt.Sprintf("platform: an orientation change of %v holds the flags %b, not exactly one", change.Window, change.Orientation))
+		}
 	}
 	for _, change := range processor.changes {
 		processor.fold(k, windows, manager, change)
@@ -73,6 +76,8 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 			k.Publish(ResizeEvent{Window: event.Window, Size: event.Size, FramebufferSize: event.FramebufferSize, Scale: event.Scale})
 		case WindowChangeSafeArea:
 			k.Publish(SafeAreaEvent{Window: event.Window, Area: event.SafeArea})
+		case WindowChangeOrientation:
+			k.Publish(OrientationEvent{Window: event.Window, Orientation: event.Orientation, Reversed: event.Reversed})
 		case WindowChangeApplicationSuspended:
 			k.Publish(ApplicationSuspendedEvent{})
 		case WindowChangeApplicationResumed:
@@ -205,6 +210,14 @@ func (processor *eventProcessor) fold(k *kernel.Kernel, windows WindowsSocket, m
 		if unchanged {
 			return
 		}
+	case WindowChangeOrientation:
+		index := manager.findState(change.Window)
+		if index < 0 {
+			return
+		}
+		turned := &manager.states[index]
+		turned.orientation = change.Orientation
+		turned.reversed = change.Reversed
 	}
 	processor.events = append(processor.events, change)
 }

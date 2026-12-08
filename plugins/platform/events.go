@@ -57,6 +57,25 @@ type SafeAreaEvent struct {
 	Area Rect
 }
 
+// OrientationEvent is published when the window system reports which way
+// Window's display faces: once after the window opens, with its first value,
+// and on each turn, before the ResizeEvent and the SafeAreaEvent of the same
+// turn, a quarter turn swapping the sizes and a half turn changing only
+// Reversed and the safe area. The window state holds it before it is
+// published. Desktop systems and headless publish none.
+type OrientationEvent struct {
+	Window Window
+	// Orientation holds exactly one flag: OrientationFlagLandscape, the
+	// device turned a quarter counterclockwise from upright portrait, its top
+	// edge on the player's left, or OrientationFlagPortrait, the device
+	// upright.
+	Orientation OrientationFlags
+	// Reversed turns Orientation to its other side: landscape a quarter
+	// clockwise from upright portrait, its top edge on the player's right, and
+	// portrait upside down.
+	Reversed bool
+}
+
 // ApplicationSuspendedEvent is published when the application goes to the
 // background, where none of its windows is seen, as on Android when the user
 // leaves it or locks the screen: what the user would miss, such as music and
