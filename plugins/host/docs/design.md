@@ -949,15 +949,40 @@ Android gives an activity one window, its `ANativeWindow`, which
 wgpunative draws into through Vulkan.
 
 - **The callbacks** are set by `ANativeActivity_onCreate` at every call, for
-  the activity the system made: `onNativeWindowCreated` is Go's
-  `hostNativeWindowCreated`, and `onNativeWindowResized`,
-  `onContentRectChanged` and `onConfigurationChanged` reach
-  `hostReadWindowSizes` (`activitywindow_android.go`). They run on Java's
-  main thread, and write into `shownWindow`, one for the process, under its
-  mutex, never held through a call to Android: the native window, which
-  host takes a reference to with `ANativeWindow_acquire`, letting go of the
-  one held before, and its sizes. Java's thread alone writes it, so it reads
-  it without the mutex.
+  the activity the system made, and are Go's (`activitywindow_android.go`):
+  `onStart` and `onStop` are `hostRecordActivityStart` and
+  `hostRecordActivityStop`, `onNativeWindowCreated` and
+  `onNativeWindowDestroyed` `hostNativeWindowCreated` and
+  `hostLoseNativeWindow`, and
+  `onNativeWindowResized`, `onContentRectChanged` and
+  `onConfigurationChanged` reach `hostReadWindowSizes`. They run on Java's
+  main thread, which alone keeps `shownWindow`, one for the process, with no
+  lock: the native window, which host takes a reference to with
+  `ANativeWindow_acquire`, its sizes, and whether the activity is stopped.
+- **The records** (`androidrecords_android.go`): each callback pushes what
+  it tells, a pointer-free record of a kind and a few numbers, to
+  `receivedRecords`, one kernel `container.Queue` for the process, a ring
+  under one mutex, the pump draining it into its own slice and decoding it
+  outside the lock, as Win32's `Pump` decodes what its window procedure received. The
+  pump's slice starts with room for 256 records, more than a beat receives,
+  and the ring only grows, so neither side allocates once it has held a
+  beat's records. One queue keeps the records in the order they were
+  pushed:
+  - **The window created** records the native window, then its sizes.
+  - **The window destroyed** records zero sizes, then the window's loss,
+    numbered, and waits, holding no lock, for the loss's acknowledgement on
+    a one-slot channel, at most 2 s, which is under Android's 5 s for a
+    callback. Past it, it logs through the kernel's logger, made the one
+    host logs through by `Init`, or to stderr before any host plugin was
+    made, that a surface still held the window, and returns; Android may
+    then destroy it under the surface. An acknowledgement of an earlier
+    loss, come after its wait gave up, is dropped.
+  - **A stop** records zero sizes, then the suspend; **a start** after a
+    stop records the resume, then the sizes. The first start records
+    nothing, as no stop precedes it.
+  - **The sizes** are zero, at the scale last read, while the activity is
+    stopped or has no native window, so a size read while it is stopped,
+    such as a turn's, waits for its start.
 - **The sizes** are read as the window is created, resized, its content
   rect changes and the configuration changes: the framebuffer is the
   window's buffer, `ANativeWindow_getWidth` and `_getHeight`, the scale the
@@ -966,12 +991,32 @@ wgpunative draws into through Vulkan.
 - **One window,** the activity's (`androidwindows_android.go`). It opens
   with an empty native handle, `WindowSystemAndroid` with `Window` 0, and a
   zero size, whatever its entry asks; a second `Open` while it is open is an
-  error. Each `Pump` reads `shownWindow` under its mutex, allocating
-  nothing: the first native window it finds becomes the window's handle
-  through `WindowChangeNativeHandle`, `Window` the `ANativeWindow*` and
-  `Display` 0, and sizes that differ from those last reported a
-  `WindowChangeResize`. A turn is no relaunch, as cogship's manifest lists
-  every configuration change, so it is a resize.
+  error. Each `Pump` reports the window open, then the native window
+  Android last gave, if any, as its handle and its sizes; then decodes the
+  records, allocating nothing, keeping for the process, whichever plugin
+  pumps, the native window they tell and its sizes:
+  - **A native window created** becomes the window's handle through
+    `WindowChangeNativeHandle`, `Window` the `ANativeWindow*` and `Display`
+    0, unless the window's last handle waits for its release: then it is
+    reported by the `Pump` after `ReleaseNativeHandle`, as platform
+    requires.
+  - **A native window destroyed** that the window has as its handle
+    empties it, through the same change; `ReleaseNativeHandle`, which
+    platform calls once the jobs of its `NativeHandleEvent` have finished,
+    such as gfx's release of the surface after its last present, lets go of
+    host's reference and acknowledges the loss. One the window does not
+    have, as none is open, is released and acknowledged by the `Pump` at
+    once. `Close`, and the system's stop, release the one waiting, as
+    platform calls `ReleaseNativeHandle` for no closed window.
+  - **Sizes** that differ from those last reported are a
+    `WindowChangeResize`. A turn is no relaunch, as cogship's manifest
+    lists every configuration change, so it is a resize.
+  - **The suspend and the resume** are `WindowChangeApplicationSuspended`
+    and `WindowChangeApplicationResumed`. Going home, Android destroys the
+    native window and stops the activity, so the game sees the 0x0 resize,
+    the empty handle and the suspend; coming back, the resume, the new
+    handle and the sizes, as a lock does on the moto g06. A trip to the
+    recent apps only pauses the activity, so it reports nothing.
 - **No counterpart:** the title, the size asked, fullscreen, hiding and the
   cursor; `Change` and `SetCursor` do nothing, `SetCursorPosition` answers
   `errors.ErrUnsupported`, and `MonitorMetrics` answers false.
@@ -1118,11 +1163,13 @@ calls.
   offset while the game runs, as summer time begins, is not followed.
 - **Android's window takes nothing its entry asks:** its title, size,
   fullscreen and hiding have no counterpart, nor has the cursor.
-- **Android draws but is not built beyond:** its one window draws, at the
-  activity's size and density, but a trip to the background is not
-  handled, the native handle never emptied nor the application suspended,
-  and no input source is bound, until
-  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android draws but takes no input:** its one window draws, at the
+  activity's size and density, and survives a trip to the background, but
+  no input source is bound, until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds it.
+- **Android takes the native window back after 2 s:** a surface not
+  released 2 s after Android took its window back is logged and left to
+  wgpu as the window goes.
 
 ## Testing
 
