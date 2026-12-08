@@ -95,7 +95,11 @@ var layoutSwitch appkit.LayoutSwitch
 // SwitchLayout selects macOS's German layout as the user does from the
 // input menu, enabling it for the while where the user has not, or selects
 // the input source before again, as its notification tells every
-// application.
+// application, returning once the system told the application of it: the
+// system serves the input sources in a process of its own, which tells of a
+// change seconds after the call on a busy machine, past the suite's wait,
+// and selects another layout where it disables one, or had not enabled it
+// yet, while it is selected.
 func (*driver) SwitchLayout(_ platform.Window, german bool) error {
 	if !german {
 		if layoutSwitch == (appkit.LayoutSwitch{}) {

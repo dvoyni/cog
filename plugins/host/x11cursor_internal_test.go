@@ -408,8 +408,11 @@ func TestARawMotionOfAPointerThatTellsWhereItIsMovesNoLockedWindow(t *testing.T)
 	connection.receive(packet[:])
 	connection.read()
 
-	if len(connection.inputChanges) != 0 {
-		t.Errorf("the tablet's raw motion reported %+v, want nothing", connection.inputChanges)
+	// The server may tell the window crossings meanwhile, as the last test's connection,
+	// whose grab held the pointer over the same place, goes: the raw motion's would be a
+	// move.
+	if slices.ContainsFunc(connection.inputChanges, func(change input.Change) bool { return change.Kind == input.ChangePointerMove }) {
+		t.Errorf("the tablet's raw motion reported %+v, want no move", connection.inputChanges)
 	}
 }
 

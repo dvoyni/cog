@@ -39,18 +39,18 @@ func (d *driver) RequestClose(window platform.Window) error {
 // one test held does not ride on the next test's mouse events.
 func releaseMadeKeys() { madeFlags.plugin, madeFlags.flags = nil, 0 }
 
-// Focus has the window's delegate sent windowDidBecomeKey:, or
-// windowDidResignKey: when focused is false, as AppKit does, in order after
-// the events made before it: AppKit gives the key to no window of an
-// application it does not activate, and it may not activate a binary started
-// unattended, as from a shell with no terminal in front.
+// Focus posts an event that has the window's delegate sent
+// windowDidBecomeKey:, or windowDidResignKey: when focused is false, as the
+// pump hands it to the application, in order after the events made before
+// it, as AppKit tells a change of the key window: AppKit gives the key to no
+// window of an application it does not activate, and it may not activate a
+// binary started unattended, as from a shell with no terminal in front.
 func (d *driver) Focus(window platform.Window, focused bool) error {
 	native, open := host.Native(d.plugin, window)
 	if !open {
 		return errNotOpen
 	}
-	native.TellFocus(focused)
-	return nil
+	return native.PostFocus(focused)
 }
 
 // Minimize minimizes the window into the Dock with miniaturize:, as its
