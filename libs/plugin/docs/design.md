@@ -6,7 +6,9 @@ laid beside its executable. Together they replace the nested module
 `github.com/dvoyni/cog/redist`, its loader and each plugin's
 `Config.LibraryDir`.
 
-Status: a spec, nothing built. steamworkshop's part, once blocked by
+Status: `Library`, `Resource` and `Program` are built
+([#1338](https://github.com/dvoyni/cog/issues/1338)); cogship and taking
+`redist` apart are not. steamworkshop's part, once blocked by
 steamworkshop becoming a plugin, as the root `AGENT-RULES.md` asks of all code
 that implements a socket, is unblocked: it is one
 ([#1337](https://github.com/dvoyni/cog/issues/1337)).
