@@ -3,7 +3,7 @@
 // Java class" says: each copies what Java hands it into C storage and calls
 // one Go export, on Java's main thread. Beside them, host's calls into the
 // class, from any thread, through the method IDs read as the natives are
-// registered.
+// registered, or, for requestOrientations, found at the call.
 
 #include <jni.h>
 #include <stdint.h>
@@ -43,6 +43,13 @@ static jmethodID showKeyboard;
 
 static jmethodID hideKeyboard;
 
+// rotationChanged is HostActivity.rotationChanged: the display's rotation,
+// one of Surface's ROTATION_ values, and whether the display is wider than
+// tall at ROTATION_0.
+static void rotationChanged(JNIEnv* env, jclass class, jint rotation, jboolean naturalLandscape) {
+	hostRecordRotation(rotation, naturalLandscape);
+}
+
 // trimMemory is HostActivity.trimMemory: the level of a trim of memory
 // Android asked, one of ComponentCallbacks2's TRIM_MEMORY_ levels.
 static void trimMemory(JNIEnv* env, jclass class, jint level) {
@@ -54,6 +61,7 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 		{"insetsChanged", "([I)V", (void*)insetsChanged},
 		{"trimMemory", "(I)V", (void*)trimMemory},
 		{"textEdited", "(I[B)V", (void*)textEdited},
+		{"rotationChanged", "(IZ)V", (void*)rotationChanged},
 	};
 	JNIEnv* env = activity->env;
 	jclass activityClass = (*env)->GetObjectClass(env, activity->clazz);
@@ -132,4 +140,29 @@ bool hostSetKeyboardShown(ANativeActivity* activity, bool shown) {
 		(*vm)->DetachCurrentThread(vm);
 	}
 	return called;
+}
+
+void hostRequestOrientations(ANativeActivity* activity, int32_t screenOrientation) {
+	JavaVM* vm = activity->vm;
+	JNIEnv* env;
+	int attached = 0;
+	if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
+		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
+			return;
+		}
+		attached = 1;
+	}
+	jclass class = (*env)->GetObjectClass(env, activity->clazz);
+	jmethodID method = (*env)->GetMethodID(env, class, "requestOrientations", "(I)V");
+	(*env)->DeleteLocalRef(env, class);
+	if (method == NULL) {
+		// An activity that is the framework's NativeActivity.
+		(*env)->ExceptionClear(env);
+	} else {
+		(*env)->CallVoidMethod(env, activity->clazz, method, (jint)screenOrientation);
+		(*env)->ExceptionClear(env);
+	}
+	if (attached) {
+		(*vm)->DetachCurrentThread(vm);
+	}
 }

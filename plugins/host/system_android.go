@@ -13,12 +13,12 @@ import (
 // reported it open, the native window it last reported as its handle, 0
 // while none or an empty one, the loss of the native window whose empty
 // handle it reported and platform has not released, its window 0 for none,
-// and the sizes, the safe area and the focus it last reported of it; what the
-// input source's next AppendChanges reports, in the order the pump decoded
-// it, and whether AppendChanges was ever called; and the modifiers: the
-// modifier keys held, a bit for each from KeyLeftShift, those the meta state
-// held at the first key after a focus gain, until their keys are released,
-// and whether that key is still to come.
+// and the sizes, the safe area, the focus and the orientation it last
+// reported of it; what the input source's next AppendChanges reports, in the
+// order the pump decoded it, and whether AppendChanges was ever called; and
+// the modifiers: the modifier keys held, a bit for each from KeyLeftShift,
+// those the meta state held at the first key after a focus gain, until their
+// keys are released, and whether that key is still to come.
 type nativeState struct {
 	window               platform.Window
 	openReported         bool
@@ -27,6 +27,7 @@ type nativeState struct {
 	reportedSizes        androidSizes
 	reportedSafeArea     platform.Rect
 	reportedFocus        bool
+	reportedOrientation  androidOrientation
 	inputChanges         []input.Change
 	inputCollected       bool
 	heldModifierKeys     uint8
