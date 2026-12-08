@@ -52,7 +52,7 @@ func (l *loggerPlugin) takeLogged() []error {
 // on an error left in it. It skips where wgpu-native finds no adapter.
 func newDevice(t *testing.T) (*device, *loggerPlugin) {
 	t.Helper()
-	if err := wgpu.Load(""); err != nil {
+	if err := NewPlugin().loadLibrary(); err != nil {
 		t.Fatal(err)
 	}
 	log := &loggerPlugin{}

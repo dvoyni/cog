@@ -7,8 +7,10 @@ laid beside its executable. Together they replace the nested module
 `Config.LibraryDir`.
 
 Status: `Library`, `Resource` and `Program` are built
-([#1338](https://github.com/dvoyni/cog/issues/1338)); cogship and taking
-`redist` apart are not. steamworkshop's part, once blocked by
+([#1338](https://github.com/dvoyni/cog/issues/1338)), and wgpunative carries
+wgpu-native in its own tree
+([#1339](https://github.com/dvoyni/cog/issues/1339)); cogship and the rest of
+taking `redist` apart are not. steamworkshop's part, once blocked by
 steamworkshop becoming a plugin, as the root `AGENT-RULES.md` asks of all code
 that implements a socket, is unblocked: it is one
 ([#1337](https://github.com/dvoyni/cog/issues/1337)).
