@@ -51,8 +51,8 @@ GOOS=darwin GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example.
 requires, is the game's identifier in reverse domain order: two or more words
 joined by dots, each an ASCII letter followed by ASCII letters and digits, a
 form macOS, iOS and Android each accept. The executable is named `NAME`,
-beside a minimal `Info.plist` naming it and giving `IDENTIFIER` as its bundle
-identifier, and each tree's kind folders go to
+beside an `Info.plist` naming it and giving `IDENTIFIER` as its bundle
+identifier, an icon, and each tree's kind folders in
 the `.app`'s three folders: `lib` to `Contents/Frameworks`, `res` to
 `Contents/Resources` and `bin` to `Contents/MacOS`, where `libs/plugin` finds
 them. A game on wgpunative gets:
@@ -66,19 +66,47 @@ dist/My Game.app/
     Frameworks/
       libwgpu_native.dylib         wgpunative's lib
     Resources/
+      AppIcon.icns                 the icon
       licenses/wgpu-native.txt     wgpunative's res
 ```
 
-The `Info.plist` holds the executable's and the app's name, the bundle
-identifier, the package type `APPL` and high-resolution drawing, and nothing
-else: no version or icon. cogship signs nothing, so an `.app` that is to run under the
+- **The Info.plist:** the executable's name; the bundle identifier; the
+  display name, `CFBundleName` and `CFBundleDisplayName`; the package type
+  `APPL`; the version, `CFBundleShortVersionString`, with `-version`; the
+  build, `CFBundleVersion`, always the build time in minutes, so it never
+  goes down; the icon, `CFBundleIconFile`; the category,
+  `LSApplicationCategoryType`; the lowest macOS, `LSMinimumSystemVersion`;
+  high-resolution drawing; then each `-macos-plist`, in the order given.
+- **The icon:** `Contents/Resources/AppIcon.icns`. An `.icns` among the
+  `-icon` files is copied as it is, the PNGs beside it ignored; otherwise
+  cogship writes one, with no `iconutil`, of ten PNG images, 16, 32, 64,
+  128, 256, 512 and 1024 px, as `iconutil` lays an iconset's sizes and their
+  2x: each the file of that size, else one scaled down from the smallest
+  larger file with Catmull-Rom, else one scaled up from the largest, with a
+  warning that it may look blurred. Without a PNG, the `.app` carries cog's
+  own icon. A res file of the icon's name is an error naming both.
+
+| Flag | Default | Says |
+|---|---|---|
+| `-name` | `-app`'s | the name players see: `CFBundleName` and `CFBundleDisplayName` |
+| `-version` | none | `CFBundleShortVersionString`, written as it is given |
+| `-category` | `games` | one of Apple's categories, written after `public.app-category.`: `business`, `developer-tools`, `education`, `entertainment`, `finance`, `games`, `action-games`, `adventure-games`, `arcade-games`, `board-games`, `card-games`, `casino-games`, `dice-games`, `educational-games`, `family-games`, `kids-games`, `music-games`, `puzzle-games`, `racing-games`, `role-playing-games`, `simulation-games`, `sports-games`, `strategy-games`, `trivia-games`, `word-games`, `graphics-design`, `healthcare-fitness`, `lifestyle`, `medical`, `music`, `news`, `photography`, `productivity`, `reference`, `social-networking`, `sports`, `travel`, `utilities`, `video` or `weather` |
+| `-icon` | cog's icon | a square PNG the icon is made from, repeated for each size given, or an `.icns` taken as it is |
+| `-macos-min` | 13.0 | the lowest macOS the game runs on, `major.minor` or `major.minor.patch`, 13.0 or later, the lowest a Go build runs on |
+| `-macos-plist` | none | `KEY=VALUE`, another key of the `Info.plist`, repeated for each: its value a string, or, beginning with `<`, a plist element written as it is, `-macos-plist 'LSArchitecturePriority=<array><string>arm64</string></array>'` |
+
+cogship signs nothing, so an `.app` that is to run under the
 hardened runtime or be notarized is signed and notarized after it, as
 [wgpunative's guide](../../../../plugins/wgpunative/docs/README.md#macos-the-app)
 shows. A `GOOS` other than darwin and android, darwin with a `GOARCH` other than
 arm64, a `NAME` that is no file name, such as one with a
 `/`, `-app` without `-id` or `-id` without `-app`, and an identifier of
 another form, such as one with a `-` or `_`, are each an error, and then
-nothing is built.
+nothing is built; so are a category of another name, a minimum below 13.0
+or of another form, a `-macos-plist` of no key, of a key cogship writes or
+given twice, and a value beginning with `<` that is not one well-formed XML
+element. The `-macos-` flags are refused but for an `.app`, and `-name`,
+`-version`, `-category` and `-icon` for a folder.
 
 ## Building an Android APK
 
@@ -120,15 +148,16 @@ dex is started as `com.example.mygame/android.app.NativeActivity`.
   `classes2.dex` and on, in the order of the packages; one in a folder
   under `lib` is an error. The other files of `lib`, such as a dex's Java
   source, and the trees' `bin`, are not in the APK.
-- **The manifest:** `package` from `-id`, `label` from `-app`, and its
+- **The manifest:** `package` from `-id`, `label` from `-name`, else
+  `-app`, and its
   activity loading the game's library: with a dex in the APK, which then
   has Java code (`hasCode="true"`), host's `com.dvoyni.cog.HostActivity`,
   a subclass of the framework's `NativeActivity`; with none, the
   framework's `NativeActivity` itself (`hasCode="false"`). It is
   `singleTask`, exported, the
   launcher's; every configuration change handled in place, so a turn never
-  relaunches the game; the fullscreen theme with no title; the game app
-  category; libraries loaded from the APK unextracted; and back kept a key
+  relaunches the game; the fullscreen theme with no title; the app category
+  from `-category`; libraries loaded from the APK unextracted; and back kept a key
   (`enableOnBackInvokedCallback="false"`); its icon the launcher icons.
 - **The launcher icons:** Android's five sizes, 48, 72, 96, 144 and 192 px,
   each made from the square PNGs `-icon` gives: the file of that size, else
@@ -149,7 +178,9 @@ dex is started as `com.example.mygame/android.app.NativeActivity`.
 | `-android-min-sdk` | 29 | the lowest API level the APK installs on, 29 or more, and the compilers' `--target` |
 | `-android-target-sdk` | 35 | the API level the APK targets, the minimum or more; at 36 and up back rests on an opt-out Android calls temporary |
 | `-android-orientation` | `any` | the orientations it launches in, each following the rotation lock: `landscape` (`userLandscape`), `portrait` (`userPortrait`) or `any` (`fullUser`) |
+| `-name` | `-app`'s | the `label`, the name players see |
 | `-version` | none | `versionName`; `versionCode` is always the build time in minutes, so an update never goes down |
+| `-category` | `game` | the `appCategory`, one of Android's: `accessibility`, `audio`, `game`, `image`, `maps`, `news`, `productivity`, `social` or `video` |
 | `-permission` | none | a permission the APK asks for, `android.permission.INTERNET`, repeated for each |
 | `-icon` | cog's icon | a square PNG the launcher icons are made from, repeated for each size given |
 | `-android-sdk` | `ANDROID_HOME` | the SDK, whose newest build-tools give aapt2, zipalign and apksigner, and whose `platforms/android-<target>/android.jar` is linked against |
@@ -159,8 +190,9 @@ dex is started as `com.example.mygame/android.app.NativeActivity`.
 A missing SDK, NDK, build-tools, `android.jar` or JDK is an error naming
 where cogship looked and the `sdkmanager` package that gives it, and then
 nothing is built, as with a minimum below 29, a target below the minimum, an
-orientation of another name, or another `GOARCH`. The Android flags are
-refused for any other `GOOS`.
+orientation or a category of another name, or another `GOARCH`. The
+`-android-` flags, `-permission`, `-jdk` and `-test` are refused for any
+other `GOOS`.
 
 ## Running tests on an Android device
 

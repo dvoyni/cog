@@ -40,9 +40,7 @@ type apkOptions struct {
 	minLevel    int
 	targetLevel int
 	orientation string
-	version     string
 	permissions []string
-	icons       []string // the files -icon names
 	// test builds the package's test binary in place of a command and runs
 	// it on the device, with testArguments, the flags it is given.
 	test          bool
@@ -55,13 +53,14 @@ type apkOptions struct {
 // shipAPK builds the command pattern names, with buildFlags, as a c-shared
 // library for android on goarch, and packs it, with every library and res
 // file of the trees of the packages it imports, into output/appName.apk,
-// identified by identifier and signed with the debug key, as options say.
+// identified by identifier and signed with the debug key, as packaging and
+// options say.
 // Where options.test is set it builds the package's test binary instead,
 // into a temporary folder where output is empty, named and identified after
 // the package where appName is empty, and runs it on the device as
 // runDeviceTest does. It checks options, the toolchain and the trees first,
 // and builds nothing when they fail.
-func shipAPK(output, appName, identifier, pattern string, buildFlags []string, goarch string, options apkOptions) error {
+func shipAPK(output, appName, identifier, pattern string, buildFlags []string, goarch string, packaging packagingOptions, options apkOptions) error {
 	if goarch != "arm64" {
 		return fmt.Errorf("cogship: an Android APK is built for GOARCH arm64 alone, not %s", goarch)
 	}
@@ -74,7 +73,11 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	if _, ok := androidScreenOrientations[options.orientation]; !ok {
 		return fmt.Errorf("cogship: -android-orientation %q is none of landscape, portrait and any", options.orientation)
 	}
-	icons, warnings, err := makeLauncherIcons(options.icons)
+	category := cmp.Or(packaging.category, defaultAndroidCategory)
+	if err := checkCategory(category, androidCategories, "Android"); err != nil {
+		return err
+	}
+	icons, warnings, err := makeLauncherIcons(packaging.icons)
 	if err != nil {
 		return err
 	}
@@ -130,12 +133,13 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	manifest := filepath.Join(work, "AndroidManifest.xml")
 	written := makeAndroidManifest(androidManifestOptions{
 		identifier:  identifier,
-		appName:     appName,
+		label:       cmp.Or(packaging.displayName, appName),
+		category:    category,
 		libraryName: libraryName,
 		minLevel:    options.minLevel,
 		targetLevel: options.targetLevel,
 		orientation: options.orientation,
-		version:     options.version,
+		version:     packaging.version,
 		versionCode: time.Now().Unix() / 60,
 		permissions: options.permissions,
 		hasCode:     hasCode,

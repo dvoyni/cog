@@ -242,66 +242,39 @@ The layout:
 ```
 MyGame.app/
   Contents/
-    Info.plist                   naming MyGame, the executable, and com.example.mygame
+    Info.plist                   naming MyGame, the executable, com.example.mygame and the version
     MacOS/
       MyGame                     the game, named for the .app
     Frameworks/
       libwgpu_native.dylib       from the plugin's tree
     Resources/
+      AppIcon.icns               the icon
       licenses/
         wgpu-native.txt          wgpu-native's licence
-      …                          the icon, and the game's own files
+      …                          the game's own files
 ```
 
 **1. Build the `.app` with cogship,** for arm64, the one `GOARCH` its `-app`
-takes:
+takes, with the game's icon, version, name and category, which cogship
+writes into its `Info.plist` beside the identifier, the build time as
+`CFBundleVersion` and macOS 13 as the lowest it runs on:
 
 ```bash
 APP=dist/MyGame.app
 rm -rf "$APP"
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o dist -app MyGame -id com.example.mygame .
-```
-
-**2. Write the game's own `Contents/Info.plist`** in place of the minimal
-one cogship writes, which names the executable and the app `MyGame`, as
-`-app` does, with the identifier `-id` gives, the package type `APPL` and
-high-resolution drawing, and no version or icon. The game's own names the
-same executable and identifier, the game and its version:
-
-```bash
-cat > "$APP/Contents/Info.plist" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleExecutable</key>
-	<string>MyGame</string>
-	<key>CFBundleIdentifier</key>
-	<string>com.example.mygame</string>
-	<key>CFBundleName</key>
-	<string>My Game</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
-	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-</dict>
-</plist>
-EOF
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o dist -app MyGame -id com.example.mygame \
+  -name "My Game" -version 1.0.0 -category puzzle-games -icon icon-1024.png -icon icon-32.png .
 plutil -lint "$APP/Contents/Info.plist"
 ```
 
-An icon is `Contents/Resources/MyGame.icns`, named by a `CFBundleIconFile`
-key of `MyGame`.
+`-icon` takes square PNGs, from which cogship makes `AppIcon.icns` at
+each size from 16 to 1024 px, or an `.icns` of the game's own, taken as it
+is; without one the game carries cog's icon. Any other key of the
+`Info.plist` is `-macos-plist KEY=VALUE`, and its lowest macOS
+`-macos-min`, as [cogship's guide](../../../libs/plugin/cmd/cogship/README.md#building-a-macos-app)
+says.
 
-**3. Sign from the inside out,** the library first and the app last, with
+**2. Sign from the inside out,** the library first and the app last, with
 the game's Developer ID Application certificate and a secure timestamp, and
 the app with the hardened runtime (`--options runtime`). Signing replaces the
 ad hoc signature wgpu-native is released with, which carries no Team ID, and
@@ -319,7 +292,7 @@ codesign --verify --strict --deep --verbose=2 "$APP"
 holds. A Steam game signs `libsteam_api.dylib` beside `libwgpu_native.dylib`,
 before the app.
 
-**4. Notarize and staple.** Store the notary's credentials once, under a
+**3. Notarize and staple.** Store the notary's credentials once, under a
 profile name, with an app-specific password made at
 [account.apple.com](https://account.apple.com); then zip the app, submit it,
 staple the ticket, and zip it again for players:
@@ -339,12 +312,12 @@ A submission answered Invalid tells why with
 `.dmg` can be notarized and stapled in place of the zip.
 
 **Checking a build without a Developer ID.** Signing ad hoc, `--sign -`,
-runs steps 1 to 3 on any Mac, and `codesign --verify` passes, but no ad hoc
+runs steps 1 and 2 on any Mac, and `codesign --verify` passes, but no ad hoc
 signature has a Team ID, so under `--options runtime` the game fails at
 start, naming `libwgpu_native.dylib` with "mapping process and mapped file
 (non-platform) have different Team IDs". The same error from a Developer ID
-build names a library left unsigned by step 3. To run an ad hoc build, sign
-in place of step 3 with no `--options runtime`:
+build names a library left unsigned by step 2. To run an ad hoc build, sign
+in place of step 2 with no `--options runtime`:
 
 ```bash
 codesign --force --sign - "$APP/Contents/Frameworks/libwgpu_native.dylib"

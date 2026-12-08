@@ -25,7 +25,7 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryAndResFileStoredAlignedAn
 	t.Setenv("USERPROFILE", home)
 	output := t.TempDir()
 	err := run([]string{"-o", output, "-app", "Game & Co", "-id", "com.example.gameandco",
-		"-version", `@1.2'3 "beta" \ x`, "-permission", "android.permission.INTERNET", "-android-orientation", "landscape",
+		"-version", `@1.2'3 "beta" \ x`, "-name", "Game & Co: Deluxe", "-category", "audio", "-permission", "android.permission.INTERNET", "-android-orientation", "landscape",
 		"./testdata/game", "--", "-tags=extra", "-ldflags=-X main.linkedValue=linked"})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,8 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryAndResFileStoredAlignedAn
 	}
 	for _, want := range []string{
 		`package="com.example.gameandco"`,
-		`label(0x01010001)="Game & Co"`,
+		`label(0x01010001)="Game & Co: Deluxe"`,
+		`appCategory(0x01010545)=1`, // audio
 		`icon(0x01010002)=@`,
 		`versionName(0x0101021c)="@1.2'3 "beta" \ x"`, // aapt2 prints it unescaped
 		`minSdkVersion(0x0101020c)=29`,
@@ -127,7 +128,7 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryAndResFileStoredAlignedAn
 	}
 }
 
-func TestAnAPKWithItsLevelsOutOfRangeOrForAnotherArchitectureFailsWithNothingBuilt(t *testing.T) {
+func TestAnAPKWithItsLevelsOutOfRangeACategoryOfNoNameOrForAnotherArchitectureFailsWithNothingBuilt(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		goarch    string
@@ -137,6 +138,7 @@ func TestAnAPKWithItsLevelsOutOfRangeOrForAnotherArchitectureFailsWithNothingBui
 		{"a minimum below 29", "arm64", []string{"-android-min-sdk", "28"}, "-android-min-sdk 28"},
 		{"a target below the minimum", "arm64", []string{"-android-min-sdk", "33", "-android-target-sdk", "32"}, "-android-target-sdk 32"},
 		{"an orientation of no name", "arm64", []string{"-android-orientation", "sideways"}, "sideways"},
+		{"a category of macOS's", "arm64", []string{"-category", "puzzle-games"}, `-category "puzzle-games"`},
 		{"amd64", "amd64", nil, "amd64"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -188,13 +190,13 @@ func TestAnAPKTakesEveryTopLibraryAndDexOfLibAndEveryResFileInItsAssets(t *testi
 		t.Fatal(err)
 	}
 	want := []fileCopy{
-		{filepath.Join(module, "first", "redist", "android", "lib", "classes.dex"), "", "classes.dex", 0o644},
-		{filepath.Join(module, "first", "redist", "android", "lib", "libfirst.so"), "lib/arm64-v8a", "libfirst.so", 0o644},
-		{filepath.Join(module, "first", "redist", "all", "res", "notice.txt"), "assets", "notice.txt", 0o644},
-		{filepath.Join(module, "first", "redist", "all", "res", "pictures", "icons", "close.png"), "assets", "pictures/icons/close.png", 0o644},
-		{filepath.Join(module, "second", "redist", "android_arm64", "lib", "libsecond.so"), "lib/arm64-v8a", "libsecond.so", 0o644},
-		{filepath.Join(module, "second", "redist", "android", "lib", "second.dex"), "", "classes2.dex", 0o644},
-		{filepath.Join(module, "second", "redist", "android", "res", "sounds", "click.ogg"), "assets", "sounds/click.ogg", 0o644},
+		{filepath.Join(module, "first", "redist", "android", "lib", "classes.dex"), "", "classes.dex", 0o644, ""},
+		{filepath.Join(module, "first", "redist", "android", "lib", "libfirst.so"), "lib/arm64-v8a", "libfirst.so", 0o644, ""},
+		{filepath.Join(module, "first", "redist", "all", "res", "notice.txt"), "assets", "notice.txt", 0o644, ""},
+		{filepath.Join(module, "first", "redist", "all", "res", "pictures", "icons", "close.png"), "assets", "pictures/icons/close.png", 0o644, ""},
+		{filepath.Join(module, "second", "redist", "android_arm64", "lib", "libsecond.so"), "lib/arm64-v8a", "libsecond.so", 0o644, ""},
+		{filepath.Join(module, "second", "redist", "android", "lib", "second.dex"), "", "classes2.dex", 0o644, ""},
+		{filepath.Join(module, "second", "redist", "android", "res", "sounds", "click.ogg"), "assets", "sounds/click.ogg", 0o644, ""},
 	}
 	if !slices.Equal(files, want) {
 		t.Errorf("planned %v, want %v", files, want)

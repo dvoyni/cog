@@ -25,7 +25,9 @@ and the trees' dex files at its root
 ([#1379](https://github.com/dvoyni/cog/issues/1379)), for the map
 [cog on Android](https://github.com/dvoyni/cog/issues/1348), and runs a
 package's tests on an Android device with `-test`
-([#1387](https://github.com/dvoyni/cog/issues/1387)).
+([#1387](https://github.com/dvoyni/cog/issues/1387)), and gives an `.app`
+its icon, version, name, category, lowest macOS and any other key of its
+`Info.plist` ([#1357](https://github.com/dvoyni/cog/issues/1357)).
 
 ## Problem
 
@@ -164,9 +166,8 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
    The same flags go to the `go list` of step 1, so that it lists what the
    build imports, and a `-tags` among them is joined with `cogship` into one.
    With `-app` on macOS, it goes into `<-o>/<name>.app/Contents/MacOS/`,
-   named `<name>`, beside a minimal `Contents/Info.plist` naming it, giving
-   the identifier `-id` names, the package type `APPL` and high-resolution
-   drawing. `-app` requires `-id`, which is given only with it: the game's
+   named `<name>`, beside a `Contents/Info.plist` and an icon, as *An .app's
+   Info.plist and icon* says. `-app` requires `-id`, which is given only with it: the game's
    identifier in reverse domain order, two or more words joined by dots,
    each an ASCII letter followed by ASCII letters and digits, the form macOS,
    iOS and Android each accept, so that a game's one identifier serves its
@@ -184,11 +185,45 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
 4. **It never signs** an executable or an `.app`. Signing and notarizing an
    `.app` are later work.
 
+### An .app's Info.plist and icon
+
+- **The Info.plist:** `CFBundleExecutable` the executable's name;
+  `CFBundleIdentifier` from `-id`; `CFBundleName` and `CFBundleDisplayName`
+  from `-name`, else `-app`; `CFBundlePackageType` `APPL`;
+  `CFBundleShortVersionString` from `-version`, its form unchecked, and
+  none without it; `CFBundleVersion` the build time in minutes, as an APK's
+  `versionCode`, so it never goes down; `CFBundleInfoDictionaryVersion`
+  `6.0`; `CFBundleIconFile` `AppIcon`; `LSApplicationCategoryType` from
+  `-category`, one of Apple's categories given without its
+  `public.app-category.`, `games` by default; `LSMinimumSystemVersion` from
+  `-macos-min`, `major.minor` or `major.minor.patch`, 13.0 by default and
+  below refused, as Go's linker writes 13.0 into every darwin executable;
+  `NSHighResolutionCapable`; then each `-macos-plist KEY=VALUE`, repeated,
+  in its order: its value a string, or, where it begins with `<`, a plist
+  element written as it is, checked to be one well-formed XML element. A
+  `-macos-plist` of no key, of a key cogship writes, or given twice is an
+  error.
+- **The icon:** `Contents/Resources/AppIcon.icns`. An `.icns` among the
+  `-icon` files is copied as it is, checked only for its `icns` header and
+  a length that is the file's; the PNGs beside it are ignored, and two
+  `.icns` are an error. Otherwise cogship writes one in Go, with no
+  `iconutil`, which Windows and Linux lack: the header, then ten chunks,
+  each a PNG, in the order `iconutil` writes them: `icp4` 16, `icp5` 32,
+  `ic11` 32 (16 at 2x), `ic12` 64 (32 at 2x), `ic07` 128, `ic13` 256 (128 at
+  2x), `ic08` 256, `ic14` 512 (256 at 2x), `ic09` 512 and `ic10` 1024 px
+  (512 at 2x), each size made as an APK's launcher icons are, from the PNGs
+  `-icon` gives, else cog's icon, 1024 px. A res file of the icon's place is
+  an error naming both, as two files for one place are.
+- **Where the flags apply:** `-name`, `-version`, `-category` and `-icon`
+  are an `.app`'s and an APK's, each in its own terms, and refused for a
+  folder; the `-macos-` flags are refused but for an `.app`.
+
 ### An Android APK
 
 Under `GOOS=android`, for `arm64` alone, `-app` and `-id` make
 `<-o>/<name>.apk`, both required, since Android has no folder form; the
-Android flags are refused for any other `GOOS`. It only builds: installing
+`-android-` flags, `-permission`, `-jdk` and `-test` are refused for any
+other `GOOS`. It only builds: installing
 and launching a game stay with adb, in cogship's guide, and `-test` alone
 installs and runs a package's tests, as *Tests on an Android device* says.
 
@@ -210,14 +245,16 @@ installs and runs a package's tests, as *Tests on an Android device* says.
   packages, as Android loads an APK's code; one in a folder under `lib` is
   an error. Any other file of `lib`, such as a dex's Java source, and the
   `bin` folders, stay out of the APK.
-- **The manifest:** `package` from `-id`, `label` from `-app`;
+- **The manifest:** `package` from `-id`, `label` from `-name`, else
+  `-app`;
   `minSdkVersion` from `-android-min-sdk` (29 by default, below refused) and
   `targetSdkVersion` from `-android-target-sdk` (35 by default, below the
   minimum refused); `versionName` from `-version`, and `versionCode` the
   build time in minutes, so it never goes down; a `uses-permission` for each
   `-permission`. The application has the launcher icons as its icon, Java
   code (`hasCode="true"`) when the APK holds a dex and none
-  (`hasCode="false"`) otherwise, the game app category, libraries loaded
+  (`hasCode="false"`) otherwise, its `appCategory` from `-category`, one of
+  Android's nine, `game` by default, libraries loaded
   unextracted from the APK, back kept a key
   (`enableOnBackInvokedCallback="false"`) and the fullscreen theme with no
   title. Its activity is host's `NativeActivity` subclass,
@@ -237,7 +274,9 @@ installs and runs a package's tests, as *Tests on an Android device* says.
   `-icon` gives, repeated: the file of that size, else one scaled down from
   the smallest larger file with x/image's Catmull-Rom, else one scaled up
   from the largest with a warning. An `.icns` is ignored here. Without a
-  PNG, cogship's own copy of cog's `cog-icon.png`, embedded, is the source.
+  PNG, cogship's own copy of cog's `cog-icon.png`, embedded, is the source:
+  1024 px, rendered from `cog-icon.svg`, `cog-icon-white.svg` on black with
+  a margin.
   A file that is no PNG or not square, and two files of one size, are an
   error, and nothing is built.
 - **Packing:** aapt2 compiles the launcher icons and links them and the
@@ -299,12 +338,17 @@ The package stays installed for the next run.
   `-trimpath` build answers an error saying so.
 - **cogship:** builds a test game in `testdata` importing two test plugins
   with trees, for each of windows, linux and darwin, and checks every file's
-  place and mode; then a collision and a symbolic link, which fail with
-  nothing copied. With an Android SDK, which `ANDROID_HOME` names, it ships
+  place and mode, and an `.app`'s `Info.plist` and icon, by default and
+  from every flag; then a collision and a symbolic link, which fail with
+  nothing copied. The `.icns` written is read back chunk by chunk, an
+  `.icns` given is copied, and a bad one, two, a bad category, minimum or
+  `-macos-plist`, and each flag where it does not apply are refused; on a
+  Mac, `plutil -lint` checks the `Info.plist`, and an `.app` built there
+  shows its icon, name and version in Finder, by hand. With an Android SDK, which `ANDROID_HOME` names, it ships
   the test game, which carries no dex, into an APK and checks its entries,
   its libraries' and res files' storage and the libraries' alignment, its
-  manifest through aapt2, `hasCode="false"` and the framework's activity
-  among it, cog's icon at each size and its signature; the launcher icons'
+  manifest through aapt2, `hasCode="false"`, the framework's activity, and
+  the label and category from `-name` and `-category` among it, cog's icon at each size and its signature; the launcher icons'
   choosing and scaling, the manifest's writing, with a dex and without, the
   toolchain's lookup and its errors, the refused flags and levels, and the
   libraries, dex files and res files taken from the trees are tested
