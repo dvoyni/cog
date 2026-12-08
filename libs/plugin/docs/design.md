@@ -18,9 +18,10 @@ cogship builds a macOS `.app`
 reads a plugin's resource files as one filesystem, for platform's
 resource filesystem ([#1371](https://github.com/dvoyni/cog/issues/1371)),
 and cogship builds a signed Android APK
-([#1373](https://github.com/dvoyni/cog/issues/1373)), from
+([#1373](https://github.com/dvoyni/cog/issues/1373)) with launcher icons
+from `-icon` ([#1374](https://github.com/dvoyni/cog/issues/1374)), from
 [host's Android spec](../../../plugins/host/docs/spec-android.md), whose
-dex files, assets, icons and `-test` are still to come.
+dex files, assets and `-test` are still to come.
 
 ## Problem
 
@@ -199,10 +200,11 @@ and launching stay with adb, in cogship's guide.
   `targetSdkVersion` from `-android-target-sdk` (35 by default, below the
   minimum refused); `versionName` from `-version`, and `versionCode` the
   build time in minutes, so it never goes down; a `uses-permission` for each
-  `-permission`. The application holds no Java code (`hasCode="false"`), the
-  game app category, libraries loaded unextracted from the APK, back kept a
-  key (`enableOnBackInvokedCallback="false"`) and the fullscreen theme with
-  no title. Its activity is the framework's `NativeActivity`, its
+  `-permission`. The application has the launcher icons as its icon, no
+  Java code (`hasCode="false"`), the game app category, libraries loaded
+  unextracted from the APK, back kept a key
+  (`enableOnBackInvokedCallback="false"`) and the fullscreen theme with no
+  title. Its activity is the framework's `NativeActivity`, its
   `android.app.lib_name` the game's library, `singleTask`, exported, the
   launcher's, handling every configuration change Android 15 has in place,
   `fontWeightAdjustment` and `grammaticalGender` included, its
@@ -211,8 +213,16 @@ and launching stay with adb, in cogship's guide.
   follows the rotation lock. Text is escaped for XML and for aapt2, which
   reads a backslash and quotes as escapes and a leading `@` or `?` as a
   reference.
-- **Packing:** aapt2 links the manifest against the target SDK's
-  `android.jar`; cogship copies its output with `archive/zip` and adds the
+- **The launcher icons:** Android's five sizes, 48, 72, 96, 144 and 192 px,
+  as `mipmap-<density>/ic_launcher.png`, each made from the square PNGs
+  `-icon` gives, repeated: the file of that size, else one scaled down from
+  the smallest larger file with x/image's Catmull-Rom, else one scaled up
+  from the largest with a warning. An `.icns` is ignored here. Without a
+  PNG, cogship's own copy of cog's `cog-icon.png`, embedded, is the source.
+  A file that is no PNG or not square, and two files of one size, are an
+  error, and nothing is built.
+- **Packing:** aapt2 compiles the launcher icons and links them and the
+  manifest against the target SDK's `android.jar`; cogship copies its output with `archive/zip` and adds the
   libraries, stored; `zipalign -P 16` aligns them to 16 KiB pages; and
   apksigner, run as `java -jar apksigner.jar`, signs with the debug key,
   `~/.android/debug.keystore`, alias `androiddebugkey`, password `android`,
@@ -242,7 +252,8 @@ and launching stay with adb, in cogship's guide.
   place and mode; then a collision and a symbolic link, which fail with
   nothing copied. With an Android SDK, which `ANDROID_HOME` names, it ships
   the test game into an APK and checks its entries, their storage and
-  alignment, its manifest through aapt2 and its signature; the manifest's
+  alignment, its manifest through aapt2, cog's icon at each size and its
+  signature; the launcher icons' choosing and scaling, the manifest's
   writing, the toolchain's lookup and its errors, the refused flags and
   levels, and the libraries taken from the trees are tested without one.
 - **wgpunative and steamworkshop:** their suites pass as now, finding their

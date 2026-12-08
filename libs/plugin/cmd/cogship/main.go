@@ -40,8 +40,12 @@
 // where the toolchain is, else ANDROID_HOME, ANDROID_NDK_HOME (else the
 // newest NDK under the SDK) and JAVA_HOME (else PATH); -android-min-sdk, 29
 // or more, and -android-target-sdk, the minimum or more; -android-orientation
-// landscape, portrait or any; -version, the versionName; and -permission,
-// repeated. A missing part of the toolchain is an error naming where cogship
+// landscape, portrait or any; -version, the versionName; -permission,
+// repeated; and -icon, repeated, a square PNG Android's five launcher icons,
+// of 48, 72, 96, 144 and 192 px, are made from: each the file of its size,
+// else scaled down from the smallest larger file with Catmull-Rom, else
+// scaled up from the largest with a warning, an .icns ignored, and cog's own
+// icon when no PNG is given. A missing part of the toolchain is an error naming where cogship
 // looked and the sdkmanager package that gives it.
 //
 // -id, which -app requires and which is given only with it, is the game's
@@ -103,6 +107,10 @@ func run(arguments []string) error {
 	flags.StringVar(&apk.version, recordAndroidFlag("version"), "", "the game's version, an Android APK's versionName")
 	flags.Func(recordAndroidFlag("permission"), "an Android permission the APK asks for, android.permission.INTERNET; repeated for each", func(permission string) error {
 		apk.permissions = append(apk.permissions, permission)
+		return nil
+	})
+	flags.Func(recordAndroidFlag("icon"), "a square PNG the APK's launcher icons are made from, an .icns ignored; repeated for each size, cog's icon when none", func(icon string) error {
+		apk.icons = append(apk.icons, icon)
 		return nil
 	})
 	if err := flags.Parse(arguments); err != nil {

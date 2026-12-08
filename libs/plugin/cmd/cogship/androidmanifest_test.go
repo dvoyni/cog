@@ -27,6 +27,7 @@ func TestTheManifestNamesTheGameItsLibraryLevelsOrientationVersionAndPermissions
   <uses-permission android:name="android.permission.VIBRATE"/>
   <application
       android:label="Game &amp; Co"
+      android:icon="@mipmap/ic_launcher"
       android:hasCode="false"
       android:extractNativeLibs="false"
       android:appCategory="game"

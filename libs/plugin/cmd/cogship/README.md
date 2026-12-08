@@ -114,8 +114,16 @@ adb shell am start -n com.example.mygame/android.app.NativeActivity
   launcher's; every configuration change handled in place, so a turn never
   relaunches the game; the fullscreen theme with no title; the game app
   category; libraries loaded from the APK unextracted; and back kept a key
-  (`enableOnBackInvokedCallback="false"`).
-- **Packing:** aapt2 links the manifest, cogship adds the libraries stored,
+  (`enableOnBackInvokedCallback="false"`); its icon the launcher icons.
+- **The launcher icons:** Android's five sizes, 48, 72, 96, 144 and 192 px,
+  each made from the square PNGs `-icon` gives: the file of that size, else
+  one scaled down from the smallest larger file with Catmull-Rom, else one
+  scaled up from the largest, with a warning that it may look blurred. An
+  `.icns` is ignored here. Without a PNG, the APK carries cog's own icon. A
+  file that is no PNG or not square, and two files of one size, are an
+  error, and then nothing is built.
+- **Packing:** aapt2 compiles the launcher icons and links them with the
+  manifest, cogship adds the libraries stored,
   `zipalign -P 16` aligns them to 16 KiB pages, and apksigner signs the APK
   with the debug key, `~/.android/debug.keystore`, alias `androiddebugkey`,
   password `android`, made with keytool when missing, as Android Studio makes
@@ -128,6 +136,7 @@ adb shell am start -n com.example.mygame/android.app.NativeActivity
 | `-android-orientation` | `any` | the orientations it launches in, each following the rotation lock: `landscape` (`userLandscape`), `portrait` (`userPortrait`) or `any` (`fullUser`) |
 | `-version` | none | `versionName`; `versionCode` is always the build time in minutes, so an update never goes down |
 | `-permission` | none | a permission the APK asks for, `android.permission.INTERNET`, repeated for each |
+| `-icon` | cog's icon | a square PNG the launcher icons are made from, repeated for each size given |
 | `-android-sdk` | `ANDROID_HOME` | the SDK, whose newest build-tools give aapt2, zipalign and apksigner, and whose `platforms/android-<target>/android.jar` is linked against |
 | `-android-ndk` | `ANDROID_NDK_HOME`, else the newest under the SDK's `ndk` | the NDK, whose clang builds the library |
 | `-jdk` | `JAVA_HOME`, else `java` and `keytool` on `PATH` | the JDK that runs apksigner and keytool |
