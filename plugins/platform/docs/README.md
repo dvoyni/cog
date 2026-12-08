@@ -272,10 +272,9 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
    in the window state each one first known or changed;
 5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
    `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `OrientationEvent`,
-   `ApplicationSuspendedEvent` and `ApplicationResumedEvent`, in the order the
-   changes happened, then a
-   `MonitorMetricsEvent` for each monitor kept, in the order the windows
-   opened.
+   `ApplicationSuspendedEvent`, `ApplicationResumedEvent` and `LowMemoryEvent`,
+   in the order the changes happened, then a `MonitorMetricsEvent` for each
+   monitor kept, in the order the windows opened.
 
 A kernel without a window implementation pumps nothing, so one spawned only to
 read files needs none. A game that reads the keyboard and mouse schedules
@@ -295,6 +294,13 @@ locks the screen, and comes back when they return. The pump publishes
 each once. Pause what the user would miss, such as music and timers, on the
 first, and save what would be lost: Android may end a backgrounded
 application without telling it. Desktop systems report neither.
+
+## Low memory
+
+When the system is short of memory and may end the application, as Android
+warns, the pump publishes `LowMemoryEvent`, once for each warning, naming no
+window and carrying no level. Free what you can rebuild, such as caches.
+Desktop systems report none.
 
 ## The monitor
 
@@ -679,17 +685,17 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
   it finds, or what it keeps, at each call, and needs to tell no change
   itself.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, the focus changes and safe areas among them, and the
-  application's suspends and resumes, as `WindowChange`s. An implementation
-  that knows no safe area, as on desktop, reports none, and the window's
-  whole area is its safe area; one that does reports it with a
-  `WindowChangeSafeArea` whenever the system tells it, and platform publishes
-  only what changed.
+  changes they make, the focus changes and safe areas among them, the
+  application's suspends and resumes, and the system's warnings of low
+  memory, as `WindowChange`s. An implementation that knows no safe area, as
+  on desktop, reports none, and the window's whole area is its safe area;
+  one that does reports it with a `WindowChangeSafeArea` whenever the system
+  tells it, and platform publishes only what changed.
 
 A `WindowChange` is pointer-free and, but for the application's suspend and
-resume, which name none, names a window the window implementation was asked
-to open and has not reported closed; any other panics. platform folds
-the changes into the state and the events, so an implementation reports raw
+resume and low memory, which name none, names a window the window
+implementation was asked to open and has not reported closed; any other
+panics. platform folds the changes into the state and the events, so an implementation reports raw
 changes and owns no logic of its own. A test binds a fake and feeds the changes
 for each run, asserting only through the `WindowManager` and the events, as
 platform's own tests do. The keyboard and mouse are reported through
