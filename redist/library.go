@@ -22,13 +22,13 @@ import (
 // the copy of its files embedded in the build.
 type Library struct {
 	// Name names the library without a system's prefix or suffix,
-	// "steam_api", and with Version and the embedded copy's hash its folder
+	// "wgpu_native", and with Version and the embedded copy's hash its folder
 	// in the user's cache.
 	Name string
-	// Version is the library's version, "1.65".
+	// Version is the library's version, "29.0.1.1-cog.3".
 	Version string
 	// File is the library's file for this system, relative to each folder
-	// looked in: "steam_api64.dll", or "libwgpu_native.dylib".
+	// looked in: "wgpu_native.dll", or "libwgpu_native.dylib".
 	File string
 	// Embedded holds the library's files, each gzipped under its path and
 	// ".gz", File's among them. A build tagged nolibraries, or for a system

@@ -29,12 +29,11 @@ func (e ErrRelaunching) Error() string {
 }
 
 // ErrUnavailable is what the first Update of a backend the plugin bound over
-// a Steam it could not reach answers: the library is missing, a
-// redist.ErrNotFound naming every folder looked in, or does not load or
-// lacks a function, or Steam would not open, as when its client is not
-// running. The game runs on as if
-// on no storefront, every call accepted and sent nowhere, and later Updates
-// answer nil, so it is said once.
+// a Steam it could not reach answers: the library is not found, an error of
+// plugin.Library naming every folder looked in, or does not load or lacks a
+// function, or Steam would not open, as when its client is not running. The
+// game runs on as if on no storefront, every call accepted and sent nowhere,
+// and later Updates answer nil, so it is said once.
 type ErrUnavailable struct {
 	// Err is why Steam could not be reached.
 	Err error
