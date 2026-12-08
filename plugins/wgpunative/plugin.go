@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/plugin"
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/wgpunative/internal/wgpu"
@@ -40,13 +41,6 @@ type Plugin struct {
 // Config is the wgpunative plugin's part of the kernel's config, under
 // PluginName.
 type Config struct {
-	// LibraryDir is the folder wgpu-native is loaded from, the plugin joining
-	// the system's file name to it: wgpu_native.dll, libwgpu_native.so or
-	// libwgpu_native.dylib. Empty, or a folder without it, loads the copy
-	// beside the executable, or in a .app's Contents/Frameworks, or else the
-	// copy the build embeds, written once to the user's cache folder; a build
-	// tagged nolibraries embeds none.
-	LibraryDir string
 	// Backend is the graphics API the adapter is requested on: Vulkan, Metal
 	// or DX12. Zero is wgpu-native's choice among them. GL, the browser's
 	// WebGPU and gfx.BackendSoftware are never chosen: asking for one fails
@@ -77,17 +71,18 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 	return []kernel.PluginName{gfx.PluginName}
 }
 
-// Init loads wgpu-native, once for the process, from where Config.LibraryDir
-// says, and fails the spawn with an error naming the file when it finds none,
-// when the file is another version than v29.0.1.1, or when another file is
-// already loaded. It then binds an instance to gfx.BackendSocket, and pins to
-// the main thread gfx's tasks that touch a surface or the device's lifetime:
-// the surfaces' creation, configuration, acquire, present and releases, and
-// the device's recovery and release. A config of another type than *Config
-// is a composition error, and panics.
+// Init loads wgpu-native, once for the process, from the lib folder of the
+// plugin's redist tree, as plugin.Library finds it, and fails the spawn with
+// an error naming the file when it finds none, when the file is another
+// version than v29.0.1.1, or when another file is already loaded. It then
+// binds an instance to gfx.BackendSocket, and pins to the main thread gfx's
+// tasks that touch a surface or the device's lifetime: the surfaces'
+// creation, configuration, acquire, present and releases, and the device's
+// recovery and release. A config of another type than *Config is a
+// composition error, and panics.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	p.config = *kernel.PluginConfigOrDefault[Config](config)
-	if err := wgpu.Load(p.config.LibraryDir); err != nil {
+	if err := p.loadLibrary(); err != nil {
 		return err
 	}
 	p.logger = configurator.Logger()
@@ -112,3 +107,13 @@ func (*Plugin) Stop(*kernel.Kernel) error { return nil }
 
 // Destroy does nothing: wgpu-native stays loaded for the process.
 func (*Plugin) Destroy() error { return nil }
+
+// loadLibrary loads wgpu.LibraryFile from the lib folder of the plugin's
+// redist tree, as plugin.Library finds it.
+func (p *Plugin) loadLibrary() error {
+	library, err := plugin.Library(p, wgpu.LibraryFile)
+	if err != nil {
+		return err
+	}
+	return wgpu.Load(library)
+}

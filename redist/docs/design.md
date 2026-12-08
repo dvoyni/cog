@@ -3,8 +3,10 @@
 `github.com/dvoyni/cog/redist` is the nested module that holds the native
 libraries cog's desktop plugins load, gzipped in plain git, a package per
 library, and `Library`, the loader that finds a library's file for a plugin
-to load. `wgpunative` holds wgpu-native, which
-[wgpunative](../../plugins/wgpunative/docs/design.md) loads. The design comes from
+to load. It holds no library now: wgpu-native and Steam's library moved into
+[wgpunative's](../../plugins/wgpunative/docs/design.md) and
+[steamworkshop's](../../plugins/steamworkshop/docs/design.md) own `redist`
+trees. The design comes from
 [shipping the desktop libraries](https://github.com/dvoyni/cog/issues/1222)
 and the [shipping research](https://github.com/dvoyni/cog/issues/1219).
 
@@ -62,14 +64,8 @@ sees one half written.
 
 ## The libraries
 
-- **wgpu-native v29.0.1.1,** our fork's release files from
-  `v29.0.1.1-cog.3`: `wgpu_native.dll` for Windows and `libwgpu_native.so`
-  for Linux, each for amd64 and arm64, and one universal
-  `libwgpu_native.dylib` for macOS. The Windows DLLs are linked with the
-  static C runtime, so they need no Visual C++ runtime. Their names are alike
-  on both architectures, so each system's file is in a folder named for it.
-  The embedded copy's `Version` names the fork's release, so its cache
-  folder says which build it holds.
+- **None now.** wgpu-native and Steam's library, the module's last two, each
+  moved into its plugin's own `redist` tree.
 
 A library no upstream publishes for a system is built by a workflow in
 `.github/workflows/`, which commits the gzipped result into the package,
@@ -86,7 +82,7 @@ never by hand.
 
 [wgpunative's guide](../../plugins/wgpunative/docs/README.md#shipping) gives
 each system's layout and command, the macOS `.app`'s universal binary,
-signing and notarizing included. A bundling tool is a later effort.
+signing and notarizing included.
 
 ## History
 
@@ -98,8 +94,10 @@ libraries, passed the shared suite on every system
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)), so
 `redist/v0.1.0` would have shipped wgpu-native and Steam's library alone.
 Steam's library then moved into
-[steamworkshop's own `redist` tree](../../plugins/steamworkshop/README.md#steams-library),
-as [plugin's design](../../libs/plugin/docs/design.md#taking-redist-apart)
+[steamworkshop's own `redist` tree](../../plugins/steamworkshop/README.md#steams-library)
+([#1341](https://github.com/dvoyni/cog/issues/1341)), and wgpu-native into
+wgpunative's ([#1339](https://github.com/dvoyni/cog/issues/1339)), as
+[libs/plugin's design](../../libs/plugin/docs/design.md#taking-redist-apart)
 takes the module apart.
 
 ## Testing
