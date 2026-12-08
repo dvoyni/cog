@@ -39,7 +39,9 @@ jobs:
       - run: go vet ./...
       # -count=1 runs every test each time: setup-go's cache keeps the test
       # results too, and a result taken from it never shows a flake.
-      - run: go test -count=1 ./... 2>&1 | tee go-test.log
+      # This run is the one whose coverage Codecov shows: it runs every
+      # package, the window and pixel tests included.
+      - run: go test -count=1 -coverprofile=coverage.txt ./... 2>&1 | tee go-test.log
       # A failing package's whole output is kept, so a flake can be read
       # without running it again.
       - if: failure()
@@ -48,6 +50,11 @@ jobs:
           name: go-test-windows
           path: go-test.log
           if-no-files-found: ignore
+      - name: Upload coverage reports to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.txt
 
   linux-race:
     runs-on: ubuntu-latest
