@@ -1,0 +1,36 @@
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+	"strings"
+)
+
+// infoPlistFormat is the minimal Info.plist of an .app, which macOS opens it
+// by: %[1]s is the app's name, XML-escaped, which names its executable too.
+const infoPlistFormat = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>%[1]s</string>
+	<key>CFBundleName</key>
+	<string>%[1]s</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
+`
+
+// writeInfoPlist writes file, the Info.plist of the .app named appName, whose
+// executable is named appName too.
+func writeInfoPlist(file, appName string) error {
+	var escapedApp strings.Builder
+	xml.EscapeText(&escapedApp, []byte(appName)) // a strings.Builder fails no write
+	return os.WriteFile(file, fmt.Appendf(nil, infoPlistFormat, escapedApp.String()), 0o644)
+}

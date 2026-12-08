@@ -39,4 +39,35 @@ go tool cogship -o dist ./mygame -- -ldflags=-H=windowsgui
   Each is an error naming the files, and then nothing is built or copied.
 - **It never signs** an executable.
 
-A macOS `.app` is not built yet.
+## Building a macOS .app
+
+```sh
+GOOS=darwin GOARCH=arm64 go tool cogship -o dist -app "My Game" ./mygame
+```
+
+`-app NAME` builds the game into `<-o>/<NAME>.app`, for `GOOS` darwin alone,
+and for the one `GOARCH` of the environment. The executable is named `NAME`,
+beside a minimal `Info.plist` naming it, and each tree's kind folders go to
+the `.app`'s three folders: `lib` to `Contents/Frameworks`, `res` to
+`Contents/Resources` and `bin` to `Contents/MacOS`, where `libs/plugin` finds
+them. A game on wgpunative gets:
+
+```
+dist/My Game.app/
+  Contents/
+    Info.plist                     CFBundleExecutable and CFBundleName "My Game"
+    MacOS/
+      My Game                      the game
+    Frameworks/
+      libwgpu_native.dylib         wgpunative's lib
+    Resources/
+      licenses/wgpu-native.txt     wgpunative's res
+```
+
+The `Info.plist` holds the executable's and the app's name, the package type
+`APPL` and high-resolution drawing, and nothing else: no bundle identifier,
+version or icon. cogship signs nothing, so an `.app` that is to run under the
+hardened runtime or be notarized is signed and notarized after it, as
+[wgpunative's guide](../../../../plugins/wgpunative/docs/README.md#macos-the-app)
+shows. Any other `GOOS`, and a `NAME` that is no file name, such as one with a
+`/`, is an error, and then nothing is built.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -51,28 +52,85 @@ func TestAGameIsBuiltForEachSystemWithEveryFileInItsPlaceAndMode(t *testing.T) {
 			}
 			want := maps.Clone(everySystem)
 			maps.Copy(want, target.files)
-			checkShippedFiles(t, output, target.executable, want)
-			if target.goos != runtime.GOOS || target.goarch != runtime.GOARCH {
-				return
+			checkShippedFiles(t, output, []string{target.executable}, want)
+			if target.goos == runtime.GOOS && target.goarch == runtime.GOARCH {
+				checkGamePrints(t, filepath.Join(output, target.executable), output,
+					[]string{"licenses/first.txt", target.library, "secondtool", "second/platform.txt"})
 			}
-			printed, err := exec.Command(filepath.Join(output, target.executable)).Output()
-			if err != nil {
-				t.Fatalf("running the game: %v", err)
+		})
+	}
+}
+
+func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
+	t.Setenv("GOOS", "darwin")
+	t.Setenv("GOARCH", "arm64")
+	output := t.TempDir()
+	err := run([]string{"-o", output, "-app", "Game & Co", "./testdata/game", "--", "-tags=extra", "-ldflags=-X main.linkedValue=linked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const contents = "Game & Co.app/Contents/"
+	checkShippedFiles(t, output, []string{contents + "MacOS/Game & Co", contents + "Info.plist"}, map[string]shippedFile{
+		contents + "Frameworks/libfirst.dylib":     {"firstplugin/redist/darwin/lib/libfirst.dylib", 0o644},
+		contents + "Resources/licenses/first.txt":  {"firstplugin/redist/all/res/licenses/first.txt", 0o644},
+		contents + "Resources/second/platform.txt": {"secondplugin/redist/darwin_arm64/res/second/platform.txt", 0o644},
+		contents + "MacOS/secondtool":              {"secondplugin/redist/all/bin/secondtool", 0o755},
+	})
+	infoPlist := filepath.Join(output, filepath.FromSlash(contents+"Info.plist"))
+	written, err := os.ReadFile(infoPlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInfoPlist := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Game &amp; Co</string>
+	<key>CFBundleName</key>
+	<string>Game &amp; Co</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
+`
+	if string(written) != wantInfoPlist {
+		t.Errorf("Info.plist holds\n%s\nwant\n%s", written, wantInfoPlist)
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	if printed, err := exec.Command("plutil", "-lint", infoPlist).CombinedOutput(); err != nil {
+		t.Errorf("plutil -lint: %v\n%s", err, printed)
+	}
+	checkGamePrints(t, filepath.Join(output, filepath.FromSlash(contents+"MacOS/Game & Co")), output, []string{
+		contents + "Resources/licenses/first.txt",
+		contents + "Frameworks/libfirst.dylib",
+		contents + "MacOS/secondtool",
+		contents + "Resources/second/platform.txt",
+	})
+}
+
+func TestAnAppForAnotherSystemOrNamedByNoFileNameFailsWithNothingBuilt(t *testing.T) {
+	for _, test := range []struct{ goos, app, wantNamed string }{
+		{"windows", "Game", "windows"},
+		{"darwin", "Games/Game", "Games/Game"},
+		{"darwin", "..", ".."},
+	} {
+		t.Run(test.goos+" "+test.app, func(t *testing.T) {
+			t.Setenv("GOOS", test.goos)
+			t.Setenv("GOARCH", "amd64")
+			output := filepath.Join(t.TempDir(), "dist")
+			err := run([]string{"-o", output, "-app", test.app, "./testdata/game"})
+			if err == nil || !strings.Contains(err.Error(), test.wantNamed) {
+				t.Errorf("answered %v, want an error naming %s", err, test.wantNamed)
 			}
-			folder, err := filepath.EvalSymlinks(output)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantPrinted := strings.Join([]string{
-				filepath.Join(folder, "licenses", "first.txt"),
-				filepath.Join(folder, target.library),
-				filepath.Join(folder, "secondtool"),
-				filepath.Join(folder, "second", "platform.txt"),
-				"true",
-				"linked",
-			}, "\n")
-			if got := strings.TrimSpace(strings.ReplaceAll(string(printed), "\r\n", "\n")); got != wantPrinted {
-				t.Errorf("the game printed\n%s\nwant\n%s", got, wantPrinted)
+			if _, statErr := os.Stat(output); !errors.Is(statErr, fs.ErrNotExist) {
+				t.Errorf("the output folder %s was made (%v), want nothing built", output, statErr)
 			}
 		})
 	}
@@ -90,10 +148,11 @@ func TestWithoutAFolderOrAPackageItAnswersItsUsage(t *testing.T) {
 	}
 }
 
-// checkShippedFiles checks that output holds the executable and the files of
-// want alone, each a copy of its source under testdata, at its mode where
-// this system shows modes.
-func checkShippedFiles(t *testing.T, output, executable string, want map[string]shippedFile) {
+// checkShippedFiles checks that output holds builtFiles, the files cogship
+// writes itself, and the files of want alone, each a copy of its source under
+// testdata, at its mode where this system shows modes. Each path is
+// slash-separated, under output.
+func checkShippedFiles(t *testing.T, output string, builtFiles []string, want map[string]shippedFile) {
 	t.Helper()
 	got := map[string]fs.FileMode{}
 	err := filepath.WalkDir(output, func(file string, entry fs.DirEntry, err error) error {
@@ -111,10 +170,12 @@ func checkShippedFiles(t *testing.T, output, executable string, want map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := got[executable]; !ok {
-		t.Errorf("no executable %s in %s", executable, output)
+	for _, built := range builtFiles {
+		if _, ok := got[built]; !ok {
+			t.Errorf("no %s in %s", built, output)
+		}
+		delete(got, built)
 	}
-	delete(got, executable)
 	for path, file := range want {
 		mode, ok := got[path]
 		if !ok {
@@ -140,5 +201,28 @@ func checkShippedFiles(t *testing.T, output, executable string, want map[string]
 	}
 	for path := range got {
 		t.Errorf("%s in %s, which the build takes from no tree", path, output)
+	}
+}
+
+// checkGamePrints runs the test game's executable and checks that it printed
+// the files of want, slash-separated paths under output, as plugin found
+// them, then the tag extra and the linked value.
+func checkGamePrints(t *testing.T, executable, output string, want []string) {
+	t.Helper()
+	printed, err := exec.Command(executable).Output()
+	if err != nil {
+		t.Fatalf("running the game: %v", err)
+	}
+	folder, err := filepath.EvalSymlinks(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantLines []string
+	for _, path := range want {
+		wantLines = append(wantLines, filepath.Join(folder, filepath.FromSlash(path)))
+	}
+	wantPrinted := strings.Join(append(wantLines, "true", "linked"), "\n")
+	if got := strings.TrimSpace(strings.ReplaceAll(string(printed), "\r\n", "\n")); got != wantPrinted {
+		t.Errorf("the game printed\n%s\nwant\n%s", got, wantPrinted)
 	}
 }
